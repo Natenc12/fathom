@@ -173,6 +173,17 @@ class TestMalformed:
         with pytest.raises(ValueError, match="page_or_slide"):
             load_questions(path)
 
+    @pytest.mark.parametrize("entry", [5, None])
+    def test_an_expected_source_that_is_not_an_object_is_a_load_error(self, tmp_path, entry):
+        """#203: a bare value where `{"file": ..., "page_or_slide": ...}` belongs is a hand-editing
+        slip the loader reports as a bad file (ValueError), not a crash (TypeError)."""
+        path = write_jsonl(
+            tmp_path, {**GOOD_ROW, "expected_sources": [GOOD_ROW["expected_sources"][0], entry]}
+        )
+
+        with pytest.raises(ValueError):
+            load_questions(path)
+
     def test_boolean_page_or_slide_is_rejected(self, tmp_path):
         """`True` IS an `int` in Python, so a JSON `true` would otherwise land as page 1 and
         match a real chunk - a fabricated citation produced by the benchmark itself."""

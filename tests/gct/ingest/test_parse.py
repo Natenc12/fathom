@@ -419,6 +419,31 @@ class TestTerminalFailures:
 
         assert exc_info.value.reason == "unparseable"
 
+    def test_a_pdf_page_whose_text_cannot_be_extracted_refuses_the_whole_file(
+        self, pdf_factory, monkeypatch
+    ):
+        """#203: one unreadable page refuses the file. Skipping the page silently would make
+        later answers refuse or cite less without saying why."""
+        import pypdf
+
+        path = pdf_factory("lecture.pdf", ["Page one content", "Page two content"])
+        real = pypdf.PageObject.extract_text
+        calls = []
+
+        def second_page_breaks(self, *args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise KeyError("/Font")
+            return real(self, *args, **kwargs)
+
+        monkeypatch.setattr(pypdf.PageObject, "extract_text", second_page_breaks)
+
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+
+        assert exc_info.value.reason == "unparseable"
+        assert isinstance(exc_info.value.__cause__, KeyError)
+
 
 class TestSlideNotes:
     def test_slide_with_no_notes_returns_empty(self, pptx_factory):
