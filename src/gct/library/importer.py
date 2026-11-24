@@ -265,8 +265,6 @@ def _parse_message(reason: RefusalReason, name: str, kind: _Kind) -> str:
         )
     if reason is RefusalReason.TOO_LONG:
         return kind.too_long.format(name=name)
-    if reason is RefusalReason.UNSUPPORTED:
-        return _not_a_pdf_or_pptx(name)
     return (
         f"{name} could not be read. It may be damaged, only partly downloaded, or not really "
         f"a {kind.noun}. Download it again, or open it and save a fresh copy, then import that."
