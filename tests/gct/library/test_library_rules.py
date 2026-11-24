@@ -224,3 +224,10 @@ def test_a_stable_id_lookup_within_a_class_uses_an_index(raw_connection, documen
         )
     )
     assert "SCAN" not in plan, plan
+
+
+@pytest.mark.parametrize("name", [" Hydrology", "Hydrology ", "  Hydrology  "])
+def test_a_class_name_with_spaces_around_it_is_refused(raw_connection, name):
+    """#203: `Library` trims class names, and the file refuses an untrimmed one from any other
+    writer too, so "Hydrology" and "Hydrology " can never be two classes."""
+    _refused(raw_connection, "CHECK", ("INSERT INTO classes (id, name) VALUES ('c', ?)", (name,)))
