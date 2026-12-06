@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -172,6 +173,24 @@ def test_a_changed_claude_option_misses_with_its_reason(monkeypatch):
 
     with Replayer(recorder.recording, now).question("q1") as replaying:
         with pytest.raises(ReplayMiss, match="the model's settings changed"):
+            replaying.generate(ASKED)
+
+
+def test_a_changed_model_misses_instead_of_replaying_the_old_models_reply():
+    recorder = record("q1", Scripted("a"))
+    now = replace(recorder.setup, model_id="scripted-v2")
+
+    with Replayer(recorder.recording, now).question("q1") as replaying:
+        with pytest.raises(ReplayMiss, match="the model changed"):
+            replaying.generate(ASKED)
+
+
+def test_a_changed_passage_cutting_misses_even_when_the_messages_are_the_same():
+    recorder = record("q1", Scripted("a"))
+    now = replace(recorder.setup, passages="240 words, overlapping by 40")
+
+    with Replayer(recorder.recording, now).question("q1") as replaying:
+        with pytest.raises(ReplayMiss, match="the passage cutting changed"):
             replaying.generate(ASKED)
 
 
