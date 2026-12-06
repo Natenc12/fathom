@@ -22,3 +22,4 @@ class AskResult:
     retrieved: list[RetrievedChunk]
     retrieval_ran: bool = True
     notice: str | None = None
+    understood_as: str | None = None

@@ -9,6 +9,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ import pytest
 from gct.grounder import answer as grounder
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
-from gct.library import Library, UnknownPassageError
+from gct.library import Exchange, Library, UnknownPassageError, rewrite
 from gct.library import ask as library_ask
 from gct.library.ask import (
     ERROR_KIND_SEARCH_FAILED,
@@ -24,7 +25,7 @@ from gct.library.ask import (
     ERROR_KIND_UNKNOWN_DOCUMENT,
     ask,
 )
-from gct.providers.base import Message
+from gct.providers.base import Message, TransientGenerationError
 from gct.providers.standin import StandInGeneration
 
 HYDROLOGY = [
@@ -279,3 +280,150 @@ def test_a_search_error_has_the_same_shape_as_the_grounders_own_error():
     theirs = _error(ERROR_KIND_SEARCH_FAILED, "some message")
 
     assert ours == theirs
+
+
+EARLIER_ANSWER = "Base flow is the slow, steady part of a river's flow, fed by groundwater. [S1]"
+
+
+def _earlier(question: str, answer: str | None = EARLIER_ANSWER) -> Exchange:
+    return Exchange(
+        asked_at=datetime(2026, 12, 6, tzinfo=UTC),
+        question=question,
+        state=GrounderState.GROUNDED if answer else GrounderState.REFUSAL,
+        answer=answer,
+        nothing_matched=answer is None,
+        gaps=(),
+        unchecked_because=(),
+        citations=(),
+        answered_by="the free stand-in model",
+    )
+
+
+class Rewriting(Recording):
+    def __init__(self, rewritten: str) -> None:
+        super().__init__()
+        self.rewritten = rewritten
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        if messages[0]["content"] == rewrite.SYSTEM_PROMPT:
+            self.sent.append(list(messages))
+            return self.rewritten
+        return super().generate(messages)
+
+
+def test_a_follow_up_is_searched_and_answered_as_rewritten_and_the_answer_step_sees_no_history(
+    library: Library, classes: tuple[str, str], monkeypatch: pytest.MonkeyPatch
+):
+    hydrology, _ = classes
+    searched: list[str] = []
+    real_find = library_ask.find
+
+    def find(library, class_id, question, **options):
+        searched.append(question)
+        return real_find(library, class_id, question, **options)
+
+    monkeypatch.setattr(library_ask, "find", find)
+    generator = Rewriting("Where is groundwater recharge slow?")
+
+    asked = ask(
+        library,
+        hydrology,
+        "Where is that slow?",
+        generator=generator,
+        earlier=[_earlier("What is groundwater recharge?")],
+    )
+
+    assert searched == ["Where is groundwater recharge slow?"]
+    assert asked.understood_as == "Where is groundwater recharge slow?"
+    rewrite_step, answer_step = generator.sent
+    assert rewrite_step[0]["content"] == rewrite.SYSTEM_PROMPT
+    assert EARLIER_ANSWER in rewrite_step[-1]["content"]
+    assert "What is groundwater recharge?" in rewrite_step[-1]["content"]
+    assert answer_step[-1]["content"].endswith("\n\nQUESTION\nWhere is groundwater recharge slow?")
+    answer_prompt = "\n".join(message["content"] for message in answer_step)
+    for history in (EARLIER_ANSWER, "What is groundwater recharge?", "Where is that slow?"):
+        assert history not in answer_prompt
+    assert [(c.file, c.page_or_slide) for c in asked.result.citations] == [("lecture-03.pdf", 2)]
+
+
+def test_no_earlier_questions_means_no_rewrite_and_one_call(
+    library: Library, classes: tuple[str, str]
+):
+    hydrology, _ = classes
+    generator = Rewriting("something else entirely")
+
+    asked = ask(library, hydrology, "What is the base flow of a river?", generator=generator)
+
+    assert len(generator.sent) == 1
+    assert generator.sent[0][0]["content"] != rewrite.SYSTEM_PROMPT
+    assert asked.understood_as is None
+
+
+def test_the_rewrite_reads_only_the_last_five_questions_and_answers(
+    library: Library, classes: tuple[str, str]
+):
+    hydrology, _ = classes
+    earlier = [_earlier(f"Question number {n}?", f"Answer number {n}.") for n in range(1, 7)]
+    generator = Rewriting("What is the base flow of a river?")
+
+    ask(library, hydrology, "And that?", generator=generator, earlier=earlier)
+
+    shown = generator.sent[0][-1]["content"]
+    assert rewrite.EARLIER_LIMIT == 5
+    assert "number 1?" not in shown and "number 1." not in shown
+    for n in range(2, 7):
+        assert f"Question number {n}?" in shown and f"Answer number {n}." in shown
+    assert shown.index("number 2?") < shown.index("number 6?")
+
+
+def test_a_refused_earlier_question_is_shown_to_the_rewrite_as_not_answered(
+    library: Library, classes: tuple[str, str]
+):
+    hydrology, _ = classes
+    generator = Rewriting("What is the base flow of a river?")
+
+    ask(library, hydrology, "And it?", generator=generator, earlier=[_earlier("Who?", None)])
+
+    assert f"Answer 1: {rewrite.NOT_ANSWERED}" in generator.sent[0][-1]["content"]
+
+
+def test_a_rewrite_the_same_as_the_follow_up_is_not_kept(
+    library: Library, classes: tuple[str, str]
+):
+    hydrology, _ = classes
+    generator = Rewriting("  What is the base flow   of a river?\n")
+
+    asked = ask(
+        library,
+        hydrology,
+        "What is the base flow of a river?",
+        generator=generator,
+        earlier=[_earlier("What is groundwater recharge?")],
+    )
+
+    assert asked.understood_as is None
+    assert generator.sent[1][-1]["content"].endswith("QUESTION\nWhat is the base flow of a river?")
+
+
+class Busy(Recording):
+    def generate(self, messages: Sequence[Message]) -> str:
+        self.sent.append(list(messages))
+        raise TransientGenerationError("overloaded")
+
+
+def test_a_rewrite_that_stays_busy_is_an_error_result_and_search_does_not_run(
+    library: Library, classes: tuple[str, str]
+):
+    hydrology, _ = classes
+    generator = Busy()
+
+    asked = ask(
+        library, hydrology, "And it?", generator=generator, earlier=[_earlier("What is it?")]
+    )
+
+    assert asked.result.state is GrounderState.ERROR
+    assert asked.result.error is not None
+    assert asked.result.error.kind == grounder.ERROR_KIND_PROVIDER_TRANSIENT
+    assert "overloaded" in asked.result.error.message
+    assert len(generator.sent) == grounder.MAX_GENERATION_ATTEMPTS
+    assert not asked.retrieval_ran and not asked.retrieved
