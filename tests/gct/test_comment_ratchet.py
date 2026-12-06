@@ -75,11 +75,12 @@ def copied_src(tmp_path: Path) -> Path:
 
 def test_a_new_comment_in_a_baselined_file_fails_with_count_and_limit(tmp_path: Path) -> None:
     src, allowed = copied_src(tmp_path), json.loads(BASELINE.read_text())
-    n = allowed["grounder/answer.py"]
-    with (src / "grounder/answer.py").open("a") as f:
+    name = max(allowed, key=allowed.__getitem__)
+    n = allowed[name]
+    with (src / name).open("a") as f:
         f.write("# a new comment\n")
     found = problems(allowed, measure(src))
-    assert found and f"grounder/answer.py: {n + 1}, allowed {n}" in found[0]
+    assert found and f"{name}: {n + 1}, allowed {n}" in found[0]
 
 
 def test_a_new_comment_in_an_unlisted_file_is_allowed_zero(tmp_path: Path) -> None:
@@ -92,7 +93,8 @@ def test_a_new_comment_in_an_unlisted_file_is_allowed_zero(tmp_path: Path) -> No
 
 def test_a_removed_comment_asks_for_the_regenerate_command(tmp_path: Path) -> None:
     allowed = json.loads(BASELINE.read_text())
-    now = {**allowed, "grounder/answer.py": allowed["grounder/answer.py"] - 1}
+    name = max(allowed, key=allowed.__getitem__)
+    now = {**allowed, name: allowed[name] - 1}
     found = problems(allowed, now)
     assert found and REGENERATE in found[0]
     assert lowered(allowed, now) == now
