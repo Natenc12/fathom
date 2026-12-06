@@ -23,6 +23,8 @@ _spec.loader.exec_module(command)
 
 COMMITTED = command.REPLIES / "standin.json"
 
+pytestmark = pytest.mark.usefixtures("search_model")
+
 
 @pytest.fixture
 def replies(tmp_path, monkeypatch):
@@ -68,6 +70,18 @@ def test_it_refuses_to_run_in_the_merge_check(replies, monkeypatch, capsys):
 
     assert command.main(["--stand-in"]) == 1
     assert "must not run in the merge check" in capsys.readouterr().err
+    assert not replies.exists()
+
+
+def test_without_the_search_model_it_stops_before_asking_anything(
+    replies, no_search_model, monkeypatch, capsys
+):
+    monkeypatch.setattr(StandInGeneration, "generate", never_called)
+
+    assert command.main(["--stand-in"]) == 1
+    err = capsys.readouterr().err
+    assert "recorded with search by meaning" in err and "Nothing was asked." in err
+    assert "python -m gct.search.model" in err
     assert not replies.exists()
 
 
@@ -137,7 +151,7 @@ def test_an_interrupted_first_recording_carries_on_and_asks_nothing_twice(
         assert "Run the same command to carry on." in capsys.readouterr().out
     assert run_until(budget, UNLIMITED, ["--stand-in"]) == 0
 
-    assert budget.total == 95
+    assert budget.total == 100
     assert (replies / "standin.json").read_bytes() == COMMITTED.read_bytes()
     assert not (replies / "standin.json.draft").exists()
 
@@ -162,7 +176,7 @@ def test_an_interrupted_re_record_never_touches_the_finished_file_until_it_is_co
         assert (replies / "standin.json").read_text(encoding="utf-8") == TAMPERED
     assert run_until(budget, UNLIMITED, ["--stand-in", *runs[-1][1]]) == 0
 
-    assert budget.total == 95
+    assert budget.total == 100
     assert (replies / "standin.json").read_bytes() == COMMITTED.read_bytes()
 
 
@@ -179,7 +193,7 @@ def test_a_draft_made_under_different_instructions_is_not_reused(replies, monkey
     assert "no longer matches what the app sends now (s001: no recording" in out
     assert "so it was removed and a fresh one starts. Nothing in it is reused." in out
     assert "of which 100 are still to record." in out
-    assert budget.total == 5 + 95
+    assert budget.total == 5 + 100
     assert (replies / "standin.json").read_bytes() != COMMITTED.read_bytes()
 
 
@@ -205,7 +219,7 @@ def test_a_busy_try_rescued_by_the_retry_is_recorded_and_the_run_goes_on(replies
     assert [(c.busy, c.reply is None) for c in recording.questions["s003"]][0] == (True, True)
     assert "rate limited" not in (replies / "standin.json").read_text(encoding="utf-8")
     assert len(recording.questions["s003"]) == 2
-    assert model.calls == 96
+    assert model.calls == 101
 
 
 def test_busy_on_both_tries_stops_the_run_and_that_question_is_not_saved(

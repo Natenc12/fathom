@@ -333,7 +333,7 @@ def test_a_class_deleted_mid_search_cannot_split_the_check_from_the_search(
     outcomes: list[str] = []
 
     def delete_during_search(statement: str) -> None:
-        if "MATCH" in statement and not outcomes:
+        if "FROM passages\n" in statement and not outcomes:
             try:
                 other.delete_class(hydrology)
                 outcomes.append("deleted")

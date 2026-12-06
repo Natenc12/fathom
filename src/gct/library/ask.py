@@ -11,7 +11,9 @@ from gct.grounder.answer import (
 )
 from gct.library import Library, LibraryError, UnknownClassError, UnknownDocumentError
 from gct.providers.base import Generation
-from gct.search import DEFAULT_K, search
+from gct.search import DEFAULT_K, meaning
+from gct.search.combined import find
+from gct.search.meaning import ModelLoader
 
 ERROR_KIND_UNKNOWN_CLASS = "unknown_class"
 ERROR_KIND_UNKNOWN_DOCUMENT = "unknown_document"
@@ -28,13 +30,18 @@ def ask(
     generator: Generation,
     document_id: str | None = None,
     k: int = DEFAULT_K,
+    load_model: ModelLoader = meaning.load_model,
 ) -> AskResult:
     try:
-        retrieved = search(library, class_id, question, k=k, document_id=document_id)
+        found = find(
+            library, class_id, question, k=k, document_id=document_id, load_model=load_model
+        )
     except LibraryError as exc:
         return AskResult(result=_search_error(exc), retrieved=[], retrieval_ran=False)
     return AskResult(
-        result=answer(question, retrieved, _OWNER, generator=generator), retrieved=retrieved
+        result=answer(question, found.passages, _OWNER, generator=generator),
+        retrieved=found.passages,
+        notice=found.notice,
     )
 
 

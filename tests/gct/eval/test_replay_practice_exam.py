@@ -36,6 +36,8 @@ SETUPS = {
     "claude": setup_of(ClaudeGeneration(model=DEFAULT_MODEL)),
 }
 RECORDINGS = sorted(REPLIES.glob("*.json"))
+pytestmark = pytest.mark.usefixtures("search_model")
+
 RE_RECORD = (
     "If this change was intended, re-record: `uv run scripts/record_replies.py --stand-in "
     "--again` for the stand-in, and the owner re-records Claude with --again on his Mac."

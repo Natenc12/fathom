@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pptx import Presentation
 from pypdf import PdfReader
@@ -22,6 +23,9 @@ from gct.library.store import (
     LibraryError,
     UnknownClassError,
 )
+
+if TYPE_CHECKING:
+    from gct.search.meaning import ModelLoader
 
 MAX_FILE_BYTES = 250_000_000
 MAX_PDF_PAGES = 2_000
@@ -107,11 +111,31 @@ class _Refusal(Exception):
         self.refused = Refused(reason, message)
 
 
-def import_file(library: Library, class_id: str, path: str | Path) -> Imported | Refused:
+def import_file(
+    library: Library,
+    class_id: str,
+    path: str | Path,
+    *,
+    load_model: ModelLoader | None = None,
+) -> Imported | Refused:
     try:
-        return _import(library, class_id, Path(path))
+        imported = _import(library, class_id, Path(path))
     except _Refusal as refusal:
         return refusal.refused
+    _prepare_for_search_by_meaning(library, class_id, load_model)
+    return imported
+
+
+def _prepare_for_search_by_meaning(
+    library: Library, class_id: str, load_model: ModelLoader | None
+) -> None:
+    from gct.search import meaning
+    from gct.search.model import ModelError
+
+    try:
+        meaning.prepare(library, class_id, (load_model or meaning.load_model)())
+    except ModelError, LibraryError:
+        pass
 
 
 def _import(library: Library, class_id: str, path: Path) -> Imported:

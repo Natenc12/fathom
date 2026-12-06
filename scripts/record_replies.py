@@ -50,6 +50,8 @@ def record(*, stand_in: bool, again: bool) -> int:
     from gct.eval.questions import load_questions
     from gct.eval.runner import ask_all, ask_each, load_course
     from gct.providers.replay import Recorder, Replayer, setup_of
+    from gct.search.meaning import load_model
+    from gct.search.model import ModelError
 
     running_in = [name for name in CI_VARIABLES if os.environ.get(name)]
     if running_in:
@@ -57,6 +59,14 @@ def record(*, stand_in: bool, again: bool) -> int:
             f"This records real replies and must not run in the merge check ({running_in[0]} is "
             "set). Run it on your own Mac."
         )
+
+    try:
+        load_model()
+    except ModelError as error:
+        raise Stop(
+            "The practice exam is recorded with search by meaning, and the search model could not "
+            f"be loaded: {error} Nothing was asked."
+        ) from error
 
     course = load_course(SYNTHETIC / "course")
     questions = load_questions(SYNTHETIC / "questions.jsonl")

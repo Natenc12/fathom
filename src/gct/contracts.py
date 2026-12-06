@@ -21,3 +21,4 @@ class AskResult:
     result: GrounderResult
     retrieved: list[RetrievedChunk]
     retrieval_ran: bool = True
+    notice: str | None = None

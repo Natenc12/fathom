@@ -7,7 +7,21 @@ fixtures every suite may need live at the root.
 
 from __future__ import annotations
 
+import os
+
 import pytest
+
+
+def pytest_configure(config):
+    """Pin the search model's folder before any test moves HOME.
+
+    The merge check sets `GCT_MODEL_DIR=~/.cache/gct-models`, and many tests point HOME at a
+    temporary folder. Left as written, `~` would then name the temporary home, and the model would
+    be "missing" in exactly the tests that need it.
+    """
+    from gct.search import model
+
+    os.environ[model.MODEL_DIR_ENV] = str(model.default_root().absolute())
 
 
 def pytest_collection_modifyitems(items):
@@ -40,3 +54,27 @@ def live_claude_generator():
     from gct.providers.claude import ClaudeGeneration
 
     return ClaudeGeneration()
+
+
+@pytest.fixture
+def search_model():
+    """The pinned search model (#281), loaded as the tutor loads it.
+
+    Skips without it locally; with `GCT_REQUIRE_MODEL=1`, as the merge check sets, a missing model
+    fails instead. Tests whose results depend on search by meaning take it, so they never quietly
+    run on the keyword-only fallback.
+    """
+    from gct.search import meaning, model
+
+    try:
+        return meaning.load_model()
+    except model.ModelMissingError:
+        if os.environ.get("GCT_REQUIRE_MODEL") == "1":
+            raise
+        pytest.skip("needs the search model: run `uv run python -m gct.search.model` first")
+
+
+@pytest.fixture
+def no_search_model(tmp_path_factory, monkeypatch):
+    """Point the tutor at an empty model folder, so search by meaning is off (#282)."""
+    monkeypatch.setenv("GCT_MODEL_DIR", str(tmp_path_factory.mktemp("no-search-model")))

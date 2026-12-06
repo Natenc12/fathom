@@ -1,0 +1,406 @@
+"""Search by meaning (#282): passages prepared at import or at a class's first question, keyword
+and meaning rankings combined, a plain keyword fallback, and classes that cannot affect each other.
+
+Tests named `needs_the_model` use the real pinned model (see tests/conftest.py `search_model`).
+The rest use `Counting`, a small stand-in that turns words into numbers, or no model at all.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from collections.abc import Iterator, Sequence
+from pathlib import Path
+
+import numpy as np
+import numpy.typing as npt
+import onnxruntime
+import pytest
+from onnxruntime.capi.onnxruntime_pybind11_state import Fail
+from reportlab.pdfgen import canvas
+
+from gct.contracts import RetrievedChunk
+from gct.eval.questions import load_questions
+from gct.eval.runner import CourseFile, load_course
+from gct.ingest.parse import ParsedUnit
+from gct.library import Imported, Library, UnknownClassError, import_file, schema
+from gct.library.ask import ask
+from gct.providers.standin import StandInGeneration
+from gct.search import keyword, meaning, model
+from gct.search.combined import find
+
+SYNTHETIC = Path(__file__).resolve().parents[3] / "eval" / "synthetic"
+COURSE = load_course(SYNTHETIC / "course")
+QUESTIONS = [
+    *load_questions(SYNTHETIC / "questions.jsonl"),
+    *load_questions(SYNTHETIC / "search_questions.jsonl"),
+]
+MISSING = (
+    "Search by meaning is off because the search model is not installed, so keyword search was "
+    "used. To turn it on, run: uv run python -m gct.search.model"
+)
+FAILED_CHECK = (
+    "Search by meaning is off because the search model failed its check, so keyword search was "
+    "used. To turn it on, run: uv run python -m gct.search.model"
+)
+
+
+class Counting:
+    """A stand-in model: each word adds to one of its numbers. Counts the texts it is given."""
+
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+        self.texts.extend(texts)
+        result = np.zeros((len(texts), model.DIMENSIONS), dtype=np.float32)
+        for row, text in enumerate(texts):
+            for word in text.lower().split():
+                result[row, hashlib.sha256(word.encode()).digest()[0]] += 1.0
+            result[row] /= max(float(np.linalg.norm(result[row])), 1e-12)
+        return result
+
+
+def write_pdf(path: Path, pages: list[str]) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(612, 792))
+    for text in pages:
+        pdf.drawString(72, 700, text)
+        pdf.showPage()
+    pdf.save()
+    return path
+
+
+def missing() -> Counting:
+    raise model.ModelMissingError("The search model is not at /nowhere.")
+
+
+def failing_check() -> Counting:
+    raise model.ModelCheckError("model.onnx is not the pinned file.")
+
+
+@pytest.fixture
+def library(tmp_path: Path) -> Iterator[Library]:
+    with Library(tmp_path / "course.sqlite3") as opened:
+        yield opened
+
+
+def save(library: Library, class_id: str, course_file: CourseFile, salt: str = "") -> None:
+    library.save_document(
+        class_id,
+        course_file.file,
+        course_file.original() + salt.encode(),
+        len(course_file.pages),
+        course_file.units(),
+    )
+
+
+def course_class(library: Library, slug: str, *, name: str | None = None) -> str:
+    class_id = library.create_class(name or slug).id
+    for course_file in COURSE:
+        if course_file.class_slug == slug:
+            save(library, class_id, course_file)
+    return class_id
+
+
+def shown(chunks: list[RetrievedChunk]) -> list[tuple[str, int, str, float]]:
+    return [(c.file, c.page_or_slide, c.text, c.score) for c in chunks]
+
+
+def results(library: Library, class_id: str, slug: str, load_model) -> dict[str, object]:
+    return {
+        q.id: shown(find(library, class_id, q.question, k=10, load_model=load_model).passages)
+        for q in QUESTIONS
+        if q.class_slug == slug
+    }
+
+
+def add_to_another_class(library: Library) -> str:
+    other = library.create_class("Another class").id
+    for course_file in COURSE:
+        save(library, other, course_file, salt="another class")
+    library.save_document(
+        other,
+        "extra.pdf",
+        b"%PDF extra",
+        1,
+        [ParsedUnit("League council merchants harbour fleet amberwool decline.", "extra.pdf", 1)],
+    )
+    return other
+
+
+def test_without_the_model_adding_files_to_another_class_changes_nothing_in_this_one(library):
+    history = course_class(library, "his-140")
+    before = results(library, history, "his-140", missing)
+    assert any(before.values())
+
+    add_to_another_class(library)
+
+    assert results(library, history, "his-140", missing) == before
+
+
+def test_needs_the_model_adding_files_to_another_class_changes_nothing_in_this_one(
+    library, search_model
+):
+    history = course_class(library, "his-140")
+    before = results(library, history, "his-140", meaning.load_model)
+    assert all(before.values())
+
+    other = add_to_another_class(library)
+    assert meaning.prepare(library, other, search_model) > 0
+
+    assert results(library, history, "his-140", meaning.load_model) == before
+
+
+def test_keyword_scores_ignore_every_other_class(library):
+    history = course_class(library, "his-140")
+    before = shown(keyword.search(library, history, "How often did the League council meet?"))
+
+    add_to_another_class(library)
+
+    assert shown(keyword.search(library, history, "How often did the League council meet?")) == (
+        before
+    )
+
+
+@pytest.mark.parametrize(
+    ("load_model", "line"), [(missing, MISSING), (failing_check, FAILED_CHECK)]
+)
+def test_with_the_model_missing_or_failing_its_check_search_is_keyword_search_and_says_so(
+    library, load_model, line
+):
+    history = course_class(library, "his-140")
+    question = "How often did the League council meet?"
+
+    found = find(library, history, question, load_model=load_model)
+
+    assert found.passages == keyword.search(library, history, question)
+    assert found.passages
+    assert found.notice == line
+
+
+def test_the_answer_carries_the_fallback_line_and_still_comes(library):
+    history = course_class(library, "his-140")
+
+    asked = ask(
+        library,
+        history,
+        "How often did the League council meet?",
+        generator=StandInGeneration(),
+        load_model=missing,
+    )
+
+    assert asked.notice == MISSING
+    assert asked.retrieved and asked.result.answer_prose
+
+
+def test_a_model_that_does_not_run_falls_back_with_its_own_line(library):
+    class Broken(Counting):
+        def embed(self, texts):
+            raise model.ModelRunError("The search model did not run: onnxruntime failed")
+
+    history = course_class(library, "his-140")
+
+    found = find(library, history, "Who founded the League?", load_model=Broken)
+
+    assert found.notice == (
+        "Search by meaning is off because the search model did not run, so keyword search was used."
+    )
+    assert found.passages == keyword.search(library, history, "Who founded the League?")
+
+
+def test_with_the_model_there_is_no_fallback_line(library):
+    history = course_class(library, "his-140")
+
+    assert find(library, history, "Who founded the League?", load_model=Counting).notice is None
+
+
+def test_importing_a_file_prepares_its_passages(library, tmp_path):
+    hydrology = library.create_class("Hydrology").id
+    pdf = write_pdf(tmp_path / "lecture.pdf", ["Base flow is fed by groundwater.", "Rain."])
+    embedder = Counting()
+
+    import_file(library, hydrology, pdf, load_model=lambda: embedder)
+
+    assert len(embedder.texts) == 2
+    assert library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS) == []
+
+
+def test_an_import_with_the_model_missing_still_imports_and_the_first_question_prepares(
+    library, tmp_path
+):
+    hydrology = library.create_class("Hydrology").id
+    pdf = write_pdf(tmp_path / "lecture.pdf", ["Base flow is fed by groundwater.", "Rain."])
+
+    assert import_file(library, hydrology, pdf, load_model=missing).already_in_class is False
+    assert len(library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS)) == 2
+
+    still_missing = find(library, hydrology, "What is base flow?", load_model=missing)
+    assert still_missing.notice == MISSING
+    assert len(library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS)) == 2
+
+    embedder = Counting()
+    found = find(library, hydrology, "What is base flow?", load_model=lambda: embedder)
+    assert found.notice is None
+    assert library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS) == []
+    asked = len(embedder.texts)
+    find(library, hydrology, "What is base flow?", load_model=lambda: embedder)
+    assert len(embedder.texts) == asked + 1, "only the question is embedded the second time"
+
+
+def test_the_first_question_prepares_only_its_own_class(library):
+    history = course_class(library, "his-140")
+    hydrology = course_class(library, "hyd-210")
+
+    find(library, history, "Who founded the League?", load_model=Counting)
+
+    assert library.unprepared_passages(history, model.NAME, model.DIMENSIONS) == []
+    assert library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS)
+
+
+def test_a_passage_found_only_by_meaning_is_returned(library):
+    class Pointing(Counting):
+        def embed(self, texts):
+            vectors = np.zeros((len(texts), model.DIMENSIONS), dtype=np.float32)
+            for row, text in enumerate(texts):
+                vectors[row, 0 if "aquifer" in text or "?" in text else 1] = 1.0
+            return vectors
+
+    hydrology = library.create_class("Hydrology").id
+    library.save_document(
+        hydrology,
+        "notes.pdf",
+        b"%PDF notes",
+        2,
+        [
+            ParsedUnit("Rivers carry rain to the sea.", "notes.pdf", 1),
+            ParsedUnit("An aquifer stores water underground.", "notes.pdf", 2),
+        ],
+    )
+
+    by_words = keyword.search(library, hydrology, "Where do rivers go?")
+    found = find(library, hydrology, "Where do rivers go?", load_model=Pointing)
+
+    assert [c.page_or_slide for c in by_words] == [1]
+    assert [c.page_or_slide for c in found.passages] == [1, 2]
+
+
+def test_a_question_with_no_search_words_finds_nothing_and_asks_no_model(library):
+    history = course_class(library, "his-140")
+
+    def never() -> Counting:
+        raise AssertionError("the model was loaded")
+
+    assert find(library, history, "What is the?", load_model=never).passages == []
+    with pytest.raises(UnknownClassError):
+        find(library, "no-such-class", "What is the?", load_model=never)
+
+
+def test_deleting_a_file_deletes_its_passages_numbers(library):
+    history = course_class(library, "his-140")
+    find(library, history, "Who founded the League?", load_model=Counting)
+
+    for document in library.list_documents(history):
+        library.delete_document(history, document.id)
+
+    connection = sqlite3.connect(library.path)
+    try:
+        assert connection.execute("SELECT count(*) FROM passage_vectors").fetchone() == (0,)
+    finally:
+        connection.close()
+    assert library.check() == []
+
+
+def test_needs_the_model_a_library_from_before_282_is_searchable_by_meaning_after_the_upgrade(
+    tmp_path, monkeypatch, search_model
+):
+    path = tmp_path / "before.sqlite3"
+    with monkeypatch.context() as before_282:
+        before_282.setattr(schema, "VERSION", 2)
+        before_282.setattr(schema, "UPGRADES", {})
+        before_282.setattr(
+            schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s != schema.PASSAGE_VECTORS)
+        )
+        with Library(path) as old:
+            history = course_class(old, "his-140")
+    connection = sqlite3.connect(path)
+    try:
+        assert connection.execute("PRAGMA user_version").fetchone() == (2,)
+        assert connection.execute(
+            "SELECT count(*) FROM sqlite_schema WHERE name = 'passage_vectors'"
+        ).fetchone() == (0,)
+    finally:
+        connection.close()
+
+    question = next(q for q in QUESTIONS if q.id == "w001")
+    with Library(path) as upgraded:
+        assert upgraded.upgraded is not None
+        assert upgraded.upgraded.from_version == 2
+        by_words = keyword.search(upgraded, history, question.question)
+        found = find(upgraded, history, question.question)
+        assert found.notice is None
+    page = ("Lecture 02 Founding.pdf", 1)
+    assert page not in [(c.file, c.page_or_slide) for c in by_words]
+    assert page in [(c.file, c.page_or_slide) for c in found.passages]
+    with Library(path) as upgraded:
+        assert upgraded.unprepared_passages(history, model.NAME, model.DIMENSIONS) == []
+        assert upgraded.check() == []
+
+
+DID_NOT_RUN = (
+    "Search by meaning is off because the search model did not run, so keyword search was used."
+)
+LEAGUE = "How often did the League council meet?"
+
+
+def onnxruntime_fails(*_: object, **__: object) -> None:
+    raise Fail("[ONNXRuntimeError] : 1 : FAIL : a stand-in for a real runtime failure")
+
+
+def test_needs_the_model_onnxruntime_failing_while_preparing_falls_back_to_keywords(
+    library, tmp_path, search_model, monkeypatch
+):
+    history = course_class(library, "his-140")
+    monkeypatch.setattr(onnxruntime.InferenceSession, "run", onnxruntime_fails)
+
+    found = find(library, history, LEAGUE)
+    by_words = keyword.search(library, history, LEAGUE)
+    asked = ask(library, history, LEAGUE, generator=StandInGeneration())
+    pdf = write_pdf(tmp_path / "lecture.pdf", ["Base flow is fed by groundwater."])
+    imported = import_file(library, history, pdf)
+
+    assert found.notice == DID_NOT_RUN
+    assert found.passages == by_words
+    assert asked.notice == DID_NOT_RUN and asked.retrieved
+    assert isinstance(imported, Imported)
+    assert len(library.unprepared_passages(history, model.NAME, model.DIMENSIONS)) > 0
+
+
+def test_needs_the_model_onnxruntime_failing_on_the_question_falls_back_to_keywords(
+    library, search_model, monkeypatch
+):
+    history = course_class(library, "his-140")
+    meaning.prepare(library, history, search_model)
+    monkeypatch.setattr(onnxruntime.InferenceSession, "run", onnxruntime_fails)
+
+    found = find(library, history, LEAGUE)
+
+    assert found.notice == DID_NOT_RUN
+    assert found.passages == keyword.search(library, history, LEAGUE)
+
+
+def test_a_stored_vector_of_the_wrong_length_is_made_again_not_a_crash(library):
+    history = course_class(library, "his-140")
+    find(library, history, LEAGUE, load_model=Counting)
+    connection = sqlite3.connect(library.path)
+    try:
+        connection.execute("UPDATE passage_vectors SET vector = zeroblob(8) WHERE passage_id = 1")
+        connection.commit()
+    finally:
+        connection.close()
+    embedder = Counting()
+
+    found = find(library, history, LEAGUE, load_model=lambda: embedder)
+
+    assert found.notice is None and found.passages
+    assert len(embedder.texts) == 2, "the damaged passage and the question"
+    assert library.unprepared_passages(history, model.NAME, model.DIMENSIONS) == []

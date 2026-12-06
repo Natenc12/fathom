@@ -111,7 +111,7 @@ class Passage:
     text: str
 
 
-_OWNED_TABLES = ("classes", "documents", "pages", "passages", "passages_fts")
+_OWNED_TABLES = ("classes", "documents", "pages", "passages", "passages_fts", "passage_vectors")
 
 Shape = tuple[object, ...]
 
@@ -552,6 +552,35 @@ class Library:
                 "That passage is not in this class; it may have been deleted."
             )
         return Passage(*row)
+
+    def unprepared_passages(
+        self, class_id: str, model: str, dimensions: int
+    ) -> list[tuple[int, str]]:
+        with self._reading("The class could not be prepared for search by meaning"):
+            self._refuse_unknown_class(class_id)
+            rows = self._connection.execute(
+                "SELECT passages.id, passages.text "
+                "FROM passages JOIN documents ON documents.id = passages.document_id "
+                "LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id "
+                "AND passage_vectors.model = ? AND length(passage_vectors.vector) = ? "
+                "WHERE documents.class_id = ? AND passage_vectors.passage_id IS NULL "
+                "ORDER BY passages.id",
+                (model, 4 * dimensions, class_id),
+            ).fetchall()
+        return [(row[0], row[1]) for row in rows]
+
+    def save_vectors(self, model: str, vectors: Sequence[tuple[int, str, bytes]]) -> None:
+        with self._transaction("The class was not prepared for search by meaning"):
+            self._connection.executemany(
+                "INSERT INTO passage_vectors (passage_id, model, vector) "
+                "SELECT id, :model, :vector FROM passages WHERE id = :id AND text = :text "
+                "ON CONFLICT (passage_id) DO UPDATE "
+                "SET model = excluded.model, vector = excluded.vector",
+                [
+                    {"id": passage_id, "text": text, "model": model, "vector": vector}
+                    for passage_id, text, vector in vectors
+                ],
+            )
 
     def check(self) -> list[str]:
         try:

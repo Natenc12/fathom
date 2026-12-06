@@ -3,9 +3,17 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 2
+VERSION = 3
 
-UPGRADES: Mapping[int, tuple[str, ...]] = {}
+PASSAGE_VECTORS = """
+    CREATE TABLE passage_vectors (
+        passage_id INTEGER PRIMARY KEY REFERENCES passages (id) ON DELETE CASCADE,
+        model TEXT NOT NULL CHECK (trim(model) <> ''),
+        vector BLOB NOT NULL CHECK (length(vector) > 0 AND length(vector) % 4 = 0)
+    ) STRICT
+    """
+
+UPGRADES: Mapping[int, tuple[str, ...]] = {2: (PASSAGE_VECTORS,)}
 
 STATEMENTS = (
     """
@@ -82,4 +90,5 @@ STATEMENTS = (
         INSERT INTO passages_fts (rowid, search_text) VALUES (new.id, new.search_text);
     END
     """,
+    PASSAGE_VECTORS,
 )

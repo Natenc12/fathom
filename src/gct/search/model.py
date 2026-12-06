@@ -8,12 +8,14 @@ import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 
 import numpy as np
 import numpy.typing as npt
-import onnxruntime
 from tokenizers import Tokenizer
+
+if TYPE_CHECKING:
+    import onnxruntime
 
 MODEL_DIR_ENV = "GCT_MODEL_DIR"
 REPOSITORY = "sentence-transformers/all-MiniLM-L6-v2"
@@ -46,6 +48,7 @@ TOKENIZER = PinnedFile(
 PINNED = (MODEL, TOKENIZER)
 
 Opener = Callable[[str], BinaryIO]
+ONNXRUNTIME_WARNING = b"[W:onnxruntime:"
 
 
 class ModelError(Exception):
@@ -57,6 +60,10 @@ class ModelMissingError(ModelError):
 
 
 class ModelCheckError(ModelError):
+    pass
+
+
+class ModelRunError(ModelError):
     pass
 
 
@@ -139,19 +146,48 @@ def fetch(root: Path | None = None, *, opener: Opener = _urlopen) -> list[str]:
     return fetched
 
 
+def quietly[T](action: Callable[[], T]) -> T:
+    sys.stderr.flush()
+    saved = os.dup(2)
+    with tempfile.TemporaryFile() as caught:
+        os.dup2(caught.fileno(), 2)
+        try:
+            return action()
+        finally:
+            sys.stderr.flush()
+            os.dup2(saved, 2)
+            os.close(saved)
+            caught.seek(0)
+            kept = b"".join(line for line in caught if ONNXRUNTIME_WARNING not in line)
+            sys.stderr.write(kept.decode(errors="replace"))
+            sys.stderr.flush()
+
+
+def _start_session(model: bytes) -> onnxruntime.InferenceSession:
+    import onnxruntime
+
+    return onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"])
+
+
 class Embedder:
     def __init__(self, model: bytes, tokenizer: str) -> None:
-        self._session = onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"])
-        self._tokenizer = Tokenizer.from_str(tokenizer)
-        self._tokenizer.enable_truncation(MAX_TOKENS)
-        self._tokenizer.no_padding()
+        try:
+            self._session = quietly(lambda: _start_session(model))
+            self._tokenizer = Tokenizer.from_str(tokenizer)
+            self._tokenizer.enable_truncation(MAX_TOKENS)
+            self._tokenizer.no_padding()
+        except Exception as exc:
+            raise ModelRunError(f"The search model could not be started: {exc}") from exc
 
     def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
         if isinstance(texts, str):
             raise TypeError("Pass a list of texts, not one string.")
         result = np.zeros((len(texts), DIMENSIONS), dtype=np.float32)
         for row, text in enumerate(texts):
-            result[row] = self._embed_one(text)
+            try:
+                result[row] = self._embed_one(text)
+            except Exception as exc:
+                raise ModelRunError(f"The search model did not run: {exc}") from exc
         return result
 
     def _embed_one(self, text: str) -> npt.NDArray[np.float32]:

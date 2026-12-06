@@ -217,9 +217,8 @@ def ask_each(
 ) -> Iterator[Asked]:
     """Save the course into a fresh temporary library and ask every question there, in order.
 
-    Keyword scores depend on word counts across the whole library, so the library holds exactly
-    `course` and nothing else, and is thrown away afterwards. The same course gives the same
-    library, and so the same passages for every question, whatever order the files come in.
+    It is thrown away afterwards. A class's results depend only on its own files (#282), so the
+    same course gives the same passages for every question, whatever order the files come in.
     """
     models = generator if isinstance(generator, QuestionModels) else _Every(generator)
 

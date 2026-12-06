@@ -424,6 +424,12 @@ def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out
 
 
 def _print_answer(asked: AskResult, model: _Watched, out: TextIO) -> None:
+    _print_result(asked, model, out)
+    if asked.notice:
+        print(f"\n{asked.notice}", file=out)
+
+
+def _print_result(asked: AskResult, model: _Watched, out: TextIO) -> None:
     result = asked.result
     print(f"\n{result.state.value}: {STATE_HEADINGS[result.state]}", file=out)
     if result.state is GrounderState.ERROR:
