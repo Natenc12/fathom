@@ -13,10 +13,14 @@ import time
 from collections import Counter
 from pathlib import Path
 
+import pytest
+
 from gct.eval.questions import load_questions
 from gct.eval.runner import CourseFile, SuiteResult, load_course, run_suite
 from gct.eval.scoring import GroundingCounts, Outcome
 from gct.grounder.answer import GrounderState
+from gct.providers.claude import DEFAULT_MODEL, ClaudeGeneration
+from gct.providers.replay import Recording, Replayer, setup_of
 from gct.providers.standin import StandInGeneration
 
 SYNTHETIC = Path(__file__).resolve().parents[3] / "eval" / "synthetic"
@@ -97,6 +101,45 @@ def test_the_stand_in_totals_are_pinned_so_any_change_shows_up():
     assert suite.metrics.answer == counts(grounded=55, refusal=5, total=60), PINNED
     assert suite.metrics.partial_expected == counts(grounded=8, refusal=2, total=10), PINNED
     assert suite.metrics.refuse == counts(grounded=12, refusal=18, total=30), PINNED
+
+
+CLAUDE_PINNED = (
+    "Claude's totals, replayed from the committed recording eval/synthetic/replies/claude.json, "
+    "differ from the pinned ones (left: replayed now, right: pinned). This pin is the only check "
+    "that real answers have not got worse. If Claude was re-recorded on purpose, update the pinned "
+    "numbers in this test in the same pull request and say in its description why they changed."
+)
+
+
+@pytest.mark.usefixtures("search_model")
+def test_claude_totals_from_the_committed_recording_are_pinned_so_a_worse_one_fails():
+    recording = Recording.read(SYNTHETIC / "replies" / "claude.json")
+    suite = run_suite(
+        load_course(SYNTHETIC / "course"),
+        load_questions(SYNTHETIC / "questions.jsonl"),
+        generator=Replayer(recording, setup_of(ClaudeGeneration(model=DEFAULT_MODEL))),
+    )
+
+    replayed = {
+        "passed": (suite.passed, suite.total),
+        "cited": suite.citation_hits,
+        "forbidden": suite.forbidden_violations,
+        "errors": suite.metrics.error_count,
+        "states": dict(Counter((r.expectation, r.state.name) for r in suite.results)),
+    }
+    assert replayed == {
+        "passed": (94, 100),
+        "cited": (70, 70),
+        "forbidden": 0,
+        "errors": 0,
+        "states": {
+            ("answer", "GROUNDED"): 58,
+            ("answer", "PARTIAL"): 2,
+            ("refuse", "REFUSAL"): 26,
+            ("refuse", "PARTIAL"): 4,
+            ("partial", "PARTIAL"): 10,
+        },
+    }, CLAUDE_PINNED
 
 
 def test_the_same_course_scores_the_same_in_any_load_order():
