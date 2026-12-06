@@ -15,6 +15,7 @@ _CLASS_PASSAGES = """
     JOIN documents ON documents.id = passages.document_id
     LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id
         AND passage_vectors.model = :model
+        AND length(passage_vectors.vector) = :size
     WHERE documents.class_id = :class_id
     ORDER BY documents.filename, documents.sha256, passages.page_or_slide, passages.ordinal
 """
@@ -41,7 +42,12 @@ class ClassPassage:
 
 
 def class_passages(
-    library: Library, class_id: str, *, document_id: str | None, model: str | None
+    library: Library,
+    class_id: str,
+    *,
+    document_id: str | None,
+    model: str | None,
+    dimensions: int,
 ) -> list[ClassPassage]:
     with _snapshot(library) as connection:
         if not connection.execute("SELECT 1 FROM classes WHERE id = ?", (class_id,)).fetchone():
@@ -53,7 +59,9 @@ def class_passages(
             ).fetchone()
         ):
             raise UnknownDocumentError("That document is not in this class; refresh the list.")
-        rows = connection.execute(_CLASS_PASSAGES, {"class_id": class_id, "model": model})
+        rows = connection.execute(
+            _CLASS_PASSAGES, {"class_id": class_id, "model": model, "size": 4 * dimensions}
+        )
         return [ClassPassage(*row) for row in rows]
 
 

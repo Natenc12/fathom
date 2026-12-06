@@ -30,7 +30,7 @@ def load_model() -> Embeds:
 
 
 def prepare(library: Library, class_id: str, embedder: Embeds) -> int:
-    missing = library.unprepared_passages(class_id, model.NAME)
+    missing = library.unprepared_passages(class_id, model.NAME, model.DIMENSIONS)
     if not missing:
         return 0
     vectors = embedder.embed([text for _, text in missing])

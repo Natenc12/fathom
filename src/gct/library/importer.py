@@ -134,7 +134,7 @@ def _prepare_for_search_by_meaning(
 
     try:
         meaning.prepare(library, class_id, (load_model or meaning.load_model)())
-    except ModelError, LibraryError, RuntimeError:
+    except ModelError, LibraryError:
         pass
 
 

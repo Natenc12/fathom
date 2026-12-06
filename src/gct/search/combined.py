@@ -37,7 +37,13 @@ def find(
 ) -> Found:
     keyword.check_k(k)
     if not keyword.has_search_words(question):
-        class_passages(library, class_id, document_id=document_id, model=model.NAME)
+        class_passages(
+            library,
+            class_id,
+            document_id=document_id,
+            model=model.NAME,
+            dimensions=model.DIMENSIONS,
+        )
         return Found([])
     notice: str | None = None
     embedder: meaning.Embeds | None = None
@@ -52,18 +58,20 @@ def find(
         raise
     except LibraryError:
         notice = keyword_only_notice("this class's files could not be prepared for it")
-    except model.ModelError, RuntimeError:
+    except model.ModelError:
         notice = keyword_only_notice("the search model did not run")
     if notice is not None:
         embedder = None
 
-    passages = class_passages(library, class_id, document_id=document_id, model=model.NAME)
+    passages = class_passages(
+        library, class_id, document_id=document_id, model=model.NAME, dimensions=model.DIMENSIONS
+    )
     by_words = keyword.rank(passages, question, document_id=document_id)
     if embedder is None:
         return Found([passages[i].chunk(score) for i, score in by_words[:k]], notice)
     try:
         by_meaning = meaning.rank(passages, question, embedder, document_id=document_id)
-    except RuntimeError:
+    except model.ModelError:
         notice = keyword_only_notice("the search model did not run")
         return Found([passages[i].chunk(score) for i, score in by_words[:k]], notice)
 

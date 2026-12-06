@@ -14,14 +14,16 @@ from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
+import onnxruntime
 import pytest
+from onnxruntime.capi.onnxruntime_pybind11_state import Fail
 from reportlab.pdfgen import canvas
 
 from gct.contracts import RetrievedChunk
 from gct.eval.questions import load_questions
 from gct.eval.runner import CourseFile, load_course
 from gct.ingest.parse import ParsedUnit
-from gct.library import Library, UnknownClassError, import_file, schema
+from gct.library import Imported, Library, UnknownClassError, import_file, schema
 from gct.library.ask import ask
 from gct.providers.standin import StandInGeneration
 from gct.search import keyword, meaning, model
@@ -44,17 +46,17 @@ FAILED_CHECK = (
 
 
 class Counting:
-    """A stand-in model: each word adds to one of 64 numbers. Counts the texts it is given."""
+    """A stand-in model: each word adds to one of its numbers. Counts the texts it is given."""
 
     def __init__(self) -> None:
         self.texts: list[str] = []
 
     def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
         self.texts.extend(texts)
-        result = np.zeros((len(texts), 64), dtype=np.float32)
+        result = np.zeros((len(texts), model.DIMENSIONS), dtype=np.float32)
         for row, text in enumerate(texts):
             for word in text.lower().split():
-                result[row, hashlib.sha256(word.encode()).digest()[0] % 64] += 1.0
+                result[row, hashlib.sha256(word.encode()).digest()[0]] += 1.0
             result[row] /= max(float(np.linalg.norm(result[row])), 1e-12)
         return result
 
@@ -194,7 +196,7 @@ def test_the_answer_carries_the_fallback_line_and_still_comes(library):
 def test_a_model_that_does_not_run_falls_back_with_its_own_line(library):
     class Broken(Counting):
         def embed(self, texts):
-            raise RuntimeError("onnxruntime failed")
+            raise model.ModelRunError("The search model did not run: onnxruntime failed")
 
     history = course_class(library, "his-140")
 
@@ -220,7 +222,7 @@ def test_importing_a_file_prepares_its_passages(library, tmp_path):
     import_file(library, hydrology, pdf, load_model=lambda: embedder)
 
     assert len(embedder.texts) == 2
-    assert library.unprepared_passages(hydrology, model.NAME) == []
+    assert library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS) == []
 
 
 def test_an_import_with_the_model_missing_still_imports_and_the_first_question_prepares(
@@ -230,16 +232,16 @@ def test_an_import_with_the_model_missing_still_imports_and_the_first_question_p
     pdf = write_pdf(tmp_path / "lecture.pdf", ["Base flow is fed by groundwater.", "Rain."])
 
     assert import_file(library, hydrology, pdf, load_model=missing).already_in_class is False
-    assert len(library.unprepared_passages(hydrology, model.NAME)) == 2
+    assert len(library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS)) == 2
 
     still_missing = find(library, hydrology, "What is base flow?", load_model=missing)
     assert still_missing.notice == MISSING
-    assert len(library.unprepared_passages(hydrology, model.NAME)) == 2
+    assert len(library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS)) == 2
 
     embedder = Counting()
     found = find(library, hydrology, "What is base flow?", load_model=lambda: embedder)
     assert found.notice is None
-    assert library.unprepared_passages(hydrology, model.NAME) == []
+    assert library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS) == []
     asked = len(embedder.texts)
     find(library, hydrology, "What is base flow?", load_model=lambda: embedder)
     assert len(embedder.texts) == asked + 1, "only the question is embedded the second time"
@@ -251,16 +253,16 @@ def test_the_first_question_prepares_only_its_own_class(library):
 
     find(library, history, "Who founded the League?", load_model=Counting)
 
-    assert library.unprepared_passages(history, model.NAME) == []
-    assert library.unprepared_passages(hydrology, model.NAME)
+    assert library.unprepared_passages(history, model.NAME, model.DIMENSIONS) == []
+    assert library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS)
 
 
 def test_a_passage_found_only_by_meaning_is_returned(library):
     class Pointing(Counting):
         def embed(self, texts):
-            vectors = np.zeros((len(texts), 2), dtype=np.float32)
+            vectors = np.zeros((len(texts), model.DIMENSIONS), dtype=np.float32)
             for row, text in enumerate(texts):
-                vectors[row] = [1.0, 0.0] if "aquifer" in text or "?" in text else [0.0, 1.0]
+                vectors[row, 0 if "aquifer" in text or "?" in text else 1] = 1.0
             return vectors
 
     hydrology = library.create_class("Hydrology").id
@@ -340,5 +342,65 @@ def test_needs_the_model_a_library_from_before_282_is_searchable_by_meaning_afte
     assert page not in [(c.file, c.page_or_slide) for c in by_words]
     assert page in [(c.file, c.page_or_slide) for c in found.passages]
     with Library(path) as upgraded:
-        assert upgraded.unprepared_passages(history, model.NAME) == []
+        assert upgraded.unprepared_passages(history, model.NAME, model.DIMENSIONS) == []
         assert upgraded.check() == []
+
+
+DID_NOT_RUN = (
+    "Search by meaning is off because the search model did not run, so keyword search was used."
+)
+LEAGUE = "How often did the League council meet?"
+
+
+def onnxruntime_fails(*_: object, **__: object) -> None:
+    raise Fail("[ONNXRuntimeError] : 1 : FAIL : a stand-in for a real runtime failure")
+
+
+def test_needs_the_model_onnxruntime_failing_while_preparing_falls_back_to_keywords(
+    library, tmp_path, search_model, monkeypatch
+):
+    history = course_class(library, "his-140")
+    monkeypatch.setattr(onnxruntime.InferenceSession, "run", onnxruntime_fails)
+
+    found = find(library, history, LEAGUE)
+    by_words = keyword.search(library, history, LEAGUE)
+    asked = ask(library, history, LEAGUE, generator=StandInGeneration())
+    pdf = write_pdf(tmp_path / "lecture.pdf", ["Base flow is fed by groundwater."])
+    imported = import_file(library, history, pdf)
+
+    assert found.notice == DID_NOT_RUN
+    assert found.passages == by_words
+    assert asked.notice == DID_NOT_RUN and asked.retrieved
+    assert isinstance(imported, Imported)
+    assert len(library.unprepared_passages(history, model.NAME, model.DIMENSIONS)) > 0
+
+
+def test_needs_the_model_onnxruntime_failing_on_the_question_falls_back_to_keywords(
+    library, search_model, monkeypatch
+):
+    history = course_class(library, "his-140")
+    meaning.prepare(library, history, search_model)
+    monkeypatch.setattr(onnxruntime.InferenceSession, "run", onnxruntime_fails)
+
+    found = find(library, history, LEAGUE)
+
+    assert found.notice == DID_NOT_RUN
+    assert found.passages == keyword.search(library, history, LEAGUE)
+
+
+def test_a_stored_vector_of_the_wrong_length_is_made_again_not_a_crash(library):
+    history = course_class(library, "his-140")
+    find(library, history, LEAGUE, load_model=Counting)
+    connection = sqlite3.connect(library.path)
+    try:
+        connection.execute("UPDATE passage_vectors SET vector = zeroblob(8) WHERE passage_id = 1")
+        connection.commit()
+    finally:
+        connection.close()
+    embedder = Counting()
+
+    found = find(library, history, LEAGUE, load_model=lambda: embedder)
+
+    assert found.notice is None and found.passages
+    assert len(embedder.texts) == 2, "the damaged passage and the question"
+    assert library.unprepared_passages(history, model.NAME, model.DIMENSIONS) == []

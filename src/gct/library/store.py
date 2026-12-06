@@ -553,17 +553,19 @@ class Library:
             )
         return Passage(*row)
 
-    def unprepared_passages(self, class_id: str, model: str) -> list[tuple[int, str]]:
+    def unprepared_passages(
+        self, class_id: str, model: str, dimensions: int
+    ) -> list[tuple[int, str]]:
         with self._reading("The class could not be prepared for search by meaning"):
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
                 "SELECT passages.id, passages.text "
                 "FROM passages JOIN documents ON documents.id = passages.document_id "
                 "LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id "
-                "AND passage_vectors.model = ? "
+                "AND passage_vectors.model = ? AND length(passage_vectors.vector) = ? "
                 "WHERE documents.class_id = ? AND passage_vectors.passage_id IS NULL "
                 "ORDER BY passages.id",
-                (model, class_id),
+                (model, 4 * dimensions, class_id),
             ).fetchall()
         return [(row[0], row[1]) for row in rows]
 

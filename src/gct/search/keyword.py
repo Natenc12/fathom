@@ -37,7 +37,7 @@ def search(
     document_id: str | None = None,
 ) -> list[RetrievedChunk]:
     check_k(k)
-    passages = class_passages(library, class_id, document_id=document_id, model=None)
+    passages = class_passages(library, class_id, document_id=document_id, model=None, dimensions=0)
     ranked = rank(passages, question, document_id=document_id)
     return [passages[index].chunk(score) for index, score in ranked[:k]]
 

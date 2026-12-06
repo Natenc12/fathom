@@ -60,6 +60,10 @@ class ModelCheckError(ModelError):
     pass
 
 
+class ModelRunError(ModelError):
+    pass
+
+
 def default_root() -> Path:
     chosen = os.environ.get(MODEL_DIR_ENV)
     if chosen:
@@ -141,17 +145,23 @@ def fetch(root: Path | None = None, *, opener: Opener = _urlopen) -> list[str]:
 
 class Embedder:
     def __init__(self, model: bytes, tokenizer: str) -> None:
-        self._session = onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"])
-        self._tokenizer = Tokenizer.from_str(tokenizer)
-        self._tokenizer.enable_truncation(MAX_TOKENS)
-        self._tokenizer.no_padding()
+        try:
+            self._session = onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"])
+            self._tokenizer = Tokenizer.from_str(tokenizer)
+            self._tokenizer.enable_truncation(MAX_TOKENS)
+            self._tokenizer.no_padding()
+        except Exception as exc:
+            raise ModelRunError(f"The search model could not be started: {exc}") from exc
 
     def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
         if isinstance(texts, str):
             raise TypeError("Pass a list of texts, not one string.")
         result = np.zeros((len(texts), DIMENSIONS), dtype=np.float32)
         for row, text in enumerate(texts):
-            result[row] = self._embed_one(text)
+            try:
+                result[row] = self._embed_one(text)
+            except Exception as exc:
+                raise ModelRunError(f"The search model did not run: {exc}") from exc
         return result
 
     def _embed_one(self, text: str) -> npt.NDArray[np.float32]:
