@@ -1,23 +1,3 @@
-"""Run an eval suite end to end: load a text course, ask every question, score the answers (#199).
-
-Two halves, split on purpose (owner's choice at the #199 plan):
-
-  - `score_answers` is pure. It takes the questions and one `AskResult` per question and returns
-    per-question results and totals. No storage, no models. Every rule it applies lives in
-    `gct.eval.scoring`; this module only assembles them.
-  - `run_suite` is the thin "load and ask" half. It saves the course into a fresh temporary
-    library through the library's own save, asks every question through the library (#230) with
-    the model it is handed, and calls `score_answers`.
-
-The model can also be a recorder or a replayer (#198), which answers each question from its own
-recorded replies. A replay miss is never scored: `run_suite` raises `ReplayMissed`, naming every
-question that missed, because the answer checker would otherwise score it as an ordinary ERROR.
-
-The course enters as TEXT, never as PDFs, so a PDF-library upgrade cannot change what the model
-is shown. A course directory holds one JSON file per course file:
-`{"class": "<slug>", "file": "<name>", "pages": ["page 1 text", ...]}`.
-"""
-
 from __future__ import annotations
 
 import json
@@ -57,27 +37,22 @@ from gct.search import search as keyword_search
 
 @dataclass(frozen=True)
 class CourseFile:
-    """One course file as text: its class, its file name, and its pages in order (page 1 first)."""
-
     class_slug: str
     file: str
     pages: tuple[str, ...]
 
     def units(self) -> list[ParsedUnit]:
-        """The pages as the `ParsedUnit`s a parser would have produced, numbered from 1."""
         return [
             ParsedUnit(text=text, file=self.file, page_or_slide=number)
             for number, text in enumerate(self.pages, start=1)
         ]
 
     def original(self) -> bytes:
-        """The course file's own text, as the bytes the library stores and fingerprints."""
         row = {"class": self.class_slug, "file": self.file, "pages": list(self.pages)}
         return json.dumps(row, ensure_ascii=False, sort_keys=True).encode("utf-8")
 
 
 def load_course(directory: str | Path) -> list[CourseFile]:
-    """Read every `*.json` course file under `directory` (any depth), in sorted path order."""
     files: list[CourseFile] = []
     for path in sorted(Path(directory).rglob("*.json")):
         row = json.loads(path.read_text(encoding="utf-8"))
@@ -94,8 +69,6 @@ def load_course(directory: str | Path) -> list[CourseFile]:
 
 @dataclass(frozen=True)
 class QuestionResult:
-    """One question's scored outcome. Each signal stays separate; `passed` combines two of them."""
-
     question_id: str
     expectation: str
     state: GrounderState
@@ -107,14 +80,11 @@ class QuestionResult:
 
     @property
     def passed(self) -> bool:
-        """The state scored PASS and the prose has every required word and no forbidden one."""
         return self.outcome is Outcome.PASS and self.strings.ok
 
 
 @dataclass(frozen=True)
 class SuiteResult:
-    """Every question's result plus the totals. Counts, not just rates, so noise stays visible."""
-
     results: tuple[QuestionResult, ...]
     metrics: EvalMetrics
     attribution: AttributionTotals
@@ -129,24 +99,17 @@ class SuiteResult:
 
     @property
     def citation_hits(self) -> tuple[int, int]:
-        """(hits, applicable): answers citing an expected page, over questions that have one."""
         applicable = [r.citation_hit for r in self.results if r.citation_hit is not None]
         return sum(applicable), len(applicable)
 
     @property
     def forbidden_violations(self) -> int:
-        """Answers that contained a forbidden word (for example a prompt-injection marker)."""
         return sum(1 for r in self.results if r.strings.forbidden_found)
 
 
 def score_answers(
     questions: Sequence[EvalQuestion], answers: Mapping[str, AskResult]
 ) -> SuiteResult:
-    """Score one `AskResult` per question, keyed by question id. Pure: no database, no models.
-
-    A question with no answer is an error, not a skip: a suite that silently loses questions
-    reports a clean rate over a set that quietly shrank.
-    """
     missing = [q.id for q in questions if q.id not in answers]
     if missing:
         raise ValueError(f"no answer for question(s): {', '.join(missing)}")
@@ -215,11 +178,6 @@ def ask_each(
     generator: Generation | QuestionModels,
     k: int = DEFAULT_K,
 ) -> Iterator[Asked]:
-    """Save the course into a fresh temporary library and ask every question there, in order.
-
-    It is thrown away afterwards. A class's results depend only on its own files (#282), so the
-    same course gives the same passages for every question, whatever order the files come in.
-    """
     models = generator if isinstance(generator, QuestionModels) else _Every(generator)
 
     with _course_library(course, questions) as (library, class_ids):
@@ -305,7 +263,6 @@ def run_suite(
     generator: Generation | QuestionModels,
     k: int = DEFAULT_K,
 ) -> SuiteResult:
-    """Ask every question (see `ask_each`) and score it all."""
     return score_answers(questions, ask_all(course, questions, generator=generator, k=k))
 
 
