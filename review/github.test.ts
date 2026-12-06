@@ -37,7 +37,6 @@ function answer(overrides: Record<string, unknown>, tickets: unknown[]): unknown
 					baseRefName: "main",
 					baseRef: { target: { oid: "main1" } },
 					closingIssuesReferences: { nodes: tickets },
-					comments: { nodes: [] },
 					...overrides,
 				},
 			},
@@ -69,18 +68,7 @@ test("a pull request is read from GitHub's answer", () => {
 		tickets: [{ number: 12, signedOff: true, editedAfterSignOff: false }],
 		ticketsHere: [12],
 		ticketText: "Show the total\n\n## Decisions\n- Totals are shown in euros.",
-		ruledForTheOwner: false,
 	});
-});
-
-test("only a review comment by GitHub Actions counts as a ruling that the pull request is for the owner", () => {
-	const said = (login: string, body: string): unknown =>
-		answer({ comments: { nodes: [{ author: { login }, body }] } }, []);
-
-	assert.equal(pullRequestFrom(said("github-actions", "## Review: for the owner\n\nx")).ruledForTheOwner, true);
-	assert.equal(pullRequestFrom(said("owner", "## Review: for the owner\n\nx")).ruledForTheOwner, false);
-	assert.equal(pullRequestFrom(said("github-actions", "## Review: denied\n\nx")).ruledForTheOwner, false);
-	assert.throws(() => pullRequestFrom(answer({ comments: undefined }, [])));
 });
 
 test("a draft, a conflict and a state GitHub has not worked out are all read", () => {
@@ -185,7 +173,7 @@ test("the state of the checks is read from the run named check", () => {
 test("the facts put the pull request and both sets of checks together", () => {
 	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
 
-	assert.deepEqual(factsFrom(pullRequest, "abc123", passed, runs(), mergedPassed), {
+	assert.deepEqual(factsFrom(pullRequest, "abc123", passed, runs(), mergedPassed, "main"), {
 		reviewedCommitIsNewest: true,
 		draft: false,
 		mergeable: "mergeable",
@@ -193,6 +181,7 @@ test("the facts put the pull request and both sets of checks together", () => {
 		mainCheck: "missing",
 		mergedCheck: "success",
 		mainMovedSinceMergedCheck: false,
+		baseIsTheReviewedOne: true,
 		tickets: [{ number: 12, signedOff: true, editedAfterSignOff: false }],
 	});
 });
@@ -201,7 +190,7 @@ test("a commit pushed after the review is noticed", () => {
 	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
 
 	assert.equal(
-		factsFrom(pullRequest, "older", passed, passed, mergedPassed).reviewedCommitIsNewest,
+		factsFrom(pullRequest, "older", passed, passed, mergedPassed, "main").reviewedCommitIsNewest,
 		false,
 	);
 });
@@ -210,7 +199,7 @@ test("checks that have not started on the newest commit count as still running",
 	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
 
 	assert.equal(
-		factsFrom(pullRequest, "abc123", runs(), passed, mergedPassed).check,
+		factsFrom(pullRequest, "abc123", runs(), passed, mergedPassed, "main").check,
 		"pending",
 	);
 });
@@ -231,7 +220,7 @@ test("a main branch that moved on after the merged checks ran is noticed", () =>
 	);
 
 	assert.equal(
-		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed)
+		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main")
 			.mainMovedSinceMergedCheck,
 		true,
 	);
@@ -239,7 +228,20 @@ test("a main branch that moved on after the merged checks ran is noticed", () =>
 		factsFrom(pullRequest, "abc123", passed, passed, {
 			result: "success",
 			testedMain: "main2",
-		}).mainMovedSinceMergedCheck,
+		}, "main").mainMovedSinceMergedCheck,
 		false,
+	);
+});
+
+test("a pull request retargeted after its review is noticed", () => {
+	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
+
+	assert.equal(
+		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "feature").baseIsTheReviewedOne,
+		false,
+	);
+	assert.equal(
+		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main").baseIsTheReviewedOne,
+		true,
 	);
 });

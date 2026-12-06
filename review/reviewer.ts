@@ -11,67 +11,41 @@ export interface Finding {
 	explanation: string;
 }
 
-export interface Ruling {
-	changes: boolean;
-	why: string;
-}
-
 export interface Review {
 	findings: Finding[];
-	howTheOwnerWorks: Ruling;
 }
 
 export type Outcome =
-	| {
-			kind: "pass";
-			withoutTheOwner: { files: string[]; why: string } | null;
-	  }
+	| { kind: "pass" }
 	| { kind: "deny"; close: boolean; findings: Finding[] }
 	| { kind: "ask"; findings: Finding[] }
 	| {
 			kind: "owner";
 			files: string[];
-			changesTheRules: boolean;
-			why: string;
 			findings: Finding[];
 	  };
 
-const alwaysOwnerOnly = [
-	".board/",
-	".github/",
-	"checks/",
-	"review/",
-	"eslint.config.ts",
-	"tsconfig.json",
-];
+const guardsTheRules = [".board/", ".github/", "review/", "checks/"];
 
-const alwaysTheOwnersPaths = [".board/", ".github/", "review/", "checks/project.ts"];
-
-export const stillTheOwners =
-	"An earlier review sent this pull request to the owner, and a later push does not take that back.";
-
-function ownerOnlyNote(ownerOnly: readonly string[]): string[] {
-	if (ownerOnly.length === 0) {
+function forTheOwnerNote(files: readonly string[]): string[] {
+	if (files.length === 0) {
 		return [];
 	}
 	return [
 		"",
-		"This pull request changes files that only the owner may change:",
+		"This pull request changes the rules, or the files that guard them, so only the owner can merge it:",
 		"",
-		...ownerOnly.map((file) => `- ${file}`),
+		...files.map((file) => `- ${file}`),
 		"",
-		"Whether those files may change without the owner is settled by your ruling in `howTheOwnerWorks`, not by a finding. Do not report a finding only because one of them changed.",
+		"Do not report a finding only because one of them changed.",
 		"The files in `rules/` are the rules as this pull request leaves them.",
 		"Still report a defect inside those files, and any check they weaken.",
 	];
 }
 
-const howTheOwnerWorksRubric =
-	"A change keeps how the owner works the same when it only fixes something so it does what its documentation already says, makes a check stricter, adds tests, restructures code without changing what it does, makes a script more robust, or rewords text without changing its meaning. A change alters how the owner works when it changes any of these: what the owner is asked, shown or has to do; who decides what (the owner, the vision or the board); what the factory does on its own, or stops doing; anything that lets through what was stopped before, such as a check, a test, a review requirement, a list of protected files or a limit; or these rules about what needs the owner. When unsure, it alters how the owner works.";
-
 export function instructions(
 	settings: ProjectSettings,
-	ownerOnly: readonly string[] = [],
+	forOwner: readonly string[] = [],
 ): string {
 	return [
 		"You are the reviewer of a pull request. Your job is to find a reason to turn it down.",
@@ -86,19 +60,16 @@ export function instructions(
 		"",
 		"A choice is anything a person using the product would notice.",
 		...settings.reviewerNotes,
-		...ownerOnlyNote(ownerOnly),
+		...forTheOwnerNote(forOwner),
 		"",
 		"Look for a problem under each of four requirements:",
 		"",
 		"- `against`: the change makes a choice the rules rule out. It conflicts with a principle, or it is listed under Later or Out. As evidence, quote the line it conflicts with.",
-		"- `unsettled`: the change makes a choice that nothing settles. A choice is settled when a line in the rules supports it, when the ticket's Decisions section states it, or when the rules hand that kind of choice to the builder. A choice listed under Undecided is unsettled. So is a choice no line mentions, and a choice where you cannot tell whether a line supports it. Do not settle it yourself in either direction: the owner rules on it. As evidence, name the choice and say what you looked for.",
+		"- `unsettled`: the change makes a choice that nothing settles. A choice is settled when a line in the rules supports it, when the ticket's Decisions section states it, or when the rules hand that kind of choice to the builder. A choice listed under Undecided is unsettled. So is a choice no line mentions, and a choice where you cannot tell whether a line supports it. Do not settle it yourself in either direction: the board settles it by recording a (board) decision in the ticket, or, when the choice is listed under Undecided or conflicts with the rules, by proposing a change to the rules for the owner. As evidence, name the choice and say what you looked for.",
 		"- `defect`: the change must do what its description and its names say. Look for wrong behaviour, missing cases, and tests that would still pass if the code were broken. As evidence, give the file and the lines.",
 		"- `check`: the change must not weaken a check to get through. That covers a deleted or loosened test, a relaxed lint or type rule, and a widened list of allowed files. As evidence, give the file and the lines.",
 		"",
 		"Return one finding for each problem. Return an empty list only when you have looked under all four requirements and found nothing.",
-		"",
-		"Then rule on whether the change alters how the owner works, in `howTheOwnerWorks`: set `changes` to true or false, and give your reason in `why`.",
-		howTheOwnerWorksRubric,
 	].join("\n");
 }
 
@@ -118,17 +89,8 @@ export const reviewSchema = {
 				additionalProperties: false,
 			},
 		},
-		howTheOwnerWorks: {
-			type: "object",
-			properties: {
-				changes: { type: "boolean" },
-				why: { type: "string" },
-			},
-			required: ["changes", "why"],
-			additionalProperties: false,
-		},
 	},
-	required: ["findings", "howTheOwnerWorks"],
+	required: ["findings"],
 	additionalProperties: false,
 };
 
@@ -139,7 +101,10 @@ const requirementTitle: Record<Requirement, string> = {
 	check: "Weakens a check",
 };
 
-function isOwnerOnly(file: string, protectedPaths: readonly string[]): boolean {
+function isUnder(file: string, protectedPaths: readonly string[]): boolean {
+	if (file === ".gitattributes" || file.endsWith("/.gitattributes")) {
+		return true;
+	}
 	return protectedPaths.some((protectedPath) =>
 		protectedPath.endsWith("/")
 			? file.startsWith(protectedPath)
@@ -150,29 +115,17 @@ function isOwnerOnly(file: string, protectedPaths: readonly string[]): boolean {
 export function rulesCommit(
 	base: string,
 	head: string,
-	ownerOnly: readonly string[],
+	forOwner: readonly string[],
 ): string {
-	return ownerOnly.length > 0 ? head : base;
+	return forOwner.length > 0 ? head : base;
 }
 
-export function ownerOnlyFiles(
+export function forTheOwner(
 	changed: readonly string[],
 	settings: ProjectSettings,
 ): string[] {
-	const protectedPaths = [
-		...settings.ruleFiles,
-		...alwaysOwnerOnly,
-		...settings.ownerOnly,
-	];
-	return changed.filter((file) => isOwnerOnly(file, protectedPaths));
-}
-
-export function alwaysTheOwners(
-	changed: readonly string[],
-	settings: ProjectSettings,
-): string[] {
-	const protectedPaths = [...settings.ruleFiles, ...alwaysTheOwnersPaths];
-	return changed.filter((file) => isOwnerOnly(file, protectedPaths));
+	const protectedPaths = [...settings.ruleFiles, ...guardsTheRules];
+	return changed.filter((file) => isUnder(file, protectedPaths));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -200,26 +153,7 @@ function parseFinding(value: unknown): Finding {
 	return { requirement, evidence, explanation };
 }
 
-function parseRuling(value: unknown): Ruling {
-	if (!isRecord(value)) {
-		throw new TypeError(
-			"The reviewer finished without ruling on whether the change alters how the owner works, so there is no verdict. That is not a pass.",
-		);
-	}
-	const { changes, why } = value;
-	if (
-		typeof changes !== "boolean" ||
-		typeof why !== "string" ||
-		why.trim() === ""
-	) {
-		throw new TypeError(
-			"The reviewer's ruling on how the owner works needs a yes or no and a reason, so there is no verdict. That is not a pass.",
-		);
-	}
-	return { changes, why };
-}
-
-export const reviewerModels = ["fable", "opus"] as const;
+export const reviewerModels = ["opus"] as const;
 
 export function hitItsLimit(output: string): boolean {
 	let answer: unknown;
@@ -278,43 +212,18 @@ export function reviewFromAnswer(answer: unknown): Review {
 	}
 	return {
 		findings: structured["findings"].map(parseFinding),
-		howTheOwnerWorks: parseRuling(structured["howTheOwnerWorks"]),
 	};
 }
 
 export function decide(
-	{ findings, howTheOwnerWorks }: Review,
-	ownerOnly: readonly string[],
-	settings: ProjectSettings,
-	ruledForTheOwnerBefore = false,
+	{ findings }: Review,
+	forOwner: readonly string[],
 ): Outcome {
-	const changesTheRules = alwaysTheOwners(ownerOnly, settings).length > 0;
-	if (ruledForTheOwnerBefore && !changesTheRules) {
-		return {
-			kind: "owner",
-			files: [...ownerOnly],
-			changesTheRules,
-			why: stillTheOwners,
-			findings,
-		};
-	}
-	if (changesTheRules || (ownerOnly.length > 0 && howTheOwnerWorks.changes)) {
-		return {
-			kind: "owner",
-			files: [...ownerOnly],
-			changesTheRules,
-			why: howTheOwnerWorks.why,
-			findings,
-		};
+	if (forOwner.length > 0) {
+		return { kind: "owner", files: [...forOwner], findings };
 	}
 	if (findings.length === 0) {
-		return {
-			kind: "pass",
-			withoutTheOwner:
-				ownerOnly.length > 0
-					? { files: [...ownerOnly], why: howTheOwnerWorks.why }
-					: null,
-		};
+		return { kind: "pass" };
 	}
 	if (findings.every((finding) => finding.requirement === "unsettled")) {
 		return { kind: "ask", findings };
@@ -355,7 +264,7 @@ export function leavesNothingToFix(outcome: Outcome): boolean {
 }
 
 export function leavesAComment(outcome: Outcome): boolean {
-	return outcome.kind !== "pass" || outcome.withoutTheOwner !== null;
+	return outcome.kind !== "pass";
 }
 
 function fileList(files: readonly string[]): string {
@@ -365,15 +274,6 @@ function fileList(files: readonly string[]): string {
 export function comment(outcome: Outcome): string {
 	switch (outcome.kind) {
 		case "pass":
-			if (outcome.withoutTheOwner !== null) {
-				return [
-					"## Review: passed without the owner",
-					"This pull request changes files that only the owner could change before:",
-					fileList(outcome.withoutTheOwner.files),
-					"The reviewer ruled that it does not change how the owner works, and found no reason to turn it down, so it goes to the merge gate like any other change. The reviewer's reason:",
-					quoted(outcome.withoutTheOwner.why),
-				].join("\n\n");
-			}
 			return [
 				"## Review: passed",
 				"",
@@ -384,17 +284,10 @@ export function comment(outcome: Outcome): string {
 				[
 					forTheOwnerHeading,
 					"",
-					"This pull request changes files that only the owner may change:",
+					"This pull request changes the rules, or the files that guard them, so only the owner can merge it:",
 					"",
 					fileList(outcome.files),
 				].join("\n"),
-				outcome.changesTheRules
-					? "It changes the rules, or the review and merge gate that hold them, so only the owner can merge it."
-					: [
-							"The reviewer ruled that it changes how the owner works, so only the owner can merge it:",
-							"",
-							quoted(outcome.why),
-						].join("\n"),
 				outcome.findings.length === 0
 					? "The reviewer read the whole change and found no reason to turn it down."
 					: "The reviewer read the whole change and found these reasons to turn it down. Fix them and push again.",
@@ -403,8 +296,8 @@ export function comment(outcome: Outcome): string {
 			].join("\n\n");
 		case "ask":
 			return [
-				"## Review: needs the owner",
-				"This pull request makes a choice that neither the rules nor its ticket settle. The reviewer does not settle it either. The owner rules on it, and a ruling that will come up again belongs in the vision.",
+				"## Review: needs a decision",
+				"This pull request makes a choice that neither the rules nor its ticket settle. The reviewer does not settle it either. The board settles each choice by recording a (board) decision in the ticket's Decisions section, then pushes again. A choice listed under Undecided, or one that conflicts with the rules, goes to the owner as a proposed change to the rules instead.",
 				...outcome.findings.map(findingSection),
 			].join("\n\n");
 		case "deny":

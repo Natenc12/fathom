@@ -75,7 +75,7 @@ jobs:
         run: REVIEW_COMMENT_FILE="$RUNNER_TEMP/review-comment.md" node review/run.ts review "$BASE" "$HEAD"
       - if: steps.review.outputs.comment == 'true'
         run: gh pr comment "$PULL_REQUEST" --body-file "$RUNNER_TEMP/review-comment.md"
-      - if: steps.review.outputs.outcome == 'ask' || steps.review.outputs.outcome == 'owner'
+      - if: steps.review.outputs.outcome == 'owner'
         run: gh api --silent --method POST "repos/${GH_REPO}/issues/${PULL_REQUEST}/labels" -f "labels[]=${NEEDS_OWNER}"
       - if: steps.review.outputs.close == 'true'
         run: gh pr close "$PULL_REQUEST"
@@ -132,7 +132,5 @@ jobs:
           for ticket in $TICKETS; do
             gh issue close "$ticket" --reason completed
           done
-      - if: steps.gate.outputs.outcome == 'owner'
-        run: gh api --silent --method POST "repos/${GH_REPO}/issues/${PULL_REQUEST}/labels" -f "labels[]=${NEEDS_OWNER}"
-      - if: steps.gate.outputs.outcome == 'owner' || steps.gate.outputs.outcome == 'builder'
+      - if: steps.gate.outputs.outcome == 'builder'
         run: exit 1
