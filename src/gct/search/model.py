@@ -1,0 +1,194 @@
+from __future__ import annotations
+
+import hashlib
+import os
+import sys
+import tempfile
+import urllib.request
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import BinaryIO
+
+import numpy as np
+import numpy.typing as npt
+import onnxruntime
+from tokenizers import Tokenizer
+
+MODEL_DIR_ENV = "GCT_MODEL_DIR"
+REPOSITORY = "sentence-transformers/all-MiniLM-L6-v2"
+REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+NAME = f"all-MiniLM-L6-v2@{REVISION[:12]}"
+DIMENSIONS = 384
+MAX_TOKENS = 256
+
+
+@dataclass(frozen=True)
+class PinnedFile:
+    remote: str
+    local: str
+    size: int
+    sha256: str
+
+
+MODEL = PinnedFile(
+    remote="onnx/model_qint8_arm64.onnx",
+    local="model.onnx",
+    size=23_026_053,
+    sha256="4278337fd0ff3c68bfb6291042cad8ab363e1d9fbc43dcb499fe91c871902474",
+)
+TOKENIZER = PinnedFile(
+    remote="tokenizer.json",
+    local="tokenizer.json",
+    size=466_247,
+    sha256="be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037",
+)
+PINNED = (MODEL, TOKENIZER)
+
+Opener = Callable[[str], BinaryIO]
+
+
+class ModelError(Exception):
+    pass
+
+
+class ModelMissingError(ModelError):
+    pass
+
+
+class ModelCheckError(ModelError):
+    pass
+
+
+def default_root() -> Path:
+    chosen = os.environ.get(MODEL_DIR_ENV)
+    if chosen:
+        return Path(chosen).expanduser()
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Grounded Class Tutor" / "models"
+    cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(cache) / "grounded-class-tutor" / "models"
+
+
+def model_dir(root: Path | None = None) -> Path:
+    return (root if root is not None else default_root()) / NAME
+
+
+def url(pinned: PinnedFile) -> str:
+    return f"https://huggingface.co/{REPOSITORY}/resolve/{REVISION}/{pinned.remote}"
+
+
+def _check(pinned: PinnedFile, data: bytes, where: str) -> None:
+    if len(data) != pinned.size or hashlib.sha256(data).hexdigest() != pinned.sha256:
+        raise ModelCheckError(
+            f"{where} is not the pinned {pinned.remote} of {REPOSITORY} at {REVISION}: "
+            f"expected {pinned.size} bytes with sha256 {pinned.sha256}, got {len(data)} bytes "
+            f"with sha256 {hashlib.sha256(data).hexdigest()}."
+        )
+
+
+def _read_checked(pinned: PinnedFile, folder: Path) -> bytes:
+    path = folder / pinned.local
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        raise ModelMissingError(
+            f"The search model is not at {folder}. Fetch it with "
+            "`uv run python -m gct.search.model`."
+        ) from None
+    _check(pinned, data, str(path))
+    return data
+
+
+def _is_checked(pinned: PinnedFile, folder: Path) -> bool:
+    try:
+        _read_checked(pinned, folder)
+    except ModelError:
+        return False
+    return True
+
+
+def _download(pinned: PinnedFile, opener: Opener) -> bytes:
+    with opener(url(pinned)) as response:
+        return response.read(pinned.size + 1)
+
+
+def _urlopen(address: str) -> BinaryIO:
+    response: BinaryIO = urllib.request.urlopen(address, timeout=60)
+    return response
+
+
+def fetch(root: Path | None = None, *, opener: Opener = _urlopen) -> list[str]:
+    folder = model_dir(root)
+    folder.mkdir(parents=True, exist_ok=True)
+    fetched: list[str] = []
+    for pinned in PINNED:
+        if _is_checked(pinned, folder):
+            continue
+        data = _download(pinned, opener)
+        _check(pinned, data, url(pinned))
+        handle, temporary = tempfile.mkstemp(dir=folder, prefix=f".{pinned.local}.")
+        try:
+            with os.fdopen(handle, "wb") as out:
+                out.write(data)
+            os.replace(temporary, folder / pinned.local)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
+        fetched.append(pinned.local)
+    return fetched
+
+
+class Embedder:
+    def __init__(self, model: bytes, tokenizer: str) -> None:
+        self._session = onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"])
+        self._tokenizer = Tokenizer.from_str(tokenizer)
+        self._tokenizer.enable_truncation(MAX_TOKENS)
+        self._tokenizer.no_padding()
+
+    def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+        if isinstance(texts, str):
+            raise TypeError("Pass a list of texts, not one string.")
+        result = np.zeros((len(texts), DIMENSIONS), dtype=np.float32)
+        for row, text in enumerate(texts):
+            result[row] = self._embed_one(text)
+        return result
+
+    def _embed_one(self, text: str) -> npt.NDArray[np.float32]:
+        encoding = self._tokenizer.encode(text)
+        (tokens,) = self._session.run(
+            ["last_hidden_state"],
+            {
+                "input_ids": np.array([encoding.ids], dtype=np.int64),
+                "attention_mask": np.array([encoding.attention_mask], dtype=np.int64),
+                "token_type_ids": np.array([encoding.type_ids], dtype=np.int64),
+            },
+        )
+        mean = np.asarray(tokens, dtype=np.float32)[0].mean(axis=0)
+        vector: npt.NDArray[np.float32] = mean / max(float(np.linalg.norm(mean)), 1e-12)
+        return vector
+
+
+def load(root: Path | None = None) -> Embedder:
+    folder = model_dir(root)
+    model = _read_checked(MODEL, folder)
+    tokenizer = _read_checked(TOKENIZER, folder)
+    return Embedder(model, tokenizer.decode("utf-8"))
+
+
+def main() -> int:
+    folder = model_dir()
+    try:
+        fetched = fetch()
+    except (ModelError, OSError) as error:
+        print(f"Could not fetch the search model: {error}", file=sys.stderr)
+        return 1
+    if fetched:
+        print(f"Fetched and checked {', '.join(fetched)} into {folder}")
+    else:
+        print(f"The search model is already in {folder} and passes its check; nothing fetched.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
