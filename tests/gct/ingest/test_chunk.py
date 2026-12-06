@@ -6,6 +6,8 @@ Mirrors the happy-paths / boundaries / provenance shape of test_parse.py.
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 
 from gct.ingest.chunk import (
@@ -323,3 +325,7 @@ class TestNeverSpanProvenance:
         chunks = chunk_units([_unit(CHUNK_SIZE_WORDS * 2, page=3)])
 
         assert all(isinstance(c.page_or_slide, int) for c in chunks)
+
+    def test_a_chunk_carries_only_text_and_provenance(self):
+        """Scope, the embedding and the chunk's identity are added by the library, never here."""
+        assert [f.name for f in dataclasses.fields(TextChunk)] == ["text", "file", "page_or_slide"]
