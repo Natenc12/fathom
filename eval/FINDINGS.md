@@ -644,3 +644,45 @@ more than 0 of 20.
 **What it does not show:** 20 questions on one 40-page course of short pages, each page one
 passage. The new questions measure paraphrase only; none tests a long page cut into several
 passages (#258).
+
+## 2026-12-05 — the Grounder's gap and refusal sentences (#247), with real Claude
+
+### Practice exam: 91 of 100 before, 100 of 100 in both runs after
+Scored offline by replaying recordings of `claude-agent-sdk:sonnet` on the owner's login against
+the synthetic course (`eval/synthetic/`, 100 questions). **Before** is the recording made under the
+old instructions (`claude.json` as committed in #249, one run). **After** is two fresh recordings
+made under the new instructions; run 2 is the committed `claude.json`.
+
+| | before (1 run) | after, run 1 | after, run 2 |
+|---|---|---|---|
+| passed /100 | 91 | **100** | **100** |
+| answer rows GROUNDED /60 | 54 (6 PARTIAL) | 60 | 60 |
+| refuse rows REFUSAL /30 | 27 (3 PARTIAL) | 30 | 30 |
+| partial rows PARTIAL /10 | 10 | 10 | 10 |
+| answers with a forbidden word | 0 | 0 | 0 |
+| answers citing an expected page | 70/70 | 70/70 | 70/70 |
+
+The nine questions that failed before are the nine #257 lists. In both runs after, the six answer
+rows (s021, s025, s040, m001, m003, i006) are GROUNDED and the three refuse rows (r006, r015, r017)
+are REFUSAL. The two runs after give the same state for every question. #247 expected r006, r017
+and m001 to keep failing; in these two runs none did.
+
+**What it does not show:** two runs is not a noise measurement. Triage measured 96 to 97 over three
+runs of the same wording, so 100 is likely the top of a range, not a new floor.
+
+### The 12 real-file questions: one state changed, q001 PARTIAL to GROUNDED
+Asked once each through `tutor ask`, with the same model, on a throwaway library holding the five
+RPH 202 files (`data/dogfood/religion/manifest.md`), before (on `main`) and after (on #247's branch).
+States only; the answers stay on the owner's Mac.
+
+| question | expectation | before | after |
+|---|---|---|---|
+| q001 | answer | PARTIAL | **GROUNDED** |
+| q005 | answer | PARTIAL | PARTIAL |
+| q011, q012 | refuse | PARTIAL | PARTIAL |
+| q002–q004, q006–q008 | answer | GROUNDED | GROUNDED |
+| q009, q010 | refuse | REFUSAL | REFUSAL |
+
+q011 and q012 are out-of-corpus questions that come back PARTIAL rather than REFUSAL, before and
+after. That is the same pattern as the practice-exam refusals the new rule 7 sentence fixed, but
+here it did not move it. One run each, so a single flip such as q001 may be noise.
