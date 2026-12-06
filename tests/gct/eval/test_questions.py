@@ -48,17 +48,17 @@ class TestRealFile:
     """The shipped `eval/questions.jsonl` - the artifact ADR 0021 makes version-controlled."""
 
     def test_loads_the_seed_smoke_suite(self):
-        """12 questions: 8 in-corpus, 2 out-of-corpus, 2 partly covered (#294).
+        """14 questions: 8 in-corpus, 4 out-of-corpus, 2 partly covered (#294).
 
         The split is asserted, not just the total, because it is the shape ADR 0023 scores: each
         expectation has its own denominator, so a row silently flipping its `expectation` would
-        move the rates while leaving the count at 12.
+        move the rates while leaving the count at 14.
         """
         questions = load_questions(REAL_EVAL_FILE)
 
-        assert len(questions) == 12
+        assert len(questions) == 14
         assert sum(q.expectation == "answer" for q in questions) == 8
-        assert sum(q.expectation == "refuse" for q in questions) == 2
+        assert sum(q.expectation == "refuse" for q in questions) == 4
         assert sum(q.expectation == "partial" for q in questions) == 2
         assert all(isinstance(q, EvalQuestion) for q in questions)
 
@@ -85,7 +85,7 @@ class TestRealFile:
         signal return `None` for them rather than a guaranteed miss (ADR 0023 §1)."""
         refusals = [q for q in load_questions(REAL_EVAL_FILE) if q.expectation == "refuse"]
 
-        assert [q.id for q in refusals] == ["q009", "q010"]
+        assert [q.id for q in refusals] == ["q009", "q010", "q013", "q014"]
         assert all(q.expected_sources == [] for q in refusals)
 
     def test_partly_covered_rows_cite_the_page_that_covers_part(self):
@@ -108,7 +108,7 @@ class TestRealFile:
         every = load_questions(REAL_EVAL_FILE)
         smoke = load_questions(REAL_EVAL_FILE, suite="smoke")
 
-        assert len(smoke) == 12
+        assert len(smoke) == 14
         assert [q.id for q in smoke] == [q.id for q in every]
 
     def test_unknown_suite_returns_empty_not_error(self):
@@ -118,7 +118,7 @@ class TestRealFile:
 
     def test_file_order_is_preserved(self):
         """Report order must be reproducible across runs, or two spike reports can't be diffed."""
-        assert [q.id for q in load_questions(REAL_EVAL_FILE)] == [f"q{n:03d}" for n in range(1, 13)]
+        assert [q.id for q in load_questions(REAL_EVAL_FILE)] == [f"q{n:03d}" for n in range(1, 15)]
 
 
 class TestMalformed:
