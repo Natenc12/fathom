@@ -23,18 +23,43 @@ def sandbox() -> Path | None:
     return None
 
 
+def _identity(path: Path) -> tuple[int, int] | None:
+    try:
+        found = path.stat()
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino
+
+
+def _within(target: Path, folder: Path) -> bool:
+    wanted = _identity(folder)
+    return wanted is not None and any(
+        _identity(each) == wanted for each in (target, *target.parents)
+    )
+
+
+def _has_other_names(target: Path) -> bool:
+    try:
+        return target.stat().st_nlink > 1
+    except OSError:
+        return False
+
+
 def library_refusal(path: Path) -> str | None:
     where = sandbox()
     if where is None or str(path) in ("", ":memory:"):
         return None
     target = path.resolve()
-    if target.is_relative_to(real_home().resolve()) and not target.is_relative_to(where):
-        return (
-            f"{path} was not opened: this tutor runs from the ticket sandbox {where}, and that "
-            f"library is in your home folder outside it. Use a library in {where / '.work'} "
-            "instead."
-        )
-    return None
+    if _has_other_names(target):
+        reason = "that file has other names (hard links), so it may be a library outside it"
+    elif _within(target, real_home()) and not _within(target, where):
+        reason = "that library is in your home folder outside it"
+    else:
+        return None
+    return (
+        f"{path} was not opened: this tutor runs from the ticket sandbox {where}, and {reason}. "
+        f"Use a library in {where / '.work'} instead."
+    )
 
 
 def claude_unrequested() -> Path | None:

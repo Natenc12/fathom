@@ -10,6 +10,7 @@ whose tables are not the expected ones.
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from pathlib import Path
 
@@ -329,3 +330,47 @@ def test_from_a_normal_checkout_a_library_in_the_owners_home_opens_as_before(
         library.create_class("Hydrology")
 
     assert _stamp(owner_home / "tutor.sqlite3") == (APPLICATION_ID, VERSION)
+
+
+def _same_folder_written_otherwise(owner_home: Path) -> list[tuple[str, Path]]:
+    ways = [
+        ("other capitals", Path(str(owner_home).swapcase())),
+        ("macOS firmlink", Path("/System/Volumes/Data") / owner_home.relative_to("/")),
+    ]
+    return [(way, path) for way, path in ways if path.exists() and path.samefile(owner_home)]
+
+
+@pytest.mark.parametrize("way", ["other capitals", "macOS firmlink"])
+def test_from_a_sandbox_the_owners_home_written_another_way_is_still_refused(
+    fake_sandbox: Path, owner_home: Path, way: str
+):
+    written = dict(_same_folder_written_otherwise(owner_home)).get(way)
+    if written is None:
+        pytest.skip(f"this disk has no {way} for the same folder")
+    before = _everything(owner_home)
+
+    with pytest.raises(OutsideSandboxError):
+        Library(written / "tutor.sqlite3")
+
+    assert _everything(owner_home) == before
+
+
+def test_from_a_sandbox_a_hard_link_inside_it_to_the_owners_library_is_refused(
+    fake_sandbox: Path, owner_home: Path
+):
+    owners = owner_home / "tutor.sqlite3"
+    owners.write_bytes(b"")
+    link = fake_sandbox / ".work" / "lib.sqlite3"
+    link.parent.mkdir()
+    os.link(owners, link)
+
+    with pytest.raises(OutsideSandboxError) as refused:
+        Library(link)
+
+    assert str(refused.value) == (
+        f"{link} was not opened: this tutor runs from the ticket sandbox {fake_sandbox}, and that "
+        "file has other names (hard links), so it may be a library outside it. Use a library in "
+        f"{fake_sandbox / '.work'} instead."
+    )
+
+    assert owners.read_bytes() == b""
