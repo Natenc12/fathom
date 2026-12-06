@@ -50,6 +50,7 @@ def run_hook(command: str, tool: str = "Bash") -> subprocess.CompletedProcess[st
 def assert_refused(result: subprocess.CompletedProcess[str]) -> None:
     assert result.returncode == 2, result
     assert PREFIX in result.stderr
+    assert "Any --library argument must also be an absolute path inside" in result.stderr
     assert result.stdout == ""
 
 
@@ -190,3 +191,35 @@ def test_allows_commands_that_do_not_run_the_tutor(command: str):
 
 def test_ignores_tools_other_than_bash():
     assert_allowed(run_hook("uv run tutor list", tool="Read"))
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        "--library {outside} list",
+        "--library={outside} list",
+        "list --library {outside}",
+        "list --library={outside}",
+        "--lib {outside} list",  # the tutor's parser takes any unambiguous start of --library
+        "--l={outside} list",
+        "--library {inside} list --library={outside}",  # the last one given is the one used
+        "list --library",  # no path: refused rather than guessed at
+    ],
+)
+@pytest.mark.parametrize("run", ["uv run tutor", "python3 -m gct.library"])
+@pytest.mark.parametrize("outside", ["~/tutor.sqlite3", "/tmp/lib.sqlite3", ".work/310/x.sqlite3"])
+def test_refuses_a_library_argument_outside_a_sandbox_work_folder(
+    library: Path, arguments: str, run: str, outside: str
+):
+    arguments = arguments.format(inside=library, outside=outside)
+    command = f"GCT_LIBRARY={library} GCT_PROVIDERS=standin {run} {arguments}"
+
+    assert_refused(run_hook(command))
+
+
+@pytest.mark.parametrize("arguments", ["--library {inside} list", "list --library={inside}"])
+def test_allows_a_library_argument_inside_a_sandbox_work_folder(library: Path, arguments: str):
+    arguments = arguments.format(inside=library.with_name("other.sqlite3"))
+    command = f"GCT_LIBRARY={library} GCT_PROVIDERS=standin uv run tutor {arguments}"
+
+    assert_allowed(run_hook(command))
