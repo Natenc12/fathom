@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+auth.json
+*-credentials.json
 
 # --- Python ---
 __pycache__/
@@ -37,5 +39,6 @@ data/staging/
 
 # --- OS / editor noise ---
 .DS_Store
+*.log
 .idea/
 .vscode/
