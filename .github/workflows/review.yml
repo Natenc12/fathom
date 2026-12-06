@@ -1,0 +1,138 @@
+name: review
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions: {}
+
+concurrency:
+  group: review-${{ github.event.pull_request.number }}${{ !(github.event.action != 'edited' || (github.event.pull_request.state == 'open' && (github.event.changes.title || github.event.changes.body))) && format('-ignored-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+env:
+  BASE: ${{ github.event.pull_request.base.sha }}
+  HEAD: ${{ github.event.pull_request.head.sha }}
+  BASE_BRANCH: ${{ github.event.pull_request.base.ref }}
+  PULL_REQUEST: ${{ github.event.pull_request.number }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+  NEEDS_OWNER: needs-owner
+
+jobs:
+  scope:
+    if: github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft && (github.event.action != 'edited' || (github.event.pull_request.state == 'open' && (github.event.changes.title || github.event.changes.body)))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    outputs:
+      outcome: ${{ steps.scope.outputs.outcome }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - run: git fetch --quiet origin "refs/pull/${PULL_REQUEST}/head"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - id: scope
+        run: node review/run.ts scope "$BASE" "$HEAD"
+      - if: steps.scope.outputs.outcome == 'owner'
+        run: gh api --silent --method POST "repos/${GH_REPO}/issues/${PULL_REQUEST}/labels" -f "labels[]=${NEEDS_OWNER}"
+      - if: steps.scope.outputs.outcome == 'reviewable'
+        run: gh api --silent --method DELETE "repos/${GH_REPO}/issues/${PULL_REQUEST}/labels/${NEEDS_OWNER}" || true
+
+  review:
+    needs: scope
+    if: needs.scope.outputs.outcome == 'reviewable' || needs.scope.outputs.outcome == 'owner'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    outputs:
+      outcome: ${{ steps.review.outputs.outcome }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+      - run: git fetch --quiet origin "refs/pull/${PULL_REQUEST}/head"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - run: npm install --global @anthropic-ai/claude-code@2.1.330
+      - id: review
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          REVIEW_DESCRIPTION: |
+            ${{ github.event.pull_request.title }}
+
+            ${{ github.event.pull_request.body }}
+        run: REVIEW_COMMENT_FILE="$RUNNER_TEMP/review-comment.md" node review/run.ts review "$BASE" "$HEAD"
+      - if: steps.review.outputs.comment == 'true'
+        run: gh pr comment "$PULL_REQUEST" --body-file "$RUNNER_TEMP/review-comment.md"
+      - if: steps.review.outputs.outcome == 'ask' || steps.review.outputs.outcome == 'owner'
+        run: gh api --silent --method POST "repos/${GH_REPO}/issues/${PULL_REQUEST}/labels" -f "labels[]=${NEEDS_OWNER}"
+      - if: steps.review.outputs.close == 'true'
+        run: gh pr close "$PULL_REQUEST"
+      - if: steps.review.outputs.clean != 'true'
+        run: exit 1
+
+  merged:
+    needs: scope
+    if: needs.scope.outputs.outcome == 'reviewable' || needs.scope.outputs.outcome == 'owner'
+    permissions:
+      contents: read
+    cache-mode: none
+    uses: ./.github/workflows/check.yml
+    with:
+      head: ${{ github.event.pull_request.head.sha }}
+
+  merge:
+    needs: [review, merged]
+    if: ${{ !cancelled() && needs.review.outputs.outcome == 'pass' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: merge-gate-${{ github.repository }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      actions: write
+      checks: read
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - id: gate
+        env:
+          MERGED_CHECK: ${{ needs.merged.result }}
+          TESTED_MAIN: ${{ needs.merged.outputs.main }}
+        run: REVIEW_COMMENT_FILE="$RUNNER_TEMP/gate-comment.md" node review/run.ts gate "$PULL_REQUEST" "$HEAD"
+      - if: steps.gate.outputs.outcome == 'merge'
+        run: |
+          gh pr merge "$PULL_REQUEST" --squash --match-head-commit "$HEAD"
+          gh workflow run check.yml --ref "$BASE_BRANCH"
+      - if: steps.gate.outputs.outcome != 'superseded'
+        run: gh pr comment "$PULL_REQUEST" --body-file "$RUNNER_TEMP/gate-comment.md"
+      - if: steps.gate.outputs.outcome == 'merge'
+        env:
+          TICKETS: ${{ steps.gate.outputs.tickets }}
+        run: |
+          for ticket in $TICKETS; do
+            gh issue close "$ticket" --reason completed
+          done
+      - if: steps.gate.outputs.outcome == 'owner'
+        run: gh api --silent --method POST "repos/${GH_REPO}/issues/${PULL_REQUEST}/labels" -f "labels[]=${NEEDS_OWNER}"
+      - if: steps.gate.outputs.outcome == 'owner' || steps.gate.outputs.outcome == 'builder'
+        run: exit 1

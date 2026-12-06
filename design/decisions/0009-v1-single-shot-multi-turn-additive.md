@@ -1,7 +1,7 @@
 # 0009. V1 is single-shot Q&A; multi-turn is an additive upgrade
 
 - **Date:** 2026-07-04
-- **Status:** **Partly superseded by the vision ([`design/VISION.md`](../VISION.md), line 6)**
+- **Status:** **Partly superseded by the vision ([`docs/vision.md`](../../docs/vision.md), line 6)**
   (2026-11-27): single-shot is no longer the target; the vision sets saved conversations per class,
   with follow-up questions that remember the ones before them. This record's three additions
   (query condensation, a conversations and messages store, history in the Grounder prompt) still

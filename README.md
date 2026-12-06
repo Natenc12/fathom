@@ -20,7 +20,7 @@ account. This is a statement of intended use, not legal advice.
 
 ## Status
 
-**Where it is going:** [`design/VISION.md`](design/VISION.md) says what the app is when it is
+**Where it is going:** [`docs/vision.md`](docs/vision.md) says what the app is when it is
 finished.
 
 **Now: a personal app on one Mac, built in stages.**

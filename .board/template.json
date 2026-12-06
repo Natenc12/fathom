@@ -1,0 +1,23 @@
+{
+	"source": "Natenc12/nstack",
+	"commit": "a286747d29d6bb3c875d2ca2012571e20deb7416",
+	"files": {
+		".github/workflows/check.yml": "aa1eb68ae477bc6fcf95cc9a957c2b02b4d168d146fa0da6643c45e276f34d89",
+		".github/workflows/review.yml": "77b70993cb38e8c3fea47cc5c8ae50270c8e149ca10f5aadd3da97d904f6abfe",
+		"checks/project.test.ts": "eb7ed473f3479b200353cd124e41c0d2a9242fbb28e936d5776604f59bf0c309",
+		"checks/project.ts": "7cce5f86af2f2abf429b83063ef11ab3c5eacc78dcce337939cb2ad68a4859c7",
+		"checks/repository.test.ts": "27abb52ebb0e0d9739f99114eb5c74a75d89503dcb5ec131833db7820f4036a7",
+		"checks/template.test.ts": "b0970b8d614fdd882a2d5980ab7164284f2e46995d1bdcd5194f5f26665e295c",
+		"checks/vision.test.ts": "cc87fbc62d73b3756fb3376e90574c61ae0b25cd065e2107994bf4a974833057",
+		"eslint.config.ts": "bda6596995dbd5a670cd5766b99ed7b4fcfb10801d564bee72f77ae9e140e800",
+		"review/gate.test.ts": "960c30a5d42e326917f7e86e5a8374a4db587ef7d455521ee613c0f1ad4a0f9b",
+		"review/gate.ts": "9c0c0e9518446a930021977ca77db558420fd974b5bf9b2894f39c787bc1610c",
+		"review/github.test.ts": "544cbb5f850765311e56d7e7bed2797702345c15e0a1008fff06aa12775161d7",
+		"review/github.ts": "85f44bf0a6fa8a6566e239a0d82e7b1f23443533dde13e98cb8d9d653cb01fd6",
+		"review/reviewer.test.ts": "8074e6682fca8e6d1ff05187988364b83ceb2fde986cc7d254e3b8e97144796f",
+		"review/reviewer.ts": "bb45b0dc4c9d81d2bf163fc3903659231fd12a578ef965c50ade277061b1fd6b",
+		"review/run.test.ts": "32e2bf142c08cd8737812a2f7f28715cf7b6437451c305f74cf72f938e204caf",
+		"review/run.ts": "29dee3e816cf110a145350d690c3b4e6774b90966f3d84964e7925efb0ff904f",
+		"tsconfig.json": "5f04248268ce37bbd26ad998cd95759bcb71fe61f16a38e34ce2ed4559339f16"
+	}
+}
