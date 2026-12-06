@@ -22,6 +22,7 @@ from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
 from gct.providers.base import Generation, Message
 from gct.providers.claude import INSTALL_HINT, ClaudeGeneration, sdk_installed
 from gct.providers.standin import StandInGeneration
+from gct.sandbox import claude_unrequested
 
 PROG = "uv run tutor"
 LIBRARY_ENV = "GCT_LIBRARY"
@@ -121,6 +122,14 @@ def provider() -> str:
             "To get answers from Claude on this Mac's login, remove the setting: "
             f"unset {PROVIDERS_ENV}. To try the tutor free with the stand-in model, which does "
             f"not really read, use {PROVIDERS_ENV}={STANDIN}."
+        )
+    sandbox = claude_unrequested() if choice == CLAUDE else None
+    if sandbox is not None:
+        raise _Stop(
+            f"This tutor runs from the ticket sandbox {sandbox}, so it calls Claude only when "
+            f"asked by name; nothing was asked. Set {PROVIDERS_ENV}={STANDIN} to use the free "
+            f"stand-in model, or {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's login on "
+            "purpose."
         )
     return choice
 

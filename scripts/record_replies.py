@@ -49,7 +49,9 @@ def main(argv: list[str] | None = None) -> int:
 def record(*, stand_in: bool, again: bool) -> int:
     from gct.eval.questions import load_questions
     from gct.eval.runner import ask_all, ask_each, load_course
+    from gct.providers.active import CLAUDE, PROVIDERS_ENV
     from gct.providers.replay import Recorder, Replayer, setup_of
+    from gct.sandbox import claude_unrequested
     from gct.search.meaning import load_model
     from gct.search.model import ModelError
 
@@ -58,6 +60,13 @@ def record(*, stand_in: bool, again: bool) -> int:
         raise Stop(
             f"This records real replies and must not run in the merge check ({running_in[0]} is "
             "set). Run it on your own Mac."
+        )
+    sandbox = None if stand_in else claude_unrequested()
+    if sandbox is not None:
+        raise Stop(
+            f"This recorder runs from the ticket sandbox {sandbox}, so it calls Claude only when "
+            f"asked by name; nothing was asked. Add --stand-in to record the free stand-in "
+            f"model, or set {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's login on purpose."
         )
 
     try:

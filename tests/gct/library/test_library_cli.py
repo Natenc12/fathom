@@ -753,6 +753,7 @@ def built(monkeypatch) -> list[str]:
     return seen
 
 
+@pytest.mark.usefixtures("normal_checkout")
 @pytest.mark.parametrize("unset", [None, "", "  "])
 def test_an_empty_model_choice_also_means_claude(built, monkeypatch, unset):
     if unset is not None:
@@ -770,6 +771,7 @@ def test_a_model_chosen_on_purpose_is_respected(built, monkeypatch):
     assert built == []
 
 
+@pytest.mark.usefixtures("normal_checkout")
 def test_with_no_model_chosen_and_claude_not_signed_in_you_get_claudes_message(
     run, hydrology: Path, monkeypatch, search_model
 ):
@@ -785,6 +787,7 @@ def test_with_no_model_chosen_and_claude_not_signed_in_you_get_claudes_message(
     )
 
 
+@pytest.mark.usefixtures("normal_checkout")
 def test_with_no_model_chosen_and_no_claude_add_on_you_get_the_install_message(
     run, hydrology: Path, monkeypatch
 ):
@@ -935,6 +938,7 @@ def test_a_class_name_differing_only_in_capitals_is_refused(run, library: Path):
         assert [found.name for found in opened.list_classes()] == ["Biology"]
 
 
+@pytest.mark.usefixtures("normal_checkout")
 @pytest.mark.parametrize(
     ("written", "line"),
     [
@@ -979,3 +983,91 @@ def test_the_overview_and_the_ask_help_say_why_the_question_needs_quotes():
     with pytest.raises(SystemExit), contextlib.redirect_stdout(out):
         cli.main(["ask", "--help"], generator=never)
     assert " ".join(why.split()) in " ".join(out.getvalue().split())
+
+
+def _unrequested_claude(sandbox: Path) -> str:
+    return (
+        f"This tutor runs from the ticket sandbox {sandbox}, so it calls Claude only when asked "
+        "by name; nothing was asked. Set GCT_PROVIDERS=standin to use the free stand-in model, "
+        "or GCT_PROVIDERS=claude to use Claude on this Mac's login on purpose."
+    )
+
+
+@pytest.mark.parametrize("unset", [None, "", "  "])
+def test_from_a_sandbox_no_model_choice_builds_no_claude(built, fake_sandbox, monkeypatch, unset):
+    monkeypatch.delenv(active.PROVIDERS_ENV, raising=False)
+    if unset is not None:
+        monkeypatch.setenv(active.PROVIDERS_ENV, unset)
+
+    with pytest.raises(cli._Stop) as stopped:
+        cli.selected_generator()
+
+    assert str(stopped.value) == _unrequested_claude(fake_sandbox)
+    assert built == []
+
+
+def test_from_a_sandbox_ask_with_no_model_chosen_stops_before_any_call_to_claude(
+    run, hydrology: Path, fake_sandbox: Path, monkeypatch
+):
+    monkeypatch.delenv(active.PROVIDERS_ENV, raising=False)
+
+    def asked(self, messages):
+        raise AssertionError("Claude was asked")
+
+    monkeypatch.setattr("gct.providers.claude.ClaudeGeneration.generate", asked)
+
+    code, out, err = run(
+        "ask", "Hydrology", "What feeds base flow?", generator=cli.selected_generator
+    )
+
+    assert (code, out) == (1, "")
+    assert err == f"{_unrequested_claude(fake_sandbox)}\n"
+    assert run("conversations", "Hydrology")[1].startswith("Hydrology has no conversations")
+
+
+@pytest.mark.parametrize("written", ["claude", " Claude "])
+def test_from_a_sandbox_claude_chosen_by_name_is_still_selected(
+    built, fake_sandbox, monkeypatch, written
+):
+    monkeypatch.setenv(active.PROVIDERS_ENV, written)
+
+    cli.selected_generator()
+
+    assert built == ["claude"]
+
+
+def test_from_a_sandbox_the_stand_in_chosen_by_name_is_still_selected(
+    built, fake_sandbox, monkeypatch
+):
+    monkeypatch.setenv(active.PROVIDERS_ENV, active.STANDIN)
+
+    assert isinstance(cli.selected_generator(), StandInGeneration)
+    assert built == []
+
+
+def test_from_a_sandbox_the_overview_says_to_choose_a_model(fake_sandbox, monkeypatch):
+    monkeypatch.delenv(active.PROVIDERS_ENV, raising=False)
+
+    code, out, _ = usage()
+
+    assert code == 0
+    assert out.splitlines()[-1] == _unrequested_claude(fake_sandbox)
+
+
+def test_from_a_sandbox_the_default_library_in_the_owners_home_is_refused(
+    fake_sandbox: Path, owner_home: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(owner_home))
+    monkeypatch.delenv(cli.LIBRARY_ENV, raising=False)
+    before = sorted(owner_home.rglob("*"))
+
+    code, out, err = usage("add-class", "Hydrology")
+
+    owners = owner_home / "tutor.sqlite3"
+    assert (code, out) == (1, f"Library: {owners}\n")
+    assert err == (
+        f"{owners} was not opened: this tutor runs from the ticket sandbox {fake_sandbox}, and "
+        f"that library is in your home folder outside it. Use a library in "
+        f"{fake_sandbox / '.work'} instead.\n"
+    )
+    assert sorted(owner_home.rglob("*")) == before
