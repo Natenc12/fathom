@@ -12,6 +12,18 @@ import os
 import pytest
 
 
+def pytest_configure(config):
+    """Pin the search model's folder before any test moves HOME.
+
+    The merge check sets `GCT_MODEL_DIR=~/.cache/gct-models`, and many tests point HOME at a
+    temporary folder. Left as written, `~` would then name the temporary home, and the model would
+    be "missing" in exactly the tests that need it.
+    """
+    from gct.search import model
+
+    os.environ[model.MODEL_DIR_ENV] = str(model.default_root().absolute())
+
+
 def pytest_collection_modifyitems(items):
     """Apply the `live` marker to every test that requests a `live_*` fixture.
 
