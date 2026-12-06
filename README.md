@@ -1,7 +1,7 @@
 # Grounded Class Tutor
 
 A study tutor that answers from **your own course materials** — every answer is either cited to
-the exact slide/page it came from, or an honest *"that's not in your materials."* Trust is the
+the exact slide or page it came from, or an honest *"that's not in your materials."* Trust is the
 product. [`design/START-HERE.md`](design/START-HERE.md) explains the idea and the words used; it
 was written for the hosted web app, so read the note at its top first.
 
