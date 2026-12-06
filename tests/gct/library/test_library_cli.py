@@ -457,6 +457,49 @@ def test_ask_says_plainly_when_nothing_in_the_files_matched(run, hydrology: Path
     )
 
 
+class Recording(StandInGeneration):
+    def __init__(self) -> None:
+        self.sent: list[list[Message]] = []
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        self.sent.append(list(messages))
+        return super().generate(messages)
+
+
+def test_needs_the_model_a_question_of_only_filler_words_reaches_the_model_with_passages(
+    run, hydrology: Path, search_model
+):
+    model = Recording()
+
+    code, out, _ = run("ask", "Hydrology", "What is this about?", generator=lambda: model)
+
+    assert code == 0
+    assert len(model.sent) == 1
+    prompt = "\n".join(message["content"] for message in model.sent[0])
+    assert "(lecture-03.pdf, p.1)\n" + HYDROLOGY_PAGES[0] in prompt
+    assert out.startswith("\nREFUSAL:")
+    assert "Nothing in your files" not in out
+    assert "Search by meaning is off" not in out
+
+
+def test_with_the_model_missing_a_question_of_only_filler_words_shows_the_fallback_line(
+    run, hydrology: Path, no_search_model
+):
+    model = Recording()
+
+    assert run("ask", "Hydrology", "What is this about?", generator=lambda: model) == (
+        0,
+        "\nREFUSAL: not answered, because your files for this class do not cover it.\n"
+        "\n"
+        "Nothing in your files for this class matched this question.\n"
+        "\n"
+        "Search by meaning is off because the search model is not installed, so keyword search "
+        "was used. To turn it on, run: uv run python -m gct.search.model\n",
+        "",
+    )
+    assert model.sent == []
+
+
 def test_needs_the_model_an_uncovered_question_is_refused_with_no_fallback_line(
     run, hydrology: Path, search_model
 ):

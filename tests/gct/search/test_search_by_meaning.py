@@ -27,7 +27,7 @@ from gct.library import Imported, Library, UnknownClassError, import_file, schem
 from gct.library.ask import ask
 from gct.providers.standin import StandInGeneration
 from gct.search import keyword, meaning, model
-from gct.search.combined import find
+from gct.search.combined import Found, find
 
 SYNTHETIC = Path(__file__).resolve().parents[3] / "eval" / "synthetic"
 COURSE = load_course(SYNTHETIC / "course")
@@ -284,15 +284,39 @@ def test_a_passage_found_only_by_meaning_is_returned(library):
     assert [c.page_or_slide for c in found.passages] == [1, 2]
 
 
-def test_a_question_with_no_search_words_finds_nothing_and_asks_no_model(library):
+FILLER_ONLY = "What is this about?"
+
+
+def test_a_question_of_only_filler_words_is_searched_by_meaning(library):
+    history = course_class(library, "his-140")
+    embedder = Counting()
+
+    found = find(library, history, FILLER_ONLY, load_model=lambda: embedder)
+
+    assert keyword.search(library, history, FILLER_ONLY) == []
+    assert found.notice is None
+    assert len(found.passages) == keyword.DEFAULT_K
+    assert embedder.texts[-1] == FILLER_ONLY
+
+
+def test_with_the_model_missing_a_question_of_only_filler_words_says_so(library):
+    history = course_class(library, "his-140")
+
+    found = find(library, history, FILLER_ONLY, load_model=missing)
+
+    assert found == Found([], MISSING)
+
+
+@pytest.mark.parametrize("question", ["", "   ", "?!"])
+def test_a_question_with_no_words_finds_nothing_and_asks_no_model(library, question):
     history = course_class(library, "his-140")
 
     def never() -> Counting:
         raise AssertionError("the model was loaded")
 
-    assert find(library, history, "What is the?", load_model=never).passages == []
+    assert find(library, history, question, load_model=never) == Found([])
     with pytest.raises(UnknownClassError):
-        find(library, "no-such-class", "What is the?", load_model=never)
+        find(library, "no-such-class", question, load_model=never)
 
 
 def test_deleting_a_file_deletes_its_passages_numbers(library):

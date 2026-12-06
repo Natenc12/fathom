@@ -77,8 +77,8 @@ def rank(
     ]
 
 
-def has_search_words(question: str) -> bool:
-    return bool(_expression(question))
+def has_words(question: str) -> bool:
+    return bool(_WORD.search(comparable(question)))
 
 
 def _expression(question: str) -> str:
