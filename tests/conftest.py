@@ -78,3 +78,36 @@ def search_model():
 def no_search_model(tmp_path_factory, monkeypatch):
     """Point the tutor at an empty model folder, so search by meaning is off (#282)."""
     monkeypatch.setenv("GCT_MODEL_DIR", str(tmp_path_factory.mktemp("no-search-model")))
+
+
+@pytest.fixture
+def owner_home(tmp_path, monkeypatch):
+    """A made-up real home folder, so a test never looks in the owner's own (#320)."""
+    home = tmp_path / "owner"
+    home.mkdir()
+    monkeypatch.setattr("gct.sandbox.real_home", lambda: home)
+    return home
+
+
+def _checkout(home, monkeypatch, *, worktree: bool):
+    checkout = home / "repos" / ("t320" if worktree else "grounded-class-tutor")
+    package = checkout / "src" / "gct"
+    package.mkdir(parents=True)
+    if worktree:
+        (checkout / ".git").write_text("gitdir: /elsewhere/.git/worktrees/t320\n")
+    else:
+        (checkout / ".git").mkdir()
+    monkeypatch.setattr("gct.sandbox._CODE", package / "sandbox.py")
+    return checkout
+
+
+@pytest.fixture
+def fake_sandbox(owner_home, monkeypatch):
+    """The tutor's code runs from a ticket sandbox (a git worktree) under `owner_home`."""
+    return _checkout(owner_home, monkeypatch, worktree=True)
+
+
+@pytest.fixture
+def normal_checkout(owner_home, monkeypatch):
+    """The tutor's code runs from a normal checkout (a `.git` folder) under `owner_home`."""
+    return _checkout(owner_home, monkeypatch, worktree=False)

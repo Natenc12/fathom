@@ -21,6 +21,7 @@ from gct.library import (
     NewerLibraryError,
     NotALibraryError,
     OutdatedLibraryError,
+    OutsideSandboxError,
 )
 from gct.library.schema import APPLICATION_ID, VERSION
 
@@ -234,3 +235,97 @@ def test_a_closed_library_cannot_be_used(library_path: Path):
 
     with pytest.raises(sqlite3.ProgrammingError):
         library.list_classes()
+
+
+def _everything(folder: Path) -> list[str]:
+    return sorted(found.relative_to(folder).as_posix() for found in folder.rglob("*"))
+
+
+def _refusal(path: Path, sandbox: Path) -> str:
+    return (
+        f"{path} was not opened: this tutor runs from the ticket sandbox {sandbox}, and that "
+        f"library is in your home folder outside it. Use a library in {sandbox / '.work'} instead."
+    )
+
+
+@pytest.mark.parametrize(
+    "inside_home",
+    ["tutor.sqlite3", "Documents/notes/other.sqlite3", "repos/grounded-class-tutor/lib.sqlite3"],
+)
+def test_from_a_sandbox_a_library_in_the_owners_home_is_refused_and_nothing_is_made(
+    fake_sandbox: Path, owner_home: Path, inside_home: str
+):
+    path = owner_home / inside_home
+    path.parent.mkdir(parents=True, exist_ok=True)
+    before = _everything(owner_home)
+
+    with pytest.raises(OutsideSandboxError) as refused:
+        Library(path)
+
+    assert str(refused.value) == _refusal(path, fake_sandbox)
+    assert _everything(owner_home) == before
+
+
+def test_from_a_sandbox_the_owners_library_is_left_byte_for_byte(
+    fake_sandbox: Path, owner_home: Path
+):
+    owners = owner_home / "tutor.sqlite3"
+    Library(fake_sandbox / "made.sqlite3").close()
+    owners.write_bytes((fake_sandbox / "made.sqlite3").read_bytes())
+    before = _everything(owner_home)
+
+    with pytest.raises(OutsideSandboxError):
+        Library(owners)
+
+    assert owners.read_bytes() == (fake_sandbox / "made.sqlite3").read_bytes()
+    assert _everything(owner_home) == before
+
+
+def test_from_a_sandbox_a_link_inside_it_to_the_owners_library_is_refused(
+    fake_sandbox: Path, owner_home: Path
+):
+    owners = owner_home / "tutor.sqlite3"
+    owners.write_bytes(b"")
+    link = fake_sandbox / ".work" / "lib.sqlite3"
+    link.parent.mkdir()
+    link.symlink_to(owners)
+
+    with pytest.raises(OutsideSandboxError):
+        Library(link)
+
+    assert owners.read_bytes() == b""
+
+
+def test_from_a_sandbox_the_folder_it_is_run_from_does_not_change_the_answer(
+    fake_sandbox: Path, owner_home: Path, monkeypatch: pytest.MonkeyPatch
+):
+    main_checkout = owner_home / "repos" / "grounded-class-tutor"
+    (main_checkout / ".git").mkdir(parents=True)
+    monkeypatch.chdir(main_checkout)
+
+    with pytest.raises(OutsideSandboxError):
+        Library(Path("tutor.sqlite3"))
+
+    assert _everything(main_checkout) == [".git"]
+
+
+@pytest.mark.parametrize("where", ["sandbox", "outside home"])
+def test_from_a_sandbox_a_library_in_it_or_outside_the_home_folder_opens(
+    fake_sandbox: Path, tmp_path: Path, where: str
+):
+    folder = fake_sandbox / ".work" if where == "sandbox" else tmp_path / "elsewhere"
+    folder.mkdir()
+
+    with Library(folder / "lib.sqlite3") as library:
+        library.create_class("Hydrology")
+
+    assert _stamp(folder / "lib.sqlite3") == (APPLICATION_ID, VERSION)
+
+
+def test_from_a_normal_checkout_a_library_in_the_owners_home_opens_as_before(
+    normal_checkout: Path, owner_home: Path
+):
+    with Library(owner_home / "tutor.sqlite3") as library:
+        library.create_class("Hydrology")
+
+    assert _stamp(owner_home / "tutor.sqlite3") == (APPLICATION_ID, VERSION)
