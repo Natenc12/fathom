@@ -412,7 +412,9 @@ def test_an_exact_name_wins_over_one_that_differs_only_in_capitals(
     )
 
 
-def test_ask_prints_the_state_the_answer_and_each_source_with_its_page(run, hydrology: Path):
+def test_ask_prints_the_state_the_answer_and_each_source_with_its_page(
+    run, hydrology: Path, search_model
+):
     assert run("ask", "Hydrology", "What feeds the base flow of a river?") == (
         0,
         "\nGROUNDED: answered from your files.\n"
@@ -442,14 +444,28 @@ def test_a_source_in_a_powerpoint_is_named_by_its_slide(run, tmp_path: Path):
     assert "  [S1] week-02.pptx, slide 2\n" in out
 
 
-def test_ask_says_plainly_when_nothing_in_the_files_matched(run, hydrology: Path):
+def test_ask_says_plainly_when_nothing_in_the_files_matched(run, hydrology: Path, no_search_model):
     assert run("ask", "Hydrology", "Who won the 1966 World Cup?") == (
         0,
         "\nREFUSAL: not answered, because your files for this class do not cover it.\n"
         "\n"
-        "Nothing in your files for this class matched this question.\n",
+        "Nothing in your files for this class matched this question.\n"
+        "\n"
+        "Search by meaning is off because the search model is not installed, so keyword search "
+        "was used. To turn it on, run: uv run python -m gct.search.model\n",
         "",
     )
+
+
+def test_needs_the_model_an_uncovered_question_is_refused_with_no_fallback_line(
+    run, hydrology: Path, search_model
+):
+    code, out, _ = run("ask", "Hydrology", "Who won the 1966 World Cup?")
+
+    assert code == 0
+    assert out.startswith("\nREFUSAL:")
+    assert "Nothing in your files" not in out
+    assert "Search by meaning is off" not in out
 
 
 def test_ask_prints_what_a_partial_answer_leaves_out(run, hydrology: Path):
@@ -478,7 +494,9 @@ def test_ask_flags_an_answer_whose_sources_cannot_be_checked(run, hydrology: Pat
     assert "\nWhy it could not be checked:\n  " in out
 
 
-def test_not_signed_in_to_claude_prints_claudes_own_plain_message(run, hydrology: Path):
+def test_not_signed_in_to_claude_prints_claudes_own_plain_message(
+    run, hydrology: Path, search_model
+):
     failing = Failing(ClaudeNotSignedInError(NOT_SIGNED_IN))
 
     assert run("ask", "Hydrology", "What feeds base flow?", generator=lambda: failing) == (
@@ -488,7 +506,7 @@ def test_not_signed_in_to_claude_prints_claudes_own_plain_message(run, hydrology
     )
 
 
-def test_a_model_that_keeps_timing_out_prints_its_own_message(run, hydrology: Path):
+def test_a_model_that_keeps_timing_out_prints_its_own_message(run, hydrology: Path, search_model):
     failing = Failing(TransientGenerationError("Claude did not answer within 120 seconds."))
 
     code, out, _ = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: failing)
@@ -699,7 +717,7 @@ def test_a_model_chosen_on_purpose_is_respected(built, monkeypatch):
 
 
 def test_with_no_model_chosen_and_claude_not_signed_in_you_get_claudes_message(
-    run, hydrology: Path, monkeypatch
+    run, hydrology: Path, monkeypatch, search_model
 ):
     def not_signed_in(self, messages):
         raise ClaudeNotSignedInError(NOT_SIGNED_IN)

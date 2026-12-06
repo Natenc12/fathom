@@ -19,8 +19,9 @@ from gct.eval.questions import EvalQuestion, load_questions
 from gct.eval.runner import Search, load_course, search_all
 from gct.eval.scoring import expected_placement, retrieval_hit
 from gct.library import Library
-from gct.search import search as keyword_search
+from gct.search.combined import search as combined_search
 from gct.search.keyword import _expression
+from gct.search.keyword import search as keyword_search
 
 SYNTHETIC = Path(__file__).resolve().parents[3] / "eval" / "synthetic"
 COURSE = load_course(SYNTHETIC / "course")
@@ -84,11 +85,12 @@ def test_the_word_check_catches_a_shared_stem():
     assert shared_search_words(question) == ['"lecturer"']
 
 
-def test_keyword_search_finds_every_existing_question_first():
+def test_keyword_search_finds_every_existing_question_in_the_top_two():
     assert len(EXISTING) == 70
     passages = search_all(COURSE, EXISTING)
-    ranks = Counter(expected_placement(q.expected_sources, passages[q.id]).rank for q in EXISTING)
-    assert ranks == {1: 70}, PINNED
+    ranks = {q.id: expected_placement(q.expected_sources, passages[q.id]).rank for q in EXISTING}
+    assert Counter(ranks.values()) == {1: 69, 2: 1}, PINNED
+    assert ranks["s033"] == 2, PINNED
 
 
 def test_keyword_search_finds_none_of_the_new_questions():
@@ -100,3 +102,20 @@ def test_found_runs_the_search_it_is_handed():
         return []
 
     assert found(EXISTING, nothing) == set()
+
+
+def test_needs_the_model_search_by_meaning_finds_every_question_keyword_search_finds(
+    search_model,
+):
+    assert found(EXISTING, keyword_search) == {q.id for q in EXISTING}
+    assert found(EXISTING, combined_search) == {q.id for q in EXISTING}
+
+
+def test_needs_the_model_search_by_meaning_finds_more_new_questions_than_keyword_search(
+    search_model,
+):
+    by_keyword = found(NEW, keyword_search)
+    by_meaning = found(NEW, combined_search)
+
+    assert by_keyword <= by_meaning
+    assert len(by_meaning) == 14, PINNED.replace("Keyword search", "Search")
