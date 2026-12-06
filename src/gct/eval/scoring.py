@@ -308,9 +308,8 @@ class EvalMetrics:
     refuse: GroundingCounts
     retrieval: RetrievalCounts
     # The `partial`-expectation tally (issue #199). A FIELD, not new rate properties: ADR 0023 §3
-    # fixes the rate vector, so a `partial` row (q011 and q012 in the hand-written file since #294)
-    # is tallied here and moves no primary rate. Defaults to all-zero so a caller that builds
-    # metrics by hand still can.
+    # fixes the rate vector, so a `partial` row moves no primary rate. Defaults to all-zero so a
+    # caller that builds metrics by hand still can.
     partial_expected: GroundingCounts = field(
         default_factory=lambda: GroundingCounts(
             total=0, scored=0, grounded=0, partial=0, refusal=0, integrity_flagged=0, error=0
