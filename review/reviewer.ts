@@ -219,7 +219,7 @@ function parseRuling(value: unknown): Ruling {
 	return { changes, why };
 }
 
-export const reviewerModels = ["fable", "opus"] as const;
+export const reviewerModels = ["opus"] as const;
 
 export function hitItsLimit(output: string): boolean {
 	let answer: unknown;
