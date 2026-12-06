@@ -12,6 +12,8 @@ import hashlib
 import io
 import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -117,7 +119,7 @@ def test_load_refuses_a_file_whose_fingerprint_does_not_match_and_never_loads_it
     (folder / "model.onnx").write_bytes(b"stand-in model bytez")
     (folder / "tokenizer.json").write_bytes(good[model.url(pins[1])])
     loaded: list[object] = []
-    monkeypatch.setattr(model.onnxruntime, "InferenceSession", lambda *a, **k: loaded.append(a))
+    monkeypatch.setattr(model, "_start_session", lambda *a, **k: loaded.append(a))
     monkeypatch.setattr(model.Tokenizer, "from_str", lambda *a, **k: loaded.append(a))
 
     with pytest.raises(model.ModelCheckError, match="model.onnx"):
@@ -183,3 +185,31 @@ def test_needs_the_model_closer_meanings_score_higher(embedder):
     )
 
     assert float(question @ near) > float(question @ far)
+
+
+def test_onnxruntimes_own_warnings_while_it_starts_are_not_shown(capfd):
+    def starting() -> int:
+        os.write(
+            2,
+            b"\x1b[0;93m2026-12-06 07:42:33.768133107 [W:onnxruntime:Default, "
+            b"device_discovery.cc:95 GetPciBusId] Skipping pci_bus_id for PCI path\x1b[m\n",
+        )
+        os.write(2, b"[E:onnxruntime:Default] a real error\n")
+        return 7
+
+    assert model.quietly(starting) == 7
+    assert capfd.readouterr().err == "[E:onnxruntime:Default] a real error\n"
+
+
+def test_the_tutor_starts_without_loading_onnxruntime():
+    finished = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, gct.library.cli, gct.search.combined; print('onnxruntime' in sys.modules)",
+        ],
+        capture_output=True,
+        text=True,
+    )
+
+    assert (finished.stdout, finished.stderr) == ("False\n", "")
