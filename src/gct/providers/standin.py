@@ -1,5 +1,3 @@
-"""Free stand-in models. They prove the plumbing; their answers are word matching, not reading."""
-
 from __future__ import annotations
 
 import re

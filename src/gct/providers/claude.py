@@ -1,10 +1,3 @@
-"""Answers written by Claude through the Claude Agent SDK, on the Claude login already on this Mac.
-
-Claude only turns the Grounder's messages into text: no tools, no skills, no MCP servers, no
-settings files, one turn, and an empty folder to start in. Citations and answer states stay in
-`gct.grounder.answer`.
-"""
-
 from __future__ import annotations
 
 import asyncio
@@ -98,12 +91,6 @@ class ClaudeNotSignedInError(ClaudeError):
 
 @runtime_checkable
 class _Closable(Protocol):
-    """A reply stream that can be stopped early, so a timeout or cancel ends Claude at once.
-
-    `sdk.query` is an async generator, which always has `aclose`, but the SDK annotates it as a
-    plain `AsyncIterator`, which does not. `_ask` checks for it rather than assuming it.
-    """
-
     def aclose(self) -> Awaitable[object]: ...
 
 

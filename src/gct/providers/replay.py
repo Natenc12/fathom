@@ -1,10 +1,3 @@
-"""Save a model's replies once, keyed on exactly what was sent, and play them back with no model.
-
-A reply is found again only when the model, its settings, the passage cutting and the exact
-request are identical to the recording, so a change to any of them is a replay miss rather than a
-stale answer. For Claude the request is the provider's own final form, from `claude.request`.
-"""
-
 from __future__ import annotations
 
 import hashlib

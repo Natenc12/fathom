@@ -64,6 +64,9 @@ def test_comments_in_product_code_only_shrink() -> None:
     assert not found, found[0]
 
 
+FIXED_BASELINE = {"providers/base.py": 3}
+
+
 def copied_src(tmp_path: Path) -> Path:
     dest = tmp_path / "gct"
     for p in SRC.rglob("*.py"):
@@ -74,12 +77,13 @@ def copied_src(tmp_path: Path) -> Path:
 
 
 def test_a_new_comment_in_a_baselined_file_fails_with_count_and_limit(tmp_path: Path) -> None:
-    src, allowed = copied_src(tmp_path), json.loads(BASELINE.read_text())
-    name = max(allowed, key=allowed.__getitem__)
-    n = allowed[name]
-    with (src / name).open("a") as f:
+    src, ((name, n),) = copied_src(tmp_path), FIXED_BASELINE.items()
+    path = src / name
+    path.write_text("# one\n# two\n# three\n" + path.read_text())
+    assert not problems(FIXED_BASELINE, measure(src))
+    with path.open("a") as f:
         f.write("# a new comment\n")
-    found = problems(allowed, measure(src))
+    found = problems(FIXED_BASELINE, measure(src))
     assert found and f"{name}: {n + 1}, allowed {n}" in found[0]
 
 
@@ -91,10 +95,9 @@ def test_a_new_comment_in_an_unlisted_file_is_allowed_zero(tmp_path: Path) -> No
     assert found and f"library/{path.name}: 1, allowed 0" in found[0]
 
 
-def test_a_removed_comment_asks_for_the_regenerate_command(tmp_path: Path) -> None:
-    allowed = json.loads(BASELINE.read_text())
-    name = max(allowed, key=allowed.__getitem__)
-    now = {**allowed, name: allowed[name] - 1}
+def test_a_removed_comment_asks_for_the_regenerate_command() -> None:
+    allowed, ((name, n),) = FIXED_BASELINE, FIXED_BASELINE.items()
+    now = {name: n - 1}
     found = problems(allowed, now)
     assert found and REGENERATE in found[0]
     assert lowered(allowed, now) == now
