@@ -628,10 +628,15 @@ def test_openai_is_no_longer_a_choice_and_gets_the_plain_message(
 
     assert finished.returncode == 1
     assert finished.stdout == f"Library: {library}\n"
-    to_claude = "remove the setting: unset" if sandbox() is None else "use"
-    assert finished.stderr.startswith(
+    to_claude = (
+        "remove the setting: unset GCT_PROVIDERS"
+        if sandbox() is None
+        else "use GCT_PROVIDERS=claude"
+    )
+    assert finished.stderr == (
         f"GCT_PROVIDERS is set to {written!r}, which the tutor does not recognise. To get "
-        f"answers from Claude on this Mac's login, {to_claude} GCT_PROVIDERS"
+        f"answers from Claude on this Mac's login, {to_claude}. To try the tutor free with the "
+        "stand-in model, which does not really read, use GCT_PROVIDERS=standin.\n"
     )
 
 
