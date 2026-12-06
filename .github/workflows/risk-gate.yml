@@ -51,15 +51,6 @@ jobs:
           path: base
           persist-credentials: false
 
-      # Only for PRs whose base has no rules yet: the PR that adds this gate, or a PR aimed at a
-      # branch cut before it. Once the base has rules, the PR's own copy is never read.
-      - name: Check out this PR's rules (only when the base has none)
-        if: hashFiles('base/.github/risk/rules.txt') == ''
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          path: pr
-          persist-credentials: false
-
       - name: Label by risk
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -67,8 +58,10 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           dir=base/.github/risk
+          # This job runs on the trusted runners with a write token, so it never runs the PR's own
+          # copy of the checker. A base with no rules (a branch cut before the gate) fails instead.
           if [ ! -f "$dir/rules.txt" ]; then
-            echo "::warning title=risk-gate::The base branch has no risk rules yet; using this PR's own copy."
-            dir=pr/.github/risk
+            echo "::error title=risk-gate::The base branch has no risk rules; aim this PR at main."
+            exit 1
           fi
           python3 "$dir/risk_gate.py" --rules "$dir/rules.txt" gate
