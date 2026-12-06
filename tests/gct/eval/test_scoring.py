@@ -411,7 +411,7 @@ class TestExpectedPlacement:
     `retrieval_hit` is an ANY-MATCH membership rule (ADR 0023 §1), so a hit says the expected
     chunk is SOMEWHERE in the top-k and nothing about what outranks it. These tests defend the
     three definitional choices that make the readout honest: the margin reading (headroom, not
-    deficit - ADR 0026 §2), rank-as-handed (never a re-sort), and the `None` / `0.0` split.
+    deficit), rank-as-handed (never a re-sort), and the `None` / `0.0` split.
     """
 
     def test_the_q005_top_five_ranks_the_expected_slide_third(self):
@@ -431,11 +431,10 @@ class TestExpectedPlacement:
         assert placement.margin == pytest.approx(0.0216)
 
     def test_expected_at_rank_one_still_has_a_margin(self):
-        """ADR 0026 §2's q007 shape - and rank 1 is not a special case.
+        """Rank 1 is not a special case.
 
         The competing "deficit behind the leader" reading is UNDEFINED here (it would report
-        0.0, indistinguishable from a tie), and rank 1 is precisely the case ADR 0026 wanted a
-        margin for: "'Ranks first' is supported; 'has headroom' is not."
+        0.0, indistinguishable from a tie).
         """
         retrieved = [
             chunk(LECTURE, 2, score=0.6189),
@@ -577,8 +576,8 @@ class TestExpectedPlacement:
         assert placement.margin is not None
 
     def test_two_clamped_zero_scores_do_not_break_the_margin(self):
-        """`0.0` is a legitimate SCORE, not just a legitimate margin: ADR 0024 clamps a negative
-        cosine to 0, so a bottom-of-the-list pair can genuinely both read 0.0000."""
+        """`0.0` is a legitimate SCORE, not just a legitimate margin: two rows that both score
+        0.0 still give a measured margin."""
         retrieved = [
             chunk(LIVINGSTON, 13, score=0.4),
             chunk(LECTURE, 2, score=0.0),
@@ -1224,9 +1223,7 @@ class TestAttributionAcrossTheFiveStates:
         assert (attribution.total, attribution.uncited) == (3, 2)
 
     def test_partial_prose_is_measured_by_the_same_rule(self):
-        """PARTIAL has NEVER fired on the real corpus (ADR 0026), so this arm is covered BY
-        CONSTRUCTION, not by observation. Said plainly rather than implied: a scripted PARTIAL
-        proves the rule applies, not that the rule has ever been exercised in anger."""
+        """A scripted PARTIAL proves the rule applies to that state."""
         result = grounded("Chaos is one type [S2]. The rest is unclear.\nCOVERAGE: gaps: others")
         assert result.state is GrounderState.PARTIAL
 
