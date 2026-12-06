@@ -99,3 +99,4 @@ uv run ruff format --check .
 uv run python tools/drive.py      # the whole tutor on the stand-in model and a throwaway library
 uv run pytest -m "not live"       # `live` tests call Claude on your login; run them only by hand
 ```
+
