@@ -4,8 +4,11 @@ version = "0.1.0"
 description = "A study tutor grounded in your own course materials — cited answers or an honest refusal."
 requires-python = ">=3.14"
 dependencies = [
+    "numpy>=2.5.5",
+    "onnxruntime>=1.32.0",
     "pypdf[crypto]>=6.21.4",
     "python-pptx>=1.0.2",
+    "tokenizers>=0.23.3",
 ]
 
 [project.scripts]
@@ -52,6 +55,9 @@ select = ["E", "F", "I", "B", "UP", "W"]
 # a bare `# type: ignore`, so every ignore names the one error it hides. No per-module overrides:
 # the count of ignores, casts and Any is guarded against rising by tools/type_escapes.py.
 files = ["src/gct"]
+# onnxruntime (#281) ships annotated Python but no py.typed marker; following it gives mypy its
+# real signatures instead of an ignore that would hide the whole module.
+follow_untyped_imports = true
 warn_unused_ignores = true
 enable_error_code = ["ignore-without-code"]
 
