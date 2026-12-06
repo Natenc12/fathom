@@ -29,6 +29,7 @@ from gct.providers import active
 from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.claude import INSTALL_HINT, NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
+from gct.sandbox import sandbox
 
 HYDROLOGY_PAGES = [
     "Hydrology studies how water moves over and under the land.",
@@ -584,6 +585,7 @@ def test_the_claude_add_on_not_installed_is_a_plain_message(run, hydrology: Path
     )
 
 
+@pytest.mark.usefixtures("normal_checkout")
 @pytest.mark.parametrize("typo", ["cluade", "claud", "open ai"])
 def test_a_misspelt_model_choice_points_to_claude_never_the_paid_one(
     run, hydrology: Path, monkeypatch, typo
@@ -626,11 +628,10 @@ def test_openai_is_no_longer_a_choice_and_gets_the_plain_message(
 
     assert finished.returncode == 1
     assert finished.stdout == f"Library: {library}\n"
-    assert finished.stderr == (
+    to_claude = "remove the setting: unset" if sandbox() is None else "use"
+    assert finished.stderr.startswith(
         f"GCT_PROVIDERS is set to {written!r}, which the tutor does not recognise. To get "
-        "answers from Claude on this Mac's login, remove the setting: unset GCT_PROVIDERS. To "
-        "try the tutor free with the stand-in model, which does not really read, use "
-        "GCT_PROVIDERS=standin.\n"
+        f"answers from Claude on this Mac's login, {to_claude} GCT_PROVIDERS"
     )
 
 
@@ -1071,3 +1072,19 @@ def test_from_a_sandbox_the_default_library_in_the_owners_home_is_refused(
         f"{fake_sandbox / '.work'} instead.\n"
     )
     assert sorted(owner_home.rglob("*")) == before
+
+
+@pytest.mark.parametrize("typo", ["cluade", "standn"])
+def test_from_a_sandbox_a_misspelt_model_choice_gives_the_sandbox_advice(
+    run, hydrology: Path, fake_sandbox: Path, monkeypatch, typo
+):
+    monkeypatch.setenv(active.PROVIDERS_ENV, typo)
+
+    code, out, err = run("ask", "Hydrology", "x", generator=cli.selected_generator)
+
+    assert (code, out) == (1, "")
+    assert err == (
+        f"GCT_PROVIDERS is set to {typo!r}, which the tutor does not recognise. To get answers "
+        "from Claude on this Mac's login, use GCT_PROVIDERS=claude. To try the tutor free with "
+        "the stand-in model, which does not really read, use GCT_PROVIDERS=standin.\n"
+    )
