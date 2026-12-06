@@ -11,9 +11,11 @@ import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
 
+from gct.grounder.answer import GrounderState
 from gct.ingest.chunk import chunk_units
 from gct.ingest.parse import ParsedUnit
 from gct.library import schema
@@ -58,6 +60,10 @@ class UnknownPassageError(LibraryError):
 
 
 class DocumentContentError(LibraryError):
+    pass
+
+
+class UnknownConversationError(LibraryError):
     pass
 
 
@@ -111,7 +117,46 @@ class Passage:
     text: str
 
 
-_OWNED_TABLES = ("classes", "documents", "pages", "passages", "passages_fts", "passage_vectors")
+@dataclass(frozen=True)
+class SavedCitation:
+    label: str
+    file: str
+    page_or_slide: int
+    passage_id: str
+
+
+@dataclass(frozen=True)
+class Exchange:
+    asked_at: datetime
+    question: str
+    state: GrounderState
+    answer: str | None
+    nothing_matched: bool
+    gaps: tuple[str, ...]
+    unchecked_because: tuple[str, ...]
+    citations: tuple[SavedCitation, ...]
+    answered_by: str
+
+
+@dataclass(frozen=True)
+class ConversationSummary:
+    number: int
+    started_at: datetime
+    first_question: str
+    questions: int
+
+
+_OWNED_TABLES = (
+    "classes",
+    "documents",
+    "pages",
+    "passages",
+    "passages_fts",
+    "passage_vectors",
+    "conversations",
+    "messages",
+    "citations",
+)
 
 Shape = tuple[object, ...]
 
@@ -581,6 +626,136 @@ class Library:
                     for passage_id, text, vector in vectors
                 ],
             )
+
+    def save_exchange(self, class_id: str, exchange: Exchange, *, conversation: int | None) -> int:
+        with self._transaction("The question and its answer were not saved"):
+            self._refuse_unknown_class(class_id)
+            if conversation is None:
+                number = self._connection.execute(
+                    "SELECT coalesce(max(number), 0) + 1 FROM conversations WHERE class_id = ?",
+                    (class_id,),
+                ).fetchone()[0]
+                conversation_id = self._connection.execute(
+                    "INSERT INTO conversations (class_id, number) VALUES (?, ?) RETURNING id",
+                    (class_id, number),
+                ).fetchone()[0]
+            else:
+                number = conversation
+                conversation_id = self._conversation_id(class_id, number)
+            message_id = self._connection.execute(
+                "INSERT INTO messages (conversation_id, position, asked_at, question, state, "
+                "answer, nothing_matched, gaps, unchecked_because, answered_by) "
+                "SELECT :conversation, coalesce(max(position), 0) + 1, :asked_at, :question, "
+                ":state, :answer, :nothing_matched, :gaps, :unchecked_because, :answered_by "
+                "FROM messages WHERE conversation_id = :conversation RETURNING id",
+                {
+                    "conversation": conversation_id,
+                    "asked_at": exchange.asked_at.astimezone(UTC).isoformat(timespec="seconds"),
+                    "question": exchange.question,
+                    "state": exchange.state.value,
+                    "answer": exchange.answer,
+                    "nothing_matched": int(exchange.nothing_matched),
+                    "gaps": json.dumps(list(exchange.gaps)),
+                    "unchecked_because": json.dumps(list(exchange.unchecked_because)),
+                    "answered_by": exchange.answered_by,
+                },
+            ).fetchone()[0]
+            self._connection.executemany(
+                "INSERT INTO citations "
+                "(message_id, ordinal, label, file, page_or_slide, passage_id) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [
+                    (
+                        message_id,
+                        ordinal,
+                        citation.label,
+                        citation.file,
+                        citation.page_or_slide,
+                        citation.passage_id,
+                    )
+                    for ordinal, citation in enumerate(exchange.citations, start=1)
+                ],
+            )
+        return int(number)
+
+    def _conversation_id(self, class_id: str, number: int) -> int:
+        row = self._connection.execute(
+            "SELECT id FROM conversations WHERE class_id = ? AND number = ?", (class_id, number)
+        ).fetchone()
+        if row is None:
+            raise UnknownConversationError(
+                f"There is no conversation {number} in this class; refresh the list."
+            )
+        return int(row[0])
+
+    def list_conversations(self, class_id: str) -> list[ConversationSummary]:
+        with self._reading("The conversations could not be listed"):
+            self._refuse_unknown_class(class_id)
+            rows = self._connection.execute(
+                "SELECT conversations.number, first.asked_at, first.question, "
+                "(SELECT count(*) FROM messages WHERE conversation_id = conversations.id) "
+                "FROM conversations JOIN messages AS first "
+                "ON first.conversation_id = conversations.id AND first.position = "
+                "(SELECT min(position) FROM messages WHERE conversation_id = conversations.id) "
+                "WHERE conversations.class_id = ? ORDER BY conversations.number",
+                (class_id,),
+            ).fetchall()
+        return [
+            ConversationSummary(
+                number=row[0],
+                started_at=datetime.fromisoformat(row[1]),
+                first_question=row[2],
+                questions=row[3],
+            )
+            for row in rows
+        ]
+
+    def conversation(self, class_id: str, number: int) -> list[Exchange]:
+        with self._reading("The conversation could not be read"):
+            self._refuse_unknown_class(class_id)
+            conversation_id = self._conversation_id(class_id, number)
+            messages = self._connection.execute(
+                "SELECT id, asked_at, question, state, answer, nothing_matched, gaps, "
+                "unchecked_because, answered_by FROM messages "
+                "WHERE conversation_id = ? ORDER BY position",
+                (conversation_id,),
+            ).fetchall()
+            citations: dict[int, list[SavedCitation]] = {}
+            for message_id, label, file, page_or_slide, passage_id in self._connection.execute(
+                "SELECT citations.message_id, citations.label, citations.file, "
+                "citations.page_or_slide, citations.passage_id "
+                "FROM citations JOIN messages ON messages.id = citations.message_id "
+                "WHERE messages.conversation_id = ? ORDER BY citations.message_id, "
+                "citations.ordinal",
+                (conversation_id,),
+            ):
+                citations.setdefault(message_id, []).append(
+                    SavedCitation(label, file, page_or_slide, passage_id)
+                )
+        return [
+            Exchange(
+                asked_at=datetime.fromisoformat(asked_at),
+                question=question,
+                state=GrounderState(state),
+                answer=answer,
+                nothing_matched=bool(nothing_matched),
+                gaps=tuple(json.loads(gaps)),
+                unchecked_because=tuple(json.loads(unchecked_because)),
+                citations=tuple(citations.get(message_id, [])),
+                answered_by=answered_by,
+            )
+            for (
+                message_id,
+                asked_at,
+                question,
+                state,
+                answer,
+                nothing_matched,
+                gaps,
+                unchecked_because,
+                answered_by,
+            ) in messages
+        ]
 
     def check(self) -> list[str]:
         try:

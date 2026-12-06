@@ -342,7 +342,13 @@ def test_needs_the_model_a_library_from_before_282_is_searchable_by_meaning_afte
         before_282.setattr(schema, "VERSION", 2)
         before_282.setattr(schema, "UPGRADES", {})
         before_282.setattr(
-            schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s != schema.PASSAGE_VECTORS)
+            schema,
+            "STATEMENTS",
+            tuple(
+                s
+                for s in schema.STATEMENTS
+                if s not in (schema.PASSAGE_VECTORS, *schema.CONVERSATIONS)
+            ),
         )
         with Library(path) as old:
             history = course_class(old, "his-140")

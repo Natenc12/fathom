@@ -1,8 +1,10 @@
 from gct.library.importer import Imported, RefusalReason, Refused, import_file
 from gct.library.store import (
     ClassNameError,
+    ConversationSummary,
     Document,
     DocumentContentError,
+    Exchange,
     Library,
     LibraryClass,
     LibraryError,
@@ -11,8 +13,10 @@ from gct.library.store import (
     OutdatedLibraryError,
     Page,
     Passage,
+    SavedCitation,
     SavedDocument,
     UnknownClassError,
+    UnknownConversationError,
     UnknownDocumentError,
     UnknownPassageError,
     Upgrade,
@@ -21,8 +25,10 @@ from gct.library.store import (
 
 __all__ = [
     "ClassNameError",
+    "ConversationSummary",
     "Document",
     "DocumentContentError",
+    "Exchange",
     "Imported",
     "Library",
     "LibraryClass",
@@ -34,8 +40,10 @@ __all__ = [
     "Passage",
     "RefusalReason",
     "Refused",
+    "SavedCitation",
     "SavedDocument",
     "UnknownClassError",
+    "UnknownConversationError",
     "UnknownDocumentError",
     "UnknownPassageError",
     "Upgrade",
