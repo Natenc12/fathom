@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
-import { parseSettings, readSettings } from "./project.ts";
+import { checkRuleFiles, parseSettings, readSettings } from "./project.ts";
 
 const complete = {
 	ruleFiles: ["docs/vision.md"],
 	proseFiles: ["README.md", "docs/vision.md"],
 	privateFiles: [],
-	ownerOnly: [],
 	reviewerNotes: [],
 };
 
@@ -40,5 +39,20 @@ test("a setting nothing reads is refused", () => {
 });
 
 test("an entry that is not text is refused", () => {
-	assert.throws(() => parseSettings({ ...complete, ownerOnly: [7] }), /ownerOnly/);
+	assert.throws(() => parseSettings({ ...complete, privateFiles: [7] }), /privateFiles/);
+});
+
+test("a list of owner-only files is refused: only the rules, and what guards them, are the owner's", () => {
+	assert.throws(() => parseSettings({ ...complete, ownerOnly: [] }), /settings nothing reads: ownerOnly/);
+});
+
+test("a rule file named any way but its plain path is refused", () => {
+	for (const ruleFile of ["./docs/vision.md", "docs//vision.md", "docs/rules/", "/docs/vision.md", "docs/../docs/vision.md"]) {
+		assert.throws(() => parseSettings({ ...complete, ruleFiles: [ruleFile] }), /ruleFiles/, ruleFile);
+	}
+});
+
+test("a rule file that is not a file in the repository is refused", () => {
+	const root = path.join(import.meta.dirname, "..");
+	assert.throws(() => checkRuleFiles(root, { ...complete, ruleFiles: ["checks"] }), /ruleFiles/);
 });

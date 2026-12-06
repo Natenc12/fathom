@@ -11,20 +11,17 @@ import {
 	instructions,
 	leavesAComment,
 	leavesNothingToFix,
-	ownerOnlyFiles,
-	alwaysTheOwners,
+	forTheOwner,
 	requirements,
 	rulesCommit,
 	type Finding,
 	type Review,
-	type Ruling,
 } from "./reviewer.ts";
 
 const settings: ProjectSettings = {
 	ruleFiles: ["docs/vision.md", "docs/theory.md"],
 	proseFiles: ["README.md"],
 	privateFiles: [],
-	ownerOnly: ["deploy/", "release.config.ts"],
 	reviewerNotes: ["A choice is also anything that changes what the AI is told."],
 };
 
@@ -52,44 +49,29 @@ const checkFinding: Finding = {
 	explanation: "The change deletes the test for long vowels.",
 };
 
-const keepsHowTheOwnerWorks: Ruling = {
-	changes: false,
-	why: "It only adds a test for long vowels.",
-};
-
-const changesHowTheOwnerWorks: Ruling = {
-	changes: true,
-	why: "It takes deploy/ off the list of files only the owner changes.",
-};
-
-function reviewOf(
-	findings: Finding[],
-	howTheOwnerWorks: Ruling = keepsHowTheOwnerWorks,
-): Review {
-	return { findings, howTheOwnerWorks };
+function reviewOf(findings: Finding[]): Review {
+	return { findings };
 }
 
-function answerWith(
-	findings: unknown,
-	howTheOwnerWorks: unknown = keepsHowTheOwnerWorks,
-): unknown {
-	return { is_error: false, structured_output: { findings, howTheOwnerWorks } };
+function answerWith(findings: unknown): unknown {
+	return { is_error: false, structured_output: { findings } };
 }
 
-test("changes to the rules, the checks, the reviewer and the gate are for the owner only", () => {
+test("only the rules and the files that guard them are the owner's", () => {
 	assert.deepEqual(
-		ownerOnlyFiles(
+		forTheOwner(
 			[
 				"docs/vision.md",
 				"docs/theory.md",
 				".github/workflows/review.yml",
 				"review/reviewer.ts",
-				"checks/vision.test.ts",
+				"checks/project.ts",
 				".board/project.json",
+				"checks/vision.test.ts",
+				"checks/romaji.test.ts",
 				"eslint.config.ts",
 				"tsconfig.json",
 				"deploy/production.ts",
-				"release.config.ts",
 				"src/record.ts",
 				"docs/vision.md.txt",
 				"src/eslint.config.ts",
@@ -102,25 +84,20 @@ test("changes to the rules, the checks, the reviewer and the gate are for the ow
 			"docs/theory.md",
 			".github/workflows/review.yml",
 			"review/reviewer.ts",
-			"checks/vision.test.ts",
+			"checks/project.ts",
 			".board/project.json",
-			"eslint.config.ts",
-			"tsconfig.json",
-			"deploy/production.ts",
-			"release.config.ts",
+			"checks/vision.test.ts",
+			"checks/romaji.test.ts",
 		],
 	);
 });
 
 test("no findings is a pass", () => {
-	assert.deepEqual(decide(reviewOf([]), [], settings), {
-		kind: "pass",
-		withoutTheOwner: null,
-	});
+	assert.deepEqual(decide(reviewOf([]), []), { kind: "pass" });
 });
 
 test("a defect denies and leaves the pull request open", () => {
-	assert.deepEqual(decide(reviewOf([defectFinding]), [], settings), {
+	assert.deepEqual(decide(reviewOf([defectFinding]), []), {
 		kind: "deny",
 		close: false,
 		findings: [defectFinding],
@@ -128,22 +105,22 @@ test("a defect denies and leaves the pull request open", () => {
 });
 
 test("a choice against the rules denies and closes the pull request", () => {
-	assert.deepEqual(decide(reviewOf([defectFinding, againstFinding]), [], settings), {
+	assert.deepEqual(decide(reviewOf([defectFinding, againstFinding]), []), {
 		kind: "deny",
 		close: true,
 		findings: [defectFinding, againstFinding],
 	});
 });
 
-test("a choice nothing settles goes to the owner and is neither passed nor closed", () => {
-	assert.deepEqual(decide(reviewOf([unsettledFinding]), [], settings), {
+test("a choice nothing settles asks for a decision and is neither passed nor closed", () => {
+	assert.deepEqual(decide(reviewOf([unsettledFinding]), []), {
 		kind: "ask",
 		findings: [unsettledFinding],
 	});
 });
 
 test("an unsettled choice beside a defect is denied, so the defect is fixed first", () => {
-	assert.deepEqual(decide(reviewOf([unsettledFinding, defectFinding]), [], settings), {
+	assert.deepEqual(decide(reviewOf([unsettledFinding, defectFinding]), []), {
 		kind: "deny",
 		close: false,
 		findings: [unsettledFinding, defectFinding],
@@ -158,6 +135,14 @@ test("the reviewer is told not to settle a choice itself, and is given the proje
 	assert.match(text, /A choice is also anything that changes what the AI is told\./);
 });
 
+test("the reviewer is told the board settles an open choice, and only a choice the rules leave undecided or rule out goes to the owner", () => {
+	const text = instructions(settings);
+
+	assert.match(text, /the board settles it by recording a \(board\) decision in the ticket/);
+	assert.match(text, /listed under Undecided or conflicts with the rules, by proposing a change to the rules for the owner/);
+	assert.doesNotMatch(text, /the owner rules on it/);
+});
+
 test("the reviewer does not take a decision the board made as the owner's", () => {
 	const text = instructions(settings);
 
@@ -166,28 +151,18 @@ test("the reviewer does not take a decision the board made as the owner's", () =
 	assert.doesNotMatch(text, /choices the owner already made/);
 });
 
-test("the reviewer's findings and its ruling on how the owner works are read from its answer", () => {
-	assert.deepEqual(
-		reviewFromAnswer(answerWith([againstFinding], changesHowTheOwnerWorks)),
-		reviewOf([againstFinding], changesHowTheOwnerWorks),
-	);
+test("the reviewer is asked for findings only, with no ruling on how the owner works", () => {
+	for (const text of [instructions(settings), instructions(settings, ["docs/vision.md"])]) {
+		assert.doesNotMatch(text, /howTheOwnerWorks/);
+		assert.doesNotMatch(text, /alters how the owner works/);
+	}
+	assert.deepEqual(reviewSchema.required, ["findings"]);
+	assert.deepEqual(Object.keys(reviewSchema.properties), ["findings"]);
 });
 
-test("an answer without a well-formed ruling on how the owner works gives no verdict", () => {
-	assert.throws(() =>
-		reviewFromAnswer({ is_error: false, structured_output: { findings: [] } }),
-	);
-	for (const ruling of [
-		null,
-		"no",
-		{ why: "It only adds a test." },
-		{ changes: "false", why: "It only adds a test." },
-		{ changes: false },
-		{ changes: false, why: "" },
-		{ changes: false, why: 3 },
-	]) {
-		assert.throws(() => reviewFromAnswer(answerWith([], ruling)), Error, JSON.stringify(ruling));
-	}
+test("the reviewer's findings are read from its answer", () => {
+	assert.deepEqual(reviewFromAnswer(answerWith([againstFinding])), reviewOf([againstFinding]));
+	assert.deepEqual(reviewFromAnswer(answerWith([])), reviewOf([]));
 });
 
 test("a reviewer that did not finish gives no verdict", () => {
@@ -295,21 +270,8 @@ test("the answer shape offers exactly the known requirements", () => {
 	);
 });
 
-test("the answer shape requires a ruling on how the owner works, yes or no with a reason", () => {
-	assert.deepEqual(reviewSchema.required, ["findings", "howTheOwnerWorks"]);
-	assert.deepEqual(reviewSchema.properties.howTheOwnerWorks, {
-		type: "object",
-		properties: {
-			changes: { type: "boolean" },
-			why: { type: "string" },
-		},
-		required: ["changes", "why"],
-		additionalProperties: false,
-	});
-});
-
 test("a denial quotes the evidence and says whether it was closed", () => {
-	const text = comment(decide(reviewOf([againstFinding]), [], settings));
+	const text = comment(decide(reviewOf([againstFinding]), []));
 
 	assert.match(text, /^## Review: denied/);
 	assert.match(text, /has been closed/);
@@ -318,172 +280,76 @@ test("a denial quotes the evidence and says whether it was closed", () => {
 });
 
 test("a denial for a defect says the pull request stays open", () => {
-	assert.match(comment(decide(reviewOf([defectFinding]), [], settings)), /stays open/);
+	assert.match(comment(decide(reviewOf([defectFinding]), [])), /stays open/);
 });
 
-test("an unsettled choice is put to the owner with the choice named", () => {
-	const text = comment(decide(reviewOf([unsettledFinding]), [], settings));
+test("an unsettled choice goes to the board to decide, with the choice named", () => {
+	const text = comment(decide(reviewOf([unsettledFinding]), []));
 
-	assert.match(text, /^## Review: needs the owner/);
+	assert.match(text, /^## Review: needs a decision/);
+	assert.match(text, /The board settles each choice by recording a \(board\) decision in the ticket's Decisions section, then pushes again\./);
+	assert.match(text, /Undecided, or one that conflicts with the rules, goes to the owner as a proposed change to the rules/);
 	assert.match(text, /> The change shows prices in dollars\./);
+	assert.doesNotMatch(text, /needs the owner/);
+	assert.doesNotMatch(text, /The owner rules on it/);
 	assert.doesNotMatch(text, /closed/);
 });
 
 test("a comment cannot notify anyone", () => {
 	const text = comment(
-		decide(reviewOf([{ ...defectFinding, explanation: "Ask @someone to look." }]), [], settings),
+		decide(reviewOf([{ ...defectFinding, explanation: "Ask @someone to look." }]), []),
 	);
 
 	assert.doesNotMatch(text, /@someone/);
 });
 
-const ownerOnlyChange = ["checks/romaji.test.ts"];
-
-const rubric =
-	"A change keeps how the owner works the same when it only fixes something so it does what its documentation already says, makes a check stricter, adds tests, restructures code without changing what it does, makes a script more robust, or rewords text without changing its meaning. A change alters how the owner works when it changes any of these: what the owner is asked, shown or has to do; who decides what (the owner, the vision or the board); what the factory does on its own, or stops doing; anything that lets through what was stopped before, such as a check, a test, a review requirement, a list of protected files or a limit; or these rules about what needs the owner. When unsure, it alters how the owner works.";
-
-test("a change to the rules always goes to the owner, whatever the reviewer rules and finds", () => {
-	const files = ["docs/theory.md", "checks/romaji.test.ts"];
-	for (const ruling of [keepsHowTheOwnerWorks, changesHowTheOwnerWorks]) {
+test("a change to the rules, or the files that guard them, goes to the owner whatever the reviewer finds", () => {
+	for (const files of [
+		["docs/theory.md", "checks/romaji.test.ts"],
+		[".board/project.json"],
+		[".github/workflows/review.yml"],
+		[".github/workflows/added.yaml"],
+		["review/reviewer.ts"],
+		["review/run.ts"],
+		["checks/project.ts"],
+	]) {
 		for (const findings of [[], [defectFinding], [unsettledFinding], [againstFinding]]) {
-			assert.deepEqual(decide(reviewOf(findings, ruling), files, settings), {
+			assert.deepEqual(decide(reviewOf(findings), forTheOwner(files, settings)), {
 				kind: "owner",
-				files,
-				changesTheRules: true,
-				why: ruling.why,
+				files: forTheOwner(files, settings),
 				findings,
-			});
+			}, files.join(" "));
 		}
 	}
 });
 
-test("a change to the review, the merge gate, their workflows or the settings that name the rules always goes to the owner", () => {
-	for (const file of [
-		".board/project.json",
-		".github/workflows/review.yml",
-		".github/workflows/added.yaml",
-		"review/reviewer.ts",
-		"review/run.ts",
-		"checks/project.ts",
-	]) {
-		const files = [file];
-		assert.deepEqual(decide(reviewOf([], keepsHowTheOwnerWorks), files, settings), {
-			kind: "owner",
-			files,
-			changesTheRules: true,
-			why: keepsHowTheOwnerWorks.why,
-			findings: [],
-		}, file);
+test("any other change is decided by the reviewer's findings alone, tests and settings included", () => {
+	for (const file of ["src/romaji.test.ts", "eslint.config.ts", "tsconfig.json", "deploy/production.ts", "package.json"]) {
+		const files = forTheOwner([file], settings);
+		assert.deepEqual(files, [], file);
+		assert.deepEqual(decide(reviewOf([]), files), { kind: "pass" }, file);
+		assert.deepEqual(decide(reviewOf([checkFinding]), files), { kind: "deny", close: false, findings: [checkFinding] }, file);
+		assert.deepEqual(decide(reviewOf([againstFinding]), files), { kind: "deny", close: true, findings: [againstFinding] }, file);
+		assert.deepEqual(decide(reviewOf([unsettledFinding]), files), { kind: "ask", findings: [unsettledFinding] }, file);
 	}
-});
-
-test("once a pull request has gone to the owner, a later review cannot pass it", () => {
-	assert.deepEqual(decide(reviewOf([], keepsHowTheOwnerWorks), ownerOnlyChange, settings, true), {
-		kind: "owner",
-		files: ownerOnlyChange,
-		changesTheRules: false,
-		why: "An earlier review sent this pull request to the owner, and a later push does not take that back.",
-		findings: [],
-	});
-	assert.deepEqual(decide(reviewOf([]), [], settings, true), {
-		kind: "owner",
-		files: [],
-		changesTheRules: false,
-		why: "An earlier review sent this pull request to the owner, and a later push does not take that back.",
-		findings: [],
-	});
-});
-
-test("scope sends to the owner at once only what always goes to them", () => {
-	assert.deepEqual(alwaysTheOwners(["src/a.ts", "checks/romaji.test.ts", "review/gate.ts", "docs/vision.md"], settings), [
-		"review/gate.ts",
-		"docs/vision.md",
-	]);
-});
-
-test("an owner-only change the reviewer rules alters how the owner works goes to the owner, and never passes, asks or closes by itself", () => {
-	for (const findings of [[], [defectFinding], [unsettledFinding], [againstFinding]]) {
-		assert.deepEqual(
-			decide(reviewOf(findings, changesHowTheOwnerWorks), ownerOnlyChange, settings),
-			{
-				kind: "owner",
-				files: ownerOnlyChange,
-				changesTheRules: false,
-				why: changesHowTheOwnerWorks.why,
-				findings,
-			},
-		);
-	}
-});
-
-test("an owner-only change that keeps how the owner works is decided like any other change", () => {
-	assert.deepEqual(decide(reviewOf([]), ownerOnlyChange, settings), {
-		kind: "pass",
-		withoutTheOwner: { files: ownerOnlyChange, why: keepsHowTheOwnerWorks.why },
-	});
-	assert.deepEqual(decide(reviewOf([defectFinding]), ownerOnlyChange, settings), {
-		kind: "deny",
-		close: false,
-		findings: [defectFinding],
-	});
-	assert.deepEqual(decide(reviewOf([checkFinding]), ownerOnlyChange, settings), {
-		kind: "deny",
-		close: false,
-		findings: [checkFinding],
-	});
-	assert.deepEqual(decide(reviewOf([againstFinding]), ownerOnlyChange, settings), {
-		kind: "deny",
-		close: true,
-		findings: [againstFinding],
-	});
-	assert.deepEqual(decide(reviewOf([unsettledFinding]), ownerOnlyChange, settings), {
-		kind: "ask",
-		findings: [unsettledFinding],
-	});
-});
-
-test("the ruling on how the owner works does not matter when no file is the owner's", () => {
-	assert.deepEqual(decide(reviewOf([], changesHowTheOwnerWorks), [], settings), {
-		kind: "pass",
-		withoutTheOwner: null,
-	});
 });
 
 test("only a pass, or an owner's change with no findings, leaves nothing to fix", () => {
-	assert.equal(leavesNothingToFix(decide(reviewOf([]), [], settings)), true);
-	assert.equal(leavesNothingToFix(decide(reviewOf([]), ownerOnlyChange, settings)), true);
-	assert.equal(
-		leavesNothingToFix(decide(reviewOf([], changesHowTheOwnerWorks), ownerOnlyChange, settings)),
-		true,
-	);
-	assert.equal(
-		leavesNothingToFix(decide(reviewOf([defectFinding], changesHowTheOwnerWorks), ownerOnlyChange, settings)),
-		false,
-	);
-	assert.equal(leavesNothingToFix(decide(reviewOf([defectFinding]), ownerOnlyChange, settings)), false);
-	assert.equal(leavesNothingToFix(decide(reviewOf([defectFinding]), [], settings)), false);
-	assert.equal(leavesNothingToFix(decide(reviewOf([unsettledFinding]), [], settings)), false);
+	assert.equal(leavesNothingToFix(decide(reviewOf([]), [])), true);
+	assert.equal(leavesNothingToFix(decide(reviewOf([]), ["docs/vision.md"])), true);
+	assert.equal(leavesNothingToFix(decide(reviewOf([defectFinding]), ["docs/vision.md"])), false);
+	assert.equal(leavesNothingToFix(decide(reviewOf([defectFinding]), [])), false);
+	assert.equal(leavesNothingToFix(decide(reviewOf([unsettledFinding]), [])), false);
 });
 
 test("the reviewer is told which files are the owner's, and not to read them as approved", () => {
-	const text = instructions(settings, ownerOnlyChange);
+	const text = instructions(settings, ["docs/vision.md"]);
 
-	assert.match(text, /- checks\/romaji\.test\.ts/);
+	assert.match(text, /- docs\/vision\.md/);
 	assert.match(text, /Do not report a finding only because one of them changed\./);
 	assert.doesNotMatch(text, /as if the owner had approved/);
 	assert.match(text, /Still report a defect inside those files, and any check they weaken\./);
-	assert.doesNotMatch(instructions(settings), /only the owner may change/);
-});
-
-test("the reviewer is given the rubric for whether a change alters how the owner works, word for word", () => {
-	for (const text of [instructions(settings), instructions(settings, ownerOnlyChange)]) {
-		assert.ok(text.includes(rubric));
-		assert.match(text, /`howTheOwnerWorks`/);
-	}
-	assert.match(
-		instructions(settings, ownerOnlyChange),
-		/whether those files may change without the owner/i,
-	);
+	assert.doesNotMatch(instructions(settings), /only the owner can merge/);
 });
 
 test("an owner's change is judged by the rules as it leaves them, any other change by the rules it found", () => {
@@ -491,30 +357,18 @@ test("an owner's change is judged by the rules as it leaves them, any other chan
 	assert.equal(rulesCommit("base", "head", []), "base");
 });
 
-test("the owner is told which files need them, that the rules changed, and that nothing was found", () => {
-	const text = comment(decide(reviewOf([]), ["docs/vision.md"], settings));
+test("the owner is told which files need them and that nothing was found", () => {
+	const text = comment(decide(reviewOf([]), ["docs/vision.md"]));
 
 	assert.match(text, /^## Review: for the owner/);
 	assert.match(text, /- `docs\/vision\.md`/);
-	assert.match(text, /It changes the rules/);
-	assert.doesNotMatch(text, /It only adds a test/);
+	assert.match(text, /changes the rules, or the files that guard them/);
 	assert.match(text, /found no reason to turn it down/);
 	assert.match(text, /Nothing here is merged or closed automatically\./);
 });
 
-test("the owner is told why the reviewer ruled that a change alters how they work", () => {
-	const text = comment(decide(reviewOf([], changesHowTheOwnerWorks), ownerOnlyChange, settings));
-
-	assert.match(text, /^## Review: for the owner/);
-	assert.match(text, /- `checks\/romaji\.test\.ts`/);
-	assert.match(text, /> It takes deploy\/ off the list of files only the owner changes\./);
-	assert.doesNotMatch(text, /It changes the rules/);
-});
-
 test("the owner is shown what the reviewer found in a change only they can merge", () => {
-	const text = comment(
-		decide(reviewOf([defectFinding, againstFinding], changesHowTheOwnerWorks), ownerOnlyChange, settings),
-	);
+	const text = comment(decide(reviewOf([defectFinding, againstFinding]), ["review/gate.ts"]));
 
 	assert.match(text, /^## Review: for the owner/);
 	assert.match(text, /### Does not work as described/);
@@ -524,30 +378,20 @@ test("the owner is shown what the reviewer found in a change only they can merge
 	assert.doesNotMatch(text, /found no reason/);
 });
 
-test("a pass of an owner-only change leaves a comment the owner's digest can list, naming the files and the reviewer's reason", () => {
-	const outcome = decide(reviewOf([]), ownerOnlyChange, settings);
-	const text = comment(outcome);
-
-	assert.equal(text.split("\n")[0], "## Review: passed without the owner");
-	assert.match(text, /- `checks\/romaji\.test\.ts`/);
-	assert.match(text, /> It only adds a test for long vowels\./);
-	assert.equal(leavesAComment(outcome), true);
+test("a pass leaves no comment, and every other outcome leaves one", () => {
+	assert.equal(leavesAComment(decide(reviewOf([]), [])), false);
+	assert.equal(comment(decide(reviewOf([]), [])).split("\n")[0], "## Review: passed");
+	assert.equal(leavesAComment(decide(reviewOf([defectFinding]), [])), true);
+	assert.equal(leavesAComment(decide(reviewOf([unsettledFinding]), [])), true);
+	assert.equal(leavesAComment(decide(reviewOf([]), ["docs/vision.md"])), true);
 });
 
-test("a plain pass leaves no comment, and every other outcome leaves one", () => {
-	assert.equal(leavesAComment(decide(reviewOf([]), [], settings)), false);
-	assert.equal(leavesAComment(decide(reviewOf([defectFinding]), [], settings)), true);
-	assert.equal(leavesAComment(decide(reviewOf([unsettledFinding]), [], settings)), true);
-	assert.equal(
-		leavesAComment(decide(reviewOf([], changesHowTheOwnerWorks), ownerOnlyChange, settings)),
-		true,
+test("the whole checks folder and any .gitattributes guard the rules too", () => {
+	assert.deepEqual(
+		forTheOwner(
+			["checks/template.test.ts", ".gitattributes", "src/.gitattributes", "src/app.ts", "src/gitattributes.ts"],
+			settings,
+		),
+		["checks/template.test.ts", ".gitattributes", "src/.gitattributes"],
 	);
-});
-
-test("the reason in a pass without the owner cannot notify anyone", () => {
-	const text = comment(
-		decide(reviewOf([], { changes: false, why: "Ask @someone to look." }), ownerOnlyChange, settings),
-	);
-
-	assert.doesNotMatch(text, /@someone/);
 });

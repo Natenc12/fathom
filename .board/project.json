@@ -58,20 +58,6 @@
 		"^data/staging/",
 		"^data/dogfood/.*(?<!/manifest\\.md)$"
 	],
-	"ownerOnly": [
-		"src/gct/grounder/",
-		"src/gct/providers/",
-		"eval/questions.jsonl",
-		"eval/synthetic/facts.json",
-		"eval/synthetic/questions.jsonl",
-		"eval/synthetic/search_questions.jsonl",
-		"eval/synthetic/replies/claude.json",
-		"pyproject.toml",
-		"tools/type_escapes.py",
-		"tools/hooks/",
-		"tests/gct/comment_baseline.json",
-		"tests/gct/test_comment_ratchet.py"
-	],
 	"reviewerNotes": [
 		"A choice is also anything that changes what Claude is told or allowed to do: the grounder's prompt, what counts as a cited answer or a refusal, and which model answers.",
 		"A change to the eval questions, their expected answers or Claude's recorded replies changes what the grounder is measured against. It is a choice unless its ticket's Decisions state it. Claude's recorded replies are re-recorded by the owner, on the owner's own login."

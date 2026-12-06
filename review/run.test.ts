@@ -37,7 +37,6 @@ function projectWithRules(): string {
 			ruleFiles: ["docs/vision.md"],
 			proseFiles: [],
 			privateFiles: [],
-			ownerOnly: [],
 			reviewerNotes: [],
 		}),
 	);
@@ -56,6 +55,7 @@ function scopeOfRename(from: string, to: string): string {
 	git(folder, "mv", from, to);
 	git(folder, "commit", "--quiet", "-m", "move");
 	const head = git(folder, "rev-parse", "HEAD");
+	git(folder, "checkout", "--quiet", base);
 	const environment = { ...process.env };
 	delete environment["GITHUB_OUTPUT"];
 	return execFileSync("node", ["review/run.ts", "scope", base, head], {
@@ -65,16 +65,23 @@ function scopeOfRename(from: string, to: string): string {
 	});
 }
 
-test("a check moved out of its folder is still the owner's, so the reviewer rules on it", () => {
+test("the code that reads the settings, moved out of its folder, still goes to the owner", () => {
+	assert.match(
+		scopeOfRename("checks/project.ts", "src/project.ts"),
+		/^This change touches the rules, or the files that guard them, so it goes to the owner: .*checks\/project\.ts/,
+	);
+});
+
+test("a check moved out of its folder goes to the owner, since the checks guard the rules", () => {
 	assert.match(
 		scopeOfRename("checks/vision.test.ts", "src/vision.ts"),
-		/^The reviewer rules on whether these owner's files may change without the owner: .*checks\/vision\.test\.ts/,
+		/^This change touches the rules, or the files that guard them, so it goes to the owner: .*checks\/vision\.test\.ts/,
 	);
 });
 
 test("a rule file moved to another name still goes to the owner", () => {
 	assert.match(
 		scopeOfRename("docs/vision.md", "docs-old.md"),
-		/^This change touches files that always go to the owner: .*docs\/vision\.md/,
+		/^This change touches the rules, or the files that guard them, so it goes to the owner: .*docs\/vision\.md/,
 	);
 });

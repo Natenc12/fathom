@@ -16,6 +16,7 @@ export interface Facts {
 	mainCheck: CheckState;
 	mergedCheck: MergedCheck;
 	mainMovedSinceMergedCheck: boolean;
+	baseIsTheReviewedOne: boolean;
 	tickets: Ticket[];
 }
 
@@ -23,44 +24,43 @@ export type Verdict =
 	| { kind: "merge" }
 	| { kind: "wait" }
 	| { kind: "superseded" }
-	| { kind: "builder"; reasons: string[] }
-	| { kind: "owner"; reasons: string[] };
+	| { kind: "builder"; reasons: string[] };
 
 export const signedOffLabel = "ready";
 
-function ownerReasons(facts: Facts): string[] {
+function builderReasons(facts: Facts): string[] {
 	const reasons: string[] = [];
 	if (facts.tickets.length === 0) {
 		reasons.push(
-			"It closes no ticket, so nobody signed this work off. Put `Closes #<ticket>` in the description.",
+			"It closes no ticket, so nobody signed this work off. Sign off a ticket for it and put `Closes #<ticket>` in the description.",
 		);
 	}
 	for (const ticket of facts.tickets) {
 		if (!ticket.signedOff) {
 			reasons.push(
-				`Ticket #${String(ticket.number)} is not labelled \`${signedOffLabel}\`, so it was never signed off.`,
+				`Ticket #${String(ticket.number)} is not labelled \`${signedOffLabel}\`, so it was never signed off. Sign it off, then push again.`,
 			);
 		} else if (ticket.editedAfterSignOff) {
 			reasons.push(
-				`Ticket #${String(ticket.number)} was edited after it was signed off, so what was signed off is no longer what it says.`,
+				`Ticket #${String(ticket.number)} was edited after it was signed off, so what was signed off is no longer what it says. Sign it off again, then push again.`,
 			);
 		}
 	}
 	if (facts.mainCheck === "failure") {
 		reasons.push(
-			"The main branch is failing its checks. Nothing merges by itself until it passes again.",
+			"The main branch is failing its checks. Nothing merges until it passes again: fix main first, then push again.",
 		);
 	}
 	if (facts.mergedCheck === "missing") {
 		reasons.push(
-			"Its checks were not run on it merged with the main branch, so the gate cannot tell whether they pass there.",
+			"Its checks were not run on it merged with the main branch, so the gate cannot tell whether they pass there. Push again to run them.",
 		);
 	}
-	return reasons;
-}
-
-function builderReasons(facts: Facts): string[] {
-	const reasons: string[] = [];
+	if (!facts.baseIsTheReviewedOne) {
+		reasons.push(
+			"Its base branch changed after the review, so the review judged it against another branch. Push again so it is reviewed against the branch it merges into.",
+		);
+	}
 	if (facts.draft) {
 		reasons.push("It is still a draft.");
 	}
@@ -87,11 +87,7 @@ export function decideMerge(facts: Facts): Verdict {
 	if (!facts.reviewedCommitIsNewest) {
 		return { kind: "superseded" };
 	}
-	const forOwner = ownerReasons(facts);
 	const forBuilder = builderReasons(facts);
-	if (forOwner.length > 0) {
-		return { kind: "owner", reasons: [...forOwner, ...forBuilder] };
-	}
 	if (forBuilder.length > 0) {
 		return { kind: "builder", reasons: forBuilder };
 	}
@@ -107,9 +103,9 @@ export function decideMerge(facts: Facts): Verdict {
 
 export function neverSettled(): Verdict {
 	return {
-		kind: "owner",
+		kind: "builder",
 		reasons: [
-			"The checks on its newest commit, or on the main branch, did not finish in time, so the gate could not decide.",
+			"The checks on its newest commit, or on the main branch, did not finish in time, so the gate could not decide. Push again, or re-run the checks, once they can finish.",
 		],
 	};
 }
@@ -125,12 +121,6 @@ export function gateComment(verdict: Verdict): string | undefined {
 		case "builder":
 			return [
 				"## Merge gate: back to the builder",
-				"",
-				...verdict.reasons.map((reason) => `- ${reason}`),
-			].join("\n");
-		case "owner":
-			return [
-				"## Merge gate: needs the owner",
 				"",
 				...verdict.reasons.map((reason) => `- ${reason}`),
 			].join("\n");

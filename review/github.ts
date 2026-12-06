@@ -9,7 +9,7 @@ import {
 export const checkName = "check";
 
 export const pullRequestQuery =
-	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){isDraft mergeable headRefOid baseRefName baseRef{target{oid}} closingIssuesReferences(first:10){nodes{number repository{nameWithOwner} title body lastEditedAt labels(first:50){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT],last:100){nodes{... on LabeledEvent{createdAt label{name}}}}}} comments(last:100){nodes{author{login} body}}}}}";
+	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){isDraft mergeable headRefOid baseRefName baseRef{target{oid}} closingIssuesReferences(first:10){nodes{number repository{nameWithOwner} title body lastEditedAt labels(first:50){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT],last:100){nodes{... on LabeledEvent{createdAt label{name}}}}}}}}}";
 
 export interface PullRequest {
 	draft: boolean;
@@ -20,24 +20,9 @@ export interface PullRequest {
 	tickets: Ticket[];
 	ticketsHere: number[];
 	ticketText: string;
-	ruledForTheOwner: boolean;
 }
-
-const gitHubActions = ["github-actions", "github-actions[bot]"];
 
 export const forTheOwnerHeading = "## Review: for the owner";
-
-function ruledForTheOwner(value: unknown): boolean {
-	return nodes(value, "comments").some((node) => {
-		const comment = record(node, "comment");
-		const author = comment["author"];
-		const login = author === null ? "" : text(record(author, "comment author")["login"], "comment author");
-		return (
-			gitHubActions.includes(login) &&
-			text(comment["body"], "comment body").startsWith(forTheOwnerHeading)
-		);
-	});
-}
 
 function record(value: unknown, what: string): Record<string, unknown> {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -138,7 +123,6 @@ export function pullRequestFrom(answer: unknown): PullRequest {
 			repositoryOf(issue) === here ? [ticketFrom(issue).number] : [],
 		),
 		ticketText: closes.map(ticketTextFrom).join("\n\n"),
-		ruledForTheOwner: ruledForTheOwner(pullRequest["comments"]),
 	};
 }
 
@@ -175,6 +159,7 @@ export function factsFrom(
 	checksOnNewestCommit: unknown,
 	checksOnMain: unknown,
 	merged: MergedRun,
+	reviewedBase: string,
 ): Facts {
 	const check = checkState(checksOnNewestCommit);
 	return {
@@ -185,6 +170,7 @@ export function factsFrom(
 		mainCheck: checkState(checksOnMain),
 		mergedCheck: mergedCheckFrom(merged),
 		mainMovedSinceMergedCheck: merged.testedMain !== pullRequest.newestMainCommit,
+		baseIsTheReviewedOne: pullRequest.baseBranch === reviewedBase,
 		tickets: pullRequest.tickets,
 	};
 }

@@ -24,8 +24,7 @@ import {
 	instructions,
 	leavesAComment,
 	leavesNothingToFix,
-	ownerOnlyFiles,
-	alwaysTheOwners,
+	forTheOwner,
 	reviewerModels,
 	rulesCommit,
 	type Asked,
@@ -123,7 +122,7 @@ function thisPullRequest(): PullRequest | undefined {
 function layOutMaterial(
 	base: string,
 	head: string,
-	ownerOnly: readonly string[],
+	forOwner: readonly string[],
 	pullRequest: PullRequest | undefined,
 ): string {
 	const folder = mkdtempSync(path.join(tmpdir(), "review-"));
@@ -132,7 +131,7 @@ function layOutMaterial(
 	mkdirSync(rulesFolder);
 	mkdirSync(changeFolder);
 
-	const judgedBy = rulesCommit(base, head, ownerOnly);
+	const judgedBy = rulesCommit(base, head, forOwner);
 	for (const file of settings.ruleFiles) {
 		const text = rulesAsOf(judgedBy, file);
 		if (text !== undefined) {
@@ -165,7 +164,7 @@ function layOutMaterial(
 function askReviewerWith(
 	model: string,
 	folder: string,
-	ownerOnly: readonly string[],
+	forOwner: readonly string[],
 ): Asked {
 	try {
 		const output = execFileSync(
@@ -191,7 +190,7 @@ function askReviewerWith(
 			],
 			{
 				cwd: folder,
-				input: instructions(settings, ownerOnly),
+				input: instructions(settings, forOwner),
 				encoding: "utf8",
 				maxBuffer: largeOutput,
 				timeout: fifteenMinutes,
@@ -215,12 +214,12 @@ function outputOf(error: unknown): string {
 	return "";
 }
 
-function askReviewer(folder: string, ownerOnly: readonly string[]): unknown {
+function askReviewer(folder: string, forOwner: readonly string[]): unknown {
 	const asked = askInTurn(
 		reviewerModels,
 		(model) => {
 			console.log(`The review is asked of ${model}.`);
-			return askReviewerWith(model, folder, ownerOnly);
+			return askReviewerWith(model, folder, forOwner);
 		},
 		(line) => {
 			console.log(line);
@@ -277,6 +276,7 @@ function lookAtTheGate(number: string, reviewedCommit: string): Look {
 				result: process.env["MERGED_CHECK"] ?? "",
 				testedMain: process.env["TESTED_MAIN"] ?? "",
 			},
+			process.env["BASE_BRANCH"] ?? "",
 		),
 	);
 	return { verdict, ticketsHere: pullRequest.ticketsHere };
@@ -316,34 +316,25 @@ if (
 if (mode === "gate") {
 	reportLook(settledLook(first, second));
 } else {
-	const ownerOnly = ownerOnlyFiles(changedFiles(first, second), settings);
-	const pullRequest = thisPullRequest();
-	const ruledBefore = pullRequest?.ruledForTheOwner ?? false;
+	const forOwner = forTheOwner(changedFiles(first, second), settings);
 
 	if (mode === "scope") {
-		const always = alwaysTheOwners(ownerOnly, settings);
 		console.log(
-			always.length > 0
-				? `This change touches files that always go to the owner: ${always.join(", ")}`
-				: ruledBefore
-					? "An earlier review sent this pull request to the owner."
-					: ownerOnly.length > 0
-						? `The reviewer rules on whether these owner's files may change without the owner: ${ownerOnly.join(", ")}`
-						: "Nothing in this change is for the owner only.",
+			forOwner.length > 0
+				? `This change touches the rules, or the files that guard them, so it goes to the owner: ${forOwner.join(", ")}`
+				: "Nothing in this change is the owner's.",
 		);
-		tellGitHub("outcome", always.length > 0 || ruledBefore ? "owner" : "reviewable");
+		tellGitHub("outcome", forOwner.length > 0 ? "owner" : "reviewable");
 	} else {
 		report(
 			decide(
 				reviewFromAnswer(
 					askReviewer(
-						layOutMaterial(first, second, ownerOnly, pullRequest),
-						ownerOnly,
+						layOutMaterial(first, second, forOwner, thisPullRequest()),
+						forOwner,
 					),
 				),
-				ownerOnly,
-				settings,
-				ruledBefore,
+				forOwner,
 			),
 		);
 	}
