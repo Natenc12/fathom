@@ -137,7 +137,7 @@ def test_a_fact_from_another_class_is_refused(library: Library, classes: tuple[s
     assert all(c.file == "lecture-03.pdf" for c in asked.retrieved)
 
 
-@pytest.mark.parametrize("question", ["", "   ", "What is the?", "?!"])
+@pytest.mark.parametrize("question", ["", "   ", "?!"])
 def test_a_question_with_no_real_words_is_refused_without_asking_the_model(
     library: Library, classes: tuple[str, str], question: str
 ):

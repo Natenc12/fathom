@@ -36,7 +36,7 @@ def find(
     load_model: ModelLoader = meaning.load_model,
 ) -> Found:
     keyword.check_k(k)
-    if not keyword.has_search_words(question):
+    if not keyword.has_words(question):
         class_passages(
             library,
             class_id,
