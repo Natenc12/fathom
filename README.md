@@ -26,11 +26,12 @@ finished.
 **Now: a personal app on one Mac, built in stages.**
 [#216](https://github.com/Natenc12/grounded-class-tutor/issues/216) tracks the move from the hosted
 web app to a desktop app. Stage 1 is merged: one SQLite library file holds your classes and their
-files, PDF and PowerPoint files are imported into it, search is keyword search, and answers come
-from Claude on the Mac's login, all through the `tutor` command (see Local setup). Stage 2 has
-removed the hosted web app: the web client, the HTTP API, the job queue and worker, Postgres and
-the OpenAI provider are gone. Search with a free local model and the desktop window are planned;
-#216 lists the stages.
+files, PDF and PowerPoint files are imported into it, and answers come from Claude on the Mac's
+login, all through the `tutor` command (see Local setup). Stage 2 has removed the hosted web app:
+the web client, the HTTP API, the job queue and worker, Postgres and the OpenAI provider are gone.
+Search combines keyword search with search by meaning, which runs on a free local model
+([#282](https://github.com/Natenc12/grounded-class-tutor/issues/282)). The desktop window is
+planned; #216 lists the stages.
 
 **Before the move: the hosted web app (history).** These slices were built for the hosted app.
 Stage 2 removed their web, queue and database code; the grounding core they proved (the Grounder,
@@ -67,12 +68,15 @@ Mac.
 #    `uv sync` leaves them out, and uninstalls them if they are there.
 uv sync --extra dev
 
-# 2. Make a class, add a course file to it, and ask it a question (keep the quotes).
+# 2. Fetch the free local search model, which search by meaning needs.
+uv run python -m gct.search.model
+
+# 3. Make a class, add a course file to it, and ask it a question (keep the quotes).
 uv run tutor add-class Hydrology
 uv run tutor import Hydrology ~/Downloads/notes.pdf
 uv run tutor ask Hydrology "What is base flow?"
 
-# 3. See your classes and their files, and check the library is sound.
+# 4. See your classes and their files, and check the library is sound.
 uv run tutor list
 uv run tutor check
 ```
@@ -86,12 +90,20 @@ uv run tutor check
 - `GCT_PROVIDERS=standin` swaps in a free stand-in model that matches words and does not really
   read. It is for trying the commands and for tests, not for study. Unset, the tutor uses Claude.
 - `uv run python -m gct.search.model` fetches the free local search model (MiniLM, about 91 MB)
-  in one pinned version and checks it before keeping it. Search does not use it yet (#282). It is
+  that search by meaning needs, in one pinned version, and checks it before keeping it. It is
   kept in `~/Library/Application Support/Grounded Class Tutor/models`, or in `GCT_MODEL_DIR` if
   set. Running it again with the model already there downloads nothing.
+- Search combines keyword search with search by meaning. With the model there, `tutor import`
+  prepares each file for search by meaning and `tutor ask` searches both ways. Without it (or when
+  it fails its check or does not run), `tutor ask` uses keyword search alone and prints one line
+  saying search by meaning is off and keyword search was used; `tutor import` skips the
+  preparation and says nothing.
 - Settings come only from the shell environment; nothing reads a `.env` file.
 
-The checks the merge check runs, all free (no model is called):
+The checks the merge check runs, all free: none calls Claude or any other answer model. The drive
+and the tests that search by meaning need the local search model, so fetch it first (step 2
+above). Without it the drive fails and those tests skip; the merge check sets
+`GCT_REQUIRE_MODEL=1`, which makes them fail instead.
 
 ```sh
 uv run ruff check
