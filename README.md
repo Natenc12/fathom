@@ -85,6 +85,10 @@ uv run tutor check
   `GCT_CLAUDE_MODEL` picks the Claude model (`sonnet` if unset).
 - `GCT_PROVIDERS=standin` swaps in a free stand-in model that matches words and does not really
   read. It is for trying the commands and for tests, not for study. Unset, the tutor uses Claude.
+- `uv run python -m gct.search.model` fetches the free local search model (MiniLM, about 91 MB)
+  in one pinned version and checks it before keeping it. Search does not use it yet (#282). It is
+  kept in `~/Library/Application Support/Grounded Class Tutor/models`, or in `GCT_MODEL_DIR` if
+  set. Running it again with the model already there downloads nothing.
 - Settings come only from the shell environment; nothing reads a `.env` file.
 
 The checks the merge check runs, all free (no model is called):
