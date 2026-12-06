@@ -192,7 +192,7 @@ def test_accepting_an_answer_with_no_citations_fails_at_that_step(monkeypatch):
     _fails_at("refuse to vouch for an answer with no citations")
 
 
-def test_showing_a_models_refusal_as_an_answer_fails_at_that_step(monkeypatch):
+def _show_refusals_as_answers(monkeypatch) -> None:
     real = grounder._decide
 
     def answered(parsed, citations):
@@ -202,6 +202,19 @@ def test_showing_a_models_refusal_as_an_answer_fails_at_that_step(monkeypatch):
         return decided
 
     monkeypatch.setattr(grounder, "_decide", answered)
+
+
+def test_showing_a_models_refusal_as_an_answer_fails_at_that_step(monkeypatch):
+    _show_refusals_as_answers(monkeypatch)
+    monkeypatch.setattr(drive_script.Drive, "ask_uncovered", lambda self: None)
+
+    _fails_at("show a model that declines as a refusal")
+
+
+def test_showing_a_models_refusal_as_an_answer_already_fails_at_the_uncovered_question(
+    monkeypatch,
+):
+    _show_refusals_as_answers(monkeypatch)
 
     _fails_at("ask a question this class does not cover")
 
