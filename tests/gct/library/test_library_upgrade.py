@@ -23,6 +23,7 @@ from gct.library import (
     Library,
     NewerLibraryError,
     OutdatedLibraryError,
+    OutsideSandboxError,
     UpgradeError,
     schema,
 )
@@ -372,3 +373,30 @@ def test_the_tutor_command_says_a_failed_upgrade_left_the_library_unchanged(
 
 def _never():
     raise AssertionError("listing must not build a model")
+
+
+def test_from_a_sandbox_an_older_library_in_the_owners_home_is_refused_and_not_upgraded(
+    old_library: Path, future, fake_sandbox: Path, owner_home: Path
+):
+    owners = owner_home / "tutor.sqlite3"
+    shutil.copyfile(old_library, owners)
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+
+    refused = _fails_unchanged(owners, OutsideSandboxError)
+
+    assert str(owners) in str(refused)
+    assert _version(owners) == TODAY
+
+
+def test_from_a_sandbox_an_older_library_in_its_work_folder_is_still_upgraded(
+    old_library: Path, future, fake_sandbox: Path
+):
+    work = fake_sandbox / ".work"
+    work.mkdir()
+    shutil.copyfile(old_library, work / "lib.sqlite3")
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+
+    with Library(work / "lib.sqlite3") as library:
+        assert library.upgraded is not None
+
+    assert _version(work / "lib.sqlite3") == TODAY + 1

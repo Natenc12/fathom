@@ -20,6 +20,7 @@ from gct.ingest.chunk import chunk_units
 from gct.ingest.parse import ParsedUnit
 from gct.library import schema
 from gct.library.schema import APPLICATION_ID
+from gct.sandbox import library_refusal
 from gct.text_forms import comparable
 
 
@@ -40,6 +41,10 @@ class OutdatedLibraryError(LibraryError):
 
 
 class UpgradeError(LibraryError):
+    pass
+
+
+class OutsideSandboxError(LibraryError):
     pass
 
 
@@ -302,6 +307,9 @@ class Library:
     def __init__(self, path: str | Path, *, timeout: float = 5.0) -> None:
         self.path = Path(path)
         self.upgraded: Upgrade | None = None
+        refusal = library_refusal(self.path)
+        if refusal is not None:
+            raise OutsideSandboxError(refusal)
         try:
             self._connection = sqlite3.connect(self.path, timeout=timeout, isolation_level=None)
         except sqlite3.Error as exc:

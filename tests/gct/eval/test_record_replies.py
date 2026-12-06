@@ -267,6 +267,7 @@ def test_a_full_disk_mid_run_stops_plainly_and_keeps_what_was_saved(replies, mon
     assert set(Recording.read(replies / "standin.json.draft").questions) == {"s001", "s002"}
 
 
+@pytest.mark.usefixtures("normal_checkout")
 def test_claude_not_signed_in_stops_before_asking_anything(replies, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(command, "_claude_program", lambda: fake_claude_program(tmp_path, False))
     monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
@@ -276,6 +277,7 @@ def test_claude_not_signed_in_stops_before_asking_anything(replies, tmp_path, mo
     assert not replies.exists()
 
 
+@pytest.mark.usefixtures("normal_checkout")
 def test_claude_without_its_program_stops_before_asking_anything(replies, monkeypatch, capsys):
     monkeypatch.setattr(command, "_claude_program", lambda: None)
     monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
@@ -284,6 +286,7 @@ def test_claude_without_its_program_stops_before_asking_anything(replies, monkey
     assert "could not be found" in capsys.readouterr().err
 
 
+@pytest.mark.usefixtures("normal_checkout")
 def test_claude_signed_in_says_it_uses_the_plan_waits_for_enter_and_records(
     replies, tmp_path, monkeypatch, capsys
 ):
@@ -304,6 +307,7 @@ def test_claude_signed_in_says_it_uses_the_plan_waits_for_enter_and_records(
     assert len(recording.questions) == 100
 
 
+@pytest.mark.usefixtures("normal_checkout")
 def test_claude_cancelled_at_the_prompt_asks_nothing(replies, tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(command, "_claude_program", lambda: fake_claude_program(tmp_path, True))
     monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
@@ -318,6 +322,7 @@ def test_claude_cancelled_at_the_prompt_asks_nothing(replies, tmp_path, monkeypa
     assert not (replies / "claude.json").exists()
 
 
+@pytest.mark.usefixtures("normal_checkout")
 def test_unexpected_output_from_the_login_check_says_what_to_do(
     replies, tmp_path, monkeypatch, capsys
 ):
@@ -331,6 +336,7 @@ def test_unexpected_output_from_the_login_check_says_what_to_do(
     assert "Expecting value" not in err
 
 
+@pytest.mark.usefixtures("normal_checkout")
 def test_login_json_without_the_logged_in_field_is_not_called_signed_out(
     replies, tmp_path, monkeypatch, capsys
 ):
@@ -342,3 +348,43 @@ def test_login_json_without_the_logged_in_field_is_not_called_signed_out(
     err = capsys.readouterr().err
     assert command.LOGIN_UNKNOWN in err
     assert NOT_SIGNED_IN not in err
+
+
+@pytest.mark.parametrize("written", [None, "", "standin"])
+def test_from_a_sandbox_it_stops_before_the_login_check_unless_claude_is_named(
+    replies, fake_sandbox, monkeypatch, capsys, written
+):
+    monkeypatch.delenv("GCT_PROVIDERS", raising=False)
+    if written is not None:
+        monkeypatch.setenv("GCT_PROVIDERS", written)
+    checked: list[str] = []
+    monkeypatch.setattr(command, "_claude_program", lambda: checked.append("login") or None)
+    monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
+
+    assert command.main([]) == 1
+
+    assert capsys.readouterr().err == (
+        f"\nThis recorder runs from the ticket sandbox {fake_sandbox}, so it calls Claude only "
+        "when asked by name; nothing was asked. Add --stand-in to record the free stand-in "
+        "model, or set GCT_PROVIDERS=claude to use Claude on this Mac's login on purpose.\n"
+    )
+    assert checked == []
+    assert not replies.exists()
+
+
+def test_from_a_sandbox_with_claude_named_it_goes_on_to_the_login_check(
+    replies, fake_sandbox, tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setenv("GCT_PROVIDERS", "claude")
+    monkeypatch.setattr(command, "_claude_program", lambda: fake_claude_program(tmp_path, False))
+    monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
+
+    assert command.main([]) == 1
+    assert f"{NOT_SIGNED_IN} Nothing was asked." in capsys.readouterr().err
+
+
+def test_from_a_sandbox_the_stand_in_still_records(replies, fake_sandbox, monkeypatch):
+    monkeypatch.delenv("GCT_PROVIDERS", raising=False)
+
+    assert command.main(["--stand-in"]) == 0
+    assert (replies / "standin.json").read_bytes() == COMMITTED.read_bytes()
