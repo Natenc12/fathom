@@ -16,6 +16,7 @@ import ast
 import os
 import sqlite3
 import stat
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -114,6 +115,26 @@ def test_a_write_while_another_window_is_writing_says_so(
 
     other_window.execute("ROLLBACK")
     impatient.create_class("Hydrology")
+
+
+def test_a_write_waits_for_another_windows_write_to_finish(library_path: Path):
+    """#203: a write takes the write lock before it reads, so it waits its turn behind another
+    window's write. A write that read first and asked for the lock second would be refused at
+    once, however short the other write: SQLite does not wait when waiting could deadlock."""
+    Library(library_path).close()
+    other_window = sqlite3.connect(library_path, isolation_level=None, check_same_thread=False)
+    other_window.execute("BEGIN IMMEDIATE")
+    other_window.execute("INSERT INTO classes (id, name) VALUES ('b', 'B')")
+    finish = threading.Timer(0.3, other_window.execute, args=("COMMIT",))
+    try:
+        with Library(library_path, timeout=10) as library:
+            finish.start()
+            library.create_class("Hydrology")
+            assert _names(library) == ["B", "Hydrology"]
+    finally:
+        finish.cancel()
+        finish.join()
+        other_window.close()
 
 
 def test_a_write_to_a_read_only_library_says_so(read_only: Path):

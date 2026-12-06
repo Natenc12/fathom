@@ -242,6 +242,20 @@ def test_passages_on_one_page_keep_their_order(library: Library):
     assert len(set(ids)) == len(ids)
 
 
+def test_equal_scores_in_one_file_come_back_page_by_page(library: Library):
+    """#203: within one file, tied passages come back in page order, each page's passages
+    together. Each page here is 460 copies of one word, which the chunker splits into two
+    identical 250-word passages, so all four passages score the same."""
+    class_id = library.create_class("Hydrology").id
+    page = " ".join(["aquifer"] * 460)
+    _save(library, class_id, "long.pdf", [page, page])
+
+    found = search(library, class_id, "aquifer", k=10)
+
+    assert len({chunk.score for chunk in found}) == 1
+    assert _places(found) == [("long.pdf", 1), ("long.pdf", 1), ("long.pdf", 2), ("long.pdf", 2)]
+
+
 def test_limiting_to_one_document_returns_only_its_passages(library: Library):
     class_id = library.create_class("Hydrology").id
     wanted = _save(library, class_id, "lecture-01.pdf", ["Aquifers recharge.", "Rivers flow."])

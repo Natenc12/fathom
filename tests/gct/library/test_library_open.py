@@ -223,3 +223,14 @@ def test_a_library_with_an_outdated_rule_is_refused_and_left_untouched(
 
     assert "earlier build" in str(error)
     assert "create a new library and import your course files again" in str(error)
+
+
+def test_a_closed_library_cannot_be_used(library_path: Path):
+    """#203: `close()` really closes the file, so the desktop app can let go of a library."""
+    library = Library(library_path)
+    library.create_class("Hydrology")
+
+    library.close()
+
+    with pytest.raises(sqlite3.ProgrammingError):
+        library.list_classes()
