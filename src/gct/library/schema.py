@@ -1,7 +1,16 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 APPLICATION_ID = 0x4743544C
 VERSION = 2
+
+# How an older library is brought up to VERSION when it is opened (#290). The key is the version a
+# step starts from; its statements bring a library of that version to the next one. Opening runs
+# every step from the file's version up to VERSION, in order, in one transaction, after saving a
+# copy of the file beside it. A version with no step here is refused. After the last step the file
+# must have exactly the shape STATEMENTS make, or the whole upgrade is undone.
+UPGRADES: Mapping[int, tuple[str, ...]] = {}
 
 STATEMENTS = (
     """
