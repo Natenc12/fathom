@@ -34,6 +34,9 @@ data/dogfood/**
 # Staged uploads (ADR 0010, `gct.staging`) — bytes a student sent; never committed.
 data/staging/
 
+# --- Planted-bug audit results (tools/audit.py); the committed baseline is in tools/ ---
+.audit/
+
 # --- OS / editor noise ---
 .DS_Store
 *.log
