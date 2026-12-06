@@ -291,6 +291,33 @@ def test_an_upgrade_that_cannot_finish_under_a_reader_is_undone(old_library: Pat
     assert _siblings(old_library) == siblings
 
 
+def test_a_library_another_window_upgraded_first_is_opened_without_a_second_upgrade(
+    old_library: Path, future, monkeypatch
+):
+    """Two windows open the same old library at once: the second sees the old version, waits for
+    the write lock, and by then the first has upgraded it."""
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    Library(old_library).close()
+    first_copy = old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
+    siblings = _siblings(old_library)
+    real = Library._stamp
+    calls = 0
+
+    def stale_first(library: Library) -> tuple[int, int, bool]:
+        nonlocal calls
+        calls += 1
+        return (schema.APPLICATION_ID, TODAY, False) if calls == 1 else real(library)
+
+    monkeypatch.setattr(Library, "_stamp", stale_first)
+    with Library(old_library) as library:
+        assert library.upgraded is None
+        assert library.check() == []
+
+    assert calls > 1
+    assert first_copy.exists()
+    assert _siblings(old_library) == siblings
+
+
 def test_a_version_with_no_upgrade_step_is_still_refused_and_left_untouched(
     old_library: Path, future
 ):

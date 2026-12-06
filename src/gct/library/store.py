@@ -187,9 +187,7 @@ def _os_cause(exc: OSError) -> str:
     return f"{exc.strerror or exc}; try again"
 
 
-def _copy_path(library: Path, version: int) -> Path:
-    """The name of the copy kept before upgrading to `version`, never one already taken: a copy
-    from an earlier upgrade is the owner's to keep or delete, so it is not overwritten."""
+def _unused_copy_path(library: Path, version: int) -> Path:
     stem = f"{library.stem}.before-upgrade-to-v{version}"
     candidate = library.with_name(f"{stem}{library.suffix}")
     number = 2
@@ -200,12 +198,7 @@ def _copy_path(library: Path, version: int) -> Path:
 
 
 def _save_copy(library: Path, version: int) -> Path:
-    """Copy the library file, byte for byte, beside it and onto the disk before anything changes.
-
-    The bytes go to a temporary name first and take the copy's name only once all of them are
-    safely written, so a copy that fails part way (a full disk) never looks like a finished one.
-    """
-    copy = _copy_path(library, version)
+    copy = _unused_copy_path(library, version)
     partial = copy.with_name(f"{copy.name}.partial")
     try:
         with library.open("rb") as source, partial.open("wb") as target:
@@ -331,60 +324,40 @@ class Library:
         return _shape(self._connection) == _expected_shape(tuple(schema.STATEMENTS))
 
     def _upgrade(self, version: int) -> None:
-        """Bring a library of an older `version` up to schema.VERSION, or leave it as it was.
-
-        Everything happens under one write lock: the copy is taken while no other window can
-        change the file, then every step runs in the same transaction, and the version stamp
-        moves only when the result has exactly the current shape. Anything short of COMMIT is
-        rolled back by SQLite, and the copy, identical to the unchanged file, is removed so a
-        retried open does not pile up copies.
-        """
         unchanged = "The library is unchanged."
-        try:
-            self._connection.execute("BEGIN IMMEDIATE")
-        except sqlite3.Error as exc:
-            raise UpgradeError(f"{self.path} was not upgraded: {_cause(exc)}. {unchanged}") from exc
         copy: Path | None = None
-        committing = False
+        upgraded: Upgrade | None = None
         try:
-            if self._stamp()[1] != version:
-                self._connection.execute("ROLLBACK")
-                self._prepare()
-                return
-            try:
-                copy = _save_copy(self.path, schema.VERSION)
-            except OSError as exc:
-                raise UpgradeError(
-                    f"{self.path} was not upgraded, because a copy of it could not be saved "
-                    f"first: {_os_cause(exc)}. {unchanged}"
-                ) from exc
-            for step in range(version, schema.VERSION):
-                for statement in schema.UPGRADES[step]:
-                    self._connection.execute(statement)
-            if not self._has_expected_shape():
-                raise UpgradeError(
-                    f"The upgrade of {self.path} did not finish: the upgraded library did not "
-                    f"come out as this version expects. {unchanged}"
-                )
-            self._connection.execute(f"PRAGMA user_version = {schema.VERSION}")
-            upgraded = Upgrade(from_version=version, to_version=schema.VERSION, copy=copy)
-            committing = True
-            self._connection.execute("COMMIT")
+            with self._transaction(f"The upgrade of {self.path} did not finish"):
+                if self._stamp()[1] == version:
+                    try:
+                        copy = _save_copy(self.path, schema.VERSION)
+                    except OSError as exc:
+                        raise UpgradeError(
+                            f"{self.path} was not upgraded, because a copy of it could not be "
+                            f"saved first: {_os_cause(exc)}. {unchanged}"
+                        ) from exc
+                    for step in range(version, schema.VERSION):
+                        for statement in schema.UPGRADES[step]:
+                            self._connection.execute(statement)
+                    if not self._has_expected_shape():
+                        raise UpgradeError(
+                            f"The upgrade of {self.path} did not finish: the upgraded library "
+                            f"did not come out as this version expects. {unchanged}"
+                        )
+                    self._connection.execute(f"PRAGMA user_version = {schema.VERSION}")
+                    upgraded = Upgrade(version, schema.VERSION, copy)
         except BaseException as exc:
-            # A COMMIT that SQLite ended by itself leaves the outcome to its journal; only then is
-            # the copy kept, as the one sure record of the file from before.
-            undone = not committing or self._connection.in_transaction
-            if self._connection.in_transaction:
-                self._connection.execute("ROLLBACK")
-            if copy is not None and undone:
+            if copy is not None and not self._connection.in_transaction:
                 copy.unlink(missing_ok=True)
                 copy = None
-            if isinstance(exc, sqlite3.Error):
+            if isinstance(exc, LibraryError) and not isinstance(exc, UpgradeError):
                 kept = f" A copy from before the upgrade is at {copy}." if copy else ""
-                raise UpgradeError(
-                    f"The upgrade of {self.path} did not finish: {_cause(exc)}. {unchanged}{kept}"
-                ) from exc
+                raise UpgradeError(f"{exc} {unchanged}{kept}") from exc
             raise
+        if upgraded is None:
+            self._prepare()
+            return
         self.upgraded = upgraded
 
     @contextmanager
