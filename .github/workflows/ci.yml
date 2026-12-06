@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   lint-and-test:
-    name: ruff + mypy + pytest + drive  # not required by name; merge-check below is (#251, #254)
+    name: ruff + mypy + pytest + drive  # not read by name; the `check` job below is (#251, #254)
     runs-on: ubuntu-latest
     # State our own floor rather than inheriting the repo default, which is a setting someone can
     # flip elsewhere: this job only ever reads code, so a write-scoped GITHUB_TOKEN here would be
@@ -126,10 +126,13 @@ jobs:
       - name: Tests (everything except paid-API `live`)
         run: uv run pytest -m "not live"
 
-  # The one required check from this workflow (#251). It runs nothing itself: it passes only when
-  # every job it needs finished with `success`. A new job joins the gate by being added to
-  # `needs:` below, so adding, renaming or splitting jobs never touches the branch rule or the
-  # ruleset again (#173 is what that costs otherwise). Every other job in this file belongs here.
+  # The one check from this workflow that the merge gate reads (#251). It runs nothing itself: it
+  # passes only when every job it needs finished with `success`. A new job joins the gate by being
+  # added to `needs:` below, so adding, renaming or splitting jobs never touches the gate (#173 is
+  # what that costs otherwise). Every other job in this file belongs here.
+  #
+  # Its name is `check` because the template's merge gate merges only when every check run of that
+  # name passes; check.yml makes the other one. tests/github/test_ci_check.py holds this.
   #
   # `if: always()` is load-bearing. Without it, a failed job makes this one SKIPPED, and GitHub
   # counts a skipped required check as passing. With it, this job always runs and reports, and
@@ -137,7 +140,7 @@ jobs:
   # by its own `if:` proved nothing). A run cancelled by `concurrency` above therefore goes red
   # here; that run's commit is no longer the head, and the newer run is the one that counts.
   merge-check:
-    name: merge-check  # required by this exact name; do not rename
+    name: check  # the merge gate reads it by this exact name; do not rename
     needs: [lint-and-test]
     if: always()
     runs-on: ubuntu-latest
