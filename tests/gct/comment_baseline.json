@@ -1,7 +1,4 @@
 {
- "__init__.py": 6,
- "ingest/chunk.py": 76,
- "ingest/parse.py": 85,
  "providers/__init__.py": 5,
  "providers/active.py": 1,
  "providers/base.py": 16,

@@ -7,6 +7,7 @@ case (ADR 0020).
 
 from __future__ import annotations
 
+import dataclasses
 import re
 import struct
 import tracemalloc
@@ -30,6 +31,9 @@ class TestPdfHappyPath:
         assert [u.page_or_slide for u in units] == [1, 2]
         assert "Page one content" in units[0].text
         assert "Page two content" in units[1].text
+
+    def test_a_unit_carries_only_text_and_provenance(self):
+        assert [f.name for f in dataclasses.fields(ParsedUnit)] == ["text", "file", "page_or_slide"]
 
     def test_units_are_frozen_parsed_units(self, pdf_factory):
         path = pdf_factory("lecture.pdf", ["Some text"])
@@ -351,6 +355,13 @@ class TestPptxGraphicFrames:
 
 
 class TestTerminalFailures:
+    def test_a_reason_outside_the_terminal_set_is_refused(self):
+        for reason in parse_mod.TERMINAL_REASONS:
+            assert ParseError(reason, "message").reason == reason
+
+        with pytest.raises(AssertionError, match="unknown terminal reason: 'timeout'"):
+            ParseError("timeout", "message")
+
     def test_unsupported_extension(self, tmp_path):
         path = tmp_path / "notes.txt"
         path.write_text("plain text file")
@@ -488,6 +499,16 @@ class TestSlideNotes:
 
         assert slide.has_notes_slide is False
 
+    def test_a_notes_part_with_no_text_frame_returns_empty(self, pptx_factory, monkeypatch):
+        import pptx
+        import pptx.slide
+
+        path = pptx_factory("deck.pptx", ["Some text"], slide_notes=["Notes nobody can reach"])
+        [slide] = pptx.Presentation(str(path)).slides
+        monkeypatch.setattr(pptx.slide.NotesSlide, "notes_text_frame", property(lambda self: None))
+
+        assert _slide_notes(slide) == ""
+
     def test_slide_with_notes_returns_the_notes_text(self, pptx_factory):
         import pptx
 
@@ -523,7 +544,7 @@ class TestSlideNotes:
 
         assert "Speaker notes:" in unit.text
         # Unbracketed on purpose: bracket-shaped context invites bracket-shaped output, in the
-        # one place where [S#] is the citation vocabulary (ADR 0015 §②; see parse._NOTES_MARKER).
+        # one place where [S#] is the citation vocabulary (ADR 0015 §②).
         assert "[Speaker notes]" not in unit.text
 
     def test_empty_notes_part_adds_no_marker(self, pptx_factory):
@@ -556,7 +577,7 @@ class TestSlideNotes:
         [unit] = parse_file(path)
 
         assert unit.page_or_slide == 1
-        assert "Notes are the only content on this slide" in unit.text
+        assert unit.text == "Speaker notes:\nNotes are the only content on this slide"
 
     def test_file_empty_only_when_no_slide_has_body_or_notes(self, pptx_factory):
         all_empty_path = pptx_factory("blank.pptx", [None, None], slide_notes=[None, None])
