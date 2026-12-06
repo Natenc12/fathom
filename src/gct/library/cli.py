@@ -9,14 +9,15 @@ import sys
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn, TextIO
 
 from gct.contracts import AskResult
 from gct.grounder.answer import GrounderState
-from gct.library.ask import ask
+from gct.library.ask import ask, exchange
 from gct.library.importer import Imported, import_file
-from gct.library.store import Library, LibraryClass, LibraryError
+from gct.library.store import Exchange, Library, LibraryClass, LibraryError
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
 from gct.providers.base import Generation, Message
 from gct.providers.claude import INSTALL_HINT, ClaudeGeneration, sdk_installed
@@ -28,6 +29,8 @@ DEFAULT_LIBRARY = "~/tutor.sqlite3"
 USAGE_MISTAKE = 2
 INTERRUPTED = 130
 LONGEST_GAP = 160
+LONGEST_FIRST_QUESTION = 70
+COMMANDS = "add-class, import, ask, conversations, show, list and check"
 QUOTES_WHY = (
     "Keep the question in quotes. Without them, a question ending in ? gets 'no matches found' "
     "from Terminal before the tutor runs."
@@ -54,15 +57,19 @@ EXAMPLES = {
     "list": f"{PROG} list",
     "import": f"{PROG} import Hydrology ~/Downloads/notes.pdf",
     "ask": f'{PROG} ask Hydrology "What is base flow?"',
+    "conversations": f"{PROG} conversations Hydrology",
+    "show": f"{PROG} show Hydrology 4",
     "check": f"{PROG} check",
 }
 
 NEEDS = {
-    "": "Say what to do: add-class, import, ask, list or check.",
+    "": "Say what to do: add-class, import, ask, conversations, show, list or check.",
     "add-class": "Say the name of the class to make.",
     "list": "The list command takes nothing after it.",
     "import": "Say which class, then the file or files to add.",
     "ask": "Say which class to ask, then the question.",
+    "conversations": "Say which class's conversations to list.",
+    "show": "Say which class, then the number of the conversation to show.",
     "check": "The check command takes nothing after it.",
 }
 
@@ -72,6 +79,8 @@ Your class tutor: ask questions of your own course files and get answers with th
   {PROG} add-class Hydrology                      make a class
   {PROG} import Hydrology ~/Downloads/notes.pdf   add a PDF or PowerPoint to it
   {PROG} ask Hydrology "What is base flow?"       ask it a question (keep the quotes)
+  {PROG} conversations Hydrology                  see its past conversations
+  {PROG} show Hydrology 4                         see conversation 4 again
   {PROG} list                                     see your classes and their files
   {PROG} check                                    check the library is sound
 
@@ -123,6 +132,10 @@ def selected_generator() -> Generation:
             raise _Stop(INSTALL_HINT)
         return ClaudeGeneration()
     return StandInGeneration()
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
 
 
 def run() -> int:
@@ -177,9 +190,13 @@ def _plain(mistake: _Usage) -> str:
         wrong = re.search(r"invalid choice: '([^']*)'", message)
         named = f" called {wrong.group(1)!r}" if wrong else ""
         return (
-            f"There is no command{named}. The commands are add-class, import, ask, list and "
-            f"check; run {PROG} on its own to see what each one does."
+            f"There is no command{named}. The commands are {COMMANDS}; run {PROG} on its own "
+            "to see what each one does."
         )
+    if message.startswith("argument --in:"):
+        return "Put a conversation's number after --in, like --in 4."
+    if message.startswith("argument N:"):
+        return "Put a conversation's number after the class name, like 4."
     if message.startswith("the following arguments are required"):
         return NEEDS[mistake.command]
     if "expected one argument" in message:
@@ -187,9 +204,11 @@ def _plain(mistake: _Usage) -> str:
     if message.startswith("unrecognized arguments:"):
         extra = message.removeprefix("unrecognized arguments:").split()
         options = [word for word in extra if word.startswith("-")]
+        if options and mistake.command == "ask":
+            return f"There is no option {options[0]}; the options are --library PATH and --in N."
         if options:
             return f"There is no option {options[0]}; the only option is --library PATH."
-        if mistake.command == "add-class":
+        if mistake.command in ("add-class", "conversations"):
             return "A class name with spaces needs quotes around it."
         if mistake.command in ("list", "check"):
             return NEEDS[mistake.command]
@@ -261,9 +280,34 @@ def _parser() -> argparse.ArgumentParser:
         metavar="QUESTION",
         help=QUOTES_WHY,
     )
+    asking.add_argument(
+        "--in",
+        dest="conversation",
+        type=_number,
+        metavar="N",
+        default=None,
+        help="ask the next question in conversation N instead of starting a new one",
+    )
+
+    listing = command("conversations", "list a class's past conversations", _conversations)
+    listing.add_argument(
+        "class_name", metavar="CLASS", help="the class whose conversations to list"
+    )
+
+    showing = command("show", "show a past conversation again", _show)
+    showing.add_argument("class_name", metavar="CLASS", help="the class the conversation is in")
+    showing.add_argument(
+        "number", type=_number, metavar="N", help="the conversation's number, from the list"
+    )
 
     command("check", "check the library is sound", _check)
     return parser
+
+
+def _number(text: str) -> int:
+    if not text.isascii() or not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a conversation number")
+    return int(text)
 
 
 @contextmanager
@@ -417,35 +461,73 @@ def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out
                 f"The class {target.name} has no files yet, so there is nothing to answer from. "
                 f"Add one with:\n  {_command('import', arguments.library, target.name, 'FILE')}"
             )
+        if arguments.conversation is not None:
+            _refuse_unknown_conversation(library, arguments.library, target, arguments.conversation)
         model = _Watched(generator())
         asked = ask(library, target.id, question, generator=model)
-    _print_answer(asked, model, out)
-    return 1 if asked.result.state is GrounderState.ERROR else 0
+        if asked.result.state is GrounderState.ERROR:
+            _print_failure(asked, model, out)
+            return 1
+        saved = exchange(asked, question, model.answered_by, now())
+        try:
+            number = library.save_exchange(target.id, saved, conversation=arguments.conversation)
+        except LibraryError:
+            _print_answer(saved, asked.notice, out)
+            raise
+    _print_answer(saved, asked.notice, out)
+    print(f"\n{_follow_up(arguments.library, target, number)}", file=out)
+    return 0
 
 
-def _print_answer(asked: AskResult, model: _Watched, out: TextIO) -> None:
-    _print_result(asked, model, out)
+def _follow_up(place: _Place, target: LibraryClass, number: int) -> str:
+    command = _command("ask", place, target.name, "--in", str(number))
+    return f'Conversation {number}. To ask a follow-up: {command} "..."'
+
+
+def _refuse_unknown_conversation(
+    library: Library, place: _Place, target: LibraryClass, number: int
+) -> None:
+    numbers = {found.number for found in library.list_conversations(target.id)}
+    if number in numbers:
+        return
+    if not numbers:
+        raise _Stop(
+            f"There is no conversation {number} in {target.name}; it has no conversations yet. "
+            f"Start one with:\n  {_command('ask', place, target.name, 'QUESTION')}"
+        )
+    raise _Stop(
+        f"There is no conversation {number} in {target.name}. See its conversations with:\n"
+        f"  {_command('conversations', place, target.name)}"
+    )
+
+
+def _print_failure(asked: AskResult, model: _Watched, out: TextIO) -> None:
+    result = asked.result
+    print(f"\n{result.state.value}: {STATE_HEADINGS[result.state]}", file=out)
+    failure = model.failure or (result.error and result.error.message)
+    print(f"\n{failure}", file=out)
     if asked.notice:
         print(f"\n{asked.notice}", file=out)
 
 
-def _print_result(asked: AskResult, model: _Watched, out: TextIO) -> None:
-    result = asked.result
-    print(f"\n{result.state.value}: {STATE_HEADINGS[result.state]}", file=out)
-    if result.state is GrounderState.ERROR:
-        failure = model.failure or (result.error and result.error.message)
-        print(f"\n{failure}", file=out)
-        return
-    if not asked.retrieved:
+def _print_answer(saved: Exchange, notice: str | None, out: TextIO) -> None:
+    _print_exchange(saved, out)
+    if notice:
+        print(f"\n{notice}", file=out)
+
+
+def _print_exchange(saved: Exchange, out: TextIO) -> None:
+    print(f"\n{saved.state.value}: {STATE_HEADINGS[saved.state]}", file=out)
+    if saved.nothing_matched:
         print("\nNothing in your files for this class matched this question.", file=out)
         return
-    if result.answer_prose:
-        print(f"\n{result.answer_prose.strip()}", file=out)
-    if result.integrity.reasons:
+    if saved.answer:
+        print(f"\n{saved.answer.strip()}", file=out)
+    if saved.unchecked_because:
         print("\nWhy it could not be checked:", file=out)
-        for reason in result.integrity.reasons:
+        for reason in saved.unchecked_because:
             print(f"  {reason}", file=out)
-    sources = {citation.label: citation for citation in result.citations}
+    sources = {citation.label: citation for citation in saved.citations}
     if sources:
         print("\nSources:", file=out)
         for label, citation in sources.items():
@@ -453,18 +535,62 @@ def _print_result(asked: AskResult, model: _Watched, out: TextIO) -> None:
                 f"  [{label}] {citation.file}, {_unit(citation.file)} {citation.page_or_slide}",
                 file=out,
             )
-    if result.coverage.gaps:
+    if saved.gaps:
         print("\nNot covered by your files:", file=out)
-        for gap in result.coverage.gaps:
+        for gap in saved.gaps:
             print(f"  {_shortened(gap)}", file=out)
-    print(f"\nAnswered by {model.answered_by}.", file=out)
+    print(f"\nAnswered by {saved.answered_by}.", file=out)
 
 
-def _shortened(text: str) -> str:
+def _shortened(text: str, longest: int = LONGEST_GAP) -> str:
     text = " ".join(text.split())
-    if len(text) <= LONGEST_GAP:
+    if len(text) <= longest:
         return text
-    return f"{text[: LONGEST_GAP - 1].rstrip()}…"
+    return f"{text[: longest - 1].rstrip()}…"
+
+
+def _day(moment: datetime) -> str:
+    return moment.astimezone().date().isoformat()
+
+
+def _questions(count: int) -> str:
+    return f"{count} question{'' if count == 1 else 's'}"
+
+
+def _conversations(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
+    with _existing(arguments.library, out) as library:
+        target = _class(library, arguments.library, arguments.class_name)
+        found = library.list_conversations(target.id)
+    if not found:
+        print(f"{target.name} has no conversations yet. Start one with:", file=out)
+        print(f"  {_command('ask', arguments.library, target.name, 'QUESTION')}", file=out)
+        return 0
+    print(f"Conversations in {target.name}:", file=out)
+    for each in found:
+        first = _shortened(each.first_question, LONGEST_FIRST_QUESTION)
+        print(
+            f"  {each.number}. {_day(each.started_at)}, {_questions(each.questions)}: {first}",
+            file=out,
+        )
+    print("See one again with:", file=out)
+    print(f"  {_command('show', arguments.library, target.name, 'N')}", file=out)
+    return 0
+
+
+def _show(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
+    with _existing(arguments.library, out) as library:
+        target = _class(library, arguments.library, arguments.class_name)
+        _refuse_unknown_conversation(library, arguments.library, target, arguments.number)
+        exchanges = library.conversation(target.id, arguments.number)
+    print(
+        f"Conversation {arguments.number} in {target.name}, started {_day(exchanges[0].asked_at)}.",
+        file=out,
+    )
+    for position, saved in enumerate(exchanges, start=1):
+        print(f"\nQuestion {position}: {saved.question}", file=out)
+        _print_exchange(saved, out)
+    print(f"\n{_follow_up(arguments.library, target, arguments.number)}", file=out)
+    return 0
 
 
 def _check(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:

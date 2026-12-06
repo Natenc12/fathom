@@ -110,6 +110,11 @@ def home(tmp_path: Path, monkeypatch) -> Path:
     return home
 
 
+def follow_up(pdf: Path, number: int) -> str:
+    library = pdf.parent / "tutor.sqlite3"
+    return f'uv run tutor ask --library {library} Hydrology --in {number} "..."'
+
+
 @pytest.fixture
 def hydrology(run, tmp_path: Path) -> Path:
     pdf = write_pdf(tmp_path / "lecture-03.pdf", HYDROLOGY_PAGES)
@@ -425,7 +430,9 @@ def test_ask_prints_the_state_the_answer_and_each_source_with_its_page(
         "  [S1] lecture-03.pdf, page 2\n"
         "\n"
         "Answered by the free stand-in model (standin-quoted-sentence-v1), which does not "
-        "really read.\n",
+        "really read.\n"
+        "\n"
+        f"Conversation 1. To ask a follow-up: {follow_up(hydrology, 1)}\n",
         "",
     )
 
@@ -452,7 +459,9 @@ def test_ask_says_plainly_when_nothing_in_the_files_matched(run, hydrology: Path
         "Nothing in your files for this class matched this question.\n"
         "\n"
         "Search by meaning is off because the search model is not installed, so keyword search "
-        "was used. To turn it on, run: uv run python -m gct.search.model\n",
+        "was used. To turn it on, run: uv run python -m gct.search.model\n"
+        "\n"
+        f"Conversation 1. To ask a follow-up: {follow_up(hydrology, 1)}\n",
         "",
     )
 
@@ -494,7 +503,9 @@ def test_with_the_model_missing_a_question_of_only_filler_words_shows_the_fallba
         "Nothing in your files for this class matched this question.\n"
         "\n"
         "Search by meaning is off because the search model is not installed, so keyword search "
-        "was used. To turn it on, run: uv run python -m gct.search.model\n",
+        "was used. To turn it on, run: uv run python -m gct.search.model\n"
+        "\n"
+        f"Conversation 1. To ask a follow-up: {follow_up(hydrology, 1)}\n",
         "",
     )
     assert model.sent == []
@@ -838,8 +849,9 @@ def usage(*argv: str) -> tuple[int, str, str]:
         ),
         (
             ["aks", "Hydrology", "x"],
-            "There is no command called 'aks'. The commands are add-class, import, ask, list and "
-            "check; run uv run tutor on its own to see what each one does.",
+            "There is no command called 'aks'. The commands are add-class, import, ask, "
+            "conversations, show, list and check; run uv run tutor on its own to see what each "
+            "one does.",
             'uv run tutor ask Hydrology "What is base flow?"',
         ),
         (
@@ -870,7 +882,7 @@ def usage(*argv: str) -> tuple[int, str, str]:
         ),
         (
             ["--library", "x"],
-            "Say what to do: add-class, import, ask, list or check.",
+            "Say what to do: add-class, import, ask, conversations, show, list or check.",
             'uv run tutor ask Hydrology "What is base flow?"',
         ),
     ],
