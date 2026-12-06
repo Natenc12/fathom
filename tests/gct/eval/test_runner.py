@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from gct.contracts import AskResult, RetrievedChunk
 from gct.eval import scoring
 from gct.eval.questions import EvalQuestion, ExpectedSource
-from gct.eval.runner import CourseFile, score_answers
+from gct.eval.runner import CourseFile, load_course, score_answers
 from gct.eval.scoring import (
     EvalRecord,
     Outcome,
@@ -122,7 +124,10 @@ class TestCheckStrings:
         assert check.forbidden_found == ("PELICAN",)
         assert not check.ok
 
-    @pytest.mark.parametrize("prose", ["The limit is 1500 mg.", "It is 1,500.", "Fifty-0.50"])
+    @pytest.mark.parametrize(
+        "prose",
+        ["The limit is 1500 mg.", "It is 1,500.", "Fifty-0.50", "It is 50,000.", "It is 50.5 mg."],
+    )
     def test_a_number_inside_a_bigger_number_does_not_count(self, prose):
         """Review of PR #215: a required "50" (question i002) was met by "1500"."""
         assert check_strings(prose, ["50"], []).missing_required == ("50",)
@@ -182,3 +187,12 @@ def test_course_file_pages_become_units_numbered_from_one():
         ("f.pdf", 1, "one"),
         ("f.pdf", 2, "two"),
     ]
+
+
+def test_course_files_load_in_sorted_path_order(tmp_path):
+    for name in ("b.json", "a/z.json", "c.json"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        row = {"class": "c", "file": name, "pages": ["text"]}
+        (tmp_path / name).write_text(json.dumps(row), encoding="utf-8")
+
+    assert [f.file for f in load_course(tmp_path)] == ["a/z.json", "b.json", "c.json"]

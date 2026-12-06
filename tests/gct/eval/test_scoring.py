@@ -121,6 +121,10 @@ class TestScoreStateTable:
         with pytest.raises(ValueError, match="unknown expectation"):
             score_state(GrounderState.GROUNDED, "maybe")
 
+    def test_unknown_state_raises_rather_than_scoring_as_a_pass(self):
+        with pytest.raises(ValueError, match="unknown grounder state"):
+            score_state("BOGUS", "answer")
+
     def test_a_state_replayed_as_a_plain_string_scores_identically(self):
         """`GrounderState` subclasses `str`, so a run report reloaded from JSON scores without
         rehydrating the enum - what makes V3 re-scoring a stored V1 run possible."""
@@ -388,6 +392,18 @@ class TestComputeMetrics:
         module is built to avoid. Fail loud instead."""
         with pytest.raises(ValueError, match="unknown expectation"):
             compute_metrics([EvalRecord("answers", GrounderState.GROUNDED)])
+
+    def test_the_error_rate_counts_partial_rows_in_its_denominator(self):
+        metrics = compute_metrics(records("answer", ERROR=1) + records("partial", GROUNDED=3))
+
+        assert metrics.error_rate == 1 / 4
+
+    def test_the_scored_count_follows_the_score_table_not_the_error_state(self, monkeypatch):
+        monkeypatch.setitem(scoring._SCORE_TABLE["answer"], GrounderState.PARTIAL, Outcome.EXCLUDED)
+
+        metrics = compute_metrics(records("answer", GROUNDED=2, PARTIAL=1, ERROR=1))
+
+        assert metrics.answer.scored == 2
 
 
 # Issue #67's own measurement (2026-08-01), transcribed. The q005 top-5 is the reference case for

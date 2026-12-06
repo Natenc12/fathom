@@ -247,6 +247,23 @@ class TestForwardCompatibility:
 
         assert len(load_questions(str(path))) == 1
 
+    def test_free_text_fields_given_as_numbers_load_as_text(self, tmp_path):
+        path = write_jsonl(tmp_path, {**GOOD_ROW, "id": 42, "added": 20260716})
+
+        (loaded,) = load_questions(path)
+
+        assert (loaded.id, loaded.added) == ("42", "20260716")
+
+    def test_a_refuse_row_that_names_expected_sources_still_loads(self, tmp_path):
+        path = write_jsonl(tmp_path, {**GOOD_ROW, "expectation": "refuse"})
+
+        (loaded,) = load_questions(path)
+
+        assert loaded.expectation == "refuse"
+        assert loaded.expected_sources == [
+            ExpectedSource(file="Lecture 18 Cosmogony.pptx", page_or_slide=2)
+        ]
+
 
 class TestNonStringExpectation:
     """A non-string `expectation` must still raise this module's ONE error shape.
