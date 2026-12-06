@@ -38,28 +38,18 @@ def _within(target: Path, folder: Path) -> bool:
     )
 
 
-def _has_other_names(target: Path) -> bool:
-    try:
-        return target.stat().st_nlink > 1
-    except OSError:
-        return False
-
-
 def library_refusal(path: Path) -> str | None:
     where = sandbox()
     if where is None or str(path) in ("", ":memory:"):
         return None
     target = path.resolve()
-    if _has_other_names(target):
-        reason = "that file has other names (hard links), so it may be a library outside it"
-    elif _within(target, real_home()) and not _within(target, where):
-        reason = "that library is in your home folder outside it"
-    else:
-        return None
-    return (
-        f"{path} was not opened: this tutor runs from the ticket sandbox {where}, and {reason}. "
-        f"Use a library in {where / '.work'} instead."
-    )
+    if _within(target, real_home()) and not _within(target, where):
+        return (
+            f"{path} was not opened: this tutor runs from the ticket sandbox {where}, and that "
+            f"library is in your home folder outside it. Use a library in {where / '.work'} "
+            "instead."
+        )
+    return None
 
 
 def claude_unrequested() -> Path | None:

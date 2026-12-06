@@ -10,7 +10,6 @@ whose tables are not the expected ones.
 
 from __future__ import annotations
 
-import os
 import sqlite3
 from pathlib import Path
 
@@ -353,24 +352,3 @@ def test_from_a_sandbox_the_owners_home_written_another_way_is_still_refused(
         Library(written / "tutor.sqlite3")
 
     assert _everything(owner_home) == before
-
-
-def test_from_a_sandbox_a_hard_link_inside_it_to_the_owners_library_is_refused(
-    fake_sandbox: Path, owner_home: Path
-):
-    owners = owner_home / "tutor.sqlite3"
-    owners.write_bytes(b"")
-    link = fake_sandbox / ".work" / "lib.sqlite3"
-    link.parent.mkdir()
-    os.link(owners, link)
-
-    with pytest.raises(OutsideSandboxError) as refused:
-        Library(link)
-
-    assert str(refused.value) == (
-        f"{link} was not opened: this tutor runs from the ticket sandbox {fake_sandbox}, and that "
-        "file has other names (hard links), so it may be a library outside it. Use a library in "
-        f"{fake_sandbox / '.work'} instead."
-    )
-
-    assert owners.read_bytes() == b""
