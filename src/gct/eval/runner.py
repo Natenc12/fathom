@@ -23,12 +23,12 @@ from __future__ import annotations
 import json
 import tempfile
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from gct.contracts import AskResult
+from gct.contracts import AskResult, RetrievedChunk
 from gct.eval.questions import EvalQuestion
 from gct.eval.scoring import (
     AnswerAttribution,
@@ -52,6 +52,7 @@ from gct.library.ask import ask
 from gct.providers.base import Generation, Message
 from gct.providers.replay import ReplayMiss
 from gct.search import DEFAULT_K
+from gct.search import search as keyword_search
 
 
 @dataclass(frozen=True)
@@ -220,22 +221,9 @@ def ask_each(
     `course` and nothing else, and is thrown away afterwards. The same course gives the same
     library, and so the same passages for every question, whatever order the files come in.
     """
-    slugs = sorted({f.class_slug for f in course})
-    unknown = sorted({q.class_slug for q in questions} - set(slugs))
-    if unknown:
-        raise ValueError(f"questions name class(es) the course does not have: {', '.join(unknown)}")
     models = generator if isinstance(generator, QuestionModels) else _Every(generator)
 
-    with tempfile.TemporaryDirectory() as folder, Library(Path(folder) / "suite.db") as library:
-        class_ids = {slug: library.create_class(slug).id for slug in slugs}
-        for course_file in course:
-            library.save_document(
-                class_ids[course_file.class_slug],
-                course_file.file,
-                course_file.original(),
-                len(course_file.pages),
-                course_file.units(),
-            )
+    with _course_library(course, questions) as (library, class_ids):
         for question in questions:
             misses: list[str] = []
             try:
@@ -252,6 +240,44 @@ def ask_each(
             yield Asked(
                 question, tuple(f"{question.id}: {miss}" for miss in dict.fromkeys(misses)), asked
             )
+
+
+@contextmanager
+def _course_library(
+    course: Sequence[CourseFile], questions: Sequence[EvalQuestion]
+) -> Iterator[tuple[Library, dict[str, str]]]:
+    slugs = sorted({f.class_slug for f in course})
+    unknown = sorted({q.class_slug for q in questions} - set(slugs))
+    if unknown:
+        raise ValueError(f"questions name class(es) the course does not have: {', '.join(unknown)}")
+    with tempfile.TemporaryDirectory() as folder, Library(Path(folder) / "suite.db") as library:
+        class_ids = {slug: library.create_class(slug).id for slug in slugs}
+        for course_file in course:
+            library.save_document(
+                class_ids[course_file.class_slug],
+                course_file.file,
+                course_file.original(),
+                len(course_file.pages),
+                course_file.units(),
+            )
+        yield library, class_ids
+
+
+class Search(Protocol):
+    def __call__(
+        self, library: Library, class_id: str, question: str, *, k: int
+    ) -> list[RetrievedChunk]: ...
+
+
+def search_all(
+    course: Sequence[CourseFile],
+    questions: Sequence[EvalQuestion],
+    *,
+    search: Search = keyword_search,
+    k: int = DEFAULT_K,
+) -> dict[str, list[RetrievedChunk]]:
+    with _course_library(course, questions) as (library, class_ids):
+        return {q.id: search(library, class_ids[q.class_slug], q.question, k=k) for q in questions}
 
 
 def ask_all(
