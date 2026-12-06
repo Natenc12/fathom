@@ -116,6 +116,10 @@ class TestCitationHit:
         assert citation_hit([PAGE], [other, cite]) is True
         assert citation_hit([PAGE], [other]) is False
 
+    def test_the_right_page_in_another_file_is_not_a_hit(self):
+        cite = Citation(label="S1", file="Other.pdf", page_or_slide=1, chunk_id="c")
+        assert citation_hit([PAGE], [cite]) is False
+
 
 class TestCheckStrings:
     def test_case_insensitive_required_and_forbidden(self):
@@ -168,6 +172,11 @@ class TestScoreAnswers:
         )
         (result,) = suite.results
         assert result.outcome is Outcome.PASS and not result.passed
+        assert suite.forbidden_violations == 1
+
+    def test_forbidden_violations_counts_answers_not_words(self):
+        q = question("i001", "answer", forbidden=("PELICAN", "HERON"))
+        suite = score_answers([q], {"i001": asked(GrounderState.GROUNDED, "PELICAN HERON [S1]")})
         assert suite.forbidden_violations == 1
 
     def test_retrieval_that_never_ran_is_not_a_miss(self):

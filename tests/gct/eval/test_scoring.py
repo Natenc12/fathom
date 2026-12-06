@@ -405,6 +405,13 @@ class TestComputeMetrics:
 
         assert metrics.answer.scored == 2
 
+    def test_metrics_built_by_hand_need_no_partial_tally(self):
+        empty = compute_metrics([])
+
+        metrics = EvalMetrics(answer=empty.answer, refuse=empty.refuse, retrieval=empty.retrieval)
+
+        assert metrics.partial_expected == empty.partial_expected
+
 
 # Issue #67's own measurement (2026-08-01), transcribed. The q005 top-5 is the reference case for
 # every rank/margin assertion below: the expected slide ranks THIRD behind two copies of a
