@@ -113,6 +113,28 @@ class TestPptxHappyPath:
         assert "Grouped text one" in unit.text
         assert "Grouped text two" in unit.text
 
+    def test_a_picture_adds_no_text_and_a_picture_only_slide_is_skipped(self, tmp_path):
+        """#203: a shape with no text (a picture) is read past, not refused."""
+        import io
+
+        from PIL import Image
+        from pptx import Presentation as PresentationBuilder
+
+        image = io.BytesIO()
+        Image.new("RGB", (4, 4), (200, 30, 30)).save(image, format="PNG")
+        deck = PresentationBuilder()
+        captioned = deck.slides.add_slide(deck.slide_layouts[6])
+        captioned.shapes.add_picture(io.BytesIO(image.getvalue()), 0, 0)
+        captioned.shapes.add_textbox(0, 200, 100, 100).text_frame.text = "Figure 1: a hydrograph"
+        bare = deck.slides.add_slide(deck.slide_layouts[6])
+        bare.shapes.add_picture(io.BytesIO(image.getvalue()), 0, 0)
+        path = tmp_path / "pictures.pptx"
+        deck.save(str(path))
+
+        units = parse_file(path)
+
+        assert [(u.page_or_slide, u.text) for u in units] == [(1, "Figure 1: a hydrograph")]
+
 
 _DGM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
 _A_URI = "http://schemas.openxmlformats.org/drawingml/2006/main"
