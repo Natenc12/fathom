@@ -22,8 +22,8 @@ from gct.library import (
     SavedCitation,
     UnknownClassError,
     UnknownDocumentError,
+    rewrite,
 )
-from gct.library import rewrite
 from gct.providers.base import Generation, TransientGenerationError
 from gct.search import DEFAULT_K, meaning
 from gct.search.combined import find
