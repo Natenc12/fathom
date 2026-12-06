@@ -1,8 +1,9 @@
-"""The Python suite reaches the template's merge gate through one job in ci.yml.
+"""The Python suite reaches the template's merge gate as check runs named `check`.
 
 The gate (review/gate.ts) merges a pull request by itself only when every check run with the name
-review/github.ts gives passes. The template's check.yml makes one for the node checks; ci.yml must
-make the other, or the gate merges without the Python suite having passed.
+review/github.ts gives has passed on its newest commit. It sees only check runs that exist. A job
+that waits on another job (`needs:`) gets its check run only when it starts, so until then the gate
+cannot see it and may merge without it. So every job in ci.yml carries that name and waits on none.
 """
 
 from __future__ import annotations
@@ -32,25 +33,15 @@ def display_name(job: str) -> str | None:
     return found.group(1) if found else None
 
 
-def gate_job() -> tuple[str, str]:
-    named = [(key, job) for key, job in jobs().items() if display_name(job) == gate_check_name()]
-    assert len(named) == 1, f"ci.yml needs exactly one job named {gate_check_name()!r}: {named}"
-    return named[0]
+def test_ci_has_jobs():
+    assert jobs()
 
 
-def test_one_job_carries_the_name_the_gate_reads():
-    gate_job()
+def test_every_job_carries_the_name_the_gate_reads():
+    misnamed = {key: display_name(job) for key, job in jobs().items()}
+    assert misnamed == {key: gate_check_name() for key in misnamed}
 
 
-def test_that_job_needs_every_other_job():
-    key, job = gate_job()
-    found = re.search(r"^    needs: \[([^\]]*)\]$", job, re.MULTILINE)
-    assert found, "the gate's job must list what it needs as `needs: [...]`"
-    needs = {name.strip() for name in found.group(1).split(",") if name.strip()}
-    assert needs == set(jobs()) - {key}
-
-
-def test_that_job_reports_even_when_a_job_it_needs_fails():
-    _, job = gate_job()
-    assert re.search(r"^    if: always\(\)$", job, re.MULTILINE)
-    assert '.result == "success"' in job
+def test_no_job_waits_on_another():
+    waiting = [key for key, job in jobs().items() if re.search(r"^    needs:", job, re.MULTILINE)]
+    assert waiting == []
