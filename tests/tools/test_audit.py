@@ -187,7 +187,7 @@ def test_an_audit_records_every_test_that_caught_each_bug(tmp_path: Path, scratc
 
     results = audit.run_audit(tree, seed=3, count=20, workers=4, full=False, out=out, quiet=True)
 
-    assert json.loads(out.read_text()) == results
+    assert audit.load(out) == results
     assert list(scratch.iterdir()) == []
     by_line = {(b["line"], b["source"]): b for b in results["bugs"]}
     generated = {line for line, source in by_line if source == "generated"}

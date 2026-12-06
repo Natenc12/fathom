@@ -588,11 +588,22 @@ def _stop_all() -> None:
 
 def save(results: dict[str, Any], out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
-    head = {k: v for k, v in results.items() if k != "bugs"}
+    tests = sorted({test for bug in results["bugs"] for test in bug["caught_by"]})
+    number = {test: n for n, test in enumerate(tests)}
+    head = {k: v for k, v in results.items() if k != "bugs"} | {"tests": tests}
     lines = [json.dumps(head, indent=1)[:-2] + ',\n "bugs": [']
-    lines += [json.dumps(bug) + "," for bug in results["bugs"]]
+    for bug in results["bugs"]:
+        lines.append(json.dumps(bug | {"caught_by": [number[t] for t in bug["caught_by"]]}) + ",")
     lines[-1] = lines[-1].rstrip(",")
     out.write_text("\n".join(lines) + "\n ]\n}\n", encoding="utf-8")
+
+
+def load(path: Path) -> dict[str, Any]:
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    tests = saved.pop("tests")
+    for bug in saved["bugs"]:
+        bug["caught_by"] = [tests[n] for n in bug["caught_by"]]
+    return saved
 
 
 def _short(text: str) -> str:
@@ -687,7 +698,7 @@ def main(argv: list[str] | None = None) -> int:
             results = run_audit(args.repo, args.seed, args.count, args.workers, args.full, out)
             print(f"\nSaved to {out} after {results['minutes']} minutes.\n")
         else:
-            results = json.loads(args.results.read_text(encoding="utf-8"))
+            results = load(args.results)
         print(report(results, getattr(args, "without", None)))
     except AuditError as exc:
         print(f"AUDIT STOPPED: {exc}", file=sys.stderr)
