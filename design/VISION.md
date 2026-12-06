@@ -44,7 +44,7 @@ The app is finished when every line below is true on the owner's Mac, with his o
    that runs on the Mac.
 8. **One command builds the app from the repo.**
 
-## It will never have
+## Out
 
 - Sign-in or accounts.
 - Hosting, sharing, or more than one user.
@@ -64,7 +64,7 @@ stop.
   the "never" list, however small.
 - When all eight lines are true, the app is finished. After that, only fixes.
 
-## Not yet decided
+## Undecided
 
 This is the owner's call. Do not guess it.
 
