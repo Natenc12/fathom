@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, factory-mac]
     outputs:
       main: ${{ steps.merge.outputs.main }}
     steps:

@@ -22,7 +22,7 @@ jobs:
   # tests/github/test_ci_check.py holds every job in this file to that.
   check:
     name: check
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, factory-mac]
     # State our own floor rather than inheriting the repo default, which is a setting someone can
     # flip elsewhere: this job only ever reads code, so a write-scoped GITHUB_TOKEN here would be
     # a standing offer to any dependency that runs in it.

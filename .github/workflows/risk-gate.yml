@@ -37,7 +37,7 @@ jobs:
   risk-gate:
     # This name is the check's name, and what branch protection requires. Do not rename.
     name: risk-gate
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, factory-mac]
     timeout-minutes: 5
     permissions:
       contents: read # check out the rules
