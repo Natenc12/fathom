@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 3
+VERSION = 4
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (
@@ -13,7 +13,49 @@ PASSAGE_VECTORS = """
     ) STRICT
     """
 
-UPGRADES: Mapping[int, tuple[str, ...]] = {2: (PASSAGE_VECTORS,)}
+CONVERSATIONS = (
+    """
+    CREATE TABLE conversations (
+        id INTEGER PRIMARY KEY,
+        class_id TEXT NOT NULL REFERENCES classes (id) ON DELETE CASCADE,
+        number INTEGER NOT NULL CHECK (number >= 1),
+        UNIQUE (class_id, number)
+    ) STRICT
+    """,
+    """
+    CREATE TABLE messages (
+        id INTEGER PRIMARY KEY,
+        conversation_id INTEGER NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL CHECK (position >= 1),
+        asked_at TEXT NOT NULL CHECK (
+            asked_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:*'
+        ),
+        question TEXT NOT NULL CHECK (trim(question) <> ''),
+        state TEXT NOT NULL
+            CHECK (state IN ('GROUNDED', 'PARTIAL', 'REFUSAL', 'INTEGRITY_FLAGGED')),
+        answer TEXT,
+        nothing_matched INTEGER NOT NULL CHECK (nothing_matched IN (0, 1)),
+        gaps TEXT NOT NULL CHECK (json_valid(gaps) AND json_type(gaps) = 'array'),
+        unchecked_because TEXT NOT NULL
+            CHECK (json_valid(unchecked_because) AND json_type(unchecked_because) = 'array'),
+        answered_by TEXT NOT NULL CHECK (trim(answered_by) <> ''),
+        UNIQUE (conversation_id, position)
+    ) STRICT
+    """,
+    """
+    CREATE TABLE citations (
+        message_id INTEGER NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
+        ordinal INTEGER NOT NULL CHECK (ordinal >= 1),
+        label TEXT NOT NULL CHECK (trim(label) <> ''),
+        file TEXT NOT NULL CHECK (trim(file) <> ''),
+        page_or_slide INTEGER NOT NULL CHECK (page_or_slide >= 1),
+        passage_id TEXT NOT NULL,
+        PRIMARY KEY (message_id, ordinal)
+    ) STRICT, WITHOUT ROWID
+    """,
+)
+
+UPGRADES: Mapping[int, tuple[str, ...]] = {2: (PASSAGE_VECTORS,), 3: CONVERSATIONS}
 
 STATEMENTS = (
     """
@@ -91,4 +133,5 @@ STATEMENTS = (
     END
     """,
     PASSAGE_VECTORS,
+    *CONVERSATIONS,
 )

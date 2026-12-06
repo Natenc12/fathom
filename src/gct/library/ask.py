@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from gct.contracts import AskResult
 from gct.grounder.answer import (
     Coverage,
@@ -9,7 +11,14 @@ from gct.grounder.answer import (
     Integrity,
     answer,
 )
-from gct.library import Library, LibraryError, UnknownClassError, UnknownDocumentError
+from gct.library import (
+    Exchange,
+    Library,
+    LibraryError,
+    SavedCitation,
+    UnknownClassError,
+    UnknownDocumentError,
+)
 from gct.providers.base import Generation
 from gct.search import DEFAULT_K, meaning
 from gct.search.combined import find
@@ -42,6 +51,29 @@ def ask(
         result=answer(question, found.passages, _OWNER, generator=generator),
         retrieved=found.passages,
         notice=found.notice,
+    )
+
+
+def exchange(asked: AskResult, question: str, answered_by: str, asked_at: datetime) -> Exchange:
+    result = asked.result
+    return Exchange(
+        asked_at=asked_at,
+        question=question,
+        state=result.state,
+        answer=result.answer_prose,
+        nothing_matched=not asked.retrieved,
+        gaps=tuple(result.coverage.gaps),
+        unchecked_because=tuple(result.integrity.reasons),
+        citations=tuple(
+            SavedCitation(
+                label=citation.label,
+                file=citation.file,
+                page_or_slide=citation.page_or_slide,
+                passage_id=citation.chunk_id,
+            )
+            for citation in result.citations
+        ),
+        answered_by=answered_by,
     )
 
 
