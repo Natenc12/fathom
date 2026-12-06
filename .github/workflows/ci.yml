@@ -43,6 +43,10 @@ jobs:
       # NB: --frozen and --locked are mutually exclusive — with this set, passing `--frozen` to
       # any step below is a hard error ("the argument `--locked` cannot be used with UV_FROZEN").
       UV_LOCKED: "1"
+      # The pinned search model (#281): fetched into this folder, kept between runs by the cache
+      # step below, and required, so its tests fail here instead of skipping when it is missing.
+      GCT_MODEL_DIR: ~/.cache/gct-models
+      GCT_REQUIRE_MODEL: "1"
     steps:
       # Third-party actions are pinned to a commit SHA, not a tag, so the gate is reproducible:
       # `@v4` is mutable and these run arbitrary code in a job holding GITHUB_TOKEN, so a
@@ -72,6 +76,19 @@ jobs:
       # Pinning comes from UV_LOCKED above, not a --frozen flag here — the two conflict.
       - name: Sync dependencies
         run: uv sync --extra dev
+
+      # The key is the file holding the pins, so a new pin starts a new cache. The fetch step
+      # checks every file's fingerprint either way: a cached copy that fails is fetched again, and
+      # on a cache hit it prints that nothing was fetched.
+      - name: Restore the search model
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/gct-models
+          key: search-model-${{ hashFiles('src/gct/search/model.py') }}
+
+      - name: Fetch and check the pinned search model
+        timeout-minutes: 3
+        run: uv run python -m gct.search.model
 
       - name: Ruff
         run: uv run ruff check

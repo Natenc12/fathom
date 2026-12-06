@@ -35,7 +35,9 @@ The app is finished when every line below is true on the owner's Mac, with his o
    being imported.
 3. **I ask in a chat window.** The answer appears with numbered citations.
 4. **Clicking a citation shows the source.** The page or slide it came from, with the passage
-   marked.
+   marked. A picture of the page or slide sits beside its text, and the passage is marked in the
+   text. On a PDF page it is also marked on the picture. A slide's picture has no mark, because a
+   slide is always one whole passage (decided 2026-12-05).
 5. **It says so when the answer isn't in my files.** It does not guess.
 6. **Past conversations are saved per class.** I can come back to them later, and a follow-up
    question remembers the ones before it: after "What is base flow?", "How is it measured?"
@@ -44,7 +46,7 @@ The app is finished when every line below is true on the owner's Mac, with his o
    that runs on the Mac.
 8. **One command builds the app from the repo.**
 
-## It will never have
+## Out
 
 - Sign-in or accounts.
 - Hosting, sharing, or more than one user.
@@ -61,13 +63,9 @@ stop.
 - Work that moves one of the eight lines forward is in scope. A ticket should say which line.
 - Work that keeps what exists working is in scope: bugs, safety updates, tests and upkeep.
 - Anything else needs the owner's say-so before it becomes a ticket. That includes anything on
-  the "never" list, however small.
+  the "Out" list, however small.
 - When all eight lines are true, the app is finished. After that, only fixes.
 
-## Not yet decided
+## Undecided
 
-This is the owner's call. Do not guess it.
-
-- **Line 4:** whether the source is shown as a picture of the real page or slide, or as the
-  page's text with the passage marked. The owner will choose after trying a prototype that shows
-  both on real course files (decided 2026-11-27).
+Nothing is open right now.

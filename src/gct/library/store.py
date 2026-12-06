@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
+import os
 import re
+import shutil
 import sqlite3
 import uuid
 from collections.abc import Iterator, Sequence
@@ -13,7 +16,8 @@ from pathlib import Path
 
 from gct.ingest.chunk import chunk_units
 from gct.ingest.parse import ParsedUnit
-from gct.library.schema import APPLICATION_ID, STATEMENTS, VERSION
+from gct.library import schema
+from gct.library.schema import APPLICATION_ID
 from gct.text_forms import comparable
 
 
@@ -30,6 +34,10 @@ class NewerLibraryError(LibraryError):
 
 
 class OutdatedLibraryError(LibraryError):
+    pass
+
+
+class UpgradeError(LibraryError):
     pass
 
 
@@ -51,6 +59,20 @@ class UnknownPassageError(LibraryError):
 
 class DocumentContentError(LibraryError):
     pass
+
+
+@dataclass(frozen=True)
+class Upgrade:
+    from_version: int
+    to_version: int
+    copy: Path
+
+    @property
+    def message(self) -> str:
+        return (
+            "Your library was upgraded to work with this version of the tutor. A copy from "
+            f"before the upgrade is at {self.copy}; you can delete it."
+        )
 
 
 @dataclass(frozen=True)
@@ -136,10 +158,10 @@ def _shape(connection: sqlite3.Connection) -> Shape:
 
 
 @cache
-def _expected_shape() -> Shape:
+def _expected_shape(statements: tuple[str, ...]) -> Shape:
     connection = sqlite3.connect(":memory:")
     try:
-        for statement in STATEMENTS:
+        for statement in statements:
             connection.execute(statement)
         return _shape(connection)
     finally:
@@ -155,6 +177,39 @@ def _cause(exc: sqlite3.Error) -> str:
     if "disk is full" in text:
         return "the disk is full; free some space and try again"
     return "something went wrong; try again, and run a check if it keeps happening"
+
+
+def _os_cause(exc: OSError) -> str:
+    if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+        return "the disk is full; free some space and try again"
+    if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+        return "the library's folder cannot be written to; make it writable and try again"
+    return f"{exc.strerror or exc}; try again"
+
+
+def _unused_copy_path(library: Path, version: int) -> Path:
+    stem = f"{library.stem}.before-upgrade-to-v{version}"
+    candidate = library.with_name(f"{stem}{library.suffix}")
+    number = 2
+    while candidate.exists():
+        candidate = library.with_name(f"{stem}-{number}{library.suffix}")
+        number += 1
+    return candidate
+
+
+def _save_copy(library: Path, version: int) -> Path:
+    copy = _unused_copy_path(library, version)
+    partial = copy.with_name(f"{copy.name}.partial")
+    try:
+        with library.open("rb") as source, partial.open("wb") as target:
+            shutil.copyfileobj(source, target)
+            target.flush()
+            os.fsync(target.fileno())
+        os.replace(partial, copy)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
+    return copy
 
 
 def _checked_name(name: object) -> str:
@@ -201,6 +256,7 @@ def _stable_id(class_id: str, sha256: str, page: int, ordinal: int, text: str) -
 class Library:
     def __init__(self, path: str | Path, *, timeout: float = 5.0) -> None:
         self.path = Path(path)
+        self.upgraded: Upgrade | None = None
         try:
             self._connection = sqlite3.connect(self.path, timeout=timeout, isolation_level=None)
         except sqlite3.Error as exc:
@@ -240,24 +296,69 @@ class Library:
             with self._transaction(f"Could not create a library at {self.path}"):
                 stamp = self._stamp()
                 if stamp == (0, 0, True):
-                    for statement in STATEMENTS:
+                    for statement in schema.STATEMENTS:
                         self._connection.execute(statement)
                     self._connection.execute(f"PRAGMA application_id = {APPLICATION_ID}")
-                    self._connection.execute(f"PRAGMA user_version = {VERSION}")
-                    stamp = (APPLICATION_ID, VERSION, False)
+                    self._connection.execute(f"PRAGMA user_version = {schema.VERSION}")
+                    stamp = (APPLICATION_ID, schema.VERSION, False)
         application_id, version, _ = stamp
         if application_id != APPLICATION_ID:
             raise NotALibraryError(f"{self.path} is not a class library; choose another.")
-        if version > VERSION:
+        if version > schema.VERSION:
             raise NewerLibraryError(
                 f"{self.path} was made by a newer version of the tutor; "
                 "update the tutor to open it."
             )
-        if version != VERSION or _shape(self._connection) != _expected_shape():
+        if version < schema.VERSION and all(
+            step in schema.UPGRADES for step in range(version, schema.VERSION)
+        ):
+            self._upgrade(version)
+            return
+        if version != schema.VERSION or not self._has_expected_shape():
             raise OutdatedLibraryError(
                 f"{self.path} was made by an earlier build of the tutor and cannot be opened; "
                 "create a new library and import your course files again."
             )
+
+    def _has_expected_shape(self) -> bool:
+        return _shape(self._connection) == _expected_shape(tuple(schema.STATEMENTS))
+
+    def _upgrade(self, version: int) -> None:
+        unchanged = "The library is unchanged."
+        copy: Path | None = None
+        upgraded: Upgrade | None = None
+        try:
+            with self._transaction(f"The upgrade of {self.path} did not finish"):
+                if self._stamp()[1] == version:
+                    try:
+                        copy = _save_copy(self.path, schema.VERSION)
+                    except OSError as exc:
+                        raise UpgradeError(
+                            f"{self.path} was not upgraded, because a copy of it could not be "
+                            f"saved first: {_os_cause(exc)}. {unchanged}"
+                        ) from exc
+                    for step in range(version, schema.VERSION):
+                        for statement in schema.UPGRADES[step]:
+                            self._connection.execute(statement)
+                    if not self._has_expected_shape():
+                        raise UpgradeError(
+                            f"The upgrade of {self.path} did not finish: the upgraded library "
+                            f"did not come out as this version expects. {unchanged}"
+                        )
+                    self._connection.execute(f"PRAGMA user_version = {schema.VERSION}")
+                    upgraded = Upgrade(version, schema.VERSION, copy)
+        except BaseException as exc:
+            if copy is not None and not self._connection.in_transaction:
+                copy.unlink(missing_ok=True)
+                copy = None
+            if isinstance(exc, LibraryError) and not isinstance(exc, UpgradeError):
+                kept = f" A copy from before the upgrade is at {copy}." if copy else ""
+                raise UpgradeError(f"{exc} {unchanged}{kept}") from exc
+            raise
+        if upgraded is None:
+            self._prepare()
+            return
+        self.upgraded = upgraded
 
     @contextmanager
     def _transaction(self, failure: str = "The change was not saved") -> Iterator[None]:

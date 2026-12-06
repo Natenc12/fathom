@@ -1,0 +1,374 @@
+"""Opening an older library brings it up to the current version, or leaves it exactly as it was
+(#290).
+
+There is no real format change yet, so these tests make up later versions: they add a `notes`
+table at version 3 and a column to it at version 4, with the upgrade steps that get there, and
+open a library the real code made at today's version.
+"""
+
+from __future__ import annotations
+
+import errno
+import io
+import shutil
+import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+import gct.library.cli as cli
+from gct.ingest.parse import ParsedUnit
+from gct.library import (
+    Library,
+    NewerLibraryError,
+    OutdatedLibraryError,
+    UpgradeError,
+    schema,
+)
+from gct.search.keyword import search
+
+TODAY = schema.VERSION
+NOTES_V3 = "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL) STRICT"
+NOTES_V4 = (
+    "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, "
+    "pinned INTEGER NOT NULL DEFAULT 0) STRICT"
+)
+STEP_TO_V3 = (NOTES_V3, "INSERT INTO notes (body) SELECT filename FROM documents")
+STEP_TO_V4 = ("ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",)
+PAGES = [
+    "Hydrology studies how water moves over and under the land.",
+    "The base flow of a river is the part of its flow fed by groundwater.",
+]
+ORIGINAL = b"%PDF-1.7 lecture-01 " + bytes(range(256)) * 8
+
+
+@pytest.fixture
+def future(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Pretend the tutor is at a later version, with the given upgrade steps."""
+
+    def become(version: int, upgrades: dict[int, tuple[str, ...]]) -> None:
+        tables = {TODAY: (), TODAY + 1: (NOTES_V3,), TODAY + 2: (NOTES_V4,)}[version]
+        monkeypatch.setattr(schema, "VERSION", version)
+        monkeypatch.setattr(schema, "STATEMENTS", (*schema.STATEMENTS, *tables))
+        monkeypatch.setattr(schema, "UPGRADES", upgrades)
+
+    return become
+
+
+@pytest.fixture
+def old_library(library_path: Path) -> Path:
+    """A library made by today's code, holding one class with one two-page file."""
+    with Library(library_path) as library:
+        hydrology = library.create_class("Hydrology")
+        library.save_document(
+            hydrology.id,
+            "lecture-01.pdf",
+            ORIGINAL,
+            len(PAGES),
+            [
+                ParsedUnit(text=text, file="lecture-01.pdf", page_or_slide=number)
+                for number, text in enumerate(PAGES, start=1)
+            ],
+        )
+    return library_path
+
+
+def _version(path: Path) -> int:
+    connection = sqlite3.connect(path)
+    try:
+        return int(connection.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        connection.close()
+
+
+def _contents(library: Library) -> tuple[object, ...]:
+    classes = library.list_classes()
+    documents = [document for found in classes for document in library.list_documents(found.id)]
+    pages = [library.document_pages(document.class_id, document.id) for document in documents]
+    passages = sorted(
+        (passage.chunk_id, passage.text, passage.file, passage.page_or_slide)
+        for found in classes
+        for passage in search(library, found.id, "base flow groundwater hydrology", k=50)
+    )
+    connection = sqlite3.connect(library.path)
+    try:
+        originals = connection.execute("SELECT id, original FROM documents ORDER BY id").fetchall()
+    finally:
+        connection.close()
+    return classes, documents, pages, passages, originals
+
+
+def _siblings(path: Path) -> list[str]:
+    return sorted(p.name for p in path.parent.iterdir())
+
+
+def _fails_unchanged(path: Path, error: type[Exception]) -> Exception:
+    before = path.read_bytes()
+    siblings = _siblings(path)
+    with pytest.raises(error) as raised:
+        Library(path)
+    assert path.read_bytes() == before
+    assert _siblings(path) == siblings
+    return raised.value
+
+
+def test_an_older_library_is_upgraded_with_its_class_file_and_passages_kept(
+    old_library: Path, future
+):
+    with Library(old_library) as library:
+        before = _contents(library)
+    assert before[3], "the made-up library should have passages to keep"
+
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    with Library(old_library) as library:
+        assert library.upgraded is not None
+        assert (library.upgraded.from_version, library.upgraded.to_version) == (TODAY, TODAY + 1)
+        assert _contents(library) == before
+        assert library.check() == []
+
+    assert _version(old_library) == TODAY + 1
+    with Library(old_library) as library:
+        assert library.upgraded is None
+
+
+def test_the_copy_beside_the_library_is_the_file_from_before_the_upgrade(old_library: Path, future):
+    before = old_library.read_bytes()
+
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    with Library(old_library) as library:
+        assert library.upgraded is not None
+        copy = library.upgraded.copy
+
+    assert copy == old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
+    assert copy.read_bytes() == before
+    assert old_library.read_bytes() != before
+    assert _siblings(old_library) == sorted([old_library.name, copy.name])
+
+
+def test_a_library_two_versions_behind_runs_both_steps_in_order(old_library: Path, future):
+    future(TODAY + 2, {TODAY: STEP_TO_V3, TODAY + 1: STEP_TO_V4})
+    with Library(old_library) as library:
+        assert library.upgraded is not None
+        assert (library.upgraded.from_version, library.upgraded.to_version) == (TODAY, TODAY + 2)
+
+    assert _version(old_library) == TODAY + 2
+    connection = sqlite3.connect(old_library)
+    try:
+        assert connection.execute("SELECT body, pinned FROM notes").fetchall() == [
+            ("lecture-01.pdf", 0)
+        ]
+    finally:
+        connection.close()
+
+
+def test_a_step_that_fails_part_way_leaves_the_library_byte_for_byte_unchanged(
+    old_library: Path, future
+):
+    future(
+        TODAY + 1,
+        {TODAY: (NOTES_V3, "INSERT INTO notes (body) SELECT title FROM documents")},
+    )
+
+    error = _fails_unchanged(old_library, UpgradeError)
+
+    assert "did not finish" in str(error)
+    assert "The library is unchanged." in str(error)
+    assert _version(old_library) == TODAY
+
+
+def test_a_failing_second_step_undoes_the_first_one_too(old_library: Path, future):
+    future(TODAY + 2, {TODAY: STEP_TO_V3, TODAY + 1: ("ALTER TABLE nothing ADD COLUMN x",)})
+
+    _fails_unchanged(old_library, UpgradeError)
+
+    assert _version(old_library) == TODAY
+
+
+def test_steps_that_do_not_give_the_current_shape_are_undone(old_library: Path, future):
+    future(TODAY + 1, {TODAY: ("CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT",)})
+
+    error = _fails_unchanged(old_library, UpgradeError)
+
+    assert "did not finish" in str(error)
+    assert "The library is unchanged." in str(error)
+
+
+def test_an_upgrade_interrupted_part_way_leaves_the_library_unchanged(
+    old_library: Path, future, monkeypatch
+):
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+
+    def interrupted(_: Library) -> bool:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Library, "_has_expected_shape", interrupted)
+
+    _fails_unchanged(old_library, KeyboardInterrupt)
+
+    assert _version(old_library) == TODAY
+
+
+def test_when_the_copy_cannot_be_made_the_upgrade_does_not_start(
+    old_library: Path, future, monkeypatch
+):
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+
+    def disk_fills(source, target, *args, **kwargs) -> None:
+        target.write(source.read(4096))
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(shutil, "copyfileobj", disk_fills)
+
+    error = _fails_unchanged(old_library, UpgradeError)
+
+    assert "a copy of it could not be saved" in str(error)
+    assert "the disk is full" in str(error)
+    assert "The library is unchanged." in str(error)
+    assert _version(old_library) == TODAY
+
+
+def test_a_copy_from_an_earlier_upgrade_is_not_overwritten(old_library: Path, future):
+    earlier = old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
+    earlier.write_bytes(b"an earlier copy the owner kept")
+    before = old_library.read_bytes()
+
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    with Library(old_library) as library:
+        assert library.upgraded is not None
+        copy = library.upgraded.copy
+
+    assert earlier.read_bytes() == b"an earlier copy the owner kept"
+    assert copy == old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}-2.sqlite3")
+    assert copy.read_bytes() == before
+
+
+def test_another_window_reading_during_an_upgrade_sees_the_old_library_whole(
+    old_library: Path, future, monkeypatch
+):
+    """Keyword search opens its own connection (src/gct/search/keyword.py). A reader that opens
+    while the steps have run but not yet been committed must see the old library, not half of
+    the new one."""
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    seen: list[tuple[int, list[str]]] = []
+    real = Library._has_expected_shape
+
+    def look_in_the_middle(library: Library) -> bool:
+        reader = sqlite3.connect(old_library)
+        try:
+            version = reader.execute("PRAGMA user_version").fetchone()[0]
+            tables = [row[0] for row in reader.execute("SELECT name FROM sqlite_schema")]
+            seen.append((version, tables))
+        finally:
+            reader.close()
+        return real(library)
+
+    monkeypatch.setattr(Library, "_has_expected_shape", look_in_the_middle)
+    Library(old_library).close()
+
+    assert len(seen) == 1
+    assert seen[0][0] == TODAY
+    assert "notes" not in seen[0][1]
+    assert _version(old_library) == TODAY + 1
+
+
+def test_an_upgrade_that_cannot_finish_under_a_reader_is_undone(old_library: Path, future):
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    before = old_library.read_bytes()
+    siblings = _siblings(old_library)
+    reader = sqlite3.connect(old_library, isolation_level=None)
+    try:
+        reader.execute("BEGIN")
+        reader.execute("SELECT count(*) FROM passages").fetchone()
+        with pytest.raises(UpgradeError) as raised:
+            Library(old_library, timeout=0.1)
+    finally:
+        reader.close()
+
+    assert "another window is using the library" in str(raised.value)
+    assert "The library is unchanged." in str(raised.value)
+    assert old_library.read_bytes() == before
+    assert _siblings(old_library) == siblings
+
+
+def test_a_library_another_window_upgraded_first_is_opened_without_a_second_upgrade(
+    old_library: Path, future, monkeypatch
+):
+    """Two windows open the same old library at once: the second sees the old version, waits for
+    the write lock, and by then the first has upgraded it."""
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    Library(old_library).close()
+    first_copy = old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
+    siblings = _siblings(old_library)
+    real = Library._stamp
+    calls = 0
+
+    def stale_first(library: Library) -> tuple[int, int, bool]:
+        nonlocal calls
+        calls += 1
+        return (schema.APPLICATION_ID, TODAY, False) if calls == 1 else real(library)
+
+    monkeypatch.setattr(Library, "_stamp", stale_first)
+    with Library(old_library) as library:
+        assert library.upgraded is None
+        assert library.check() == []
+
+    assert calls > 1
+    assert first_copy.exists()
+    assert _siblings(old_library) == siblings
+
+
+def test_a_version_with_no_upgrade_step_is_still_refused_and_left_untouched(
+    old_library: Path, future
+):
+    future(TODAY + 2, {TODAY + 1: STEP_TO_V4})
+
+    error = _fails_unchanged(old_library, OutdatedLibraryError)
+
+    assert "create a new library and import your course files again" in str(error)
+
+
+def test_a_newer_library_is_still_refused_when_upgrades_exist(old_library: Path, future):
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    Library(old_library).close()
+    future(TODAY, {})
+
+    _fails_unchanged(old_library, NewerLibraryError)
+
+
+def test_the_tutor_command_says_the_library_was_upgraded_and_where_the_copy_is(
+    old_library: Path, future
+):
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    out, err = io.StringIO(), io.StringIO()
+
+    code = cli.main(["list", "--library", str(old_library)], generator=_never, out=out, err=err)
+
+    copy = old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
+    assert code == 0
+    assert err.getvalue() == ""
+    assert out.getvalue().splitlines()[1] == (
+        "Your library was upgraded to work with this version of the tutor. A copy from before "
+        f"the upgrade is at {copy}; you can delete it."
+    )
+    assert "Hydrology" in out.getvalue()
+
+
+def test_the_tutor_command_says_a_failed_upgrade_left_the_library_unchanged(
+    old_library: Path, future
+):
+    future(TODAY + 1, {TODAY: ("CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT",)})
+    out, err = io.StringIO(), io.StringIO()
+
+    code = cli.main(["list", "--library", str(old_library)], generator=_never, out=out, err=err)
+
+    assert code == 1
+    assert out.getvalue() == f"Library: {old_library}\n"
+    assert err.getvalue() == (
+        f"The upgrade of {old_library} did not finish: the upgraded library did not come out "
+        "as this version expects. The library is unchanged.\n"
+    )
+
+
+def _never():
+    raise AssertionError("listing must not build a model")

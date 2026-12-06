@@ -15,6 +15,8 @@ from gct.library.store import (
     UnknownClassError,
     UnknownDocumentError,
     UnknownPassageError,
+    Upgrade,
+    UpgradeError,
 )
 
 __all__ = [
@@ -36,5 +38,7 @@ __all__ = [
     "UnknownClassError",
     "UnknownDocumentError",
     "UnknownPassageError",
+    "Upgrade",
+    "UpgradeError",
     "import_file",
 ]
