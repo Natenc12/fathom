@@ -24,9 +24,11 @@ import pytest
 import gct.grounder.answer as grounder
 from gct.contracts import RetrievedChunk
 from gct.grounder.answer import (
+    _SYSTEM_PROMPT,
     MAX_GENERATION_ATTEMPTS,
     Coverage,
     GrounderState,
+    Integrity,
     _build_labeled_context,
     _parse,
     _validate,
@@ -95,6 +97,17 @@ class TestLabeledContext:
         # Ordinals are per-REQUEST and follow retrieval rank, so S1 is always the top hit.
         assert sources[1].chunk_id == "chunk-1"
         assert sources[2].chunk_id == "chunk-2"
+
+    def test_every_retrieved_chunk_is_labeled_whatever_its_score(self, chunks):
+        retrieved = [
+            RetrievedChunk(c.chunk_id, c.text, c.file, c.page_or_slide, score=0.0)
+            for c in chunks(3)
+        ]
+
+        context, sources = _build_labeled_context(retrieved)
+
+        assert sorted(sources) == [1, 2, 3]
+        assert all(c.text in context for c in retrieved)
 
     def test_chunk_ids_never_reach_the_model(self, chunks, scripted):
         """The prompt carries ordinals and provenance - never a `chunk_id`.
@@ -193,6 +206,19 @@ class TestLabeledContext:
         ), "rule 7 lost #247's sentence: a refusal adds no related facts"
         # Quoted, not sanitized: the injection string survives verbatim inside SOURCES.
         assert injected_text in user
+
+    def test_every_coverage_form_the_prompt_teaches_parses(self):
+        taught = [
+            line.strip()
+            for line in _SYSTEM_PROMPT.splitlines()
+            if line.strip().startswith("COVERAGE:")
+        ]
+
+        assert len(taught) == 2
+        assert [_parse(f"X [S1].\n{line}").coverage for line in taught] == [
+            Coverage(complete=True, gaps=[]),
+            Coverage(complete=False, gaps=["<what is not covered>", "<what else is not covered>"]),
+        ]
 
 
 class TestParse:
@@ -372,6 +398,10 @@ class TestParse:
         """`_parse` reports what the model wrote; de-duplication belongs to resolution."""
         assert _parse("A [S1]. B [S1]. C [S2].\nCOVERAGE: complete").ordinals == [1, 1, 2]
 
+    @pytest.mark.parametrize("text", ["A [S1, S2].", "A [Source 1].", "A [S 1].", "A (S1)."])
+    def test_a_label_form_the_prompt_does_not_teach_is_not_a_citation(self, text):
+        assert _parse(f"{text}\nCOVERAGE: complete").ordinals == []
+
 
 class TestValidate:
     """⑤ The V1-structural ladder - three rungs, and no fourth (ADR 0015)."""
@@ -476,6 +506,16 @@ class TestStates:
         # citation list reads in the same order as the context we handed in.
         assert [c.label for c in result.citations] == ["S1", "S2"]
 
+    def test_a_bare_complete_marker_with_nothing_cited_is_a_refusal_reported_as_written(
+        self, chunks, scripted
+    ):
+        result = answer("q", chunks(2), "owner-1", generator=scripted("COVERAGE: complete"))
+
+        assert result.state is GrounderState.REFUSAL
+        assert result.answer_prose is None
+        assert result.citations == []
+        assert result.coverage == Coverage(complete=True, gaps=[])
+
     def test_states_are_plain_strings_for_the_eval_runner(self):
         """`GrounderState` subclasses `str`, so ADR 0023's state->outcome map and the API adapter
         can read the value with no custom encoder."""
@@ -574,6 +614,17 @@ class TestRetryBudget:
 
         with pytest.raises(pytest.fail.Exception):
             answer("q", chunks(2), "owner-1", generator=one_short)
+
+    def test_a_transient_error_after_a_structural_failure_ends_in_error(self, chunks, scripted):
+        generator = scripted("Claim [S9].\nCOVERAGE: complete", TransientGenerationError("503"))
+
+        result = answer("q", chunks(2), "owner-1", generator=generator)
+
+        assert generator.call_count == MAX_GENERATION_ATTEMPTS
+        assert result.state is GrounderState.ERROR
+        assert result.answer_prose is None
+        assert result.error is not None
+        assert result.error.kind == grounder.ERROR_KIND_PROVIDER_TRANSIENT
 
 
 class TestIntegrityFlagged:
@@ -719,6 +770,7 @@ class TestProviderErrors:
         assert "503 again" in result.error.message
         # No claim is made about what the corpus covers - we never got an answer to judge.
         assert result.coverage == Coverage(complete=False, gaps=[])
+        assert result.integrity == Integrity(ok=True, reasons=[])
 
     def test_terminal_provider_error_ends_the_ask_without_burning_the_retry(self, chunks, scripted):
         """A bad key or malformed request will fail identically on a second call, so retrying it
@@ -743,3 +795,14 @@ class TestProviderErrors:
         result = answer("q", chunks(1), "owner-1", generator=generator)  # must not raise
 
         assert result.state is GrounderState.ERROR
+
+    def test_a_bug_in_reading_the_reply_escapes_instead_of_becoming_a_provider_error(
+        self, chunks, scripted, monkeypatch
+    ):
+        def broken_parse(raw):
+            raise ZeroDivisionError("a bug in our own code")
+
+        monkeypatch.setattr(grounder, "_parse", broken_parse)
+
+        with pytest.raises(ZeroDivisionError):
+            answer("q", chunks(2), "owner-1", generator=scripted(GOOD_REPLY))

@@ -48,17 +48,18 @@ class TestRealFile:
     """The shipped `eval/questions.jsonl` - the artifact ADR 0021 makes version-controlled."""
 
     def test_loads_the_seed_smoke_suite(self):
-        """12 questions, 8 in-corpus + 4 out-of-corpus.
+        """14 questions: 8 in-corpus, 4 out-of-corpus, 2 partly covered (#294).
 
-        The split is asserted, not just the total, because it is the shape ADR 0023 scores: the
-        two primaries have SEPARATE denominators (8 and 4), so a row silently flipping its
-        `expectation` would move both rates while leaving the count at 12.
+        The split is asserted, not just the total, because it is the shape ADR 0023 scores: each
+        expectation has its own denominator, so a row silently flipping its `expectation` would
+        move the rates while leaving the count at 14.
         """
         questions = load_questions(REAL_EVAL_FILE)
 
-        assert len(questions) == 12
+        assert len(questions) == 14
         assert sum(q.expectation == "answer" for q in questions) == 8
         assert sum(q.expectation == "refuse" for q in questions) == 4
+        assert sum(q.expectation == "partial" for q in questions) == 2
         assert all(isinstance(q, EvalQuestion) for q in questions)
 
     def test_class_key_is_renamed_to_class_slug(self):
@@ -84,15 +85,30 @@ class TestRealFile:
         signal return `None` for them rather than a guaranteed miss (ADR 0023 §1)."""
         refusals = [q for q in load_questions(REAL_EVAL_FILE) if q.expectation == "refuse"]
 
-        assert len(refusals) == 4
+        assert [q.id for q in refusals] == ["q009", "q010", "q013", "q014"]
         assert all(q.expected_sources == [] for q in refusals)
+
+    def test_partly_covered_rows_cite_the_page_that_covers_part(self):
+        """#294: the owner's files touch q011 and q012 on one page each, so they are `partial`,
+        not `refuse`. Each cites that page as its source and names it in its notes."""
+        partial = {q.id: q for q in load_questions(REAL_EVAL_FILE) if q.expectation == "partial"}
+
+        assert sorted(partial) == ["q011", "q012"]
+        assert partial["q011"].expected_sources == [
+            ExpectedSource(file="Livingston Cosmogony.pdf", page_or_slide=11)
+        ]
+        assert partial["q012"].expected_sources == [
+            ExpectedSource(file="Livingston Cosmogony.pdf", page_or_slide=4)
+        ]
+        assert "Livingston Cosmogony.pdf p.11" in partial["q011"].answer_notes
+        assert "Livingston Cosmogony.pdf p.4" in partial["q012"].answer_notes
 
     def test_suite_filter_is_set_membership(self):
         """ADR 0021 §4: subset selection is "does `suites` contain X"."""
         every = load_questions(REAL_EVAL_FILE)
         smoke = load_questions(REAL_EVAL_FILE, suite="smoke")
 
-        assert len(smoke) == 12
+        assert len(smoke) == 14
         assert [q.id for q in smoke] == [q.id for q in every]
 
     def test_unknown_suite_returns_empty_not_error(self):
@@ -102,7 +118,7 @@ class TestRealFile:
 
     def test_file_order_is_preserved(self):
         """Report order must be reproducible across runs, or two spike reports can't be diffed."""
-        assert [q.id for q in load_questions(REAL_EVAL_FILE)] == [f"q{n:03d}" for n in range(1, 13)]
+        assert [q.id for q in load_questions(REAL_EVAL_FILE)] == [f"q{n:03d}" for n in range(1, 15)]
 
 
 class TestMalformed:
