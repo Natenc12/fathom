@@ -278,13 +278,21 @@ def _pdf_reader_quiet() -> Iterator[None]:
 
 
 @contextmanager
-def _existing(place: _Place) -> Iterator[Library]:
+def _opened(place: _Place, out: TextIO) -> Iterator[Library]:
+    with Library(place.path) as library:
+        if library.upgraded is not None:
+            print(library.upgraded.message, file=out, flush=True)
+        yield library
+
+
+@contextmanager
+def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
     if not place.path.exists():
         raise _Stop(
             f"There is no library at {place.path}. Check the path, or make a new library with:\n"
             f"  {_command('add-class', place, 'CLASS')}"
         )
-    with Library(place.path) as library:
+    with _opened(place, out) as library:
         yield library
 
 
@@ -333,7 +341,7 @@ def _units(filename: str, count: int) -> str:
 def _add_class(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
     place = arguments.library
     new = not place.path.exists()
-    with Library(place.path) as library:
+    with _opened(place, out) as library:
         wanted = arguments.name.strip()
         classes = library.list_classes()
         for found in [] if wanted in {each.name for each in classes} else classes:
@@ -351,7 +359,7 @@ def _add_class(arguments: argparse.Namespace, _: Callable[[], Generation], out: 
 
 
 def _list(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
-    with _existing(arguments.library) as library:
+    with _existing(arguments.library, out) as library:
         classes = [(found, library.list_documents(found.id)) for found in library.list_classes()]
     if not classes:
         print("This library has no classes yet. Make one with:", file=out)
@@ -370,7 +378,7 @@ def _list(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextI
 
 def _import(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
     refused = 0
-    with _existing(arguments.library) as library:
+    with _existing(arguments.library, out) as library:
         target = _class(library, arguments.library, arguments.class_name)
         for file in arguments.files:
             if file.is_dir():
@@ -397,7 +405,7 @@ def _import(arguments: argparse.Namespace, _: Callable[[], Generation], out: Tex
 
 def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out: TextIO) -> int:
     question = " ".join(arguments.question).strip()
-    with _existing(arguments.library) as library:
+    with _existing(arguments.library, out) as library:
         target = _class(library, arguments.library, arguments.class_name)
         if not re.search(r"[^\W_]", question):
             raise _Stop(
@@ -454,7 +462,7 @@ def _shortened(text: str) -> str:
 
 
 def _check(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
-    with _existing(arguments.library) as library:
+    with _existing(arguments.library, out) as library:
         problems = library.check()
     if not problems:
         print("The library is in good order.", file=out)

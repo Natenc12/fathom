@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 APPLICATION_ID = 0x4743544C
 VERSION = 2
+
+UPGRADES: Mapping[int, tuple[str, ...]] = {}
 
 STATEMENTS = (
     """
