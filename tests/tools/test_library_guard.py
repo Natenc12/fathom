@@ -223,3 +223,71 @@ def test_allows_a_library_argument_inside_a_sandbox_work_folder(library: Path, a
     command = f"GCT_LIBRARY={library} GCT_PROVIDERS=standin uv run tutor {arguments}"
 
     assert_allowed(run_hook(command))
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "uv run -m gct.library list",
+        "uv run --module gct.library list",
+        "uv run --module=gct.library list",
+        "uv run -m gct.library.cli list",
+        "uv --directory {sandbox} run tutor list",
+        "uv -q run tutor list",
+        "uv run --index-url https://example.invalid/simple tutor list",
+        "time uv run tutor list",
+        "nohup tutor list",
+        "env -i tutor list",
+        "xargs tutor list",
+    ],
+)
+def test_refuses_the_tutor_however_uv_or_a_wrapper_starts_it(sandbox: Path, run: str):
+    assert_refused(run_hook(run.format(sandbox=sandbox)))
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "uv --directory {sandbox} run tutor --library ~/tutor.sqlite3 list",
+        "uv run -m gct.library --library=/tmp/lib.sqlite3 list",
+    ],
+)
+def test_refuses_a_library_argument_outside_however_the_tutor_is_started(
+    sandbox: Path, library: Path, run: str
+):
+    command = f"GCT_LIBRARY={library} GCT_PROVIDERS=standin " + run.format(sandbox=sandbox)
+
+    assert_refused(run_hook(command))
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        "uv run -m gct.library list",
+        "uv --directory {sandbox} run tutor list",
+        "uv -q run tutor list",
+        "uv run --index-url https://example.invalid/simple tutor list",
+    ],
+)
+def test_allows_those_forms_led_by_both_settings(sandbox: Path, library: Path, run: str):
+    command = f"GCT_LIBRARY={library} GCT_PROVIDERS=standin " + run.format(sandbox=sandbox)
+
+    assert_allowed(run_hook(command))
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "grep -n tutor README.md",
+        "git log --grep tutor",
+        "rg -n gct.library src",
+        "cat tools/hooks/library_guard.py | head -5 | tail -2",
+        "sed -n 1,5p .venv/bin/tutor",
+        "less src/gct/library/cli.py",
+        "echo tutor",
+        "printf '%s\\n' gct.library.cli",
+        "/usr/bin/grep -c tutor README.md",
+    ],
+)
+def test_allows_reading_or_printing_text_that_names_the_tutor(command: str):
+    assert_allowed(run_hook(command))
