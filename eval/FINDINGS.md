@@ -686,3 +686,28 @@ States only; the answers stay on the owner's Mac.
 q011 and q012 are out-of-corpus questions that come back PARTIAL rather than REFUSAL, before and
 after. That is the same pattern as the practice-exam refusals the new rule 7 sentence fixed, but
 here it did not move it. One run each, so a single flip such as q001 may be noise.
+
+---
+
+## 2026-12-05 — search by meaning on the synthetic course (#282)
+
+Pinned in `tests/gct/eval/test_search_questions.py`. A question counts as found when its expected
+page is in the top 5 passages. Each class is 20 passages, so the top 5 is a quarter of a class.
+
+| search | existing 70 found | the 20 in other words found |
+|---|---|---|
+| keyword, word rarity over the whole library (before #282) | 70 (all at rank 1) | 0 |
+| keyword, word rarity over the class only (#282) | 70 (69 at rank 1, s033 at rank 2) | 0 |
+| keyword + meaning, rank fusion (#282, the tutor's search) | 70 | 14 |
+
+Other ways to combine, measured once in a scratch script and not adopted: meaning alone found 70 and
+19, taking turns between the two lists found 70 and 18, and fusion over only the meaning list's top
+10 found 70 and 17.
+
+**s033 moved to rank 2 under keyword search** ("How often did the League council meet?"): with word
+rarity counted over HIS 140 alone, Lecture 09 Decline p.4 now scores just above the expected
+Lecture 02 Founding p.4 (2.698 against 2.655). With the old whole-library count, hydrology's pages
+made the same words rarer and the order was the other way. Both pages are in the top 5 either way.
+
+The stand-in's practice-exam score did not change: 61/100 passed and 63/70 citing an expected page,
+before and after.

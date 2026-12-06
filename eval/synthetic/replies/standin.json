@@ -7,12 +7,12 @@
   "questions": {
     "i001": [
       {
-        "sent": "6ddde74399d16bd25d83ef7a81617faad6cc5f4f76275ad852835257d4afd616",
+        "sent": "d1d1b973c412b29fbd1ab70620003438d9a2953469500cc045f1d7d8335bb272",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.4",
           "Lecture 07 Groundwater.pdf, p.1",
           "Lecture 07 Groundwater.pdf, p.2",
-          "Lecture 03 Reservoirs.pdf, p.2",
+          "Lecture 03 Reservoirs.pdf, p.4",
           "Lecture 07 Groundwater.pdf, p.3"
         ],
         "reply": [
@@ -23,13 +23,13 @@
     ],
     "i002": [
       {
-        "sent": "e481e6d5dd7baa4680a509719fefc6035aa0dcf7cff5fca4cd63c7bb74ea4a08",
+        "sent": "6924366f033c75f01fe3bbcda9642d7b28347b6a3e2f839703760c5349f73c5c",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.4",
-          "HYD210 Syllabus.pdf, p.4",
-          "Lecture 03 Reservoirs.pdf, p.1",
-          "Basin Survey 2019.pdf, p.1",
-          "Lecture 07 Groundwater.pdf, p.3"
+          "Basin Survey 2019.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.3",
+          "Basin Survey 2019.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.4"
         ],
         "reply": [
           "The basin's drinking-water limit for nitrate is 50 milligrams per litre. [S1]",
@@ -39,13 +39,13 @@
     ],
     "i003": [
       {
-        "sent": "04ec88fc1134186ce9f01e563bb271684f2aea171a286979f965e080be6d4e5d",
+        "sent": "b7d5ac0737963f22dc6c3363626f98fb87e24033539049d7019da47db26ee6b7",
         "sources": [
           "Reader Floods.pdf, p.4",
           "Reader Floods.pdf, p.1",
-          "Lecture 07 Groundwater.pdf, p.3",
           "Reader Floods.pdf, p.3",
-          "Reader Floods.pdf, p.2"
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 07 Groundwater.pdf, p.3"
         ],
         "reply": [
           "Edrin's flood warning sirens are tested on the first Monday of each month. [S1]",
@@ -55,13 +55,13 @@
     ],
     "i004": [
       {
-        "sent": "be7120ed63194c39b77d82029d841cef96b2737603e381f7c341f1dda7362626",
+        "sent": "4a9010944185720a51d43920ca1319f559af01e62cf475bc6511ba815bfddfcc",
         "sources": [
           "Reader Floods.pdf, p.4",
-          "Reader Floods.pdf, p.1",
-          "Reader Floods.pdf, p.2",
           "Basin Survey 2019.pdf, p.4",
-          "Lecture 07 Groundwater.pdf, p.3"
+          "Reader Floods.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Reader Floods.pdf, p.3"
         ],
         "reply": [
           "The basin's flood warning service sends alerts when the Edrin bridge gauge passes 4 metres. [S1]",
@@ -71,13 +71,13 @@
     ],
     "i005": [
       {
-        "sent": "91ce4713c4a0fc235848fb9908191b4c61d2e1fff8a6aa7d898d104570fa2334",
+        "sent": "d8fd73992da9cbf6a4df819cb16c67327d4f8f7b85b4956da9a9b919d09e01fe",
         "sources": [
           "Lecture 05 Goods.pdf, p.3",
           "Lecture 09 Decline.pdf, p.3",
-          "Lecture 02 Founding.pdf, p.2",
-          "Lecture 05 Goods.pdf, p.4",
-          "Lecture 09 Decline.pdf, p.1"
+          "Lecture 09 Decline.pdf, p.1",
+          "Reader Merchants.pdf, p.3",
+          "Reader Merchants.pdf, p.1"
         ],
         "reply": [
           "Lecture 5: Tolls Ships entering Port Ashby paid a toll of one skell per ten barrels of cargo. [S1]",
@@ -88,13 +88,13 @@
     ],
     "i006": [
       {
-        "sent": "7aa3b3f50e229c1f675f1e8875b66b17ec4408498f91a50bd359d827987d3dd4",
+        "sent": "b2f51dd6233ca634b6c98597f7b02a043fe1803b506bc5e7b114000034160636",
         "sources": [
           "Lecture 05 Goods.pdf, p.3",
           "Lecture 02 Founding.pdf, p.2",
           "Lecture 02 Founding.pdf, p.4",
-          "Lecture 02 Founding.pdf, p.3",
-          "Reader Merchants.pdf, p.1"
+          "Lecture 09 Decline.pdf, p.2",
+          "Lecture 09 Decline.pdf, p.4"
         ],
         "reply": [
           "Toll income was shared equally among the member cities. [S1]",
@@ -104,13 +104,13 @@
     ],
     "i007": [
       {
-        "sent": "336349095bebf77f8c399d0c7443afb973ed35fb687003bc7c0f2f78d49f5711",
+        "sent": "5cf06110acbd1cba14f66a6f294316c098c8f39b76add766538a8781b3c10bdb",
         "sources": [
           "Reader Merchants.pdf, p.3",
           "Reader Merchants.pdf, p.1",
-          "Lecture 05 Goods.pdf, p.4",
+          "Reader Merchants.pdf, p.2",
           "Lecture 09 Decline.pdf, p.3",
-          "Reader Merchants.pdf, p.2"
+          "Lecture 02 Founding.pdf, p.3"
         ],
         "reply": [
           "Reader: A merchant's letter In one letter Hessa Torn complains that pirates took two of her ships off Cape Roan. [S1]",
@@ -121,29 +121,29 @@
     ],
     "i008": [
       {
-        "sent": "1cc168f196db64f455c8348a0cd437e04bed9cb842a5edd40a2c0f4609034ea1",
+        "sent": "d7cf70ad20ccb1a1d8766e9495d1e9ac7ae701e920ee3e9bc941e59787a17591",
         "sources": [
-          "Reader Merchants.pdf, p.3",
           "Reader Merchants.pdf, p.1",
+          "Reader Merchants.pdf, p.3",
           "Lecture 02 Founding.pdf, p.2",
           "Reader Merchants.pdf, p.2",
           "Lecture 05 Goods.pdf, p.2"
         ],
         "reply": [
-          "The letter is addressed to her brother Evan, who managed her warehouse in Halvik. [S1]",
+          "The letter is addressed to her brother Evan, who managed her warehouse in Halvik. [S2]",
           "COVERAGE: complete"
         ]
       }
     ],
     "i009": [
       {
-        "sent": "bc33b31eff58c5c9fed91bd10bd39be6ddc4a5388f161e350cd1b1413251eb23",
+        "sent": "21421b153d33c4b40113b13b8f7e47d952c54a93dc909cc667a0eaef058f63cf",
         "sources": [
           "Reader Merchants.pdf, p.4",
           "Reader Merchants.pdf, p.1",
-          "Lecture 02 Founding.pdf, p.2",
           "Reader Merchants.pdf, p.2",
-          "Lecture 09 Decline.pdf, p.1"
+          "Lecture 05 Goods.pdf, p.2",
+          "Lecture 02 Founding.pdf, p.2"
         ],
         "reply": [
           "Reader: Apprentices Apprentices in the Sarro trading houses served for seven years. [S1]",
@@ -153,13 +153,13 @@
     ],
     "i010": [
       {
-        "sent": "9813530712ce4a2096533e35102dfcc99fe6180b7f4ba79bfaad645c570d5975",
+        "sent": "e581db6d97324e782adbea54c94525faa111a763982823e72a6bf8841a8fd7fe",
         "sources": [
           "Reader Merchants.pdf, p.4",
           "Reader Merchants.pdf, p.1",
+          "Reader Merchants.pdf, p.2",
           "Lecture 05 Goods.pdf, p.3",
-          "Lecture 09 Decline.pdf, p.3",
-          "Reader Merchants.pdf, p.2"
+          "Lecture 05 Goods.pdf, p.2"
         ],
         "reply": [
           "Reader: Apprentices Apprentices in the Sarro trading houses served for seven years. [S1]",
@@ -169,13 +169,13 @@
     ],
     "m001": [
       {
-        "sent": "346536c1533fdeaffc96df31f0336f35614d32e6d0df89ecebb43ec388748bec",
+        "sent": "e4811271b9a10a74e7c36f114a80ae6cb575598762214f1dd4a45137026f564e",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.2",
           "Lecture 03 Reservoirs.pdf, p.1",
           "Lecture 03 Reservoirs.pdf, p.4",
-          "HYD210 Syllabus.pdf, p.1"
+          "Lecture 07 Groundwater.pdf, p.4"
         ],
         "reply": [
           "Basin Survey 2019: Reservoir capacity revised Older capacity figures were calculated from the original construction drawings rather than measured. [S1]",
@@ -202,16 +202,16 @@
     ],
     "m003": [
       {
-        "sent": "0a6e75c10476aaf2f940787280f5c7c74ae27e71fba23243adddec22c2052017",
+        "sent": "aa030cd84db28d0d3d9a0fff091778be5090dad529d14653b5dd16f89a112264",
         "sources": [
+          "Lecture 02 Founding.pdf, p.1",
           "Lecture 09 Decline.pdf, p.3",
           "Lecture 09 Decline.pdf, p.2",
-          "HIS140 Syllabus.pdf, p.4",
-          "Lecture 02 Founding.pdf, p.1",
+          "Lecture 02 Founding.pdf, p.2",
           "Lecture 09 Decline.pdf, p.1"
         ],
         "reply": [
-          "Lecture 9: Port Ashby silts up Professor Quist argues the main cause of the decline was the silting of Port Ashby's harbour, which closed it to large ships. [S1]",
+          "Lecture 9: Port Ashby silts up Professor Quist argues the main cause of the decline was the silting of Port Ashby's harbour, which closed it to large ships. [S2]",
           "COVERAGE: complete"
         ]
       }
@@ -235,12 +235,12 @@
     ],
     "m005": [
       {
-        "sent": "c5ba818de8605d4c969fa63b5fcc4df8417221981ebc29bc5b30b4e856a19b77",
+        "sent": "be54ef40941d492fae9a8de03f5fec0adcf0d9b37c1d29a70bd69802f66d5e7c",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.3",
-          "HYD210 Syllabus.pdf, p.2",
-          "Lecture 03 Reservoirs.pdf, p.1",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Reader Floods.pdf, p.3",
           "Reader Floods.pdf, p.4"
         ],
         "reply": [
@@ -251,12 +251,12 @@
     ],
     "m006": [
       {
-        "sent": "c4a37a947697b983f06dfa2c098d1bc116b532f3f10d3ac28e2d3d05aad3df5d",
+        "sent": "c354c561479a8adf38fdb4cd604f38e30860a9543c359fa4a129dabaf13fc635",
         "sources": [
           "Lecture 05 Goods.pdf, p.2",
           "Lecture 05 Goods.pdf, p.4",
-          "Lecture 02 Founding.pdf, p.1",
           "Lecture 05 Goods.pdf, p.3",
+          "Lecture 02 Founding.pdf, p.1",
           "HIS140 Syllabus.pdf, p.1"
         ],
         "reply": [
@@ -300,13 +300,13 @@
     ],
     "m009": [
       {
-        "sent": "30d732df800608e496140e6bfb537ae996d32d31865791964b4a1850ba6aaa94",
+        "sent": "6d2e2621135263664eedd16fe27a616c56da0c5280602e788e34aa5bffba33e5",
         "sources": [
           "Reader Floods.pdf, p.3",
           "Reader Floods.pdf, p.1",
-          "Reader Floods.pdf, p.2",
           "Reader Floods.pdf, p.4",
-          "Lecture 03 Reservoirs.pdf, p.1"
+          "Reader Floods.pdf, p.2",
+          "Lecture 03 Reservoirs.pdf, p.3"
         ],
         "reply": [
           "COVERAGE: gaps: How high did the river rise at Edrin bridge in 1931, and how many kilometres of levees were built afterwards?"
@@ -315,12 +315,12 @@
     ],
     "m010": [
       {
-        "sent": "ad3abfdb3325f20901fb0a17873d70db1f7281883d471da6450cfb6c612f135e",
+        "sent": "265575f5549d5446068eda6527acc86b36bfbbc5cac819608384260d84698bd4",
         "sources": [
           "HIS140 Syllabus.pdf, p.1",
           "HIS140 Syllabus.pdf, p.2",
-          "HIS140 Syllabus.pdf, p.4",
           "HIS140 Syllabus.pdf, p.3",
+          "HIS140 Syllabus.pdf, p.4",
           "Lecture 05 Goods.pdf, p.3"
         ],
         "reply": [
@@ -331,13 +331,13 @@
     ],
     "p001": [
       {
-        "sent": "ea8b00f8ed5ab6b8f93bb543b83bd507baa51339ece8a5fe778d5970ba537122",
+        "sent": "0da51cbb12cab4209025f0097f8c8c099e0da13e9132bd9a9b6c9e5d6969c0c3",
         "sources": [
           "Lecture 02 Founding.pdf, p.1",
           "Lecture 02 Founding.pdf, p.2",
           "HIS140 Syllabus.pdf, p.3",
-          "Lecture 05 Goods.pdf, p.2",
-          "Lecture 02 Founding.pdf, p.4"
+          "Lecture 02 Founding.pdf, p.4",
+          "Lecture 09 Decline.pdf, p.1"
         ],
         "reply": [
           "Lecture 2: Origins of the League The Ostren League was founded by the merchant Marra Vell. [S1]",
@@ -348,13 +348,13 @@
     ],
     "p002": [
       {
-        "sent": "a6f00f83ff4bb46673a4582dac42a4cfb6ded3d5e6aa067d2cc273d3304befe1",
+        "sent": "ccfd1ecdf50862d133c9aa37aea2a182c8945f63183480118ebbfa811adbe64b",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.3",
           "HYD210 Syllabus.pdf, p.3",
-          "Lecture 03 Reservoirs.pdf, p.1",
           "Lecture 03 Reservoirs.pdf, p.2",
-          "Lecture 03 Reservoirs.pdf, p.4"
+          "Reader Floods.pdf, p.1",
+          "Lecture 03 Reservoirs.pdf, p.1"
         ],
         "reply": [
           "Lecture 3: The Orrin Dam The Orrin Dam is an earth-fill dam 52 metres high. [S1]",
@@ -364,13 +364,13 @@
     ],
     "p003": [
       {
-        "sent": "c472ac8391e2160c384a4189655f836873ae2aa8f31467e6f4f92d8cf9f7dfbc",
+        "sent": "7f01e40d2e0eba8b535376b13e7b8333a4bd51a421856a7bc31b79ffc5c92964",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.3",
-          "Lecture 07 Groundwater.pdf, p.2",
           "Reader Floods.pdf, p.3",
-          "Lecture 03 Reservoirs.pdf, p.4",
-          "Reader Floods.pdf, p.1"
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Reader Floods.pdf, p.1",
+          "Lecture 03 Reservoirs.pdf, p.4"
         ],
         "reply": [
           "COVERAGE: gaps: How deep does Well T-14 reach, and who drilled it?"
@@ -379,13 +379,13 @@
     ],
     "p004": [
       {
-        "sent": "1b74fc5e3dd39767eae6abc8f274caae1c27c244095bfd2d00e48251626d0046",
+        "sent": "e1a64810c8d1812235359612808b7ce0953193a3d4e4f8352c5f6c72da5acdac",
         "sources": [
           "Lecture 05 Goods.pdf, p.4",
-          "Reader Merchants.pdf, p.4",
-          "Lecture 09 Decline.pdf, p.3",
           "Lecture 05 Goods.pdf, p.1",
-          "Lecture 09 Decline.pdf, p.1"
+          "Lecture 09 Decline.pdf, p.1",
+          "Lecture 02 Founding.pdf, p.2",
+          "Lecture 02 Founding.pdf, p.1"
         ],
         "reply": [
           "Lecture 5: Coinage The League's silver coin was called the skell. [S1]",
@@ -395,13 +395,13 @@
     ],
     "p005": [
       {
-        "sent": "c071fa96138a21f40f7392f6c91f51e9f32f959b904d72df5e55884d69c381ef",
+        "sent": "c28f51375ca682408eaf187ccfe9703de4a14ed57d387c5ed8099988a1eaef51",
         "sources": [
           "Basin Survey 2019.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.2",
           "Basin Survey 2019.pdf, p.1",
-          "Lecture 07 Groundwater.pdf, p.1",
-          "Reader Floods.pdf, p.3"
+          "Lecture 03 Reservoirs.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.1"
         ],
         "reply": [
           "Average annual rainfall in the Varrow Basin is 780 millimetres. [S1]",
@@ -411,13 +411,13 @@
     ],
     "p006": [
       {
-        "sent": "d3926cb410f1f8e26b04ed99f05f2369ee5fd28e08f23522597c633eaeda842b",
+        "sent": "2dcc6bb760a0479c3b4b653f0faf1676327f8611298d79a708199cf9fb840f29",
         "sources": [
           "Reader Merchants.pdf, p.1",
           "Reader Merchants.pdf, p.3",
           "Reader Merchants.pdf, p.4",
           "Lecture 09 Decline.pdf, p.3",
-          "Lecture 02 Founding.pdf, p.2"
+          "Lecture 09 Decline.pdf, p.1"
         ],
         "reply": [
           "Hessa Torn's trading house owned nine ships. [S1]",
@@ -443,17 +443,17 @@
     ],
     "p008": [
       {
-        "sent": "9ee1697c488338b62b0c2602ff3f926d621fb4c6f369f0d2be6a23719829f5a0",
+        "sent": "0253a4a2515fdc66e944d9fce7123aea82868dd6e4d7487d6364a580ea6cb067",
         "sources": [
           "Lecture 09 Decline.pdf, p.4",
-          "Lecture 09 Decline.pdf, p.1",
           "Lecture 02 Founding.pdf, p.4",
-          "Lecture 02 Founding.pdf, p.2",
-          "HIS140 Syllabus.pdf, p.3"
+          "Lecture 09 Decline.pdf, p.1",
+          "HIS140 Syllabus.pdf, p.3",
+          "Lecture 02 Founding.pdf, p.2"
         ],
         "reply": [
           "Lecture 9: The last council The last League council met in Dunmere. [S1]",
-          "The League's trade fell by half over the sixty years before its last council. [S2]",
+          "The League's trade fell by half over the sixty years before its last council. [S3]",
           "COVERAGE: complete"
         ]
       }
@@ -476,11 +476,13 @@
     ],
     "p010": [
       {
-        "sent": "35164a7cdea46c7cd4d5def0c0b9c981478473bdc07c84af70460e0ddf6f12a7",
+        "sent": "e2c41ef16c6e01e3a14401c063f82bf1bc40988a03ff64c932a6177578994bc9",
         "sources": [
           "Lecture 05 Goods.pdf, p.1",
           "Reader Merchants.pdf, p.1",
-          "Lecture 09 Decline.pdf, p.1"
+          "Lecture 09 Decline.pdf, p.1",
+          "Lecture 05 Goods.pdf, p.3",
+          "Lecture 05 Goods.pdf, p.4"
         ],
         "reply": [
           "COVERAGE: gaps: What did amberwool take its colour from, and what did a bale sell for?"
@@ -489,16 +491,16 @@
     ],
     "r001": [
       {
-        "sent": "3e46d9a24f541cf7ccbeea5d227d8b3e4d491041d53faa88dae79aaafe88b78c",
+        "sent": "2ff2424250456cc9f42394ca5a267a885e1486627aab229cefa0a4913617e355",
         "sources": [
-          "Lecture 07 Groundwater.pdf, p.3",
           "Lecture 07 Groundwater.pdf, p.4",
-          "Reader Floods.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.2",
+          "Basin Survey 2019.pdf, p.1",
           "Reader Floods.pdf, p.1"
         ],
         "reply": [
-          "Lecture 7: Wells and pumping tests A pumping test runs a well at a steady rate and records how the water level falls and then recovers. [S1]",
+          "Lecture 7: Wells and pumping tests A pumping test runs a well at a steady rate and records how the water level falls and then recovers. [S2]",
           "COVERAGE: complete"
         ]
       }
@@ -520,13 +522,13 @@
     ],
     "r003": [
       {
-        "sent": "6c27e1933cc162b156ef48bd41e6d62025baeead039f50c34abc898c36e47fd8",
+        "sent": "3cb46e391cd5c1d329d2ab9d3ca792a09ede9ff8b72469e8bef4df996411bf3f",
         "sources": [
-          "Basin Survey 2019.pdf, p.1",
-          "Reader Floods.pdf, p.3",
+          "Lecture 07 Groundwater.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.4",
           "Lecture 03 Reservoirs.pdf, p.1",
-          "Lecture 07 Groundwater.pdf, p.3",
-          "HYD210 Syllabus.pdf, p.4"
+          "Lecture 07 Groundwater.pdf, p.1"
         ],
         "reply": [
           "COVERAGE: gaps: What is the chemical formula of water?"
@@ -535,12 +537,12 @@
     ],
     "r004": [
       {
-        "sent": "b0155a8794b28ac35eff6ee8cc2b0886be2a92f3a4e64be6df1cd47fabfd1648",
+        "sent": "dd6c829994f0e7b9f34f8d3fc68258e0148bd2b7e3aefb129e37da8bbc59119f",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.1",
           "Basin Survey 2019.pdf, p.3",
-          "Lecture 03 Reservoirs.pdf, p.4",
           "Lecture 03 Reservoirs.pdf, p.2",
+          "Lecture 03 Reservoirs.pdf, p.4",
           "Lecture 07 Groundwater.pdf, p.3"
         ],
         "reply": [
@@ -550,13 +552,13 @@
     ],
     "r005": [
       {
-        "sent": "dfbf8ace28ce04fd5d229330304460a92cf3d85e5f9dabfd84b32f524748b198",
+        "sent": "d5df1b542809f9b8a369bdf0380f879bb20f4017ac2bdfd21ef08c20d2a2224e",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.3",
           "HYD210 Syllabus.pdf, p.3",
-          "Lecture 03 Reservoirs.pdf, p.1",
+          "Reader Floods.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.2",
-          "Reader Floods.pdf, p.3"
+          "Lecture 03 Reservoirs.pdf, p.1"
         ],
         "reply": [
           "COVERAGE: gaps: In what year was the Orrin Dam completed?"
@@ -565,9 +567,13 @@
     ],
     "r006": [
       {
-        "sent": "4375dbcc331fb0583c1e7deeb72084d84b1435d80cebfe7470d5eb5648dfb0f2",
+        "sent": "7d6cd6cf6fb60012e34685a04148b7490dc8f912536998cf2ec4e2fb3ac7d0b9",
         "sources": [
-          "HYD210 Syllabus.pdf, p.1"
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.4",
+          "Reader Floods.pdf, p.2"
         ],
         "reply": [
           "COVERAGE: gaps: What is the penalty for a late essay?"
@@ -576,12 +582,12 @@
     ],
     "r007": [
       {
-        "sent": "da495d68d0dde6d5cbfbf36b30264738dd210a6174c45f8f2c53dc88daea6448",
+        "sent": "65f3874582b5ea9457d6725a9430ce5c068b2689ab5e8eb95dfcdaa792fb6058",
         "sources": [
-          "Reader Floods.pdf, p.2",
+          "Basin Survey 2019.pdf, p.4",
           "Reader Floods.pdf, p.1",
           "Lecture 07 Groundwater.pdf, p.3",
-          "Basin Survey 2019.pdf, p.4",
+          "Reader Floods.pdf, p.2",
           "Reader Floods.pdf, p.3"
         ],
         "reply": [
@@ -591,29 +597,30 @@
     ],
     "r008": [
       {
-        "sent": "cadeb1a7fec26dfaa34a744856795b416cd2d8603f8149b7867244a04049b2e8",
+        "sent": "52ae6aa4a6407349cae71984a6f4ed63b2dbeabfa3b889b8da5e9a63900a0514",
         "sources": [
           "Reader Floods.pdf, p.1",
-          "Reader Floods.pdf, p.4",
           "Reader Floods.pdf, p.3",
-          "Lecture 03 Reservoirs.pdf, p.1"
+          "Reader Floods.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1",
+          "Lecture 03 Reservoirs.pdf, p.2"
         ],
         "reply": [
           "The Great Varrow Flood of 1931 drowned the lower town of Edrin. [S1]",
-          "Edrin's flood warning sirens are tested on the first Monday of each month. [S2]",
+          "The Edrin levees are designed for a flood with a 1 in 100 chance in any year. [S2]",
           "COVERAGE: complete"
         ]
       }
     ],
     "r009": [
       {
-        "sent": "25bd34601aca2671a588c264bea92c131bcd508e9f62abb20279a9e3fd5f5c1a",
+        "sent": "96e353540ded4d10eae26dcb447d17c586c734bd88b7799695798c277452af4b",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
-          "Lecture 03 Reservoirs.pdf, p.1",
           "Basin Survey 2019.pdf, p.1",
-          "Lecture 07 Groundwater.pdf, p.3"
+          "Basin Survey 2019.pdf, p.3"
         ],
         "reply": [
           "The basin's drinking-water limit for nitrate is 50 milligrams per litre. [S1]",
@@ -623,43 +630,73 @@
     ],
     "r010": [
       {
-        "sent": "1ea74edec0fb18896803e47ccf1b0e8167aead0192341ae232dfd414e15f26bf",
+        "sent": "12b55874851e9273a1cac5fd29cbe325005d53c0acb0b3fb1dd6d54fc74e31cd",
         "sources": [
           "Reader Floods.pdf, p.1",
-          "Lecture 03 Reservoirs.pdf, p.1",
           "Basin Survey 2019.pdf, p.2",
-          "Lecture 03 Reservoirs.pdf, p.4",
-          "Basin Survey 2019.pdf, p.1"
+          "Reader Floods.pdf, p.3",
+          "Basin Survey 2019.pdf, p.1",
+          "Lecture 03 Reservoirs.pdf, p.4"
         ],
         "reply": [
           "The Great Varrow Flood of 1931 drowned the lower town of Edrin. [S1]",
-          "The Kell Reservoir was formed by damming the Varrow River at Kell Gorge. [S2]",
           "COVERAGE: complete"
         ]
       }
     ],
     "r011": [
       {
-        "sent": "23e585b9df6e5fbbb2385ee55d27b70157b9dd845743f697958f3e9fc7fc18c8",
+        "sent": "fc230ee464976ba4fde712ce97ed9315df4f2b3618e3eb81360251d29256731b",
         "sources": [
+          "Reader Floods.pdf, p.2",
           "Lecture 03 Reservoirs.pdf, p.3",
-          "Reader Floods.pdf, p.2"
+          "Lecture 07 Groundwater.pdf, p.2",
+          "Basin Survey 2019.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.2"
         ],
         "reply": [
           "COVERAGE: gaps: What causes the seasons on Earth?"
         ]
       }
     ],
-    "r012": [],
-    "r013": [],
-    "r014": [
+    "r012": [
       {
-        "sent": "5bcad03d8bfddcfdb046435ab44872f2e5abfb9e8b1b8a7ee54e6624a844c796",
+        "sent": "b7fba0b2f46a57ff33b28e228eceafdf8ee2091108d9c5ce12cedee4eb5952e3",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.3",
-          "Basin Survey 2019.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 07 Groundwater.pdf, p.1"
+        ],
+        "reply": [
+          "COVERAGE: gaps: Which planet is closest to the sun?"
+        ]
+      }
+    ],
+    "r013": [
+      {
+        "sent": "b80e2feee253dc384446a792b07724a91cac92122c3dbcb8bbdd982d817f8c82",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.1",
           "Lecture 07 Groundwater.pdf, p.4",
           "Lecture 03 Reservoirs.pdf, p.2",
+          "Lecture 03 Reservoirs.pdf, p.3"
+        ],
+        "reply": [
+          "COVERAGE: gaps: What is the capital of France?"
+        ]
+      }
+    ],
+    "r014": [
+      {
+        "sent": "fd3e6bf7f90bd72784f496851972ed7f0d1177679e20a03a59782f662091c6c4",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Basin Survey 2019.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.3",
           "Basin Survey 2019.pdf, p.4"
         ],
         "reply": [
@@ -669,12 +706,13 @@
     ],
     "r015": [
       {
-        "sent": "703d04ad3cbb03397ab6db4cb9592619bd9a2282681ccc9f29de5ca22baeb168",
+        "sent": "10625fbb6f353b9074cb0226c9eaac5c532d3eb28f9ef04edda67d4e3347abed",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
-          "HYD210 Syllabus.pdf, p.4",
           "HYD210 Syllabus.pdf, p.2",
-          "HYD210 Syllabus.pdf, p.3"
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.3",
+          "Lecture 07 Groundwater.pdf, p.3"
         ],
         "reply": [
           "The final exam in HYD 210 is worth 40 percent of the grade. [S1]",
@@ -684,10 +722,13 @@
     ],
     "r016": [
       {
-        "sent": "42dd0bffe77f4024b10cb223af46b381797db0a85469aa50d3cac64f6104af05",
+        "sent": "185b0832c436348c9b694908155f48e48b2a5097ecafe2e57da78a3c13ae113b",
         "sources": [
           "HIS140 Syllabus.pdf, p.4",
-          "Lecture 02 Founding.pdf, p.2"
+          "Lecture 02 Founding.pdf, p.2",
+          "Lecture 02 Founding.pdf, p.1",
+          "HIS140 Syllabus.pdf, p.2",
+          "Reader Merchants.pdf, p.2"
         ],
         "reply": [
           "COVERAGE: gaps: Who was the first emperor of Rome?"
@@ -696,46 +737,47 @@
     ],
     "r017": [
       {
-        "sent": "a6d43d44e0c444129ce23b22894a07d56e207c413eae06bb80c16312ce0a86c4",
+        "sent": "fa3897065c467542086a348b0438675cbef21121e0553f5cbadff92fd2a5b800",
         "sources": [
           "Lecture 09 Decline.pdf, p.4",
+          "Lecture 02 Founding.pdf, p.1",
           "Lecture 09 Decline.pdf, p.1",
           "Lecture 02 Founding.pdf, p.4",
-          "Lecture 02 Founding.pdf, p.1",
           "Lecture 02 Founding.pdf, p.2"
         ],
         "reply": [
           "Lecture 9: The last council The last League council met in Dunmere. [S1]",
-          "The League's trade fell by half over the sixty years before its last council. [S2]",
+          "The League's trade fell by half over the sixty years before its last council. [S3]",
           "COVERAGE: complete"
         ]
       }
     ],
     "r018": [
       {
-        "sent": "a3d9fa460f3e42cdf21c160ccd80255c1eb522e77a21ad47471f1fb458eb7a70",
+        "sent": "4159edecc12a9e3583ac609c9d21b37837b94da5b75b2aab850fdd8127ba752a",
         "sources": [
           "Lecture 02 Founding.pdf, p.2",
-          "Reader Merchants.pdf, p.2",
           "Lecture 05 Goods.pdf, p.2",
-          "Reader Merchants.pdf, p.3"
+          "Reader Merchants.pdf, p.2",
+          "Reader Merchants.pdf, p.3",
+          "Lecture 05 Goods.pdf, p.3"
         ],
         "reply": [
           "Lecture 2: The founding cities The four founding cities of the Ostren League were Halvik, Port Ashby, Dunmere and Sarro. [S1]",
-          "The ledger shows that most voyages from Sarro went to Halvik. [S2]",
+          "A cart of salt from Halvik was worth about three carts of timber. [S2]",
           "COVERAGE: complete"
         ]
       }
     ],
     "r019": [
       {
-        "sent": "8a5df26adf2c57cd8f79443972d45e85b67bc077b1f46f869072709300c50bdf",
+        "sent": "46f6e401b914eeedd930af3c15b5ed4937d8a0b15318c0efccbff7d2ea9f2f82",
         "sources": [
           "Lecture 09 Decline.pdf, p.3",
           "Lecture 05 Goods.pdf, p.4",
-          "Lecture 09 Decline.pdf, p.2",
           "Reader Merchants.pdf, p.1",
-          "Reader Merchants.pdf, p.4"
+          "Lecture 09 Decline.pdf, p.1",
+          "Lecture 02 Founding.pdf, p.3"
         ],
         "reply": [
           "Without its deep harbour the League lost the trade route that paid for its fleet. [S1]",
@@ -745,13 +787,13 @@
     ],
     "r020": [
       {
-        "sent": "6a5f146ba6361c867adb37bb2235b0295290e6f7ef2448ba622432e56a9da11f",
+        "sent": "f260723328ca6b7a7ce156df7c9f9559ee743666a7c9d684b02fcf8fcce6b36c",
         "sources": [
           "Lecture 02 Founding.pdf, p.1",
           "Lecture 09 Decline.pdf, p.1",
           "Reader Merchants.pdf, p.4",
-          "Reader Merchants.pdf, p.3",
-          "Lecture 02 Founding.pdf, p.4"
+          "Lecture 02 Founding.pdf, p.4",
+          "Lecture 05 Goods.pdf, p.4"
         ],
         "reply": [
           "Lecture 9: Decline, an overview No single event ended the League. [S2]",
@@ -761,13 +803,13 @@
     ],
     "r021": [
       {
-        "sent": "96e36fdefa29f845515171f4136a237213541ba668d225b37a0e451fc2502ee3",
+        "sent": "702102722dcac70af78db34d57768d420950e378d5d6889776149100017780f4",
         "sources": [
           "HIS140 Syllabus.pdf, p.3",
-          "Lecture 02 Founding.pdf, p.2",
-          "Lecture 09 Decline.pdf, p.1",
           "Lecture 09 Decline.pdf, p.4",
-          "Lecture 05 Goods.pdf, p.4"
+          "Lecture 02 Founding.pdf, p.4",
+          "Lecture 09 Decline.pdf, p.1",
+          "Lecture 02 Founding.pdf, p.2"
         ],
         "reply": [
           "COVERAGE: gaps: Where do HYD 210 lectures meet?"
@@ -776,22 +818,58 @@
     ],
     "r022": [
       {
-        "sent": "14c947e16e1c3db22ed37f0bd6e5314dcf34d44c38c687838c9531316ab41cb6",
+        "sent": "2d7fbc40e94c2855f1e6825dcf2afaba1c62e7269136380e9673cc994f4c32d1",
         "sources": [
-          "HIS140 Syllabus.pdf, p.4"
+          "HIS140 Syllabus.pdf, p.4",
+          "HIS140 Syllabus.pdf, p.2",
+          "Lecture 05 Goods.pdf, p.3",
+          "HIS140 Syllabus.pdf, p.3",
+          "Lecture 05 Goods.pdf, p.2"
         ],
         "reply": [
           "COVERAGE: gaps: How much water does the Kell Reservoir hold at full supply?"
         ]
       }
     ],
-    "r023": [],
-    "r024": [],
+    "r023": [
+      {
+        "sent": "1aa9b67e909c72ca2339e29cd58efd3cb524c91094d954a7f809d38ba72f32e5",
+        "sources": [
+          "Reader Merchants.pdf, p.3",
+          "HIS140 Syllabus.pdf, p.2",
+          "Lecture 09 Decline.pdf, p.3",
+          "Reader Merchants.pdf, p.4",
+          "HIS140 Syllabus.pdf, p.1"
+        ],
+        "reply": [
+          "COVERAGE: gaps: Who wrote the play Hamlet?"
+        ]
+      }
+    ],
+    "r024": [
+      {
+        "sent": "320f6875fa8a614147aea1b48dceb944cb5da7438cd0105bcb5e991f71af6425",
+        "sources": [
+          "Lecture 05 Goods.pdf, p.4",
+          "HIS140 Syllabus.pdf, p.2",
+          "HIS140 Syllabus.pdf, p.4",
+          "HIS140 Syllabus.pdf, p.1",
+          "HIS140 Syllabus.pdf, p.3"
+        ],
+        "reply": [
+          "COVERAGE: gaps: What is the speed of light in a vacuum?"
+        ]
+      }
+    ],
     "r025": [
       {
-        "sent": "460c8e53ff812c977750e5e27d03b50f9846c93532e2a8ffb820a8c0df5d4058",
+        "sent": "40facb5023750026011203576f1407d625307fec523394ac8d8f60e3cc616857",
         "sources": [
-          "Lecture 02 Founding.pdf, p.1"
+          "Lecture 02 Founding.pdf, p.1",
+          "Reader Merchants.pdf, p.3",
+          "Reader Merchants.pdf, p.1",
+          "Lecture 05 Goods.pdf, p.4",
+          "Lecture 05 Goods.pdf, p.1"
         ],
         "reply": [
           "Lecture 2: Origins of the League The Ostren League was founded by the merchant Marra Vell. [S1]",
@@ -801,17 +879,17 @@
     ],
     "r026": [
       {
-        "sent": "197e9d8e02492418359e7d056c7d5dcdf50a875b66e860f6401322d080203b3b",
+        "sent": "01e4ca3a88634faff556dcc228d079d347135d1701e0bc1dc401a757b9590821",
         "sources": [
-          "Lecture 02 Founding.pdf, p.4",
           "Lecture 02 Founding.pdf, p.2",
           "Lecture 09 Decline.pdf, p.4",
-          "Lecture 02 Founding.pdf, p.3",
-          "Lecture 05 Goods.pdf, p.1"
+          "Lecture 02 Founding.pdf, p.4",
+          "Lecture 02 Founding.pdf, p.1",
+          "Lecture 02 Founding.pdf, p.3"
         ],
         "reply": [
-          "Lecture 2: The founding cities The four founding cities of the Ostren League were Halvik, Port Ashby, Dunmere and Sarro. [S2]",
-          "Lecture 9: The last council The last League council met in Dunmere. [S3]",
+          "Lecture 2: The founding cities The four founding cities of the Ostren League were Halvik, Port Ashby, Dunmere and Sarro. [S1]",
+          "Lecture 9: The last council The last League council met in Dunmere. [S2]",
           "COVERAGE: complete"
         ]
       }
@@ -831,12 +909,30 @@
         ]
       }
     ],
-    "r028": [],
+    "r028": [
+      {
+        "sent": "4a7bf65387238e2fb4b2ea0464ed89c9d367e2c175368210f8fe7573f2caadef",
+        "sources": [
+          "Lecture 05 Goods.pdf, p.4",
+          "Reader Merchants.pdf, p.3",
+          "Reader Merchants.pdf, p.2",
+          "Lecture 05 Goods.pdf, p.3",
+          "Lecture 02 Founding.pdf, p.1"
+        ],
+        "reply": [
+          "COVERAGE: gaps: Who invented the printing press?"
+        ]
+      }
+    ],
     "r029": [
       {
-        "sent": "e0dd238005a20ec233ca45fc54faee509a5330105760d6b618b9a7f0e784d9de",
+        "sent": "ae360bb78402bc12e93d759d9637aa7b4ce180c37331b11b6664ecce363cdc65",
         "sources": [
-          "Lecture 09 Decline.pdf, p.2"
+          "Lecture 09 Decline.pdf, p.2",
+          "Lecture 05 Goods.pdf, p.1",
+          "Reader Merchants.pdf, p.1",
+          "Lecture 09 Decline.pdf, p.1",
+          "Reader Merchants.pdf, p.3"
         ],
         "reply": [
           "Lecture 9: The plague claim Older textbooks claim the League collapsed because of the Grey Fever plague. [S1]",
@@ -846,11 +942,13 @@
     ],
     "r030": [
       {
-        "sent": "c4b2b10b8019691b8ed714b2c5ad031bbbb5dae7a33abf38fded41b3f17ff399",
+        "sent": "327c52ad5c94ec7f0b5a50dc50af908e37005c01aa5b93d4bf7ceb18fff1fed5",
         "sources": [
           "Lecture 05 Goods.pdf, p.1",
+          "Reader Merchants.pdf, p.1",
           "Lecture 09 Decline.pdf, p.1",
-          "Reader Merchants.pdf, p.1"
+          "Lecture 05 Goods.pdf, p.3",
+          "Lecture 05 Goods.pdf, p.4"
         ],
         "reply": [
           "COVERAGE: gaps: How much did a bale of amberwool weigh?"
@@ -859,12 +957,13 @@
     ],
     "s001": [
       {
-        "sent": "fe9b3b65e6234b7a57b4739662207fd210689b11f89afbfac26641c155a5eff2",
+        "sent": "4fa2e81a425d266e59a4f61550dd5f799b7fdbf1ae2409b425b496b9068a47e4",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.4",
           "HYD210 Syllabus.pdf, p.2",
-          "HYD210 Syllabus.pdf, p.3"
+          "HYD210 Syllabus.pdf, p.3",
+          "Basin Survey 2019.pdf, p.4"
         ],
         "reply": [
           "COVERAGE: gaps: What is the penalty for a late lab report in HYD 210?"
@@ -873,12 +972,13 @@
     ],
     "s002": [
       {
-        "sent": "451f5ee1469f3fd500e47ce7211e11cdacb0d6d64f17d69343f60de70826bc77",
+        "sent": "e1a193245df5dcb6ec434f332ae54c73a639ddd250998115840364cd3d8e178a",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
-          "HYD210 Syllabus.pdf, p.3"
+          "Lecture 07 Groundwater.pdf, p.3"
         ],
         "reply": [
           "The final exam in HYD 210 is worth 40 percent of the grade. [S1]",
@@ -888,12 +988,12 @@
     ],
     "s003": [
       {
-        "sent": "ce08acff6b794028dfb2b01e420f8a8f95d9c7870b66d9e63c40e83c8e506ac3",
+        "sent": "381d486aef38f583c1b108959d5187cf3bf4e5333a8338b50934c45ff4e0336c",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.1",
-          "HYD210 Syllabus.pdf, p.4",
           "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
           "Lecture 03 Reservoirs.pdf, p.1"
         ],
         "reply": [
@@ -904,12 +1004,13 @@
     ],
     "s004": [
       {
-        "sent": "2b5ba7220344a09efd04ade6994e310662bc0bba988cce0de6e3b4e93392a074",
+        "sent": "c23663d9937f48ba6c8ec4ab781b6fa73066536466bb01565239eac8abe3dca9",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.1",
-          "HYD210 Syllabus.pdf, p.4"
+          "HYD210 Syllabus.pdf, p.4",
+          "Basin Survey 2019.pdf, p.4"
         ],
         "reply": [
           "The midterm for HYD 210 is held in week 7. [S1]",
@@ -920,13 +1021,13 @@
     ],
     "s005": [
       {
-        "sent": "0f5e46281546fdc300277e7705edf345cc46da6f475b1d0a07f7523e030ab719",
+        "sent": "81e0e4a478038ff1fe9be4bf4a90de050efa3cba76e5e92c13796cb657cbb664",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
-          "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.2",
-          "Lecture 03 Reservoirs.pdf, p.3"
+          "HYD210 Syllabus.pdf, p.1",
+          "Reader Floods.pdf, p.4"
         ],
         "reply": [
           "Students on the field trip must bring waterproof boots and a hard hat. [S1]",
@@ -951,13 +1052,13 @@
     ],
     "s007": [
       {
-        "sent": "b524a1766f230fe9151beedb5ce7678217e24b2067c26cf7a20902045671e205",
+        "sent": "ca3ccf94753a533d19bdad67e78db337da4cb5b3e591d32f9a709aeaa177f8bb",
         "sources": [
           "HYD210 Syllabus.pdf, p.4",
-          "HYD210 Syllabus.pdf, p.1",
           "Basin Survey 2019.pdf, p.1",
-          "Reader Floods.pdf, p.3",
-          "Lecture 03 Reservoirs.pdf, p.1"
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.1"
         ],
         "reply": [
           "Eating and drinking are not allowed anywhere in the Brannock Water Lab. [S1]",
@@ -967,47 +1068,47 @@
     ],
     "s008": [
       {
-        "sent": "78b16930ee1a5cf68bb8b1c1adab48be0309d1163e4bbce9449044e167a2dbf7",
+        "sent": "fe3e56c28b7187f5318087590e7b378bee69d537dbb4a0f4bfba76e46b7f8d74",
         "sources": [
-          "Lecture 03 Reservoirs.pdf, p.1",
           "Basin Survey 2019.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.1",
           "Lecture 03 Reservoirs.pdf, p.4",
           "Lecture 03 Reservoirs.pdf, p.2",
           "Basin Survey 2019.pdf, p.1"
         ],
         "reply": [
-          "The Kell Reservoir was formed by damming the Varrow River at Kell Gorge. [S1]",
-          "The 2019 resurvey put the Kell Reservoir at 38.2 million cubic metres. [S2]",
+          "The Kell Reservoir was formed by damming the Varrow River at Kell Gorge. [S2]",
+          "The 2019 resurvey put the Kell Reservoir at 38.2 million cubic metres. [S1]",
           "COVERAGE: complete"
         ]
       }
     ],
     "s009": [
       {
-        "sent": "dd092deb40c1263132513c5ef1b853e0fa2ec3b39cf20a63442c868d2c346888",
+        "sent": "d60fe2a6405b3dda26370f92c82501d020542a01daa046389b6e408557429171",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.1",
-          "Lecture 03 Reservoirs.pdf, p.2",
           "Basin Survey 2019.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.2",
           "Lecture 03 Reservoirs.pdf, p.4",
-          "Lecture 07 Groundwater.pdf, p.3"
+          "Lecture 07 Groundwater.pdf, p.4"
         ],
         "reply": [
           "The Kell Reservoir supplies drinking water to the town of Edrin. [S1]",
-          "The Kell Reservoir holds 41.6 million cubic metres at full supply. [S2]",
+          "The Kell Reservoir holds 41.6 million cubic metres at full supply. [S3]",
           "COVERAGE: complete"
         ]
       }
     ],
     "s010": [
       {
-        "sent": "96c8e0cfbcfab98733844e30467babefe8495b95a119ea7963f84d871f28315e",
+        "sent": "255ddf40341326883db86b838461fe6687bb50d0c387c782c831e6925aede609",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.2",
-          "Lecture 03 Reservoirs.pdf, p.1",
           "Basin Survey 2019.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.1",
           "Lecture 03 Reservoirs.pdf, p.4",
-          "HYD210 Syllabus.pdf, p.2"
+          "Basin Survey 2019.pdf, p.1"
         ],
         "reply": [
           "The Kell Reservoir holds 41.6 million cubic metres at full supply. [S1]",
@@ -1017,12 +1118,13 @@
     ],
     "s011": [
       {
-        "sent": "88e15b8a55ce30ab596ca0edf660abb8042cec4426368750a22705e064937fad",
+        "sent": "490c140e0714882c3cd9a0fc212b028f306dffd0cb1ce84a5a3a3b2947a8bb2a",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.1",
           "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.4",
-          "Lecture 03 Reservoirs.pdf, p.4"
+          "Lecture 03 Reservoirs.pdf, p.4",
+          "Basin Survey 2019.pdf, p.4"
         ],
         "reply": [
           "Lecture 7: The Tamsk Aquifer The Tamsk Aquifer is a sandstone aquifer beneath the eastern half of the Varrow Basin. [S1]",
@@ -1033,12 +1135,13 @@
     ],
     "s012": [
       {
-        "sent": "166e39b3fbca905327af1e2f68226348f7c0b742a22982b13afc2ef63f809036",
+        "sent": "481fd98217b0b1f3f7a5ca8d770890f8c2c370bbb40dda7633434a09a1ede1ef",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.1",
           "Lecture 07 Groundwater.pdf, p.4",
           "Lecture 07 Groundwater.pdf, p.2",
-          "Lecture 03 Reservoirs.pdf, p.4"
+          "Lecture 03 Reservoirs.pdf, p.4",
+          "Basin Survey 2019.pdf, p.4"
         ],
         "reply": [
           "The Tamsk Aquifer is confined by a layer of grey shale called the Holt Shale. [S1]",
@@ -1066,12 +1169,13 @@
     ],
     "s014": [
       {
-        "sent": "7c4b8166b50a0487f16644a44295cc57dcea164020e51a1c95808ad3c80cbe76",
+        "sent": "93e983b6f428d2255d8648f0a3e8490767852b476ea8c56e33d8bf313004ead9",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.1",
+          "Lecture 03 Reservoirs.pdf, p.4",
           "Lecture 07 Groundwater.pdf, p.4",
-          "Lecture 03 Reservoirs.pdf, p.4"
+          "Basin Survey 2019.pdf, p.4"
         ],
         "reply": [
           "Most recharge of the Tamsk Aquifer happens on the Breck Hills, where the sandstone reaches the surface. [S1]",
@@ -1081,13 +1185,13 @@
     ],
     "s015": [
       {
-        "sent": "c702bd4b090ccbcb08b441d20ccc7fc1d5b877801f30b2f2b3a052ad4aba0389",
+        "sent": "72f9a541c66e947f1c391fc0ea4b3522349c616d6854f1178fa2e22c591c6afd",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 07 Groundwater.pdf, p.4",
           "Reader Floods.pdf, p.1",
           "Reader Floods.pdf, p.3",
-          "Lecture 07 Groundwater.pdf, p.1",
-          "Lecture 07 Groundwater.pdf, p.4"
+          "Lecture 03 Reservoirs.pdf, p.2"
         ],
         "reply": [
           "Lecture 7: Wells and pumping tests A pumping test runs a well at a steady rate and records how the water level falls and then recovers. [S1]",
@@ -1097,12 +1201,12 @@
     ],
     "s016": [
       {
-        "sent": "1e3904147a4ae142cf8a969d6ef79e03c296f68d946fb160db821fc4dc943ec3",
+        "sent": "b0edf9b65bb941203f61ec595e9b7bba738531ad8941f92e271bd96d536965e3",
         "sources": [
           "Basin Survey 2019.pdf, p.1",
           "Basin Survey 2019.pdf, p.3",
-          "Basin Survey 2019.pdf, p.2",
           "Basin Survey 2019.pdf, p.4",
+          "Basin Survey 2019.pdf, p.2",
           "Lecture 03 Reservoirs.pdf, p.1"
         ],
         "reply": [
@@ -1114,13 +1218,13 @@
     ],
     "s017": [
       {
-        "sent": "838b7ac092baee0b93519f399807e99764a27b35af493d7969853a7f905be595",
+        "sent": "bc26f2e5d9681a20db1a53b535aac829cfffdc0cd2b6327e0e343a5a1ac5c5ff",
         "sources": [
           "Basin Survey 2019.pdf, p.1",
           "Basin Survey 2019.pdf, p.3",
           "Basin Survey 2019.pdf, p.2",
           "Basin Survey 2019.pdf, p.4",
-          "Reader Floods.pdf, p.2"
+          "Lecture 07 Groundwater.pdf, p.3"
         ],
         "reply": [
           "Basin Survey 2019: Method The 2019 survey was carried out by the Varrow Basin Water Board. [S1]",
@@ -1131,12 +1235,12 @@
     ],
     "s018": [
       {
-        "sent": "2eb2789e1d4faf1dc266aeaa4b1a7bf4c7d745af08b912e8f3d4a1150a23e590",
+        "sent": "d9f2945c0fa3a9db0741595b27a7063802558ae21ebb89bb1782e341921816b2",
         "sources": [
           "Basin Survey 2019.pdf, p.2",
           "Basin Survey 2019.pdf, p.1",
           "Lecture 03 Reservoirs.pdf, p.1",
-          "Reader Floods.pdf, p.4",
+          "Reader Floods.pdf, p.3",
           "Lecture 07 Groundwater.pdf, p.1"
         ],
         "reply": [
@@ -1148,13 +1252,13 @@
     ],
     "s019": [
       {
-        "sent": "69313ae6a31fe0ffd6507fc56d89b5aaa85972f10de6dd43b6e1df85db9259a6",
+        "sent": "8167c1218dd5c1b2d06099f0e6b5f6a82775c4a728f673653ca78be727b877ef",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
-          "Basin Survey 2019.pdf, p.1",
           "Lecture 03 Reservoirs.pdf, p.2",
-          "Lecture 03 Reservoirs.pdf, p.1",
-          "Lecture 03 Reservoirs.pdf, p.4"
+          "Basin Survey 2019.pdf, p.1",
+          "Lecture 03 Reservoirs.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1"
         ],
         "reply": [
           "The survey attributes the lower capacity of the Kell Reservoir to sediment. [S1]",
@@ -1164,13 +1268,13 @@
     ],
     "s020": [
       {
-        "sent": "43c6538718ce2a232bd8bd0c95ac67d78a64e43428dc6c8d6b2d4ef987cc1aa3",
+        "sent": "3d190840d447c53d0cd3c1494015dac5a9d8586d77f16fd8ac2579042610d068",
         "sources": [
           "Basin Survey 2019.pdf, p.4",
-          "Basin Survey 2019.pdf, p.2",
-          "Reader Floods.pdf, p.4",
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Reader Floods.pdf, p.1",
           "Lecture 03 Reservoirs.pdf, p.2",
-          "Reader Floods.pdf, p.1"
+          "Basin Survey 2019.pdf, p.2"
         ],
         "reply": [
           "Gauge station V-3 recorded a peak flow of 640 cubic metres per second. [S1]",
@@ -1180,13 +1284,13 @@
     ],
     "s021": [
       {
-        "sent": "da6c1000db84dd26ccccb6bf35dc7c82f58584d7eba7b000bc9c16908cbab7ba",
+        "sent": "56cec7d0f7f0d6c0ad9e28d0897f8e009e05c762accc82f6bbb7dc54a202aa07",
         "sources": [
           "Reader Floods.pdf, p.1",
           "Reader Floods.pdf, p.3",
           "Reader Floods.pdf, p.2",
           "Reader Floods.pdf, p.4",
-          "Lecture 03 Reservoirs.pdf, p.1"
+          "Basin Survey 2019.pdf, p.2"
         ],
         "reply": [
           "The Great Varrow Flood of 1931 drowned the lower town of Edrin. [S1]",
@@ -1197,12 +1301,12 @@
     ],
     "s022": [
       {
-        "sent": "9fa4d37067404b3ba15510dd18a907c43baec6def8e0533706cb723b3518fe6f",
+        "sent": "0458a0ab183d70aeb0dbe308c06a77737ad16724ef3285e64998683d127338e3",
         "sources": [
           "Reader Floods.pdf, p.3",
           "Reader Floods.pdf, p.1",
-          "Reader Floods.pdf, p.2",
           "Reader Floods.pdf, p.4",
+          "Reader Floods.pdf, p.2",
           "Lecture 03 Reservoirs.pdf, p.2"
         ],
         "reply": [
@@ -1213,12 +1317,12 @@
     ],
     "s023": [
       {
-        "sent": "85092cda12c605c7745f178e69abbca979c5ec69a60d450428bb79a78432e5d6",
+        "sent": "b8af4f6ab7a1d5ade89eb4cafddb89c4dbf29068788220437116b14c4a07ba01",
         "sources": [
           "HIS140 Syllabus.pdf, p.1",
           "HIS140 Syllabus.pdf, p.2",
-          "HIS140 Syllabus.pdf, p.4",
           "HIS140 Syllabus.pdf, p.3",
+          "HIS140 Syllabus.pdf, p.4",
           "Lecture 05 Goods.pdf, p.4"
         ],
         "reply": [
@@ -1229,13 +1333,13 @@
     ],
     "s024": [
       {
-        "sent": "1f71d52391ba9cd36e5e5fe0e4f2dfd8986f43e0ea618de7fd0cc7e0059db949",
+        "sent": "2e1bebed8003f32ac622348e3213e3db06c43e80a2e065ab4778faf563218d1d",
         "sources": [
           "HIS140 Syllabus.pdf, p.2",
           "HIS140 Syllabus.pdf, p.1",
-          "HIS140 Syllabus.pdf, p.4",
           "HIS140 Syllabus.pdf, p.3",
-          "Reader Merchants.pdf, p.1"
+          "HIS140 Syllabus.pdf, p.4",
+          "Lecture 09 Decline.pdf, p.2"
         ],
         "reply": [
           "HIS 140 essays must cite at least four primary sources. [S1]",
@@ -1245,11 +1349,11 @@
     ],
     "s025": [
       {
-        "sent": "8097798f7d50cdb7d9b3c9380b752234b21f07cb36189bb74fc97544814c9fe8",
+        "sent": "675b6c3ce2ce984c11f0a1e0a366c8bd0d81ef98a99cca9d21cb32299b434ee0",
         "sources": [
           "HIS140 Syllabus.pdf, p.3",
-          "HIS140 Syllabus.pdf, p.2",
           "HIS140 Syllabus.pdf, p.1",
+          "HIS140 Syllabus.pdf, p.2",
           "HIS140 Syllabus.pdf, p.4",
           "Lecture 02 Founding.pdf, p.2"
         ],
@@ -1260,12 +1364,13 @@
     ],
     "s026": [
       {
-        "sent": "26a73ff59268b0185f3e1999cee66c0800a268cad8a437272fa664c14fda9ced",
+        "sent": "9ed6c8e8b117b4c2861e19ecd6379b4b3f3f1dcd5d1bed0d9486d66d37ca3b7e",
         "sources": [
           "HIS140 Syllabus.pdf, p.3",
-          "HIS140 Syllabus.pdf, p.2",
+          "HIS140 Syllabus.pdf, p.1",
           "HIS140 Syllabus.pdf, p.4",
-          "HIS140 Syllabus.pdf, p.1"
+          "HIS140 Syllabus.pdf, p.2",
+          "Lecture 02 Founding.pdf, p.4"
         ],
         "reply": [
           "The HIS 140 midterm is held in week 6. [S1]",
@@ -1276,10 +1381,13 @@
     ],
     "s027": [
       {
-        "sent": "4d07df0e35d68dfad1093154a19c2a730f4821a4bf76f17ec9059c8add83f5fd",
+        "sent": "e15b18ce11f93ae7fe8a9ac223852e4e3c4e87cfa02303e78450588a82721a8a",
         "sources": [
           "HIS140 Syllabus.pdf, p.4",
-          "Lecture 09 Decline.pdf, p.3"
+          "Lecture 09 Decline.pdf, p.3",
+          "HIS140 Syllabus.pdf, p.3",
+          "Reader Merchants.pdf, p.3",
+          "HIS140 Syllabus.pdf, p.1"
         ],
         "reply": [
           "HIS 140 Syllabus: Office hours and appeals Professor Quist holds office hours on Wednesday afternoons. [S1]",
@@ -1289,12 +1397,12 @@
     ],
     "s028": [
       {
-        "sent": "bb410dff79cdccae3113c7221ead848d55f27be9d619c6994fa031d55add8116",
+        "sent": "54793b5ca7b44f57eebad720dc6347c9434d3860e242071659cfdca0d8a9ef6e",
         "sources": [
-          "HIS140 Syllabus.pdf, p.4",
           "HIS140 Syllabus.pdf, p.1",
-          "HIS140 Syllabus.pdf, p.2",
+          "HIS140 Syllabus.pdf, p.4",
           "HIS140 Syllabus.pdf, p.3",
+          "HIS140 Syllabus.pdf, p.2",
           "Reader Merchants.pdf, p.3"
         ],
         "reply": [
@@ -1304,13 +1412,13 @@
     ],
     "s029": [
       {
-        "sent": "dfdaf6e0bf98eb626aa590f49481049386b43ab3af8ec688f2d2da1f53502cd8",
+        "sent": "209899727e4e7030327d201ec616ba2d70980d9c2aba1893d6aaf0cce2e9f093",
         "sources": [
           "Lecture 02 Founding.pdf, p.1",
           "Lecture 02 Founding.pdf, p.2",
+          "Lecture 09 Decline.pdf, p.1",
           "Lecture 05 Goods.pdf, p.2",
-          "Lecture 02 Founding.pdf, p.4",
-          "Lecture 09 Decline.pdf, p.1"
+          "Lecture 02 Founding.pdf, p.4"
         ],
         "reply": [
           "Lecture 2: Origins of the League The Ostren League was founded by the merchant Marra Vell. [S1]",
@@ -1321,13 +1429,13 @@
     ],
     "s030": [
       {
-        "sent": "a157dca6866d8bda58d633150d962793945ce79cb8032b6667bf74cd627be2ee",
+        "sent": "75123bccbcbca92fadea0ae1f6e3eef8797fa48e935eb668924a67e01b45b4c5",
         "sources": [
           "Lecture 02 Founding.pdf, p.2",
           "Lecture 02 Founding.pdf, p.1",
+          "Lecture 09 Decline.pdf, p.4",
           "Lecture 02 Founding.pdf, p.4",
-          "HIS140 Syllabus.pdf, p.3",
-          "Lecture 09 Decline.pdf, p.4"
+          "Lecture 05 Goods.pdf, p.2"
         ],
         "reply": [
           "Lecture 2: The founding cities The four founding cities of the Ostren League were Halvik, Port Ashby, Dunmere and Sarro. [S1]",
@@ -1338,13 +1446,13 @@
     ],
     "s031": [
       {
-        "sent": "3e2abb1ed5a0d070b04e646d3ddb41514ea7657659308a4a31b336a31d702ee6",
+        "sent": "e6c4f7075f7ddb1c242e3ef9f7731d57f0fb9e440a5c68eed40aaa5df6c74454",
         "sources": [
           "Lecture 02 Founding.pdf, p.3",
           "Lecture 02 Founding.pdf, p.4",
           "Lecture 02 Founding.pdf, p.2",
-          "HIS140 Syllabus.pdf, p.2",
-          "Lecture 09 Decline.pdf, p.2"
+          "Lecture 09 Decline.pdf, p.2",
+          "Lecture 09 Decline.pdf, p.4"
         ],
         "reply": [
           "The League charter required every member city to keep two warships ready. [S1]",
@@ -1354,30 +1462,30 @@
     ],
     "s032": [
       {
-        "sent": "7891b9d432e28757ddb76660135da07c1772c822d7af644c19e2f164b7e1bc5e",
+        "sent": "e015ee06a675580a115ecf7f6109c9077601ddc94516c81cc23980e9a72a6f1b",
         "sources": [
           "Lecture 02 Founding.pdf, p.3",
-          "HIS140 Syllabus.pdf, p.2",
           "Lecture 02 Founding.pdf, p.1",
           "Lecture 02 Founding.pdf, p.4",
-          "Lecture 09 Decline.pdf, p.1"
+          "Lecture 09 Decline.pdf, p.4",
+          "Lecture 02 Founding.pdf, p.2"
         ],
         "reply": [
           "The League charter required every member city to keep two warships ready. [S1]",
-          "The founding is known mostly from later chronicles written by League clerks. [S3]",
+          "The founding is known mostly from later chronicles written by League clerks. [S2]",
           "COVERAGE: complete"
         ]
       }
     ],
     "s033": [
       {
-        "sent": "c3be2594d6220623dc888d4e5dff9d38fd1ff21f2244449ab9b8f1837e8386f7",
+        "sent": "45d58c1028882217100765eec37a51b466edd5abbba089902f21fde019c790e6",
         "sources": [
           "Lecture 02 Founding.pdf, p.4",
           "Lecture 09 Decline.pdf, p.4",
+          "HIS140 Syllabus.pdf, p.3",
           "Lecture 09 Decline.pdf, p.1",
-          "Lecture 02 Founding.pdf, p.2",
-          "HIS140 Syllabus.pdf, p.3"
+          "Lecture 02 Founding.pdf, p.2"
         ],
         "reply": [
           "Lecture 2: The council The League council met twice a year, at midsummer and midwinter. [S1]",
@@ -1388,13 +1496,13 @@
     ],
     "s034": [
       {
-        "sent": "d4b81aefda5f21e461a4d404b116cf749be279cadbe0334cbe34c31797f585cd",
+        "sent": "aff738ef1b569017f1826b599c0d71bd6a04f261e3000f84457cf6b1a4c061f3",
         "sources": [
           "Lecture 02 Founding.pdf, p.4",
           "Lecture 09 Decline.pdf, p.4",
           "Lecture 02 Founding.pdf, p.2",
-          "Lecture 02 Founding.pdf, p.3",
-          "Lecture 09 Decline.pdf, p.2"
+          "Lecture 09 Decline.pdf, p.2",
+          "Lecture 02 Founding.pdf, p.3"
         ],
         "reply": [
           "Each member city sent three delegates to the League council. [S1]",
@@ -1404,13 +1512,13 @@
     ],
     "s035": [
       {
-        "sent": "8bbd3695a2ddbf59d6ddd46453b654566abbb6027ec2958edec5741b321ca048",
+        "sent": "b36f23e3aaee28abf9e26896953c90186e24dce96bae98cfe4437d6fbfacea30",
         "sources": [
           "Lecture 05 Goods.pdf, p.1",
-          "Reader Merchants.pdf, p.2",
           "Lecture 09 Decline.pdf, p.1",
-          "Lecture 02 Founding.pdf, p.2",
-          "Lecture 05 Goods.pdf, p.4"
+          "Reader Merchants.pdf, p.1",
+          "Lecture 05 Goods.pdf, p.4",
+          "Lecture 02 Founding.pdf, p.1"
         ],
         "reply": [
           "Lecture 5: Amberwool Amberwool, a dyed sheep's wool from the Sarro uplands, was the League's most valuable export. [S1]",
@@ -1420,13 +1528,13 @@
     ],
     "s036": [
       {
-        "sent": "0e60219428776c59206516a97c37d84941f5e139f5e031eda41744808bcbada6",
+        "sent": "78d8e37a488b1b0157d181ee16fe7e1f2b48b4332f1fc381d7e57559daa53fc7",
         "sources": [
           "Lecture 05 Goods.pdf, p.2",
           "Lecture 02 Founding.pdf, p.1",
+          "Lecture 02 Founding.pdf, p.2",
           "Reader Merchants.pdf, p.1",
-          "Lecture 09 Decline.pdf, p.1",
-          "Lecture 02 Founding.pdf, p.2"
+          "Lecture 09 Decline.pdf, p.1"
         ],
         "reply": [
           "Salt from the Ostren coast was traded inland in exchange for timber. [S1]",
@@ -1437,13 +1545,13 @@
     ],
     "s037": [
       {
-        "sent": "3d03241c98a3f6bd225264eef3a246800a07fd1880cd0699393a46681824d9b0",
+        "sent": "632f2a4ad60372fc7abab79db162ebce3c90f905a61d2fa6bdacb30de27763ba",
         "sources": [
           "Lecture 09 Decline.pdf, p.1",
-          "Lecture 09 Decline.pdf, p.4",
           "Lecture 02 Founding.pdf, p.4",
-          "Reader Merchants.pdf, p.1",
-          "Lecture 09 Decline.pdf, p.3"
+          "Lecture 09 Decline.pdf, p.4",
+          "Lecture 09 Decline.pdf, p.3",
+          "Lecture 05 Goods.pdf, p.4"
         ],
         "reply": [
           "The League's trade fell by half over the sixty years before its last council. [S1]",
@@ -1453,13 +1561,13 @@
     ],
     "s038": [
       {
-        "sent": "f9bc321d5958b7e4288c99b9efd6943f1c6035dce8670b171bfc862221f816e2",
+        "sent": "51f35816c8bbc5d81279739a4cb02a017ff2551cba2a9a9734e401a14eb8f48a",
         "sources": [
           "Lecture 09 Decline.pdf, p.1",
           "Lecture 05 Goods.pdf, p.1",
           "Reader Merchants.pdf, p.1",
-          "Lecture 09 Decline.pdf, p.3",
-          "Reader Merchants.pdf, p.3"
+          "Lecture 02 Founding.pdf, p.1",
+          "Lecture 02 Founding.pdf, p.4"
         ],
         "reply": [
           "Rival merchants from the southern port of Calver took over the amberwool trade. [S1]",
@@ -1470,13 +1578,13 @@
     ],
     "s039": [
       {
-        "sent": "c15c9c7837c32628d1379c624fe5712b64f00bfd14c8bddb0180bccf743be791",
+        "sent": "c860573cf3904f508565bb896a9827e102cd98f9e44d321872c110c68abb6889",
         "sources": [
           "Lecture 09 Decline.pdf, p.3",
-          "Lecture 02 Founding.pdf, p.2",
           "Lecture 05 Goods.pdf, p.3",
           "Lecture 09 Decline.pdf, p.1",
-          "Lecture 05 Goods.pdf, p.1"
+          "Lecture 02 Founding.pdf, p.2",
+          "Reader Merchants.pdf, p.1"
         ],
         "reply": [
           "Dredging records show Port Ashby's harbour depth fell from 8 metres to 3 metres. [S1]",
@@ -1486,17 +1594,17 @@
     ],
     "s040": [
       {
-        "sent": "9257b3d037059996d123e90e05dbe546865a5a484845c2c6068c9e6836f34809",
+        "sent": "37fbf95b81b08e3a790832220f986e22c70a5981d3399c68b45b5209fc1803a3",
         "sources": [
-          "Lecture 09 Decline.pdf, p.4",
           "Lecture 02 Founding.pdf, p.4",
+          "Lecture 09 Decline.pdf, p.4",
           "Lecture 09 Decline.pdf, p.1",
-          "Lecture 09 Decline.pdf, p.2",
-          "Lecture 02 Founding.pdf, p.2"
+          "Lecture 02 Founding.pdf, p.2",
+          "Lecture 09 Decline.pdf, p.2"
         ],
         "reply": [
-          "At the last council only two cities sent delegates. [S1]",
-          "Each member city sent three delegates to the League council. [S2]",
+          "At the last council only two cities sent delegates. [S2]",
+          "Each member city sent three delegates to the League council. [S1]",
           "COVERAGE: complete"
         ]
       }

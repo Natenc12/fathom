@@ -20,6 +20,9 @@ from typing import TextIO
 from gct.library.cli import main as tutor
 from gct.providers.base import Generation, Message
 from gct.providers.standin import StandInGeneration
+from gct.search.combined import KEYWORD_ONLY
+from gct.search.meaning import load_model
+from gct.search.model import ModelError
 
 PDF = "hydrology-notes.pdf"
 PPTX = "history-slides.pptx"
@@ -88,9 +91,17 @@ class Drive:
                 f"`{' '.join(argv)}` stopped with code {stopped}, not {code}:\n{output.getvalue()}"
             )
         header, _, printed = output.getvalue().partition("\n")
+        if KEYWORD_ONLY in printed:
+            raise StepFailed(f"`{' '.join(argv)}` searched by keywords alone:\n{printed}")
         if header != f"Library: {library}":
             raise StepFailed(f"Expected the first line to name {library}, got {header!r}")
         return printed.lstrip("\n")
+
+    def load_search_model(self) -> None:
+        try:
+            load_model()
+        except ModelError as error:
+            raise StepFailed(str(error)) from error
 
     def build_files(self) -> None:
         from pptx import Presentation
@@ -191,6 +202,7 @@ def drive(out: TextIO | None = None) -> int:
             print(f"ok    {step}", file=out)
             car = Drive(Path(folder))
             steps: list[tuple[str, Callable[[], None]]] = [
+                ("load the search model", car.load_search_model),
                 ("build a synthetic PDF and PowerPoint", car.build_files),
                 ("make two classes", car.make_classes),
                 ("import the PDF", car.import_pdf),

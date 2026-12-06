@@ -19,12 +19,13 @@ import pytest
 import gct.grounder.answer as grounder
 import gct.library.cli as cli
 import gct.library.importer as importer
-import gct.search.keyword as keyword
+import gct.search.passages as passages
 from gct.grounder.answer import GrounderState
 from gct.library import Library
 from gct.providers import active
 from gct.providers.claude import ClaudeGeneration
 from gct.providers.standin import StandInGeneration
+from gct.search import model
 
 SCRIPT = Path(__file__).resolve().parents[2] / "tools" / "drive.py"
 _spec = importlib.util.spec_from_file_location("drive_under_test", SCRIPT)
@@ -34,6 +35,7 @@ _spec.loader.exec_module(drive_script)
 
 STEPS = [
     "make a throwaway library",
+    "load the search model",
     "build a synthetic PDF and PowerPoint",
     "make two classes",
     "import the PDF",
@@ -50,6 +52,9 @@ STEPS = [
     "find the damage in a damaged copy of the library",
     "delete the throwaway library",
 ]
+
+
+pytestmark = pytest.mark.usefixtures("search_model")
 
 
 @pytest.fixture(autouse=True)
@@ -97,15 +102,15 @@ def test_the_environment_cannot_point_the_drive_at_a_real_model(monkeypatch, cho
     code, lines = drive()
 
     assert (code, lines[-1]) == (0, "DRIVE PASSED")
-    assert len(asked) == 3
+    assert len(asked) == 4
 
 
 def test_search_leaking_another_classs_passages_fails_at_the_ask_step(monkeypatch):
-    leaking = keyword._MATCHES.replace(
-        "AND documents.class_id = :class_id", "AND :class_id IS NOT NULL"
+    leaking = passages._CLASS_PASSAGES.replace(
+        "WHERE documents.class_id = :class_id", "WHERE :class_id IS NOT NULL"
     )
-    assert leaking != keyword._MATCHES
-    monkeypatch.setattr(keyword, "_MATCHES", leaking)
+    assert leaking != passages._CLASS_PASSAGES
+    monkeypatch.setattr(passages, "_CLASS_PASSAGES", leaking)
 
     code, lines = drive()
 
@@ -148,7 +153,12 @@ def test_the_drive_runs_from_any_folder_as_a_plain_script(tmp_path: Path):
         cwd=tmp_path,
         capture_output=True,
         text=True,
-        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "GCT_PROVIDERS": "claude"},
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "GCT_PROVIDERS": "claude",
+            "GCT_MODEL_DIR": str(model.default_root()),
+        },
         timeout=120,
     )
 
@@ -193,7 +203,7 @@ def test_showing_a_models_refusal_as_an_answer_fails_at_that_step(monkeypatch):
 
     monkeypatch.setattr(grounder, "_decide", answered)
 
-    _fails_at("show a model that declines as a refusal")
+    _fails_at("ask a question this class does not cover")
 
 
 def test_no_longer_printing_gaps_fails_at_the_half_covered_step(monkeypatch):
