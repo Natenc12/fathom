@@ -32,10 +32,10 @@ class PinnedFile:
 
 
 MODEL = PinnedFile(
-    remote="onnx/model_qint8_arm64.onnx",
+    remote="onnx/model.onnx",
     local="model.onnx",
-    size=23_026_053,
-    sha256="4278337fd0ff3c68bfb6291042cad8ab363e1d9fbc43dcb499fe91c871902474",
+    size=90_405_214,
+    sha256="6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452",
 )
 TOKENIZER = PinnedFile(
     remote="tokenizer.json",
