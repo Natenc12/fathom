@@ -617,3 +617,30 @@ ceiling from worker time for the same reason. The gap both named is now closed o
 budget. When worker concurrency arrives (`ingestion-worker.md` §Open/deferred) and the lease stops
 being free to over-provision, this is the first data point a re-choice can stand on — and the
 second one should come from a completion log on real student uploads, not from a synthetic file.
+
+---
+
+## 2026-12-05 — keyword search baseline on the synthetic course, before search by meaning (#283)
+
+### Keyword search finds 70 of 70 existing questions, and 0 of 20 asked in other words
+Measured with `tests/gct/eval/test_search_questions.py`, which runs search alone (no model, no
+recording) over the synthetic course. A question is **found** when its expected page is among the
+5 passages search returns (`retrieval_hit`, `DEFAULT_K`).
+
+| question set | questions | found (top 5) | expected page first |
+|---|---|---|---|
+| existing practice questions with an expected page (`questions.jsonl`) | 70 | **70** | 70 |
+| new search-only questions in other words (`search_questions.jsonl`, `w001`–`w020`) | 20 | **0** | 0 |
+
+The 70/70 confirms PR #235's own figure. The 0/20 is **by construction**, not a discovery: each new
+question was written so that none of its search words, stemmed the way the index stems them,
+appears on its expected page, and the same test checks that rule. Keyword search returns only
+pages that share at least one search word, so it cannot find any of them.
+
+**What it means for #282:** on the existing 70 the best search by meaning can do is tie. On the
+new 20 every page it finds is a gain. The owner's rule for "better" is both: still 70 of 70, and
+more than 0 of 20.
+
+**What it does not show:** 20 questions on one 40-page course of short pages, each page one
+passage. The new questions measure paraphrase only; none tests a long page cut into several
+passages (#258).

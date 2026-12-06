@@ -1,0 +1,102 @@
+"""Search-only questions in other words, and how keyword search does on them (issue #283).
+
+No model is asked and no recording is read: each test only saves the synthetic course into a
+temporary library and runs search. A question counts as FOUND when its expected page is among the
+passages search returns (`retrieval_hit`, top `DEFAULT_K`).
+
+Search by meaning (#282) runs through the same `found` with its own search function. It is better
+only if it finds every existing question keyword search finds, and more of the new ones.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections import Counter
+from pathlib import Path
+
+from gct.contracts import RetrievedChunk
+from gct.eval.questions import EvalQuestion, load_questions
+from gct.eval.runner import Search, load_course, search_all
+from gct.eval.scoring import expected_placement, retrieval_hit
+from gct.library import Library
+from gct.search import search as keyword_search
+from gct.search.keyword import _expression
+
+SYNTHETIC = Path(__file__).resolve().parents[3] / "eval" / "synthetic"
+COURSE = load_course(SYNTHETIC / "course")
+EXISTING = [q for q in load_questions(SYNTHETIC / "questions.jsonl") if q.expected_sources]
+NEW = load_questions(SYNTHETIC / "search_questions.jsonl")
+PAGES = {(f.file, n): text for f in COURSE for n, text in enumerate(f.pages, start=1)}
+
+PINNED = (
+    "Keyword search's result on these questions changed. If search changed on purpose, update "
+    "the pin and eval/FINDINGS.md in the same pull request and say why."
+)
+
+
+def found(questions: list[EvalQuestion], search: Search = keyword_search) -> set[str]:
+    passages = search_all(COURSE, questions, search=search)
+    return {q.id for q in questions if retrieval_hit(q.expected_sources, passages[q.id])}
+
+
+def test_there_are_20_new_questions_10_per_class_each_on_a_real_page():
+    assert len(NEW) == 20
+    assert Counter(q.class_slug for q in NEW) == {"his-140": 10, "hyd-210": 10}
+    assert len({q.id for q in NEW}) == 20
+    assert not {q.id for q in NEW} & {q.id for q in EXISTING}
+    for q in NEW:
+        assert q.suites == ["search"] and q.expectation == "answer"
+        assert q.expected_sources
+        for source in q.expected_sources:
+            assert (source.file, source.page_or_slide) in PAGES, q.id
+
+
+def shared_search_words(question: EvalQuestion) -> list[str]:
+    """The question's search words that also occur on its expected page, read the way the index
+    reads them (same tokenizer, same stemming), so "lecturer" counts as "Lecture"."""
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE VIRTUAL TABLE page USING fts5 (text, tokenize = 'porter unicode61')")
+    for source in question.expected_sources:
+        db.execute("INSERT INTO page VALUES (?)", (PAGES[(source.file, source.page_or_slide)],))
+    words = _expression(question.question).split(" OR ")
+    return [
+        w for w in words if db.execute("SELECT 1 FROM page WHERE page MATCH ?", (w,)).fetchone()
+    ]
+
+
+def test_no_new_question_shares_a_search_word_with_its_expected_page():
+    shared = {q.id: words for q in NEW if (words := shared_search_words(q))}
+    assert shared == {}
+
+
+def test_the_word_check_catches_a_shared_stem():
+    question = EvalQuestion(
+        id="x",
+        question="What does the lecturer think?",
+        class_slug="his-140",
+        expectation="answer",
+        expected_sources=next(q for q in NEW if q.id == "w008").expected_sources,
+        answer_notes="",
+        suites=["search"],
+        tags=[],
+        added="",
+    )
+    assert shared_search_words(question) == ['"lecturer"']
+
+
+def test_keyword_search_finds_every_existing_question_first():
+    assert len(EXISTING) == 70
+    passages = search_all(COURSE, EXISTING)
+    ranks = Counter(expected_placement(q.expected_sources, passages[q.id]).rank for q in EXISTING)
+    assert ranks == {1: 70}, PINNED
+
+
+def test_keyword_search_finds_none_of_the_new_questions():
+    assert found(NEW) == set(), PINNED
+
+
+def test_found_runs_the_search_it_is_handed():
+    def nothing(library: Library, class_id: str, question: str, *, k: int) -> list[RetrievedChunk]:
+        return []
+
+    assert found(EXISTING, nothing) == set()
