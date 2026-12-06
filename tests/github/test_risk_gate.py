@@ -456,5 +456,10 @@ def test_workflow_token_has_least_permissions():
 def test_workflow_reads_rules_from_the_base_commit():
     assert "ref: ${{ github.event.pull_request.base.sha }}" in WORKFLOW_TEXT
     assert "dir=base/.github/risk" in WORKFLOW_TEXT
-    # The PR's own copy is checked out only when the base has none.
-    assert "if: hashFiles('base/.github/risk/rules.txt') == ''" in WORKFLOW_TEXT
+    # The job holds a write token on the trusted runners, so it never checks out or runs the PR's
+    # own copy, not even when the base has no rules: then it fails instead.
+    assert "path: pr" not in WORKFLOW_TEXT
+    assert "pr/.github/risk" not in WORKFLOW_TEXT
+    no_rules = 'if [ ! -f "$dir/rules.txt" ]; then'
+    assert no_rules in WORKFLOW_TEXT
+    assert "exit 1" in WORKFLOW_TEXT.split(no_rules, 1)[1].split("fi", 1)[0]
