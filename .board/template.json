@@ -2,8 +2,8 @@
 	"source": "Natenc12/nstack",
 	"commit": "7bc26d3be4915132b979388448b9189f2524abf2",
 	"files": {
-		".github/workflows/check.yml": "aa1eb68ae477bc6fcf95cc9a957c2b02b4d168d146fa0da6643c45e276f34d89",
-		".github/workflows/review.yml": "ff4a7a87d6e2f87e7c9776003d55cb8fb7892d838fae1b3e4f7467c791e26ce1",
+		".github/workflows/check.yml": "3c98f1cca0a8e5c672ba89394e16d0473e45430406409576a6e0630206506f21",
+		".github/workflows/review.yml": "87111f8374864ed20db275cf27f53181578f99f4f22239928d261b5998b0f7e8",
 		"checks/project.test.ts": "46c768b75f433bc6667cfdf8f629b907e3406e5265e01fd77f3f95684d3cc1d9",
 		"checks/project.ts": "3226ca448d57043c0633cff3ad26fb1ba2e2aae1e26fba427af25dbd5224af9f",
 		"checks/repository.test.ts": "27abb52ebb0e0d9739f99114eb5c74a75d89503dcb5ec131833db7820f4036a7",
