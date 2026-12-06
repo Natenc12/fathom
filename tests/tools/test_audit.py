@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -205,6 +206,26 @@ def test_an_audit_records_every_test_that_caught_each_bug(tmp_path: Path, scratc
     lost = audit.lost_catches(results, ["tests/test_double.py"])
     assert [(b["line"], b["source"]) for b in lost] == [(5, "generated")]
     assert "Lost catches (1)" in audit.report(results, ["tests/test_double.py"])
+
+
+def test_the_saved_minutes_count_the_control_run(tmp_path: Path, scratch: Path, monkeypatch):
+    clock = {"skew": 0.0}
+    real_control, real_monotonic = audit.control, time.monotonic
+
+    def slow_control(*args, **kwargs):
+        ran = real_control(*args, **kwargs)
+        clock["skew"] += 600
+        return ran
+
+    monkeypatch.setattr(audit, "control", slow_control)
+    monkeypatch.setattr(audit.time, "monotonic", lambda: real_monotonic() + clock["skew"])
+    tree = small_tree(tmp_path / "tree")
+
+    results = audit.run_audit(
+        tree, seed=1, count=1, workers=1, full=False, out=tmp_path / "r.json", quiet=True
+    )
+
+    assert results["minutes"] >= 10
 
 
 def test_the_what_if_mode_keeps_a_catch_any_remaining_test_makes():

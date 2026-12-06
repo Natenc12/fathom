@@ -507,6 +507,7 @@ def _git(root: Path, *args: str) -> str:
 def run_audit(
     root: Path, seed: int, count: int, workers: int, full: bool, out: Path, quiet: bool = False
 ) -> dict[str, Any]:
+    started = time.monotonic()
     root = root.resolve()
     picked, candidates = pick(root, seed, count)
     bugs = picked + sql_bugs(root, root / "tools" / SQL_BUGS.name)
@@ -519,7 +520,6 @@ def run_audit(
         ctl = control(root, files, scratch, full)
         say(f"Control passed: {ctl.tests} tests in {ctl.seconds:.0f} s, mypy clean.")
         say(f"Planting {len(bugs)} bugs, {workers} at a time, each against {mode}.")
-        started = time.monotonic()
         results: list[dict[str, Any]] = [{} for _ in bugs]
         plans = [None if full else ctl.choose(bug) for bug in bugs]
         longest_first = sorted(
@@ -683,7 +683,9 @@ def main(argv: list[str] | None = None) -> int:
     run = commands.add_parser("run", help="plant the bugs and save which tests caught each")
     run.add_argument("--seed", type=int, default=DEFAULT_SEED)
     run.add_argument("--count", type=int, default=DEFAULT_COUNT, help="bugs to pick (+ SQL list)")
-    run.add_argument("--workers", type=int, default=os.cpu_count() or 1)
+    run.add_argument(
+        "--workers", type=int, default=os.cpu_count() or 1, help="default: one per CPU core"
+    )
     run.add_argument("--full", action="store_true", help="run the whole suite for every bug")
     run.add_argument("--out", type=Path, default=None, help=f"default: {RESULTS}")
     run.add_argument("--repo", type=Path, default=ROOT, help="the tree to audit")
