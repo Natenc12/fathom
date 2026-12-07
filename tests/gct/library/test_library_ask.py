@@ -15,9 +15,9 @@ from pathlib import Path
 import pytest
 
 from gct.grounder import answer as grounder
-from gct.grounder.answer import GrounderState
+from gct.grounder.answer import GrounderState, Refusal
 from gct.ingest.parse import ParsedUnit
-from gct.library import Exchange, Library, UnknownPassageError, rewrite
+from gct.library import Exchange, Library, rewrite
 from gct.library import ask as library_ask
 from gct.library.ask import (
     ERROR_KIND_REWRITE_UNUSABLE,
@@ -127,7 +127,7 @@ def test_a_question_the_class_does_not_cover_is_refused(library: Library, classe
     asked = ask(library, hydrology, "Who wrote the play Hamlet?", generator=Recording())
 
     assert asked.result.state is GrounderState.REFUSAL
-    assert asked.result.citations == []
+    assert type(asked.result) is Refusal
 
 
 def test_a_fact_from_another_class_is_refused(library: Library, classes: tuple[str, str]):
@@ -272,15 +272,6 @@ def test_the_result_count_is_passed_to_search(library: Library, classes: tuple[s
     assert "[S2]" not in generator.sent[0][-1]["content"]
     with pytest.raises(ValueError):
         ask(library, hydrology, "groundwater", generator=generator, k=0)
-
-
-def test_a_search_error_has_the_same_shape_as_the_grounders_own_error():
-    from gct.grounder.answer import _error
-
-    ours = library_ask._search_error(UnknownPassageError("some message"))
-    theirs = _error(ERROR_KIND_SEARCH_FAILED, "some message")
-
-    assert ours == theirs
 
 
 EARLIER_ANSWER = "Base flow is the slow, steady part of a river's flow, fed by groundwater. [S1]"

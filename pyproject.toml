@@ -57,7 +57,7 @@ select = ["E", "F", "I", "B", "UP", "W"]
 # warn_unused_ignores fails an ignore that no longer hides an error, and ignore-without-code fails
 # a bare `# type: ignore`, so every ignore names the one error it hides. No per-module overrides:
 # the count of ignores, casts and Any is guarded against rising by tools/type_escapes.py.
-files = ["src/gct"]
+files = ["src/gct", "type_probes"]
 # onnxruntime (#281) ships annotated Python but no py.typed marker; following it gives mypy its
 # real signatures instead of an ignore that would hide the whole module.
 follow_untyped_imports = true

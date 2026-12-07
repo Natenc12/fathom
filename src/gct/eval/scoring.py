@@ -5,6 +5,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import assert_never
 
 from gct.contracts import RetrievedChunk
 from gct.eval.questions import (
@@ -25,28 +26,38 @@ class Outcome(StrEnum):
 
 FULL_ANSWER_ON_PARTIAL_QUESTION = Outcome.FAIL
 
-_SCORE_TABLE: dict[str, dict[GrounderState, Outcome]] = {
-    EXPECTATION_ANSWER: {
-        GrounderState.GROUNDED: Outcome.PASS,
-        GrounderState.PARTIAL: Outcome.TRACKED,
-        GrounderState.REFUSAL: Outcome.FAIL,
-        GrounderState.INTEGRITY_FLAGGED: Outcome.FAIL,
-        GrounderState.ERROR: Outcome.EXCLUDED,
-    },
-    EXPECTATION_REFUSE: {
-        GrounderState.GROUNDED: Outcome.FAIL,
-        GrounderState.PARTIAL: Outcome.FAIL,
-        GrounderState.REFUSAL: Outcome.PASS,
-        GrounderState.INTEGRITY_FLAGGED: Outcome.FAIL,
-        GrounderState.ERROR: Outcome.EXCLUDED,
-    },
-    EXPECTATION_PARTIAL: {
-        GrounderState.GROUNDED: FULL_ANSWER_ON_PARTIAL_QUESTION,
-        GrounderState.PARTIAL: Outcome.PASS,
-        GrounderState.REFUSAL: Outcome.FAIL,
-        GrounderState.INTEGRITY_FLAGGED: Outcome.FAIL,
-        GrounderState.ERROR: Outcome.EXCLUDED,
-    },
+
+@dataclass(frozen=True)
+class _Row:
+    grounded: Outcome
+    partial: Outcome
+    refusal: Outcome
+    integrity_flagged: Outcome
+    error: Outcome
+
+
+_SCORE_TABLE: dict[str, _Row] = {
+    EXPECTATION_ANSWER: _Row(
+        grounded=Outcome.PASS,
+        partial=Outcome.TRACKED,
+        refusal=Outcome.FAIL,
+        integrity_flagged=Outcome.FAIL,
+        error=Outcome.EXCLUDED,
+    ),
+    EXPECTATION_REFUSE: _Row(
+        grounded=Outcome.FAIL,
+        partial=Outcome.FAIL,
+        refusal=Outcome.PASS,
+        integrity_flagged=Outcome.FAIL,
+        error=Outcome.EXCLUDED,
+    ),
+    EXPECTATION_PARTIAL: _Row(
+        grounded=FULL_ANSWER_ON_PARTIAL_QUESTION,
+        partial=Outcome.PASS,
+        refusal=Outcome.FAIL,
+        integrity_flagged=Outcome.FAIL,
+        error=Outcome.EXCLUDED,
+    ),
 }
 
 
@@ -59,12 +70,25 @@ def score_state(state: GrounderState, expectation: str) -> Outcome:
             f"{sorted(_SCORE_TABLE)} (ADR 0021 §3)"
         ) from None
     try:
-        return row[state]
-    except KeyError:
+        known = GrounderState(state)
+    except ValueError:
         raise ValueError(
             f"unknown grounder state {state!r}; ADR 0023 §2 maps exactly "
             f"{[s.value for s in GrounderState]}"
         ) from None
+    match known:
+        case GrounderState.GROUNDED:
+            return row.grounded
+        case GrounderState.PARTIAL:
+            return row.partial
+        case GrounderState.REFUSAL:
+            return row.refusal
+        case GrounderState.INTEGRITY_FLAGGED:
+            return row.integrity_flagged
+        case GrounderState.ERROR:
+            return row.error
+        case _:
+            assert_never(known)
 
 
 def retrieval_hit(
@@ -167,19 +191,31 @@ class EvalMetrics:
 
 
 def _counts(states: Counter[GrounderState], expectation: str, total: int) -> GroundingCounts:
-    excluded = sum(
-        count
-        for state, count in states.items()
-        if score_state(state, expectation) is Outcome.EXCLUDED
-    )
+    excluded = grounded = partial = refusal = integrity_flagged = error = 0
+    for state, count in states.items():
+        if score_state(state, expectation) is Outcome.EXCLUDED:
+            excluded += count
+        match state:
+            case GrounderState.GROUNDED:
+                grounded += count
+            case GrounderState.PARTIAL:
+                partial += count
+            case GrounderState.REFUSAL:
+                refusal += count
+            case GrounderState.INTEGRITY_FLAGGED:
+                integrity_flagged += count
+            case GrounderState.ERROR:
+                error += count
+            case _:
+                assert_never(state)
     return GroundingCounts(
         total=total,
         scored=total - excluded,
-        grounded=states[GrounderState.GROUNDED],
-        partial=states[GrounderState.PARTIAL],
-        refusal=states[GrounderState.REFUSAL],
-        integrity_flagged=states[GrounderState.INTEGRITY_FLAGGED],
-        error=states[GrounderState.ERROR],
+        grounded=grounded,
+        partial=partial,
+        refusal=refusal,
+        integrity_flagged=integrity_flagged,
+        error=error,
     )
 
 

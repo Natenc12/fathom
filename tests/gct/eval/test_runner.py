@@ -18,7 +18,16 @@ from gct.eval.scoring import (
     compute_metrics,
     score_state,
 )
-from gct.grounder.answer import Citation, Coverage, GrounderResult, GrounderState, Integrity
+from gct.grounder.answer import (
+    Citation,
+    Coverage,
+    Failed,
+    Grounded,
+    GrounderError,
+    GrounderResult,
+    GrounderState,
+    Partial,
+)
 
 PAGE = ExpectedSource(file="Lecture 02 Founding.pdf", page_or_slide=1)
 
@@ -53,18 +62,21 @@ def asked(
     retrieved: tuple[tuple[str, int], ...] = (),
     retrieval_ran: bool = True,
 ) -> AskResult:
+    citations = [
+        Citation(label=f"S{i}", file=f, page_or_slide=p, chunk_id=f"c{i}")
+        for i, (f, p) in enumerate(cited, start=1)
+    ]
+    result: GrounderResult
+    if state is GrounderState.GROUNDED and prose is not None:
+        result = Grounded(prose, citations, Coverage(complete=True, gaps=[]))
+    elif state is GrounderState.PARTIAL and prose is not None:
+        result = Partial(prose, citations, Coverage(complete=False, gaps=[]))
+    elif state is GrounderState.ERROR and prose is None and not cited:
+        result = Failed(GrounderError("provider_transient", "busy"))
+    else:
+        raise ValueError(f"no {state} answer with prose {prose!r} and citations {cited}")
     return AskResult(
-        result=GrounderResult(
-            state=state,
-            answer_prose=prose,
-            citations=[
-                Citation(label=f"S{i}", file=f, page_or_slide=p, chunk_id=f"c{i}")
-                for i, (f, p) in enumerate(cited, start=1)
-            ],
-            coverage=Coverage(complete=state is GrounderState.GROUNDED, gaps=[]),
-            integrity=Integrity(ok=True, reasons=[]),
-            error=None,
-        ),
+        result=result,
         retrieved=[
             RetrievedChunk(chunk_id=f"r{i}", text="t", file=f, page_or_slide=p, score=0.5)
             for i, (f, p) in enumerate(retrieved, start=1)
