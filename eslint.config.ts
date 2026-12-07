@@ -26,6 +26,17 @@ const noComments: Rule.RuleModule = {
 	},
 };
 
+const scratchFolderHelper = "checks/scratch.ts";
+
+const tempFolderMakers = [
+	"mkdtemp",
+	"mkdtempSync",
+	"mkdtempDisposable",
+	"mkdtempDisposableSync",
+];
+
+const useTheScratchHelper = `Make temporary folders with ${scratchFolderHelper}: scratchFolder(t) in a test, inScratchFolder(prefix, work) anywhere else. Both delete the folder when the test or the work ends. A folder made any other way is left behind in the temp folder on every run.`;
+
 export default defineConfig(
 	globalIgnores(["node_modules/"]),
 	eslint.configs.recommended,
@@ -56,6 +67,30 @@ export default defineConfig(
 						},
 					],
 				},
+			],
+		},
+	},
+	{
+		ignores: [scratchFolderHelper],
+		rules: {
+			"no-restricted-imports": [
+				"error",
+				{
+					paths: ["node:fs", "fs", "node:fs/promises", "fs/promises"].map(
+						(name) => ({
+							name,
+							importNames: tempFolderMakers,
+							message: useTheScratchHelper,
+						}),
+					),
+				},
+			],
+			"no-restricted-properties": [
+				"error",
+				...tempFolderMakers.map((property) => ({
+					property,
+					message: useTheScratchHelper,
+				})),
 			],
 		},
 	},

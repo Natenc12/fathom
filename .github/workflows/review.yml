@@ -49,6 +49,7 @@ jobs:
       - id: tickets
         env:
           ISSUE: ${{ github.event.issue.number }}
+          TMPDIR: ${{ runner.temp }}
         run: node review/run.ts tickets "$ISSUE"
       - env:
           PULLS: ${{ steps.tickets.outputs.pulls }}
@@ -84,6 +85,7 @@ jobs:
       - id: scope
         env:
           EDITED_CHANGES: ${{ github.event.action == 'edited' && toJSON(github.event.changes) || '' }}
+          TMPDIR: ${{ runner.temp }}
         run: node review/run.ts scope "$BASE" "$HEAD"
       - if: steps.scope.outputs.outcome == 'owner'
         run: gh api --silent --method POST "repos/${GH_REPO}/issues/${PULL_REQUEST}/labels" -f "labels[]=${NEEDS_OWNER}"
@@ -118,6 +120,7 @@ jobs:
       - id: review
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          TMPDIR: ${{ runner.temp }}
         run: REVIEW_COMMENT_FILE="$RUNNER_TEMP/review-comment.md" node review/run.ts review "$BASE" "$HEAD"
       - if: steps.review.outputs.comment == 'true'
         run: gh pr comment "$PULL_REQUEST" --body-file "$RUNNER_TEMP/review-comment.md"
@@ -166,6 +169,7 @@ jobs:
           TESTED_MAIN: ${{ needs.merged.outputs.main }}
           REVIEWED_HEAD: ${{ needs.review.outputs.head }}
           REVIEWED_TICKET: ${{ needs.review.outputs.ticket }}
+          TMPDIR: ${{ runner.temp }}
         run: REVIEW_COMMENT_FILE="$RUNNER_TEMP/gate-comment.md" node review/run.ts gate "$PULL_REQUEST" "$HEAD"
       - if: steps.gate.outputs.outcome == 'merge'
         run: |
