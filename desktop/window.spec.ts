@@ -186,15 +186,19 @@ function libraryWithOneClass(t: TestContext, name: string): string {
 
 async function openWindow(
 	t: TestContext,
-	library: string,
+	library: string | undefined,
 	environment: Record<string, string | undefined> = process.env,
 ): Promise<OpenWindow> {
 	const userData = scratchFolder(t, "window-user-data-");
 	const env: Record<string, string | undefined> = {
 		...environment,
+		HOME: scratchFolder(t, "window-home-"),
 		GCT_LIBRARY: library,
 		GCT_PROVIDERS: "standin",
 	};
+	if (library === undefined) {
+		delete env["GCT_LIBRARY"];
+	}
 	delete env["ELECTRON_RUN_AS_NODE"];
 	const app = spawn(
 		String(electron),
@@ -261,6 +265,30 @@ test("a library with no classes shows the no-classes-yet line", windowTest, asyn
 		() => main.pageText(),
 		(shown) => shown.includes(noClassesYet),
 	);
+});
+
+test("a new user with no library at the usual place sees the no-classes-yet line", windowTest, async (t) => {
+	const { main } = await openWindow(t, undefined);
+
+	const text = await waitFor(
+		() => main.pageText(),
+		(shown) => shown.includes(noClassesYet) || shown.includes("There is no library"),
+	);
+
+	assert.ok(text.includes(noClassesYet), text);
+});
+
+test("a GCT_LIBRARY path with no file shows the helper's message naming that path", windowTest, async (t) => {
+	const library = path.join(scratchFolder(t, "window-library-"), "mistyped.sqlite3");
+	const { main } = await openWindow(t, library);
+
+	const text = await waitFor(
+		() => main.pageText(),
+		(shown) => shown.includes(noClassesYet) || shown.includes("There is no library"),
+	);
+
+	assert.ok(text.includes(`There is no library at ${library}.`), text);
+	assert.ok(!text.includes(noClassesYet), text);
 });
 
 test("when the helper stops, the window says so and starts no new helper", windowTest, async (t) => {

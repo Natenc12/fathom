@@ -1,4 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
 import { createInterface } from "node:readline";
 import type { ClassesView } from "./preload-bridge.ts";
 
@@ -52,11 +55,19 @@ function classNames(result: unknown): string[] | undefined {
 	return names.every((name) => typeof name === "string") ? names : undefined;
 }
 
+export function isNewUserWithNoLibrary(): boolean {
+	const chosen = process.env["GCT_LIBRARY"]?.trim() ?? "";
+	return chosen === "" && !existsSync(path.join(homedir(), "tutor.sqlite3"));
+}
+
 export function classesView(outcome: Outcome): ClassesView {
 	if ("stopped" in outcome) {
 		return { shown: "stopped", message: outcome.stopped };
 	}
 	const { reply } = outcome;
+	if (!reply.ok && isNewUserWithNoLibrary()) {
+		return { shown: "classes", names: [] };
+	}
 	const names = reply.ok ? classNames(reply.result) : undefined;
 	if (names !== undefined) {
 		return { shown: "classes", names };
