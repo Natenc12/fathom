@@ -84,6 +84,35 @@ export interface HelperCommand {
 	command: string;
 	args: string[];
 	cwd: string;
+	env: Record<string, string>;
+}
+
+export const helperModule = "gct.library.helper";
+export const bundledPython = ["python", "bin", "python3"] as const;
+export const bundledModels = "models";
+
+export interface Install {
+	packaged: boolean;
+	resources: string;
+	repositoryRoot: string;
+	home: string;
+}
+
+export function helperCommand(install: Install): HelperCommand {
+	if (!install.packaged) {
+		return {
+			command: "uv",
+			args: ["run", "--project", install.repositoryRoot, "python", "-m", helperModule],
+			cwd: install.repositoryRoot,
+			env: {},
+		};
+	}
+	return {
+		command: path.join(install.resources, ...bundledPython),
+		args: ["-I", "-B", "-m", helperModule],
+		cwd: install.home,
+		env: { GCT_MODEL_DIR: path.join(install.resources, bundledModels) },
+	};
 }
 
 export class Helper {
@@ -98,7 +127,7 @@ export class Helper {
 	constructor(how: HelperCommand, onStopped: (message: string) => void) {
 		this.#child = spawn(how.command, how.args, {
 			cwd: how.cwd,
-			env: process.env,
+			env: { ...process.env, ...how.env },
 			stdio: ["pipe", "pipe", "pipe"],
 		});
 		this.#child.stderr.pipe(process.stderr);

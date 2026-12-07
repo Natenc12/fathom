@@ -1,8 +1,9 @@
 import { app, BrowserWindow, ipcMain, protocol, type IpcMainInvokeEvent } from "electron";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
-import { classesView, Helper } from "./main-helper.ts";
+import { classesView, Helper, helperCommand } from "./main-helper.ts";
 import { channels } from "./preload-bridge.ts";
 
 const desktopFolder = import.meta.dirname;
@@ -82,11 +83,12 @@ function start(): void {
 	const window = openWindow(writePreload());
 
 	const helper = new Helper(
-		{
-			command: "uv",
-			args: ["run", "--project", repositoryRoot, "python", "-m", "gct.library.helper"],
-			cwd: repositoryRoot,
-		},
+		helperCommand({
+			packaged: app.isPackaged,
+			resources: process.resourcesPath,
+			repositoryRoot,
+			home: homedir(),
+		}),
 		(message) => {
 			if (!window.isDestroyed()) {
 				window.webContents.send(channels.helperStopped, message);
