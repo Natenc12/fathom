@@ -43,6 +43,10 @@ PPTX_SLIDES = [
 ]
 WAIT = 120
 HYDROLOGY = {"class": "Hydrology"}
+UNFINISHED = (
+    "Something went wrong in the tutor and this request was not finished. Try again, and if it "
+    "keeps happening, quit and open the app again."
+)
 GEOLOGY = {"class": "Geology"}
 LISTED = "Hydrology\n  groundwater-slides.pptx (2 slides)\n  hydrology-notes.pdf (4 pages)\n"
 
@@ -96,6 +100,12 @@ class Running:
         self.process.stdin.write(json.dumps({"id": number, "op": op, **fields}) + "\n")
         self.process.stdin.flush()
         return number
+
+    def send_raw(self, line: bytes) -> None:
+        assert self.process.stdin is not None
+        self.process.stdin.flush()
+        self.process.stdin.buffer.write(line)
+        self.process.stdin.buffer.flush()
 
     def messages(self) -> list[Reply]:
         found = []
@@ -370,22 +380,60 @@ def test_a_failed_request_gets_the_terminals_message_and_the_helper_answers_the_
     ]
 
 
-def test_a_request_the_helper_cannot_read_is_refused_and_the_next_is_answered(start):
-    helper = start()
-    assert helper.process.stdin is not None
-    helper.process.stdin.write("this is not json\n")
-    helper.process.stdin.flush()
+UNREADABLE = {
+    "not JSON": b"this is not json",
+    "not UTF-8": b'{"id": 1, "op": "list", "name": "\xff\xfe"}',
+    "nested too deeply": b'{"id": 1, "op": ' + b"[" * 100_000 + b"]" * 100_000 + b"}",
+    "a number past the digit limit": b'{"id": ' + b"7" * 5_000 + b', "op": "list"}',
+    "not an object": b'["add-class", "Hydrology"]',
+    "no id": b'{"op": "list"}',
+}
 
-    (garbled,) = helper.messages()
+
+@pytest.mark.parametrize("line", UNREADABLE.values(), ids=UNREADABLE.keys())
+def test_a_line_the_helper_cannot_read_gets_the_unfinished_reply_and_the_next_is_answered(
+    start, line: bytes
+):
+    helper = start()
+    helper.send_raw(line + b"\n")
+
+    unread = helper.messages()
+    made = result(helper.request("add-class", name="Hydrology")[1])
+
+    assert unread == [
+        {
+            "id": None,
+            "type": "reply",
+            "ok": False,
+            "result": {},
+            "error": UNFINISHED,
+            "notice": None,
+        }
+    ]
+    assert made["class"] == "Hydrology"
+
+
+def test_a_request_for_no_such_operation_gets_the_unfinished_reply_and_the_next_is_answered(
+    start,
+):
+    helper = start()
+
     _, unknown = helper.request("delete-class", name="Hydrology")
     made = result(helper.request("add-class", name="Hydrology")[1])
 
-    assert garbled["id"] is None
-    assert garbled["ok"] is False
-    assert str(garbled["error"]).startswith("A request must be one JSON object on one line")
-    assert unknown["ok"] is False
-    assert str(unknown["error"]).startswith("There is no operation called 'delete-class'.")
+    assert (unknown["ok"], unknown["error"]) == (False, UNFINISHED)
     assert made["class"] == "Hydrology"
+
+
+def test_an_id_that_cannot_be_written_as_utf8_is_still_answered_and_the_next_is_too(start):
+    helper = start()
+    helper.send_raw(b'{"id": "\\ud800", "op": "add-class", "name": "Hydrology"}\n')
+
+    (lone,) = helper.messages()
+    listed = result(helper.request("list")[1])
+
+    assert (lone["id"], lone["ok"]) == ("\ud800", True)
+    assert listed["classes"] == [{"name": "Hydrology", "files": []}]
 
 
 class Failing:
@@ -404,7 +452,7 @@ def in_process(place: cli._Place, generator: Callable[[], Generation]) -> Callab
     numbers = itertools.count(1)
 
     def request(op: str, **fields: object) -> Reply:
-        helper.handle(json.dumps({"id": next(numbers), "op": op, **fields}))
+        helper.handle(json.dumps({"id": next(numbers), "op": op, **fields}).encode())
         return json.loads(written[-1])
 
     return request
@@ -518,8 +566,13 @@ def test_a_request_that_hits_an_unexpected_fault_is_answered_and_the_helper_keep
     checked = request("check")
 
     assert faulted["ok"] is False
-    assert faulted["error"] == (
-        "The tutor hit a problem it did not expect: RuntimeError('the model could not be built')"
-    )
+    assert faulted == {
+        "id": 1,
+        "type": "reply",
+        "ok": False,
+        "result": {},
+        "error": UNFINISHED,
+        "notice": None,
+    }
     assert "RuntimeError: the model could not be built" in capsys.readouterr().err
     assert result(checked) == {"problems": []}

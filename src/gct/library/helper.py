@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TextIO
+from typing import BinaryIO, TextIO
 
 from gct.grounder.answer import GrounderState
 from gct.library import cli
@@ -18,6 +18,10 @@ from gct.library.store import Exchange, Library, LibraryClass, LibraryError
 from gct.providers.base import Generation
 
 Message = dict[str, object]
+UNFINISHED = (
+    "Something went wrong in the tutor and this request was not finished. Try again, and if it "
+    "keeps happening, quit and open the app again."
+)
 OPERATIONS = ("add-class", "list", "import", "ask", "conversations", "show", "check")
 
 
@@ -71,21 +75,21 @@ class Helper:
         self._generator = generator
         self._write = send
 
-    def serve(self, lines: TextIO) -> None:
+    def serve(self, lines: BinaryIO) -> None:
         for line in lines:
             if line.strip():
                 self.handle(line)
 
-    def handle(self, line: str) -> None:
+    def handle(self, line: bytes) -> None:
         notices = io.StringIO()
+        request: str | int | None = None
         try:
-            request = _parsed(line)
-        except _BadRequest as mistake:
-            self._reply_to(None, _Reply(ok=False, error=str(mistake)), notices)
-            return
-        self._reply_to(request.id, self._reply(request, notices), notices)
-
-    def _reply_to(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
+            parsed = _parsed(line)
+            request = parsed.id
+            reply = self._reply(parsed, notices)
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            reply = _Reply(ok=False, error=UNFINISHED)
         self._send(
             {
                 "id": request,
@@ -98,24 +102,21 @@ class Helper:
         )
 
     def _send(self, message: Message) -> None:
-        self._write(json.dumps(message, ensure_ascii=False) + "\n")
+        self._write(json.dumps(message) + "\n")
 
     def _reply(self, request: _Request, notices: io.StringIO) -> _Reply:
         operation = request.fields.get("op")
-        run = self._operations().get(operation if isinstance(operation, str) else "")
+        run = self._operations().get(operation) if isinstance(operation, str) else None
+        if run is None:
+            raise _BadRequest(
+                f"There is no operation called {operation!r}. The operations are "
+                f"{', '.join(OPERATIONS)}."
+            )
         try:
-            if run is None:
-                raise _BadRequest(
-                    f"There is no operation called {operation!r}. The operations are "
-                    f"{', '.join(OPERATIONS)}."
-                )
             with cli._pdf_reader_quiet():
                 return run(request, notices)
-        except (cli._Stop, LibraryError, _BadRequest) as exc:
+        except (cli._Stop, LibraryError) as exc:
             return _Reply(ok=False, error=str(exc))
-        except Exception as exc:
-            traceback.print_exc(file=sys.stderr)
-            return _Reply(ok=False, error=f"The tutor hit a problem it did not expect: {exc!r}")
 
     def _operations(self) -> dict[str, Callable[[_Request, io.StringIO], _Reply]]:
         return {
@@ -264,11 +265,8 @@ class Helper:
         )
 
 
-def _parsed(line: str) -> _Request:
-    try:
-        found: object = json.loads(line)
-    except json.JSONDecodeError as exc:
-        raise _BadRequest(f"A request must be one JSON object on one line: {exc}.") from exc
+def _parsed(line: bytes) -> _Request:
+    found: object = json.loads(line.decode("utf-8"))
     if not isinstance(found, dict):
         raise _BadRequest("A request must be one JSON object on one line.")
     fields = {str(key): value for key, value in found.items()}
@@ -307,7 +305,7 @@ def main(
     argv: Sequence[str],
     *,
     generator: Callable[[], Generation],
-    requests: TextIO,
+    requests: BinaryIO,
     replies: TextIO,
 ) -> int:
     parser = argparse.ArgumentParser(
@@ -327,7 +325,7 @@ def main(
 
 
 def run() -> int:
-    requests = io.TextIOWrapper(sys.stdin.buffer, encoding="utf-8")
+    requests = sys.stdin.buffer
     replies = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
     sys.stdout = sys.stderr
     return main(sys.argv[1:], generator=cli.selected_generator, requests=requests, replies=replies)
