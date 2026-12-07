@@ -785,3 +785,27 @@ differently.
 What is sent changed for 22 of the 103 practice questions, and the stand-in recording was made
 again. Every practice question gets the same state and citation result as before: 63 of 103
 passed, 65 of 72 citing an expected page.
+
+### Claude: 99 of 103 passed before, 103 of 103 after
+Replayed from the committed recordings of `claude-agent-sdk:sonnet` on the owner's login. Before is
+the recording from #258, replayed with the search at 3ba343c; after is one fresh recording the
+owner made on #334's branch and approved. Pinned in `tests/gct/eval/test_synthetic_suite.py`.
+
+| | before | after |
+|---|---|---|
+| passed /103 | 99 | **103** |
+| answers citing an expected page | 72/72 | 72/72 |
+| answer rows /62 | 60 GROUNDED, 2 PARTIAL | **62 GROUNDED** |
+| refuse rows /31 | 29 REFUSAL, 2 PARTIAL | **31 REFUSAL** |
+| partial rows /10 | 10 PARTIAL | 10 PARTIAL |
+| answers with a forbidden word | 0 | 0 |
+| errors | 0 | 0 |
+
+Four questions changed, all from failing to passing: m001 and m003 (answer rows) went from PARTIAL
+to GROUNDED, with the right citation before and after; r017 and r031 (refuse rows) went from
+PARTIAL to REFUSAL. No question got worse. r031 is the refusal whose near-miss sits on the long
+harbour page; #336 is about its half answer.
+
+**What it does not show:** this is one recording on each side. A single recording cannot tell a
+real gain from run-to-run variation. Triage for #247 measured 96 to 97 of 100 over three runs of
+one wording, so the four flips may be partly noise.
