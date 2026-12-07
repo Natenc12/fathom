@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
+import { readdirSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -86,6 +87,27 @@ test("no file in the built app names the repo it was built from, so moving the r
 		assert.ok(error instanceof Error && "status" in error && error.status === 1, String(error));
 	}
 	assert.equal(found, "");
+});
+
+test("the app holds only the window's code that git tracks in desktop/, without tests or the build", () => {
+	const appCode = path.join(resources, "app");
+	const tracked = new Set(
+		execFileSync("git", ["ls-files", "-z", "--", "desktop"], { cwd: repositoryRoot, encoding: "utf8" })
+			.split("\0")
+			.filter((file) => file !== "")
+			.map((file) => path.relative("desktop", file)),
+	);
+	const shipped = readdirSync(appCode, { recursive: true, withFileTypes: true })
+		.filter((entry) => entry.isFile())
+		.map((entry) => path.relative(appCode, path.join(entry.parentPath, entry.name)))
+		.filter((file) => file !== "package.json");
+
+	const unwanted = shipped.filter(
+		(file) => !tracked.has(file) || /\.(spec|test)\.ts$/.test(file) || file.startsWith(`packaging${path.sep}`),
+	);
+
+	assert.deepEqual(unwanted, []);
+	assert.ok(shipped.includes("main.ts"), JSON.stringify(shipped));
 });
 
 test("the app's own Python loads and runs the search model the app carries", slow, (t) => {

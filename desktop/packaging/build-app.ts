@@ -57,6 +57,15 @@ function electronApp(): string {
 	return app;
 }
 
+function windowCode(): string[] {
+	return read("git", ["ls-files", "-z", "--", "desktop"])
+		.split("\0")
+		.filter((file) => file !== "")
+		.map((file) => path.relative("desktop", file))
+		.filter((file) => !file.startsWith(`packaging${path.sep}`) && !leftOutOfApp.test(file))
+		.filter((file) => existsSync(path.join(desktopFolder, file)));
+}
+
 function setInfo(key: string, value: string): void {
 	run("plutil", ["-replace", key, "-string", value, path.join(contents, "Info.plist")]);
 }
@@ -77,11 +86,10 @@ function makeWindowApp(electron: string, version: string): void {
 
 	step("Copy the window's code");
 	const appCode = path.join(resources, "app");
-	cpSync(desktopFolder, appCode, {
-		recursive: true,
-		filter: (source) =>
-			source !== path.join(desktopFolder, "packaging") && !leftOutOfApp.test(source),
-	});
+	for (const file of windowCode()) {
+		mkdirSync(path.dirname(path.join(appCode, file)), { recursive: true });
+		cpSync(path.join(desktopFolder, file), path.join(appCode, file));
+	}
 	writeFileSync(
 		path.join(appCode, "package.json"),
 		`${JSON.stringify({ name: "grounded-class-tutor", version, private: true, type: "module", main: "main.ts" }, null, "\t")}\n`,
@@ -110,6 +118,14 @@ function addPython(): void {
 	const interpreter = path.join(resources, ...bundledPython);
 	const minor = read(interpreter, ["-I", "-c", "import sys; print(f'python{sys.version_info[0]}.{sys.version_info[1]}')"]);
 	const sitePackages = path.join(python, "lib", minor, "site-packages");
+	for (const [folder, name] of [
+		...readdirSync(sitePackages).map((name) => [sitePackages, name] as const),
+		...readdirSync(path.join(python, "bin")).map((name) => [path.join(python, "bin"), name] as const),
+	]) {
+		if (/^pip(\d|-|$)/.test(name)) {
+			rmSync(path.join(folder, name), { recursive: true });
+		}
+	}
 
 	step("Install the tutor and what it needs into the app's Python");
 	const requirements = path.join(workFolder, "requirements.txt");
