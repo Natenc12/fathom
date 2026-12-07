@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from gct.contracts import RetrievedChunk
@@ -7,7 +8,7 @@ from gct.library.store import Library, LibraryError, UnknownClassError
 from gct.search import keyword, meaning, model
 from gct.search.keyword import DEFAULT_K
 from gct.search.meaning import ModelLoader
-from gct.search.passages import class_passages
+from gct.search.passages import ClassPassage, class_passages
 
 FUSION_CONSTANT = 60
 
@@ -68,19 +69,33 @@ def find(
     )
     by_words = keyword.rank(passages, question, document_id=document_id)
     if embedder is None:
-        return Found([passages[i].chunk(score) for i, score in by_words[:k]], notice)
+        return Found(_one_per_page(passages, by_words, k), notice)
     try:
         by_meaning = meaning.rank(passages, question, embedder, document_id=document_id)
     except model.ModelError:
         notice = keyword_only_notice("the search model did not run")
-        return Found([passages[i].chunk(score) for i, score in by_words[:k]], notice)
+        return Found(_one_per_page(passages, by_words, k), notice)
 
     fused: dict[int, float] = {}
     for ranking in (by_words, by_meaning):
         for place, (index, _) in enumerate(ranking, start=1):
             fused[index] = fused.get(index, 0.0) + 1.0 / (FUSION_CONSTANT + place)
-    best = sorted(fused, key=lambda index: (-fused[index], index))[:k]
-    return Found([passages[index].chunk(fused[index]) for index in best])
+    best = sorted(fused, key=lambda index: (-fused[index], index))
+    return Found(_one_per_page(passages, [(index, fused[index]) for index in best], k))
+
+
+def _one_per_page(
+    passages: Sequence[ClassPassage], ranking: Sequence[tuple[int, float]], k: int
+) -> list[RetrievedChunk]:
+    pages: set[tuple[str, int]] = set()
+    chosen: list[RetrievedChunk] = []
+    for index, score in ranking:
+        if len(chosen) == k:
+            break
+        if passages[index].page not in pages:
+            pages.add(passages[index].page)
+            chosen.append(passages[index].chunk(score))
+    return chosen
 
 
 def search(

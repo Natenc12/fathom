@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 import sqlite3
 from collections.abc import Sequence
@@ -22,10 +23,9 @@ _STOP_WORDS = frozenset(
     """.split()
 )
 
-_RANKED = """
-    SELECT rowid, bm25(class_index) FROM class_index WHERE class_index MATCH ?
-    ORDER BY bm25(class_index), rowid
-"""
+_K1 = 1.2
+_B = 0.75
+_LEAST_RARITY = 1e-6
 
 
 def search(
@@ -50,8 +50,8 @@ def check_k(k: int) -> None:
 def rank(
     passages: Sequence[ClassPassage], question: str, *, document_id: str | None = None
 ) -> list[tuple[int, float]]:
-    expression = _expression(question)
-    if not expression or not passages:
+    words = _words(question)
+    if not words or not passages:
         return []
     index = sqlite3.connect(":memory:")
     try:
@@ -59,22 +59,64 @@ def rank(
             "CREATE VIRTUAL TABLE class_index "
             "USING fts5 (search_text, tokenize = 'porter unicode61')"
         )
+        index.execute("CREATE VIRTUAL TABLE class_tokens USING fts5vocab (class_index, instance)")
+        index.execute("CREATE VIRTUAL TABLE asked USING fts5 (word, tokenize = 'porter unicode61')")
+        index.execute("CREATE VIRTUAL TABLE asked_tokens USING fts5vocab (asked, instance)")
         index.executemany(
             "INSERT INTO class_index (rowid, search_text) VALUES (?, ?)",
             [(number, passage.search_text) for number, passage in enumerate(passages)],
         )
-        rows = index.execute(_RANKED, (expression,)).fetchall()
+        index.executemany("INSERT INTO asked (rowid, word) VALUES (?, ?)", list(enumerate(words)))
+        lengths = dict(index.execute("SELECT doc, count(*) FROM class_tokens GROUP BY doc"))
+        counts = [_occurrences(index, number) for number in range(len(words))]
     except sqlite3.Error as exc:
         raise LibraryError(
             "The class could not be searched; try again, and run a check if it keeps happening."
         ) from exc
     finally:
         index.close()
+
+    pages = len({passage.page for passage in passages})
+    average = sum(lengths.values()) / len(passages)
+    rarities = [_rarity(pages, len({passages[n].page for n in count})) for count in counts]
+    scores: dict[int, float] = {}
+    for number in sorted({n for count in counts for n in count}):
+        squeeze = _K1 * (1 - _B + _B * lengths[number] / average)
+        score = 0.0
+        for rarity, count in zip(rarities, counts, strict=True):
+            found = float(count.get(number, 0))
+            score += rarity * ((found * (_K1 + 1.0)) / (found + squeeze))
+        scores[number] = score
     return [
-        (number, -bm25)
-        for number, bm25 in rows
+        (number, scores[number])
+        for number in sorted(scores, key=lambda n: (-scores[n], n))
         if document_id is None or passages[number].document_id == document_id
     ]
+
+
+def _occurrences(index: sqlite3.Connection, word_number: int) -> dict[int, int]:
+    terms = [
+        term
+        for (term,) in index.execute(
+            "SELECT term FROM asked_tokens WHERE doc = ? ORDER BY offset", (word_number,)
+        )
+    ]
+    if not terms:
+        return {}
+    places = [
+        set(index.execute("SELECT doc, offset FROM class_tokens WHERE term = ?", (term,)))
+        for term in terms
+    ]
+    found: dict[int, int] = {}
+    for doc, offset in places[0]:
+        if all((doc, offset + step) in places[step] for step in range(1, len(terms))):
+            found[doc] = found.get(doc, 0) + 1
+    return found
+
+
+def _rarity(pages: int, pages_with_word: int) -> float:
+    rarity = math.log((pages - pages_with_word + 0.5) / (pages_with_word + 0.5))
+    return rarity if rarity > 0.0 else _LEAST_RARITY
 
 
 def has_words(question: str) -> bool:
@@ -82,8 +124,12 @@ def has_words(question: str) -> bool:
 
 
 def _expression(question: str) -> str:
+    return " OR ".join(f'"{word}"' for word in _words(question))
+
+
+def _words(question: str) -> list[str]:
     words: dict[str, str] = {}
     for word in _WORD.findall(comparable(question)):
         if word.lower() not in _STOP_WORDS or (len(word) > 1 and word.isupper()):
             words.setdefault(word.lower(), word)
-    return " OR ".join(f'"{word}"' for word in words.values())
+    return list(words.values())
