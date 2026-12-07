@@ -16,6 +16,7 @@ const clean: Facts = {
 	mergedCheck: "success",
 	mainMovedSinceMergedCheck: false,
 	baseIsTheReviewedOne: true,
+	ticketsAreTheReviewedOnes: true,
 	tickets: [{ number: 12, signedOff: true, editedAfterSignOff: false }],
 };
 
@@ -170,4 +171,15 @@ test("a pull request moved to another base branch after its review does not merg
 		reasonsFor({ ...clean, baseIsTheReviewedOne: false }),
 		/^builder: .*base branch changed after the review/,
 	);
+});
+
+test("a pull request whose tickets changed after its review does not merge, and says why", () => {
+	assert.match(
+		reasonsFor({ ...clean, ticketsAreTheReviewedOnes: false }),
+		/^builder: .*The tickets it closes, or their text, are not what its review judged/,
+	);
+	const said = gateComment(decideMerge({ ...clean, ticketsAreTheReviewedOnes: false })) ?? "";
+	assert.doesNotMatch(said, /owner/);
+	assert.match(said, /Push again, or change the line in its description that names the ticket\./);
+	assert.doesNotMatch(said, /reviews it again by itself/);
 });

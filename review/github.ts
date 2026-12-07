@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
 	signedOffLabel,
 	type CheckState,
@@ -5,6 +6,7 @@ import {
 	type MergedCheck,
 	type Ticket,
 } from "./gate.ts";
+import type { PostedComment, TicketEdit, TicketHistory } from "./rounds.ts";
 
 export const checkName = "check";
 
@@ -23,6 +25,10 @@ export interface PullRequest {
 }
 
 export const forTheOwnerHeading = "## Review: for the owner";
+
+export function textHash(text: string): string {
+	return createHash("sha256").update(text).digest("hex");
+}
 
 function record(value: unknown, what: string): Record<string, unknown> {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -153,6 +159,11 @@ export function mergedCheckFrom({ result, testedMain }: MergedRun): MergedCheck 
 	return result === "success" && testedMain !== "" ? "success" : "missing";
 }
 
+export interface Judged {
+	head: string;
+	ticket: string;
+}
+
 export function factsFrom(
 	pullRequest: PullRequest,
 	reviewedCommit: string,
@@ -160,6 +171,7 @@ export function factsFrom(
 	checksOnMain: unknown,
 	merged: MergedRun,
 	reviewedBase: string,
+	judged: Judged,
 ): Facts {
 	const check = checkState(checksOnNewestCommit);
 	return {
@@ -171,6 +183,169 @@ export function factsFrom(
 		mergedCheck: mergedCheckFrom(merged),
 		mainMovedSinceMergedCheck: merged.testedMain !== pullRequest.newestMainCommit,
 		baseIsTheReviewedOne: pullRequest.baseBranch === reviewedBase,
+		ticketsAreTheReviewedOnes:
+			judged.head === reviewedCommit &&
+			judged.ticket === textHash(pullRequest.ticketText),
 		tickets: pullRequest.tickets,
 	};
+}
+
+export const roundQuery =
+	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){state isDraft isCrossRepository headRefOid baseRefName title body comments(last:100){nodes{author{login __typename} body}} closingIssuesReferences(first:10){nodes{number repository{nameWithOwner} title body createdAt lastEditedAt userContentEdits(first:50){nodes{editedAt diff}}}}}}}";
+
+export const ticketQuery =
+	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name} issue(number:$number){closedByPullRequestsReferences(first:20,includeClosedPrs:false){nodes{number state isDraft isCrossRepository baseRefName headRefOid repository{nameWithOwner}}}}}}";
+
+const reviewerLogin = "github-actions";
+
+export interface Round {
+	open: boolean;
+	draft: boolean;
+	fromHere: boolean;
+	newestCommit: string;
+	baseBranch: string;
+	description: string;
+	body: string;
+	ticketText: string;
+	tickets: TicketHistory[];
+	comments: PostedComment[];
+}
+
+function postedCommentFrom(value: unknown): PostedComment {
+	const posted = record(value, "comment");
+	const author = posted["author"];
+	const byReviewer =
+		typeof author === "object" &&
+		author !== null &&
+		record(author, "comment author")["login"] === reviewerLogin &&
+		record(author, "comment author")["__typename"] === "Bot";
+	return { byReviewer, body: text(posted["body"], "comment body") };
+}
+
+function editFrom(value: unknown): TicketEdit {
+	const edit = record(value, "ticket edit");
+	const body = edit["diff"];
+	return {
+		editedAt: text(edit["editedAt"], "ticket edit time"),
+		body: typeof body === "string" ? body : null,
+	};
+}
+
+function ticketHistoryFrom(value: unknown): TicketHistory {
+	const issue = record(value, "ticket");
+	const number = issue["number"];
+	if (typeof number !== "number") {
+		throw new TypeError("GitHub's answer has a ticket with no number.");
+	}
+	const lastEditedAt = issue["lastEditedAt"];
+	return {
+		number,
+		body: text(issue["body"], "ticket body"),
+		createdAt: text(issue["createdAt"], "ticket creation time"),
+		lastEditedAt: typeof lastEditedAt === "string" ? lastEditedAt : null,
+		edits: nodes(issue["userContentEdits"], "ticket edits")
+			.map(editFrom)
+			.sort((one, other) => Date.parse(other.editedAt) - Date.parse(one.editedAt)),
+	};
+}
+
+export function roundFrom(answer: unknown): Round {
+	const data = record(record(answer, "data")["data"], "data");
+	const repository = record(data["repository"], "repository");
+	const pullRequest = record(repository["pullRequest"], "pull request");
+	const closes = nodes(pullRequest["closingIssuesReferences"], "tickets");
+	return {
+		open: pullRequest["state"] === "OPEN",
+		draft: pullRequest["isDraft"] === true,
+		fromHere: pullRequest["isCrossRepository"] === false,
+		newestCommit: text(pullRequest["headRefOid"], "newest commit"),
+		baseBranch: text(pullRequest["baseRefName"], "base branch"),
+		description: [
+			text(pullRequest["title"], "title"),
+			"",
+			text(pullRequest["body"], "description"),
+		].join("\n"),
+		body: text(pullRequest["body"], "description"),
+		ticketText: closes.map(ticketTextFrom).join("\n\n"),
+		tickets: closes.map(ticketHistoryFrom),
+		comments: nodes(pullRequest["comments"], "comments").map(postedCommentFrom),
+	};
+}
+
+export function whyNotReview(
+	round: Round,
+	head: string,
+	baseBranch: string,
+): string | undefined {
+	if (!round.open) {
+		return "The pull request is not open, so it is not reviewed.";
+	}
+	if (round.draft) {
+		return "The pull request is a draft, so it is not reviewed until it is ready.";
+	}
+	if (!round.fromHere) {
+		return "The pull request's commits come from another repository, so it is not reviewed.";
+	}
+	if (round.baseBranch !== baseBranch) {
+		return `The pull request now merges into ${round.baseBranch}, not ${baseBranch}, so this run does not review it.`;
+	}
+	if (round.newestCommit !== head) {
+		return `A newer commit, ${round.newestCommit}, has replaced ${head}, and the run for it reviews it.`;
+	}
+	return undefined;
+}
+
+function ticketReferenceLines(body: string): string[] {
+	return body
+		.split("\n")
+		.filter((line) => /#\d|\/(issues|pull)\/\d/.test(line))
+		.map((line) => line.trim().replace(/\s+/g, " "));
+}
+
+export function editLeavesTicketsAlone(changes: unknown, bodyNow: string): boolean {
+	const edit = record(changes, "edit");
+	if (Object.keys(edit).some((part) => part !== "title" && part !== "body")) {
+		return false;
+	}
+	if (edit["body"] === undefined) {
+		return true;
+	}
+	const before = text(record(edit["body"], "edited description")["from"], "earlier description");
+	return (
+		JSON.stringify(ticketReferenceLines(before)) ===
+		JSON.stringify(ticketReferenceLines(bodyNow))
+	);
+}
+
+export interface PullRequestToReview {
+	number: number;
+	head: string;
+}
+
+export function pullRequestsToReviewAgain(answer: unknown): PullRequestToReview[] {
+	const data = record(record(answer, "data")["data"], "data");
+	const repository = record(data["repository"], "repository");
+	const here = text(repository["nameWithOwner"], "repository name");
+	const defaultBranch = text(
+		record(repository["defaultBranchRef"], "default branch")["name"],
+		"default branch name",
+	);
+	const issue = record(repository["issue"], "ticket");
+	return nodes(issue["closedByPullRequestsReferences"], "pull requests")
+		.map((value) => record(value, "pull request"))
+		.filter(
+			(pullRequest) =>
+				pullRequest["state"] === "OPEN" &&
+				pullRequest["isDraft"] === false &&
+				pullRequest["isCrossRepository"] === false &&
+				pullRequest["baseRefName"] === defaultBranch &&
+				record(pullRequest["repository"], "pull request repository")["nameWithOwner"] === here,
+		)
+		.map((pullRequest) => {
+			const number = pullRequest["number"];
+			if (typeof number !== "number") {
+				throw new TypeError("GitHub's answer has a pull request with no number.");
+			}
+			return { number, head: text(pullRequest["headRefOid"], "newest commit") };
+		});
 }
