@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import NoReturn, TextIO
 
 from gct.contracts import AskResult
-from gct.grounder.answer import GrounderState
+from gct.grounder.answer import _LABEL_RE, _MAX_LABEL_DIGITS, GrounderState
 from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
 from gct.library.importer import Imported, import_file
-from gct.library.store import Exchange, Library, LibraryClass, LibraryError
+from gct.library.store import Exchange, Library, LibraryClass, LibraryError, SavedCitation
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
 from gct.providers.base import Generation, Message
 from gct.providers.claude import INSTALL_HINT, ClaudeGeneration, sdk_installed
@@ -35,6 +35,9 @@ COMMANDS = "add-class, import, ask, conversations, show, list and check"
 QUOTES_WHY = (
     "Keep the question in quotes. Without them, a question ending in ? gets 'no matches found' "
     "from Terminal before the tutor runs."
+)
+_BOLD = re.compile(
+    r"\*\*(?=\S)(?P<stars>.+?)(?<=\S)\*\*|(?<!\w)__(?=\S)(?P<underscores>.+?)(?<=\S)__(?!\w)"
 )
 
 STATE_HEADINGS = {
@@ -549,25 +552,64 @@ def _print_exchange(saved: Exchange, out: TextIO) -> None:
     if saved.nothing_matched:
         print("\nNothing in your files for this class matched this question.", file=out)
         return
-    if saved.answer:
-        print(f"\n{saved.answer.strip()}", file=out)
+    prose = saved.answer or ""
+    sources = {citation.label: citation for citation in saved.citations}
+    numbers = _numbers(prose, sources)
+    if prose:
+        print(f"\n{_printable(prose, numbers).strip()}", file=out)
     if saved.unchecked_because:
         print("\nWhy it could not be checked:", file=out)
         for reason in saved.unchecked_because:
             print(f"  {reason}", file=out)
-    sources = {citation.label: citation for citation in saved.citations}
-    if sources:
+    places: dict[tuple[str, int], list[int]] = {}
+    for label, number in numbers.items():
+        citation = sources[label]
+        places.setdefault((citation.file, citation.page_or_slide), []).append(number)
+    if places:
         print("\nSources:", file=out)
-        for label, citation in sources.items():
-            print(
-                f"  [{label}] {citation.file}, {_unit(citation.file)} {citation.page_or_slide}",
-                file=out,
-            )
+        for (file, page_or_slide), cited in places.items():
+            listed = ", ".join(str(number) for number in cited)
+            print(f"  [{listed}] {file}, {_unit(file)} {page_or_slide}", file=out)
     if saved.gaps:
         print("\nNot covered by your files:", file=out)
         for gap in saved.gaps:
             print(f"  {_shortened(gap)}", file=out)
     print(f"\nAnswered by {saved.answered_by}.", file=out)
+
+
+def _label(found: re.Match[str]) -> str | None:
+    digits = found["ordinal"]
+    return f"S{int(digits)}" if len(digits) <= _MAX_LABEL_DIGITS else None
+
+
+def _numbers(prose: str, sources: dict[str, SavedCitation]) -> dict[str, int]:
+    written = [label for found in _LABEL_RE.finditer(prose) if (label := _label(found))]
+    cited = [label for label in dict.fromkeys([*written, *sources]) if label in sources]
+    return {label: number for number, label in enumerate(cited, start=1)}
+
+
+def _edited(text: str, edits: Sequence[tuple[int, int, str]]) -> str:
+    pieces, at = [], 0
+    for start, end, new in sorted(edits):
+        pieces += [text[at:start], new]
+        at = end
+    return "".join(pieces) + text[at:]
+
+
+def _printable(prose: str, numbers: dict[str, int]) -> str:
+    labels = len(_LABEL_RE.findall(prose))
+    unbolded: list[tuple[int, int, str]] = []
+    for found in _BOLD.finditer(prose):
+        start, end = found.span("stars" if found["stars"] is not None else "underscores")
+        marks = [(found.start(), start, ""), (end, found.end(), "")]
+        if len(_LABEL_RE.findall(_edited(prose, [*unbolded, *marks]))) == labels:
+            unbolded += marks
+    renumbered = [
+        (found.start(), found.end(), f"[{numbers[label]}]")
+        for found in _LABEL_RE.finditer(prose)
+        if (label := _label(found)) in numbers
+    ]
+    return _edited(prose, [*unbolded, *renumbered])
 
 
 def _shortened(text: str, longest: int = LONGEST_GAP) -> str:

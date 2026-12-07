@@ -145,10 +145,10 @@ def rows(library: Path, sql: str) -> list[tuple[object, ...]]:
 GROUNDED_ANSWER = (
     "\nGROUNDED: answered from your files.\n"
     "\n"
-    "The base flow of a river is the part of its flow fed by groundwater. [S1]\n"
+    "The base flow of a river is the part of its flow fed by groundwater. [1]\n"
     "\n"
     "Sources:\n"
-    "  [S1] lecture-03.pdf, page 2\n"
+    "  [1] lecture-03.pdf, page 2\n"
     "\n"
     f"{STANDIN_BY}\n"
 )
@@ -446,7 +446,7 @@ def test_show_prints_what_a_partial_answer_left_out_and_why_one_was_flagged(run,
     assert code == 0
     first, second = out.split(f"\nQuestion 2: {COVERED}\n")
     assert "\nPARTIAL: partly answered from your files;" in first
-    assert "Sources:\n  [S1] lecture-03.pdf, page " in first
+    assert "Sources:\n  [1] lecture-03.pdf, page " in first
     assert "\nNot covered by your files:\n  how fast it moves\n" in first
     assert "\nAnswered by scripted.\n" in first
     assert second.startswith("\nINTEGRITY_FLAGGED: the answer's sources could not be checked")
@@ -464,7 +464,7 @@ def test_show_still_prints_the_sources_after_their_file_is_deleted(run, hydrolog
     code, out, _ = run("show", "Hydrology", "1", generator=never)
 
     assert code == 0
-    assert "Sources:\n  [S1] lecture-03.pdf, page 2\n" in out
+    assert "Sources:\n  [1] lecture-03.pdf, page 2\n" in out
 
 
 def test_show_of_an_unknown_conversation_is_refused_plainly(run, hydrology, library: Path):
@@ -604,7 +604,7 @@ def test_an_upgraded_library_saves_lists_and_shows_conversations(
         "See one again with:\n"
         f"  uv run tutor show --library {path} Hydrology N\n"
     )
-    assert "  [S1] lecture-03.pdf, page 2\n" in tutor("show", "Hydrology", "1")[1]
+    assert "  [1] lecture-03.pdf, page 2\n" in tutor("show", "Hydrology", "1")[1]
 
 
 BASE_FLOW = "What is base flow?"
@@ -637,10 +637,10 @@ def test_a_follow_up_is_rewritten_searched_with_and_shown_above_the_answer(
         f"\nUnderstood as: {LEANING_REWRITTEN}\n"
         "\nGROUNDED: answered from your files.\n"
         "\n"
-        "The base flow of a river is the part of its flow fed by groundwater. [S1]\n"
+        "The base flow of a river is the part of its flow fed by groundwater. [1]\n"
         "\n"
         "Sources:\n"
-        "  [S1] lecture-03.pdf, page 2\n"
+        "  [1] lecture-03.pdf, page 2\n"
         "\n"
         f"{STANDIN_BY}\n"
         f"\n{follow_up(library, 'Hydrology', 1)}\n"
