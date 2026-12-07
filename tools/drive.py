@@ -46,7 +46,7 @@ UNCITED = "The base flow of a river is fed by groundwater.\nCOVERAGE: complete"
 DECLINED = "COVERAGE: gaps: what feeds the base flow of a river"
 HALF = "The base flow of a river is fed by groundwater [S1].\nCOVERAGE: gaps: how fast it moves"
 
-_SOURCE = re.compile(r"^  \[S\d+\] (?P<where>.+)$", re.M)
+_SOURCE = re.compile(r"^  \[\d+(?:, \d+)*\] (?P<where>.+)$", re.M)
 
 
 class StepFailed(Exception):
@@ -174,7 +174,7 @@ class Drive:
         printed = self.run("ask", HYDROLOGY, COVERED, model=lambda: Scripted(HALF))
         if not printed.startswith("PARTIAL:"):
             raise StepFailed(f"Expected a partial answer, got:\n{printed}")
-        _expect(printed, f"  [S1] {PDF}, page ")
+        _expect(printed, f"  [1] {PDF}, page ")
         _expect(printed, "Not covered by your files:\n  how fast it moves\n")
 
     def check_library(self) -> None:

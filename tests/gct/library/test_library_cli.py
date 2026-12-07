@@ -11,6 +11,7 @@ import contextlib
 import functools
 import io
 import logging
+import re
 import sqlite3
 import subprocess
 import sys
@@ -425,10 +426,10 @@ def test_ask_prints_the_state_the_answer_and_each_source_with_its_page(
         0,
         "\nGROUNDED: answered from your files.\n"
         "\n"
-        "The base flow of a river is the part of its flow fed by groundwater. [S1]\n"
+        "The base flow of a river is the part of its flow fed by groundwater. [1]\n"
         "\n"
         "Sources:\n"
-        "  [S1] lecture-03.pdf, page 2\n"
+        "  [1] lecture-03.pdf, page 2\n"
         "\n"
         "Answered by the free stand-in model (standin-quoted-sentence-v1), which does not "
         "really read.\n"
@@ -449,7 +450,7 @@ def test_a_source_in_a_powerpoint_is_named_by_its_slide(run, tmp_path: Path):
     code, out, _ = run("ask", "History", "When was the Ostren League founded?")
 
     assert code == 0
-    assert "  [S1] week-02.pptx, slide 2\n" in out
+    assert "  [1] week-02.pptx, slide 2\n" in out
 
 
 def test_ask_says_plainly_when_nothing_in_the_files_matched(run, hydrology: Path, no_search_model):
@@ -533,7 +534,7 @@ def test_ask_prints_what_a_partial_answer_leaves_out(run, hydrology: Path):
     assert code == 0
     assert out.startswith("\nPARTIAL: partly answered from your files;")
     assert "\nNot covered by your files:\n  how fast it moves\n" in out
-    assert "  [S1] lecture-03.pdf, page " in out
+    assert "  [1] lecture-03.pdf, page " in out
 
 
 def test_ask_flags_an_answer_whose_sources_cannot_be_checked(run, hydrology: Path):
@@ -547,6 +548,86 @@ def test_ask_flags_an_answer_whose_sources_cannot_be_checked(run, hydrology: Pat
     assert out.startswith("\nINTEGRITY_FLAGGED: the answer's sources could not be checked")
     assert "Base flow is fed by groundwater [S9]." in out
     assert "\nWhy it could not be checked:\n  " in out
+
+
+LONG_PAGE = " ".join(
+    f"Base flow is the groundwater that seeps into a river, point {number}." for number in range(40)
+)
+SOURCE_LINE = re.compile(r"^\[S(?P<ordinal>\d+)\] \((?P<file>[^,]+), p\.(?P<page>\d+)\)$", re.M)
+
+
+class CitingByPage:
+    """Cites a passage of page 3 first and then two passages of page 1, whatever search rank
+    labels them, so the printed numbers cannot follow the labels by luck."""
+
+    model_id = "citing-by-page"
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        prompt = messages[-1]["content"]
+        labels: dict[int, list[str]] = {}
+        for found in SOURCE_LINE.finditer(prompt):
+            labels.setdefault(int(found["page"]), []).append(f"[S{found['ordinal']}]")
+        assert len(labels.get(1, [])) >= 2 and labels.get(3), prompt
+        page_three, (first, second) = labels[3][0], sorted(labels[1], reverse=True)[:2]
+        return (
+            f"**Clay** slows the recharge {page_three}. __Base flow__ is groundwater {first}. "
+            f"It keeps rivers running {second}, as does **base flow** {first}.\n"
+            "COVERAGE: complete"
+        )
+
+
+def write_long_pdf(path: Path) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(612, 792))
+    for text in [LONG_PAGE, HYDROLOGY_PAGES[0], "Clay above an aquifer slows the recharge."]:
+        words = text.split()
+        for line in range(0, len(words), 12):
+            pdf.drawString(36, 760 - line, " ".join(words[line : line + 12]))
+        pdf.showPage()
+    pdf.save()
+    return path
+
+
+NUMBERED_ANSWER = (
+    "Clay slows the recharge [1]. Base flow is groundwater [2]. It keeps rivers running [3], as "
+    "does base flow [2].\n"
+    "\n"
+    "Sources:\n"
+    "  [1] long-notes.pdf, page 3\n"
+    "  [2, 3] long-notes.pdf, page 1\n"
+)
+
+
+def test_an_answer_prints_without_bold_marks_with_sources_numbered_and_one_line_per_page(
+    run, tmp_path: Path, search_model
+):
+    run("add-class", "Hydrology")
+    run("import", "Hydrology", str(write_long_pdf(tmp_path / "long-notes.pdf")))
+
+    code, out, _ = run(
+        "ask", "Hydrology", "What is base flow and what slows recharge?", generator=CitingByPage
+    )
+
+    assert code == 0
+    assert f"\nGROUNDED: answered from your files.\n\n{NUMBERED_ANSWER}\nAnswered by" in out
+    assert run("show", "Hydrology", "1")[1].count(NUMBERED_ANSWER) == 1
+
+
+def test_bold_marks_inside_words_or_without_a_partner_are_left_as_written(run, hydrology: Path):
+    reply = "A snake__case__name and 2**10 stay [S1]. One ** alone stays.\nCOVERAGE: complete"
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert "\nA snake__case__name and 2**10 stay [1]. One ** alone stays.\n" in out
+
+
+def test_a_label_written_with_a_leading_zero_is_renumbered_like_the_source_it_names(
+    run, hydrology: Path
+):
+    reply = "Base flow is fed by groundwater [S01], as page 1 says [S1].\nCOVERAGE: complete"
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert "\nBase flow is fed by groundwater [1], as page 1 says [1].\n\nSources:\n  [1] " in out
 
 
 def test_not_signed_in_to_claude_prints_claudes_own_plain_message(
