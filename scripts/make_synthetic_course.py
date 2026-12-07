@@ -163,7 +163,7 @@ def build(table: dict[str, Any]) -> dict[Path, str]:
             "answer_notes": notes,
             "suites": [SUITE],
             "tags": [kind],
-            "added": table["added"],
+            "added": q.get("added", table["added"]),
             "required": q.get("required", []),
             "forbidden": q.get("forbidden", []),
         }
