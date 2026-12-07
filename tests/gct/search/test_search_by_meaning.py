@@ -347,7 +347,7 @@ def test_needs_the_model_a_library_from_before_282_is_searchable_by_meaning_afte
             tuple(
                 s
                 for s in schema.STATEMENTS
-                if s not in (schema.PASSAGE_VECTORS, *schema.CONVERSATIONS)
+                if s not in (schema.PASSAGE_VECTORS, *schema.CONVERSATIONS, schema.UNDERSTOOD_AS)
             ),
         )
         with Library(path) as old:

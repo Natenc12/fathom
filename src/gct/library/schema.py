@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 4
+VERSION = 5
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (
@@ -55,7 +55,18 @@ CONVERSATIONS = (
     """,
 )
 
-UPGRADES: Mapping[int, tuple[str, ...]] = {2: (PASSAGE_VECTORS,), 3: CONVERSATIONS}
+UNDERSTOOD_AS = """
+    CREATE TABLE understood_as (
+        message_id INTEGER PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
+        question TEXT NOT NULL CHECK (trim(question) <> '')
+    ) STRICT
+    """
+
+UPGRADES: Mapping[int, tuple[str, ...]] = {
+    2: (PASSAGE_VECTORS,),
+    3: CONVERSATIONS,
+    4: (UNDERSTOOD_AS,),
+}
 
 STATEMENTS = (
     """
@@ -134,4 +145,5 @@ STATEMENTS = (
     """,
     PASSAGE_VECTORS,
     *CONVERSATIONS,
+    UNDERSTOOD_AS,
 )

@@ -141,6 +141,7 @@ class Exchange:
     unchecked_because: tuple[str, ...]
     citations: tuple[SavedCitation, ...]
     answered_by: str
+    understood_as: str | None = None
 
 
 @dataclass(frozen=True)
@@ -161,6 +162,7 @@ _OWNED_TABLES = (
     "conversations",
     "messages",
     "citations",
+    "understood_as",
 )
 
 Shape = tuple[object, ...]
@@ -684,6 +686,11 @@ class Library:
                     for ordinal, citation in enumerate(exchange.citations, start=1)
                 ],
             )
+            if exchange.understood_as is not None:
+                self._connection.execute(
+                    "INSERT INTO understood_as (message_id, question) VALUES (?, ?)",
+                    (message_id, exchange.understood_as),
+                )
         return int(number)
 
     def _conversation_id(self, class_id: str, number: int) -> int:
@@ -723,8 +730,9 @@ class Library:
             self._refuse_unknown_class(class_id)
             conversation_id = self._conversation_id(class_id, number)
             messages = self._connection.execute(
-                "SELECT id, asked_at, question, state, answer, nothing_matched, gaps, "
-                "unchecked_because, answered_by FROM messages "
+                "SELECT messages.id, asked_at, messages.question, state, answer, nothing_matched, "
+                "gaps, unchecked_because, answered_by, understood_as.question FROM messages "
+                "LEFT JOIN understood_as ON understood_as.message_id = messages.id "
                 "WHERE conversation_id = ? ORDER BY position",
                 (conversation_id,),
             ).fetchall()
@@ -751,6 +759,7 @@ class Library:
                 unchecked_because=tuple(json.loads(unchecked_because)),
                 citations=tuple(citations.get(message_id, [])),
                 answered_by=answered_by,
+                understood_as=understood_as,
             )
             for (
                 message_id,
@@ -762,6 +771,7 @@ class Library:
                 gaps,
                 unchecked_because,
                 answered_by,
+                understood_as,
             ) in messages
         ]
 

@@ -20,9 +20,9 @@ from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
 from gct.ingest.parse import ParsedUnit
-from gct.library import Library, LibraryError, schema
+from gct.library import Library, LibraryError, rewrite, schema
 from gct.providers import active
-from gct.providers.base import Generation, Message
+from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.claude import NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
 
@@ -50,12 +50,16 @@ def write_pdf(path: Path, pages: list[str]) -> Path:
 
 
 class Scripted:
+    """Answers with one fixed reply, and leaves a follow-up as it was typed."""
+
     model_id = "scripted"
 
     def __init__(self, reply: str) -> None:
         self.reply = reply
 
     def generate(self, messages: Sequence[Message]) -> str:
+        if messages[0]["content"] == rewrite.SYSTEM_PROMPT:
+            return messages[-1]["content"].rpartition(f"\n{rewrite.FOLLOW_UP_HEADING}\n")[2]
         return self.reply
 
 
@@ -516,7 +520,8 @@ def test_the_overview_names_the_conversation_commands():
 def _version_3_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with monkeypatch.context() as before_310:
         before_310.setattr(schema, "VERSION", 3)
-        version_3 = tuple(s for s in schema.STATEMENTS if s not in schema.CONVERSATIONS)
+        later = (*schema.CONVERSATIONS, schema.UNDERSTOOD_AS)
+        version_3 = tuple(s for s in schema.STATEMENTS if s not in later)
         before_310.setattr(schema, "STATEMENTS", version_3)
         before_310.setattr(schema, "UPGRADES", {})
         with Library(path) as old:
@@ -563,14 +568,14 @@ def test_a_version_3_library_is_upgraded_in_place_with_a_copy_and_keeps_every_cl
 
     with Library(path) as upgraded:
         assert upgraded.upgraded is not None
-        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (3, 4)
+        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (3, 5)
         copy = upgraded.upgraded.copy
         assert upgraded.check() == []
 
-    assert copy == folder / "tutor.before-upgrade-to-v4.sqlite3"
+    assert copy == folder / "tutor.before-upgrade-to-v5.sqlite3"
     assert copy.read_bytes() == before
     assert sorted(p.name for p in folder.iterdir()) == sorted([path.name, copy.name])
-    assert rows(path, "PRAGMA user_version") == [(4,)]
+    assert rows(path, "PRAGMA user_version") == [(5,)]
     assert _everything(path) == kept
 
 
@@ -600,3 +605,227 @@ def test_an_upgraded_library_saves_lists_and_shows_conversations(
         f"  uv run tutor show --library {path} Hydrology N\n"
     )
     assert "  [S1] lecture-03.pdf, page 2\n" in tutor("show", "Hydrology", "1")[1]
+
+
+BASE_FLOW = "What is base flow?"
+LEANING = "How is it measured?"
+LEANING_REWRITTEN = "How is base flow measured?"
+
+
+class Counting(StandInGeneration):
+    def __init__(self) -> None:
+        self.sent: list[list[Message]] = []
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        self.sent.append(list(messages))
+        return super().generate(messages)
+
+
+def test_a_follow_up_is_rewritten_searched_with_and_shown_above_the_answer(
+    run, hydrology, library: Path
+):
+    """#311: "How is it measured?" alone matches nothing, so the page found and cited shows that
+    search and the answer used the rewritten question."""
+    assert run("ask", "Hydrology", BASE_FLOW)[1].startswith("\nGROUNDED:")
+    alone = run("ask", "Hydrology", LEANING)[1]
+    assert alone.startswith("\nREFUSAL:")
+
+    code, out, err = run("ask", "Hydrology", "--in", "1", LEANING)
+
+    assert (code, err) == (0, "")
+    assert out == (
+        f"\nUnderstood as: {LEANING_REWRITTEN}\n"
+        "\nGROUNDED: answered from your files.\n"
+        "\n"
+        "The base flow of a river is the part of its flow fed by groundwater. [S1]\n"
+        "\n"
+        "Sources:\n"
+        "  [S1] lecture-03.pdf, page 2\n"
+        "\n"
+        f"{STANDIN_BY}\n"
+        f"\n{follow_up(library, 'Hydrology', 1)}\n"
+    )
+
+
+def test_the_rewrite_reads_that_conversation_not_the_latest_one(run, hydrology, library: Path):
+    run("ask", "Hydrology", BASE_FLOW)
+    run("ask", "Hydrology", "What is hydrology?")
+
+    out = run("ask", "Hydrology", "--in", "1", LEANING)[1]
+
+    assert out.startswith(f"\nUnderstood as: {LEANING_REWRITTEN}\n")
+
+
+def test_the_first_question_is_not_rewritten_and_asks_the_model_once(run, hydrology, library):
+    model = Counting()
+
+    code, out, _ = run("ask", "Hydrology", LEANING, generator=lambda: model)
+
+    assert code == 0
+    assert len(model.sent) == 1
+    assert model.sent[0][0]["content"] != rewrite.SYSTEM_PROMPT
+    assert "Understood as" not in out
+    assert rows(library, "SELECT count(*) FROM understood_as") == [(0,)]
+
+
+def test_a_follow_up_asks_the_model_twice_rewrite_first(run, hydrology):
+    run("ask", "Hydrology", BASE_FLOW)
+    model = Counting()
+
+    run("ask", "Hydrology", "--in", "1", LEANING, generator=lambda: model)
+
+    assert [sent[0]["content"] == rewrite.SYSTEM_PROMPT for sent in model.sent] == [True, False]
+
+
+def test_a_follow_up_that_stands_alone_is_not_shown_or_saved_as_rewritten(
+    run, hydrology, library: Path
+):
+    run("ask", "Hydrology", BASE_FLOW)
+
+    out = run("ask", "Hydrology", "--in", "1", SECOND)[1]
+
+    assert out.startswith("\nGROUNDED:")
+    assert "Understood as" not in out
+    assert rows(library, "SELECT count(*) FROM understood_as") == [(0,)]
+
+
+def test_the_conversation_saves_the_typed_question_and_beside_it_the_rewritten_one(
+    run, hydrology, library: Path
+):
+    run("ask", "Hydrology", BASE_FLOW)
+    run("ask", "Hydrology", "--in", "1", LEANING)
+
+    assert rows(
+        library,
+        "SELECT messages.position, messages.question, understood_as.question FROM messages "
+        "LEFT JOIN understood_as ON understood_as.message_id = messages.id "
+        "ORDER BY messages.position",
+    ) == [(1, BASE_FLOW, None), (2, LEANING, LEANING_REWRITTEN)]
+
+
+def test_show_prints_the_rewritten_question_beside_the_typed_one_where_they_differ(
+    run, hydrology, library: Path
+):
+    run("ask", "Hydrology", BASE_FLOW)
+    followed = run("ask", "Hydrology", "--in", "1", LEANING)[1]
+    run("ask", "Hydrology", "--in", "1", SECOND)
+    ending = f"\n{follow_up(library, 'Hydrology', 1)}\n"
+
+    code, out, _ = run("show", "Hydrology", "1", generator=never)
+
+    assert code == 0
+    assert out.count("Understood as:") == 1
+    assert f"\nQuestion 2: {LEANING}\nUnderstood as: {LEANING_REWRITTEN}\n\nGROUNDED:" in out
+    assert followed.removesuffix(ending).removeprefix(
+        f"\nUnderstood as: {LEANING_REWRITTEN}\n"
+    ) in (out)
+    assert f"\nQuestion 1: {BASE_FLOW}\n\nGROUNDED:" in out
+    assert f"\nQuestion 3: {SECOND}\n\nGROUNDED:" in out
+
+
+def test_a_follow_up_whose_rewrite_fails_gets_no_answer_and_is_not_saved(
+    run, hydrology, library: Path
+):
+    run("ask", "Hydrology", BASE_FLOW)
+
+    code, out, _ = run("ask", "Hydrology", "--in", "1", LEANING, generator=Failing)
+
+    assert (code, out) == (1, f"\nERROR: no answer.\n\n{NOT_SIGNED_IN}\n")
+    assert rows(library, "SELECT question FROM messages") == [(BASE_FLOW,)]
+
+
+def _version_4_library(path: Path, monkeypatch: pytest.MonkeyPatch, search_model) -> None:
+    with monkeypatch.context() as before_311:
+        before_311.setattr(schema, "VERSION", 4)
+        version_4 = tuple(s for s in schema.STATEMENTS if s != schema.UNDERSTOOD_AS)
+        before_311.setattr(schema, "STATEMENTS", version_4)
+        before_311.setattr(schema, "UPGRADES", {})
+        out = io.StringIO()
+        for argv in (
+            ("add-class", "Hydrology"),
+            ("import", "Hydrology", str(write_pdf(path.with_suffix(".pdf"), HYDROLOGY_PAGES))),
+            ("ask", "Hydrology", BASE_FLOW),
+        ):
+            code = cli.main(
+                [argv[0], "--library", str(path), *argv[1:]],
+                generator=StandInGeneration,
+                out=out,
+                err=out,
+            )
+            assert code == 0, out.getvalue()
+
+
+def test_a_version_4_library_keeps_its_conversations_and_takes_follow_ups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, search_model
+):
+    path = tmp_path / "tutor.sqlite3"
+    _version_4_library(path, monkeypatch, search_model)
+    assert rows(path, "PRAGMA user_version") == [(4,)]
+    kept = rows(path, "SELECT * FROM messages")
+
+    out = io.StringIO()
+    code = cli.main(
+        ["ask", "--library", str(path), "Hydrology", "--in", "1", LEANING],
+        generator=StandInGeneration,
+        out=out,
+        err=out,
+    )
+
+    assert code == 0, out.getvalue()
+    assert "Your library was upgraded to work with this version of the tutor." in out.getvalue()
+    assert f"\nUnderstood as: {LEANING_REWRITTEN}\n" in out.getvalue()
+    assert rows(path, "PRAGMA user_version") == [(5,)]
+    assert rows(path, "SELECT * FROM messages")[:1] == kept
+    with Library(path) as upgraded:
+        assert upgraded.check() == []
+
+
+class RewritesBadly(StandInGeneration):
+    def __init__(self) -> None:
+        self.rewrites = 0
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        if messages[0]["content"] == rewrite.SYSTEM_PROMPT:
+            self.rewrites += 1
+            return "How is base flow measured?\nI put base flow in place of 'it'."
+        return super().generate(messages)
+
+
+def test_a_rewrite_on_two_lines_gets_no_answer_and_nothing_is_saved(run, hydrology, library: Path):
+    run("ask", "Hydrology", BASE_FLOW)
+    model = RewritesBadly()
+
+    code, out, _ = run("ask", "Hydrology", "--in", "1", LEANING, generator=lambda: model)
+
+    assert (code, out) == (
+        1,
+        "\nERROR: no answer.\n"
+        "\nThe follow-up could not be made into a full question (the model's reply was more "
+        "than one line), so nothing was searched or saved. Ask it again, or type it as a full "
+        "question.\n",
+    )
+    assert model.rewrites == 1
+    assert rows(library, "SELECT question FROM messages") == [(BASE_FLOW,)]
+    assert rows(library, "SELECT count(*) FROM understood_as") == [(0,)]
+
+
+class BusyThenRewritesBadly(RewritesBadly):
+    def __init__(self) -> None:
+        super().__init__()
+        self.busy = False
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        if not self.busy:
+            self.busy = True
+            raise TransientGenerationError("overloaded")
+        return super().generate(messages)
+
+
+def test_after_a_busy_try_a_rewrite_on_two_lines_says_why_it_failed(run, hydrology):
+    run("ask", "Hydrology", BASE_FLOW)
+
+    code, out, _ = run("ask", "Hydrology", "--in", "1", LEANING, generator=BusyThenRewritesBadly)
+
+    assert code == 1
+    assert rewrite.SEVERAL_LINES in out
+    assert "overloaded" not in out

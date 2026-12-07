@@ -15,7 +15,7 @@ from typing import NoReturn, TextIO
 
 from gct.contracts import AskResult
 from gct.grounder.answer import GrounderState
-from gct.library.ask import ask, exchange
+from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
 from gct.library.importer import Imported, import_file
 from gct.library.store import Exchange, Library, LibraryClass, LibraryError
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
@@ -474,10 +474,12 @@ def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out
                 f"The class {target.name} has no files yet, so there is nothing to answer from. "
                 f"Add one with:\n  {_command('import', arguments.library, target.name, 'FILE')}"
             )
+        earlier: list[Exchange] = []
         if arguments.conversation is not None:
             _refuse_unknown_conversation(library, arguments.library, target, arguments.conversation)
+            earlier = library.conversation(target.id, arguments.conversation)
         model = _Watched(generator())
-        asked = ask(library, target.id, question, generator=model)
+        asked = ask(library, target.id, question, generator=model, earlier=earlier)
         if asked.result.state is GrounderState.ERROR:
             _print_failure(asked, model, out)
             return 1
@@ -514,16 +516,29 @@ def _refuse_unknown_conversation(
     )
 
 
+def _print_understood(understood_as: str | None, out: TextIO) -> None:
+    if understood_as is not None:
+        print(f"Understood as: {understood_as}", file=out)
+
+
 def _print_failure(asked: AskResult, model: _Watched, out: TextIO) -> None:
     result = asked.result
+    if asked.understood_as is not None:
+        print("", file=out)
+        _print_understood(asked.understood_as, out)
     print(f"\n{result.state.value}: {STATE_HEADINGS[result.state]}", file=out)
     failure = model.failure or (result.error and result.error.message)
+    if result.error is not None and result.error.kind == ERROR_KIND_REWRITE_UNUSABLE:
+        failure = result.error.message
     print(f"\n{failure}", file=out)
     if asked.notice:
         print(f"\n{asked.notice}", file=out)
 
 
 def _print_answer(saved: Exchange, notice: str | None, out: TextIO) -> None:
+    if saved.understood_as is not None:
+        print("", file=out)
+        _print_understood(saved.understood_as, out)
     _print_exchange(saved, out)
     if notice:
         print(f"\n{notice}", file=out)
@@ -601,6 +616,7 @@ def _show(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextI
     )
     for position, saved in enumerate(exchanges, start=1):
         print(f"\nQuestion {position}: {saved.question}", file=out)
+        _print_understood(saved.understood_as, out)
         _print_exchange(saved, out)
     print(f"\n{_follow_up(arguments.library, target, arguments.number)}", file=out)
     return 0

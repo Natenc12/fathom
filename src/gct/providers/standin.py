@@ -9,6 +9,15 @@ _WORD_RE = re.compile(r"[a-z0-9]+")
 _SOURCE_RE = re.compile(r"^\[S(?P<ordinal>\d+)\] \([^\n]*\)\n", re.M)
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
 _QUESTION_MARKER = "\n\nQUESTION\n"
+_EARLIER_HEADING = "EARLIER IN THIS CONVERSATION\n"
+_FOLLOW_UP_MARKER = "\n\nFOLLOW-UP\n"
+_EARLIER_QUESTION_RE = re.compile(r"^Question \d+: (?P<question>.*)$", re.M)
+_TOPIC_RE = re.compile(
+    r"^\s*(?:what|who|which|where|when|why|how)\s+\S+\s+(?:(?:the|a|an)\s+)?"
+    r"(?P<topic>.*?)[\s?.!]*$",
+    re.I,
+)
+_POINTING_BACK_RE = re.compile(r"\b(?:it|they|them|this)\b", re.I)
 _FILLER = frozenset(
     "what which when where were does that this with from have about there their they them "
     "into your".split()
@@ -30,6 +39,8 @@ class StandInGeneration:
     model_id = "standin-quoted-sentence-v1"
 
     def generate(self, messages: Sequence[Message]) -> str:
+        if messages[-1]["content"].startswith(_EARLIER_HEADING):
+            return self._rewrite(messages[-1]["content"])
         context, _, question = messages[-1]["content"].rpartition(_QUESTION_MARKER)
         asked = _content_words(question)
         gaps = f"COVERAGE: gaps: {' '.join(question.split()) or 'the question'}"
@@ -51,6 +62,15 @@ class StandInGeneration:
         if not cited:
             return gaps
         return "\n".join([*cited, "COVERAGE: complete"])
+
+    @staticmethod
+    def _rewrite(prompt: str) -> str:
+        earlier, _, follow_up = prompt.rpartition(_FOLLOW_UP_MARKER)
+        questions = _EARLIER_QUESTION_RE.findall(earlier)
+        topic = _TOPIC_RE.match(questions[-1]) if questions else None
+        if topic is None or not topic.group("topic"):
+            return follow_up
+        return _POINTING_BACK_RE.sub(topic.group("topic"), follow_up, count=1)
 
     @staticmethod
     def _sources(context: str) -> list[tuple[int, str]]:

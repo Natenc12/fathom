@@ -38,6 +38,8 @@ PPTX_SLIDES = [
 HYDROLOGY = "Hydrology"
 HISTORY = "History"
 COVERED = "What feeds the base flow of a river?"
+LEANING = "How is it measured?"
+LEANING_REWRITTEN = "How is base flow of a river measured?"
 LAST_PAGE = "What slows the recharge of the water table?"
 LEAGUE = "Who founded the Ostren League?"
 UNCITED = "The base flow of a river is fed by groundwater.\nCOVERAGE: complete"
@@ -139,6 +141,14 @@ class Drive:
     def ask_covered(self) -> None:
         _grounded(self.run("ask", HYDROLOGY, COVERED), f"{PDF}, page 2")
 
+    def ask_follow_up(self) -> None:
+        printed = self.run("ask", HYDROLOGY, "--in", "1", LEANING)
+        understood, _, answered = printed.partition("\n\n")
+        if understood != f"Understood as: {LEANING_REWRITTEN}":
+            raise StepFailed(f"Expected {LEANING!r} to be shown rewritten first, got:\n{printed}")
+        _grounded(answered, f"{PDF}, page 2")
+        _expect(self.run("show", HYDROLOGY, "1"), f"{LEANING}\nUnderstood as: {LEANING_REWRITTEN}")
+
     def ask_last_page(self) -> None:
         _grounded(self.run("ask", HYDROLOGY, LAST_PAGE), f"{PDF}, page 3")
 
@@ -209,6 +219,7 @@ def drive(out: TextIO | None = None) -> int:
                 ("import the PowerPoint", car.import_pptx),
                 ("list the library", car.list_library),
                 ("ask a covered question", car.ask_covered),
+                ("ask a follow-up that leans on the question before it", car.ask_follow_up),
                 ("ask a question only the PDF's last page answers", car.ask_last_page),
                 ("ask a question this class does not cover", car.ask_uncovered),
                 ("ask a question the slides cover", car.ask_slides),

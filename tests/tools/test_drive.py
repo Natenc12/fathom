@@ -21,7 +21,7 @@ import gct.library.cli as cli
 import gct.library.importer as importer
 import gct.search.passages as passages
 from gct.grounder.answer import GrounderState
-from gct.library import Library
+from gct.library import Library, rewrite
 from gct.providers import active
 from gct.providers.claude import ClaudeGeneration
 from gct.providers.standin import StandInGeneration
@@ -42,6 +42,7 @@ STEPS = [
     "import the PowerPoint",
     "list the library",
     "ask a covered question",
+    "ask a follow-up that leans on the question before it",
     "ask a question only the PDF's last page answers",
     "ask a question this class does not cover",
     "ask a question the slides cover",
@@ -102,7 +103,25 @@ def test_the_environment_cannot_point_the_drive_at_a_real_model(monkeypatch, cho
     code, lines = drive()
 
     assert (code, lines[-1]) == (0, "DRIVE PASSED")
-    assert len(asked) == 4
+    assert len(asked) == 6
+
+
+def test_a_follow_up_left_as_typed_fails_at_the_follow_up_step(monkeypatch):
+    real = StandInGeneration.generate
+    monkeypatch.setattr(
+        StandInGeneration,
+        "generate",
+        lambda self, messages: (
+            messages[-1]["content"].rpartition("\n")[2]
+            if messages[0]["content"] == rewrite.SYSTEM_PROMPT
+            else real(self, messages)
+        ),
+    )
+
+    code, lines = drive()
+
+    assert code == 1
+    assert lines[-1] == "DRIVE FAILED at: ask a follow-up that leans on the question before it"
 
 
 def test_search_leaking_another_classs_passages_fails_at_the_ask_step(monkeypatch):
