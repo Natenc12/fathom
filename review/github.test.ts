@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkState, factsFrom, mergedCheckFrom, pullRequestFrom } from "./github.ts";
+import { decideMerge } from "./gate.ts";
+import {
+	checkState,
+	factsFrom,
+	mergedCheckFrom,
+	pullRequestFrom,
+	pullRequestsToReviewAgain,
+	textHash,
+	roundFrom,
+	whyNotReview,
+	type Round,
+} from "./github.ts";
 
 function labelled(name: string, createdAt: string): unknown {
 	return { createdAt, label: { name } };
@@ -57,6 +68,11 @@ function runs(...entries: [string, string, string | null][]): unknown {
 const passed = runs(["check", "completed", "success"]);
 
 const mergedPassed = { result: "success", testedMain: "main1" };
+
+const judged = {
+	head: "abc123",
+	ticket: textHash("Show the total\n\n## Decisions\n- Totals are shown in euros."),
+};
 
 test("a pull request is read from GitHub's answer", () => {
 	assert.deepEqual(pullRequestFrom(answer({}, [ticket({})])), {
@@ -173,7 +189,7 @@ test("the state of the checks is read from the run named check", () => {
 test("the facts put the pull request and both sets of checks together", () => {
 	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
 
-	assert.deepEqual(factsFrom(pullRequest, "abc123", passed, runs(), mergedPassed, "main"), {
+	assert.deepEqual(factsFrom(pullRequest, "abc123", passed, runs(), mergedPassed, "main", judged), {
 		reviewedCommitIsNewest: true,
 		draft: false,
 		mergeable: "mergeable",
@@ -182,6 +198,7 @@ test("the facts put the pull request and both sets of checks together", () => {
 		mergedCheck: "success",
 		mainMovedSinceMergedCheck: false,
 		baseIsTheReviewedOne: true,
+		ticketsAreTheReviewedOnes: true,
 		tickets: [{ number: 12, signedOff: true, editedAfterSignOff: false }],
 	});
 });
@@ -190,7 +207,7 @@ test("a commit pushed after the review is noticed", () => {
 	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
 
 	assert.equal(
-		factsFrom(pullRequest, "older", passed, passed, mergedPassed, "main").reviewedCommitIsNewest,
+		factsFrom(pullRequest, "older", passed, passed, mergedPassed, "main", judged).reviewedCommitIsNewest,
 		false,
 	);
 });
@@ -199,7 +216,7 @@ test("checks that have not started on the newest commit count as still running",
 	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
 
 	assert.equal(
-		factsFrom(pullRequest, "abc123", runs(), passed, mergedPassed, "main").check,
+		factsFrom(pullRequest, "abc123", runs(), passed, mergedPassed, "main", judged).check,
 		"pending",
 	);
 });
@@ -220,7 +237,7 @@ test("a main branch that moved on after the merged checks ran is noticed", () =>
 	);
 
 	assert.equal(
-		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main")
+		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main", judged)
 			.mainMovedSinceMergedCheck,
 		true,
 	);
@@ -228,7 +245,7 @@ test("a main branch that moved on after the merged checks ran is noticed", () =>
 		factsFrom(pullRequest, "abc123", passed, passed, {
 			result: "success",
 			testedMain: "main2",
-		}, "main").mainMovedSinceMergedCheck,
+		}, "main", judged).mainMovedSinceMergedCheck,
 		false,
 	);
 });
@@ -237,11 +254,181 @@ test("a pull request retargeted after its review is noticed", () => {
 	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
 
 	assert.equal(
-		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "feature").baseIsTheReviewedOne,
+		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "feature", judged).baseIsTheReviewedOne,
 		false,
 	);
 	assert.equal(
-		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main").baseIsTheReviewedOne,
+		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main", judged).baseIsTheReviewedOne,
 		true,
 	);
+});
+
+function roundAnswer(overrides: Record<string, unknown>): unknown {
+	return {
+		data: {
+			repository: {
+				nameWithOwner: "owner/demo",
+				pullRequest: {
+					state: "OPEN",
+					isDraft: false,
+					isCrossRepository: false,
+					headRefOid: "abc123",
+					baseRefName: "main",
+					title: "Show the total",
+					body: "Closes #12",
+					comments: { nodes: [] },
+					closingIssuesReferences: {
+						nodes: [
+							{
+								number: 12,
+								repository: { nameWithOwner: "owner/demo" },
+								title: "Show the total",
+								body: "## Decisions\n- Totals are shown in euros.",
+								createdAt: "2026-01-01T09:00:00Z",
+								lastEditedAt: "2026-02-01T09:00:00Z",
+								userContentEdits: {
+									nodes: [
+										{ editedAt: "2026-01-01T09:00:00Z", diff: "## Decisions" },
+										{ editedAt: "2026-02-01T09:00:00Z", diff: "## Decisions\n- Totals are shown in euros." },
+									],
+								},
+							},
+						],
+					},
+					...overrides,
+				},
+			},
+		},
+	};
+}
+
+test("a round reads the pull request's state, its description, its tickets with their edits, and its comments", () => {
+	assert.deepEqual(roundFrom(roundAnswer({})), {
+		open: true,
+		draft: false,
+		fromHere: true,
+		newestCommit: "abc123",
+		baseBranch: "main",
+		description: "Show the total\n\nCloses #12",
+		body: "Closes #12",
+		ticketText: "Show the total\n\n## Decisions\n- Totals are shown in euros.",
+		tickets: [
+			{
+				number: 12,
+				body: "## Decisions\n- Totals are shown in euros.",
+				createdAt: "2026-01-01T09:00:00Z",
+				lastEditedAt: "2026-02-01T09:00:00Z",
+				edits: [
+					{ editedAt: "2026-02-01T09:00:00Z", body: "## Decisions\n- Totals are shown in euros." },
+					{ editedAt: "2026-01-01T09:00:00Z", body: "## Decisions" },
+				],
+			},
+		],
+		comments: [],
+	});
+});
+
+test("only a comment the Actions bot wrote counts as the reviewer's", () => {
+	const round = roundFrom(
+		roundAnswer({
+			comments: {
+				nodes: [
+					{ author: { login: "github-actions", __typename: "Bot" }, body: "the reviewer" },
+					{ author: { login: "github-actions", __typename: "User" }, body: "a person" },
+					{ author: { login: "someone-else", __typename: "Bot" }, body: "another bot" },
+					{ author: null, body: "a deleted account" },
+				],
+			},
+		}),
+	);
+
+	assert.deepEqual(round.comments, [
+		{ byReviewer: true, body: "the reviewer" },
+		{ byReviewer: false, body: "a person" },
+		{ byReviewer: false, body: "another bot" },
+		{ byReviewer: false, body: "a deleted account" },
+	]);
+});
+
+test("a pull request is reviewed only while it is open, ready, from this repository, into the branch the run was for, and at the commit the run was for", () => {
+	const round: Round = roundFrom(roundAnswer({}));
+
+	assert.equal(whyNotReview(round, "abc123", "main"), undefined);
+	assert.match(whyNotReview({ ...round, open: false }, "abc123", "main") ?? "", /not open/);
+	assert.match(whyNotReview({ ...round, draft: true }, "abc123", "main") ?? "", /draft/);
+	assert.match(whyNotReview({ ...round, fromHere: false }, "abc123", "main") ?? "", /another repository/);
+	assert.match(whyNotReview(round, "abc123", "release") ?? "", /merges into main, not release/);
+	assert.match(whyNotReview(round, "older", "main") ?? "", /A newer commit, abc123, .*the run for it reviews it/);
+});
+
+function ticketAnswer(pulls: unknown[]): unknown {
+	return {
+		data: {
+			repository: {
+				nameWithOwner: "owner/demo",
+				defaultBranchRef: { name: "main" },
+				issue: { closedByPullRequestsReferences: { nodes: pulls } },
+			},
+		},
+	};
+}
+
+function pull(overrides: Record<string, unknown>): unknown {
+	return {
+		number: 5,
+		state: "OPEN",
+		isDraft: false,
+		isCrossRepository: false,
+		baseRefName: "main",
+		headRefOid: "abc123",
+		repository: { nameWithOwner: "owner/demo" },
+		...overrides,
+	};
+}
+
+test("an edited ticket is reviewed again in each open, ready pull request from here into the default branch that closes it", () => {
+	assert.deepEqual(
+		pullRequestsToReviewAgain(
+			ticketAnswer([
+				pull({}),
+				pull({ number: 6, headRefOid: "def456" }),
+				pull({ number: 7, state: "MERGED" }),
+				pull({ number: 8, isDraft: true }),
+				pull({ number: 9, isCrossRepository: true }),
+				pull({ number: 10, baseRefName: "release" }),
+				pull({ number: 11, repository: { nameWithOwner: "owner/elsewhere" } }),
+			]),
+		),
+		[
+			{ number: 5, head: "abc123" },
+			{ number: 6, head: "def456" },
+		],
+	);
+	assert.deepEqual(pullRequestsToReviewAgain(ticketAnswer([])), []);
+	assert.throws(() => pullRequestsToReviewAgain({ data: { repository: null } }));
+});
+
+test("a pull request whose tickets are not the ones its passing review judged does not merge", () => {
+	const swapped = pullRequestFrom(
+		answer({}, [ticket({ number: 13, title: "Show the price", body: "## Decisions\n- Prices are shown in dollars." })]),
+	);
+	const reworded = pullRequestFrom(answer({}, [ticket({ body: "## Decisions\n- Totals are shown in dollars." })]));
+	const unchanged = pullRequestFrom(answer({}, [ticket({})]));
+	const facts = (pullRequest: typeof unchanged, reviewed: typeof judged) =>
+		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main", reviewed);
+
+	assert.equal(facts(unchanged, judged).ticketsAreTheReviewedOnes, true);
+	for (const [pullRequest, reviewed] of [
+		[swapped, judged],
+		[reworded, judged],
+		[pullRequestFrom(answer({}, [])), judged],
+		[unchanged, { ...judged, ticket: "" }],
+		[unchanged, { ...judged, head: "older" }],
+	] as const) {
+		const verdict = decideMerge(facts(pullRequest, reviewed));
+		assert.match(
+			verdict.kind === "builder" ? verdict.reasons.join(" ") : verdict.kind,
+			/The tickets it closes, or their text, are not what its review judged/,
+		);
+	}
 });

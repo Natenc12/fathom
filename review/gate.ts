@@ -17,6 +17,7 @@ export interface Facts {
 	mergedCheck: MergedCheck;
 	mainMovedSinceMergedCheck: boolean;
 	baseIsTheReviewedOne: boolean;
+	ticketsAreTheReviewedOnes: boolean;
 	tickets: Ticket[];
 }
 
@@ -59,6 +60,11 @@ function builderReasons(facts: Facts): string[] {
 	if (!facts.baseIsTheReviewedOne) {
 		reasons.push(
 			"Its base branch changed after the review, so the review judged it against another branch. Push again so it is reviewed against the branch it merges into.",
+		);
+	}
+	if (!facts.ticketsAreTheReviewedOnes) {
+		reasons.push(
+			"The tickets it closes, or their text, are not what its review judged, so nobody reviewed it against the tickets it would close. Push again, or change the line in its description that names the ticket. It merges only after a review that judged the tickets as they are now.",
 		);
 	}
 	if (facts.draft) {
