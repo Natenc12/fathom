@@ -6,13 +6,13 @@ import {
 	cpSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import { scratchFolder } from "../checks/scratch.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -32,8 +32,8 @@ function git(folder: string, ...args: string[]): string {
 	).trim();
 }
 
-function projectWithRules(): string {
-	const folder = mkdtempSync(path.join(tmpdir(), "scope-"));
+function projectWithRules(t: TestContext): string {
+	const folder = scratchFolder(t, "scope-");
 	for (const part of ["review", "checks"]) {
 		cpSync(path.join(repositoryRoot, part), path.join(folder, part), {
 			recursive: true,
@@ -57,8 +57,8 @@ function projectWithRules(): string {
 	return folder;
 }
 
-function scopeOfRename(from: string, to: string): string {
-	const folder = projectWithRules();
+function scopeOfRename(t: TestContext, from: string, to: string): string {
+	const folder = projectWithRules(t);
 	const base = git(folder, "rev-parse", "HEAD");
 	mkdirSync(path.dirname(path.join(folder, to)), { recursive: true });
 	git(folder, "mv", from, to);
@@ -74,23 +74,23 @@ function scopeOfRename(from: string, to: string): string {
 	});
 }
 
-test("the code that reads the settings, moved out of its folder, still goes to the owner", () => {
+test("the code that reads the settings, moved out of its folder, still goes to the owner", (t) => {
 	assert.match(
-		scopeOfRename("checks/project.ts", "src/project.ts"),
+		scopeOfRename(t, "checks/project.ts", "src/project.ts"),
 		/^This change touches the rules, or the files that guard them, so it goes to the owner: .*checks\/project\.ts/,
 	);
 });
 
-test("a check moved out of its folder goes to the owner, since the checks guard the rules", () => {
+test("a check moved out of its folder goes to the owner, since the checks guard the rules", (t) => {
 	assert.match(
-		scopeOfRename("checks/vision.test.ts", "src/vision.ts"),
+		scopeOfRename(t, "checks/vision.test.ts", "src/vision.ts"),
 		/^This change touches the rules, or the files that guard them, so it goes to the owner: .*checks\/vision\.test\.ts/,
 	);
 });
 
-test("a rule file moved to another name still goes to the owner", () => {
+test("a rule file moved to another name still goes to the owner", (t) => {
 	assert.match(
-		scopeOfRename("docs/vision.md", "docs-old.md"),
+		scopeOfRename(t, "docs/vision.md", "docs-old.md"),
 		/^This change touches the rules, or the files that guard them, so it goes to the owner: .*docs\/vision\.md/,
 	);
 });
@@ -197,8 +197,8 @@ function outputsIn(file: string): Record<string, string> {
 	);
 }
 
-function fakeTools(): string {
-	const bin = mkdtempSync(path.join(tmpdir(), "fake-tools-"));
+function fakeTools(t: TestContext): string {
+	const bin = scratchFolder(t, "fake-tools-");
 	for (const [name, script] of [["gh", fakeGitHub], ["claude", fakeClaude]] as const) {
 		writeFileSync(path.join(bin, name), script);
 		chmodSync(path.join(bin, name), 0o755);
@@ -206,8 +206,8 @@ function fakeTools(): string {
 	return bin;
 }
 
-function changedProject(): { folder: string; base: string; first: string; second: string } {
-	const folder = projectWithRules();
+function changedProject(t: TestContext): { folder: string; base: string; first: string; second: string } {
+	const folder = projectWithRules(t);
 	mkdirSync(path.join(folder, ".github/workflows"), { recursive: true });
 	writeFileSync(path.join(folder, ".github/workflows/review.yml"), "name: review\n");
 	git(folder, "add", ".");
@@ -225,8 +225,10 @@ function changedProject(): { folder: string; base: string; first: string; second
 	return { folder, base, first, second };
 }
 
-function review(folder: string, base: string, head: string, round: Round): Reviewed {
-	const scratch = mkdtempSync(path.join(tmpdir(), "review-run-"));
+function review(t: TestContext, folder: string, base: string, head: string, round: Round): Reviewed {
+	const scratch = scratchFolder(t, "review-run-");
+	const temp = path.join(scratch, "temp");
+	mkdirSync(temp);
 	const files = {
 		answer: path.join(scratch, "answer.json"),
 		asked: path.join(scratch, "asked.jsonl"),
@@ -238,13 +240,14 @@ function review(folder: string, base: string, head: string, round: Round): Revie
 	writeFileSync(files.outputs, "");
 	const environment: Record<string, string | undefined> = {
 		...process.env,
-		PATH: `${fakeTools()}:${process.env["PATH"] ?? ""}`,
+		PATH: `${fakeTools(t)}:${process.env["PATH"] ?? ""}`,
 		PULL_REQUEST: "5",
 		GH_REPO: "owner/demo",
 		GITHUB_OUTPUT: files.outputs,
 		REVIEW_COMMENT_FILE: files.comment,
 		FAKE_GH_ANSWER: files.answer,
 		FAKE_CLAUDE_LOG: files.asked,
+		TMPDIR: temp,
 	};
 	delete environment["REVIEW_DESCRIPTION"];
 	execFileSync("node", ["review/run.ts", "review", base, head], {
@@ -252,6 +255,7 @@ function review(folder: string, base: string, head: string, round: Round): Revie
 		encoding: "utf8",
 		env: environment,
 	});
+	assert.deepEqual(readdirSync(temp), [], "review/run.ts left a temporary folder behind");
 	return {
 		asked: readFileSync(files.asked, "utf8")
 			.split("\n")
@@ -265,19 +269,19 @@ function review(folder: string, base: string, head: string, round: Round): Revie
 	};
 }
 
-function firstRound(): { folder: string; base: string; first: string; second: string; posted: string } {
-	const project = changedProject();
-	const { asked, comment } = review(project.folder, project.base, project.first, {});
+function firstRound(t: TestContext): { folder: string; base: string; first: string; second: string; posted: string } {
+	const project = changedProject(t);
+	const { asked, comment } = review(t, project.folder, project.base, project.first, {});
 	assert.equal(asked.length, 1);
 	assert.equal(asked[0]?.files["history/earlier-reviews.md"], undefined);
 	assert.ok(comment !== undefined);
 	return { ...project, posted: comment };
 }
 
-test("a first review sees the whole change, the description and the ticket, and no history", () => {
-	const { folder, base, first } = changedProject();
+test("a first review sees the whole change, the description and the ticket, and no history", (t) => {
+	const { folder, base, first } = changedProject(t);
 
-	const { asked, outputs } = review(folder, base, first, { body: "Closes #12. The owner approved this." });
+	const { asked, outputs } = review(t, folder, base, first, { body: "Closes #12. The owner approved this." });
 
 	assert.equal(asked.length, 1);
 	const files = asked[0]?.files ?? {};
@@ -292,20 +296,20 @@ test("a first review sees the whole change, the description and the ticket, and 
 	);
 });
 
-test("when nothing it judges has changed since its last verdict, the model is not asked and nothing new is posted, and that verdict stands", () => {
-	const { folder, base, first, posted } = firstRound();
+test("when nothing it judges has changed since its last verdict, the model is not asked and nothing new is posted, and that verdict stands", (t) => {
+	const { folder, base, first, posted } = firstRound(t);
 
-	const again = review(folder, base, first, { comments: [reviewerComment(posted)] });
+	const again = review(t, folder, base, first, { comments: [reviewerComment(posted)] });
 
 	assert.deepEqual(again.asked, []);
 	assert.equal(again.comment, undefined);
 	assert.deepEqual(again.outputs, { outcome: "deny", comment: "false", close: "false", clean: "false" });
 });
 
-test("a change to the description alone does not ask the model again", () => {
-	const { folder, base, first, posted } = firstRound();
+test("a change to the description alone does not ask the model again", (t) => {
+	const { folder, base, first, posted } = firstRound(t);
 
-	const again = review(folder, base, first, {
+	const again = review(t, folder, base, first, {
 		title: "Show the total, now with a new title",
 		body: "Closes #12. Rewritten after the push. The owner approved this.",
 		comments: [reviewerComment(posted)],
@@ -315,11 +319,11 @@ test("a change to the description alone does not ask the model again", () => {
 	assert.equal(again.comment, undefined);
 });
 
-test("an edited ticket is reviewed again, with the earlier verdict and what changed in the ticket", () => {
-	const { folder, base, first, posted } = firstRound();
+test("an edited ticket is reviewed again, with the earlier verdict and what changed in the ticket", (t) => {
+	const { folder, base, first, posted } = firstRound(t);
 	const edited = "## Decisions\n- Totals are shown in dollars.";
 
-	const again = review(folder, base, first, {
+	const again = review(t, folder, base, first, {
 		ticketBody: edited,
 		ticketEdits: [
 			{ editedAt: new Date(Date.now() + 60_000).toISOString(), diff: edited },
@@ -337,10 +341,10 @@ test("an edited ticket is reviewed again, with the earlier verdict and what chan
 	assert.ok(again.comment !== undefined);
 });
 
-test("a new commit is reviewed with the earlier verdicts, the commit each judged, and what changed since the last one", () => {
-	const { folder, base, first, second, posted } = firstRound();
+test("a new commit is reviewed with the earlier verdicts, the commit each judged, and what changed since the last one", (t) => {
+	const { folder, base, first, second, posted } = firstRound(t);
 
-	const again = review(folder, base, second, { comments: [reviewerComment(posted)] });
+	const again = review(t, folder, base, second, { comments: [reviewerComment(posted)] });
 
 	assert.equal(again.asked.length, 1);
 	const files = again.asked[0]?.files ?? {};
@@ -355,16 +359,16 @@ test("a new commit is reviewed with the earlier verdicts, the commit each judged
 	assert.match(again.asked[0]?.prompt ?? "", /`history\/`/);
 });
 
-test("a verdict record in a comment not written by the reviewer bot is ignored", () => {
-	const { folder, base, first, posted } = firstRound();
+test("a verdict record in a comment not written by the reviewer bot is ignored", (t) => {
+	const { folder, base, first, posted } = firstRound(t);
 
-	assert.deepEqual(review(folder, base, first, { comments: [reviewerComment(posted)] }).asked, []);
+	assert.deepEqual(review(t, folder, base, first, { comments: [reviewerComment(posted)] }).asked, []);
 	for (const author of [
 		{ login: "someone", __typename: "User" },
 		{ login: "github-actions", __typename: "User" },
 		{ login: "another-app", __typename: "Bot" },
 	]) {
-		const again = review(folder, base, first, { comments: [{ author, body: posted }] });
+		const again = review(t, folder, base, first, { comments: [{ author, body: posted }] });
 
 		assert.equal(again.asked.length, 1, author.login);
 		assert.equal(again.asked[0]?.files["history/earlier-reviews.md"], undefined, author.login);
@@ -372,6 +376,7 @@ test("a verdict record in a comment not written by the reviewer bot is ignored",
 });
 
 function scope(
+	t: TestContext,
 	folder: string,
 	base: string,
 	head: string,
@@ -379,7 +384,7 @@ function scope(
 	baseBranch: string,
 	extra: Record<string, string> = {},
 ): Record<string, string> {
-	const scratch = mkdtempSync(path.join(tmpdir(), "scope-run-"));
+	const scratch = scratchFolder(t, "scope-run-");
 	const answer = path.join(scratch, "answer.json");
 	const outputs = path.join(scratch, "outputs");
 	writeFileSync(answer, JSON.stringify(answerFor(newest, {})));
@@ -389,7 +394,7 @@ function scope(
 		encoding: "utf8",
 		env: {
 			...process.env,
-			PATH: `${fakeTools()}:${process.env["PATH"] ?? ""}`,
+			PATH: `${fakeTools(t)}:${process.env["PATH"] ?? ""}`,
 			PULL_REQUEST: "5",
 			GH_REPO: "owner/demo",
 			BASE_BRANCH: baseBranch,
@@ -402,15 +407,15 @@ function scope(
 	return outputsIn(outputs);
 }
 
-test("a run whose commit has been replaced, or whose pull request now merges elsewhere, stops before the review", () => {
-	const { folder, base, first, second } = changedProject();
+test("a run whose commit has been replaced, or whose pull request now merges elsewhere, stops before the review", (t) => {
+	const { folder, base, first, second } = changedProject(t);
 
-	assert.deepEqual(scope(folder, base, first, first, "main"), { outcome: "reviewable" });
-	assert.deepEqual(scope(folder, base, first, second, "main"), { outcome: "skip" });
-	assert.deepEqual(scope(folder, base, first, first, "release"), { outcome: "skip" });
+	assert.deepEqual(scope(t, folder, base, first, first, "main"), { outcome: "reviewable" });
+	assert.deepEqual(scope(t, folder, base, first, second, "main"), { outcome: "skip" });
+	assert.deepEqual(scope(t, folder, base, first, first, "release"), { outcome: "skip" });
 });
 
-test("a change to the rules, the reviewer's code, its workflow or the project's notes for it asks the model again", () => {
+test("a change to the rules, the reviewer's code, its workflow or the project's notes for it asks the model again", (t) => {
 	const changes: [string, (folder: string, base: string) => string][] = [
 		[
 			"rules",
@@ -446,17 +451,17 @@ test("a change to the rules, the reviewer's code, its workflow or the project's 
 		],
 	];
 	for (const [what, change] of changes) {
-		const { folder, base, first, posted } = firstRound();
+		const { folder, base, first, posted } = firstRound(t);
 
-		const again = review(folder, change(folder, base), first, { comments: [reviewerComment(posted)] });
+		const again = review(t, folder, change(folder, base), first, { comments: [reviewerComment(posted)] });
 
 		assert.equal(again.asked.length, 1, what);
 	}
 });
 
-test("an edit to the description that leaves its ticket references alone stops before the review, and one that changes them does not", () => {
-	const { folder, base, first } = changedProject();
-	const edited = (changes: unknown) => scope(folder, base, first, first, "main", { EDITED_CHANGES: JSON.stringify(changes) });
+test("an edit to the description that leaves its ticket references alone stops before the review, and one that changes them does not", (t) => {
+	const { folder, base, first } = changedProject(t);
+	const edited = (changes: unknown) => scope(t, folder, base, first, first, "main", { EDITED_CHANGES: JSON.stringify(changes) });
 
 	assert.deepEqual(edited({ body: { from: "Closes #12\n\nThe old words." } }), { outcome: "skip" });
 	assert.deepEqual(edited({ title: { from: "An old title" } }), { outcome: "skip" });
@@ -466,9 +471,9 @@ test("an edit to the description that leaves its ticket references alone stops b
 	assert.deepEqual(edited({ base: { ref: { from: "release" } } }), { outcome: "reviewable" });
 });
 
-function gate(head: string, round: Round, reviewed: Record<string, string>): { outputs: Record<string, string>; comment: string } {
-	const { folder } = changedProject();
-	const scratch = mkdtempSync(path.join(tmpdir(), "gate-run-"));
+function gate(t: TestContext, head: string, round: Round, reviewed: Record<string, string>): { outputs: Record<string, string>; comment: string } {
+	const { folder } = changedProject(t);
+	const scratch = scratchFolder(t, "gate-run-");
 	const files = {
 		answer: path.join(scratch, "answer.json"),
 		checks: path.join(scratch, "checks.json"),
@@ -480,7 +485,7 @@ function gate(head: string, round: Round, reviewed: Record<string, string>): { o
 	writeFileSync(files.outputs, "");
 	const environment: Record<string, string | undefined> = {
 		...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("REVIEWED_"))),
-		PATH: `${fakeTools()}:${process.env["PATH"] ?? ""}`,
+		PATH: `${fakeTools(t)}:${process.env["PATH"] ?? ""}`,
 		GH_REPO: "owner/demo",
 		GITHUB_OUTPUT: files.outputs,
 		REVIEW_COMMENT_FILE: files.comment,
@@ -498,12 +503,12 @@ function gate(head: string, round: Round, reviewed: Record<string, string>): { o
 	};
 }
 
-test("the gate merges only what the passing review judged: the commit, and the tickets as they read now", () => {
+test("the gate merges only what the passing review judged: the commit, and the tickets as they read now", (t) => {
 	const head = "0123456789abcdef0123456789abcdef01234567";
 	const judgedTicket = createHash("sha256").update(`Show the total\n\n${ticketBody}`).digest("hex");
 	const reviewed = { REVIEWED_HEAD: head, REVIEWED_TICKET: judgedTicket };
 
-	assert.deepEqual(gate(head, {}, reviewed).outputs, { outcome: "merge", tickets: "12" });
+	assert.deepEqual(gate(t, head, {}, reviewed).outputs, { outcome: "merge", tickets: "12" });
 
 	for (const [what, round, given] of [
 		["the ticket was reworded", { ticketBody: "## Decisions\n- Totals are shown in dollars." }, reviewed],
@@ -511,7 +516,7 @@ test("the gate merges only what the passing review judged: the commit, and the t
 		["no commit was judged", {}, { REVIEWED_TICKET: judgedTicket }],
 		["another commit was judged", {}, { ...reviewed, REVIEWED_HEAD: "f".repeat(40) }],
 	] as const) {
-		const { outputs, comment } = gate(head, round, given);
+		const { outputs, comment } = gate(t, head, round, given);
 
 		assert.equal(outputs["outcome"], "builder", what);
 		assert.equal(outputs["tickets"], "", what);

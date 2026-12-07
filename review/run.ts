@@ -3,14 +3,13 @@ import {
 	appendFileSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { readSettings } from "../checks/project.ts";
+import { inScratchFolder } from "../checks/scratch.ts";
 import { decideMerge, gateComment, neverSettled, type Verdict } from "./gate.ts";
 import {
 	editLeavesTicketsAlone,
@@ -171,8 +170,7 @@ interface Material {
 	rules: [string, string][];
 }
 
-function layOutMaterial(head: string, material: Material): string {
-	const folder = mkdtempSync(path.join(tmpdir(), "review-"));
+function layOutMaterial(folder: string, head: string, material: Material): void {
 	const rulesFolder = path.join(folder, "rules");
 	const changeFolder = path.join(folder, "change");
 	mkdirSync(rulesFolder);
@@ -192,8 +190,6 @@ function layOutMaterial(head: string, material: Material): string {
 		maxBuffer: largeOutput,
 	});
 	execFileSync("tar", ["-x", "-C", changeFolder], { input: archive });
-
-	return folder;
 }
 
 function commitIsHere(commit: string): boolean {
@@ -212,16 +208,17 @@ function commitIsHere(commit: string): boolean {
 }
 
 function textDiff(before: string, after: string): string {
-	const folder = mkdtempSync(path.join(tmpdir(), "ticket-"));
-	writeFileSync(path.join(folder, "before"), `${before}\n`);
-	writeFileSync(path.join(folder, "after"), `${after}\n`);
-	try {
-		git("diff", "--no-index", "--no-color", "--unified=3", path.join(folder, "before"), path.join(folder, "after"));
-		return "";
-	} catch (error) {
-		const lines = outputOf(error).split("\n");
-		return lines.slice(lines.findIndex((line) => line.startsWith("@@"))).join("\n");
-	}
+	return inScratchFolder("ticket-", (folder) => {
+		writeFileSync(path.join(folder, "before"), `${before}\n`);
+		writeFileSync(path.join(folder, "after"), `${after}\n`);
+		try {
+			git("diff", "--no-index", "--no-color", "--unified=3", path.join(folder, "before"), path.join(folder, "after"));
+			return "";
+		} catch (error) {
+			const lines = outputOf(error).split("\n");
+			return lines.slice(lines.findIndex((line) => line.startsWith("@@"))).join("\n");
+		}
+	});
 }
 
 function sinceLastReview(last: Recorded | undefined, head: string): { note: string; diff: string | undefined } {
@@ -404,15 +401,17 @@ function review(base: string, head: string, forOwner: readonly string[]): void {
 		reportUnchanged(plan.recorded);
 		return;
 	}
-	const folder = layOutMaterial(head, material);
-	if (round !== undefined && earlier.length > 0) {
-		layOutHistory(folder, earlier, head, round);
-	}
-	report(decide(reviewFromAnswer(askReviewer(folder, forOwner)), forOwner), {
-		head,
-		inputs,
-		ticket: textHash(material.ticketText),
-		read,
+	inScratchFolder("review-", (folder) => {
+		layOutMaterial(folder, head, material);
+		if (round !== undefined && earlier.length > 0) {
+			layOutHistory(folder, earlier, head, round);
+		}
+		report(decide(reviewFromAnswer(askReviewer(folder, forOwner)), forOwner), {
+			head,
+			inputs,
+			ticket: textHash(material.ticketText),
+			read,
+		});
 	});
 }
 

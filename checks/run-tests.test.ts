@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { test, type TestContext } from "node:test";
+import { scratchFolder } from "./scratch.ts";
+
+const repositoryRoot = path.resolve(import.meta.dirname, "..");
+
+const runTests = path.join(repositoryRoot, "checks", "run-tests.ts");
+
+const runner = "node checks/run-tests.ts";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+test("the project's test script runs the tests through checks/run-tests.ts", () => {
+	const manifest: unknown = JSON.parse(readFileSync(path.join(repositoryRoot, "package.json"), "utf8"));
+	const scripts = isRecord(manifest) ? manifest["scripts"] : undefined;
+	const testScript = isRecord(scripts) ? scripts["test"] : undefined;
+
+	assert.ok(
+		testScript === runner || (typeof testScript === "string" && testScript.startsWith(`${runner} `)),
+		`package.json's "test" script must be "${runner}", followed by any arguments for node --test. It gives each run its own temp folder and deletes it afterwards, even when the run is stopped. Bare "node --test" leaves behind whatever the tests put in the temp folder.`,
+	);
+});
+
+interface Machine {
+	temp: string;
+	fixtures: string;
+	ready: string;
+}
+
+function machine(t: TestContext): Machine {
+	const root = scratchFolder(t, "run-tests-");
+	const temp = path.join(root, "temp");
+	const fixtures = path.join(root, "fixtures");
+	mkdirSync(temp);
+	mkdirSync(fixtures);
+	return { temp, fixtures, ready: path.join(root, "ready.json") };
+}
+
+function fixture(where: Machine, name: string, body: string): string {
+	const file = path.join(where.fixtures, `${name}.test.mjs`);
+	writeFileSync(
+		file,
+		[
+			'import { mkdirSync, writeFileSync } from "node:fs";',
+			'import { tmpdir } from "node:os";',
+			'import path from "node:path";',
+			'import { test } from "node:test";',
+			"",
+			body,
+			"",
+		].join("\n"),
+	);
+	return file;
+}
+
+const makesAFolderWithMkdir = `test("makes a folder with plain mkdir", () => {
+	const folder = path.join(tmpdir(), "made-with-mkdir");
+	mkdirSync(folder);
+	writeFileSync(path.join(folder, "left.txt"), "something\\n");
+	writeFileSync(process.env.READY_FILE, folder);
+});`;
+
+const waitsForever = `test("makes a folder, says it is ready, then waits", async () => {
+	mkdirSync(path.join(tmpdir(), "made-before-the-stop"));
+	writeFileSync(process.env.READY_FILE, JSON.stringify({ test: process.pid, runner: process.ppid }));
+	await new Promise((resolve) => setTimeout(resolve, 120_000));
+});`;
+
+function environment(where: Machine): NodeJS.ProcessEnv {
+	const outside = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "NODE_TEST_CONTEXT"));
+	return { ...outside, TMPDIR: where.temp, TMP: where.temp, TEMP: where.temp, READY_FILE: where.ready };
+}
+
+function runSync(where: Machine, ...files: string[]): number | null {
+	return spawnSync(process.execPath, [runTests, ...files], {
+		cwd: repositoryRoot,
+		env: environment(where),
+		stdio: "ignore",
+	}).status;
+}
+
+function leftIn(folder: string): string[] {
+	return readdirSync(folder, { recursive: true, encoding: "utf8" }).sort();
+}
+
+function leftBehind(where: Machine): string[] {
+	return leftIn(where.temp).filter((entry) => !/^test-runs[^/\\]*$/.test(entry));
+}
+
+function isAlive(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function stoppedRun(where: Machine, stop: (run: { pid: number }, ready: { test: number; runner: number }) => void): Promise<void> {
+	const run = spawn(process.execPath, [runTests, fixture(where, "waits", waitsForever)], {
+		cwd: repositoryRoot,
+		env: environment(where),
+		stdio: "ignore",
+	});
+	const ended = new Promise((resolve) => run.once("close", resolve));
+	for (let look = 0; !existsSync(where.ready); look += 1) {
+		assert.ok(look < 200, "the waiting test never said it was ready");
+		await sleep(50);
+	}
+	await sleep(100);
+	const ready: unknown = JSON.parse(readFileSync(where.ready, "utf8"));
+	assert.ok(isRecord(ready) && typeof ready["test"] === "number" && typeof ready["runner"] === "number");
+	assert.ok(run.pid !== undefined);
+	stop({ pid: run.pid }, { test: ready["test"], runner: ready["runner"] });
+	await ended;
+}
+
+test("a folder a test makes with plain mkdir in the temp folder is gone after the run", (t) => {
+	const where = machine(t);
+
+	assert.equal(runSync(where, fixture(where, "mkdir", makesAFolderWithMkdir)), 0);
+
+	const made = readFileSync(where.ready, "utf8");
+	assert.ok(made.startsWith(path.join(where.temp, "test-runs")), made);
+	assert.equal(existsSync(made), false);
+	assert.deepEqual(leftBehind(where), []);
+});
+
+test("a failing test fails the run, and a passing one passes it", (t) => {
+	const where = machine(t);
+
+	assert.equal(runSync(where, fixture(where, "fails", 'test("fails", () => { throw new Error("no"); });')), 1);
+	assert.equal(runSync(where, fixture(where, "passes", 'test("passes", () => {});')), 0);
+});
+
+test("a run stopped with SIGINT or SIGTERM stops its tests and leaves nothing in the temp folder", async (t) => {
+	for (const signal of ["SIGINT", "SIGTERM"] as const) {
+		const where = machine(t);
+		let testProcess = 0;
+
+		await stoppedRun(where, (run, ready) => {
+			testProcess = ready.test;
+			process.kill(run.pid, signal);
+		});
+
+		assert.deepEqual(leftBehind(where), [], signal);
+		await sleep(200);
+		assert.equal(isAlive(testProcess), false, signal);
+	}
+});
+
+test("a run killed outright leaves its folder, and the next run deletes it", async (t) => {
+	const where = machine(t);
+
+	await stoppedRun(where, (run, ready) => {
+		for (const pid of [run.pid, ready.runner, ready.test]) {
+			process.kill(pid, "SIGKILL");
+		}
+	});
+	assert.ok(leftBehind(where).some((entry) => entry.endsWith("made-before-the-stop")));
+
+	assert.equal(runSync(where, fixture(where, "passes", 'test("passes", () => {});')), 0);
+
+	assert.deepEqual(leftBehind(where), []);
+});

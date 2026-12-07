@@ -40,4 +40,6 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
-      - run: node --test
+      - run: node checks/run-tests.ts
+        env:
+          TMPDIR: ${{ runner.temp }}

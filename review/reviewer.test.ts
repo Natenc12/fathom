@@ -328,10 +328,56 @@ test("any other change is decided by the reviewer's findings alone, tests and se
 		const files = forTheOwner([file], settings);
 		assert.deepEqual(files, [], file);
 		assert.deepEqual(decide(reviewOf([]), files), { kind: "pass" }, file);
-		assert.deepEqual(decide(reviewOf([checkFinding]), files), { kind: "deny", close: false, findings: [checkFinding] }, file);
 		assert.deepEqual(decide(reviewOf([againstFinding]), files), { kind: "deny", close: true, findings: [againstFinding] }, file);
 		assert.deepEqual(decide(reviewOf([unsettledFinding]), files), { kind: "ask", findings: [unsettledFinding] }, file);
 	}
+});
+
+test("a weakened check goes to the owner, never back to the builder or the board, whatever else is found", () => {
+	for (const findings of [
+		[checkFinding],
+		[checkFinding, defectFinding],
+		[unsettledFinding, checkFinding],
+		[againstFinding, checkFinding],
+	]) {
+		assert.deepEqual(decide(reviewOf(findings), []), { kind: "owner", files: [], findings }, findings.map((finding) => finding.requirement).join(" "));
+		assert.equal(leavesNothingToFix(decide(reviewOf(findings), [])), false);
+	}
+	assert.deepEqual(decide(reviewOf([checkFinding]), ["docs/vision.md"]), {
+		kind: "owner",
+		files: ["docs/vision.md"],
+		findings: [checkFinding],
+	});
+});
+
+test("the owner is told a weakened check is theirs to accept, and the board is told not to record a decision for it", () => {
+	const text = comment(decide(reviewOf([checkFinding]), []));
+
+	assert.match(text, /^## Review: for the owner/);
+	assert.match(text, /weakens a check or lowers a quality bar/);
+	assert.match(text, /Only an \(owner\) decision in the ticket that names that check or bar accepts it\. A \(board\) decision does not, so the board does not record one: it brings this to the owner\./);
+	assert.match(text, /### Weakens a check/);
+	assert.match(text, /> checks\/romaji\.test\.ts:12/);
+	assert.doesNotMatch(text, /changes the rules, or the files that guard them/);
+	assert.doesNotMatch(text, /Fix them and push again/);
+	assert.doesNotMatch(comment(decide(reviewOf([defectFinding]), ["docs/vision.md"])), /lowers a quality bar/);
+});
+
+test("the reviewer is told only an (owner) decision settles a weakened check, and a (board) decision never does", () => {
+	const text = instructions(settings);
+	const checkLine = text.split("\n").find((line) => line.startsWith("- `check`")) ?? "";
+	const boardLine = text.split("\n").find((line) => line.startsWith("A decision marked (board)")) ?? "";
+
+	assert.match(checkLine, /a number a test pins set to a worse value/);
+	assert.match(checkLine, /a lowered threshold or floor/);
+	assert.match(checkLine, /Only an \(owner\) decision in the ticket that names that check or bar settles it\. A \(board\) decision never does: report it here even when a \(board\) decision states it, and never under `unsettled`\./);
+	assert.match(boardLine, /never settles a choice that weakens a check or lowers a quality bar/);
+});
+
+test("a board asked to settle a choice is told a weakened check is not one it can settle", () => {
+	const text = comment(decide(reviewOf([unsettledFinding]), []));
+
+	assert.match(text, /A change that weakens a check or lowers a quality bar is not the board's to settle: only an \(owner\) decision does, so bring it to the owner\./);
 });
 
 test("only a pass, or an owner's change with no findings, leaves nothing to fix", () => {
