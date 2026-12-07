@@ -289,7 +289,7 @@ def _exchange(saved: Exchange) -> Message:
         "asked_at": saved.asked_at.isoformat(),
         "understood_as": saved.understood_as,
         "state": saved.state.value,
-        "heading": cli.STATE_HEADINGS[saved.state],
+        "heading": cli.state_heading(saved.state),
         "nothing_matched": saved.nothing_matched,
         "answer": prose,
         "unchecked_because": list(saved.unchecked_because),
