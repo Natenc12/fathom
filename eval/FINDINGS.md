@@ -711,3 +711,41 @@ made the same words rarer and the order was the other way. Both pages are in the
 
 The stand-in's practice-exam score did not change: 61/100 passed and 63/70 citing an expected page,
 before and after.
+
+---
+
+## 2026-12-06 — three long practice pages, cut into several passages (#258)
+
+The practice course gains three pages of 405, 540 and 445 words (`Lecture 11 Snowmelt.pdf` pp. 1–2
+in HYD 210, `Reader Harbour Book.pdf` p. 1 in HIS 140), so each is cut into two or three passages at
+today's 250 words overlapping by 40. Three questions use them: s041 (its fact sits in the middle of
+one passage), s042 (its fact sits whole inside the overlap of two) and r031 (a refusal whose
+near-miss, the nightly mooring fee, sits on the long harbour page). Pinned in
+`tests/gct/eval/test_long_pages.py`.
+
+### Cutting at 120 words instead of 250 now changes what is sent for 68 of 103 questions
+Measured once in a scratch script with the stand-in, comparing every message sent to the model. On
+the course before #258 the same comparison changed 0 of 100: no page was longer than one passage.
+The 68 are not only the three new questions: the long pages' passages reach the top 5 for many
+older questions too.
+
+### Search by meaning finds 9 of the 20 questions in other words, down from 14
+| search | existing found (top 5) | the 20 in other words found |
+|---|---|---|
+| keyword (before #258) | 70 of 70 (69 at rank 1, s033 at rank 2) | 0 |
+| keyword (after) | 72 of 72 (71 at rank 1, s033 at rank 4) | 0 |
+| keyword + meaning (before #258) | 70 of 70 | 14 |
+| keyword + meaning (after) | 72 of 72 | **9** |
+
+Search and ranking did not change; only the course did. For the 20 questions in other words, the
+long pages' passages fill 39 of the 100 top-5 places (0 before), often the same page two or three
+times (the case #256 is about). w006, w010, w012, w013 and w015 lost their expected page that way.
+s033 dropped to rank 4 under keyword search because the harbour page mentions the League council.
+
+**What it means:** on a course with long pages, search by meaning favours long passages over
+short pages on loosely related questions. The 14 measured in #282 was on short pages only.
+
+### The stand-in: 63 of 103 passed, 65 of 72 citing an expected page
+The 100 older questions score exactly as before, question by question (61 passed, 63 of 70 cited).
+s041 and s042 pass with the right citation; r031 fails, because the stand-in matches words and the
+near-miss gives it some to match.

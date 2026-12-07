@@ -90,7 +90,7 @@ def test_the_stand_in_recording_matches_the_committed_one_byte_for_byte(replies,
 
     assert (replies / "standin.json").read_bytes() == COMMITTED.read_bytes()
     out = capsys.readouterr().out
-    assert "Questions: 100, of which 100 are still to record." in out
+    assert "Questions: 103, of which 103 are still to record." in out
     assert "Checked: it replays with no model and no misses." in out
     assert "git add replies/standin.json" in out
 
@@ -151,7 +151,7 @@ def test_an_interrupted_first_recording_carries_on_and_asks_nothing_twice(
         assert "Run the same command to carry on." in capsys.readouterr().out
     assert run_until(budget, UNLIMITED, ["--stand-in"]) == 0
 
-    assert budget.total == 100
+    assert budget.total == 103
     assert (replies / "standin.json").read_bytes() == COMMITTED.read_bytes()
     assert not (replies / "standin.json.draft").exists()
 
@@ -176,7 +176,7 @@ def test_an_interrupted_re_record_never_touches_the_finished_file_until_it_is_co
         assert (replies / "standin.json").read_text(encoding="utf-8") == TAMPERED
     assert run_until(budget, UNLIMITED, ["--stand-in", *runs[-1][1]]) == 0
 
-    assert budget.total == 100
+    assert budget.total == 103
     assert (replies / "standin.json").read_bytes() == COMMITTED.read_bytes()
 
 
@@ -192,8 +192,8 @@ def test_a_draft_made_under_different_instructions_is_not_reused(replies, monkey
     out = capsys.readouterr().out
     assert "no longer matches what the app sends now (s001: no recording" in out
     assert "so it was removed and a fresh one starts. Nothing in it is reused." in out
-    assert "of which 100 are still to record." in out
-    assert budget.total == 5 + 100
+    assert "of which 103 are still to record." in out
+    assert budget.total == 5 + 103
     assert (replies / "standin.json").read_bytes() != COMMITTED.read_bytes()
 
 
@@ -219,7 +219,7 @@ def test_a_busy_try_rescued_by_the_retry_is_recorded_and_the_run_goes_on(replies
     assert [(c.busy, c.reply is None) for c in recording.questions["s003"]][0] == (True, True)
     assert "rate limited" not in (replies / "standin.json").read_text(encoding="utf-8")
     assert len(recording.questions["s003"]) == 2
-    assert model.calls == 101
+    assert model.calls == 104
 
 
 def test_busy_on_both_tries_stops_the_run_and_that_question_is_not_saved(
@@ -300,11 +300,11 @@ def test_claude_signed_in_says_it_uses_the_plan_waits_for_enter_and_records(
     assert command.main([]) == 0
 
     out = capsys.readouterr().out
-    assert out.index("This uses your Claude plan") < out.index("[  1/100]")
+    assert out.index("This uses your Claude plan") < out.index("[  1/103]")
     assert prompts == ["\nPress Enter to start, or Ctrl-C to cancel. "]
     recording = Recording.read(replies / "claude.json")
     assert recording.setup.model_id == "claude-agent-sdk:sonnet"
-    assert len(recording.questions) == 100
+    assert len(recording.questions) == 103
 
 
 @pytest.mark.usefixtures("normal_checkout")

@@ -85,12 +85,12 @@ def test_the_word_check_catches_a_shared_stem():
     assert shared_search_words(question) == ['"lecturer"']
 
 
-def test_keyword_search_finds_every_existing_question_in_the_top_two():
-    assert len(EXISTING) == 70
+def test_keyword_search_ranks_every_existing_question_first_but_s033():
+    assert len(EXISTING) == 72
     passages = search_all(COURSE, EXISTING)
     ranks = {q.id: expected_placement(q.expected_sources, passages[q.id]).rank for q in EXISTING}
-    assert Counter(ranks.values()) == {1: 69, 2: 1}, PINNED
-    assert ranks["s033"] == 2, PINNED
+    assert Counter(ranks.values()) == {1: 71, 4: 1}, PINNED
+    assert ranks["s033"] == 4, PINNED
 
 
 def test_keyword_search_finds_none_of_the_new_questions():
@@ -118,4 +118,4 @@ def test_needs_the_model_search_by_meaning_finds_more_new_questions_than_keyword
     by_meaning = found(NEW, combined_search)
 
     assert by_keyword <= by_meaning
-    assert len(by_meaning) == 14, PINNED.replace("Keyword search", "Search")
+    assert len(by_meaning) == 9, PINNED.replace("Keyword search", "Search")
