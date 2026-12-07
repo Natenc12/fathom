@@ -50,7 +50,7 @@ from gct.eval.scoring import (
     split_sentences,
 )
 from gct.grounder import answer as grounder_answer
-from gct.grounder.answer import Coverage, GrounderResult, GrounderState, Integrity
+from gct.grounder.answer import Coverage, Failed, GrounderResult, GrounderState, Refusal
 from gct.providers.base import Message, TransientGenerationError
 
 # ADR 0023 §2's table, transcribed INDEPENDENTLY of the module's own dict. Writing the parameters
@@ -148,13 +148,8 @@ class TestScoreOnStateNeverCoverage:
         a better in-corpus pass rate AND a worse refusal rate off the same single misread. The
         rates are the artifact's whole output, so nothing downstream would catch it.
         """
-        result = GrounderResult(
-            state=GrounderState.REFUSAL,
-            answer_prose=None,
-            citations=[],
+        result = Refusal(
             coverage=Coverage(complete=True, gaps=[]),  # the incoherent-but-real combination
-            integrity=Integrity(ok=True, reasons=[]),
-            error=None,
         )
 
         assert result.coverage.complete is True  # the trap is really baited
@@ -1261,8 +1256,8 @@ class TestAttributionAcrossTheFiveStates:
         result = grounded("COVERAGE: gaps: nothing on quantum chromodynamics")
 
         assert result.state is GrounderState.REFUSAL
-        assert result.answer_prose is None
-        assert measure_attribution(result.answer_prose) is None
+        assert type(result) is Refusal
+        assert measure_attribution(None) is None
 
     def test_an_error_is_unmeasured(self):
         """Nothing was generated. An infra fact is not an attribution fact (ADR 0016) — the same
@@ -1270,7 +1265,8 @@ class TestAttributionAcrossTheFiveStates:
         result = grounded(TransientGenerationError("boom"), TransientGenerationError("again"))
 
         assert result.state is GrounderState.ERROR
-        assert measure_attribution(result.answer_prose) is None
+        assert type(result) is Failed
+        assert measure_attribution(None) is None
 
     def test_integrity_flagged_with_surviving_prose_is_measured(self):
         """ADR 0023 §1's independence principle, one layer down: retrieval counts on an ERRORed

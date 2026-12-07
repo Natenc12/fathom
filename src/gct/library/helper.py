@@ -9,9 +9,9 @@ from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import BinaryIO, TextIO
+from typing import BinaryIO, TextIO, assert_never
 
-from gct.grounder.answer import GrounderState
+from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
 from gct.library import cli
 from gct.library.ask import exchange
 from gct.library.store import Exchange, Library, LibraryClass, LibraryError
@@ -207,10 +207,16 @@ class Helper:
             asked, model = cli._asked(
                 library, self._place, target, question, conversation, self._generator
             )
-            if asked.result.state is GrounderState.ERROR:
-                printed = io.StringIO()
-                cli._print_failure(asked, model, printed)
-                return _Reply(ok=False, error=printed.getvalue().strip())
+            result = asked.result
+            match result:
+                case Failed():
+                    printed = io.StringIO()
+                    cli._print_failure(asked, result, model, printed)
+                    return _Reply(ok=False, error=printed.getvalue().strip())
+                case Grounded() | Partial() | Refusal() | IntegrityFlagged():
+                    pass
+                case _:
+                    assert_never(result)
             saved = exchange(asked, question, model.answered_by, cli.now())
             answered = {"class": target.name, "notice": asked.notice, **_exchange(saved)}
             try:

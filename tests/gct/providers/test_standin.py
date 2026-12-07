@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from gct.contracts import RetrievedChunk
-from gct.grounder.answer import GrounderState, answer
+from gct.grounder.answer import GrounderState, Refusal, answer
 from gct.library import Exchange, rewrite
 from gct.providers.claude import MODEL_ENV, ClaudeGeneration
 from gct.providers.standin import StandInGeneration
@@ -49,7 +49,7 @@ def test_an_uncovered_question_is_refused_with_no_citations():
         generator=StandInGeneration(),
     )
     assert result.state is GrounderState.REFUSAL
-    assert result.citations == []
+    assert type(result) is Refusal
 
 
 def test_stand_in_model_ids_can_never_be_mistaken_for_the_real_ones(monkeypatch):

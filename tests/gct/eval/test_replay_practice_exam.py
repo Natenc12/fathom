@@ -44,16 +44,18 @@ RE_RECORD = (
 )
 
 
+def shown(result):
+    fields = dataclasses.asdict(result)
+    for citation in fields.get("citations", []):
+        del citation["chunk_id"]
+    return type(result), fields
+
+
 def comparable(answers):
     """Everything an answer shows, by label, file and page; passage ids differ in every library."""
     return {
         question_id: (
-            asked.result.state,
-            asked.result.answer_prose,
-            [(c.label, c.file, c.page_or_slide) for c in asked.result.citations],
-            asked.result.coverage,
-            asked.result.integrity,
-            asked.result.error,
+            shown(asked.result),
             [(r.file, r.page_or_slide, r.text, r.score) for r in asked.retrieved],
             asked.retrieval_ran,
         )

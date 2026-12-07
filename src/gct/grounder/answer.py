@@ -4,14 +4,24 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import ClassVar, Literal
 
 from gct.contracts import RetrievedChunk
 from gct.providers.base import Generation, Message, TransientGenerationError
 
 MAX_GENERATION_ATTEMPTS = 2
 
-ERROR_KIND_PROVIDER_TRANSIENT = "provider_transient"
-ERROR_KIND_PROVIDER_TERMINAL = "provider_terminal"
+type ErrorKind = Literal[
+    "provider_transient",
+    "provider_terminal",
+    "unknown_class",
+    "unknown_document",
+    "search_failed",
+    "rewrite_unusable",
+]
+
+ERROR_KIND_PROVIDER_TRANSIENT: ErrorKind = "provider_transient"
+ERROR_KIND_PROVIDER_TERMINAL: ErrorKind = "provider_terminal"
 
 
 class GrounderState(StrEnum):
@@ -44,18 +54,48 @@ class Integrity:
 
 @dataclass(frozen=True)
 class GrounderError:
-    kind: str
+    kind: ErrorKind
     message: str
 
 
 @dataclass(frozen=True)
-class GrounderResult:
-    state: GrounderState
+class Grounded:
+    state: ClassVar[Literal[GrounderState.GROUNDED]] = GrounderState.GROUNDED
+    answer_prose: str
+    citations: list[Citation]
+    coverage: Coverage
+
+
+@dataclass(frozen=True)
+class Partial:
+    state: ClassVar[Literal[GrounderState.PARTIAL]] = GrounderState.PARTIAL
+    answer_prose: str
+    citations: list[Citation]
+    coverage: Coverage
+
+
+@dataclass(frozen=True)
+class Refusal:
+    state: ClassVar[Literal[GrounderState.REFUSAL]] = GrounderState.REFUSAL
+    coverage: Coverage
+
+
+@dataclass(frozen=True)
+class IntegrityFlagged:
+    state: ClassVar[Literal[GrounderState.INTEGRITY_FLAGGED]] = GrounderState.INTEGRITY_FLAGGED
     answer_prose: str | None
     citations: list[Citation]
     coverage: Coverage
     integrity: Integrity
-    error: GrounderError | None
+
+
+@dataclass(frozen=True)
+class Failed:
+    state: ClassVar[Literal[GrounderState.ERROR]] = GrounderState.ERROR
+    error: GrounderError
+
+
+type GrounderResult = Grounded | Partial | Refusal | IntegrityFlagged | Failed
 
 
 _SYSTEM_PROMPT = """You are a study tutor. You answer ONLY from the numbered course-material \
@@ -197,61 +237,29 @@ def _decide(parsed: _ParsedAnswer, citations: list[Citation]) -> GrounderResult:
         raise RuntimeError("_decide was handed an attempt with no parsed coverage marker")
 
     if not citations:
-        return GrounderResult(
-            state=GrounderState.REFUSAL,
-            answer_prose=None,
-            citations=[],
-            coverage=coverage,
-            integrity=Integrity(ok=True, reasons=[]),
-            error=None,
-        )
-
-    state = GrounderState.GROUNDED if coverage.complete else GrounderState.PARTIAL
-    return GrounderResult(
-        state=state,
-        answer_prose=parsed.prose or None,
-        citations=citations,
-        coverage=coverage,
-        integrity=Integrity(ok=True, reasons=[]),
-        error=None,
-    )
+        return Refusal(coverage=coverage)
+    if coverage.complete:
+        return Grounded(answer_prose=parsed.prose, citations=citations, coverage=coverage)
+    return Partial(answer_prose=parsed.prose, citations=citations, coverage=coverage)
 
 
-def _empty_retrieval_refusal() -> GrounderResult:
-    return GrounderResult(
-        state=GrounderState.REFUSAL,
-        answer_prose=None,
-        citations=[],
+def _empty_retrieval_refusal() -> Refusal:
+    return Refusal(
         coverage=Coverage(
             complete=False,
             gaps=["no course material was retrieved for this question"],
         ),
-        integrity=Integrity(ok=True, reasons=[]),
-        error=None,
-    )
-
-
-def _error(kind: str, message: str) -> GrounderResult:
-    return GrounderResult(
-        state=GrounderState.ERROR,
-        answer_prose=None,
-        citations=[],
-        coverage=Coverage(complete=False, gaps=[]),
-        integrity=Integrity(ok=True, reasons=[]),
-        error=GrounderError(kind=kind, message=message),
     )
 
 
 def _integrity_flagged(
     parsed: _ParsedAnswer, citations: list[Citation], reasons: list[str]
-) -> GrounderResult:
-    return GrounderResult(
-        state=GrounderState.INTEGRITY_FLAGGED,
+) -> IntegrityFlagged:
+    return IntegrityFlagged(
         answer_prose=parsed.prose or None,
         citations=citations,
         coverage=parsed.coverage or Coverage(complete=False, gaps=[]),
         integrity=Integrity(ok=False, reasons=reasons),
-        error=None,
     )
 
 
@@ -280,7 +288,9 @@ def answer(
             last_parsed, last_reasons = None, []
             continue
         except Exception as err:
-            return _error(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
+            return Failed(
+                GrounderError(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
+            )
 
         parsed = _parse(raw)
         reasons = _validate(parsed, len(sources))
@@ -291,8 +301,10 @@ def answer(
         last_transient = None
 
     if last_parsed is None:
-        return _error(
-            ERROR_KIND_PROVIDER_TRANSIENT,
-            f"generation failed after {MAX_GENERATION_ATTEMPTS} attempts: {last_transient}",
+        return Failed(
+            GrounderError(
+                ERROR_KIND_PROVIDER_TRANSIENT,
+                f"generation failed after {MAX_GENERATION_ATTEMPTS} attempts: {last_transient}",
+            )
         )
     return _integrity_flagged(last_parsed, _resolve(last_parsed.ordinals, sources), last_reasons)

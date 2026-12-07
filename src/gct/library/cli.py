@@ -11,10 +11,19 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NoReturn, TextIO
+from typing import NoReturn, TextIO, assert_never
 
 from gct.contracts import AskResult
-from gct.grounder.answer import _LABEL_RE, _MAX_LABEL_DIGITS, GrounderState
+from gct.grounder.answer import (
+    _LABEL_RE,
+    _MAX_LABEL_DIGITS,
+    Failed,
+    Grounded,
+    GrounderState,
+    IntegrityFlagged,
+    Partial,
+    Refusal,
+)
 from gct.ingest.parse import Read
 from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
 from gct.library.importer import Imported, import_file
@@ -478,9 +487,15 @@ def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out
         asked, model = _asked(
             library, arguments.library, target, question, arguments.conversation, generator
         )
-        if asked.result.state is GrounderState.ERROR:
-            _print_failure(asked, model, out)
-            return 1
+        result = asked.result
+        match result:
+            case Failed():
+                _print_failure(asked, result, model, out)
+                return 1
+            case Grounded() | Partial() | Refusal() | IntegrityFlagged():
+                pass
+            case _:
+                assert_never(result)
         saved = exchange(asked, question, model.answered_by, now())
         try:
             number = library.save_exchange(target.id, saved, conversation=arguments.conversation)
@@ -545,15 +560,14 @@ def _print_understood(understood_as: str | None, out: TextIO) -> None:
         print(f"Understood as: {understood_as}", file=out)
 
 
-def _print_failure(asked: AskResult, model: _Watched, out: TextIO) -> None:
-    result = asked.result
+def _print_failure(asked: AskResult, failed: Failed, model: _Watched, out: TextIO) -> None:
     if asked.understood_as is not None:
         print("", file=out)
         _print_understood(asked.understood_as, out)
-    print(f"\n{result.state.value}: {STATE_HEADINGS[result.state]}", file=out)
-    failure = model.failure or (result.error and result.error.message)
-    if result.error is not None and result.error.kind == ERROR_KIND_REWRITE_UNUSABLE:
-        failure = result.error.message
+    print(f"\n{failed.state.value}: {STATE_HEADINGS[failed.state]}", file=out)
+    failure = model.failure or failed.error.message
+    if failed.error.kind == ERROR_KIND_REWRITE_UNUSABLE:
+        failure = failed.error.message
     print(f"\n{failure}", file=out)
     if asked.notice:
         print(f"\n{asked.notice}", file=out)

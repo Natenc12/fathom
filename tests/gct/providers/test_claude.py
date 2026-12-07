@@ -408,10 +408,7 @@ def test_a_real_claude_answer_on_this_macs_login_is_cited(live_claude_generator)
     seconds = time.monotonic() - started
 
     print(f"\nstate: {result.state.value}  ({seconds:.1f} s)")
-    print(f"answer: {result.answer_prose}")
-    print(f"citations: {[(c.label, c.file, c.page_or_slide) for c in result.citations]}")
-    print(f"coverage: {result.coverage}")
-    print(f"integrity: {result.integrity}")
+    print(f"result: {result}")
     print(f"claude started with: {live_claude_generator.last_start}")
 
     assert live_claude_generator.last_start["apiKeySource"] == "none"
@@ -419,7 +416,6 @@ def test_a_real_claude_answer_on_this_macs_login_is_cited(live_claude_generator)
     assert live_claude_generator.last_start["mcp_servers"] == []
     assert live_claude_generator.last_start["skills"] == []
     assert result.state in (GrounderState.GROUNDED, GrounderState.PARTIAL)
-    assert result.integrity.ok
     assert result.citations
     assert {(c.file, c.page_or_slide) for c in result.citations} <= {
         (WATER.file, WATER.page_or_slide)
