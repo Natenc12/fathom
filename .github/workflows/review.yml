@@ -171,6 +171,9 @@ jobs:
         run: |
           gh pr merge "$PULL_REQUEST" --squash --match-head-commit "$HEAD"
           gh workflow run check.yml --ref "$BASE_BRANCH"
+          branch=$(gh pr view "$PULL_REQUEST" --json headRefName --jq .headRefName)
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" --silent ||
+            echo "::warning title=merge::Merged, but its branch $branch could not be deleted."
       - if: steps.gate.outputs.outcome != 'superseded'
         run: gh pr comment "$PULL_REQUEST" --body-file "$RUNNER_TEMP/gate-comment.md"
       - if: steps.gate.outputs.outcome == 'merge'
