@@ -128,15 +128,15 @@ def test_claude_totals_from_the_committed_recording_are_pinned_so_a_worse_one_fa
         "states": dict(Counter((r.expectation, r.state.name) for r in suite.results)),
     }
     assert replayed == {
-        "passed": (94, 100),
-        "cited": (70, 70),
+        "passed": (99, 103),
+        "cited": (72, 72),
         "forbidden": 0,
         "errors": 0,
         "states": {
-            ("answer", "GROUNDED"): 58,
+            ("answer", "GROUNDED"): 60,
             ("answer", "PARTIAL"): 2,
-            ("refuse", "REFUSAL"): 26,
-            ("refuse", "PARTIAL"): 4,
+            ("refuse", "REFUSAL"): 29,
+            ("refuse", "PARTIAL"): 2,
             ("partial", "PARTIAL"): 10,
         },
     }, CLAUDE_PINNED
