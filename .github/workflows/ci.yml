@@ -170,11 +170,7 @@ jobs:
       - name: Sync dependencies
         run: uv sync --extra dev
 
+      # With no spec files the shell passes the pattern on unexpanded, node --test matches no file,
+      # runs no test and passes.
       - name: Desktop window tests (every desktop/*.spec.ts)
-        run: |
-          specs=(desktop/*.spec.ts)
-          if [ -e "${specs[0]}" ]; then
-            node checks/run-tests.ts "${specs[@]}"
-          else
-            echo "There are no desktop window tests yet."
-          fi
+        run: node checks/run-tests.ts desktop/*.spec.ts
