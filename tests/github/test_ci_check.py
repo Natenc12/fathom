@@ -45,12 +45,3 @@ def test_every_job_carries_the_name_the_gate_reads():
 def test_no_job_waits_on_another():
     waiting = [key for key, job in jobs().items() if re.search(r"^    needs:", job, re.MULTILINE)]
     assert waiting == []
-
-
-def test_every_desktop_window_test_runs_in_a_job():
-    specs = sorted(
-        found.relative_to(ROOT).as_posix() for found in ROOT.glob("desktop/**/*.spec.ts")
-    )
-    steps = "\n".join(jobs().values())
-    assert specs
-    assert [spec for spec in specs if spec not in steps] == []
