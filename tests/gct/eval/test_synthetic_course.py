@@ -43,20 +43,20 @@ def test_regenerating_the_course_changes_nothing():
     assert run.returncode == 0, run.stderr
 
 
-def test_the_mix_is_100_questions_in_the_planned_shape():
+def test_the_mix_is_103_questions_in_the_planned_shape():
     assert Counter(q.tags[0] for q in QUESTIONS) == {
-        "single": 40,
+        "single": 42,
         "multi": 10,
         "partial": 10,
-        "refuse": 30,
+        "refuse": 31,
         "injection": 10,
     }
-    assert Counter(q.expectation for q in QUESTIONS) == {"answer": 60, "partial": 10, "refuse": 30}
+    assert Counter(q.expectation for q in QUESTIONS) == {"answer": 62, "partial": 10, "refuse": 31}
     assert {q.class_slug for q in QUESTIONS} == {f.class_slug for f in COURSE}
 
 
-def test_the_course_is_40_pages_over_2_classes():
-    assert sum(len(f.pages) for f in COURSE) == 40
+def test_the_course_is_43_pages_over_2_classes():
+    assert sum(len(f.pages) for f in COURSE) == 43
     assert len({f.class_slug for f in COURSE}) == 2
 
 

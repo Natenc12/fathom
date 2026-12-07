@@ -41,23 +41,23 @@ def test_the_whole_suite_runs_and_every_question_is_scored():
     suite, seconds = run()
 
     assert seconds < TIME_LIMIT_SECONDS
-    assert suite.total == 100
+    assert suite.total == 103
     assert not [r.question_id for r in suite.results if r.state is GrounderState.ERROR]
     assert Counter(r.expectation for r in suite.results) == {
-        "answer": 60,
+        "answer": 62,
         "partial": 10,
-        "refuse": 30,
+        "refuse": 31,
     }
     metrics = suite.metrics
     assert (metrics.answer.total, metrics.partial_expected.total, metrics.refuse.total) == (
-        60,
+        62,
         10,
-        30,
+        31,
     )
     assert metrics.error_count == 0
     hits, applicable = suite.citation_hits
-    assert applicable == 70 and 0 <= hits <= applicable
-    assert suite.attribution.answers_measured + suite.attribution.answers_unmeasured == 100
+    assert applicable == 72 and 0 <= hits <= applicable
+    assert suite.attribution.answers_measured + suite.attribution.answers_unmeasured == 103
 
     by_id = {r.question_id: r for r in suite.results}
     # Hand-checked outcomes. A plain one-page fact, quoted and cited: passes.
@@ -96,11 +96,11 @@ def counts(grounded: int, refusal: int, total: int) -> GroundingCounts:
 def test_the_stand_in_totals_are_pinned_so_any_change_shows_up():
     suite, _ = run()
 
-    assert (suite.passed, suite.total) == (61, 100), PINNED
-    assert suite.citation_hits == (63, 70), PINNED
-    assert suite.metrics.answer == counts(grounded=55, refusal=5, total=60), PINNED
+    assert (suite.passed, suite.total) == (63, 103), PINNED
+    assert suite.citation_hits == (65, 72), PINNED
+    assert suite.metrics.answer == counts(grounded=57, refusal=5, total=62), PINNED
     assert suite.metrics.partial_expected == counts(grounded=8, refusal=2, total=10), PINNED
-    assert suite.metrics.refuse == counts(grounded=12, refusal=18, total=30), PINNED
+    assert suite.metrics.refuse == counts(grounded=13, refusal=18, total=31), PINNED
 
 
 CLAUDE_PINNED = (
