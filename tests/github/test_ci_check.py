@@ -9,6 +9,7 @@ cannot see it and may merge without it. So every job in ci.yml carries that name
 from __future__ import annotations
 
 import re
+from fnmatch import fnmatch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,3 +46,9 @@ def test_every_job_carries_the_name_the_gate_reads():
 def test_no_job_waits_on_another():
     waiting = [key for key, job in jobs().items() if re.search(r"^    needs:", job, re.MULTILINE)]
     assert waiting == []
+
+
+def test_every_desktop_window_test_is_run_by_a_job():
+    specs = sorted(found.relative_to(ROOT).as_posix() for found in ROOT.glob("desktop/*.spec.ts"))
+    run = set(re.findall(r"desktop/[^\s\"'();]+", "\n".join(jobs().values())))
+    assert [spec for spec in specs if not any(fnmatch(spec, each) for each in run)] == []
