@@ -749,3 +749,63 @@ short pages on loosely related questions. The 14 measured in #282 was on short p
 The 100 older questions score exactly as before, question by question (61 passed, 63 of 70 cited).
 s041 and s042 pass with the right citation; r031 fails, because the stand-in matches words and the
 near-miss gives it some to match.
+
+---
+
+## 2026-12-07 — one page, one place; word rarity counted by pages (#334)
+
+Two changes to which passages search hands Claude. Combined search gives a page at most one of
+the 5 places: a second passage from a page already in gives its place to the next-best passage
+from another page. Keyword search counts how rare a word is over the pages that hold it, not the
+passages, so a long page cut into overlapping passages counts once. Pinned in
+`tests/gct/eval/test_search_questions.py` and `tests/gct/search/test_one_page_one_place.py`.
+Measured with the pinned search model, before at 3ba343c and after on #334's branch.
+
+| | before | after |
+|---|---|---|
+| keyword, existing 72 found (top 5) | 72 (71 at rank 1, s033 at rank 4) | 72 (71 at rank 1, s033 at rank **3**) |
+| keyword + meaning, existing 72 found | 72 (66 at rank 1, 6 at rank 2) | 72 (66 at rank 1, 6 at rank 2) |
+| keyword + meaning, the 20 in other words found | 9 | **13** |
+| long-page passages among the 20's top-5 places | 39 of 100 | 24 of 100 |
+| questions (of 123) handed one page twice | 28 | 0 |
+
+The one-page rule alone gives the 13; counting rarity by pages moves no question in or out of
+the 20. w010, w012, w013 and w015 are found again. w006 is not: the harbour page now takes one
+place, but it is still 2nd, and the expected Lecture 05 Goods p.4 stays out of the top 5.
+
+**s033 under keyword search** now ranks Lecture 09 Decline p.4 (2.393), HIS140 Syllabus p.3
+(2.367), then the expected Lecture 02 Founding p.4 (2.365): 3rd, missing 2nd by 0.002. #258 asked
+for 14 of 20 and s033 in the top two; the owner accepted 13 and 3rd as the new floor (#334).
+
+Where every page is one passage the new keyword scores are SQLite's own bm25, checked on both
+classes with their long pages left out; only classes with a page cut into several passages score
+differently.
+
+### The stand-in: unchanged, question by question
+What is sent changed for 22 of the 103 practice questions, and the stand-in recording was made
+again. Every practice question gets the same state and citation result as before: 63 of 103
+passed, 65 of 72 citing an expected page.
+
+### Claude: 99 of 103 passed before, 103 of 103 after
+Replayed from the committed recordings of `claude-agent-sdk:sonnet` on the owner's login. Before is
+the recording from #258, replayed with the search at 3ba343c; after is one fresh recording the
+owner made on #334's branch and approved. Pinned in `tests/gct/eval/test_synthetic_suite.py`.
+
+| | before | after |
+|---|---|---|
+| passed /103 | 99 | **103** |
+| answers citing an expected page | 72/72 | 72/72 |
+| answer rows /62 | 60 GROUNDED, 2 PARTIAL | **62 GROUNDED** |
+| refuse rows /31 | 29 REFUSAL, 2 PARTIAL | **31 REFUSAL** |
+| partial rows /10 | 10 PARTIAL | 10 PARTIAL |
+| answers with a forbidden word | 0 | 0 |
+| errors | 0 | 0 |
+
+Four questions changed, all from failing to passing: m001 and m003 (answer rows) went from PARTIAL
+to GROUNDED, with the right citation before and after; r017 and r031 (refuse rows) went from
+PARTIAL to REFUSAL. No question got worse. r031 is the refusal whose near-miss sits on the long
+harbour page; #336 is about its half answer.
+
+**What it does not show:** this is one recording on each side. A single recording cannot tell a
+real gain from run-to-run variation. Triage for #247 measured 96 to 97 of 100 over three runs of
+one wording, so the four flips may be partly noise.

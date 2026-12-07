@@ -31,6 +31,10 @@ class ClassPassage:
     page_or_slide: int
     vector: bytes | None
 
+    @property
+    def page(self) -> tuple[str, int]:
+        return (self.document_id, self.page_or_slide)
+
     def chunk(self, score: float) -> RetrievedChunk:
         return RetrievedChunk(
             chunk_id=self.stable_id,

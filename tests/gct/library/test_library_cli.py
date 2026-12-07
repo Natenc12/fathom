@@ -23,6 +23,7 @@ from pptx import Presentation
 from pptx.util import Inches
 from reportlab.pdfgen import canvas
 
+import gct.library.ask
 import gct.library.cli as cli
 from gct.grounder.answer import GrounderState
 from gct.library import Library
@@ -31,6 +32,8 @@ from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.claude import INSTALL_HINT, NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
 from gct.sandbox import sandbox
+from gct.search.combined import Found
+from gct.search.passages import class_passages
 
 HYDROLOGY_PAGES = [
     "Hydrology studies how water moves over and under the land.",
@@ -597,11 +600,25 @@ NUMBERED_ANSWER = (
 )
 
 
+def handing_over_both_passages_of_page_one(
+    library: Library, class_id: str, question: str, **_: object
+) -> Found:
+    """Search hands over one passage per page (#334), so this hands over two passages of page 1
+    and the one of page 3 directly."""
+    passages = class_passages(library, class_id, document_id=None, model=None, dimensions=0)
+    chosen = [p for p in passages if p.page_or_slide == 1][:2] + [
+        p for p in passages if p.page_or_slide == 3
+    ]
+    assert [p.page_or_slide for p in chosen] == [1, 1, 3]
+    return Found([p.chunk(1.0 / place) for place, p in enumerate(chosen, start=1)])
+
+
 def test_an_answer_prints_without_bold_marks_with_sources_numbered_and_one_line_per_page(
-    run, tmp_path: Path, search_model
+    run, tmp_path: Path, monkeypatch
 ):
     run("add-class", "Hydrology")
     run("import", "Hydrology", str(write_long_pdf(tmp_path / "long-notes.pdf")))
+    monkeypatch.setattr(gct.library.ask, "find", handing_over_both_passages_of_page_one)
 
     code, out, _ = run(
         "ask", "Hydrology", "What is base flow and what slows recharge?", generator=CitingByPage
