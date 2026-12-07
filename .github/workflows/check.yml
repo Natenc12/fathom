@@ -37,9 +37,17 @@ jobs:
         with:
           node-version: 26
           cache: ${{ !inputs.head && 'npm' || '' }}
+      - uses: astral-sh/setup-uv@v5
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
       - run: node checks/run-tests.ts
         env:
           TMPDIR: ${{ runner.temp }}
+      - if: inputs.head
+        env:
+          MAIN: ${{ steps.merge.outputs.main }}
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          if [ -f uv.lock ]; then uv sync --locked --all-extras; fi
+          node checks/weakened-tests.ts "$MAIN"

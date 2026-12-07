@@ -1,0 +1,351 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import { scratchFolder } from "./scratch.ts";
+
+const repositoryRoot = path.resolve(import.meta.dirname, "..");
+
+const checkWorkflow = readFileSync(path.join(repositoryRoot, ".github", "workflows", "check.yml"), "utf8");
+
+interface Step {
+	id: string | undefined;
+	condition: string | undefined;
+	env: [string, string][];
+	script: string | undefined;
+}
+
+function stepsOfTheCheck(): Step[] {
+	return (checkWorkflow.split("\n    steps:\n")[1] ?? "")
+		.split(/^ {6}- /m)
+		.slice(1)
+		.map((text) => {
+			const block = `        ${text}`;
+			const envBlock = /^ {8}env:\n((?: {10}.+\n)+)/m.exec(block)?.[1] ?? "";
+			const runBlock = /^ {8}run: \|\n((?: {10}.*\n)+)/m.exec(block)?.[1];
+			return {
+				id: /^ {8}id: (.+)$/m.exec(block)?.[1],
+				condition: /^ {8}if: (.+)$/m.exec(block)?.[1],
+				env: [...envBlock.matchAll(/^ {10}([A-Z_]+): (.+)$/gm)].map(([, name, value]): [string, string] => [name ?? "", value ?? ""]),
+				script: runBlock === undefined ? /^ {8}run: (.+)$/m.exec(block)?.[1] : runBlock.replace(/^ {10}/gm, ""),
+			};
+		});
+}
+
+function filledIn(value: string, context: ReadonlyMap<string, string>): string {
+	return value.replace(/\$\{\{ ([^}]+) \}\}/g, (_, expression: string) => {
+		const known = context.get(expression);
+		assert.ok(known !== undefined, `the test cannot fill in \${{ ${expression} }} for check.yml`);
+		return known;
+	});
+}
+
+function git(folder: string, ...args: string[]): string {
+	return execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args], {
+		cwd: folder,
+		encoding: "utf8",
+	}).trim();
+}
+
+function withFiles(folder: string, files: Record<string, string | null>): void {
+	for (const [file, text] of Object.entries(files)) {
+		if (text === null) {
+			git(folder, "rm", "--quiet", file);
+		} else {
+			mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+			writeFileSync(path.join(folder, file), text);
+		}
+	}
+}
+
+interface MergedRun {
+	passed: boolean;
+	output: string;
+}
+
+function checksOnTheMergedChange(t: TestContext, main: Record<string, string>, change: Record<string, string | null>): MergedRun {
+	const root = scratchFolder(t, "weakened-tests-");
+	const origin = path.join(root, "origin");
+	const checkout = path.join(root, "checkout");
+	const temp = path.join(root, "temp");
+	mkdirSync(origin);
+	mkdirSync(temp);
+	git(origin, "init", "--quiet", "--initial-branch=main");
+	mkdirSync(path.join(origin, "tests"));
+	cpSync(path.join(repositoryRoot, "checks"), path.join(origin, "checks"), { recursive: true });
+	withFiles(origin, { ".gitignore": "node_modules/\n.venv/\n", ...main });
+	if ("pyproject.toml" in main) {
+		execFileSync("uv", ["lock", "--quiet"], { cwd: origin });
+	}
+	git(origin, "add", ".");
+	git(origin, "commit", "--quiet", "-m", "main");
+	git(origin, "switch", "--quiet", "-c", "change");
+	withFiles(origin, change);
+	git(origin, "add", "--all");
+	git(origin, "commit", "--quiet", "-m", "change");
+	const head = git(origin, "rev-parse", "HEAD");
+	git(origin, "switch", "--quiet", "main");
+	git(root, "clone", "--quiet", origin, checkout);
+	symlinkSync(path.join(repositoryRoot, "node_modules"), path.join(checkout, "node_modules"));
+
+	const outputs = path.join(root, "outputs");
+	const context = new Map([
+		["inputs.head", head],
+		["runner.temp", temp],
+	]);
+	const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "NODE_TEST_CONTEXT"));
+	let output = "";
+	for (const step of stepsOfTheCheck().filter((each) => each.condition === "inputs.head" && each.script !== undefined)) {
+		writeFileSync(outputs, "");
+		const ran = spawnSync("bash", ["-e", "-c", step.script ?? ""], {
+			cwd: checkout,
+			encoding: "utf8",
+			env: {
+				...environment,
+				GIT_AUTHOR_NAME: "test",
+				GIT_COMMITTER_NAME: "test",
+				GITHUB_OUTPUT: outputs,
+				...Object.fromEntries(step.env.map(([name, value]) => [name, filledIn(value, context)])),
+			},
+		});
+		output += `${ran.stdout}${ran.stderr}`;
+		for (const [, name, value] of readFileSync(outputs, "utf8").matchAll(/^([^=\n]+)=(.*)$/gm)) {
+			context.set(`steps.${step.id ?? ""}.outputs.${name ?? ""}`, value ?? "");
+		}
+		if (ran.status !== 0) {
+			return { passed: false, output };
+		}
+	}
+	return { passed: true, output };
+}
+
+const form = `export interface Form {
+	age: number;
+}
+
+export function canVote(form: Form): boolean {
+	return form.age >= 18;
+}
+
+export function verdict(form: Form): string {
+	return canVote(form) ? "can vote" : "cannot vote";
+}
+`;
+
+const ageTest = "a person can vote from their eighteenth birthday";
+
+const verdictTest = "the verdict says whether the person can vote";
+
+const formTests = `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { canVote, verdict } from "./form.ts";
+
+test("${ageTest}", () => {
+	assert.equal(canVote({ age: 18 }), true);
+	assert.equal(canVote({ age: 17 }), false);
+});
+
+test("${verdictTest}", () => {
+	assert.equal(verdict({ age: 18 }), "can vote");
+	assert.equal(verdict({ age: 17 }), "cannot vote");
+});
+`;
+
+const onMain = { "form.ts": form, "form.test.ts": formTests };
+
+test("the checks on a change merged with main fail when it changes a test's example data so the test stops catching a broken version it caught on main", (t) => {
+	const weakened = formTests.replace("{ age: 18 }), true", "{ age: 30 }), true").replace("{ age: 17 }), false", "{ age: 5 }), false");
+	assert.notEqual(weakened, formTests);
+
+	const run = checksOnTheMergedChange(t, onMain, { "form.test.ts": weakened });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- form\\.test\\.ts: "${ageTest}"\\n  caught on main, missed now: form\\.ts:6 `), run.output);
+	assert.doesNotMatch(run.output, new RegExp(`"${verdictTest}"`), run.output);
+});
+
+test("a change that adds a field every form now needs, and fills it in in the tests, passes those checks, and they say each changed test still catches what it caught on main", (t) => {
+	const needsNewGoal = form
+		.replace("\tage: number;\n", "\tage: number;\n\tnewGoal: string | null;\n")
+		.replace("\treturn form.age >= 18;", '\tif (form.newGoal === undefined) {\n\t\tthrow new TypeError("Every form needs newGoal.");\n\t}\n\treturn form.age >= 18;');
+	const filledInTests = formTests.replaceAll(/\{ age: (\d+) \}/g, "{ age: $1, newGoal: null }");
+	assert.notEqual(filledInTests, formTests);
+
+	const run = checksOnTheMergedChange(t, onMain, { "form.ts": needsNewGoal, "form.test.ts": filledInTests });
+
+	assert.equal(run.passed, true, run.output);
+	assert.match(run.output, /These changed tests still catch every broken version they caught on main:/, run.output);
+	for (const name of [ageTest, verdictTest]) {
+		assert.match(run.output, new RegExp(`- form\\.test\\.ts: "${name}" \\([1-9]\\d* caught on main\\)`), run.output);
+	}
+});
+
+test("a change that renames an expected value in the code and in its test passes those checks", (t) => {
+	const renamed = form.replace('"can vote" : "cannot vote"', '"may vote" : "may not vote"');
+	const renamedTests = formTests.replace('"can vote");', '"may vote");').replace('"cannot vote");', '"may not vote");');
+	assert.notEqual(renamedTests, formTests);
+
+	const run = checksOnTheMergedChange(t, onMain, { "form.ts": renamed, "form.test.ts": renamedTests });
+
+	assert.equal(run.passed, true, run.output);
+	assert.match(run.output, new RegExp(`- form\\.test\\.ts: "${verdictTest}" \\([1-9]\\d* caught on main\\)`), run.output);
+});
+
+test("the checks fail when a change breaks the test on main with a field every form now needs and also weakens its example data", (t) => {
+	const needsNewGoal = form
+		.replace("\tage: number;\n", "\tage: number;\n\tnewGoal: string | null;\n")
+		.replace("\treturn form.age >= 18;", '\tif (form.newGoal === undefined) {\n\t\tthrow new TypeError("Every form needs newGoal.");\n\t}\n\treturn form.age >= 18;');
+	const filledInAndWeakened = formTests
+		.replace("{ age: 18 }), true", "{ age: 30 }), true")
+		.replace("{ age: 17 }), false", "{ age: 5 }), false")
+		.replaceAll(/\{ age: (\d+) \}/g, "{ age: $1, newGoal: null }");
+
+	const run = checksOnTheMergedChange(t, onMain, { "form.ts": needsNewGoal, "form.test.ts": filledInAndWeakened });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- form\\.test\\.ts: "${ageTest}"\\n  caught on main, missed now: form\\.ts:10 `), run.output);
+	assert.doesNotMatch(run.output, new RegExp(`- form\\.test\\.ts: "${verdictTest}"\\n`), run.output);
+});
+
+test("the checks fail when a change renames a test on main and weakens its example data", (t) => {
+	const renamedAndWeakened = formTests
+		.replace(`test("${ageTest}"`, 'test("adults can vote"')
+		.replace("{ age: 18 }), true", "{ age: 30 }), true")
+		.replace("{ age: 17 }), false", "{ age: 5 }), false");
+
+	const run = checksOnTheMergedChange(t, onMain, { "form.test.ts": renamedAndWeakened });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- form\\.test\\.ts: "${ageTest}" \\(now "adults can vote"\\)\\n  caught on main, missed now: form\\.ts:6 `), run.output);
+});
+
+test("the checks fail when a change marks a test on main to be skipped", (t) => {
+	const skipped = formTests.replace(`test("${ageTest}", () => {`, `test("${ageTest}", { skip: true }, () => {`);
+	assert.notEqual(skipped, formTests);
+
+	const run = checksOnTheMergedChange(t, onMain, { "form.test.ts": skipped });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- form\\.test\\.ts: "${ageTest}" does not pass as this change leaves it`), run.output);
+});
+
+const pythonForm = `def can_vote(form):
+    return form["age"] >= 18
+
+
+def verdict(form):
+    return "can vote" if can_vote(form) else "cannot vote"
+`;
+
+const pythonAgeTest = "test_a_person_can_vote_from_their_eighteenth_birthday";
+
+const pythonVerdictTest = "test_the_verdict_says_whether_the_person_can_vote";
+
+const pythonFormTests = `from form import can_vote, verdict
+
+
+def ${pythonAgeTest}():
+    assert can_vote({"age": 18}) is True
+    assert can_vote({"age": 17}) is False
+
+
+def ${pythonVerdictTest}():
+    assert verdict({"age": 18}) == "can vote"
+    assert verdict({"age": 17}) == "cannot vote"
+`;
+
+const pythonProject = `[project]
+name = "voting"
+version = "0.0.0"
+requires-python = ">=3.10"
+
+[project.optional-dependencies]
+dev = ["pytest==8.3.4"]
+`;
+
+const pythonOnMain = { "pyproject.toml": pythonProject, "form.py": pythonForm, "tests/test_form.py": pythonFormTests };
+
+test("the same checks fail when a change weakens the example data of a pytest test on main", (t) => {
+	const weakened = pythonFormTests.replace('{"age": 18}) is True', '{"age": 30}) is True').replace('{"age": 17}) is False', '{"age": 5}) is False');
+	assert.notEqual(weakened, pythonFormTests);
+
+	const run = checksOnTheMergedChange(t, pythonOnMain, { "tests/test_form.py": weakened });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${pythonAgeTest}"\\n  caught on main, missed now: form\\.py:2 `), run.output);
+	assert.doesNotMatch(run.output, new RegExp(`"${pythonVerdictTest}"`), run.output);
+});
+
+test("a change that adds a field every form now needs to Python code, and fills it in in its pytest tests, passes the same checks, and they say each changed test still catches what it caught on main", (t) => {
+	const needsNewGoal = pythonForm.replace(
+		'    return form["age"] >= 18',
+		'    if "new_goal" not in form:\n        raise KeyError("every form needs new_goal")\n    return form["age"] >= 18',
+	);
+	const filledInTests = pythonFormTests.replaceAll(/\{"age": (\d+)\}/g, '{"age": $1, "new_goal": None}');
+	assert.notEqual(filledInTests, pythonFormTests);
+
+	const run = checksOnTheMergedChange(t, pythonOnMain, { "form.py": needsNewGoal, "tests/test_form.py": filledInTests });
+
+	assert.equal(run.passed, true, run.output);
+	for (const name of [pythonAgeTest, pythonVerdictTest]) {
+		assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${name}" \\([1-9]\\d* caught on main\\)`), run.output);
+	}
+});
+
+function weakenedAges(tests: string): string {
+	return tests.replace("{ age: 18 }), true", "{ age: 30 }), true").replace("{ age: 17 }), false", "{ age: 5 }), false");
+}
+
+function weakenedPythonAges(tests: string): string {
+	return tests.replace('{"age": 18}) is True', '{"age": 30}) is True').replace('{"age": 17}) is False', '{"age": 5}) is False');
+}
+
+test("the checks fail when a change deletes a whole test file on main", (t) => {
+	const run = checksOnTheMergedChange(t, onMain, { "form.test.ts": null });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, /- form\.test\.ts: this change deletes the whole test file, and with it 2 tests on main/, run.output);
+});
+
+test("the checks fail when a change moves a test file on main to another folder and weakens a test in it", (t) => {
+	const moved = weakenedAges(formTests).replace('from "./form.ts"', 'from "../form.ts"');
+	const run = checksOnTheMergedChange(t, onMain, { "form.test.ts": null, "tests/voting.test.ts": moved });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(
+		run.output,
+		new RegExp(`- form\\.test\\.ts \\(now tests/voting\\.test\\.ts\\): "${ageTest}"\\n  caught on main, missed now: form\\.ts:6 `),
+		run.output,
+	);
+});
+
+test("a change that only moves a test file on main passes the checks, and they say its tests still catch what they caught on main", (t) => {
+	const run = checksOnTheMergedChange(t, onMain, { "form.test.ts": null, "voting.test.ts": formTests });
+
+	assert.equal(run.passed, true, run.output);
+	for (const name of [ageTest, verdictTest]) {
+		assert.match(run.output, new RegExp(`- form\\.test\\.ts \\(now voting\\.test\\.ts\\): "${name}" \\([1-9]\\d* caught on main\\)`), run.output);
+	}
+});
+
+test("the same checks fail when a change deletes a whole pytest file on main", (t) => {
+	const run = checksOnTheMergedChange(t, pythonOnMain, { "tests/test_form.py": null });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, /- tests\/test_form\.py: this change deletes the whole test file, and with it 2 tests on main/, run.output);
+});
+
+test("the same checks fail when a change moves a pytest file on main and weakens a test in it", (t) => {
+	const run = checksOnTheMergedChange(t, pythonOnMain, {
+		"tests/test_form.py": null,
+		"tests/test_voting.py": weakenedPythonAges(pythonFormTests),
+	});
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(
+		run.output,
+		new RegExp(`- tests/test_form\\.py \\(now tests/test_voting\\.py\\): "${pythonAgeTest}"\\n  caught on main, missed now: form\\.py:2 `),
+		run.output,
+	);
+});

@@ -24,6 +24,18 @@ export function scratchFolder(
 	return folder;
 }
 
+export async function inScratchFolderAsync<T>(
+	prefix: string,
+	work: (folder: string) => Promise<T>,
+): Promise<T> {
+	const folder = makeFolder(prefix);
+	try {
+		return await work(folder);
+	} finally {
+		removeFolder(folder);
+	}
+}
+
 export function inScratchFolder<T>(
 	prefix: string,
 	work: (folder: string) => NotAPromise<T>,
