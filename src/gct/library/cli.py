@@ -27,7 +27,14 @@ from gct.grounder.answer import (
 from gct.ingest.parse import Read
 from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
 from gct.library.importer import Imported, import_file
-from gct.library.store import Exchange, Library, LibraryClass, LibraryError, SavedCitation
+from gct.library.store import (
+    Document,
+    Exchange,
+    Library,
+    LibraryClass,
+    LibraryError,
+    SavedCitation,
+)
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
 from gct.providers.base import Generation, Message
 from gct.providers.claude import INSTALL_HINT, ClaudeGeneration, sdk_installed
@@ -463,7 +470,7 @@ def _import(arguments: argparse.Namespace, _: Callable[[], Generation], out: Tex
     with _existing(arguments.library, out) as library:
         target = _class(library, arguments.library, arguments.class_name)
         for file in arguments.files:
-            imported, message = _import_one(library, target, file)
+            imported, message = _import_one(library, target, file)[:2]
             refused += not imported
             print(message, file=out)
     if refused < len(arguments.files):
@@ -474,18 +481,25 @@ def _import(arguments: argparse.Namespace, _: Callable[[], Generation], out: Tex
 
 def _import_one(
     library: Library, target: LibraryClass, file: Path, read: Read | None = None
-) -> tuple[bool, str]:
+) -> tuple[bool, str, Document | None]:
     if file.is_dir():
-        return False, (
-            f"{file} is a folder, not a file. Import the PDF or PowerPoint files inside it instead."
+        return (
+            False,
+            f"{file} is a folder, not a file. Import the PDF or PowerPoint files inside it "
+            "instead.",
+            None,
         )
     if not file.exists():
-        return False, (
+        return (
+            False,
             f"There is no file at {file}. Check the file's name and folder, then try again; you "
-            "can drag the file from Finder onto Terminal to type its path."
+            "can drag the file from Finder onto Terminal to type its path.",
+            None,
         )
     outcome = import_file(library, target.id, file, read=read)
-    return isinstance(outcome, Imported), outcome.message
+    if isinstance(outcome, Imported):
+        return True, outcome.message, None if outcome.already_in_class else outcome.document
+    return False, outcome.message, None
 
 
 def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out: TextIO) -> int:

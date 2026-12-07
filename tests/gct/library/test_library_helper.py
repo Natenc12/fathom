@@ -239,10 +239,7 @@ def test_every_step_through_the_helper_matches_the_tutor_command(
     assert isinstance(classes, list)
     assert out == "".join(
         f"{each['name']}\n"
-        + "".join(
-            f"  {file['filename']} ({file['page_count']} {file['unit']}s)\n"
-            for file in each["files"]
-        )
+        + "".join(f"  {file['filename']} ({file['length']})\n" for file in each["files"])
         for each in classes
     )
     assert out == LISTED
@@ -307,7 +304,7 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
 
     progress, reply = helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])
 
-    def steps(file: Path, unit: str, count: int, message: str) -> list[Reply]:
+    def steps(file: Path, unit: str, count: int, message: str, length: str) -> list[Reply]:
         return [
             {"type": "progress", "step": "started", "file": str(file)},
             *(
@@ -327,12 +324,13 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
                 "file": str(file),
                 "imported": True,
                 "message": message,
+                "length": length,
             },
         ]
 
     assert [{k: v for k, v in each.items() if k != "id"} for each in progress] == [
-        *steps(pdf, "page", len(PDF_PAGES), "Imported hydrology-notes.pdf (4 pages)."),
-        *steps(pptx, "slide", len(PPTX_SLIDES), "Imported groundwater-slides.pptx (2 slides)."),
+        *steps(pdf, "page", 4, "Imported hydrology-notes.pdf (4 pages).", "4 pages"),
+        *steps(pptx, "slide", 2, "Imported groundwater-slides.pptx (2 slides).", "2 slides"),
     ]
     assert result(reply)["files"] == [
         {"file": str(pdf), "imported": True, "message": "Imported hydrology-notes.pdf (4 pages)."},
@@ -378,6 +376,31 @@ def test_a_failed_request_gets_the_terminals_message_and_the_helper_answers_the_
     assert asked["sources"] == [
         {"numbers": [1], "file": "hydrology-notes.pdf", "unit": "page", "page_or_slide": 2}
     ]
+
+
+def test_only_a_file_that_was_added_finishes_with_its_length_as_the_terminal_lists_it(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, _ = course
+    single = write_pptx(tmp_path / "one-slide.pptx", PPTX_SLIDES[:1])
+    missing = tmp_path / "not-there.pdf"
+    helper = start()
+    library = tmp_path / "helper.sqlite3"
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    progress, _ = helper.request(
+        "import", **HYDROLOGY, files=[str(pdf), str(single), str(missing), str(pdf)]
+    )
+    code, out, _ = terminal(library, "list")
+
+    finished = [each for each in progress if each["step"] == "finished"]
+    assert [each["length"] for each in finished] == ["4 pages", "1 slide", None, None]
+    assert (
+        finished[3]["message"]
+        == "hydrology-notes.pdf is already in this class, so nothing was added."
+    )
+    assert code == 0
+    assert out == "Hydrology\n  hydrology-notes.pdf (4 pages)\n  one-slide.pptx (1 slide)\n"
 
 
 UNREADABLE = {
@@ -481,7 +504,14 @@ def test_when_claude_is_signed_out_the_helper_says_what_the_terminal_says_and_ke
     assert result(listed)["classes"] == [
         {
             "name": "Hydrology",
-            "files": [{"filename": "hydrology-notes.pdf", "page_count": 4, "unit": "page"}],
+            "files": [
+                {
+                    "filename": "hydrology-notes.pdf",
+                    "page_count": 4,
+                    "unit": "page",
+                    "length": "4 pages",
+                }
+            ],
         }
     ]
 
