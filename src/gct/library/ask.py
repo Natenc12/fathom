@@ -33,6 +33,10 @@ ERROR_KIND_UNKNOWN_CLASS = "unknown_class"
 ERROR_KIND_UNKNOWN_DOCUMENT = "unknown_document"
 ERROR_KIND_SEARCH_FAILED = "search_failed"
 ERROR_KIND_REWRITE_UNUSABLE = "rewrite_unusable"
+UNUSABLE_REWRITE = (
+    "The follow-up could not be made into a full question ({reason}), so nothing was searched "
+    "or saved. Ask it again, or type it as a full question."
+)
 
 _OWNER = "library"
 
@@ -78,26 +82,23 @@ def _rewrite(
     question: str, earlier: Sequence[Exchange], generator: Generation
 ) -> str | None | GrounderResult:
     messages = rewrite.messages(earlier, question)
-    failed = _error(ERROR_KIND_PROVIDER_TRANSIENT, "")
+    busy = ""
     for _attempt in range(MAX_GENERATION_ATTEMPTS):
         try:
-            return rewrite.understood(generator.generate(messages), question)
+            reply = generator.generate(messages)
         except TransientGenerationError as err:
-            failed = _error(
-                ERROR_KIND_PROVIDER_TRANSIENT,
-                f"the follow-up could not be rewritten after {MAX_GENERATION_ATTEMPTS} "
-                f"attempts: {err}",
-            )
-        except rewrite.UnusableRewrite as err:
-            failed = _error(
-                ERROR_KIND_REWRITE_UNUSABLE,
-                f"The follow-up could not be made into a full question ({err}, not one "
-                "question on one line), so nothing was searched or saved. Ask it again, or "
-                "type it as a full question.",
-            )
+            busy = str(err)
+            continue
         except Exception as err:
             return _error(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
-    return failed
+        try:
+            return rewrite.understood(reply, question)
+        except rewrite.UnusableRewrite as err:
+            return _error(ERROR_KIND_REWRITE_UNUSABLE, UNUSABLE_REWRITE.format(reason=err))
+    return _error(
+        ERROR_KIND_PROVIDER_TRANSIENT,
+        f"the follow-up could not be rewritten after {MAX_GENERATION_ATTEMPTS} attempts: {busy}",
+    )
 
 
 def exchange(asked: AskResult, question: str, answered_by: str, asked_at: datetime) -> Exchange:

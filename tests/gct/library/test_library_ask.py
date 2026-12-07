@@ -465,11 +465,14 @@ def test_a_rewrite_that_is_not_one_question_on_one_line_fails_and_nothing_is_sea
     assert asked.result.state is GrounderState.ERROR
     assert asked.result.error is not None
     assert asked.result.error.kind == ERROR_KIND_REWRITE_UNUSABLE
-    assert reason in asked.result.error.message
+    assert asked.result.error.message == (
+        f"The follow-up could not be made into a full question ({reason}), so nothing was "
+        "searched or saved. Ask it again, or type it as a full question."
+    )
     assert asked.understood_as is None
     assert not asked.retrieval_ran and not asked.retrieved and searched == []
-    assert len(generator.sent) == grounder.MAX_GENERATION_ATTEMPTS
-    assert all(sent[0]["content"] == rewrite.SYSTEM_PROMPT for sent in generator.sent)
+    assert len(generator.sent) == 1
+    assert generator.sent[0][0]["content"] == rewrite.SYSTEM_PROMPT
 
 
 @pytest.mark.parametrize(

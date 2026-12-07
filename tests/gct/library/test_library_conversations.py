@@ -781,27 +781,37 @@ def test_a_version_4_library_keeps_its_conversations_and_takes_follow_ups(
 
 
 class RewritesBadly(StandInGeneration):
+    def __init__(self) -> None:
+        self.rewrites = 0
+
     def generate(self, messages: Sequence[Message]) -> str:
         if messages[0]["content"] == rewrite.SYSTEM_PROMPT:
+            self.rewrites += 1
             return "How is base flow measured?\nI put base flow in place of 'it'."
         return super().generate(messages)
 
 
 def test_a_rewrite_on_two_lines_gets_no_answer_and_nothing_is_saved(run, hydrology, library: Path):
     run("ask", "Hydrology", BASE_FLOW)
+    model = RewritesBadly()
 
-    code, out, _ = run("ask", "Hydrology", "--in", "1", LEANING, generator=RewritesBadly)
+    code, out, _ = run("ask", "Hydrology", "--in", "1", LEANING, generator=lambda: model)
 
-    assert code == 1
-    assert out.startswith("\nERROR: no answer.\n\nThe follow-up could not be made into a full")
-    assert rewrite.SEVERAL_LINES in out
-    assert "Understood as" not in out and "Sources:" not in out
+    assert (code, out) == (
+        1,
+        "\nERROR: no answer.\n"
+        "\nThe follow-up could not be made into a full question (the model's reply was more "
+        "than one line), so nothing was searched or saved. Ask it again, or type it as a full "
+        "question.\n",
+    )
+    assert model.rewrites == 1
     assert rows(library, "SELECT question FROM messages") == [(BASE_FLOW,)]
     assert rows(library, "SELECT count(*) FROM understood_as") == [(0,)]
 
 
 class BusyThenRewritesBadly(RewritesBadly):
     def __init__(self) -> None:
+        super().__init__()
         self.busy = False
 
     def generate(self, messages: Sequence[Message]) -> str:
