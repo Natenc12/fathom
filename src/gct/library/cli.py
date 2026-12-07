@@ -11,10 +11,19 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NoReturn, TextIO
+from typing import NoReturn, TextIO, assert_never
 
 from gct.contracts import AskResult
-from gct.grounder.answer import _LABEL_RE, _MAX_LABEL_DIGITS, GrounderState
+from gct.grounder.answer import (
+    _LABEL_RE,
+    _MAX_LABEL_DIGITS,
+    Failed,
+    Grounded,
+    GrounderState,
+    IntegrityFlagged,
+    Partial,
+    Refusal,
+)
 from gct.ingest.parse import Read
 from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
 from gct.library.importer import Imported, import_file
@@ -41,14 +50,22 @@ _BOLD = re.compile(
     r"\*\*(?=\S)(?P<stars>.+?)(?<=\S)\*\*|(?<!\w)__(?=\S)(?P<underscores>.+?)(?<=\S)__(?!\w)"
 )
 
-STATE_HEADINGS = {
-    GrounderState.GROUNDED: "answered from your files.",
-    GrounderState.PARTIAL: "partly answered from your files; some of the question is not covered.",
-    GrounderState.REFUSAL: "not answered, because your files for this class do not cover it.",
-    GrounderState.INTEGRITY_FLAGGED: "the answer's sources could not be checked, so do not "
-    "rely on it.",
-    GrounderState.ERROR: "no answer.",
-}
+
+def state_heading(state: GrounderState) -> str:
+    match state:
+        case GrounderState.GROUNDED:
+            return "answered from your files."
+        case GrounderState.PARTIAL:
+            return "partly answered from your files; some of the question is not covered."
+        case GrounderState.REFUSAL:
+            return "not answered, because your files for this class do not cover it."
+        case GrounderState.INTEGRITY_FLAGGED:
+            return "the answer's sources could not be checked, so do not rely on it."
+        case GrounderState.ERROR:
+            return "no answer."
+        case _:
+            assert_never(state)
+
 
 PROVIDER_LINES = {
     CLAUDE: "Answers come from Claude on this Mac's login.",
@@ -478,9 +495,15 @@ def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out
         asked, model = _asked(
             library, arguments.library, target, question, arguments.conversation, generator
         )
-        if asked.result.state is GrounderState.ERROR:
-            _print_failure(asked, model, out)
-            return 1
+        result = asked.result
+        match result:
+            case Failed():
+                _print_failure(asked, result, model, out)
+                return 1
+            case Grounded() | Partial() | Refusal() | IntegrityFlagged():
+                pass
+            case _:
+                assert_never(result)
         saved = exchange(asked, question, model.answered_by, now())
         try:
             number = library.save_exchange(target.id, saved, conversation=arguments.conversation)
@@ -545,15 +568,14 @@ def _print_understood(understood_as: str | None, out: TextIO) -> None:
         print(f"Understood as: {understood_as}", file=out)
 
 
-def _print_failure(asked: AskResult, model: _Watched, out: TextIO) -> None:
-    result = asked.result
+def _print_failure(asked: AskResult, failed: Failed, model: _Watched, out: TextIO) -> None:
     if asked.understood_as is not None:
         print("", file=out)
         _print_understood(asked.understood_as, out)
-    print(f"\n{result.state.value}: {STATE_HEADINGS[result.state]}", file=out)
-    failure = model.failure or (result.error and result.error.message)
-    if result.error is not None and result.error.kind == ERROR_KIND_REWRITE_UNUSABLE:
-        failure = result.error.message
+    print(f"\n{failed.state.value}: {state_heading(failed.state)}", file=out)
+    failure = model.failure or failed.error.message
+    if failed.error.kind == ERROR_KIND_REWRITE_UNUSABLE:
+        failure = failed.error.message
     print(f"\n{failure}", file=out)
     if asked.notice:
         print(f"\n{asked.notice}", file=out)
@@ -569,7 +591,7 @@ def _print_answer(saved: Exchange, notice: str | None, out: TextIO) -> None:
 
 
 def _print_exchange(saved: Exchange, out: TextIO) -> None:
-    print(f"\n{saved.state.value}: {STATE_HEADINGS[saved.state]}", file=out)
+    print(f"\n{saved.state.value}: {state_heading(saved.state)}", file=out)
     if saved.nothing_matched:
         print("\nNothing in your files for this class matched this question.", file=out)
         return

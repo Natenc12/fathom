@@ -44,16 +44,23 @@ answer(
     generator: Generation,
 ) -> GrounderResult
 
-GrounderResult:
-    state:        GROUNDED | PARTIAL | REFUSAL | INTEGRITY_FLAGGED | ERROR
-    answer_prose: str | None                       # None for REFUSAL / ERROR
-    citations:    [ Citation{ label, file, page_or_slide, chunk_id } ]   # resolved, valid labels only
-    coverage:     { complete: bool, gaps: [str] }  # gaps: what the sources do not cover
-    integrity:    { ok: bool, reasons: [str] }     # reasons populated for INTEGRITY_FLAGGED
-    error:        { kind, message } | None         # populated for ERROR
+GrounderResult = Grounded | Partial | Refusal | IntegrityFlagged | Failed   # one class per state
+    Grounded:         answer_prose: str, citations, coverage
+    Partial:          answer_prose: str, citations, coverage
+    Refusal:          coverage                     # no prose, no citations, no error
+    IntegrityFlagged: answer_prose: str | None, citations, coverage, integrity
+    Failed:           error: { kind, message }     # the only state with an error, and it must have one
+
+    citations: [ Citation{ label, file, page_or_slide, chunk_id } ]   # resolved, valid labels only
+    coverage:  { complete: bool, gaps: [str] }  # gaps: what the sources do not cover
+    integrity: { ok: bool, reasons: [str] }     # why the answer could not be checked
+    kind:      a Literal of the error kinds that exist (ErrorKind)
 ```
-The five states are the whole output contract. `state` is derived (see pipeline step 8); callers
-switch on it. **ERROR is transport-level, not a grounding outcome** — render it distinctly from
+The five states are the whole output contract. Each class carries `state` (GROUNDED, PARTIAL,
+REFUSAL, INTEGRITY_FLAGGED, ERROR) as a class constant; which class is returned is decided in
+pipeline step 8. Callers `match` on the class and end with `assert_never`, so a state they do not
+handle is a type error, and `type_probes/answer_states.py` holds answers that must not type-check
+(#193). **ERROR is transport-level, not a grounding outcome** — render it distinctly from
 REFUSAL (ADR 0016).
 
 ## Internal approach (pipeline)

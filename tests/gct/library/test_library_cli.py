@@ -689,7 +689,7 @@ def test_a_model_that_keeps_timing_out_prints_its_own_message(run, hydrology: Pa
 
 
 def test_every_answer_state_has_a_plain_heading():
-    assert set(cli.STATE_HEADINGS) == set(GrounderState)
+    assert all(cli.state_heading(state) for state in GrounderState)
 
 
 def test_the_claude_add_on_not_installed_is_a_plain_message(run, hydrology: Path, monkeypatch):

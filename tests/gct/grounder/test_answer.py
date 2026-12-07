@@ -27,8 +27,10 @@ from gct.grounder.answer import (
     _SYSTEM_PROMPT,
     MAX_GENERATION_ATTEMPTS,
     Coverage,
+    Failed,
+    Grounded,
     GrounderState,
-    Integrity,
+    Refusal,
     _build_labeled_context,
     _parse,
     _validate,
@@ -74,10 +76,7 @@ class TestEmptyRetrieval:
 
         assert generator.call_count == 0
         assert result.state is GrounderState.REFUSAL
-        assert result.answer_prose is None
-        assert result.citations == []
-        assert result.error is None
-        assert result.integrity.ok is True
+        assert type(result) is Refusal
         # Not "complete": the refusal must say the question went uncovered, or the UI has
         # nothing honest to render.
         assert result.coverage.complete is False
@@ -464,8 +463,7 @@ class TestStates:
             "Gradient descent steps downhill [S1]. The step size is the learning rate [S2]."
         )
         assert result.coverage == Coverage(complete=True, gaps=[])
-        assert result.integrity.ok is True
-        assert result.error is None
+        assert type(result) is Grounded
         # Provenance comes from OUR map, field by field - this is honor-point ③.
         assert [(c.label, c.file, c.page_or_slide, c.chunk_id) for c in result.citations] == [
             ("S1", "lecture-1.pdf", 1, "chunk-1"),
@@ -480,7 +478,6 @@ class TestStates:
         assert result.citations[0].chunk_id == "chunk-1"
         assert result.coverage.complete is False
         assert result.coverage.gaps == ["the convergence proof", "the exam's marking scheme"]
-        assert result.integrity.ok is True
 
     def test_empty_supported_set_is_a_refusal(self, chunks, scripted):
         """Chunks came back, the model could support nothing with them -> REFUSAL.
@@ -492,10 +489,8 @@ class TestStates:
         result = answer("q", chunks(2), "owner-1", generator=scripted(REFUSAL_REPLY))
 
         assert result.state is GrounderState.REFUSAL
-        assert result.answer_prose is None
-        assert result.citations == []
+        assert type(result) is Refusal
         assert result.coverage.gaps == ["anything about gradient descent"]
-        assert result.error is None
 
     def test_repeated_label_resolves_to_one_citation(self, chunks, scripted):
         reply = "A [S2]. B [S2]. C [S1].\nCOVERAGE: complete"
@@ -512,8 +507,7 @@ class TestStates:
         result = answer("q", chunks(2), "owner-1", generator=scripted("COVERAGE: complete"))
 
         assert result.state is GrounderState.REFUSAL
-        assert result.answer_prose is None
-        assert result.citations == []
+        assert type(result) is Refusal
         assert result.coverage == Coverage(complete=True, gaps=[])
 
     def test_states_are_plain_strings_for_the_eval_runner(self):
@@ -551,7 +545,7 @@ class TestRetryBudget:
 
         assert generator.call_count == 2
         assert result.state is GrounderState.GROUNDED
-        assert result.integrity.ok is True  # the first attempt's failure is not held against it
+        assert type(result) is Grounded  # the first attempt's failure is not held against it
 
     def test_oversized_label_retries_once_and_can_recover(self, chunks, scripted):
         generator = scripted(f"Claim [S1] {OVERSIZED_LABEL}.\nCOVERAGE: complete", GOOD_REPLY)
@@ -560,7 +554,7 @@ class TestRetryBudget:
 
         assert generator.call_count == 2
         assert result.state is GrounderState.GROUNDED
-        assert result.integrity.ok is True
+        assert type(result) is Grounded
 
     def test_transient_provider_error_retries_once_and_can_recover(self, chunks, scripted):
         generator = scripted(TransientGenerationError("429 rate limited"), GOOD_REPLY)
@@ -622,8 +616,7 @@ class TestRetryBudget:
 
         assert generator.call_count == MAX_GENERATION_ATTEMPTS
         assert result.state is GrounderState.ERROR
-        assert result.answer_prose is None
-        assert result.error is not None
+        assert type(result) is Failed
         assert result.error.kind == grounder.ERROR_KIND_PROVIDER_TRANSIENT
 
 
@@ -644,7 +637,7 @@ class TestIntegrityFlagged:
         assert [c.label for c in result.citations] == ["S1"]
         assert result.integrity.ok is False
         assert "[S5]" in result.integrity.reasons[0]
-        assert result.error is None  # a model defect is NOT a transport failure
+        assert type(result) is not Failed  # a model defect is NOT a transport failure
 
     def test_oversized_label_twice_flags_like_a_dangling_label(self, chunks, scripted):
         """A label too long to convert is a bad reply, not a crash: same state, prose and
@@ -662,7 +655,7 @@ class TestIntegrityFlagged:
         assert result.integrity.reasons == [
             "cited label [S777777…] has 5000 digits, too long to be one of the 2 sources provided"
         ]
-        assert result.error is None
+        assert type(result) is not Failed
 
     def test_zero_citation_prose_twice_flags(self, chunks, scripted):
         reply = "Gradient descent goes downhill.\nCOVERAGE: complete"
@@ -764,13 +757,8 @@ class TestProviderErrors:
         assert generator.call_count == MAX_GENERATION_ATTEMPTS
         assert result.state is GrounderState.ERROR
         assert result.state is not GrounderState.REFUSAL
-        assert result.answer_prose is None
-        assert result.citations == []
-        assert result.error is not None
+        assert type(result) is Failed
         assert "503 again" in result.error.message
-        # No claim is made about what the corpus covers - we never got an answer to judge.
-        assert result.coverage == Coverage(complete=False, gaps=[])
-        assert result.integrity == Integrity(ok=True, reasons=[])
 
     def test_terminal_provider_error_ends_the_ask_without_burning_the_retry(self, chunks, scripted):
         """A bad key or malformed request will fail identically on a second call, so retrying it

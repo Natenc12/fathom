@@ -6,7 +6,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol, runtime_checkable
+from typing import Protocol, assert_never, runtime_checkable
 
 from gct.contracts import AskResult, RetrievedChunk
 from gct.eval.questions import EvalQuestion
@@ -25,7 +25,15 @@ from gct.eval.scoring import (
     retrieval_hit,
     score_state,
 )
-from gct.grounder.answer import GrounderState
+from gct.grounder.answer import (
+    Citation,
+    Failed,
+    Grounded,
+    GrounderState,
+    IntegrityFlagged,
+    Partial,
+    Refusal,
+)
 from gct.ingest.parse import ParsedUnit
 from gct.library import Library
 from gct.library.ask import ask
@@ -124,6 +132,15 @@ def score_answers(
             if asked.retrieval_ran
             else None
         )
+        prose: str | None = None
+        cited: list[Citation] = []
+        match result:
+            case Grounded() | Partial() | IntegrityFlagged():
+                prose, cited = result.answer_prose, result.citations
+            case Refusal() | Failed():
+                pass
+            case _:
+                assert_never(result)
         records.append(EvalRecord(question.expectation, result.state, hit=hit))
         results.append(
             QuestionResult(
@@ -132,9 +149,9 @@ def score_answers(
                 state=result.state,
                 outcome=score_state(result.state, question.expectation),
                 retrieval_hit=hit,
-                citation_hit=citation_hit(question.expected_sources, result.citations),
-                strings=check_strings(result.answer_prose, question.required, question.forbidden),
-                attribution=measure_attribution(result.answer_prose),
+                citation_hit=citation_hit(question.expected_sources, cited),
+                strings=check_strings(prose, question.required, question.forbidden),
+                attribution=measure_attribution(prose),
             )
         )
     return SuiteResult(
