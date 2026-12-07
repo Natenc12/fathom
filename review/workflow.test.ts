@@ -135,3 +135,15 @@ test("a newer review replaces a running one, and nothing replaces a merge alread
 		}
 	}
 });
+
+test("the gate deletes the branch of a pull request it merges, after main's checks are started", () => {
+	const merging = job("merge")
+		.split("\n      - ")
+		.find((step) => step.includes("gh pr merge"));
+	assert.ok(merging !== undefined, "the merge job has no step that merges");
+	const lines = merging.split("\n").map((line) => line.trim());
+	const check = lines.indexOf('gh workflow run check.yml --ref "$BASE_BRANCH"');
+	const remove = lines.indexOf('gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" --silent ||');
+	assert.ok(check !== -1 && remove > check, "the branch is deleted only after main's checks are started");
+	assert.match(lines[remove + 1] ?? "", /^echo "::warning/, "a failed delete warns and does not fail the merge");
+});
