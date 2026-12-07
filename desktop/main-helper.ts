@@ -121,14 +121,14 @@ export function classesView(outcome: Outcome): ClassesView {
 	};
 }
 
-export function addClassView(outcome: Outcome): AddClassView {
+export function addClassView(outcome: Outcome, listed: Outcome): AddClassView {
 	if ("stopped" in outcome) {
 		return { shown: "stopped", message: outcome.stopped };
 	}
 	const { reply } = outcome;
 	const made = isRecord(reply.result) ? reply.result["class"] : undefined;
 	if (reply.ok && typeof made === "string") {
-		return { shown: "made", name: made };
+		return { shown: "made", name: made, classes: classesView(listed) };
 	}
 	return { shown: "problem", message: reply.error ?? unfinished };
 }

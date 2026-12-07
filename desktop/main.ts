@@ -135,7 +135,9 @@ function start(): void {
 		if (typeof name !== "string") {
 			throw new Error("A new class needs its name as text.");
 		}
-		return addClassView(await helper.request({ op: "add-class", name }));
+		const made = helper.request({ op: "add-class", name });
+		const listed = helper.request({ op: "list" });
+		return addClassView(await made, await listed);
 	});
 
 	handleFromOurPage(channels.chooseFiles, chosenFiles);

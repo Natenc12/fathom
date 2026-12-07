@@ -27,7 +27,7 @@ export type ClassesView =
 	| { shown: "stopped"; message: string };
 
 export type AddClassView =
-	| { shown: "made"; name: string }
+	| { shown: "made"; name: string; classes: ClassesView }
 	| { shown: "problem"; message: string }
 	| { shown: "stopped"; message: string };
 

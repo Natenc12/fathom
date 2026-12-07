@@ -1,4 +1,5 @@
 import type {
+	AddClassView,
 	ClassesView,
 	ImportProgress,
 	ImportView,
@@ -250,10 +251,15 @@ function startImport(className: string, paths: string[]): void {
 	);
 	importsRunning += 1;
 	render();
-	void tutor.importFiles(className, files, batch).then((view) => {
-		importsRunning -= 1;
-		settle(batch, view);
-	});
+	void tutor
+		.importFiles(className, files, batch)
+		.then((view) => {
+			settle(batch, view);
+		})
+		.finally(() => {
+			importsRunning -= 1;
+			render();
+		});
 }
 
 function progressed(progress: ImportProgress): void {
@@ -287,8 +293,13 @@ async function submitNewClass(): Promise<void> {
 	}
 	addingClass = true;
 	render();
-	const made = await tutor.addClass(newClassName.value);
-	addingClass = false;
+	let made: AddClassView;
+	try {
+		made = await tutor.addClass(newClassName.value);
+	} finally {
+		addingClass = false;
+		render();
+	}
 	if (made.shown === "stopped") {
 		stop(made.message);
 		return;
@@ -300,7 +311,7 @@ async function submitNewClass(): Promise<void> {
 	}
 	closeNewClass();
 	picked = made.name;
-	showClasses(await tutor.listClasses());
+	showClasses(made.classes);
 }
 
 newClass.addEventListener("click", () => {

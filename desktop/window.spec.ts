@@ -696,9 +696,26 @@ test("Add files… imports what the file picker returns", windowTest, async (t) 
 	);
 });
 
-test("a drop on another class while an import runs waits its turn, and classes can still be picked", windowTest, async (t) => {
+async function pickClass(main: MainProcess, name: string): Promise<void> {
+	await main.inWindow(
+		`(() => { [...document.querySelectorAll("#classes button")].find((each) => each.textContent === ${JSON.stringify(name)}).click(); return true; })()`,
+	);
+}
+
+test("files dropped while an import runs, on the same class or another, wait their turn, and classes can still be picked", windowTest, async (t) => {
 	const library = libraryWithClasses(t, ["Geology", "Hydrology 101"]);
-	const { pdf, pptx } = courseFiles(t, 150);
+	const { pdf, pptx, notes } = courseFiles(t, 150);
+	const folder = path.dirname(pdf);
+	const printed = terminal(
+		libraryWithOneClass(t, "Hydrology 101"),
+		"import",
+		"Hydrology 101",
+		notes,
+		folder,
+	);
+	const [notesRefusal = "", folderRefusal = ""] = printed.stdout.trim().split("\n").slice(-2);
+	assert.match(notesRefusal, /^notes\.txt /);
+	assert.equal(folderRefusal.startsWith(`${folder} is a folder`), true, printed.stdout);
 	const { main } = await openWindow(t, library);
 	await waitFor(
 		() => main.pageText(),
@@ -707,25 +724,24 @@ test("a drop on another class while an import runs waits its turn, and classes c
 	await main.inWindow(watchRows);
 
 	await dropFiles(main, [pdf]);
-	await main.inWindow(
-		`(() => { [...document.querySelectorAll("#classes button")].find((each) => each.textContent === "Hydrology 101").click(); return true; })()`,
-	);
 	await dropFiles(main, [pptx]);
+	await pickClass(main, "Hydrology 101");
+	await dropFiles(main, [notes, folder]);
 
 	const seen = await waitFor(
 		() => seenRows(main),
-		(rows) => rows.includes("Hydrology 101: groundwater-slides.pptx (2 slides)"),
+		(rows) =>
+			rows.includes(`Hydrology 101: notes.txt — ${notesRefusal}`) &&
+			rows.includes(`Hydrology 101: ${path.basename(folder)} — ${folderRefusal}`),
 	);
-	const waiting = seen.indexOf("Hydrology 101: groundwater-slides.pptx — Waiting…");
-	const counting = firstIndex(seen, (row) =>
-		row.startsWith("Hydrology 101: groundwater-slides.pptx — Importing… slide"),
+	assert.ok(seen.includes("Geology: groundwater-slides.pptx — Waiting…"), JSON.stringify(seen));
+	const waiting = seen.indexOf("Hydrology 101: notes.txt — Waiting…");
+	const refused = seen.indexOf(`Hydrology 101: notes.txt — ${notesRefusal}`);
+	assert.ok(waiting >= 0 && waiting < refused, JSON.stringify(seen));
+	await pickClass(main, "Geology");
+	const files = await waitFor(
+		() => main.inWindow(`document.getElementById("files").innerText`),
+		(shown) => typeof shown === "string" && shown.includes("(2 slides)"),
 	);
-	assert.ok(waiting >= 0 && waiting < counting, JSON.stringify(seen));
-	await main.inWindow(
-		`(() => { [...document.querySelectorAll("#classes button")].find((each) => each.textContent === "Geology").click(); return true; })()`,
-	);
-	await waitFor(
-		() => main.pageText(),
-		(shown) => shown.includes("hydrology-notes.pdf (150 pages)"),
-	);
+	assert.equal(files, "hydrology-notes.pdf (150 pages)\ngroundwater-slides.pptx (2 slides)");
 });
