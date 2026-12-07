@@ -15,7 +15,7 @@ const stoppedMessage = "The tutor lost touch with your library. Quit the app and
 const couldNotStartMessage = "The tutor could not start properly. Quit the app and open it again.";
 const noClassesYet = "You have no classes yet.";
 const longestWait = 30_000;
-const windowTest = { timeout: 120_000 };
+const windowTest = { timeout: 60_000 };
 
 interface Reply {
 	result?: { result?: { value?: unknown }; exceptionDetails?: unknown };
