@@ -649,7 +649,7 @@ class TestNulSanitization:
         import gct.ingest.parse as parse_mod
 
         units = self._poisoned(["clean page", "ocr\x00junk\x00here"])
-        monkeypatch.setattr(parse_mod, "_parse_pdf", lambda path: units)
+        monkeypatch.setattr(parse_mod, "_parse_pdf", lambda path, read: units)
         (tmp_path / "scan.pdf").write_bytes(b"%PDF-")  # dispatch is by suffix; content unused
 
         out = parse_file(tmp_path / "scan.pdf")
@@ -662,7 +662,7 @@ class TestNulSanitization:
         import gct.ingest.parse as parse_mod
 
         units = self._poisoned(["\x00\x00 \x00", "real content"])
-        monkeypatch.setattr(parse_mod, "_parse_pdf", lambda path: units)
+        monkeypatch.setattr(parse_mod, "_parse_pdf", lambda path, read: units)
         (tmp_path / "scan.pdf").write_bytes(b"%PDF-")
 
         out = parse_file(tmp_path / "scan.pdf")
@@ -675,7 +675,7 @@ class TestNulSanitization:
         import gct.ingest.parse as parse_mod
 
         units = self._poisoned(["\x00", "\x00 \x00"])
-        monkeypatch.setattr(parse_mod, "_parse_pdf", lambda path: units)
+        monkeypatch.setattr(parse_mod, "_parse_pdf", lambda path, read: units)
         (tmp_path / "scan.pdf").write_bytes(b"%PDF-")
 
         with pytest.raises(ParseError) as excinfo:

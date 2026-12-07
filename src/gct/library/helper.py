@@ -1,0 +1,335 @@
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import sys
+import traceback
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import BinaryIO, TextIO
+
+from gct.grounder.answer import GrounderState
+from gct.library import cli
+from gct.library.ask import exchange
+from gct.library.store import Exchange, Library, LibraryClass, LibraryError
+from gct.providers.base import Generation
+
+Message = dict[str, object]
+UNFINISHED = (
+    "Something went wrong in the tutor and this request was not finished. Try again, and if it "
+    "keeps happening, quit and open the app again."
+)
+OPERATIONS = ("add-class", "list", "import", "ask", "conversations", "show", "check")
+
+
+class _BadRequest(Exception):
+    pass
+
+
+@dataclass
+class _Reply:
+    ok: bool = True
+    result: Message = field(default_factory=dict)
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class _Request:
+    id: str | int
+    fields: dict[str, object]
+
+    def text(self, name: str) -> str:
+        value = self.fields.get(name)
+        if not isinstance(value, str):
+            raise _BadRequest(f"This request needs {name!r} as text.")
+        return value
+
+    def texts(self, name: str) -> list[str]:
+        value = self.fields.get(name)
+        if (
+            not isinstance(value, list)
+            or not value
+            or not all(isinstance(each, str) for each in value)
+        ):
+            raise _BadRequest(f"This request needs {name!r} as a list of one or more paths.")
+        return [str(each) for each in value]
+
+    def number_or_none(self, name: str) -> int | None:
+        return None if self.fields.get(name) is None else self.number(name)
+
+    def number(self, name: str) -> int:
+        value = self.fields.get(name)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise _BadRequest(f"This request needs {name!r} as a whole number from 1 up.")
+        return value
+
+
+class Helper:
+    def __init__(
+        self, place: cli._Place, generator: Callable[[], Generation], send: Callable[[str], None]
+    ) -> None:
+        self._place = place
+        self._generator = generator
+        self._write = send
+
+    def serve(self, lines: BinaryIO) -> None:
+        for line in lines:
+            if line.strip():
+                self.handle(line)
+
+    def handle(self, line: bytes) -> None:
+        notices = io.StringIO()
+        request: str | int | None = None
+        try:
+            parsed = _parsed(line)
+            request = parsed.id
+            reply = self._reply(parsed, notices)
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            reply = _Reply(ok=False, error=UNFINISHED)
+        self._send(
+            {
+                "id": request,
+                "type": "reply",
+                "ok": reply.ok,
+                "result": reply.result,
+                "error": reply.error,
+                "notice": notices.getvalue().strip() or None,
+            }
+        )
+
+    def _send(self, message: Message) -> None:
+        self._write(json.dumps(message) + "\n")
+
+    def _reply(self, request: _Request, notices: io.StringIO) -> _Reply:
+        operation = request.fields.get("op")
+        run = self._operations().get(operation) if isinstance(operation, str) else None
+        if run is None:
+            raise _BadRequest(
+                f"There is no operation called {operation!r}. The operations are "
+                f"{', '.join(OPERATIONS)}."
+            )
+        try:
+            with cli._pdf_reader_quiet():
+                return run(request, notices)
+        except (cli._Stop, LibraryError) as exc:
+            return _Reply(ok=False, error=str(exc))
+
+    def _operations(self) -> dict[str, Callable[[_Request, io.StringIO], _Reply]]:
+        return {
+            "add-class": self._add_class,
+            "list": self._list,
+            "import": self._import,
+            "ask": self._ask,
+            "conversations": self._conversations,
+            "show": self._show,
+            "check": self._check,
+        }
+
+    def _existing(self, notices: io.StringIO) -> AbstractContextManager[Library]:
+        return cli._existing(self._place, notices)
+
+    def _add_class(self, request: _Request, notices: io.StringIO) -> _Reply:
+        name = request.text("name")
+        new = not self._place.path.exists()
+        with cli._opened(self._place, notices) as library:
+            made = cli._new_class(library, name)
+        return _Reply(result={"class": made.name, "new_library": new})
+
+    def _list(self, request: _Request, notices: io.StringIO) -> _Reply:
+        with self._existing(notices) as library:
+            classes = [
+                (found, library.list_documents(found.id)) for found in library.list_classes()
+            ]
+        return _Reply(
+            result={
+                "classes": [
+                    {
+                        "name": found.name,
+                        "files": [
+                            {
+                                "filename": document.filename,
+                                "page_count": document.page_count,
+                                "unit": cli._unit(document.filename),
+                            }
+                            for document in documents
+                        ],
+                    }
+                    for found, documents in classes
+                ]
+            }
+        )
+
+    def _import(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        files = request.texts("files")
+        outcomes: list[Message] = []
+        refused: list[str] = []
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            for file in files:
+                imported, message = self._import_file(library, target, request.id, file)
+                outcomes.append({"file": file, "imported": imported, "message": message})
+                if not imported:
+                    refused.append(message)
+        return _Reply(
+            ok=not refused,
+            result={"class": target.name, "files": outcomes},
+            error="\n".join(refused) or None,
+        )
+
+    def _import_file(
+        self, library: Library, target: LibraryClass, request: str | int, file: str
+    ) -> tuple[bool, str]:
+        path = Path(file).expanduser()
+        unit = cli._unit(path.name)
+
+        def report(step: str, **details: object) -> None:
+            self._send({"id": request, "type": "progress", "step": step, "file": file, **details})
+
+        def read(number: int, total: int) -> None:
+            report("read", unit=unit, number=number, of=total)
+
+        report("started")
+        imported, message = cli._import_one(library, target, path, read=read)
+        report("finished", imported=imported, message=message)
+        return imported, message
+
+    def _ask(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        question = request.text("question").strip()
+        conversation = request.number_or_none("conversation")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            asked, model = cli._asked(
+                library, self._place, target, question, conversation, self._generator
+            )
+            if asked.result.state is GrounderState.ERROR:
+                printed = io.StringIO()
+                cli._print_failure(asked, model, printed)
+                return _Reply(ok=False, error=printed.getvalue().strip())
+            saved = exchange(asked, question, model.answered_by, cli.now())
+            answered = {"class": target.name, "notice": asked.notice, **_exchange(saved)}
+            try:
+                number = library.save_exchange(target.id, saved, conversation=conversation)
+            except LibraryError as exc:
+                return _Reply(ok=False, result=answered, error=str(exc))
+        return _Reply(result={"conversation": number, **answered})
+
+    def _conversations(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            found = library.list_conversations(target.id)
+        return _Reply(
+            result={
+                "class": target.name,
+                "conversations": [
+                    {
+                        "number": each.number,
+                        "started_at": each.started_at.isoformat(),
+                        "questions": each.questions,
+                        "first_question": each.first_question,
+                    }
+                    for each in found
+                ],
+            }
+        )
+
+    def _show(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        number = request.number("number")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            cli._refuse_unknown_conversation(library, self._place, target, number)
+            exchanges = library.conversation(target.id, number)
+        return _Reply(
+            result={
+                "class": target.name,
+                "conversation": number,
+                "exchanges": [_exchange(saved) for saved in exchanges],
+            }
+        )
+
+    def _check(self, request: _Request, notices: io.StringIO) -> _Reply:
+        with self._existing(notices) as library:
+            problems = library.check()
+        listed = "".join(f"\n  {problem}" for problem in problems)
+        return _Reply(
+            ok=not problems,
+            result={"problems": list(problems)},
+            error=f"The library has problems:{listed}" if problems else None,
+        )
+
+
+def _parsed(line: bytes) -> _Request:
+    found: object = json.loads(line.decode("utf-8"))
+    if not isinstance(found, dict):
+        raise _BadRequest("A request must be one JSON object on one line.")
+    fields = {str(key): value for key, value in found.items()}
+    identifier = fields.get("id")
+    if isinstance(identifier, bool) or not isinstance(identifier, str | int):
+        raise _BadRequest("Every request needs an id, as text or a whole number.")
+    return _Request(identifier, fields)
+
+
+def _exchange(saved: Exchange) -> Message:
+    prose, places = cli._shown(saved)
+    return {
+        "question": saved.question,
+        "asked_at": saved.asked_at.isoformat(),
+        "understood_as": saved.understood_as,
+        "state": saved.state.value,
+        "heading": cli.STATE_HEADINGS[saved.state],
+        "nothing_matched": saved.nothing_matched,
+        "answer": prose,
+        "unchecked_because": list(saved.unchecked_because),
+        "sources": [
+            {
+                "numbers": numbers,
+                "file": file,
+                "unit": cli._unit(file),
+                "page_or_slide": page_or_slide,
+            }
+            for (file, page_or_slide), numbers in places.items()
+        ],
+        "gaps": list(saved.gaps),
+        "answered_by": saved.answered_by,
+    }
+
+
+def main(
+    argv: Sequence[str],
+    *,
+    generator: Callable[[], Generation],
+    requests: BinaryIO,
+    replies: TextIO,
+) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m gct.library.helper",
+        description="Serve one tutor library over standard input and output, one JSON object "
+        "per line.",
+    )
+    parser.add_argument("--library", metavar="PATH", default=None)
+    arguments = parser.parse_args(list(argv))
+
+    def send(text: str) -> None:
+        replies.write(text)
+        replies.flush()
+
+    Helper(cli._place(arguments.library), generator, send).serve(requests)
+    return 0
+
+
+def run() -> int:
+    requests = sys.stdin.buffer
+    replies = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+    sys.stdout = sys.stderr
+    return main(sys.argv[1:], generator=cli.selected_generator, requests=requests, replies=replies)
+
+
+if __name__ == "__main__":
+    raise SystemExit(run())

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +33,13 @@ _PPTX_MAX_TOTAL_BYTES = 1024 * 1024 * 1024
 _PPTX_READ_CHUNK_BYTES = 1024 * 1024
 
 
+Read = Callable[[int, int], None]
+
+
+def _unread(number: int, total: int) -> None:
+    pass
+
+
 class ParseError(Exception):
     def __init__(self, reason: str, message: str) -> None:
         assert reason in TERMINAL_REASONS, f"unknown terminal reason: {reason!r}"
@@ -47,13 +54,14 @@ class ParsedUnit:
     page_or_slide: int
 
 
-def parse_file(path: str | Path) -> list[ParsedUnit]:
+def parse_file(path: str | Path, *, read: Read | None = None) -> list[ParsedUnit]:
     path = Path(path)
+    read = read or _unread
     suffix = path.suffix.lower()
     if suffix == ".pdf":
-        units = _parse_pdf(path)
+        units = _parse_pdf(path, read)
     elif suffix == ".pptx":
-        units = _parse_pptx(path)
+        units = _parse_pptx(path, read)
     else:
         raise ParseError("unsupported", f"unsupported file type: {suffix or '(none)'}")
 
@@ -78,14 +86,14 @@ def _strip_nul(units: list[ParsedUnit]) -> list[ParsedUnit]:
     return cleaned
 
 
-def _parse_pdf(path: Path) -> list[ParsedUnit]:
+def _parse_pdf(path: Path, read: Read) -> list[ParsedUnit]:
     current = get_configuration()
     limits = {
         name: min(getattr(current, name), _PDF_STREAM_MAX_BYTES) for name in _PDF_STREAM_LIMITS
     }
     try:
         with apply_configuration(**limits):
-            return _read_pdf(path)
+            return _read_pdf(path, read)
     except pypdf.errors.LimitReachedError as exc:
         raise ParseError(
             "too_long", f"{path.name} expands past the parser's limits: {exc}"
@@ -99,7 +107,7 @@ def _opens_without_password(reader: PdfReader) -> bool:
         return False
 
 
-def _read_pdf(path: Path) -> list[ParsedUnit]:
+def _read_pdf(path: Path, read: Read) -> list[ParsedUnit]:
     try:
         reader = PdfReader(path)
     except pypdf.errors.LimitReachedError:
@@ -111,6 +119,7 @@ def _read_pdf(path: Path) -> list[ParsedUnit]:
         raise ParseError("protected", f"{path.name} is password-protected")
 
     units: list[ParsedUnit] = []
+    total = len(reader.pages)
     for i, page in enumerate(reader.pages, start=1):
         try:
             text = page.extract_text() or ""
@@ -120,6 +129,7 @@ def _read_pdf(path: Path) -> list[ParsedUnit]:
             raise ParseError(
                 "unparseable", f"could not extract text from {path.name} page {i}: {exc}"
             ) from exc
+        read(i, total)
         if text.strip():
             units.append(ParsedUnit(text=text, file=path.name, page_or_slide=i))
     return units
@@ -299,7 +309,7 @@ def _smartart_lines(shape) -> list[str]:
     return lines
 
 
-def _parse_pptx(path: Path) -> list[ParsedUnit]:
+def _parse_pptx(path: Path, read: Read) -> list[ParsedUnit]:
     slides = _load_slides(path)
 
     units: list[ParsedUnit] = []
@@ -327,6 +337,7 @@ def _parse_pptx(path: Path) -> list[ParsedUnit]:
             parts = [p for p in (text, f"{_NOTES_MARKER}\n{notes}") if p.strip()]
             text = "\n\n".join(parts)
 
+        read(i, len(slides))
         if text.strip():
             units.append(ParsedUnit(text=text, file=path.name, page_or_slide=i))
     return units

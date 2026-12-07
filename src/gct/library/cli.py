@@ -15,6 +15,7 @@ from typing import NoReturn, TextIO
 
 from gct.contracts import AskResult
 from gct.grounder.answer import _LABEL_RE, _MAX_LABEL_DIGITS, GrounderState
+from gct.ingest.parse import Read
 from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
 from gct.library.importer import Imported, import_file
 from gct.library.store import Exchange, Library, LibraryClass, LibraryError, SavedCitation
@@ -402,20 +403,24 @@ def _add_class(arguments: argparse.Namespace, _: Callable[[], Generation], out: 
     place = arguments.library
     new = not place.path.exists()
     with _opened(place, out) as library:
-        wanted = arguments.name.strip()
-        classes = library.list_classes()
-        for found in [] if wanted in {each.name for each in classes} else classes:
-            if found.name.casefold() == wanted.casefold():
-                raise _Stop(
-                    f"There is already a class called {found.name!r}. Names that differ only in "
-                    "capital letters are too easy to mix up; choose another name."
-                )
-        made = library.create_class(arguments.name)
+        made = _new_class(library, arguments.name)
     if new:
         print("This is a new library; it was made just now.", file=out)
     print(f"Made the class {made.name}. Add files to it with:", file=out)
     print(f"  {_command('import', place, made.name, 'FILE')}", file=out)
     return 0
+
+
+def _new_class(library: Library, name: str) -> LibraryClass:
+    wanted = name.strip()
+    classes = library.list_classes()
+    for found in [] if wanted in {each.name for each in classes} else classes:
+        if found.name.casefold() == wanted.casefold():
+            raise _Stop(
+                f"There is already a class called {found.name!r}. Names that differ only in "
+                "capital letters are too easy to mix up; choose another name."
+            )
+    return library.create_class(name)
 
 
 def _list(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
@@ -441,21 +446,8 @@ def _import(arguments: argparse.Namespace, _: Callable[[], Generation], out: Tex
     with _existing(arguments.library, out) as library:
         target = _class(library, arguments.library, arguments.class_name)
         for file in arguments.files:
-            if file.is_dir():
-                message = (
-                    f"{file} is a folder, not a file. Import the PDF or PowerPoint files inside "
-                    "it instead."
-                )
-            elif not file.exists():
-                message = (
-                    f"There is no file at {file}. Check the file's name and folder, then try "
-                    "again; you can drag the file from Finder onto Terminal to type its path."
-                )
-            else:
-                outcome = import_file(library, target.id, file)
-                message = outcome.message
-                refused -= isinstance(outcome, Imported)
-            refused += 1
+            imported, message = _import_one(library, target, file)
+            refused += not imported
             print(message, file=out)
     if refused < len(arguments.files):
         print("Ask the class a question with:", file=out)
@@ -463,26 +455,29 @@ def _import(arguments: argparse.Namespace, _: Callable[[], Generation], out: Tex
     return 1 if refused else 0
 
 
+def _import_one(
+    library: Library, target: LibraryClass, file: Path, read: Read | None = None
+) -> tuple[bool, str]:
+    if file.is_dir():
+        return False, (
+            f"{file} is a folder, not a file. Import the PDF or PowerPoint files inside it instead."
+        )
+    if not file.exists():
+        return False, (
+            f"There is no file at {file}. Check the file's name and folder, then try again; you "
+            "can drag the file from Finder onto Terminal to type its path."
+        )
+    outcome = import_file(library, target.id, file, read=read)
+    return isinstance(outcome, Imported), outcome.message
+
+
 def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out: TextIO) -> int:
     question = " ".join(arguments.question).strip()
     with _existing(arguments.library, out) as library:
         target = _class(library, arguments.library, arguments.class_name)
-        if not re.search(r"[^\W_]", question):
-            raise _Stop(
-                "Type a question after the class name, for example:\n"
-                f"  {_command('ask', arguments.library, target.name, 'What is base flow?')}"
-            )
-        if not library.list_documents(target.id):
-            raise _Stop(
-                f"The class {target.name} has no files yet, so there is nothing to answer from. "
-                f"Add one with:\n  {_command('import', arguments.library, target.name, 'FILE')}"
-            )
-        earlier: list[Exchange] = []
-        if arguments.conversation is not None:
-            _refuse_unknown_conversation(library, arguments.library, target, arguments.conversation)
-            earlier = library.conversation(target.id, arguments.conversation)
-        model = _Watched(generator())
-        asked = ask(library, target.id, question, generator=model, earlier=earlier)
+        asked, model = _asked(
+            library, arguments.library, target, question, arguments.conversation, generator
+        )
         if asked.result.state is GrounderState.ERROR:
             _print_failure(asked, model, out)
             return 1
@@ -495,6 +490,32 @@ def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out
     _print_answer(saved, asked.notice, out)
     print(f"\n{_follow_up(arguments.library, target, number)}", file=out)
     return 0
+
+
+def _asked(
+    library: Library,
+    place: _Place,
+    target: LibraryClass,
+    question: str,
+    conversation: int | None,
+    generator: Callable[[], Generation],
+) -> tuple[AskResult, _Watched]:
+    if not re.search(r"[^\W_]", question):
+        raise _Stop(
+            "Type a question after the class name, for example:\n"
+            f"  {_command('ask', place, target.name, 'What is base flow?')}"
+        )
+    if not library.list_documents(target.id):
+        raise _Stop(
+            f"The class {target.name} has no files yet, so there is nothing to answer from. "
+            f"Add one with:\n  {_command('import', place, target.name, 'FILE')}"
+        )
+    earlier: list[Exchange] = []
+    if conversation is not None:
+        _refuse_unknown_conversation(library, place, target, conversation)
+        earlier = library.conversation(target.id, conversation)
+    model = _Watched(generator())
+    return ask(library, target.id, question, generator=model, earlier=earlier), model
 
 
 def _follow_up(place: _Place, target: LibraryClass, number: int) -> str:
@@ -552,19 +573,13 @@ def _print_exchange(saved: Exchange, out: TextIO) -> None:
     if saved.nothing_matched:
         print("\nNothing in your files for this class matched this question.", file=out)
         return
-    prose = saved.answer or ""
-    sources = {citation.label: citation for citation in saved.citations}
-    numbers = _numbers(prose, sources)
+    prose, places = _shown(saved)
     if prose:
-        print(f"\n{_printable(prose, numbers).strip()}", file=out)
+        print(f"\n{prose}", file=out)
     if saved.unchecked_because:
         print("\nWhy it could not be checked:", file=out)
         for reason in saved.unchecked_because:
             print(f"  {reason}", file=out)
-    places: dict[tuple[str, int], list[int]] = {}
-    for label, number in numbers.items():
-        citation = sources[label]
-        places.setdefault((citation.file, citation.page_or_slide), []).append(number)
     if places:
         print("\nSources:", file=out)
         for (file, page_or_slide), cited in places.items():
@@ -575,6 +590,17 @@ def _print_exchange(saved: Exchange, out: TextIO) -> None:
         for gap in saved.gaps:
             print(f"  {_shortened(gap)}", file=out)
     print(f"\nAnswered by {saved.answered_by}.", file=out)
+
+
+def _shown(saved: Exchange) -> tuple[str, dict[tuple[str, int], list[int]]]:
+    prose = saved.answer or ""
+    sources = {citation.label: citation for citation in saved.citations}
+    numbers = _numbers(prose, sources)
+    places: dict[tuple[str, int], list[int]] = {}
+    for label, number in numbers.items():
+        citation = sources[label]
+        places.setdefault((citation.file, citation.page_or_slide), []).append(number)
+    return _printable(prose, numbers).strip() if prose else "", places
 
 
 def _label(found: re.Match[str]) -> str | None:

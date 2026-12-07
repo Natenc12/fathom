@@ -523,7 +523,7 @@ def test_text_that_cannot_be_stored_is_a_plain_refusal(library, biology, files, 
 
     path = write_pdf(files / "Garbled.pdf", ["Mitochondria make ATP"])
     garbled = [parse.ParsedUnit(text="broken \ud800 font", file="Garbled.pdf", page_or_slide=1)]
-    monkeypatch.setattr(importer, "parse_file", lambda _path: garbled)
+    monkeypatch.setattr(importer, "parse_file", lambda _path, read=None: garbled)
 
     result = import_file(library, biology, path)
 
