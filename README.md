@@ -111,3 +111,24 @@ uv run ruff format --check .
 uv run python tools/drive.py      # the whole tutor on the stand-in model and a throwaway library
 uv run pytest -m "not live"       # `live` tests call Claude on your login; run them only by hand
 ```
+
+## Build the Mac app
+
+Prereqs: Node 26 and npm, and uv. On a fresh clone, one command builds the app:
+
+```sh
+npm run build-app
+```
+
+- It makes `dist/Grounded Class Tutor.app`. Drag it to Applications and open it from the Dock.
+  It is unsigned and built for this Mac.
+- The app carries everything it runs on: the desktop window, its own Python 3.14 with the tutor
+  and the packages in `uv.lock`, and the pinned search model. Once built, it needs neither the
+  repo, uv nor Node, so moving, renaming or deleting the repo does not affect it.
+- The command installs the Node packages if they are missing, and fetches the search model if it
+  is not on this Mac yet (step 2 of Local setup). Building again replaces the app in `dist/`.
+- The app uses the Claude login already on this Mac and the same library as the `tutor`
+  command, `~/tutor.sqlite3`.
+- At the end the command opens the built app once, on the free stand-in model and a throwaway
+  library, and fails if the app does not work. To run that proof again on a built app:
+  `node checks/run-tests.ts desktop/packaging/prove-app.ts`.
