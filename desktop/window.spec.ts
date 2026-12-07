@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
+import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -16,6 +17,33 @@ const couldNotStartMessage = "The tutor could not start properly. Quit the app a
 const noClassesYet = "You have no classes yet.";
 const longestWait = 30_000;
 const windowTest = { timeout: 60_000 };
+
+const diesAtStartup = `#!/bin/sh
+echo "stand-in helper: stopping before it answers" >&2
+exit 1
+`;
+
+const ignoresEndOfInputAndTerm = `#!/usr/bin/env node
+process.on("SIGTERM", () => {});
+setInterval(() => {}, 1000);
+let waiting = "";
+process.stdin.on("data", (chunk) => {
+	waiting += chunk;
+	let end = waiting.indexOf("\\n");
+	while (end >= 0) {
+		const { id } = JSON.parse(waiting.slice(0, end));
+		waiting = waiting.slice(end + 1);
+		process.stdout.write(JSON.stringify({ id, type: "reply", ok: true, result: { classes: [{ name: "Stand-in class", files: [] }] }, error: null, notice: null }) + "\\n");
+		end = waiting.indexOf("\\n");
+	}
+});
+`;
+
+function pathWithStandInUv(t: TestContext, script: string): string {
+	const folder = scratchFolder(t, "window-stand-in-");
+	writeFileSync(path.join(folder, "uv"), script, { mode: 0o755 });
+	return `${folder}${path.delimiter}${process.env["PATH"] ?? ""}`;
+}
 
 interface Reply {
 	result?: { result?: { value?: unknown }; exceptionDetails?: unknown };
@@ -324,6 +352,21 @@ test("when the helper cannot start, the window says so", windowTest, async (t) =
 	);
 });
 
+test("when uv starts but the helper dies before it answers, the window says it could not start", windowTest, async (t) => {
+	const library = libraryWithOneClass(t, "Hydrology 101");
+	const { main } = await openWindow(t, library, {
+		...process.env,
+		PATH: pathWithStandInUv(t, diesAtStartup),
+	});
+
+	const text = await waitFor(
+		() => main.pageText(),
+		(shown) => shown.includes(couldNotStartMessage) || shown.includes(stoppedMessage),
+	);
+
+	assert.ok(text.includes(couldNotStartMessage), text);
+});
+
 test("the page has no Node and reaches the helper only through the named calls", windowTest, async (t) => {
 	const library = libraryWithOneClass(t, "Hydrology 101");
 	const { main } = await openWindow(t, library);
@@ -356,15 +399,23 @@ test("the page has no Node and reaches the helper only through the named calls",
 	});
 });
 
-test("closing the window ends the helper", windowTest, async (t) => {
+test("closing the window ends a helper that ignores end of input and SIGTERM", windowTest, async (t) => {
 	const library = libraryWithOneClass(t, "Hydrology 101");
-	const { app, main, exited } = await openWindow(t, library);
+	const { app, main, exited } = await openWindow(t, library, {
+		...process.env,
+		PATH: pathWithStandInUv(t, ignoresEndOfInputAndTerm),
+	});
 	await waitFor(
 		() => main.pageText(),
-		(shown) => shown.includes("Hydrology 101"),
+		(shown) => shown.includes("Stand-in class"),
 	);
 	const helpers = helperProcesses(app);
 	assert.notDeepEqual(helpers, []);
+	t.after(() => {
+		for (const left of helpers.filter((each) => isRunning(each.pid))) {
+			process.kill(left.pid, "SIGKILL");
+		}
+	});
 
 	await main.evaluate(
 		`(() => { const { BrowserWindow } = require("electron"); BrowserWindow.getAllWindows()[0].close(); })()`,

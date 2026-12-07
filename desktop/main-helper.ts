@@ -91,7 +91,7 @@ export class Helper {
 	readonly #pending = new Map<number, (outcome: Outcome) => void>();
 	readonly #exited: Promise<void>;
 	#nextId = 1;
-	#spawned = false;
+	#answered = false;
 	#stopping = false;
 	#stoppedBecause: string | undefined;
 
@@ -102,9 +102,6 @@ export class Helper {
 			stdio: ["pipe", "pipe", "pipe"],
 		});
 		this.#child.stderr.pipe(process.stderr);
-		this.#child.on("spawn", () => {
-			this.#spawned = true;
-		});
 		this.#child.stdin.on("error", () => undefined);
 		createInterface({ input: this.#child.stdout }).on("line", (line) => {
 			this.#received(line);
@@ -114,7 +111,7 @@ export class Helper {
 				if (this.#stoppedBecause !== undefined) {
 					return;
 				}
-				const message = this.#spawned ? stoppedWorking : couldNotStart;
+				const message = this.#answered ? stoppedWorking : couldNotStart;
 				this.#stoppedBecause = message;
 				for (const settle of this.#pending.values()) {
 					settle({ stopped: message });
@@ -172,6 +169,7 @@ export class Helper {
 		if (parsed === undefined || typeof parsed.id !== "number") {
 			return;
 		}
+		this.#answered = true;
 		const settle = this.#pending.get(parsed.id);
 		this.#pending.delete(parsed.id);
 		settle?.({ reply: parsed.reply });
