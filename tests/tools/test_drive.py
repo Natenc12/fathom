@@ -195,7 +195,7 @@ def _fails_at(step: str) -> list[str]:
 
 def test_import_dropping_a_files_last_page_fails_at_the_last_page_question(monkeypatch):
     real = importer.parse_file
-    monkeypatch.setattr(importer, "parse_file", lambda path: real(path)[:-1])
+    monkeypatch.setattr(importer, "parse_file", lambda path, read=None: real(path, read=read)[:-1])
 
     _fails_at("ask a question only the PDF's last page answers")
 

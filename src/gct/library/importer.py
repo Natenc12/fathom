@@ -15,7 +15,7 @@ from pptx import Presentation
 from pypdf import PdfReader
 from pypdf.errors import DependencyError
 
-from gct.ingest.parse import ParsedUnit, ParseError, parse_file
+from gct.ingest.parse import ParsedUnit, ParseError, Read, parse_file
 from gct.library.store import (
     Document,
     DocumentContentError,
@@ -117,9 +117,10 @@ def import_file(
     path: str | Path,
     *,
     load_model: ModelLoader | None = None,
+    read: Read | None = None,
 ) -> Imported | Refused:
     try:
-        imported = _import(library, class_id, Path(path))
+        imported = _import(library, class_id, Path(path), read)
     except _Refusal as refusal:
         return refusal.refused
     _prepare_for_search_by_meaning(library, class_id, load_model)
@@ -138,7 +139,7 @@ def _prepare_for_search_by_meaning(
         pass
 
 
-def _import(library: Library, class_id: str, path: Path) -> Imported:
+def _import(library: Library, class_id: str, path: Path, read: Read | None) -> Imported:
     name = path.name
     kind = _KINDS.get(path.suffix.lower())
     if kind is None and not path.suffix:
@@ -157,7 +158,7 @@ def _import(library: Library, class_id: str, path: Path) -> Imported:
         snapshot = Path(folder) / name
         snapshot.write_bytes(original)
         with _installed(name):
-            units = _parse(snapshot, kind)
+            units = _parse(snapshot, kind, read)
             count = kind.count(snapshot)
     if count > kind.max_units:
         raise _Refusal(
@@ -242,10 +243,10 @@ def _installed(name: str) -> Iterator[None]:
         ) from exc
 
 
-def _parse(snapshot: Path, kind: _Kind) -> list[ParsedUnit]:
+def _parse(snapshot: Path, kind: _Kind, read: Read | None) -> list[ParsedUnit]:
     name = snapshot.name
     try:
-        return parse_file(snapshot)
+        return parse_file(snapshot, read=read)
     except ParseError as exc:
         reason = RefusalReason(exc.reason)
         raise _Refusal(reason, _parse_message(reason, name, kind)) from exc
