@@ -20,6 +20,7 @@ from gct.ingest.parse import ParsedUnit
 from gct.library import Exchange, Library, UnknownPassageError, rewrite
 from gct.library import ask as library_ask
 from gct.library.ask import (
+    ERROR_KIND_REWRITE_UNUSABLE,
     ERROR_KIND_SEARCH_FAILED,
     ERROR_KIND_UNKNOWN_CLASS,
     ERROR_KIND_UNKNOWN_DOCUMENT,
@@ -427,3 +428,94 @@ def test_a_rewrite_that_stays_busy_is_an_error_result_and_search_does_not_run(
     assert "overloaded" in asked.result.error.message
     assert len(generator.sent) == grounder.MAX_GENERATION_ATTEMPTS
     assert not asked.retrieval_ran and not asked.retrieved
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [
+        ("How is base flow measured?\nHow is it measured in dry weather?", rewrite.SEVERAL_LINES),
+        (
+            "How is base flow measured?\n\nI put base flow in place of 'it'.",
+            rewrite.SEVERAL_LINES,
+        ),
+        ("Rewritten question: How is base flow measured?", rewrite.LABELLED),
+        ("**Question:** How is base flow measured?", rewrite.LABELLED),
+        ("Standalone follow-up: How is base flow measured?", rewrite.LABELLED),
+        ("Answer: base flow is measured with a gauge.", rewrite.LABELLED),
+        ("", rewrite.EMPTY),
+        ("  \n\n ", rewrite.EMPTY),
+    ],
+)
+def test_a_rewrite_that_is_not_one_question_on_one_line_fails_and_nothing_is_searched(
+    library: Library, classes: tuple[str, str], monkeypatch: pytest.MonkeyPatch, reply, reason
+):
+    hydrology, _ = classes
+    searched: list[str] = []
+    monkeypatch.setattr(library_ask, "find", lambda *args, **options: searched.append(args[2]))
+    generator = Rewriting(reply)
+
+    asked = ask(
+        library,
+        hydrology,
+        "How is it measured?",
+        generator=generator,
+        earlier=[_earlier("What is base flow?")],
+    )
+
+    assert asked.result.state is GrounderState.ERROR
+    assert asked.result.error is not None
+    assert asked.result.error.kind == ERROR_KIND_REWRITE_UNUSABLE
+    assert reason in asked.result.error.message
+    assert asked.understood_as is None
+    assert not asked.retrieval_ran and not asked.retrieved and searched == []
+    assert len(generator.sent) == grounder.MAX_GENERATION_ATTEMPTS
+    assert all(sent[0]["content"] == rewrite.SYSTEM_PROMPT for sent in generator.sent)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "How is base flow measured?",
+        "  How is base flow\tmeasured?  \n\n",
+        "What does the note 'base flow: dry weather' mean?",
+        "How is the question of base flow measured?",
+    ],
+)
+def test_a_rewrite_on_one_line_is_searched_with(library: Library, classes: tuple[str, str], reply):
+    hydrology, _ = classes
+    generator = Rewriting(reply)
+
+    asked = ask(
+        library,
+        hydrology,
+        "How is it measured?",
+        generator=generator,
+        earlier=[_earlier("What is base flow?")],
+    )
+
+    assert asked.result.state is not GrounderState.ERROR
+    assert asked.understood_as == " ".join(reply.split())
+
+
+class BusyThenRewriting(Rewriting):
+    def generate(self, messages: Sequence[Message]) -> str:
+        if not self.sent:
+            self.sent.append(list(messages))
+            raise TransientGenerationError("overloaded")
+        return super().generate(messages)
+
+
+def test_a_rewrite_that_is_busy_once_is_tried_again(library: Library, classes: tuple[str, str]):
+    hydrology, _ = classes
+    generator = BusyThenRewriting("How is base flow measured?")
+
+    asked = ask(
+        library,
+        hydrology,
+        "How is it measured?",
+        generator=generator,
+        earlier=[_earlier("What is base flow?")],
+    )
+
+    assert asked.understood_as == "How is base flow measured?"
+    assert asked.result.state is not GrounderState.ERROR

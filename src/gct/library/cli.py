@@ -15,7 +15,7 @@ from typing import NoReturn, TextIO
 
 from gct.contracts import AskResult
 from gct.grounder.answer import GrounderState
-from gct.library.ask import ask, exchange
+from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
 from gct.library.importer import Imported, import_file
 from gct.library.store import Exchange, Library, LibraryClass, LibraryError
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
@@ -528,6 +528,8 @@ def _print_failure(asked: AskResult, model: _Watched, out: TextIO) -> None:
         _print_understood(asked.understood_as, out)
     print(f"\n{result.state.value}: {STATE_HEADINGS[result.state]}", file=out)
     failure = model.failure or (result.error and result.error.message)
+    if result.error is not None and result.error.kind == ERROR_KIND_REWRITE_UNUSABLE:
+        failure = result.error.message
     print(f"\n{failure}", file=out)
     if asked.notice:
         print(f"\n{asked.notice}", file=out)

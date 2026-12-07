@@ -32,6 +32,7 @@ from gct.search.meaning import ModelLoader
 ERROR_KIND_UNKNOWN_CLASS = "unknown_class"
 ERROR_KIND_UNKNOWN_DOCUMENT = "unknown_document"
 ERROR_KIND_SEARCH_FAILED = "search_failed"
+ERROR_KIND_REWRITE_UNUSABLE = "rewrite_unusable"
 
 _OWNER = "library"
 
@@ -77,20 +78,26 @@ def _rewrite(
     question: str, earlier: Sequence[Exchange], generator: Generation
 ) -> str | None | GrounderResult:
     messages = rewrite.messages(earlier, question)
-    busy = ""
+    failed = _error(ERROR_KIND_PROVIDER_TRANSIENT, "")
     for _attempt in range(MAX_GENERATION_ATTEMPTS):
         try:
-            reply = generator.generate(messages)
+            return rewrite.understood(generator.generate(messages), question)
         except TransientGenerationError as err:
-            busy = str(err)
-            continue
+            failed = _error(
+                ERROR_KIND_PROVIDER_TRANSIENT,
+                f"the follow-up could not be rewritten after {MAX_GENERATION_ATTEMPTS} "
+                f"attempts: {err}",
+            )
+        except rewrite.UnusableRewrite as err:
+            failed = _error(
+                ERROR_KIND_REWRITE_UNUSABLE,
+                f"The follow-up could not be made into a full question ({err}, not one "
+                "question on one line), so nothing was searched or saved. Ask it again, or "
+                "type it as a full question.",
+            )
         except Exception as err:
             return _error(ERROR_KIND_PROVIDER_TERMINAL, f"{type(err).__name__}: {err}")
-        return rewrite.understood(reply, question)
-    return _error(
-        ERROR_KIND_PROVIDER_TRANSIENT,
-        f"the follow-up could not be rewritten after {MAX_GENERATION_ATTEMPTS} attempts: {busy}",
-    )
+    return failed
 
 
 def exchange(asked: AskResult, question: str, answered_by: str, asked_at: datetime) -> Exchange:

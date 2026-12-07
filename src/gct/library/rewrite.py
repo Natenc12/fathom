@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from gct.library.store import Exchange
@@ -9,6 +10,21 @@ EARLIER_LIMIT = 5
 EARLIER_HEADING = "EARLIER IN THIS CONVERSATION"
 FOLLOW_UP_HEADING = "FOLLOW-UP"
 NOT_ANSWERED = "(Not answered: the student's files did not cover it.)"
+EMPTY = "the model's reply was empty"
+SEVERAL_LINES = "the model's reply was more than one line"
+LABELLED = "the model's reply began with a label"
+
+_LABEL_RE = re.compile(
+    r"^\W*(?:(?:the|a|an)\s+)?"
+    r"(?:(?:rewritten|reworded|rephrased|standalone|stand-alone|full|complete|new)\s+)?"
+    r"(?:question|follow-up|follow up|rewrite|rewritten|reworded|rephrased|answer)\W*:",
+    re.I,
+)
+
+
+class UnusableRewrite(ValueError):
+    pass
+
 
 SYSTEM_PROMPT = """You rewrite a student's follow-up question so that it can be understood on \
 its own, without the conversation before it. You are given the earlier questions and answers of \
@@ -40,7 +56,14 @@ def messages(earlier: Sequence[Exchange], follow_up: str) -> list[Message]:
 
 
 def understood(reply: str, follow_up: str) -> str | None:
-    rewritten = " ".join(reply.split())
-    if not rewritten or rewritten == " ".join(follow_up.split()):
+    lines = [line for line in reply.splitlines() if line.strip()]
+    if not lines:
+        raise UnusableRewrite(EMPTY)
+    if len(lines) > 1:
+        raise UnusableRewrite(SEVERAL_LINES)
+    rewritten = " ".join(lines[0].split())
+    if _LABEL_RE.match(rewritten):
+        raise UnusableRewrite(LABELLED)
+    if rewritten == " ".join(follow_up.split()):
         return None
     return rewritten

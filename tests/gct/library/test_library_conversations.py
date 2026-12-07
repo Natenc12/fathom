@@ -22,7 +22,7 @@ import gct.library.cli as cli
 from gct.ingest.parse import ParsedUnit
 from gct.library import Library, LibraryError, rewrite, schema
 from gct.providers import active
-from gct.providers.base import Generation, Message
+from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.claude import NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
 
@@ -778,3 +778,44 @@ def test_a_version_4_library_keeps_its_conversations_and_takes_follow_ups(
     assert rows(path, "SELECT * FROM messages")[:1] == kept
     with Library(path) as upgraded:
         assert upgraded.check() == []
+
+
+class RewritesBadly(StandInGeneration):
+    def generate(self, messages: Sequence[Message]) -> str:
+        if messages[0]["content"] == rewrite.SYSTEM_PROMPT:
+            return "How is base flow measured?\nI put base flow in place of 'it'."
+        return super().generate(messages)
+
+
+def test_a_rewrite_on_two_lines_gets_no_answer_and_nothing_is_saved(run, hydrology, library: Path):
+    run("ask", "Hydrology", BASE_FLOW)
+
+    code, out, _ = run("ask", "Hydrology", "--in", "1", LEANING, generator=RewritesBadly)
+
+    assert code == 1
+    assert out.startswith("\nERROR: no answer.\n\nThe follow-up could not be made into a full")
+    assert rewrite.SEVERAL_LINES in out
+    assert "Understood as" not in out and "Sources:" not in out
+    assert rows(library, "SELECT question FROM messages") == [(BASE_FLOW,)]
+    assert rows(library, "SELECT count(*) FROM understood_as") == [(0,)]
+
+
+class BusyThenRewritesBadly(RewritesBadly):
+    def __init__(self) -> None:
+        self.busy = False
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        if not self.busy:
+            self.busy = True
+            raise TransientGenerationError("overloaded")
+        return super().generate(messages)
+
+
+def test_after_a_busy_try_a_rewrite_on_two_lines_says_why_it_failed(run, hydrology):
+    run("ask", "Hydrology", BASE_FLOW)
+
+    code, out, _ = run("ask", "Hydrology", "--in", "1", LEANING, generator=BusyThenRewritesBadly)
+
+    assert code == 1
+    assert rewrite.SEVERAL_LINES in out
+    assert "overloaded" not in out
