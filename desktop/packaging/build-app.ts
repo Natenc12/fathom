@@ -12,6 +12,7 @@ import {
 import path from "node:path";
 import { bundledModels, bundledPython } from "../main-helper.ts";
 import { appName, builtApp, repositoryRoot } from "./layout.ts";
+import { modelFolderRefusal } from "./model-folder.ts";
 
 const desktopFolder = path.join(repositoryRoot, "desktop");
 const outputFolder = path.dirname(builtApp);
@@ -170,6 +171,12 @@ function addSearchModel(): void {
 function build(): void {
 	if (process.platform !== "darwin") {
 		throw new Error("The app is built on a Mac, for that Mac.");
+	}
+	const refusal = modelFolderRefusal(repositoryRoot, process.env);
+	if (refusal !== undefined) {
+		console.error(refusal);
+		process.exitCode = 1;
+		return;
 	}
 	const electron = electronApp();
 	const version = projectVersion();
