@@ -1,0 +1,525 @@
+"""The helper the desktop window will start (#341): `python -m gct.library.helper`.
+
+It reads one JSON request per line on its standard input and writes one JSON reply per line, plus
+progress while importing. Most tests start it as its own process on a temporary library, with the
+free stand-in model; the ones that need a model that fails on purpose run it in this process.
+"""
+
+from __future__ import annotations
+
+import io
+import itertools
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+from collections.abc import Callable, Iterator, Sequence
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from pptx import Presentation
+from pptx.util import Inches
+from reportlab.pdfgen import canvas
+
+import gct.library.cli as cli
+from gct.library.helper import Helper
+from gct.providers import active
+from gct.providers.base import Generation, Message
+from gct.providers.claude import NOT_SIGNED_IN, ClaudeNotSignedInError
+from gct.providers.standin import StandInGeneration
+
+PDF_PAGES: list[str | None] = [
+    "Hydrology studies how water moves over and under the land.",
+    "The base flow of a river is the part of its flow fed by groundwater.",
+    None,
+    "Clay above an aquifer slows the recharge of the water table.",
+]
+PPTX_SLIDES = [
+    "Rain that soaks into the ground recharges the aquifer.",
+    "A stream gauge measures how much water flows past it.",
+]
+WAIT = 120
+HYDROLOGY = {"class": "Hydrology"}
+GEOLOGY = {"class": "Geology"}
+LISTED = "Hydrology\n  groundwater-slides.pptx (2 slides)\n  hydrology-notes.pdf (4 pages)\n"
+
+Reply = dict[str, object]
+
+
+def write_pdf(path: Path, pages: Sequence[str | None]) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(612, 792))
+    for text in pages:
+        if text is not None:
+            pdf.drawString(72, 700, text)
+        pdf.showPage()
+    pdf.save()
+    return path
+
+
+def write_pptx(path: Path, slides: Sequence[str]) -> Path:
+    deck = Presentation()
+    for text in slides:
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(1)).text_frame.text = text
+    deck.save(str(path))
+    return path
+
+
+class Running:
+    def __init__(self, library: Path) -> None:
+        environment = {**os.environ, active.PROVIDERS_ENV: active.STANDIN}
+        environment.pop(cli.LIBRARY_ENV, None)
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "gct.library.helper", "--library", str(library)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            env=environment,
+        )
+        self.lines: queue.Queue[str | None] = queue.Queue()
+        self.ids = itertools.count(1)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        assert self.process.stdout is not None
+        for line in self.process.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def send(self, op: str, **fields: object) -> int:
+        assert self.process.stdin is not None
+        number = next(self.ids)
+        self.process.stdin.write(json.dumps({"id": number, "op": op, **fields}) + "\n")
+        self.process.stdin.flush()
+        return number
+
+    def messages(self) -> list[Reply]:
+        found = []
+        while True:
+            line = self.lines.get(timeout=WAIT)
+            if line is None:
+                return found
+            message = json.loads(line)
+            found.append(message)
+            if message["type"] == "reply":
+                return found
+
+    def rest(self) -> list[Reply]:
+        found = []
+        while (line := self.lines.get(timeout=WAIT)) is not None:
+            found.append(json.loads(line))
+        return found
+
+    def request(self, op: str, **fields: object) -> tuple[list[Reply], Reply]:
+        number = self.send(op, **fields)
+        *progress, reply = self.messages()
+        assert reply["type"] == "reply"
+        assert [message["id"] for message in [*progress, reply]] == [number] * (len(progress) + 1)
+        return progress, reply
+
+    def close(self) -> int:
+        assert self.process.stdin is not None
+        self.process.stdin.close()
+        return self.process.wait(timeout=WAIT)
+
+
+@pytest.fixture
+def start(tmp_path: Path) -> Iterator[Callable[[], Running]]:
+    started: list[Running] = []
+
+    def begin() -> Running:
+        started.append(Running(tmp_path / "helper.sqlite3"))
+        return started[-1]
+
+    yield begin
+    for running in started:
+        if running.process.poll() is None:
+            running.process.kill()
+            running.process.wait(timeout=WAIT)
+
+
+@pytest.fixture
+def course(tmp_path: Path) -> tuple[Path, Path]:
+    return (
+        write_pdf(tmp_path / "hydrology-notes.pdf", PDF_PAGES),
+        write_pptx(tmp_path / "groundwater-slides.pptx", PPTX_SLIDES),
+    )
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path: Path, monkeypatch) -> Path:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv(cli.LIBRARY_ENV, raising=False)
+    monkeypatch.delenv(active.PROVIDERS_ENV, raising=False)
+    return home
+
+
+def terminal(
+    library: Path, *argv: str, generator: Callable[[], Generation] = StandInGeneration
+) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    code = cli.main(
+        [argv[0], "--library", str(library), *argv[1:]], generator=generator, out=out, err=err
+    )
+    return code, out.getvalue().removeprefix(f"Library: {library}\n"), err.getvalue()
+
+
+def result(reply: Reply) -> dict[str, object]:
+    assert reply["ok"] is True, reply["error"]
+    found = reply["result"]
+    assert isinstance(found, dict)
+    return found
+
+
+def as_printed(exchange: dict[str, object]) -> str:
+    printed = f"\n{exchange['state']}: {exchange['heading']}\n"
+    if exchange["nothing_matched"]:
+        return printed + "\nNothing in your files for this class matched this question.\n"
+    if exchange["answer"]:
+        printed += f"\n{exchange['answer']}\n"
+    sources = exchange["sources"]
+    assert isinstance(sources, list)
+    if sources:
+        printed += "\nSources:\n"
+    for source in sources:
+        numbers = ", ".join(str(number) for number in source["numbers"])
+        printed += f"  [{numbers}] {source['file']}, {source['unit']} {source['page_or_slide']}\n"
+    gaps = exchange["gaps"]
+    assert isinstance(gaps, list)
+    if gaps:
+        printed += "\nNot covered by your files:\n" + "".join(f"  {gap}\n" for gap in gaps)
+    return printed + f"\nAnswered by {exchange['answered_by']}.\n"
+
+
+def test_every_step_through_the_helper_matches_the_tutor_command(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, pptx = course
+    helper = start()
+    by_hand = tmp_path / "terminal.sqlite3"
+
+    made = result(helper.request("add-class", name="Hydrology")[1])
+    code, out, _ = terminal(by_hand, "add-class", "Hydrology")
+    assert code == 0
+    assert made == {"class": "Hydrology", "new_library": True}
+    assert f"Made the class {made['class']}. " in out
+
+    imported = result(helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])[1])
+    code, out, _ = terminal(by_hand, "import", "Hydrology", str(pdf), str(pptx))
+    assert code == 0
+    files = imported["files"]
+    assert isinstance(files, list)
+    assert [each["imported"] for each in files] == [True, True]
+    assert out.splitlines()[:2] == [each["message"] for each in files]
+    assert out.splitlines()[:2] == [
+        "Imported hydrology-notes.pdf (4 pages).",
+        "Imported groundwater-slides.pptx (2 slides).",
+    ]
+
+    listed = result(helper.request("list")[1])
+    code, out, _ = terminal(by_hand, "list")
+    assert code == 0
+    classes = listed["classes"]
+    assert isinstance(classes, list)
+    assert out == "".join(
+        f"{each['name']}\n"
+        + "".join(
+            f"  {file['filename']} ({file['page_count']} {file['unit']}s)\n"
+            for file in each["files"]
+        )
+        for each in classes
+    )
+    assert out == LISTED
+
+    asked = result(helper.request("ask", **HYDROLOGY, question="What is base flow?")[1])
+    code, out, _ = terminal(by_hand, "ask", "Hydrology", "What is base flow?")
+    assert code == 0
+    assert asked["state"] == "GROUNDED"
+    assert asked["conversation"] == 1
+    assert asked["answer"]
+    assert asked["sources"]
+    assert out.startswith(as_printed(asked))
+    assert f"\nConversation {asked['conversation']}. To ask a follow-up: " in out
+
+    follow = result(
+        helper.request("ask", **HYDROLOGY, question="How is it measured?", conversation=1)[1]
+    )
+    code, out, _ = terminal(by_hand, "ask", "Hydrology", "How is it measured?", "--in", "1")
+    assert code == 0
+    assert follow["conversation"] == 1
+    assert follow["understood_as"] is not None
+    assert out.startswith(f"\nUnderstood as: {follow['understood_as']}\n{as_printed(follow)}")
+
+    conversations = result(helper.request("conversations", **HYDROLOGY)[1])
+    code, out, _ = terminal(by_hand, "conversations", "Hydrology")
+    assert code == 0
+    listed_conversations = conversations["conversations"]
+    assert isinstance(listed_conversations, list)
+    assert [each["number"] for each in listed_conversations] == [1]
+    for each in listed_conversations:
+        day = cli._day(datetime.fromisoformat(each["started_at"]))
+        line = f"  {each['number']}. {day}, {each['questions']} questions: {each['first_question']}"
+        assert line in out.splitlines()
+
+    shown = result(helper.request("show", **HYDROLOGY, number=1)[1])
+    code, out, _ = terminal(by_hand, "show", "Hydrology", "1")
+    assert code == 0
+    exchanges = shown["exchanges"]
+    assert isinstance(exchanges, list)
+    assert [each["question"] for each in exchanges] == ["What is base flow?", "How is it measured?"]
+    day = cli._day(datetime.fromisoformat(exchanges[0]["asked_at"]))
+    expected = f"Conversation 1 in Hydrology, started {day}.\n"
+    for position, each in enumerate(exchanges, start=1):
+        expected += f"\nQuestion {position}: {each['question']}\n"
+        if each["understood_as"] is not None:
+            expected += f"Understood as: {each['understood_as']}\n"
+        expected += as_printed(each)
+    assert out.startswith(expected)
+
+    checked = result(helper.request("check")[1])
+    code, out, _ = terminal(by_hand, "check")
+    assert (code, out) == (0, "The library is in good order.\n")
+    assert checked == {"problems": []}
+
+
+def test_an_import_reports_every_page_and_slide_before_each_files_result(
+    start, course: tuple[Path, Path]
+):
+    pdf, pptx = course
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    progress, reply = helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])
+
+    def steps(file: Path, unit: str, count: int, message: str) -> list[Reply]:
+        return [
+            {"type": "progress", "step": "started", "file": str(file)},
+            *(
+                {
+                    "type": "progress",
+                    "step": "read",
+                    "file": str(file),
+                    "unit": unit,
+                    "number": number,
+                    "of": count,
+                }
+                for number in range(1, count + 1)
+            ),
+            {
+                "type": "progress",
+                "step": "finished",
+                "file": str(file),
+                "imported": True,
+                "message": message,
+            },
+        ]
+
+    assert [{k: v for k, v in each.items() if k != "id"} for each in progress] == [
+        *steps(pdf, "page", len(PDF_PAGES), "Imported hydrology-notes.pdf (4 pages)."),
+        *steps(pptx, "slide", len(PPTX_SLIDES), "Imported groundwater-slides.pptx (2 slides)."),
+    ]
+    assert result(reply)["files"] == [
+        {"file": str(pdf), "imported": True, "message": "Imported hydrology-notes.pdf (4 pages)."},
+        {
+            "file": str(pptx),
+            "imported": True,
+            "message": "Imported groundwater-slides.pptx (2 slides).",
+        },
+    ]
+
+
+def test_a_failed_request_gets_the_terminals_message_and_the_helper_answers_the_next(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, _ = course
+    helper = start()
+    library = tmp_path / "helper.sqlite3"
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    _, unknown = helper.request("ask", **GEOLOGY, question="What is base flow?")
+    code, out, err = terminal(library, "ask", "Geology", "What is base flow?")
+    assert (code, out) == (1, "")
+    assert unknown["ok"] is False
+    assert unknown["error"] == err.strip()
+    assert unknown["error"] == (
+        "There is no class called 'Geology' in this library. Its classes are: Hydrology."
+    )
+
+    missing = tmp_path / "not-there.pdf"
+    progress, refused = helper.request("import", **HYDROLOGY, files=[str(missing)])
+    code, out, _ = terminal(library, "import", "Hydrology", str(missing))
+    assert code == 1
+    assert refused["ok"] is False
+    assert refused["error"] == out.strip()
+    assert progress[-1]["message"] == out.strip()
+
+    imported = result(helper.request("import", **HYDROLOGY, files=[str(pdf)])[1])
+    assert imported["files"] == [
+        {"file": str(pdf), "imported": True, "message": "Imported hydrology-notes.pdf (4 pages)."}
+    ]
+    asked = result(helper.request("ask", **HYDROLOGY, question="What is base flow?")[1])
+    assert asked["state"] == "GROUNDED"
+    assert asked["sources"] == [
+        {"numbers": [1], "file": "hydrology-notes.pdf", "unit": "page", "page_or_slide": 2}
+    ]
+
+
+def test_a_request_the_helper_cannot_read_is_refused_and_the_next_is_answered(start):
+    helper = start()
+    assert helper.process.stdin is not None
+    helper.process.stdin.write("this is not json\n")
+    helper.process.stdin.flush()
+
+    (garbled,) = helper.messages()
+    _, unknown = helper.request("delete-class", name="Hydrology")
+    made = result(helper.request("add-class", name="Hydrology")[1])
+
+    assert garbled["id"] is None
+    assert garbled["ok"] is False
+    assert str(garbled["error"]).startswith("A request must be one JSON object on one line")
+    assert unknown["ok"] is False
+    assert str(unknown["error"]).startswith("There is no operation called 'delete-class'.")
+    assert made["class"] == "Hydrology"
+
+
+class Failing:
+    model_id = "failing"
+
+    def __init__(self, failure: Exception) -> None:
+        self.failure = failure
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        raise self.failure
+
+
+def in_process(place: cli._Place, generator: Callable[[], Generation]) -> Callable[..., Reply]:
+    written: list[str] = []
+    helper = Helper(place, generator, written.append)
+    numbers = itertools.count(1)
+
+    def request(op: str, **fields: object) -> Reply:
+        helper.handle(json.dumps({"id": next(numbers), "op": op, **fields}))
+        return json.loads(written[-1])
+
+    return request
+
+
+def test_when_claude_is_signed_out_the_helper_says_what_the_terminal_says_and_keeps_going(
+    course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, _ = course
+    library = tmp_path / "signed-out.sqlite3"
+    assert terminal(library, "add-class", "Hydrology")[0] == 0
+    assert terminal(library, "import", "Hydrology", str(pdf))[0] == 0
+    signed_out = Failing(ClaudeNotSignedInError(NOT_SIGNED_IN))
+    request = in_process(cli._place(str(library)), lambda: signed_out)
+
+    failed = request("ask", **HYDROLOGY, question="What is base flow?")
+    code, out, _ = terminal(
+        library, "ask", "Hydrology", "What is base flow?", generator=lambda: signed_out
+    )
+    listed = request("list")
+
+    assert code == 1
+    assert failed["ok"] is False
+    assert failed["error"] == out.strip()
+    assert failed["error"] == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}"
+    assert result(listed)["classes"] == [
+        {
+            "name": "Hydrology",
+            "files": [{"filename": "hydrology-notes.pdf", "page_count": 4, "unit": "page"}],
+        }
+    ]
+
+
+def test_from_a_sandbox_the_helper_asks_no_claude_that_was_not_chosen(
+    course: tuple[Path, Path], tmp_path: Path, fake_sandbox: Path, monkeypatch
+):
+    pdf, _ = course
+    library = tmp_path / "sandboxed.sqlite3"
+    assert terminal(library, "add-class", "Hydrology")[0] == 0
+    assert terminal(library, "import", "Hydrology", str(pdf))[0] == 0
+
+    def asked(self, messages):
+        raise AssertionError("Claude was asked")
+
+    monkeypatch.setattr("gct.providers.claude.ClaudeGeneration.generate", asked)
+    request = in_process(cli._place(str(library)), cli.selected_generator)
+
+    stopped = request("ask", **HYDROLOGY, question="What is base flow?")
+    code, _, err = terminal(
+        library, "ask", "Hydrology", "What is base flow?", generator=cli.selected_generator
+    )
+
+    assert code == 1
+    assert stopped["ok"] is False
+    assert stopped["error"] == err.strip()
+    assert str(stopped["error"]).startswith(
+        f"This tutor runs from the ticket sandbox {fake_sandbox}"
+    )
+    assert result(request("conversations", **HYDROLOGY))["conversations"] == []
+
+
+def test_from_a_sandbox_the_helper_does_not_open_the_library_in_the_owners_home(
+    fake_sandbox: Path, owner_home: Path, monkeypatch
+):
+    monkeypatch.setenv("HOME", str(owner_home))
+    before = sorted(owner_home.rglob("*"))
+    request = in_process(cli._place(None), StandInGeneration)
+
+    refused = request("add-class", name="Hydrology")
+
+    assert refused["ok"] is False
+    assert str(refused["error"]).startswith(f"{owner_home / 'tutor.sqlite3'} was not opened")
+    assert sorted(owner_home.rglob("*")) == before
+
+
+def test_closing_the_helpers_input_ends_it_cleanly_and_leaves_the_library_sound(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, pptx = course
+    helper = start()
+    first = helper.send("add-class", name="Hydrology")
+    second = helper.send("import", **HYDROLOGY, files=[str(pdf), str(pptx)])
+
+    code = helper.close()
+    replies = [message for message in helper.rest() if message["type"] == "reply"]
+
+    assert code == 0
+    assert [(reply["id"], reply["ok"]) for reply in replies] == [(first, True), (second, True)]
+    assert terminal(tmp_path / "helper.sqlite3", "check") == (
+        0,
+        "The library is in good order.\n",
+        "",
+    )
+    assert terminal(tmp_path / "helper.sqlite3", "list")[1] == (LISTED)
+
+
+def test_a_request_that_hits_an_unexpected_fault_is_answered_and_the_helper_keeps_going(
+    course: tuple[Path, Path], tmp_path: Path, capsys
+):
+    pdf, _ = course
+    library = tmp_path / "faulty.sqlite3"
+    assert terminal(library, "add-class", "Hydrology")[0] == 0
+    assert terminal(library, "import", "Hydrology", str(pdf))[0] == 0
+
+    def broken() -> Generation:
+        raise RuntimeError("the model could not be built")
+
+    request = in_process(cli._place(str(library)), broken)
+
+    faulted = request("ask", **HYDROLOGY, question="What is base flow?")
+    checked = request("check")
+
+    assert faulted["ok"] is False
+    assert faulted["error"] == (
+        "The tutor hit a problem it did not expect: RuntimeError('the model could not be built')"
+    )
+    assert "RuntimeError: the model could not be built" in capsys.readouterr().err
+    assert result(checked) == {"problems": []}
