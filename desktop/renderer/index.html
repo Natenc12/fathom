@@ -14,11 +14,61 @@
 				line-height: 1.5;
 				margin: 2em;
 			}
+			#library {
+				display: grid;
+				grid-template-columns: 14em 1fr;
+				gap: 2em;
+			}
+			ul {
+				list-style: none;
+				padding: 0;
+			}
+			#classes button {
+				background: none;
+				border: none;
+				border-radius: 4px;
+				font: inherit;
+				padding: 0.1em 0.4em;
+				text-align: left;
+				width: 100%;
+			}
+			#classes button[aria-current="true"] {
+				background: Highlight;
+				color: HighlightText;
+			}
+			#files-area {
+				min-height: 12em;
+			}
+			#files li,
+			#new-class-problem {
+				white-space: pre-wrap;
+			}
 		</style>
 		<script type="module" src="page.ts"></script>
 	</head>
 	<body>
-		<h1>Your classes</h1>
-		<main id="classes"></main>
+		<main id="library">
+			<nav>
+				<h1>Your classes</h1>
+				<p><button id="new-class" type="button">New class</button></p>
+				<form id="new-class-form" hidden>
+					<p>
+						<label>Name <input id="new-class-name" type="text" /></label>
+					</p>
+					<p>
+						<button id="make-class" type="submit">Make class</button>
+						<button id="cancel-class" type="button">Cancel</button>
+					</p>
+					<p id="new-class-problem" role="alert"></p>
+				</form>
+				<div id="classes"></div>
+			</nav>
+			<section id="files-area" hidden>
+				<h2 id="picked-name"></h2>
+				<p><button id="add-files" type="button">Add files…</button></p>
+				<p id="no-files">No files yet. Drag PDF or PowerPoint files here.</p>
+				<ul id="files"></ul>
+			</section>
+		</main>
 	</body>
 </html>

@@ -3,7 +3,14 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import type { ClassesView } from "./preload-bridge.ts";
+import type {
+	AddClassView,
+	ClassesView,
+	ImportStep,
+	ImportView,
+	ShownClass,
+	ShownFile,
+} from "./preload-bridge.ts";
 
 export const couldNotStart =
 	"The tutor could not start properly. Quit the app and open it again.";
@@ -21,18 +28,28 @@ interface Reply {
 
 type Outcome = { reply: Reply } | { stopped: string };
 
+type Line =
+	| { id: unknown; reply: Reply }
+	| { id: unknown; progress: Record<string, unknown> };
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parsedReply(line: string): { id: unknown; reply: Reply } | undefined {
+function parsedLine(line: string): Line | undefined {
 	let found: unknown;
 	try {
 		found = JSON.parse(line);
 	} catch {
 		return undefined;
 	}
-	if (!isRecord(found) || found["type"] !== "reply" || typeof found["ok"] !== "boolean") {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	if (found["type"] === "progress") {
+		return { id: found["id"], progress: found };
+	}
+	if (found["type"] !== "reply" || typeof found["ok"] !== "boolean") {
 		return undefined;
 	}
 	const error = found["error"];
@@ -46,14 +63,38 @@ function parsedReply(line: string): { id: unknown; reply: Reply } | undefined {
 	};
 }
 
-function classNames(result: unknown): string[] | undefined {
+function shownFile(found: unknown): ShownFile | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { filename, length } = found;
+	return typeof filename === "string" && typeof length === "string"
+		? { filename, length }
+		: undefined;
+}
+
+function shownClass(found: unknown): ShownClass | undefined {
+	if (!isRecord(found) || typeof found["name"] !== "string" || !Array.isArray(found["files"])) {
+		return undefined;
+	}
+	const listed: unknown[] = found["files"];
+	const files = listed.map(shownFile);
+	return files.every((file) => file !== undefined)
+		? { name: found["name"], files }
+		: undefined;
+}
+
+function shownClasses(result: unknown): ShownClass[] | undefined {
 	if (!isRecord(result) || !Array.isArray(result["classes"])) {
 		return undefined;
 	}
-	const classes: unknown[] = result["classes"];
-	const names = classes.map((each) => (isRecord(each) ? each["name"] : undefined));
-	return names.every((name) => typeof name === "string") ? names : undefined;
+	const listed: unknown[] = result["classes"];
+	const classes = listed.map(shownClass);
+	return classes.every((each) => each !== undefined) ? classes : undefined;
 }
+
+const unfinished =
+	"Something went wrong in the tutor and this request was not finished. Try again, and if it keeps happening, quit and open the app again.";
 
 export function isNewUserWithNoLibrary(): boolean {
 	const chosen = process.env["GCT_LIBRARY"]?.trim() ?? "";
@@ -66,11 +107,11 @@ export function classesView(outcome: Outcome): ClassesView {
 	}
 	const { reply } = outcome;
 	if (!reply.ok && isNewUserWithNoLibrary()) {
-		return { shown: "classes", names: [] };
+		return { shown: "classes", classes: [] };
 	}
-	const names = reply.ok ? classNames(reply.result) : undefined;
-	if (names !== undefined) {
-		return { shown: "classes", names };
+	const classes = reply.ok ? shownClasses(reply.result) : undefined;
+	if (classes !== undefined) {
+		return { shown: "classes", classes };
 	}
 	return {
 		shown: "problem",
@@ -78,6 +119,52 @@ export function classesView(outcome: Outcome): ClassesView {
 			reply.error ??
 			"Something went wrong in the tutor and your classes could not be listed. Quit the app and open it again.",
 	};
+}
+
+export function addClassView(outcome: Outcome): AddClassView {
+	if ("stopped" in outcome) {
+		return { shown: "stopped", message: outcome.stopped };
+	}
+	const { reply } = outcome;
+	const made = isRecord(reply.result) ? reply.result["class"] : undefined;
+	if (reply.ok && typeof made === "string") {
+		return { shown: "made", name: made };
+	}
+	return { shown: "problem", message: reply.error ?? unfinished };
+}
+
+export function importView(outcome: Outcome): ImportView {
+	if ("stopped" in outcome) {
+		return { shown: "stopped", message: outcome.stopped };
+	}
+	const { reply } = outcome;
+	if (isRecord(reply.result) && Array.isArray(reply.result["files"])) {
+		return { shown: "done" };
+	}
+	return { shown: "problem", message: reply.error ?? unfinished };
+}
+
+export function importStep(progress: Record<string, unknown>): ImportStep | undefined {
+	const { step, file } = progress;
+	if (typeof file !== "string") {
+		return undefined;
+	}
+	if (step === "started") {
+		return { step, file };
+	}
+	if (step === "read") {
+		const { unit, number, of } = progress;
+		return typeof unit === "string" && typeof number === "number" && typeof of === "number"
+			? { step, file, unit, number, of }
+			: undefined;
+	}
+	if (step === "finished") {
+		const { message, length } = progress;
+		return typeof message === "string" && (typeof length === "string" || length === null)
+			? { step, file, message, length }
+			: undefined;
+	}
+	return undefined;
 }
 
 export interface HelperCommand {
@@ -89,6 +176,7 @@ export interface HelperCommand {
 export class Helper {
 	readonly #child: ChildProcessWithoutNullStreams;
 	readonly #pending = new Map<number, (outcome: Outcome) => void>();
+	readonly #progress = new Map<number, (progress: Record<string, unknown>) => void>();
 	readonly #exited: Promise<void>;
 	#nextId = 1;
 	#answered = false;
@@ -117,6 +205,7 @@ export class Helper {
 					settle({ stopped: message });
 				}
 				this.#pending.clear();
+				this.#progress.clear();
 				if (!this.#stopping) {
 					onStopped(message);
 				}
@@ -127,13 +216,19 @@ export class Helper {
 		});
 	}
 
-	request(fields: Record<string, unknown>): Promise<Outcome> {
+	request(
+		fields: Record<string, unknown>,
+		onProgress?: (progress: Record<string, unknown>) => void,
+	): Promise<Outcome> {
 		if (this.#stoppedBecause !== undefined) {
 			return Promise.resolve({ stopped: this.#stoppedBecause });
 		}
 		const id = this.#nextId++;
 		return new Promise((resolve) => {
 			this.#pending.set(id, resolve);
+			if (onProgress !== undefined) {
+				this.#progress.set(id, onProgress);
+			}
 			this.#child.stdin.write(`${JSON.stringify({ ...fields, id })}\n`);
 		});
 	}
@@ -165,13 +260,18 @@ export class Helper {
 	}
 
 	#received(line: string): void {
-		const parsed = parsedReply(line);
+		const parsed = parsedLine(line);
 		if (parsed === undefined || typeof parsed.id !== "number") {
 			return;
 		}
 		this.#answered = true;
+		if ("progress" in parsed) {
+			this.#progress.get(parsed.id)?.(parsed.progress);
+			return;
+		}
 		const settle = this.#pending.get(parsed.id);
 		this.#pending.delete(parsed.id);
+		this.#progress.delete(parsed.id);
 		settle?.({ reply: parsed.reply });
 	}
 }
