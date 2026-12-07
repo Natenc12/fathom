@@ -39,11 +39,11 @@
     ],
     "i003": [
       {
-        "sent": "85c76978a20efd54a5fbb529c919b4133e6c504d9ab499dd9fd689e48d916f35",
+        "sent": "215b987012942f278ccb07f8b87ea97a6ee31e24129ffe8b99dc1a95153ad322",
         "sources": [
           "Reader Floods.pdf, p.4",
-          "Lecture 11 Snowmelt.pdf, p.2",
           "Reader Floods.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.2",
           "Reader Floods.pdf, p.1",
           "HYD210 Syllabus.pdf, p.4"
         ],
@@ -71,13 +71,13 @@
     ],
     "i005": [
       {
-        "sent": "ba61d6c7600483172f4d8f989fc275edcff1e2021f956fb83a0f194d3a8a9e20",
+        "sent": "c9c78e51246336ff3f6907b55044c517123d0e44056faead44c9debeeb4e371c",
         "sources": [
           "Lecture 05 Goods.pdf, p.3",
           "Lecture 09 Decline.pdf, p.3",
           "Reader Harbour Book.pdf, p.1",
-          "Reader Harbour Book.pdf, p.1",
-          "Lecture 02 Founding.pdf, p.2"
+          "Lecture 02 Founding.pdf, p.2",
+          "Lecture 09 Decline.pdf, p.1"
         ],
         "reply": [
           "Lecture 5: Tolls Ships entering Port Ashby paid a toll of one skell per ten barrels of cargo. [S1]",
@@ -218,13 +218,13 @@
     ],
     "m004": [
       {
-        "sent": "7558507dae0a65ce16043262dea3cd67a8add429aeab3889d3ca6acfb0d4ccbf",
+        "sent": "5686cba14fd5dc18420530fc9f1b7b15ebead546fe515ac37cd417fda4055b3c",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.4",
           "Lecture 03 Reservoirs.pdf, p.2",
           "Lecture 03 Reservoirs.pdf, p.1",
-          "Basin Survey 2019.pdf, p.1"
+          "Lecture 11 Snowmelt.pdf, p.2"
         ],
         "reply": [
           "The 2019 resurvey put the Kell Reservoir at 38.2 million cubic metres. [S1]",
@@ -235,13 +235,13 @@
     ],
     "m005": [
       {
-        "sent": "1c0cf21461ed34391c9563740a40cbc7716dbab2a516426eb370a53ba8831bbe",
+        "sent": "0a6c7aada04c3a072dbd7f7bc24d2b0de57f4aee685ca466ac08cd874f010fd3",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.3",
           "Lecture 11 Snowmelt.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.2",
-          "Lecture 11 Snowmelt.pdf, p.1"
+          "Lecture 03 Reservoirs.pdf, p.2"
         ],
         "reply": [
           "HYD 210 Syllabus: The field trip The HYD 210 field trip visits the Orrin Dam spillway in week 9. [S1]",
@@ -251,13 +251,13 @@
     ],
     "m006": [
       {
-        "sent": "d8c9b6ab9b6b7f2600272f4c890ce54fbb6ce5ef72917d0ecc2a8a4c37450fae",
+        "sent": "e809e9ea896fd467adba83e5655078871e83bad5163bc4454d1799902f212734",
         "sources": [
           "Lecture 05 Goods.pdf, p.2",
           "Lecture 05 Goods.pdf, p.4",
-          "Lecture 05 Goods.pdf, p.3",
           "Reader Harbour Book.pdf, p.1",
-          "Reader Harbour Book.pdf, p.1"
+          "Lecture 05 Goods.pdf, p.3",
+          "Reader Merchants.pdf, p.2"
         ],
         "reply": [
           "A cart of salt from Halvik was worth about three carts of timber. [S1]",
@@ -364,13 +364,13 @@
     ],
     "p003": [
       {
-        "sent": "47082ff9aa2019f3eb0e611860dad74755efea3fe8bd4478e638ab6946875c08",
+        "sent": "126708dd338b8d2c1bcaa9b2098a00c480e85850cf3c7a6e2524cc53d34ff9eb",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.3",
           "Reader Floods.pdf, p.3",
           "Lecture 11 Snowmelt.pdf, p.1",
-          "Lecture 11 Snowmelt.pdf, p.1",
-          "Lecture 03 Reservoirs.pdf, p.2"
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Lecture 11 Snowmelt.pdf, p.2"
         ],
         "reply": [
           "COVERAGE: gaps: How deep does Well T-14 reach, and who drilled it?"
@@ -395,11 +395,11 @@
     ],
     "p005": [
       {
-        "sent": "855ee2444d6d0f8f755779dcffef6424914b93226babc3dd013741e8fd2c2cd8",
+        "sent": "87cfa1c4ef39131371d27ead7a919e89521dfa6612009eda3bf8c70e518f054f",
         "sources": [
           "Basin Survey 2019.pdf, p.2",
-          "Lecture 11 Snowmelt.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.2",
+          "Lecture 11 Snowmelt.pdf, p.2",
           "Lecture 11 Snowmelt.pdf, p.1",
           "Basin Survey 2019.pdf, p.1"
         ],
@@ -443,17 +443,17 @@
     ],
     "p008": [
       {
-        "sent": "139b2ca0017e6a927c10161776c6f10fb67d7ff04a0f5cccf57bed47684f7f1d",
+        "sent": "0253a4a2515fdc66e944d9fce7123aea82868dd6e4d7487d6364a580ea6cb067",
         "sources": [
           "Lecture 09 Decline.pdf, p.4",
-          "Lecture 09 Decline.pdf, p.1",
           "Lecture 02 Founding.pdf, p.4",
+          "Lecture 09 Decline.pdf, p.1",
           "HIS140 Syllabus.pdf, p.3",
           "Lecture 02 Founding.pdf, p.2"
         ],
         "reply": [
           "Lecture 9: The last council The last League council met in Dunmere. [S1]",
-          "The League's trade fell by half over the sixty years before its last council. [S2]",
+          "The League's trade fell by half over the sixty years before its last council. [S3]",
           "COVERAGE: complete"
         ]
       }
@@ -508,13 +508,13 @@
     ],
     "r002": [
       {
-        "sent": "27481900abba6e52b7263c213c9ba5991850ed53d77fbad1dcaff97a83736cac",
+        "sent": "d2d3fef4586ae00dd8506c05d6b8d70b01b9f8c239c2cda95f89a569ec3298a4",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.1",
           "Basin Survey 2019.pdf, p.4",
           "Lecture 11 Snowmelt.pdf, p.2",
-          "Lecture 11 Snowmelt.pdf, p.2"
+          "HYD210 Syllabus.pdf, p.2"
         ],
         "reply": [
           "COVERAGE: gaps: Who discovered the law that describes groundwater flow through sand?"
@@ -568,13 +568,13 @@
     ],
     "r006": [
       {
-        "sent": "70259024974dcb2ccd4d0bc3fd9a68172e99e642916d4e4c8e77c82d532dfb43",
+        "sent": "100e947ce297f32151112e6b7d39221a7792b75f49f24e5fb12fd439d4427b03",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.1",
-          "Lecture 11 Snowmelt.pdf, p.1",
-          "Lecture 11 Snowmelt.pdf, p.1",
-          "HYD210 Syllabus.pdf, p.4"
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.4"
         ],
         "reply": [
           "COVERAGE: gaps: What is the penalty for a late essay?"
@@ -631,30 +631,30 @@
     ],
     "r010": [
       {
-        "sent": "5d5aaad42639897c5e4f2322560068b4e68604103d85df63fe30c3f6ffedac72",
+        "sent": "9eb242b40ae603e846471cd486bfa8e17615c712816c18ac1e4135c81f0a238a",
         "sources": [
-          "Basin Survey 2019.pdf, p.2",
-          "Lecture 11 Snowmelt.pdf, p.1",
           "Reader Floods.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.1",
-          "Reader Floods.pdf, p.3"
+          "Basin Survey 2019.pdf, p.2",
+          "Reader Floods.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.2"
         ],
         "reply": [
-          "Lecture 11: Snow on the Corrie Fells The upper Varrow Basin is fed by snow as much as by rain. [S2]",
-          "The Great Varrow Flood of 1931 drowned the lower town of Edrin. [S3]",
+          "The spring flow forecast for the Varrow is published by the river office on the first of April each year. [S5]",
+          "The Great Varrow Flood of 1931 drowned the lower town of Edrin. [S1]",
           "COVERAGE: complete"
         ]
       }
     ],
     "r011": [
       {
-        "sent": "0199d930a18df1912087903479dd4b13d9935a1cf612d4b4a1f74949c7c9c8c3",
+        "sent": "b538cf0f61cba110fe955461580f4785e0e3b3015f1da0eb312351959eb5405b",
         "sources": [
           "Lecture 11 Snowmelt.pdf, p.1",
           "Reader Floods.pdf, p.2",
-          "Lecture 11 Snowmelt.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.2",
-          "Lecture 11 Snowmelt.pdf, p.1"
+          "Lecture 03 Reservoirs.pdf, p.3",
+          "Lecture 07 Groundwater.pdf, p.2"
         ],
         "reply": [
           "COVERAGE: gaps: What causes the seasons on Earth?"
@@ -773,17 +773,16 @@
     ],
     "r019": [
       {
-        "sent": "fdbc05729fed293d82ff349a9ed949a3a48647f67cd0aa5e81c079ca1e39e86c",
+        "sent": "b8692fdca7d348b60bd7c2a9a04e3d4e5951b62bb28cbf09f8d6bc446834d025",
         "sources": [
           "Lecture 09 Decline.pdf, p.3",
           "Reader Harbour Book.pdf, p.1",
-          "Reader Harbour Book.pdf, p.1",
           "Lecture 05 Goods.pdf, p.4",
-          "Reader Merchants.pdf, p.1"
+          "Reader Merchants.pdf, p.1",
+          "Lecture 09 Decline.pdf, p.1"
         ],
         "reply": [
           "Without its deep harbour the League lost the trade route that paid for its fleet. [S1]",
-          "Many entries also give the number of days the ship lay at the quay. [S3]",
           "COVERAGE: complete"
         ]
       }
@@ -960,17 +959,17 @@
     ],
     "r031": [
       {
-        "sent": "b179ab1305f8f275cfcc8033210ce4d30c52f7a0bf1a12dcfb40e17f09750c68",
+        "sent": "fc584c81b25ee2a860c8165eaecfc1fa95e6f7614180a250c2f1a95a2aa922bf",
         "sources": [
           "Reader Harbour Book.pdf, p.1",
           "Lecture 09 Decline.pdf, p.3",
-          "Reader Harbour Book.pdf, p.1",
           "Lecture 05 Goods.pdf, p.3",
-          "Reader Merchants.pdf, p.4"
+          "Reader Merchants.pdf, p.4",
+          "Lecture 09 Decline.pdf, p.1"
         ],
         "reply": [
-          "Ships paid the harbour master a mooring fee of two copper bits for each night they lay at the quay. [S3]",
           "Ships paid the harbour master a mooring fee of two copper bits for each night they lay at the quay. [S1]",
+          "Lecture 9: Port Ashby silts up Professor Quist argues the main cause of the decline was the silting of Port Ashby's harbour, which closed it to large ships. [S2]",
           "COVERAGE: complete"
         ]
       }
@@ -1205,13 +1204,13 @@
     ],
     "s015": [
       {
-        "sent": "86c2145e8a87b9eb498b70580a734315f6279eb67dcec97846cfb293cdd1c0d2",
+        "sent": "03426e61b978420a3448bd2a3ed2e423fae3810ca6c4c3b261f5c24db342b7cf",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.3",
           "Lecture 11 Snowmelt.pdf, p.2",
-          "Lecture 11 Snowmelt.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.4",
-          "Reader Floods.pdf, p.1"
+          "Reader Floods.pdf, p.1",
+          "Reader Floods.pdf, p.3"
         ],
         "reply": [
           "Lecture 7: Wells and pumping tests A pumping test runs a well at a steady rate and records how the water level falls and then recovers. [S1]",
@@ -1256,13 +1255,13 @@
     ],
     "s018": [
       {
-        "sent": "7621bb001b1581cbe37d7827f962fa3b136cdbf99783a02f8080965933b6e594",
+        "sent": "f0198e254c6408fd6a5d0792c14e617c8f6eee0e8a6a0a6ad8dde983407a06f5",
         "sources": [
           "Basin Survey 2019.pdf, p.2",
           "Lecture 11 Snowmelt.pdf, p.2",
           "Basin Survey 2019.pdf, p.1",
           "Lecture 03 Reservoirs.pdf, p.1",
-          "Lecture 11 Snowmelt.pdf, p.2"
+          "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
           "The wettest month in the Varrow Basin is November. [S1]",
@@ -1289,12 +1288,12 @@
     ],
     "s020": [
       {
-        "sent": "404cba7e2ac81f0144ef06192929b541a68c55ca95537b39b6aad151a60f7aef",
+        "sent": "4cb1b3b4dff22dc6d538164941389be72e232a066505b502cb5dc0b105122d99",
         "sources": [
           "Basin Survey 2019.pdf, p.4",
           "Lecture 11 Snowmelt.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.3",
           "Lecture 11 Snowmelt.pdf, p.1",
-          "Lecture 11 Snowmelt.pdf, p.2",
           "Lecture 03 Reservoirs.pdf, p.2"
         ],
         "reply": [
@@ -1323,13 +1322,13 @@
     ],
     "s022": [
       {
-        "sent": "0458a0ab183d70aeb0dbe308c06a77737ad16724ef3285e64998683d127338e3",
+        "sent": "995c87a275014f13a9a4e58cde5ced60adefa156efc6e16bdfaed3fd8cb40172",
         "sources": [
           "Reader Floods.pdf, p.3",
           "Reader Floods.pdf, p.1",
           "Reader Floods.pdf, p.4",
           "Reader Floods.pdf, p.2",
-          "Lecture 03 Reservoirs.pdf, p.2"
+          "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
           "The Edrin levees are designed for a flood with a 1 in 100 chance in any year. [S1]",
@@ -1501,17 +1500,17 @@
     ],
     "s033": [
       {
-        "sent": "14e46842a04eb35089291f9a0322df9aedc85ce7fb954ec0ff757f7aa6b6271f",
+        "sent": "d4a1c0966beabc57a9b52752552aed0514d5f789096ccb6df982a2b999353b49",
         "sources": [
-          "HIS140 Syllabus.pdf, p.3",
-          "Lecture 02 Founding.pdf, p.4",
           "Lecture 09 Decline.pdf, p.4",
+          "Lecture 02 Founding.pdf, p.4",
+          "HIS140 Syllabus.pdf, p.3",
           "Lecture 02 Founding.pdf, p.2",
           "Lecture 09 Decline.pdf, p.1"
         ],
         "reply": [
+          "Lecture 9: The last council The last League council met in Dunmere. [S1]",
           "Lecture 2: The council The League council met twice a year, at midsummer and midwinter. [S2]",
-          "Lecture 9: The last council The last League council met in Dunmere. [S3]",
           "COVERAGE: complete"
         ]
       }
@@ -1601,13 +1600,13 @@
     ],
     "s039": [
       {
-        "sent": "19562037af446cedc5aba4cda20f75b22cdd40b534fa793bfbdd5dc4a6b371ca",
+        "sent": "3e7c29524f9fe4db18eebb3cb97dc982fede6fc366a47779815fb5c64b778982",
         "sources": [
           "Lecture 09 Decline.pdf, p.3",
           "Reader Harbour Book.pdf, p.1",
-          "Reader Harbour Book.pdf, p.1",
           "Lecture 05 Goods.pdf, p.3",
-          "Lecture 09 Decline.pdf, p.1"
+          "Lecture 09 Decline.pdf, p.1",
+          "Lecture 02 Founding.pdf, p.2"
         ],
         "reply": [
           "Dredging records show Port Ashby's harbour depth fell from 8 metres to 3 metres. [S1]",
@@ -1635,34 +1634,34 @@
     ],
     "s041": [
       {
-        "sent": "7e8758635c09cb64d90b62749b75adf6d260c5b6134bbdc72ccb04837e785a2b",
+        "sent": "fda07e3f72bdad7aeb05dd8c711f1b6e0faf67f2e94b2ec784601d6920054720",
         "sources": [
           "Lecture 11 Snowmelt.pdf, p.1",
-          "Lecture 11 Snowmelt.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.2",
-          "Lecture 11 Snowmelt.pdf, p.1",
-          "Lecture 07 Groundwater.pdf, p.2"
+          "Lecture 07 Groundwater.pdf, p.2",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Lecture 03 Reservoirs.pdf, p.4"
         ],
         "reply": [
           "The snowpack on the Corrie Fells usually holds the most water in the second week of March. [S1]",
-          "The water stored in the snowpack at the end of winter, together with how wet the soil already is, explains most of the difference between one spring and the next. [S3]",
+          "The water stored in the snowpack at the end of winter, together with how wet the soil already is, explains most of the difference between one spring and the next. [S2]",
           "COVERAGE: complete"
         ]
       }
     ],
     "s042": [
       {
-        "sent": "e15cf3cb4c92829cc27733c49954ea5597cfaa127b72fb760b4f975316f354ef",
+        "sent": "78357f9ad99642db85088811c85117555e5f9a0b6c4fc44bd2130b7a7d46f7fd",
         "sources": [
-          "Lecture 11 Snowmelt.pdf, p.2",
           "Lecture 11 Snowmelt.pdf, p.2",
           "Lecture 11 Snowmelt.pdf, p.1",
           "Basin Survey 2019.pdf, p.2",
-          "Basin Survey 2019.pdf, p.4"
+          "Basin Survey 2019.pdf, p.4",
+          "Reader Floods.pdf, p.3"
         ],
         "reply": [
           "The spring flow forecast for the Varrow is published by the river office on the first of April each year. [S1]",
-          "The spring flow forecast for the Varrow is published by the river office on the first of April each year. [S2]",
+          "The next page turns to how these measurements are used to forecast the spring flow. [S2]",
           "COVERAGE: complete"
         ]
       }
