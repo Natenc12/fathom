@@ -9,6 +9,7 @@ cannot see it and may merge without it. So every job in ci.yml carries that name
 from __future__ import annotations
 
 import re
+from fnmatch import fnmatch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -45,3 +46,30 @@ def test_every_job_carries_the_name_the_gate_reads():
 def test_no_job_waits_on_another():
     waiting = [key for key, job in jobs().items() if re.search(r"^    needs:", job, re.MULTILINE)]
     assert waiting == []
+
+
+def run_lines(job: str) -> list[str]:
+    lines = job.split("\n")
+    found: list[str] = []
+    for at, line in enumerate(lines):
+        step = re.match(r"^( *)(?:- )?run: ?(.*)$", line)
+        if not step:
+            continue
+        indent, value = len(step.group(1)), step.group(2).strip()
+        if value[:1] not in ("|", ">"):
+            found.append(value)
+            continue
+        for following in lines[at + 1 :]:
+            if following.strip() and len(following) - len(following.lstrip()) <= indent:
+                break
+            found.append(following.strip())
+    return [re.sub(r"(^|\s)#.*$", "", each).strip() for each in found]
+
+
+def test_every_desktop_window_test_is_run_by_a_job():
+    specs = sorted(found.relative_to(ROOT).as_posix() for found in ROOT.glob("desktop/*.spec.ts"))
+    runners = [
+        line for job in jobs().values() for line in run_lines(job) if "checks/run-tests.ts" in line
+    ]
+    run = {each.strip("\"'") for line in runners for each in re.findall(r"desktop/\S+", line)}
+    assert [spec for spec in specs if not any(fnmatch(spec, each) for each in run)] == []
