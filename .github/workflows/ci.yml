@@ -130,3 +130,47 @@ jobs:
       - name: Tests (everything except paid-API `live`)
         run: uv run pytest -m "not live"
 
+
+  # The desktop window's tests (#348): each desktop/*.spec.ts opens the real Electron window, lets
+  # it start the Python helper through uv against a throwaway library, and reads what the window
+  # shows. check.yml's `node --test` run has no Python and does not pick up *.spec.ts, so this job
+  # runs them, every one by pattern. With none present it passes. Same name as the job above and
+  # no `needs:`, so the merge gate sees its check run from the start (tests/github/test_ci_check.py).
+  desktop:
+    name: check
+    runs-on: [self-hosted, factory-mac-pr]
+    permissions:
+      contents: read
+    # A window test takes seconds; ten minutes means a window or helper is stuck.
+    timeout-minutes: 10
+    env:
+      UV_PYTHON: "3.14"
+      UV_LOCKED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.14
+        run: uv python install 3.14
+
+      # The window starts the helper with `uv run`, so the project's environment must exist.
+      - name: Sync dependencies
+        run: uv sync --extra dev
+
+      # With no spec files the shell passes the pattern on unexpanded, node --test matches no file,
+      # runs no test and passes.
+      - name: Desktop window tests (every desktop/*.spec.ts)
+        run: node checks/run-tests.ts desktop/*.spec.ts
