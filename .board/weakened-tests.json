@@ -1,0 +1,3 @@
+{
+	"pytestArguments": ["-m", "not live"]
+}
