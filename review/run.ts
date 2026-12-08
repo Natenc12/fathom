@@ -461,6 +461,7 @@ function lookAtTheGate(number: string, reviewedCommit: string): Look {
 				head: process.env["REVIEWED_HEAD"] ?? "",
 				ticket: process.env["REVIEWED_TICKET"] ?? "",
 			},
+			settings.lineLimit,
 		),
 	);
 	return { verdict, ticketsHere: pullRequest.ticketsHere };

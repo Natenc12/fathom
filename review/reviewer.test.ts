@@ -23,6 +23,7 @@ const settings: ProjectSettings = {
 	proseFiles: ["README.md"],
 	privateFiles: [],
 	reviewerNotes: ["A choice is also anything that changes what the AI is told."],
+	lineLimit: 300,
 };
 
 const againstFinding: Finding = {

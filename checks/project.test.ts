@@ -8,6 +8,7 @@ const complete = {
 	proseFiles: ["README.md", "docs/vision.md"],
 	privateFiles: [],
 	reviewerNotes: [],
+	lineLimit: 300,
 };
 
 test("this project's settings can be read", () => {
@@ -55,4 +56,24 @@ test("a rule file named any way but its plain path is refused", () => {
 test("a rule file that is not a file in the repository is refused", () => {
 	const root = path.join(import.meta.dirname, "..");
 	assert.throws(() => checkRuleFiles(root, { ...complete, ruleFiles: ["checks"] }), /ruleFiles/);
+});
+
+test("a project that sets no line limit gets the default of 300", () => {
+	const withoutLimit = {
+		ruleFiles: complete.ruleFiles,
+		proseFiles: complete.proseFiles,
+		privateFiles: complete.privateFiles,
+		reviewerNotes: complete.reviewerNotes,
+	};
+	assert.equal(parseSettings(withoutLimit).lineLimit, 300);
+});
+
+test("a project's own line limit is the one read", () => {
+	assert.equal(parseSettings({ ...complete, lineLimit: 500 }).lineLimit, 500);
+});
+
+test("a line limit that is not a whole number of lines, 1 or more, is refused", () => {
+	for (const lineLimit of [0, -300, 299.5, "300", null]) {
+		assert.throws(() => parseSettings({ ...complete, lineLimit }), /lineLimit/, String(lineLimit));
+	}
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "./scratch.ts";
@@ -348,4 +348,199 @@ test("the same checks fail when a change moves a pytest file on main and weakens
 		new RegExp(`- tests/test_form\\.py \\(now tests/test_voting\\.py\\): "${pythonAgeTest}"\\n  caught on main, missed now: form\\.py:2 `),
 		run.output,
 	);
+});
+
+test("the checks fail when a change moves the code a test on main runs to another file and weakens the test", (t) => {
+	const moved = weakenedAges(formTests).replace('from "./form.ts"', 'from "./voting.ts"');
+	const run = checksOnTheMergedChange(t, onMain, { "form.ts": null, "voting.ts": form, "form.test.ts": moved });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- form\\.test\\.ts: "${ageTest}"\\n  caught on main, missed now: voting\\.ts:6 `), run.output);
+});
+
+const liveTest = "test_the_model_agrees_a_person_can_vote_from_their_eighteenth_birthday";
+
+const liveTests = `import os
+
+import pytest
+from form import can_vote
+
+
+@pytest.mark.live
+def ${liveTest}():
+    with open(os.environ["PAID_MODEL_CALLS"], "a") as calls:
+        calls.write("called\\n")
+    assert can_vote({"age": 18}) is True
+    assert can_vote({"age": 17}) is False
+`;
+
+const pythonProjectWithLiveTests = `${pythonProject}
+[tool.pytest.ini_options]
+addopts = ["--strict-markers"]
+markers = ["live: calls a paid model"]
+`;
+
+test("a project can keep its paid-model tests out of the same checks: they never run, and a change to one passes with a plain note that it was not checked", (t) => {
+	const calls = path.join(scratchFolder(t, "paid-model-calls-"), "calls");
+	process.env["PAID_MODEL_CALLS"] = calls;
+	t.after(() => {
+		delete process.env["PAID_MODEL_CALLS"];
+	});
+	const main = {
+		...pythonOnMain,
+		"pyproject.toml": pythonProjectWithLiveTests,
+		"tests/test_model.py": liveTests,
+		".board/weakened-tests.json": JSON.stringify({ pytestArguments: ["-m", "not live"] }),
+	};
+
+	const run = checksOnTheMergedChange(t, main, { "tests/test_model.py": weakenedPythonAges(liveTests) });
+
+	assert.equal(existsSync(calls), false, "a paid-model test ran");
+	assert.equal(run.passed, true, run.output);
+	assert.match(
+		run.output,
+		new RegExp(`These changed tests were not checked: on main and as this change leaves them, pytest leaves them out of its run \\(main's \\.board/weakened-tests\\.json gives it \\["-m","not live"\\]\\)[^\\n]*\\n- tests/test_model\\.py: "${liveTest}"`),
+		run.output,
+	);
+});
+
+const modelTests = `import os
+from pathlib import Path
+
+import pytest
+from form import can_vote
+
+
+def ${pythonAgeTest}():
+    model = Path(os.environ.get("VOTING_MODEL_DIR", "no-model")) / "voting-age"
+    if not model.exists():
+        pytest.skip("needs the voting model")
+    assert can_vote({"age": 18}) is True
+    assert can_vote({"age": 17}) is False
+`;
+
+test("a project can give the same checks the environment and setup its tests need, so a weakened test that needs a fetched model is still found", (t) => {
+	const main = {
+		...pythonOnMain,
+		".gitignore": "node_modules/\n.venv/\n.model/\n",
+		"tests/test_form.py": modelTests,
+		".board/weakened-tests.json": JSON.stringify({
+			environment: { VOTING_MODEL_DIR: ".model" },
+			setup: 'mkdir -p "$VOTING_MODEL_DIR" && echo 18 > "$VOTING_MODEL_DIR/voting-age"',
+		}),
+	};
+
+	const run = checksOnTheMergedChange(t, main, { "tests/test_form.py": weakenedPythonAges(modelTests) });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${pythonAgeTest}"\\n  caught on main, missed now: form\\.py:2 `), run.output);
+});
+
+const keepsLiveTestsOut = JSON.stringify({ pytestArguments: ["-m", "not live"] });
+
+const pythonOnMainWithLiveTests = { ...pythonOnMain, "pyproject.toml": pythonProjectWithLiveTests, ".board/weakened-tests.json": keepsLiveTestsOut };
+
+test("the same checks fail when a change marks a test on main as a paid-model test, which the project keeps out of the checks, and weakens it", (t) => {
+	const markedLive = weakenedPythonAges(pythonFormTests)
+		.replace("from form import", "import pytest\nfrom form import")
+		.replace(`def ${pythonAgeTest}`, `@pytest.mark.live\ndef ${pythonAgeTest}`);
+
+	const run = checksOnTheMergedChange(t, pythonOnMainWithLiveTests, { "tests/test_form.py": markedLive });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${pythonAgeTest}" is kept out of this check as this change leaves it, but was not on main`), run.output);
+});
+
+test("the same checks fail when a change keeps a test on main out of pytest's run in its own settings and weakens it", (t) => {
+	const run = checksOnTheMergedChange(t, pythonOnMain, {
+		"tests/test_form.py": weakenedPythonAges(pythonFormTests),
+		"pyproject.toml": `${pythonProject}\n[tool.pytest.ini_options]\naddopts = ["--deselect", "tests/test_form.py::${pythonAgeTest}"]\n`,
+	});
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${pythonAgeTest}" is kept out of this check as this change leaves it, but was not on main`), run.output);
+});
+
+test("the same checks take their settings from main, so a change cannot keep the test it weakens out of them", (t) => {
+	const run = checksOnTheMergedChange(t, pythonOnMain, {
+		"tests/test_form.py": weakenedPythonAges(pythonFormTests),
+		".board/weakened-tests.json": JSON.stringify({ pytestArguments: ["-k", `not ${pythonAgeTest}`] }),
+	});
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${pythonAgeTest}"\\n  caught on main, missed now: form\\.py:2 `), run.output);
+});
+
+test("the same checks fail when a change weakens a test on main and keeps only one of its cases out of them", (t) => {
+	const partlyLive = pythonFormTests
+		.replace("from form import", "import pytest\nfrom form import")
+		.replace(
+			`def ${pythonAgeTest}():\n    assert can_vote({"age": 18}) is True\n    assert can_vote({"age": 17}) is False`,
+			`@pytest.mark.parametrize("age", [30, pytest.param(18, marks=pytest.mark.live)])\ndef ${pythonAgeTest}(age):\n    assert can_vote({"age": age}) is True\n    assert can_vote({"age": 5}) is False`,
+		);
+	assert.notEqual(partlyLive, pythonFormTests);
+
+	const run = checksOnTheMergedChange(t, pythonOnMainWithLiveTests, { "tests/test_form.py": partlyLive });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${pythonAgeTest}"\\n  caught on main, missed now: form\\.py:2 `), run.output);
+});
+
+test("the environment and setup a project gives the same checks also hold for the tests on main, so a weakened test is found when the code it runs moves too", (t) => {
+	const main = {
+		...pythonOnMain,
+		".gitignore": "node_modules/\n.venv/\n.model/\n",
+		"tests/test_form.py": modelTests,
+		".board/weakened-tests.json": JSON.stringify({
+			environment: { VOTING_MODEL_DIR: ".model" },
+			setup: 'mkdir -p "$VOTING_MODEL_DIR" && echo 18 > "$VOTING_MODEL_DIR/voting-age"',
+		}),
+	};
+
+	const run = checksOnTheMergedChange(t, main, {
+		"form.py": null,
+		"voting.py": pythonForm,
+		"tests/test_form.py": weakenedPythonAges(modelTests).replace("from form import", "from voting import"),
+	});
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${pythonAgeTest}"\\n  caught on main, missed now: voting\\.py:2 `), run.output);
+});
+
+test("the same checks fail when a change moves the code a test on main runs and rewrites it past what git pairs, so that test has nothing to compare", (t) => {
+	const rewritten = `# Voting rules.\n\n\nVOTING_AGE = 18\n\n\ndef is_adult(age):\n    return age >= VOTING_AGE\n\n\ndef can_vote(form):\n    age = form["age"]\n    return is_adult(age)\n\n\ndef verdict(form):\n    if can_vote(form):\n        return "can vote"\n    return "cannot vote"\n`;
+
+	const run = checksOnTheMergedChange(t, pythonOnMain, {
+		"form.py": null,
+		"voting.py": rewritten,
+		"tests/test_form.py": weakenedPythonAges(pythonFormTests).replace("from form import", "from voting import"),
+	});
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${pythonAgeTest}" ran form\\.py on main, which this change removes without git pairing it with a new path`), run.output);
+});
+
+test("the checks fail when a change moves the code a test on main runs to a path with a space and an accent, edits it, and weakens the test", (t) => {
+	const moved = weakenedAges(formTests).replace('from "./form.ts"', 'from "./my vóting.ts"');
+
+	const run = checksOnTheMergedChange(t, onMain, { "form.ts": null, "my vóting.ts": `// Who can vote.\n${form}`, "form.test.ts": moved });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- form\\.test\\.ts: "${ageTest}"\\n  caught on main, missed now: my vóting\\.ts:7 `), run.output);
+});
+
+const slowWhileTrying = `import os
+import time
+
+
+def pytest_sessionstart(session):
+    if "WEAKENED_TESTS_COVERAGE" not in os.environ:
+        time.sleep(8)
+`;
+
+test("the same checks fail when a change weakens a pytest test on main, even if the tests run far slower while broken versions are tried than when the checks timed them", (t) => {
+	const run = checksOnTheMergedChange(t, { ...pythonOnMain, "conftest.py": slowWhileTrying }, { "tests/test_form.py": weakenedPythonAges(pythonFormTests) });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${pythonAgeTest}"\\n  caught on main, missed now: form\\.py:2 `), run.output);
 });

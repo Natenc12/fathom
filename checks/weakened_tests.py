@@ -274,15 +274,28 @@ def record_lines_run() -> None:
     atexit.register(write)
 
 
+def test_name(nodeid: str) -> str:
+    return re.sub(r"\[.*\]$", "", nodeid.split("::", 1)[-1])
+
+
 def pytest_runtest_logreport(report) -> None:
     destination = os.environ.get(OUTCOMES, "")
     if destination == "" or not (report.when == "call" or report.failed or report.skipped):
         return
-    name = re.sub(r"\[.*\]$", "", report.nodeid.split("::", 1)[-1])
+    name = test_name(report.nodeid)
     with open(destination, "a") as out:
         out.write(
             json.dumps({"name": name, "passed": report.passed and report.when == "call"}) + "\n"
         )
+
+
+def pytest_deselected(items) -> None:
+    destination = os.environ.get(OUTCOMES, "")
+    if destination == "":
+        return
+    with open(destination, "a") as out:
+        for item in items:
+            out.write(json.dumps({"name": test_name(item.nodeid), "keptOut": True}) + "\n")
 
 
 if __name__ == "__main__":

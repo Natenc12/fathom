@@ -14,6 +14,7 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { inScratchFolderAsync } from "./scratch.ts";
 import { swappedFilesVariable } from "./swapped-files.ts";
+import { isPythonTestFile, isTypeScriptTestFile } from "./test-files.ts";
 
 const swapper = path.join(import.meta.dirname, "swapped-files.ts");
 
@@ -30,6 +31,51 @@ export const mostBrokenVersions = 300;
 const largeTimeout = 10 * 60 * 1000;
 
 const testFunctions = new Set(["test", "it"]);
+
+export const settingsFile = ".board/weakened-tests.json";
+
+export interface Settings {
+	environment: Record<string, string>;
+	setup: string | undefined;
+	pytestArguments: string[];
+}
+
+export function parseSettings(value: unknown): Settings {
+	if (!isRecord(value)) {
+		throw new TypeError(`${settingsFile} must hold one object.`);
+	}
+	const known = ["environment", "setup", "pytestArguments"];
+	const unknownNames = Object.keys(value).filter((name) => !known.includes(name));
+	if (unknownNames.length > 0) {
+		throw new TypeError(`${settingsFile} holds settings nothing reads: ${unknownNames.join(", ")}.`);
+	}
+	const { environment = {}, setup, pytestArguments = [] } = value;
+	if (!isRecord(environment) || !Object.values(environment).every((each) => typeof each === "string")) {
+		throw new TypeError(`${settingsFile}: \`environment\` must map names to text.`);
+	}
+	if (setup !== undefined && (typeof setup !== "string" || setup === "")) {
+		throw new TypeError(`${settingsFile}: \`setup\` must be a shell command.`);
+	}
+	if (!Array.isArray(pytestArguments) || !pytestArguments.every((each) => typeof each === "string")) {
+		throw new TypeError(`${settingsFile}: \`pytestArguments\` must be a list of text.`);
+	}
+	return {
+		environment: Object.fromEntries(Object.entries(environment).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
+		setup,
+		pytestArguments: pytestArguments.filter((each): each is string => typeof each === "string"),
+	};
+}
+
+function settingsOn(root: string, main: string): Settings {
+	const onMain = git(root, "ls-tree", "--name-only", main, "--", settingsFile) !== "";
+	return parseSettings(onMain ? JSON.parse(git(root, "show", `${main}:${settingsFile}`)) : {});
+}
+
+function setUp(tree: string, settings: Settings): void {
+	if (settings.setup !== undefined) {
+		execFileSync("bash", ["-e", "-c", settings.setup], { cwd: tree, env: { ...process.env, ...settings.environment }, stdio: ["ignore", 2, 2] });
+	}
+}
 
 export interface FoundTest {
 	name: string;
@@ -390,7 +436,7 @@ export interface Language {
 }
 
 export const typeScript: Language = {
-	isTestFile: (file) => /\.test\.[cm]?[jt]sx?$/.test(file),
+	isTestFile: isTypeScriptTestFile,
 	isSource: (file) => /\.[cm]?[jt]sx?$/.test(file),
 	testsIn: typeScriptTests,
 	mutationsOf: typeScriptMutations,
@@ -457,10 +503,10 @@ function utf16Length(text: string, codePoints: number): number {
 	return length;
 }
 
-export function python(root: string): Language {
+export function python(root: string, pytestArguments: readonly string[] = []): Language {
 	const interpreter = pythonOf(root);
 	return {
-		isTestFile: (file) => /(^|\/)(test_[^/]*|[^/]*_test)\.py$/.test(file),
+		isTestFile: isPythonTestFile,
 		isSource: (file) => file.endsWith(".py") && !file.endsWith("conftest.py"),
 		testsIn: (_file, text) => {
 			const starts = lineStarts(text);
@@ -487,7 +533,7 @@ export function python(root: string): Language {
 		},
 		command: ({ run, outcomesFile, lcovFile, temp }) => ({
 			executable: interpreter,
-			arguments: ["-m", "pytest", "-q", "-p", "weakened_tests", "--assert=plain", "-p", "no:cacheprovider", run.file],
+			arguments: ["-m", "pytest", "-q", "-p", "weakened_tests", "--assert=plain", "-p", "no:cacheprovider", ...pytestArguments, run.file],
 			environment: {
 				PYTHONPATH: [import.meta.dirname, path.join(run.tree, "src"), run.tree, process.env["PYTHONPATH"] ?? ""]
 					.filter((part) => part !== "")
@@ -502,8 +548,18 @@ export function python(root: string): Language {
 	};
 }
 
-function languagesFor(root: string): Language[] {
-	return [typeScript, python(root)];
+function withEnvironment(language: Language, environment: Readonly<Record<string, string>>): Language {
+	return {
+		...language,
+		command: (wanted) => {
+			const command = language.command(wanted);
+			return { ...command, environment: { ...environment, ...command.environment } };
+		},
+	};
+}
+
+function languagesFor(root: string, settings: Settings): Language[] {
+	return [typeScript, python(root, settings.pytestArguments)].map((language) => withEnvironment(language, settings.environment));
 }
 
 export type Coverage = Map<string, Map<number, number>>;
@@ -531,7 +587,8 @@ export function coverageFrom(lcov: string, tree: string): Coverage {
 export function diffsByFile(diff: string): Map<string, string> {
 	const found = new Map<string, string>();
 	for (const section of diff.split(/^(?=diff --git )/m)) {
-		const file = /^\+\+\+ b\/(.+)$/m.exec(section)?.[1] ?? /^--- a\/(.+)$/m.exec(section)?.[1];
+		const file =
+			/^\+\+\+ b\/(.+?)\t?$/m.exec(section)?.[1] ?? /^rename to (.+)$/m.exec(section)?.[1] ?? /^--- a\/(.+?)\t?$/m.exec(section)?.[1];
 		if (file !== undefined) {
 			found.set(file, section);
 		}
@@ -558,23 +615,28 @@ interface Run {
 
 interface Ran {
 	outcomes: Map<string, boolean>;
+	keptOut: Set<string>;
 	coverage: Coverage;
 	seconds: number;
+	cutOff: boolean;
 }
 
 let runsMade = 0;
 
-function readOutcomes(file: string): Map<string, boolean> {
+function readOutcomes(file: string): { outcomes: Map<string, boolean>; keptOut: Set<string> } {
 	const outcomes = new Map<string, boolean>();
+	const keptOut = new Set<string>();
 	if (!existsSync(file)) {
-		return outcomes;
+		return { outcomes, keptOut };
 	}
 	for (const line of readFileSync(file, "utf8").split("\n")) {
 		if (line === "") {
 			continue;
 		}
 		const outcome: unknown = JSON.parse(line);
-		if (
+		if (isRecord(outcome) && typeof outcome["name"] === "string" && outcome["keptOut"] === true) {
+			keptOut.add(outcome["name"]);
+		} else if (
 			typeof outcome === "object" &&
 			outcome !== null &&
 			"name" in outcome &&
@@ -584,7 +646,10 @@ function readOutcomes(file: string): Map<string, boolean> {
 			outcomes.set(outcome.name, outcome.passed === true && outcomes.get(outcome.name) !== false);
 		}
 	}
-	return outcomes;
+	for (const name of outcomes.keys()) {
+		keptOut.delete(name);
+	}
+	return { outcomes, keptOut };
 }
 
 function withoutTestContext(): NodeJS.ProcessEnv {
@@ -615,18 +680,35 @@ async function runTests(work: string, run: Run, coverage: boolean, timeout: numb
 		stdio: "ignore",
 		env: { ...withoutTestContext(), ...command.environment, [swappedFilesVariable]: manifestFile, TMPDIR: temp, TMP: temp, TEMP: temp },
 	});
+	let cutOff = false;
 	const timer = setTimeout(() => {
+		cutOff = true;
 		child.kill("SIGKILL");
 	}, timeout);
 	await new Promise((resolve) => child.once("close", resolve));
 	clearTimeout(timer);
 	const ran: Ran = {
-		outcomes: readOutcomes(outcomesFile),
+		...readOutcomes(outcomesFile),
 		coverage: coverage && existsSync(lcovFile) ? coverageFrom(readFileSync(lcovFile, "utf8"), run.tree) : new Map<string, Map<number, number>>(),
 		seconds: (Date.now() - started) / 1000,
+		cutOff,
 	};
 	rmSync(folder, { recursive: true, force: true });
 	return ran;
+}
+
+function timeoutFor(...seconds: number[]): number {
+	return Math.max(5_000, 4_000 * Math.max(...seconds));
+}
+
+async function runBroken(work: string, run: Run, timeout: number): Promise<Ran> {
+	const ran = await runTests(work, run, false, timeout);
+	if (!ran.cutOff) {
+		return ran;
+	}
+	const unbroken = new Map([...run.swaps].filter(([file]) => file === run.file));
+	const now = await runTests(work, { ...run, swaps: unbroken }, false, largeTimeout);
+	return runTests(work, run, false, Math.max(timeout, timeoutFor(now.seconds)));
 }
 
 async function inTurn<T>(items: readonly T[], width: number, work: (item: T) => Promise<void>): Promise<void> {
@@ -682,6 +764,8 @@ export interface Findings {
 	checked: Checked[];
 	weakened: Weakened[];
 	blocked: string[];
+	keptOut: string[];
+	keptOutBy: string[];
 	notes: string[];
 }
 
@@ -701,6 +785,7 @@ interface Change {
 	mainFolder: () => string;
 	work: string;
 	diffs: Map<string, string>;
+	renames: Map<string, string>;
 }
 
 const differentlyRun = 0;
@@ -762,15 +847,19 @@ function headTrials(change: Change, language: Language, file: string, oldTest: s
 	});
 }
 
-function pairedTrials(change: Change, language: Language, mainFile: string, file: string, oldRun: Coverage, newRun: Coverage, tests: readonly Compared[], timeout: number): Trial[] {
+function pairedTrials(change: Change, language: Language, mainFile: string, file: string, oldRun: Coverage, newRun: Coverage, tests: readonly Compared[], timeout: number, gone: string[]): Trial[] {
 	const mainFolder = change.mainFolder();
 	return sourcesRun(language, oldRun).flatMap(([source, hits]) => {
+		const now = change.renames.get(source) ?? source;
 		const before = textOf(mainFolder, source);
-		const after = textOf(change.root, source);
+		const after = textOf(change.root, now);
+		if (before !== undefined && after === undefined) {
+			gone.push(source);
+		}
 		if (before === undefined || after === undefined) {
 			return [];
 		}
-		const mapped = unchangedLines(change.diffs.get(source) ?? "", lineStarts(before).length);
+		const mapped = unchangedLines(change.diffs.get(now) ?? "", lineStarts(before).length);
 		return language.mutationsOf(source, before, new Set(hits.keys())).flatMap((mutation) => {
 			const line = mapped.get(mutation.line);
 			if (line === undefined) {
@@ -779,13 +868,13 @@ function pairedTrials(change: Change, language: Language, mainFile: string, file
 			const moved = movedToLine(mutation, before, after, line);
 			return [
 				{
-					version: brokenVersion(source, after, moved, line),
+					version: brokenVersion(now, after, moved, line),
 					before: { language, tree: mainFolder, file: mainFile, swaps: new Map([[source, applied(before, mutation)]]) },
-					after: { language, tree: change.root, file, swaps: new Map([[source, applied(after, moved)]]) },
+					after: { language, tree: change.root, file, swaps: new Map([[now, applied(after, moved)]]) },
 					file,
 					tests,
 					timeout,
-					rank: rankOf(change, source, hits.get(mutation.line) !== newRun.get(source)?.get(line), false),
+					rank: rankOf(change, now, hits.get(mutation.line) !== newRun.get(now)?.get(line), false),
 				},
 			];
 		});
@@ -795,6 +884,8 @@ function pairedTrials(change: Change, language: Language, mainFile: string, file
 interface Plan {
 	trials: Trial[];
 	tests: Compared[];
+	paired: Compared[];
+	gone: string[];
 }
 
 function passes(ran: Ran, names: readonly string[]): boolean {
@@ -819,19 +910,28 @@ interface TestFile {
 	tests: Compared[];
 }
 
-async function planFile(change: Change, { mainFile, file, label, language, tests }: TestFile, blocked: string[]): Promise<Plan> {
+async function planFile(change: Change, { mainFile, file, label, language, tests }: TestFile, { blocked, keptOut }: Findings): Promise<Plan> {
 	const oldTest = git(change.root, "show", `${change.main}:${mainFile}`);
 	const [oldInHead, newInHead] = await Promise.all([
 		runTests(change.work, { language, tree: change.root, file, swaps: new Map([[file, oldTest]]) }, true, largeTimeout),
 		runTests(change.work, { language, tree: change.root, file, swaps: new Map() }, true, largeTimeout),
 	]);
-	const oldInMain = tests.some((compared) => oldInHead.outcomes.get(compared.name) !== true)
+	const keptOutNow = (compared: Compared): boolean => compared.successors.some((name) => newInHead.keptOut.has(name));
+	const oldInMain = tests.some((compared) => oldInHead.outcomes.get(compared.name) !== true || keptOutNow(compared))
 		? await runTests(change.work, { language, tree: change.mainFolder(), file: mainFile, swaps: new Map() }, true, largeTimeout)
 		: undefined;
 	const inHead: Compared[] = [];
 	const paired: Compared[] = [];
 	for (const compared of tests) {
-		if (!passes(newInHead, compared.successors)) {
+		if (keptOutNow(compared)) {
+			if (oldInMain?.keptOut.has(compared.name) === true && compared.successors.every((name) => newInHead.keptOut.has(name))) {
+				keptOut.push(`${label}: ${asNamed(compared)}`);
+			} else {
+				blocked.push(
+					`${label}: ${asNamed(compared)} is kept out of this check as this change leaves it, but was not on main, so what it caught there cannot be compared. Only the owner decides which tests the check leaves out.`,
+				);
+			}
+		} else if (!passes(newInHead, compared.successors)) {
 			blocked.push(
 				`${label}: ${asNamed(compared)} does not pass as this change leaves it: it fails, is skipped, is marked todo or is expected to fail.`,
 			);
@@ -843,13 +943,16 @@ async function planFile(change: Change, { mainFile, file, label, language, tests
 			blocked.push(`${label}: ${asNamed(compared)} does not pass on main here, so what it caught there cannot be compared.`);
 		}
 	}
-	const timeout = Math.max(5_000, 4_000 * Math.max(oldInHead.seconds, newInHead.seconds, oldInMain?.seconds ?? 0));
+	const timeout = timeoutFor(oldInHead.seconds, newInHead.seconds, oldInMain?.seconds ?? 0);
+	const gone: string[] = [];
 	return {
 		tests: [...inHead, ...paired],
+		paired,
+		gone,
 		trials: [
 			...(inHead.length > 0 ? headTrials(change, language, file, oldTest, oldInHead.coverage, newInHead.coverage, inHead, timeout) : []),
 			...(paired.length > 0 && oldInMain !== undefined
-				? pairedTrials(change, language, mainFile, file, oldInMain.coverage, newInHead.coverage, paired, timeout)
+				? pairedTrials(change, language, mainFile, file, oldInMain.coverage, newInHead.coverage, paired, timeout, gone)
 				: []),
 		],
 	};
@@ -905,15 +1008,14 @@ function fileChangesFrom(nameStatus: string): FileChange[] {
 	return changes;
 }
 
-function testFilesChanged(root: string, main: string): FileChange[] {
-	return fileChangesFrom(git(root, "diff", "--name-status", "-z", "--find-renames", main, "--"));
-}
 
 export async function findWeakenedTests(root: string, main: string): Promise<Findings> {
 	const here = realpathSync(root);
-	const findings: Findings = { checked: [], weakened: [], blocked: [], notes: [] };
-	const languages = languagesFor(here);
-	const toCheck = testFilesChanged(here, main).flatMap(({ mainFile, file }): TestFile[] => {
+	const settings = settingsOn(here, main);
+	const findings: Findings = { checked: [], weakened: [], blocked: [], keptOut: [], keptOutBy: settings.pytestArguments, notes: [] };
+	const languages = languagesFor(here, settings);
+	const fileChanges = fileChangesFrom(git(here, "diff", "--name-status", "-z", "--find-renames", main, "--"));
+	const toCheck = fileChanges.flatMap(({ mainFile, file }): TestFile[] => {
 		const language = languages.find((each) => each.isTestFile(mainFile));
 		if (language === undefined) {
 			return [];
@@ -940,6 +1042,7 @@ export async function findWeakenedTests(root: string, main: string): Promise<Fin
 	if (toCheck.length === 0) {
 		return findings;
 	}
+	setUp(here, settings);
 	await inScratchFolderAsync("weakened-tests-", async (scratch) => {
 		const work = realpathSync(scratch);
 		let mainFolder: string | undefined;
@@ -947,22 +1050,30 @@ export async function findWeakenedTests(root: string, main: string): Promise<Fin
 			main,
 			root: here,
 			work,
-			diffs: diffsByFile(git(here, "diff", "--no-color", "--no-renames", "-U0", main, "--")),
+			diffs: diffsByFile(git(here, "-c", "core.quotePath=false", "diff", "--no-color", "--find-renames", "-U0", main, "--")),
+			renames: new Map(fileChanges.flatMap(({ mainFile, file }): [string, string][] => (file !== undefined && file !== mainFile ? [[mainFile, file]] : []))),
 			mainFolder: () => {
-				mainFolder ??= mainTree(here, main, work);
+				if (mainFolder === undefined) {
+					mainFolder = mainTree(here, main, work);
+					setUp(mainFolder, settings);
+				}
 				return mainFolder;
 			},
 		};
 		const trials: Trial[] = [];
 		const caughtBefore = new Map<string, number>();
 		const comparedAt = new Map<string, Compared>();
+		const goneFor = new Map<string, string[]>();
 		const labels = new Map(toCheck.map((testFile) => [testFile.file, testFile.label]));
 		for (const testFile of toCheck) {
-			const plan = await planFile(change, testFile, findings.blocked);
+			const plan = await planFile(change, testFile, findings);
 			trials.push(...plan.trials);
 			for (const compared of plan.tests) {
 				caughtBefore.set(key(testFile.file, compared.name), 0);
 				comparedAt.set(key(testFile.file, compared.name), compared);
+			}
+			for (const compared of plan.paired) {
+				goneFor.set(key(testFile.file, compared.name), plan.gone);
 			}
 		}
 		const tried = inTrialOrder(trials).slice(0, mostBrokenVersions);
@@ -978,18 +1089,18 @@ export async function findWeakenedTests(root: string, main: string): Promise<Fin
 			if (settled(trial)) {
 				return;
 			}
-			const before = await runTests(work, trial.before, false, trial.timeout);
+			const before = await runBroken(work, trial.before, trial.timeout);
 			const caughtThen = trial.tests.filter((compared) => caughtBy(before, compared, "before"));
 			if (caughtThen.length === 0) {
 				return;
 			}
-			const after = await runTests(work, trial.after, false, trial.timeout);
+			const after = await runBroken(work, trial.after, trial.timeout);
 			const missedNow = caughtThen.filter((compared) => !caughtBy(after, compared, "after"));
 			const [beforeAgain, afterAgain] =
 				missedNow.length > 0
 					? await Promise.all([
-							runTests(work, trial.before, false, trial.timeout),
-							runTests(work, trial.after, false, trial.timeout),
+							runBroken(work, trial.before, trial.timeout),
+							runBroken(work, trial.after, trial.timeout),
 						])
 					: [before, after];
 			for (const compared of caughtThen) {
@@ -1004,6 +1115,13 @@ export async function findWeakenedTests(root: string, main: string): Promise<Fin
 			const [testFile = "", name = ""] = at.split("\0");
 			const file = labels.get(testFile) ?? testFile;
 			const test = comparedAt.get(at) ?? { name, successors: [name] };
+			const gone = [...new Set(goneFor.get(at) ?? [])];
+			if (count === 0 && gone.length > 0) {
+				findings.blocked.push(
+					`${file}: ${asNamed(test)} ran ${gone.join(", ")} on main, which this change removes without git pairing it with a new path, so what the test caught there cannot be compared. Move a file in one change and edit it in another.`,
+				);
+				continue;
+			}
 			findings.checked.push({ file, test, caughtBefore: count });
 			const versions = missed.get(at);
 			if (versions !== undefined) {
@@ -1060,6 +1178,13 @@ export function report(findings: Findings): string {
 			lines.push(`- ${checked.file}: ${asNamed(checked.test)}`);
 		}
 		lines.push("");
+	}
+	if (findings.keptOut.length > 0) {
+		lines.push(
+			`These changed tests were not checked: on main and as this change leaves them, pytest leaves them out of its run (main's ${settingsFile} gives it ${findings.keptOutBy.length > 0 ? JSON.stringify(findings.keptOutBy) : "nothing"}). A change to one of them can weaken it without this check seeing it, so read each yourself:`,
+			...findings.keptOut.map((line) => `- ${line}`),
+			"",
+		);
 	}
 	if (findings.notes.length > 0) {
 		lines.push("Not tried:", ...findings.notes.map((line) => `- ${line}`), "");

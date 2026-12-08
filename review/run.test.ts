@@ -136,6 +136,7 @@ interface Round {
 	ticketBody?: string;
 	ticketEdits?: { editedAt: string; diff: string }[];
 	comments?: Comment[];
+	lines?: number;
 }
 
 interface Reviewed {
@@ -164,6 +165,9 @@ function answerFor(head: string, round: Round): unknown {
 					headRefOid: head,
 					baseRefName: "main",
 					baseRef: { target: { oid: "main1" } },
+					additions: round.lines ?? 40,
+					deletions: 0,
+					files: { nodes: [{ path: "src/total.ts", additions: round.lines ?? 40, deletions: 0 }] },
 					title: round.title ?? "Show the total",
 					body: round.body ?? "Closes #12",
 					comments: { nodes: round.comments ?? [] },
@@ -522,4 +526,17 @@ test("the gate merges only what the passing review judged: the commit, and the t
 		assert.equal(outputs["tickets"], "", what);
 		assert.match(comment, /The tickets it closes, or their text, are not what its review judged/, what);
 	}
+});
+
+test("the gate does not merge a change over the line limit, which is 300 for a project that sets none", (t) => {
+	const head = "0123456789abcdef0123456789abcdef01234567";
+	const reviewed = {
+		REVIEWED_HEAD: head,
+		REVIEWED_TICKET: createHash("sha256").update(`Show the total\n\n${ticketBody}`).digest("hex"),
+	};
+
+	assert.equal(gate(t, head, { lines: 300 }, reviewed).outputs["outcome"], "merge");
+	const { outputs, comment } = gate(t, head, { lines: 301 }, reviewed);
+	assert.deepEqual(outputs, { outcome: "builder", tickets: "" });
+	assert.match(comment, /It is too big to merge: it changes 301 lines.*this project's limit is 300\. Split it/);
 });

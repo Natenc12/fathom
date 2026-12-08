@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
+	countedLines,
 	signedOffLabel,
+	type ChangedFile,
 	type CheckState,
 	type Facts,
 	type MergedCheck,
@@ -11,7 +13,7 @@ import type { PostedComment, TicketEdit, TicketHistory } from "./rounds.ts";
 export const checkName = "check";
 
 export const pullRequestQuery =
-	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){isDraft mergeable headRefOid baseRefName baseRef{target{oid}} closingIssuesReferences(first:10){nodes{number repository{nameWithOwner} title body lastEditedAt labels(first:50){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT],last:100){nodes{... on LabeledEvent{createdAt label{name}}}}}}}}}";
+	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){isDraft mergeable headRefOid baseRefName baseRef{target{oid}} additions deletions files(first:100){nodes{path additions deletions}} closingIssuesReferences(first:10){nodes{number repository{nameWithOwner} title body lastEditedAt labels(first:50){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT],last:100){nodes{... on LabeledEvent{createdAt label{name}}}}}}}}}";
 
 export interface PullRequest {
 	draft: boolean;
@@ -22,6 +24,7 @@ export interface PullRequest {
 	tickets: Ticket[];
 	ticketsHere: number[];
 	ticketText: string;
+	countedLines: number;
 }
 
 export const forTheOwnerHeading = "## Review: for the owner";
@@ -54,6 +57,22 @@ function text(value: unknown, what: string): string {
 
 function nodes(value: unknown, what: string): unknown[] {
 	return list(record(value, what)["nodes"], what);
+}
+
+function count(value: unknown, what: string): number {
+	if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+		throw new TypeError(`GitHub's answer has no ${what}.`);
+	}
+	return value;
+}
+
+function changedFileFrom(value: unknown): ChangedFile {
+	const file = record(value, "changed file");
+	return {
+		path: text(file["path"], "changed file path"),
+		additions: count(file["additions"], "count of lines added to a file"),
+		deletions: count(file["deletions"], "count of lines deleted from a file"),
+	};
 }
 
 function mergeableFrom(value: unknown): Facts["mergeable"] {
@@ -129,6 +148,14 @@ export function pullRequestFrom(answer: unknown): PullRequest {
 			repositoryOf(issue) === here ? [ticketFrom(issue).number] : [],
 		),
 		ticketText: closes.map(ticketTextFrom).join("\n\n"),
+		countedLines: countedLines({
+			additions: count(pullRequest["additions"], "count of lines added"),
+			deletions: count(pullRequest["deletions"], "count of lines deleted"),
+			files:
+				pullRequest["files"] === null || pullRequest["files"] === undefined
+					? []
+					: nodes(pullRequest["files"], "changed files").map(changedFileFrom),
+		}),
 	};
 }
 
@@ -172,6 +199,7 @@ export function factsFrom(
 	merged: MergedRun,
 	reviewedBase: string,
 	judged: Judged,
+	lineLimit: number,
 ): Facts {
 	const check = checkState(checksOnNewestCommit);
 	return {
@@ -187,6 +215,8 @@ export function factsFrom(
 			judged.head === reviewedCommit &&
 			judged.ticket === textHash(pullRequest.ticketText),
 		tickets: pullRequest.tickets,
+		countedLines: pullRequest.countedLines,
+		lineLimit,
 	};
 }
 
