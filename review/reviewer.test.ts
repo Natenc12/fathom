@@ -375,6 +375,27 @@ test("the reviewer is told only an (owner) decision settles a weakened check, an
 	assert.match(boardLine, /never settles a choice that weakens a check or lowers a quality bar/);
 });
 
+test("the reviewer is told how the product looks and how its interface is worded are the builder's, never what the words say or ask, and only under `unsettled`", () => {
+	const lines = instructions(settings).split("\n");
+	const builders = "How the product looks (colours, visual sizes, layout) and how buttons, labels and interface messages are worded are the builder's unless the rules or the ticket's Decisions section say otherwise: do not report them under `unsettled`.";
+	const unsettledLine = lines.find((line) => line.startsWith("- `unsettled`")) ?? "";
+	const never = unsettledLine.split(builders)[1]?.split(". ")[0] ?? "";
+
+	assert.ok(unsettledLine.includes(builders), unsettledLine);
+	assert.deepEqual(lines.filter((line) => line.includes(builders)), [unsettledLine]);
+	assert.ok(never.startsWith(" This never covers what the words say or ask:"), never);
+	for (const excluded of [
+		"what the product teaches or claims",
+		"a price",
+		"legal, privacy or consent text",
+		"whether a failure is reported",
+		"anything an AI is told",
+		"a choice the (board) line above names",
+	]) {
+		assert.ok(never.includes(excluded), excluded);
+	}
+});
+
 test("a board asked to settle a choice is told a weakened check is not one it can settle", () => {
 	const text = comment(decide(reviewOf([unsettledFinding]), []));
 
