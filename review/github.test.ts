@@ -353,6 +353,7 @@ test("a round reads the pull request's state, its description, its tickets with 
 		description: "Show the total\n\nCloses #12",
 		body: "Closes #12",
 		ticketText: "Show the total\n\n## Decisions\n- Totals are shown in euros.",
+		ticketsHere: [12],
 		tickets: [
 			{
 				number: 12,
@@ -367,6 +368,23 @@ test("a round reads the pull request's state, its description, its tickets with 
 		],
 		comments: [],
 	});
+});
+
+test("a round's tickets here leave out a ticket in another repository", () => {
+	const ticketAt = (number: number, repository: string) => ({
+		number,
+		repository: { nameWithOwner: repository },
+		title: "Show the total",
+		body: "",
+		createdAt: "2026-01-01T09:00:00Z",
+		lastEditedAt: null,
+		userContentEdits: { nodes: [] },
+	});
+	const round = roundFrom(
+		roundAnswer({ closingIssuesReferences: { nodes: [ticketAt(12, "owner/demo"), ticketAt(40, "owner/elsewhere")] } }),
+	);
+
+	assert.deepEqual(round.ticketsHere, [12]);
 });
 
 test("only a comment the Actions bot wrote counts as the reviewer's", () => {

@@ -26,7 +26,9 @@ const ownFiles = new Set(["checks/swapped-files.ts", "checks/test-outcomes.ts", 
 
 const largeOutput = 256 * 1024 * 1024;
 
-export const mostBrokenVersions = 300;
+export const mostBrokenVersions = 50;
+
+export const defaultBudget = 5 * 60 * 1000;
 
 const largeTimeout = 10 * 60 * 1000;
 
@@ -701,14 +703,23 @@ function timeoutFor(...seconds: number[]): number {
 	return Math.max(5_000, 4_000 * Math.max(...seconds));
 }
 
-async function runBroken(work: string, run: Run, timeout: number): Promise<Ran> {
-	const ran = await runTests(work, run, false, timeout);
-	if (!ran.cutOff) {
+async function runInTime(change: Change, run: Run, coverage: boolean, timeout: number): Promise<Ran | undefined> {
+	const left = change.deadline - Date.now();
+	if (left <= 0) {
+		return undefined;
+	}
+	const ran = await runTests(change.work, run, coverage, Math.min(timeout, left));
+	return ran.cutOff && left <= timeout ? undefined : ran;
+}
+
+async function runBroken(change: Change, run: Run, timeout: number): Promise<Ran | undefined> {
+	const ran = await runInTime(change, run, false, timeout);
+	if (ran?.cutOff !== true) {
 		return ran;
 	}
 	const unbroken = new Map([...run.swaps].filter(([file]) => file === run.file));
-	const now = await runTests(work, { ...run, swaps: unbroken }, false, largeTimeout);
-	return runTests(work, run, false, Math.max(timeout, timeoutFor(now.seconds)));
+	const now = await runInTime(change, { ...run, swaps: unbroken }, false, largeTimeout);
+	return now === undefined ? undefined : runInTime(change, run, false, Math.max(timeout, timeoutFor(now.seconds)));
 }
 
 async function inTurn<T>(items: readonly T[], width: number, work: (item: T) => Promise<void>): Promise<void> {
@@ -784,6 +795,7 @@ interface Change {
 	root: string;
 	mainFolder: () => string;
 	work: string;
+	deadline: number;
 	diffs: Map<string, string>;
 	renames: Map<string, string>;
 }
@@ -882,6 +894,8 @@ function pairedTrials(change: Change, language: Language, mainFile: string, file
 }
 
 interface Plan {
+	blocked: string[];
+	keptOut: string[];
 	trials: Trial[];
 	tests: Compared[];
 	paired: Compared[];
@@ -910,16 +924,25 @@ interface TestFile {
 	tests: Compared[];
 }
 
-async function planFile(change: Change, { mainFile, file, label, language, tests }: TestFile, { blocked, keptOut }: Findings): Promise<Plan> {
+async function planFile(change: Change, { mainFile, file, label, language, tests }: TestFile): Promise<Plan | undefined> {
 	const oldTest = git(change.root, "show", `${change.main}:${mainFile}`);
 	const [oldInHead, newInHead] = await Promise.all([
-		runTests(change.work, { language, tree: change.root, file, swaps: new Map([[file, oldTest]]) }, true, largeTimeout),
-		runTests(change.work, { language, tree: change.root, file, swaps: new Map() }, true, largeTimeout),
+		runInTime(change, { language, tree: change.root, file, swaps: new Map([[file, oldTest]]) }, true, largeTimeout),
+		runInTime(change, { language, tree: change.root, file, swaps: new Map() }, true, largeTimeout),
 	]);
+	if (oldInHead === undefined || newInHead === undefined) {
+		return undefined;
+	}
 	const keptOutNow = (compared: Compared): boolean => compared.successors.some((name) => newInHead.keptOut.has(name));
-	const oldInMain = tests.some((compared) => oldInHead.outcomes.get(compared.name) !== true || keptOutNow(compared))
-		? await runTests(change.work, { language, tree: change.mainFolder(), file: mainFile, swaps: new Map() }, true, largeTimeout)
+	const needsMain = tests.some((compared) => oldInHead.outcomes.get(compared.name) !== true || keptOutNow(compared));
+	const oldInMain = needsMain
+		? await runInTime(change, { language, tree: change.mainFolder(), file: mainFile, swaps: new Map() }, true, largeTimeout)
 		: undefined;
+	if (needsMain && oldInMain === undefined) {
+		return undefined;
+	}
+	const blocked: string[] = [];
+	const keptOut: string[] = [];
 	const inHead: Compared[] = [];
 	const paired: Compared[] = [];
 	for (const compared of tests) {
@@ -946,6 +969,8 @@ async function planFile(change: Change, { mainFile, file, label, language, tests
 	const timeout = timeoutFor(oldInHead.seconds, newInHead.seconds, oldInMain?.seconds ?? 0);
 	const gone: string[] = [];
 	return {
+		blocked,
+		keptOut,
 		tests: [...inHead, ...paired],
 		paired,
 		gone,
@@ -1009,7 +1034,12 @@ function fileChangesFrom(nameStatus: string): FileChange[] {
 }
 
 
-export async function findWeakenedTests(root: string, main: string): Promise<Findings> {
+function inWords(milliseconds: number): string {
+	const seconds = Math.round(milliseconds / 1000);
+	return seconds % 60 === 0 ? `${String(seconds / 60)} minutes` : `${String(seconds)} seconds`;
+}
+
+export async function findWeakenedTests(root: string, main: string, { budget = defaultBudget }: { budget?: number } = {}): Promise<Findings> {
 	const here = realpathSync(root);
 	const settings = settingsOn(here, main);
 	const findings: Findings = { checked: [], weakened: [], blocked: [], keptOut: [], keptOutBy: settings.pytestArguments, notes: [] };
@@ -1059,14 +1089,26 @@ export async function findWeakenedTests(root: string, main: string): Promise<Fin
 				}
 				return mainFolder;
 			},
+			deadline: Date.now() + budget,
 		};
 		const trials: Trial[] = [];
 		const caughtBefore = new Map<string, number>();
 		const comparedAt = new Map<string, Compared>();
 		const goneFor = new Map<string, string[]>();
 		const labels = new Map(toCheck.map((testFile) => [testFile.file, testFile.label]));
+		const plans = new Map<TestFile, Plan | undefined>();
+		await inTurn(toCheck, availableParallelism(), async (testFile) => {
+			plans.set(testFile, await planFile(change, testFile));
+		});
+		let unplanned = 0;
 		for (const testFile of toCheck) {
-			const plan = await planFile(change, testFile, findings);
+			const plan = plans.get(testFile);
+			if (plan === undefined) {
+				unplanned += 1;
+				continue;
+			}
+			findings.blocked.push(...plan.blocked);
+			findings.keptOut.push(...plan.keptOut);
 			trials.push(...plan.trials);
 			for (const compared of plan.tests) {
 				caughtBefore.set(key(testFile.file, compared.name), 0);
@@ -1085,24 +1127,33 @@ export async function findWeakenedTests(root: string, main: string): Promise<Fin
 		const missed = new Map<string, BrokenVersion[]>();
 		const settled = (trial: Trial): boolean =>
 			trial.tests.every((compared) => (missed.get(key(trial.file, compared.name))?.length ?? 0) >= examplesShown);
-		await inTurn(tried, availableParallelism(), async (trial) => {
+		const tryTrial = async (trial: Trial): Promise<boolean> => {
 			if (settled(trial)) {
-				return;
+				return true;
 			}
-			const before = await runBroken(work, trial.before, trial.timeout);
+			const before = await runBroken(change, trial.before, trial.timeout);
+			if (before === undefined) {
+				return false;
+			}
 			const caughtThen = trial.tests.filter((compared) => caughtBy(before, compared, "before"));
 			if (caughtThen.length === 0) {
-				return;
+				return true;
 			}
-			const after = await runBroken(work, trial.after, trial.timeout);
+			const after = await runBroken(change, trial.after, trial.timeout);
+			if (after === undefined) {
+				return false;
+			}
 			const missedNow = caughtThen.filter((compared) => !caughtBy(after, compared, "after"));
 			const [beforeAgain, afterAgain] =
 				missedNow.length > 0
 					? await Promise.all([
-							runBroken(work, trial.before, trial.timeout),
-							runBroken(work, trial.after, trial.timeout),
+							runBroken(change, trial.before, trial.timeout),
+							runBroken(change, trial.after, trial.timeout),
 						])
 					: [before, after];
+			if (beforeAgain === undefined || afterAgain === undefined) {
+				return false;
+			}
 			for (const compared of caughtThen) {
 				const at = key(trial.file, compared.name);
 				caughtBefore.set(at, (caughtBefore.get(at) ?? 0) + 1);
@@ -1110,13 +1161,26 @@ export async function findWeakenedTests(root: string, main: string): Promise<Fin
 					missed.set(at, [...(missed.get(at) ?? []), trial.version]);
 				}
 			}
+			return true;
+		};
+		let triedInTime = 0;
+		await inTurn(tried, availableParallelism(), async (trial) => {
+			if (await tryTrial(trial)) {
+				triedInTime += 1;
+			}
 		});
+		const ranOut = triedInTime < tried.length;
+		if (ranOut || unplanned > 0) {
+			findings.notes.push(
+				`The check ran out of its ${inWords(budget)} after trying ${String(triedInTime)} of ${String(tried.length)} broken versions${unplanned > 0 ? ` (and ${String(unplanned)} of ${String(toCheck.length)} test files were not checked)` : ""}. Nothing is blocked for running out of time; the reviewer still judges every edited test.`,
+			);
+		}
 		for (const [at, count] of caughtBefore) {
 			const [testFile = "", name = ""] = at.split("\0");
 			const file = labels.get(testFile) ?? testFile;
 			const test = comparedAt.get(at) ?? { name, successors: [name] };
 			const gone = [...new Set(goneFor.get(at) ?? [])];
-			if (count === 0 && gone.length > 0) {
+			if (count === 0 && gone.length > 0 && !ranOut) {
 				findings.blocked.push(
 					`${file}: ${asNamed(test)} ran ${gone.join(", ")} on main, which this change removes without git pairing it with a new path, so what the test caught there cannot be compared. Move a file in one change and edit it in another.`,
 				);

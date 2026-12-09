@@ -5,13 +5,17 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { readSettings } from "../checks/project.ts";
 import { inScratchFolder } from "../checks/scratch.ts";
+import { isTestOrExampleData } from "../checks/test-files.ts";
 import { decideMerge, gateComment, neverSettled, type Verdict } from "./gate.ts";
 import {
+	closedAttemptsFrom,
+	closedAttemptsQuery,
 	editLeavesTicketsAlone,
 	factsFrom,
 	pullRequestFrom,
@@ -41,6 +45,7 @@ import {
 	type Outcome,
 } from "./reviewer.ts";
 import {
+	closedAttemptsText,
 	earlierReviews,
 	earlierReviewsText,
 	inputsHash,
@@ -49,9 +54,11 @@ import {
 	planRound,
 	recordFor,
 	ticketChanges,
+	type ClosedAttemptReviews,
 	type EarlierReview,
 	type Recorded,
 } from "./rounds.ts";
+import type { ReadVersions } from "./strictness.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -138,6 +145,11 @@ function changedFiles(base: string, head: string): string[] {
 		.filter((file) => file !== "");
 }
 
+function versionsBetween(base: string, head: string): ReadVersions {
+	const from = git("merge-base", base, head).trim();
+	return (file) => ({ before: rulesAsOf(from, file), after: rulesAsOf(head, file) });
+}
+
 function rulesAsOf(commit: string, file: string): string | undefined {
 	try {
 		return git("show", `${commit}:${file}`);
@@ -163,11 +175,78 @@ function reviewerCode(): [string, string][] {
 		.map((file) => [file, readFileSync(path.join(repositoryRoot, file), "utf8")]);
 }
 
+interface EditedTest {
+	file: string;
+	before: string;
+	after: string | undefined;
+}
+
 interface Material {
 	diff: string;
 	description: string;
 	ticketText: string;
 	rules: [string, string][];
+	editedTests: EditedTest[];
+}
+
+function editedTests(base: string, head: string): EditedTest[] {
+	const before = git("merge-base", base, head).trim();
+	const fields = git("diff", "--no-renames", "--name-status", "-z", "--diff-filter=MDT", `${base}...${head}`).split("\0");
+	const edited: EditedTest[] = [];
+	for (let at = 0; at + 1 < fields.length; at += 2) {
+		const status = fields[at] ?? "";
+		const file = fields[at + 1] ?? "";
+		if (isTestOrExampleData(file)) {
+			edited.push({
+				file,
+				before: git("show", `${before}:${file}`),
+				after: status === "D" ? undefined : git("show", `${head}:${file}`),
+			});
+		}
+	}
+	return edited;
+}
+
+function testsSinceLastReview(base: string, last: string, head: string): EditedTest[] {
+	const before = git("merge-base", base, head).trim();
+	const fields = git("diff", "--no-renames", "--name-status", "-z", "--diff-filter=MDT", last, head).split("\0");
+	const edited: EditedTest[] = [];
+	for (let at = 0; at + 1 < fields.length; at += 2) {
+		const status = fields[at] ?? "";
+		const file = fields[at + 1] ?? "";
+		if (isTestOrExampleData(file) && !existsAt(before, file)) {
+			edited.push({
+				file,
+				before: git("show", `${last}:${file}`),
+				after: status === "D" ? undefined : git("show", `${head}:${file}`),
+			});
+		}
+	}
+	return edited;
+}
+
+function existsAt(commit: string, file: string): boolean {
+	try {
+		execFileSync("git", ["cat-file", "-e", `${commit}:${file}`], { cwd: repositoryRoot, stdio: "ignore" });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function writeEditedTests(folder: string, edited: readonly EditedTest[]): void {
+	for (const { file, before, after } of edited) {
+		writeInto(path.join(folder, "before"), file, before);
+		if (after !== undefined) {
+			writeInto(path.join(folder, "after"), file, after);
+		}
+	}
+}
+
+function writeInto(folder: string, file: string, text: string): void {
+	const where = path.join(folder, file);
+	mkdirSync(path.dirname(where), { recursive: true });
+	writeFileSync(where, text);
 }
 
 function layOutMaterial(folder: string, head: string, material: Material): void {
@@ -184,12 +263,12 @@ function layOutMaterial(folder: string, head: string, material: Material): void 
 	if (material.ticketText !== "") {
 		writeFileSync(path.join(folder, "ticket.txt"), material.ticketText);
 	}
+	writeEditedTests(path.join(folder, "edited-tests"), material.editedTests);
 
-	const archive = execFileSync("git", ["archive", head], {
-		cwd: repositoryRoot,
-		maxBuffer: largeOutput,
-	});
-	execFileSync("tar", ["-x", "-C", changeFolder], { input: archive });
+	const archive = path.join(folder, "change.tar");
+	execFileSync("git", ["archive", `--output=${archive}`, head], { cwd: repositoryRoot });
+	execFileSync("tar", ["-x", "-f", archive, "-C", changeFolder]);
+	rmSync(archive);
 }
 
 function commitIsHere(commit: string): boolean {
@@ -249,6 +328,7 @@ function sinceLastReview(last: Recorded | undefined, head: string): { note: stri
 function layOutHistory(
 	folder: string,
 	earlier: readonly EarlierReview[],
+	base: string,
 	head: string,
 	round: Round,
 ): void {
@@ -257,8 +337,9 @@ function layOutHistory(
 	const last = lastRecorded(earlier);
 	const since = sinceLastReview(last, head);
 	writeFileSync(path.join(history, "earlier-reviews.md"), earlierReviewsText(earlier, since.note));
-	if (since.diff !== undefined) {
+	if (since.diff !== undefined && last !== undefined) {
 		writeFileSync(path.join(history, "since-last-review.diff"), since.diff);
+		writeEditedTests(path.join(history, "tests-since-last-review"), testsSinceLastReview(base, last.head, head));
 	}
 	if (last !== undefined) {
 		writeFileSync(
@@ -266,6 +347,24 @@ function layOutHistory(
 			ticketChanges(round.tickets, round.ticketText, last, textDiff),
 		);
 	}
+}
+
+function closedAttempts(round: Round): ClosedAttemptReviews[] {
+	const attempts = new Map<number, ClosedAttemptReviews>();
+	for (const ticket of round.ticketsHere) {
+		for (const attempt of closedAttemptsFrom(askGitHub(closedAttemptsQuery, String(ticket)))) {
+			attempts.set(attempt.number, { number: attempt.number, reviews: earlierReviews(attempt.comments) });
+		}
+	}
+	return [...attempts.values()]
+		.filter((attempt) => attempt.reviews.length > 0)
+		.sort((one, other) => one.number - other.number);
+}
+
+function layOutClosedAttempts(folder: string, attempts: readonly ClosedAttemptReviews[]): void {
+	const history = path.join(folder, "history");
+	mkdirSync(history, { recursive: true });
+	writeFileSync(path.join(history, "closed-attempts.md"), closedAttemptsText(attempts));
 }
 
 function askReviewerWith(
@@ -387,6 +486,7 @@ function review(base: string, head: string, forOwner: readonly string[]): void {
 		description: round?.description ?? git("log", "--format=%B", `${base}..${head}`),
 		ticketText: round?.ticketText ?? "",
 		rules: ruleTexts(rulesCommit(base, head, forOwner)),
+		editedTests: editedTests(base, head),
 	};
 	const inputs = inputsHash({
 		diff: material.diff,
@@ -401,12 +501,16 @@ function review(base: string, head: string, forOwner: readonly string[]): void {
 		reportUnchanged(plan.recorded);
 		return;
 	}
+	const attempts = round === undefined ? [] : closedAttempts(round);
 	inScratchFolder("review-", (folder) => {
 		layOutMaterial(folder, head, material);
 		if (round !== undefined && earlier.length > 0) {
-			layOutHistory(folder, earlier, head, round);
+			layOutHistory(folder, earlier, base, head, round);
 		}
-		report(decide(reviewFromAnswer(askReviewer(folder, forOwner)), forOwner), {
+		if (attempts.length > 0) {
+			layOutClosedAttempts(folder, attempts);
+		}
+		report(decide(reviewFromAnswer(askReviewer(folder, forOwner)), forOwner, material.rules), {
 			head,
 			inputs,
 			ticket: textHash(material.ticketText),
@@ -501,7 +605,7 @@ if (mode === "tickets" && first !== undefined) {
 } else if (mode === "gate") {
 	reportLook(settledLook(first, second));
 } else {
-	const forOwner = forTheOwner(changedFiles(first, second), settings);
+	const forOwner = forTheOwner(changedFiles(first, second), settings, versionsBetween(first, second));
 
 	if (mode === "scope") {
 		const round = thisRound();

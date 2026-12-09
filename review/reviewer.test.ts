@@ -17,6 +17,7 @@ import {
 	type Finding,
 	type Review,
 } from "./reviewer.ts";
+import type { ReadVersions } from "./strictness.ts";
 
 const settings: ProjectSettings = {
 	ruleFiles: ["docs/vision.md", "docs/theory.md"],
@@ -25,6 +26,11 @@ const settings: ProjectSettings = {
 	reviewerNotes: ["A choice is also anything that changes what the AI is told."],
 	lineLimit: 300,
 };
+
+const dependencyAdded: ReadVersions = () => ({
+	before: JSON.stringify({ scripts: { test: "node --test" } }),
+	after: JSON.stringify({ scripts: { test: "node --test" }, dependencies: { zod: "4.0.0" } }),
+});
 
 const againstFinding: Finding = {
 	requirement: "against",
@@ -49,6 +55,44 @@ const checkFinding: Finding = {
 	evidence: "checks/romaji.test.ts:12",
 	explanation: "The change deletes the test for long vowels.",
 };
+
+const vision = [
+	"# Vision",
+	"",
+	"A shop that sells one thing well.",
+	"",
+	"## Principles",
+	"",
+	"- **One price for everyone.** Nobody pays more than anyone else.",
+	"",
+	"## Later",
+	"",
+	"- **Streaks and reminders.** Not needed for the first version.",
+	"",
+	"## Out",
+	"",
+	"- **Ads.** They would sell the people who use it.",
+	"",
+	"## Undecided",
+	"",
+	"- **Gift cards.** Not sure anyone wants them.",
+	"",
+].join("\n");
+
+const rules: [string, string][] = [
+	["theory.md", "- **Streaks and reminders.** Mentioned here, but this is not the vision."],
+	["vision.md", vision],
+];
+
+function against(evidence: string): Finding {
+	return { requirement: "against", evidence, explanation: "The change goes against it." };
+}
+
+function closes(evidence: string, givenRules: [string, string][] = rules): boolean {
+	const outcome = decide(reviewOf([against(evidence)]), [], givenRules);
+	assert.ok(outcome.kind === "deny");
+	return outcome.close;
+}
 
 function reviewOf(findings: Finding[]): Review {
 	return { findings };
@@ -79,6 +123,7 @@ test("only the rules and the files that guard them are the owner's", () => {
 				"package.json",
 			],
 			settings,
+			dependencyAdded,
 		),
 		[
 			"docs/vision.md",
@@ -89,6 +134,9 @@ test("only the rules and the files that guard them are the owner's", () => {
 			".board/project.json",
 			"checks/vision.test.ts",
 			"checks/romaji.test.ts",
+			"eslint.config.ts",
+			"tsconfig.json",
+			"src/eslint.config.ts",
 		],
 	);
 });
@@ -106,11 +154,49 @@ test("a defect denies and leaves the pull request open", () => {
 });
 
 test("a choice against the rules denies and closes the pull request", () => {
-	assert.deepEqual(decide(reviewOf([defectFinding, againstFinding]), []), {
+	assert.deepEqual(decide(reviewOf([defectFinding, againstFinding]), [], rules), {
 		kind: "deny",
 		close: true,
 		findings: [defectFinding, againstFinding],
 	});
+});
+
+test("a conflict with a principle denies but leaves the pull request open to be fixed", () => {
+	assert.equal(closes("- **One price for everyone.** Nobody pays more than anyone else."), false);
+	assert.equal(closes("One price for everyone."), false);
+});
+
+test("building something the vision lists under Later or Out closes the pull request", () => {
+	assert.equal(closes("- **Streaks and reminders.** Not needed for the first version."), true);
+	assert.equal(closes("Streaks and reminders."), true);
+	assert.equal(closes("- **Ads.** They would sell the people who use it."), true);
+});
+
+test("an entry under Later or Out is found whatever its case, spacing or final full stop", () => {
+	assert.equal(closes("STREAKS   AND\nreminders"), true);
+	assert.equal(closes("The vision lists **streaks and reminders** under Later."), true);
+	assert.equal(closes("ads"), true);
+});
+
+test("an entry's name counts only as a whole phrase, not inside another word", () => {
+	assert.equal(closes("The page loads faster."), false);
+	assert.equal(closes("Streaks and reminders-ish"), false);
+});
+
+test("an entry whose name is only a full stop closes nothing", () => {
+	assert.equal(closes("Anything at all.", [["vision.md", "## Later\n\n- **.** A name of only a full stop."]]), false);
+});
+
+test("an entry under Undecided, or a line from another rules file, does not close the pull request", () => {
+	assert.equal(closes("- **Gift cards.** Not sure anyone wants them."), false);
+	assert.equal(closes("Streaks and reminders.", [["theory.md", "## Later\n\n- **Streaks and reminders.** Here."]]), false);
+});
+
+test("without a vision, or with one that has no Later or Out list, nothing is closed", () => {
+	assert.equal(closes("Streaks and reminders.", []), false);
+	assert.equal(closes("Streaks and reminders."), true);
+	assert.equal(closes("Streaks and reminders.", [["vision.md", "- **Streaks and reminders.** Not needed for the first version."]]), false);
+	assert.equal(closes("Streaks and reminders.", [["vision.md", "## Later\n- Streaks and reminders. Not in bold."]]), false);
 });
 
 test("a choice nothing settles asks for a decision and is neither passed nor closed", () => {
@@ -272,7 +358,7 @@ test("the answer shape offers exactly the known requirements", () => {
 });
 
 test("a denial quotes the evidence and says whether it was closed", () => {
-	const text = comment(decide(reviewOf([againstFinding]), []));
+	const text = comment(decide(reviewOf([againstFinding]), [], rules));
 
 	assert.match(text, /^## Review: denied/);
 	assert.match(text, /has been closed/);
@@ -296,6 +382,34 @@ test("an unsettled choice goes to the board to decide, with the choice named", (
 	assert.doesNotMatch(text, /closed/);
 });
 
+test("a board asked to settle a choice is told which kinds of choice go to the owner, not a (board) decision", () => {
+	const text = comment(decide(reviewOf([unsettledFinding]), []));
+
+	assert.match(text, /A choice that spends money, uses a real account, service or person's data, or cannot be undone for someone using the product goes to the owner, not to a \(board\) decision\./);
+});
+
+test("the board is told the same owner-only choices the reviewer is told a (board) decision cannot settle", () => {
+	const boardLine = instructions(settings).split("\n").find((line) => line.startsWith("A decision marked (board)")) ?? "";
+	const ownerOnly = /except a choice that (.+?): report that/.exec(boardLine)?.[1] ?? "";
+	const text = comment(decide(reviewOf([unsettledFinding]), []));
+
+	assert.notEqual(ownerOnly, "");
+	assert.ok(text.includes(`A choice that ${ownerOnly} goes to the owner, not to a (board) decision.`), text);
+});
+
+test("an owner comment with a check finding and a defect still tells the builder to fix the defect and push again", () => {
+	const text = comment(decide(reviewOf([checkFinding, defectFinding]), []));
+
+	assert.match(text, /^## Review: for the owner/);
+	assert.match(text, /Fix the findings that are not about a check and push again\. The check finding stays the owner's call\./);
+});
+
+test("an owner comment with only a check finding does not tell the builder to push again", () => {
+	const text = comment(decide(reviewOf([checkFinding]), []));
+
+	assert.doesNotMatch(text, /push again/);
+});
+
 test("a comment cannot notify anyone", () => {
 	const text = comment(
 		decide(reviewOf([{ ...defectFinding, explanation: "Ask @someone to look." }]), []),
@@ -315,21 +429,33 @@ test("a change to the rules, or the files that guard them, goes to the owner wha
 		["checks/project.ts"],
 	]) {
 		for (const findings of [[], [defectFinding], [unsettledFinding], [againstFinding]]) {
-			assert.deepEqual(decide(reviewOf(findings), forTheOwner(files, settings)), {
+			assert.deepEqual(decide(reviewOf(findings), forTheOwner(files, settings, dependencyAdded)), {
 				kind: "owner",
-				files: forTheOwner(files, settings),
+				files: forTheOwner(files, settings, dependencyAdded),
 				findings,
 			}, files.join(" "));
 		}
 	}
 });
 
-test("any other change is decided by the reviewer's findings alone, tests and settings included", () => {
-	for (const file of ["src/romaji.test.ts", "eslint.config.ts", "tsconfig.json", "deploy/production.ts", "package.json"]) {
-		const files = forTheOwner([file], settings);
+test("a change to how strict the checks are goes to the owner whatever the reviewer finds, with the rules' own files", () => {
+	const scriptsChanged: ReadVersions = () => ({
+		before: JSON.stringify({ scripts: { test: "node --test" } }),
+		after: JSON.stringify({ scripts: { test: "true" } }),
+	});
+	const files = ["src/app.ts", "package.json", "tests/conftest.py", "docs/vision.md"];
+	assert.deepEqual(forTheOwner(files, settings, scriptsChanged), ["package.json", "tests/conftest.py", "docs/vision.md"]);
+	for (const findings of [[], [defectFinding], [againstFinding]]) {
+		assert.equal(decide(reviewOf(findings), forTheOwner(["package.json"], settings, scriptsChanged)).kind, "owner");
+	}
+});
+
+test("any other change is decided by the reviewer's findings alone, tests and a new library in package.json included", () => {
+	for (const file of ["src/romaji.test.ts", "deploy/production.ts", "package.json"]) {
+		const files = forTheOwner([file], settings, dependencyAdded);
 		assert.deepEqual(files, [], file);
 		assert.deepEqual(decide(reviewOf([]), files), { kind: "pass" }, file);
-		assert.deepEqual(decide(reviewOf([againstFinding]), files), { kind: "deny", close: true, findings: [againstFinding] }, file);
+		assert.deepEqual(decide(reviewOf([againstFinding]), files, rules), { kind: "deny", close: true, findings: [againstFinding] }, file);
 		assert.deepEqual(decide(reviewOf([unsettledFinding]), files), { kind: "ask", findings: [unsettledFinding] }, file);
 	}
 });
@@ -364,6 +490,17 @@ test("the owner is told a weakened check is theirs to accept, and the board is t
 	assert.doesNotMatch(comment(decide(reviewOf([defectFinding]), ["docs/vision.md"])), /lowers a quality bar/);
 });
 
+test("the reviewer is told a change that harms the machine it runs on is a defect", () => {
+	const defectLine = instructions(settings).split("\n").find((line) => line.startsWith("- `defect`")) ?? "";
+
+	assert.match(defectLine, /harms the machine it runs on/);
+	assert.match(defectLine, /writes outside its own checkout or a temporary folder/);
+	assert.match(defectLine, /home or app-data folders/);
+	assert.match(defectLine, /leaves files or processes behind/);
+	assert.match(defectLine, /opens windows on the screen during tests/);
+	assert.match(defectLine, /code, tests or scripts/);
+});
+
 test("the reviewer is told only an (owner) decision settles a weakened check, and a (board) decision never does", () => {
 	const text = instructions(settings);
 	const checkLine = text.split("\n").find((line) => line.startsWith("- `check`")) ?? "";
@@ -373,6 +510,29 @@ test("the reviewer is told only an (owner) decision settles a weakened check, an
 	assert.match(checkLine, /a lowered threshold or floor/);
 	assert.match(checkLine, /Only an \(owner\) decision in the ticket that names that check or bar settles it\. A \(board\) decision never does: report it here even when a \(board\) decision states it, and never under `unsettled`\./);
 	assert.match(boardLine, /never settles a choice that weakens a check or lowers a quality bar/);
+});
+
+test("the reviewer is told to judge each edited test before and after, to report one edited just to pass as a weakened check with the old and new line, and that a fair update is not one", () => {
+	const lines = instructions(settings).split("\n");
+	const material = lines.find((line) => line.startsWith("`edited-tests/`")) ?? "";
+	const job = lines.find((line) => line.startsWith("For every file in `edited-tests/before/`")) ?? "";
+
+	assert.match(material, /every test file, and every file of example data that tests read \(such as a conftest, a stand-ins module or fixtures\), that existed before this pull request and that it edits or deletes/);
+	assert.match(material, /`edited-tests\/before\/` holds each one as it was before this pull request, and `edited-tests\/after\/` holds it as the pull request leaves it/);
+	assert.match(job, /whether it was made just to get the change to pass, so that the test now checks less than it did, or is a fair update, such as every test now filling in a field the product newly requires/);
+	assert.match(job, /Editing a test is often fair: the only question is whether it was edited just to pass\./);
+	assert.match(job, /Report each edit made just to pass under `check`, and as evidence quote the file, the line as it was and the line as it is now/);
+	assert.equal(decide(reviewOf([checkFinding]), []).kind, "owner");
+});
+
+test("the reviewer is told what tests-since-last-review holds and to judge it as it judges edited-tests", () => {
+	const lines = instructions(settings).split("\n");
+	const material = lines.find((line) => line.startsWith("`history/tests-since-last-review/`")) ?? "";
+	const job = lines.find((line) => line.startsWith("For every file in `edited-tests/before/`")) ?? "";
+
+	assert.match(material, /that this pull request added and that changed since the commit your last verdict judged/);
+	assert.match(material, /`before\/` holds each one as it was at that commit/);
+	assert.match(job, /and in `history\/tests-since-last-review\/before\/`/);
 });
 
 test("the reviewer is told how the product looks and how its interface is worded are the builder's, never what the words say or ask, and only under `unsettled`", () => {
@@ -459,6 +619,7 @@ test("the whole checks folder and any .gitattributes guard the rules too", () =>
 		forTheOwner(
 			["checks/template.test.ts", ".gitattributes", "src/.gitattributes", "src/app.ts", "src/gitattributes.ts"],
 			settings,
+			dependencyAdded,
 		),
 		["checks/template.test.ts", ".gitattributes", "src/.gitattributes"],
 	);

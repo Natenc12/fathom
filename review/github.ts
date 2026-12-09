@@ -226,6 +226,9 @@ export const roundQuery =
 export const ticketQuery =
 	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name} issue(number:$number){closedByPullRequestsReferences(first:20,includeClosedPrs:false){nodes{number state isDraft isCrossRepository baseRefName headRefOid repository{nameWithOwner}}}}}}";
 
+export const closedAttemptsQuery =
+	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner issue(number:$number){closedByPullRequestsReferences(first:20,includeClosedPrs:true){nodes{number state repository{nameWithOwner} comments(last:100){nodes{author{login __typename} body}}}}}}}";
+
 const reviewerLogin = "github-actions";
 
 export interface Round {
@@ -237,7 +240,13 @@ export interface Round {
 	description: string;
 	body: string;
 	ticketText: string;
+	ticketsHere: number[];
 	tickets: TicketHistory[];
+	comments: PostedComment[];
+}
+
+export interface ClosedAttempt {
+	number: number;
 	comments: PostedComment[];
 }
 
@@ -282,6 +291,7 @@ function ticketHistoryFrom(value: unknown): TicketHistory {
 export function roundFrom(answer: unknown): Round {
 	const data = record(record(answer, "data")["data"], "data");
 	const repository = record(data["repository"], "repository");
+	const here = text(repository["nameWithOwner"], "repository name");
 	const pullRequest = record(repository["pullRequest"], "pull request");
 	const closes = nodes(pullRequest["closingIssuesReferences"], "tickets");
 	return {
@@ -297,9 +307,30 @@ export function roundFrom(answer: unknown): Round {
 		].join("\n"),
 		body: text(pullRequest["body"], "description"),
 		ticketText: closes.map(ticketTextFrom).join("\n\n"),
+		ticketsHere: closes.flatMap((issue) =>
+			repositoryOf(issue) === here ? [ticketHistoryFrom(issue).number] : [],
+		),
 		tickets: closes.map(ticketHistoryFrom),
 		comments: nodes(pullRequest["comments"], "comments").map(postedCommentFrom),
 	};
+}
+
+export function closedAttemptsFrom(answer: unknown): ClosedAttempt[] {
+	const data = record(record(answer, "data")["data"], "data");
+	const repository = record(data["repository"], "repository");
+	const here = text(repository["nameWithOwner"], "repository name");
+	const issue = record(repository["issue"], "ticket");
+	return nodes(issue["closedByPullRequestsReferences"], "pull requests")
+		.map((value) => record(value, "pull request"))
+		.filter(
+			(pullRequest) =>
+				pullRequest["state"] === "CLOSED" &&
+				record(pullRequest["repository"], "pull request repository")["nameWithOwner"] === here,
+		)
+		.map((pullRequest) => ({
+			number: count(pullRequest["number"], "pull request number"),
+			comments: nodes(pullRequest["comments"], "comments").map(postedCommentFrom),
+		}));
 }
 
 export function whyNotReview(

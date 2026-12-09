@@ -1,5 +1,5 @@
 import path from "node:path";
-import { isPythonTestFile, isTypeScriptTestFile } from "../checks/test-files.ts";
+import { isAnyTestFile } from "../checks/test-files.ts";
 
 export type CheckState = "success" | "failure" | "pending" | "missing";
 
@@ -67,8 +67,7 @@ const generatedFile =
 
 export function leftOutOfCount(file: string): boolean {
 	return (
-		isTypeScriptTestFile(file) ||
-		isPythonTestFile(file) ||
+		isAnyTestFile(file) ||
 		lockFiles.has(path.posix.basename(file)) ||
 		generatedFile.test(file)
 	);

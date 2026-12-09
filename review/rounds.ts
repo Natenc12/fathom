@@ -152,6 +152,28 @@ export function earlierReviewsText(
 	].join("\n");
 }
 
+export interface ClosedAttemptReviews {
+	number: number;
+	reviews: EarlierReview[];
+}
+
+export function closedAttemptsText(attempts: readonly ClosedAttemptReviews[]): string {
+	return [
+		"# Your verdicts on earlier pull requests for the same ticket, closed without merging",
+		"",
+		"Each was a separate attempt, not a round on this pull request.",
+		...attempts.flatMap((attempt) =>
+			attempt.reviews.flatMap((review, index) => [
+				"",
+				`## Pull request #${String(attempt.number)}, verdict ${String(index + 1)}, on ${review.recorded === undefined ? "a commit it did not record" : `commit ${review.recorded.head}`}`,
+				"",
+				review.text,
+			]),
+		),
+		"",
+	].join("\n");
+}
+
 export function bodyAt(ticket: TicketHistory, time: string): string | undefined {
 	const then = Date.parse(time);
 	if (ticket.edits.length === 0) {

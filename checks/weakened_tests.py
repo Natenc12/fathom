@@ -142,7 +142,7 @@ def replacements(node: ast.AST, segment, in_format_string: bool) -> list[tuple[a
     if (
         isinstance(node, ast.List | ast.Set | ast.Tuple)
         and node.elts
-        and isinstance(node.ctx, ast.Load)
+        and isinstance(getattr(node, "ctx", ast.Load()), ast.Load)
     ):
         empty = {ast.List: "[]", ast.Set: "set()", ast.Tuple: "()"}[type(node)]
         return [(node, empty)]

@@ -4,6 +4,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "./scratch.ts";
+import { findWeakenedTests, mostBrokenVersions, typeScript } from "./weakened-tests.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -277,6 +278,15 @@ test("the same checks fail when a change weakens the example data of a pytest te
 	assert.doesNotMatch(run.output, new RegExp(`"${pythonVerdictTest}"`), run.output);
 });
 
+test("the same checks still run, and still fail, when the Python code the tests run holds a set", (t) => {
+	const withASet = { ...pythonOnMain, "form.py": `${pythonForm}\n\nKNOWN_FIELDS = {"age", "new_goal"}\n` };
+
+	const run = checksOnTheMergedChange(t, withASet, { "tests/test_form.py": weakenedPythonAges(pythonFormTests) });
+
+	assert.equal(run.passed, false, run.output);
+	assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${pythonAgeTest}"\\n  caught on main, missed now: form\\.py:2 `), run.output);
+});
+
 test("a change that adds a field every form now needs to Python code, and fills it in in its pytest tests, passes the same checks, and they say each changed test still catches what it caught on main", (t) => {
 	const needsNewGoal = pythonForm.replace(
 		'    return form["age"] >= 18',
@@ -543,4 +553,177 @@ test("the same checks fail when a change weakens a pytest test on main, even if 
 
 	assert.equal(run.passed, false, run.output);
 	assert.match(run.output, new RegExp(`- tests/test_form\\.py: "${pythonAgeTest}"\\n  caught on main, missed now: form\\.py:2 `), run.output);
+});
+
+test("the checks never try to run Playwright spec files, which need the built app: the reviewer watches them instead", () => {
+	for (const file of ["desktop/window.spec.ts", "web/total.spec.tsx", "web/total.spec.js", "web/total.spec.mjs"]) {
+		assert.equal(typeScript.isTestFile(file), false, file);
+	}
+	assert.equal(typeScript.isTestFile("web/total.test.ts"), true);
+});
+
+function changeInFolder(t: TestContext, main: Record<string, string>, change: Record<string, string | null>): string {
+	const folder = scratchFolder(t, "weakened-tests-");
+	git(folder, "init", "--quiet", "--initial-branch=main");
+	withFiles(folder, { ".gitignore": "node_modules/\n", ...main });
+	git(folder, "add", ".");
+	git(folder, "commit", "--quiet", "-m", "main");
+	withFiles(folder, change);
+	return folder;
+}
+
+function edited(tests: string, name: string): string {
+	return tests.replace(`test("${name}", () => {`, `test("${name}", () => {\n\t// Edited.`);
+}
+
+const slowedDown = (tests: string): string => tests.replace('from "./form.ts";\n', 'from "./form.ts";\n\nawait new Promise((resolve) => setTimeout(resolve, 4_000));\n');
+
+test("the check tries at most 50 broken versions, as a small backstop to the reviewer", () => {
+	assert.equal(mostBrokenVersions, 50);
+});
+
+test("a weakened test the check has no time to confirm passes it, with a plain note that time ran out, because running out of time never blocks", async (t) => {
+	const slow = slowedDown(formTests);
+	const folder = changeInFolder(t, { "form.ts": form, "form.test.ts": slow }, { "form.test.ts": weakenedAges(slow) });
+
+	const findings = await findWeakenedTests(folder, "main", { budget: 2_000 });
+
+	assert.deepEqual(findings.weakened, []);
+	assert.deepEqual(findings.blocked, []);
+	assert.ok(
+		findings.notes.some((note) =>
+			note.startsWith("The check ran out of its 2 seconds after trying 0 of 0 broken versions (and 1 of 1 test files were not checked). Nothing is blocked for running out of time"),
+		),
+		findings.notes.join("\n"),
+	);
+});
+
+test("a change that deletes a test on main still fails the check when the check has no time to try any broken version", async (t) => {
+	const deletedAndEdited = edited(formTests, verdictTest).replace(/test\("a person can vote[^]*?\n\}\);\n\n/, "");
+	assert.doesNotMatch(deletedAndEdited, new RegExp(ageTest));
+	const folder = changeInFolder(t, onMain, { "form.test.ts": deletedAndEdited });
+
+	const findings = await findWeakenedTests(folder, "main", { budget: 0 });
+
+	assert.deepEqual(findings.blocked, [`form.test.ts: "${ageTest}" is gone, and no new test in its file takes its place. Deleting a test on main is the owner's decision.`]);
+	assert.ok(findings.notes.some((note) => note.includes("(and 1 of 1 test files were not checked)")), findings.notes.join("\n"));
+});
+
+const lengths = `export function isLong(text: string): boolean {
+	return text.length > 3;
+}
+`;
+
+const slowWhileTryingTests = `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { isLong } from "./lengths.ts";
+
+test("long words are long", async () => {
+	if (!process.execArgv.includes("--experimental-test-coverage")) {
+		await new Promise((resolve) => setTimeout(resolve, 60_000));
+	}
+	assert.equal(isLong("words"), true);
+	assert.equal(isLong("a"), false);
+});
+`;
+
+test("a weakened test the check confirms before its time runs out still fails it, even when other broken versions are left untried", async (t) => {
+	const folder = changeInFolder(
+		t,
+		{ ...onMain, "lengths.ts": lengths, "lengths.test.ts": slowWhileTryingTests },
+		{
+			"form.ts": form.replace("return form.age >= 18;", "return form.age >= 18; // Adults."),
+			"form.test.ts": weakenedAges(formTests),
+			"lengths.test.ts": slowWhileTryingTests.replace('assert.equal(isLong("a"), false);', 'assert.equal(isLong("a"), false); // Edited.'),
+		},
+	);
+
+	const findings = await findWeakenedTests(folder, "main", { budget: 20_000 });
+
+	assert.deepEqual(
+		findings.weakened.map((weakened) => [weakened.file, weakened.test.name]),
+		[["form.test.ts", ageTest]],
+	);
+	assert.deepEqual(findings.blocked, []);
+	assert.ok(
+		findings.notes.some((note) => /^The check ran out of its 20 seconds after trying \d+ of \d+ broken versions\. Nothing is blocked/.test(note)),
+		findings.notes.join("\n"),
+	);
+});
+
+const formAndLengthsTests = `import assert from "node:assert/strict";
+import { test } from "node:test";
+import { canVote } from "./form.ts";
+import { isLong } from "./lengths.ts";
+
+if (!process.execArgv.includes("--experimental-test-coverage")) {
+	await new Promise((resolve) => setTimeout(resolve, 60_000));
+}
+
+test("${ageTest}", () => {
+	assert.equal(canVote({ age: 18 }), true);
+	assert.equal(canVote({ age: 17 }), false);
+	assert.equal(isLong("words"), true);
+});
+`;
+
+test("a change that moves code a test on main runs, past what git pairs, does not fail the check when time runs out before any broken version is tried", async (t) => {
+	const rewritten = `// Voting rules.\n\nconst votingAge = 18;\n\nexport function isAdult(age: number): boolean {\n\treturn age >= votingAge;\n}\n\nexport function canVote(form: { age: number }): boolean {\n\tconst { age } = form;\n\treturn isAdult(age);\n}\n`;
+	const folder = changeInFolder(
+		t,
+		{ "form.ts": form, "lengths.ts": lengths, "form.test.ts": formAndLengthsTests },
+		{ "form.ts": null, "voting.ts": rewritten, "form.test.ts": formAndLengthsTests.replace('from "./form.ts"', 'from "./voting.ts"') },
+	);
+
+	const findings = await findWeakenedTests(folder, "main", { budget: 5_000 });
+
+	assert.deepEqual(findings.blocked, []);
+	assert.ok(
+		findings.notes.some((note) => note.startsWith("The check ran out of its 5 seconds after trying 0 of ")),
+		findings.notes.join("\n"),
+	);
+});
+
+function meetsTheOther(own: string, other: string): string {
+	return `import assert from "node:assert/strict";
+import { existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { canVote } from "./form.ts";
+
+test("${own} is planned beside ${other}", async () => {
+	const markers = process.env["PLANNING_MARKERS"] ?? "";
+	if (process.execArgv.includes("--experimental-test-coverage")) {
+		writeFileSync(path.join(markers, "${own}"), "");
+		for (let waited = 0; waited < 300 && !existsSync(path.join(markers, "${other}")); waited += 1) {
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		if (existsSync(path.join(markers, "${other}"))) {
+			writeFileSync(path.join(markers, "${own} saw ${other}"), "");
+		}
+	}
+	assert.equal(canVote({ age: 18 }), true);
+});
+`;
+}
+
+test("the check plans its changed test files side by side, not one after another", async (t) => {
+	const markers = scratchFolder(t, "planning-markers-");
+	process.env["PLANNING_MARKERS"] = markers;
+	t.after(() => {
+		delete process.env["PLANNING_MARKERS"];
+	});
+	const first = meetsTheOther("first", "second");
+	const second = meetsTheOther("second", "first");
+	const folder = changeInFolder(
+		t,
+		{ "form.ts": form, "first.test.ts": first, "second.test.ts": second },
+		{ "first.test.ts": first.replace("const markers", "// Edited.\n\tconst markers"), "second.test.ts": second.replace("const markers", "// Edited.\n\tconst markers") },
+	);
+
+	const findings = await findWeakenedTests(folder, "main");
+
+	assert.deepEqual(findings.blocked, []);
+	assert.equal(existsSync(path.join(markers, "first saw second")), true, "the first test file was planned alone");
+	assert.equal(existsSync(path.join(markers, "second saw first")), true, "the second test file was planned alone");
 });

@@ -209,6 +209,11 @@ test("the lines counted are those added and deleted, leaving out tests, lock fil
 	const leftOut = [
 		"src/total.test.ts",
 		"src/total.test.tsx",
+		"desktop/window.spec.ts",
+		"web/total.spec.tsx",
+		"web/total.spec.js",
+		"web/total.spec.mjs",
+		"web/total.spec.cts",
 		"tests/test_total.py",
 		"app/total_test.py",
 		"package-lock.json",
@@ -226,7 +231,7 @@ test("the lines counted are those added and deleted, leaving out tests, lock fil
 		const other = { path: file, additions: 500, deletions: 200 };
 		assert.equal(countedLines({ additions: 530, deletions: 210, files: [code, other] }), 40, file);
 	}
-	for (const file of ["src/testing.ts", "src/lockfile.ts", "src/generate.ts", "docs/locks.md"]) {
+	for (const file of ["src/testing.ts", "src/spec.ts", "src/inspect.ts", "docs/total.spec.md", "src/lockfile.ts", "src/generate.ts", "docs/locks.md"]) {
 		const other = { path: file, additions: 5, deletions: 2 };
 		assert.equal(countedLines({ additions: 35, deletions: 12, files: [code, other] }), 47, file);
 	}
