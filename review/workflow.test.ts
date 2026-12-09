@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { decide } from "./reviewer.ts";
 
 const workflow = readFileSync(
 	path.join(import.meta.dirname, "..", ".github", "workflows", "review.yml"),
@@ -146,4 +147,11 @@ test("the gate deletes the branch of a pull request it merges, after main's chec
 	const remove = lines.indexOf('gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" --silent ||');
 	assert.ok(check !== -1 && remove > check, "the branch is deleted only after main's checks are started");
 	assert.match(lines[remove + 1] ?? "", /^echo "::warning/, "a failed delete warns and does not fail the merge");
+});
+
+test("a pull request that goes to the owner never reaches the merge gate, so the line limit does not hold it", () => {
+	const condition = /^ {4}if: (.+)$/m.exec(job("merge"))?.[1] ?? "";
+	assert.match(condition, /needs\.review\.outputs\.outcome == 'pass'/);
+	assert.doesNotMatch(condition, /owner/);
+	assert.equal(decide({ findings: [] }, ["docs/vision.md"]).kind, "owner");
 });

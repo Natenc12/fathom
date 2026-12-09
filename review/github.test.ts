@@ -47,6 +47,9 @@ function answer(overrides: Record<string, unknown>, tickets: unknown[]): unknown
 					headRefOid: "abc123",
 					baseRefName: "main",
 					baseRef: { target: { oid: "main1" } },
+					additions: 30,
+					deletions: 10,
+					files: { nodes: [{ path: "src/total.ts", additions: 30, deletions: 10 }] },
 					closingIssuesReferences: { nodes: tickets },
 					...overrides,
 				},
@@ -69,6 +72,8 @@ const passed = runs(["check", "completed", "success"]);
 
 const mergedPassed = { result: "success", testedMain: "main1" };
 
+const limit = 300;
+
 const judged = {
 	head: "abc123",
 	ticket: textHash("Show the total\n\n## Decisions\n- Totals are shown in euros."),
@@ -84,6 +89,7 @@ test("a pull request is read from GitHub's answer", () => {
 		tickets: [{ number: 12, signedOff: true, editedAfterSignOff: false }],
 		ticketsHere: [12],
 		ticketText: "Show the total\n\n## Decisions\n- Totals are shown in euros.",
+		countedLines: 40,
 	});
 });
 
@@ -169,6 +175,39 @@ test("an edited ticket whose sign-off cannot be found counts as edited after it"
 test("an answer that is not what was asked for is refused", () => {
 	assert.throws(() => pullRequestFrom({ data: { repository: null } }));
 	assert.throws(() => pullRequestFrom(answer({ headRefOid: undefined }, [])));
+	assert.throws(() => pullRequestFrom(answer({ additions: undefined }, [])));
+	assert.throws(() => pullRequestFrom(answer({ files: { nodes: [{ path: "a.ts", additions: "3", deletions: 0 }] } }, [])));
+});
+
+test("the lines a pull request changes are counted from GitHub's answer, leaving out tests, lock files and generated files", () => {
+	const read = pullRequestFrom(
+		answer(
+			{
+				additions: 930,
+				deletions: 530,
+				files: {
+					nodes: [
+						{ path: "src/total.ts", additions: 100, deletions: 20 },
+						{ path: "src/total.test.ts", additions: 300, deletions: 10 },
+						{ path: "package-lock.json", additions: 500, deletions: 500 },
+						{ path: "src/schema.generated.ts", additions: 30, deletions: 0 },
+					],
+				},
+			},
+			[ticket({})],
+		),
+	);
+	assert.equal(read.countedLines, 120);
+});
+
+test("a pull request over the project's line limit does not merge, and the limit is the project's own", () => {
+	const big = pullRequestFrom(
+		answer({ additions: 400, deletions: 0, files: { nodes: [{ path: "src/total.ts", additions: 400, deletions: 0 }] } }, [ticket({})]),
+	);
+	const facts = (lineLimit: number) => factsFrom(big, "abc123", passed, passed, mergedPassed, "main", judged, lineLimit);
+	const held = decideMerge(facts(300));
+	assert.match(held.kind === "builder" ? held.reasons.join(" ") : held.kind, /It is too big to merge: it changes 400 lines/);
+	assert.deepEqual(decideMerge(facts(400)), { kind: "merge" });
 });
 
 test("the state of the checks is read from the run named check", () => {
@@ -189,7 +228,7 @@ test("the state of the checks is read from the run named check", () => {
 test("the facts put the pull request and both sets of checks together", () => {
 	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
 
-	assert.deepEqual(factsFrom(pullRequest, "abc123", passed, runs(), mergedPassed, "main", judged), {
+	assert.deepEqual(factsFrom(pullRequest, "abc123", passed, runs(), mergedPassed, "main", judged, limit), {
 		reviewedCommitIsNewest: true,
 		draft: false,
 		mergeable: "mergeable",
@@ -200,6 +239,8 @@ test("the facts put the pull request and both sets of checks together", () => {
 		baseIsTheReviewedOne: true,
 		ticketsAreTheReviewedOnes: true,
 		tickets: [{ number: 12, signedOff: true, editedAfterSignOff: false }],
+		countedLines: 40,
+		lineLimit: 300,
 	});
 });
 
@@ -207,7 +248,7 @@ test("a commit pushed after the review is noticed", () => {
 	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
 
 	assert.equal(
-		factsFrom(pullRequest, "older", passed, passed, mergedPassed, "main", judged).reviewedCommitIsNewest,
+		factsFrom(pullRequest, "older", passed, passed, mergedPassed, "main", judged, limit).reviewedCommitIsNewest,
 		false,
 	);
 });
@@ -216,7 +257,7 @@ test("checks that have not started on the newest commit count as still running",
 	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
 
 	assert.equal(
-		factsFrom(pullRequest, "abc123", runs(), passed, mergedPassed, "main", judged).check,
+		factsFrom(pullRequest, "abc123", runs(), passed, mergedPassed, "main", judged, limit).check,
 		"pending",
 	);
 });
@@ -237,7 +278,7 @@ test("a main branch that moved on after the merged checks ran is noticed", () =>
 	);
 
 	assert.equal(
-		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main", judged)
+		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main", judged, limit)
 			.mainMovedSinceMergedCheck,
 		true,
 	);
@@ -245,7 +286,7 @@ test("a main branch that moved on after the merged checks ran is noticed", () =>
 		factsFrom(pullRequest, "abc123", passed, passed, {
 			result: "success",
 			testedMain: "main2",
-		}, "main", judged).mainMovedSinceMergedCheck,
+		}, "main", judged, limit).mainMovedSinceMergedCheck,
 		false,
 	);
 });
@@ -254,11 +295,11 @@ test("a pull request retargeted after its review is noticed", () => {
 	const pullRequest = pullRequestFrom(answer({}, [ticket({})]));
 
 	assert.equal(
-		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "feature", judged).baseIsTheReviewedOne,
+		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "feature", judged, limit).baseIsTheReviewedOne,
 		false,
 	);
 	assert.equal(
-		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main", judged).baseIsTheReviewedOne,
+		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main", judged, limit).baseIsTheReviewedOne,
 		true,
 	);
 });
@@ -312,6 +353,7 @@ test("a round reads the pull request's state, its description, its tickets with 
 		description: "Show the total\n\nCloses #12",
 		body: "Closes #12",
 		ticketText: "Show the total\n\n## Decisions\n- Totals are shown in euros.",
+		ticketsHere: [12],
 		tickets: [
 			{
 				number: 12,
@@ -326,6 +368,23 @@ test("a round reads the pull request's state, its description, its tickets with 
 		],
 		comments: [],
 	});
+});
+
+test("a round's tickets here leave out a ticket in another repository", () => {
+	const ticketAt = (number: number, repository: string) => ({
+		number,
+		repository: { nameWithOwner: repository },
+		title: "Show the total",
+		body: "",
+		createdAt: "2026-01-01T09:00:00Z",
+		lastEditedAt: null,
+		userContentEdits: { nodes: [] },
+	});
+	const round = roundFrom(
+		roundAnswer({ closingIssuesReferences: { nodes: [ticketAt(12, "owner/demo"), ticketAt(40, "owner/elsewhere")] } }),
+	);
+
+	assert.deepEqual(round.ticketsHere, [12]);
 });
 
 test("only a comment the Actions bot wrote counts as the reviewer's", () => {
@@ -415,7 +474,7 @@ test("a pull request whose tickets are not the ones its passing review judged do
 	const reworded = pullRequestFrom(answer({}, [ticket({ body: "## Decisions\n- Totals are shown in dollars." })]));
 	const unchanged = pullRequestFrom(answer({}, [ticket({})]));
 	const facts = (pullRequest: typeof unchanged, reviewed: typeof judged) =>
-		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main", reviewed);
+		factsFrom(pullRequest, "abc123", passed, passed, mergedPassed, "main", reviewed, limit);
 
 	assert.equal(facts(unchanged, judged).ticketsAreTheReviewedOnes, true);
 	for (const [pullRequest, reviewed] of [
@@ -430,5 +489,14 @@ test("a pull request whose tickets are not the ones its passing review judged do
 			verdict.kind === "builder" ? verdict.reasons.join(" ") : verdict.kind,
 			/The tickets it closes, or their text, are not what its review judged/,
 		);
+	}
+});
+
+test("a pull request whose file list GitHub leaves out counts every line in its totals, so a big one is held, not crashed on", () => {
+	for (const files of [null, undefined]) {
+		const read = pullRequestFrom(answer({ additions: 350, deletions: 50, files }, [ticket({})]));
+		assert.equal(read.countedLines, 400, String(files));
+		const verdict = decideMerge(factsFrom(read, "abc123", passed, passed, mergedPassed, "main", judged, limit));
+		assert.match(verdict.kind === "builder" ? verdict.reasons.join(" ") : verdict.kind, /It is too big to merge: it changes 400 lines/);
 	}
 });

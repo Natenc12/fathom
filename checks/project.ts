@@ -3,16 +3,22 @@ import path from "node:path";
 
 export const settingsFile = ".board/project.json";
 
-const settingNames = [
+const listNames = [
 	"ruleFiles",
 	"proseFiles",
 	"privateFiles",
 	"reviewerNotes",
 ] as const;
 
+const settingNames = [...listNames, "lineLimit"] as const;
+
+type ListName = (typeof listNames)[number];
+
 type SettingName = (typeof settingNames)[number];
 
-export type ProjectSettings = Record<SettingName, string[]>;
+export const defaultLineLimit = 300;
+
+export type ProjectSettings = Record<ListName, string[]> & { lineLimit: number };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -22,7 +28,19 @@ function isSettingName(name: string): name is SettingName {
 	return settingNames.some((known) => known === name);
 }
 
-function listOfText(value: unknown, name: SettingName): string[] {
+function lineLimitFrom(value: unknown): number {
+	if (value === undefined) {
+		return defaultLineLimit;
+	}
+	if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+		throw new TypeError(
+			`${settingsFile}: \`lineLimit\` must be a whole number of lines, 1 or more.`,
+		);
+	}
+	return value;
+}
+
+function listOfText(value: unknown, name: ListName): string[] {
 	if (!Array.isArray(value)) {
 		throw new TypeError(`${settingsFile}: \`${name}\` must be a list.`);
 	}
@@ -52,6 +70,7 @@ export function parseSettings(value: unknown): ProjectSettings {
 		proseFiles: listOfText(value["proseFiles"], "proseFiles"),
 		privateFiles: listOfText(value["privateFiles"], "privateFiles"),
 		reviewerNotes: listOfText(value["reviewerNotes"], "reviewerNotes"),
+		lineLimit: lineLimitFrom(value["lineLimit"]),
 	};
 	if (settings.ruleFiles.length === 0) {
 		throw new TypeError(

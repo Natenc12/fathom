@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
+	countedLines,
 	signedOffLabel,
+	type ChangedFile,
 	type CheckState,
 	type Facts,
 	type MergedCheck,
@@ -11,7 +13,7 @@ import type { PostedComment, TicketEdit, TicketHistory } from "./rounds.ts";
 export const checkName = "check";
 
 export const pullRequestQuery =
-	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){isDraft mergeable headRefOid baseRefName baseRef{target{oid}} closingIssuesReferences(first:10){nodes{number repository{nameWithOwner} title body lastEditedAt labels(first:50){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT],last:100){nodes{... on LabeledEvent{createdAt label{name}}}}}}}}}";
+	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner pullRequest(number:$number){isDraft mergeable headRefOid baseRefName baseRef{target{oid}} additions deletions files(first:100){nodes{path additions deletions}} closingIssuesReferences(first:10){nodes{number repository{nameWithOwner} title body lastEditedAt labels(first:50){nodes{name}} timelineItems(itemTypes:[LABELED_EVENT],last:100){nodes{... on LabeledEvent{createdAt label{name}}}}}}}}}";
 
 export interface PullRequest {
 	draft: boolean;
@@ -22,6 +24,7 @@ export interface PullRequest {
 	tickets: Ticket[];
 	ticketsHere: number[];
 	ticketText: string;
+	countedLines: number;
 }
 
 export const forTheOwnerHeading = "## Review: for the owner";
@@ -54,6 +57,22 @@ function text(value: unknown, what: string): string {
 
 function nodes(value: unknown, what: string): unknown[] {
 	return list(record(value, what)["nodes"], what);
+}
+
+function count(value: unknown, what: string): number {
+	if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+		throw new TypeError(`GitHub's answer has no ${what}.`);
+	}
+	return value;
+}
+
+function changedFileFrom(value: unknown): ChangedFile {
+	const file = record(value, "changed file");
+	return {
+		path: text(file["path"], "changed file path"),
+		additions: count(file["additions"], "count of lines added to a file"),
+		deletions: count(file["deletions"], "count of lines deleted from a file"),
+	};
 }
 
 function mergeableFrom(value: unknown): Facts["mergeable"] {
@@ -129,6 +148,14 @@ export function pullRequestFrom(answer: unknown): PullRequest {
 			repositoryOf(issue) === here ? [ticketFrom(issue).number] : [],
 		),
 		ticketText: closes.map(ticketTextFrom).join("\n\n"),
+		countedLines: countedLines({
+			additions: count(pullRequest["additions"], "count of lines added"),
+			deletions: count(pullRequest["deletions"], "count of lines deleted"),
+			files:
+				pullRequest["files"] === null || pullRequest["files"] === undefined
+					? []
+					: nodes(pullRequest["files"], "changed files").map(changedFileFrom),
+		}),
 	};
 }
 
@@ -172,6 +199,7 @@ export function factsFrom(
 	merged: MergedRun,
 	reviewedBase: string,
 	judged: Judged,
+	lineLimit: number,
 ): Facts {
 	const check = checkState(checksOnNewestCommit);
 	return {
@@ -187,6 +215,8 @@ export function factsFrom(
 			judged.head === reviewedCommit &&
 			judged.ticket === textHash(pullRequest.ticketText),
 		tickets: pullRequest.tickets,
+		countedLines: pullRequest.countedLines,
+		lineLimit,
 	};
 }
 
@@ -195,6 +225,9 @@ export const roundQuery =
 
 export const ticketQuery =
 	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner defaultBranchRef{name} issue(number:$number){closedByPullRequestsReferences(first:20,includeClosedPrs:false){nodes{number state isDraft isCrossRepository baseRefName headRefOid repository{nameWithOwner}}}}}}";
+
+export const closedAttemptsQuery =
+	"query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){nameWithOwner issue(number:$number){closedByPullRequestsReferences(first:20,includeClosedPrs:true){nodes{number state repository{nameWithOwner} comments(last:100){nodes{author{login __typename} body}}}}}}}";
 
 const reviewerLogin = "github-actions";
 
@@ -207,7 +240,13 @@ export interface Round {
 	description: string;
 	body: string;
 	ticketText: string;
+	ticketsHere: number[];
 	tickets: TicketHistory[];
+	comments: PostedComment[];
+}
+
+export interface ClosedAttempt {
+	number: number;
 	comments: PostedComment[];
 }
 
@@ -252,6 +291,7 @@ function ticketHistoryFrom(value: unknown): TicketHistory {
 export function roundFrom(answer: unknown): Round {
 	const data = record(record(answer, "data")["data"], "data");
 	const repository = record(data["repository"], "repository");
+	const here = text(repository["nameWithOwner"], "repository name");
 	const pullRequest = record(repository["pullRequest"], "pull request");
 	const closes = nodes(pullRequest["closingIssuesReferences"], "tickets");
 	return {
@@ -267,9 +307,30 @@ export function roundFrom(answer: unknown): Round {
 		].join("\n"),
 		body: text(pullRequest["body"], "description"),
 		ticketText: closes.map(ticketTextFrom).join("\n\n"),
+		ticketsHere: closes.flatMap((issue) =>
+			repositoryOf(issue) === here ? [ticketHistoryFrom(issue).number] : [],
+		),
 		tickets: closes.map(ticketHistoryFrom),
 		comments: nodes(pullRequest["comments"], "comments").map(postedCommentFrom),
 	};
+}
+
+export function closedAttemptsFrom(answer: unknown): ClosedAttempt[] {
+	const data = record(record(answer, "data")["data"], "data");
+	const repository = record(data["repository"], "repository");
+	const here = text(repository["nameWithOwner"], "repository name");
+	const issue = record(repository["issue"], "ticket");
+	return nodes(issue["closedByPullRequestsReferences"], "pull requests")
+		.map((value) => record(value, "pull request"))
+		.filter(
+			(pullRequest) =>
+				pullRequest["state"] === "CLOSED" &&
+				record(pullRequest["repository"], "pull request repository")["nameWithOwner"] === here,
+		)
+		.map((pullRequest) => ({
+			number: count(pullRequest["number"], "pull request number"),
+			comments: nodes(pullRequest["comments"], "comments").map(postedCommentFrom),
+		}));
 }
 
 export function whyNotReview(

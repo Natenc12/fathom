@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+	countedLines,
 	decideMerge,
 	gateComment,
 	neverSettled,
@@ -18,6 +19,8 @@ const clean: Facts = {
 	baseIsTheReviewedOne: true,
 	ticketsAreTheReviewedOnes: true,
 	tickets: [{ number: 12, signedOff: true, editedAfterSignOff: false }],
+	countedLines: 40,
+	lineLimit: 300,
 };
 
 function reasonsFor(facts: Facts): string {
@@ -182,4 +185,72 @@ test("a pull request whose tickets changed after its review does not merge, and 
 	assert.doesNotMatch(said, /owner/);
 	assert.match(said, /Push again, or change the line in its description that names the ticket\./);
 	assert.doesNotMatch(said, /reviews it again by itself/);
+});
+
+test("a change over the project's line limit does not merge: it goes back to be split, not to the owner", () => {
+	const facts = { ...clean, countedLines: 301, lineLimit: 300 };
+	assert.match(
+		reasonsFor(facts),
+		/^builder: It is too big to merge: it changes 301 lines, not counting tests, lock files and generated files, and this project's limit is 300\. Split it/,
+	);
+	const said = gateComment(decideMerge(facts)) ?? "";
+	assert.match(said, /^## Merge gate: back to the builder\n\n- It is too big to merge/);
+	assert.doesNotMatch(said, /owner/);
+});
+
+test("a change of exactly the project's line limit still merges", () => {
+	assert.deepEqual(decideMerge({ ...clean, countedLines: 300, lineLimit: 300 }), { kind: "merge" });
+	assert.deepEqual(decideMerge({ ...clean, countedLines: 500, lineLimit: 500 }), { kind: "merge" });
+	assert.equal(decideMerge({ ...clean, countedLines: 501, lineLimit: 500 }).kind, "builder");
+});
+
+test("the lines counted are those added and deleted, leaving out tests, lock files and generated files", () => {
+	const code = { path: "src/total.ts", additions: 30, deletions: 10 };
+	const leftOut = [
+		"src/total.test.ts",
+		"src/total.test.tsx",
+		"desktop/window.spec.ts",
+		"web/total.spec.tsx",
+		"web/total.spec.js",
+		"web/total.spec.mjs",
+		"web/total.spec.cts",
+		"tests/test_total.py",
+		"app/total_test.py",
+		"package-lock.json",
+		"web/yarn.lock",
+		"pnpm-lock.yaml",
+		"uv.lock",
+		"go.sum",
+		"src/__generated__/schema.ts",
+		"src/api.generated.ts",
+		"public/app.min.js",
+		"public/app.js.map",
+		"src/__snapshots__/total.test.ts.snap",
+	];
+	for (const file of leftOut) {
+		const other = { path: file, additions: 500, deletions: 200 };
+		assert.equal(countedLines({ additions: 530, deletions: 210, files: [code, other] }), 40, file);
+	}
+	for (const file of ["src/testing.ts", "src/spec.ts", "src/inspect.ts", "docs/total.spec.md", "src/lockfile.ts", "src/generate.ts", "docs/locks.md"]) {
+		const other = { path: file, additions: 5, deletions: 2 };
+		assert.equal(countedLines({ additions: 35, deletions: 12, files: [code, other] }), 47, file);
+	}
+});
+
+test("files GitHub did not list are counted in full, so a change too large to list is never let through", () => {
+	const listed = [
+		{ path: "src/total.ts", additions: 30, deletions: 10 },
+		{ path: "src/total.test.ts", additions: 100, deletions: 0 },
+	];
+	assert.equal(countedLines({ additions: 1130, deletions: 410, files: listed }), 1440);
+});
+
+test("per-file numbers larger than the totals never shrink the count: the totals are counted in full", () => {
+	const listed = [
+		{ path: "src/total.ts", additions: 10, deletions: 0 },
+		{ path: "src/total.test.ts", additions: 500, deletions: 0 },
+	];
+	assert.equal(countedLines({ additions: 10, deletions: 0, files: listed }), 10);
+	assert.equal(countedLines({ additions: 400, deletions: 0, files: [{ path: "uv.lock", additions: 900, deletions: 0 }] }), 400);
+	assert.equal(decideMerge({ ...clean, countedLines: countedLines({ additions: 400, deletions: 0, files: listed }) }).kind, "builder");
 });

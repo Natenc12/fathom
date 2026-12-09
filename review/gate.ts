@@ -1,3 +1,6 @@
+import path from "node:path";
+import { isAnyTestFile } from "../checks/test-files.ts";
+
 export type CheckState = "success" | "failure" | "pending" | "missing";
 
 export interface Ticket {
@@ -19,6 +22,8 @@ export interface Facts {
 	baseIsTheReviewedOne: boolean;
 	ticketsAreTheReviewedOnes: boolean;
 	tickets: Ticket[];
+	countedLines: number;
+	lineLimit: number;
 }
 
 export type Verdict =
@@ -28,6 +33,57 @@ export type Verdict =
 	| { kind: "builder"; reasons: string[] };
 
 export const signedOffLabel = "ready";
+
+export interface ChangedFile {
+	path: string;
+	additions: number;
+	deletions: number;
+}
+
+export interface Changes {
+	additions: number;
+	deletions: number;
+	files: ChangedFile[];
+}
+
+const lockFiles = new Set([
+	"package-lock.json",
+	"npm-shrinkwrap.json",
+	"yarn.lock",
+	"pnpm-lock.yaml",
+	"bun.lock",
+	"bun.lockb",
+	"uv.lock",
+	"poetry.lock",
+	"Pipfile.lock",
+	"Cargo.lock",
+	"Gemfile.lock",
+	"composer.lock",
+	"go.sum",
+]);
+
+const generatedFile =
+	/(^|\/)(__generated__|generated)\/|\.generated\.|\.min\.(js|css)$|\.map$|\.snap$|\.pb\.go$|_pb2\.pyi?$/;
+
+export function leftOutOfCount(file: string): boolean {
+	return (
+		isAnyTestFile(file) ||
+		lockFiles.has(path.posix.basename(file)) ||
+		generatedFile.test(file)
+	);
+}
+
+function linesIn(files: readonly ChangedFile[]): number {
+	return files.reduce((sum, file) => sum + file.additions + file.deletions, 0);
+}
+
+export function countedLines({ additions, deletions, files }: Changes): number {
+	const total = additions + deletions;
+	if (linesIn(files) > total) {
+		return total;
+	}
+	return total - linesIn(files.filter((file) => leftOutOfCount(file.path)));
+}
 
 function builderReasons(facts: Facts): string[] {
 	const reasons: string[] = [];
@@ -46,6 +102,11 @@ function builderReasons(facts: Facts): string[] {
 				`Ticket #${String(ticket.number)} was edited after it was signed off, so what was signed off is no longer what it says. Sign it off again, then push again.`,
 			);
 		}
+	}
+	if (facts.countedLines > facts.lineLimit) {
+		reasons.push(
+			`It is too big to merge: it changes ${String(facts.countedLines)} lines, not counting tests, lock files and generated files, and this project's limit is ${String(facts.lineLimit)}. Split it: the board splits its ticket into smaller ones, and each gets its own pull request.`,
+		);
 	}
 	if (facts.mainCheck === "failure") {
 		reasons.push(

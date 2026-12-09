@@ -95,6 +95,84 @@ test("a rule file moved to another name still goes to the owner", (t) => {
 	);
 });
 
+function scopeOfEdit(t: TestContext, change: string, mainMeanwhile: string): string {
+	const folder = projectWithRules(t);
+	writeFileSync(path.join(folder, "pyproject.toml"), '[project]\nname = "shop"\ndependencies = []\n\n[tool.ruff]\nline-length = 100\n');
+	git(folder, "add", ".");
+	git(folder, "commit", "--quiet", "-m", "python");
+	const start = git(folder, "rev-parse", "HEAD");
+	const edit = (from: string, to: string): string => {
+		const file = path.join(folder, "pyproject.toml");
+		writeFileSync(file, readFileSync(file, "utf8").replace(from, to));
+		git(folder, "commit", "--quiet", "--allow-empty", "-am", "edit");
+		return git(folder, "rev-parse", "HEAD");
+	};
+	const [from, to] = change.split(" => ");
+	const head = edit(from ?? "", to ?? "");
+	git(folder, "checkout", "--quiet", start);
+	const [mainFrom, mainTo] = mainMeanwhile.split(" => ");
+	const base = edit(mainFrom ?? "", mainTo ?? "");
+	const environment = { ...process.env };
+	delete environment["GITHUB_OUTPUT"];
+	return execFileSync("node", ["review/run.ts", "scope", base, head], { cwd: folder, encoding: "utf8", env: environment });
+}
+
+test("a change to the ruff settings in pyproject.toml goes to the owner", (t) => {
+	assert.match(
+		scopeOfEdit(t, "line-length = 100 => line-length = 300", "name = \"shop\" => name = \"shop\""),
+		/^This change touches the rules, or the files that guard them, so it goes to the owner: pyproject\.toml$/m,
+	);
+});
+
+test("adding a library to pyproject.toml is not the owner's, even when main changed the ruff settings meanwhile", (t) => {
+	assert.match(
+		scopeOfEdit(t, 'dependencies = [] => dependencies = ["httpx>=0.27"]', "line-length = 100 => line-length = 120"),
+		/^Nothing in this change is the owner's\.$/m,
+	);
+});
+
+test("a library pyproject.toml takes from a local wheel goes to the owner", (t) => {
+	assert.match(
+		scopeOfEdit(t, 'dependencies = [] => dependencies = ["quiet"]\n\n[tool.uv.sources]\nquiet = { path = "vendor/quiet-1.0-py3-none-any.whl" }', "name = \"shop\" => name = \"shop\""),
+		/^This change touches the rules, or the files that guard them, so it goes to the owner: pyproject\.toml$/m,
+	);
+});
+
+function scopeOfNewFiles(t: TestContext, files: Record<string, string>): string {
+	const folder = projectWithRules(t);
+	const base = git(folder, "rev-parse", "HEAD");
+	for (const [file, text] of Object.entries(files)) {
+		mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+		writeFileSync(path.join(folder, file), text);
+	}
+	git(folder, "add", ".");
+	git(folder, "commit", "--quiet", "-m", "add");
+	const head = git(folder, "rev-parse", "HEAD");
+	git(folder, "checkout", "--quiet", base);
+	const environment = { ...process.env };
+	delete environment["GITHUB_OUTPUT"];
+	return execFileSync("node", ["review/run.ts", "scope", base, head], { cwd: folder, encoding: "utf8", env: environment });
+}
+
+test("a new settings file that a check reads before pyproject.toml or package.json goes to the owner, in any folder", (t) => {
+	assert.match(
+		scopeOfNewFiles(t, {
+			"pytest.ini": "[pytest]\naddopts = -k nothing\n",
+			".npmrc": "script-shell=true\n",
+			"src/eslint.config.ts": "export default [];\n",
+			"src/total.ts": "export const total = 1;\n",
+		}),
+		/^This change touches the rules, or the files that guard them, so it goes to the owner: \.npmrc, pytest\.ini, src\/eslint\.config\.ts$/m,
+	);
+});
+
+test("a new code file that turns type checking off for the whole file goes to the owner", (t) => {
+	assert.match(
+		scopeOfNewFiles(t, { "src/total.ts": "// @ts-nocheck\nexport const total: number = 'one';\n" }),
+		/^This change touches the rules, or the files that guard them, so it goes to the owner: src\/total\.ts$/m,
+	);
+});
+
 const fakeGitHub = `#!/usr/bin/env node
 const answer = process.argv[3] === "graphql" ? process.env.FAKE_GH_ANSWER : process.env.FAKE_GH_CHECKS;
 process.stdout.write(require("node:fs").readFileSync(answer, "utf8"));
@@ -136,6 +214,9 @@ interface Round {
 	ticketBody?: string;
 	ticketEdits?: { editedAt: string; diff: string }[];
 	comments?: Comment[];
+	lines?: number;
+	alsoCloses?: number;
+	attempts?: unknown[];
 }
 
 interface Reviewed {
@@ -148,6 +229,24 @@ const ticketBody = "## Decisions\n- Totals are shown in euros.";
 
 function reviewerComment(body: string): Comment {
 	return { author: { login: "github-actions", __typename: "Bot" }, body };
+}
+
+function attempt(number: number, state: string, comments: Comment[], repository = "owner/demo"): unknown {
+	return { number, state, repository: { nameWithOwner: repository }, comments: { nodes: comments } };
+}
+
+function closingIssue(number: number, body: string, round: Round): unknown {
+	return {
+		number,
+		repository: { nameWithOwner: "owner/demo" },
+		title: "Show the total",
+		body,
+		createdAt: "2026-01-01T09:00:00Z",
+		lastEditedAt: null,
+		userContentEdits: { nodes: round.ticketEdits ?? [] },
+		labels: { nodes: [{ name: "ready" }] },
+		timelineItems: { nodes: [] },
+	};
 }
 
 function answerFor(head: string, round: Round): unknown {
@@ -164,25 +263,20 @@ function answerFor(head: string, round: Round): unknown {
 					headRefOid: head,
 					baseRefName: "main",
 					baseRef: { target: { oid: "main1" } },
+					additions: round.lines ?? 40,
+					deletions: 0,
+					files: { nodes: [{ path: "src/total.ts", additions: round.lines ?? 40, deletions: 0 }] },
 					title: round.title ?? "Show the total",
 					body: round.body ?? "Closes #12",
 					comments: { nodes: round.comments ?? [] },
 					closingIssuesReferences: {
 						nodes: [
-							{
-								number: 12,
-								repository: { nameWithOwner: "owner/demo" },
-								title: "Show the total",
-								body,
-								createdAt: "2026-01-01T09:00:00Z",
-								lastEditedAt: null,
-								userContentEdits: { nodes: round.ticketEdits ?? [] },
-								labels: { nodes: [{ name: "ready" }] },
-								timelineItems: { nodes: [] },
-							},
+							closingIssue(12, body, round),
+							...(round.alsoCloses === undefined ? [] : [closingIssue(round.alsoCloses, body, round)]),
 						],
 					},
 				},
+				issue: { closedByPullRequestsReferences: { nodes: round.attempts ?? [] } },
 			},
 		},
 	};
@@ -225,7 +319,14 @@ function changedProject(t: TestContext): { folder: string; base: string; first: 
 	return { folder, base, first, second };
 }
 
-function review(t: TestContext, folder: string, base: string, head: string, round: Round): Reviewed {
+function review(
+	t: TestContext,
+	folder: string,
+	base: string,
+	head: string,
+	round: Round,
+	toolsFirst: string[] = [],
+): Reviewed {
 	const scratch = scratchFolder(t, "review-run-");
 	const temp = path.join(scratch, "temp");
 	mkdirSync(temp);
@@ -240,7 +341,7 @@ function review(t: TestContext, folder: string, base: string, head: string, roun
 	writeFileSync(files.outputs, "");
 	const environment: Record<string, string | undefined> = {
 		...process.env,
-		PATH: `${fakeTools(t)}:${process.env["PATH"] ?? ""}`,
+		PATH: [...toolsFirst, fakeTools(t), process.env["PATH"] ?? ""].join(":"),
 		PULL_REQUEST: "5",
 		GH_REPO: "owner/demo",
 		GITHUB_OUTPUT: files.outputs,
@@ -278,6 +379,23 @@ function firstRound(t: TestContext): { folder: string; base: string; first: stri
 	return { ...project, posted: comment };
 }
 
+test("a review still runs when the unpacker stops reading before the end of a change too big to pass in one go", (t) => {
+	const { folder, base, first } = changedProject(t);
+	git(folder, "checkout", "--quiet", "-b", "big", first);
+	writeFileSync(path.join(folder, "src/big.txt"), "a line of text that makes the change large\n".repeat(40_000));
+	git(folder, "add", ".");
+	git(folder, "commit", "--quiet", "-m", "big");
+	const head = git(folder, "rev-parse", "HEAD");
+	git(folder, "checkout", "--quiet", base);
+	const bin = scratchFolder(t, "early-tar-");
+	writeFileSync(path.join(bin, "tar"), "#!/bin/sh\nexit 0\n");
+	chmodSync(path.join(bin, "tar"), 0o755);
+
+	const { asked } = review(t, folder, base, head, {}, [bin]);
+
+	assert.equal(asked.length, 1);
+});
+
 test("a first review sees the whole change, the description and the ticket, and no history", (t) => {
 	const { folder, base, first } = changedProject(t);
 
@@ -294,6 +412,56 @@ test("a first review sees the whole change, the description and the ticket, and 
 		outputs["ticket"],
 		createHash("sha256").update(`Show the total\n\n${ticketBody}`).digest("hex"),
 	);
+});
+
+test("each existing test and file of example data the change edits or deletes is shown as it was and as it is now, and no other file of the suite", (t) => {
+	const folder = projectWithRules(t);
+	const before: Record<string, string> = {
+		"src/total.ts": "export const total = 1;\n",
+		"src/total.test.ts": "assert.equal(total, 1);\nassert.equal(total + 1, 2);\n",
+		"src/kept.test.ts": "assert.ok(true);\n",
+		"src/gone.test.ts": "assert.equal(total, 1);\n",
+		"tests/conftest.py": "AGE = 30\n",
+		"page/standins.ts": "export const learner = { name: \"Ana\" };\n",
+	};
+	for (const [file, text] of Object.entries(before)) {
+		mkdirSync(path.dirname(path.join(folder, file)), { recursive: true });
+		writeFileSync(path.join(folder, file), text);
+	}
+	git(folder, "add", ".");
+	git(folder, "commit", "--quiet", "-m", "a suite");
+	const base = git(folder, "rev-parse", "HEAD");
+	const now: Record<string, string> = {
+		"src/total.ts": "export const total = 2;\n",
+		"src/total.test.ts": "assert.ok(total > 0);\nassert.equal(total + 1, 3);\n",
+		"tests/conftest.py": "AGE = 31\n",
+		"page/standins.ts": "export const learner = { name: \"Ana\", level: 1 };\n",
+		"src/new.test.ts": "assert.equal(total, 2);\n",
+	};
+	for (const [file, text] of Object.entries(now)) {
+		writeFileSync(path.join(folder, file), text);
+	}
+	git(folder, "rm", "--quiet", "src/gone.test.ts");
+	git(folder, "add", ".");
+	git(folder, "commit", "--quiet", "-m", "change");
+	const head = git(folder, "rev-parse", "HEAD");
+	git(folder, "checkout", "--quiet", base);
+
+	const { asked } = review(t, folder, base, head, {});
+
+	assert.equal(asked.length, 1);
+	const files = asked[0]?.files ?? {};
+	const edited = Object.fromEntries(Object.entries(files).filter(([file]) => file.startsWith("edited-tests/")));
+	assert.deepEqual(edited, {
+		"edited-tests/before/src/total.test.ts": before["src/total.test.ts"],
+		"edited-tests/after/src/total.test.ts": now["src/total.test.ts"],
+		"edited-tests/before/src/gone.test.ts": before["src/gone.test.ts"],
+		"edited-tests/before/tests/conftest.py": before["tests/conftest.py"],
+		"edited-tests/after/tests/conftest.py": now["tests/conftest.py"],
+		"edited-tests/before/page/standins.ts": before["page/standins.ts"],
+		"edited-tests/after/page/standins.ts": now["page/standins.ts"],
+	});
+	assert.match(asked[0]?.prompt ?? "", /`edited-tests\/before\/`/);
 });
 
 test("when nothing it judges has changed since its last verdict, the model is not asked and nothing new is posted, and that verdict stands", (t) => {
@@ -373,6 +541,111 @@ test("a verdict record in a comment not written by the reviewer bot is ignored",
 		assert.equal(again.asked.length, 1, author.login);
 		assert.equal(again.asked[0]?.files["history/earlier-reviews.md"], undefined, author.login);
 	}
+});
+
+test("a fresh pull request is shown the reviewer's verdicts on earlier attempts at its ticket that were closed without merging, and nothing else from them", (t) => {
+	const { folder, base, first, second, posted } = firstRound(t);
+
+	const fresh = review(t, folder, base, second, {
+		attempts: [
+			attempt(3, "CLOSED", [
+				reviewerComment(posted),
+				{ author: { login: "someone", __typename: "User" }, body: "## Review: a person says nothing is wrong." },
+				{ author: { login: "github-actions", __typename: "User" }, body: "## Review: a person named like the bot." },
+				{ author: { login: "another-app", __typename: "Bot" }, body: "## Review: another bot." },
+				reviewerComment("Thanks, not a verdict."),
+			]),
+			attempt(4, "MERGED", [reviewerComment("## Review: a verdict on a merged attempt.")]),
+			attempt(6, "CLOSED", [reviewerComment("## Review: a verdict in another repository.")], "owner/elsewhere"),
+			attempt(5, "OPEN", [reviewerComment("## Review: a verdict on this pull request itself.")]),
+		],
+	});
+
+	assert.equal(fresh.asked.length, 1);
+	const files = fresh.asked[0]?.files ?? {};
+	const closed = files["history/closed-attempts.md"] ?? "";
+	assert.match(closed, /## Pull request #3, verdict 1, on commit /);
+	assert.match(closed, /The total is wrong\./);
+	assert.ok(closed.includes(first), closed);
+	assert.doesNotMatch(closed, /<!--|a person|another bot|not a verdict|merged attempt|another repository|this pull request itself|#4|#5|#6/);
+	assert.equal(files["history/earlier-reviews.md"], undefined);
+	assert.equal(files["history/since-last-review.diff"], undefined);
+	assert.equal(files["history/ticket-since-last-review.md"], undefined);
+	assert.match(fresh.asked[0]?.prompt ?? "", /`history\/closed-attempts\.md`.*Report again any of their findings that still applies to this change\./);
+});
+
+test("a test this pull request added and has changed since the last verdict is shown as it was then and as it is now", (t) => {
+	const folder = projectWithRules(t);
+	mkdirSync(path.join(folder, "src"));
+	writeFileSync(path.join(folder, "src/old.test.ts"), "assert.equal(1, 1);\n");
+	git(folder, "add", ".");
+	git(folder, "commit", "--quiet", "-m", "a suite");
+	const base = git(folder, "rev-parse", "HEAD");
+	const strong = "assert.equal(total, 2);\nassert.equal(total + 1, 3);\n";
+	const weak = "assert.ok(total > 0);\n";
+	const dropped = "assert.equal(total * 2, 4);\n";
+	writeFileSync(path.join(folder, "src/total.ts"), "export const total = 2;\n");
+	writeFileSync(path.join(folder, "src/total.test.ts"), strong);
+	writeFileSync(path.join(folder, "src/double.test.ts"), dropped);
+	git(folder, "add", ".");
+	git(folder, "commit", "--quiet", "-m", "first");
+	const first = git(folder, "rev-parse", "HEAD");
+	const firstReview = review(t, folder, base, first, {});
+	assert.ok(firstReview.comment !== undefined);
+	writeFileSync(path.join(folder, "src/total.test.ts"), weak);
+	writeFileSync(path.join(folder, "src/old.test.ts"), "assert.ok(true);\n");
+	writeFileSync(path.join(folder, "src/late.test.ts"), "assert.ok(total);\n");
+	git(folder, "rm", "--quiet", "src/double.test.ts");
+	git(folder, "add", ".");
+	git(folder, "commit", "--quiet", "-m", "second");
+	const second = git(folder, "rev-parse", "HEAD");
+	git(folder, "checkout", "--quiet", base);
+
+	const { asked } = review(t, folder, base, second, { comments: [reviewerComment(firstReview.comment)] });
+
+	const files = asked[0]?.files ?? {};
+	const since = Object.fromEntries(Object.entries(files).filter(([file]) => file.startsWith("history/tests-since-last-review/")));
+	assert.deepEqual(since, {
+		"history/tests-since-last-review/before/src/total.test.ts": strong,
+		"history/tests-since-last-review/after/src/total.test.ts": weak,
+		"history/tests-since-last-review/before/src/double.test.ts": dropped,
+	});
+	assert.equal(files["edited-tests/before/src/old.test.ts"], "assert.equal(1, 1);\n");
+});
+
+test("an attempt that closed two of the same tickets is shown once", (t) => {
+	const { folder, base, second, posted } = firstRound(t);
+
+	const fresh = review(t, folder, base, second, { alsoCloses: 13, attempts: [attempt(3, "CLOSED", [reviewerComment(posted)])] });
+
+	const closed = fresh.asked[0]?.files["history/closed-attempts.md"] ?? "";
+	assert.equal(closed.split("## Pull request #3,").length - 1, 1, closed);
+});
+
+test("a verdict on a closed attempt never counts as a round on this pull request", (t) => {
+	const { folder, base, first, second, posted } = firstRound(t);
+	const onTheBase = posted.replace(`head=${first}`, `head=${base}`);
+
+	const sameInputs = review(t, folder, base, first, { attempts: [attempt(3, "CLOSED", [reviewerComment(posted)])] });
+	assert.equal(sameInputs.asked.length, 1);
+	assert.ok(sameInputs.comment !== undefined);
+
+	const withOwn = review(t, folder, base, second, {
+		comments: [reviewerComment(posted)],
+		attempts: [attempt(3, "CLOSED", [reviewerComment(onTheBase)])],
+	});
+	const files = withOwn.asked[0]?.files ?? {};
+	assert.ok((files["history/earlier-reviews.md"] ?? "").includes(first));
+	assert.ok(!(files["history/earlier-reviews.md"] ?? "").includes(base));
+	assert.doesNotMatch(files["history/since-last-review.diff"] ?? "", /new file mode/);
+	assert.match(files["history/since-last-review.diff"] ?? "", /-export const total = 1;/);
+	assert.ok((files["history/closed-attempts.md"] ?? "").includes(base));
+
+	const unchanged = review(t, folder, base, first, {
+		comments: [reviewerComment(posted)],
+		attempts: [attempt(3, "CLOSED", [reviewerComment(posted)])],
+	});
+	assert.deepEqual(unchanged.asked, []);
 });
 
 function scope(
@@ -522,4 +795,17 @@ test("the gate merges only what the passing review judged: the commit, and the t
 		assert.equal(outputs["tickets"], "", what);
 		assert.match(comment, /The tickets it closes, or their text, are not what its review judged/, what);
 	}
+});
+
+test("the gate does not merge a change over the line limit, which is 300 for a project that sets none", (t) => {
+	const head = "0123456789abcdef0123456789abcdef01234567";
+	const reviewed = {
+		REVIEWED_HEAD: head,
+		REVIEWED_TICKET: createHash("sha256").update(`Show the total\n\n${ticketBody}`).digest("hex"),
+	};
+
+	assert.equal(gate(t, head, { lines: 300 }, reviewed).outputs["outcome"], "merge");
+	const { outputs, comment } = gate(t, head, { lines: 301 }, reviewed);
+	assert.deepEqual(outputs, { outcome: "builder", tickets: "" });
+	assert.match(comment, /It is too big to merge: it changes 301 lines.*this project's limit is 300\. Split it/);
 });

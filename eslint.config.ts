@@ -38,7 +38,7 @@ const tempFolderMakers = [
 const useTheScratchHelper = `Make temporary folders with ${scratchFolderHelper}: scratchFolder(t) in a test, inScratchFolder(prefix, work) anywhere else. Both delete the folder when the test or the work ends. A folder made any other way is left behind in the temp folder on every run.`;
 
 export default defineConfig(
-	globalIgnores(["node_modules/"]),
+	globalIgnores(["node_modules/", ".venv/", ".work/"]),
 	eslint.configs.recommended,
 	tseslint.configs.strictTypeChecked,
 	tseslint.configs.stylisticTypeChecked,
