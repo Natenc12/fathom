@@ -154,6 +154,7 @@ class Helper:
                                 "filename": document.filename,
                                 "page_count": document.page_count,
                                 "unit": cli._unit(document.filename),
+                                "length": cli._units(document.filename, document.page_count),
                             }
                             for document in documents
                         ],
@@ -194,8 +195,8 @@ class Helper:
             report("read", unit=unit, number=number, of=total)
 
         report("started")
-        imported, message = cli._import_one(library, target, path, read=read)
-        report("finished", imported=imported, message=message)
+        imported, message, length = cli._import_one(library, target, path, read=read)
+        report("finished", imported=imported, message=message, length=length)
         return imported, message
 
     def _ask(self, request: _Request, notices: io.StringIO) -> _Reply:
