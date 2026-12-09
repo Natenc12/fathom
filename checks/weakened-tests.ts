@@ -743,8 +743,9 @@ function git(root: string, ...args: string[]): string {
 function mainTree(root: string, main: string, work: string): string {
 	const tree = path.join(work, "main");
 	mkdirSync(tree);
-	const archive = execFileSync("git", ["archive", main], { cwd: root, maxBuffer: largeOutput });
-	execFileSync("tar", ["-x", "-C", tree], { input: archive });
+	const archive = path.join(work, "main.tar");
+	execFileSync("git", ["archive", `--output=${archive}`, main], { cwd: root });
+	execFileSync("tar", ["-x", "-f", archive, "-C", tree]);
 	const modules = path.join(root, "node_modules");
 	if (existsSync(modules)) {
 		symlinkSync(modules, path.join(tree, "node_modules"));

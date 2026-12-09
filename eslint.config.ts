@@ -1,5 +1,5 @@
 import eslint from "@eslint/js";
-import type { Rule } from "eslint";
+import type { Linter, Rule } from "eslint";
 import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
@@ -36,6 +36,40 @@ const tempFolderMakers = [
 ];
 
 const useTheScratchHelper = `Make temporary folders with ${scratchFolderHelper}: scratchFolder(t) in a test, inScratchFolder(prefix, work) anywhere else. Both delete the folder when the test or the work ends. A folder made any other way is left behind in the temp folder on every run.`;
+
+const testFiles = [
+	"**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+	"**/playwright*.config.{ts,mts,cts,js,mjs,cjs}",
+];
+
+const neverOpenAWindow =
+	"Tests must never open a window on the owner's screen. Test the logic without the window: run browsers headless, and stub out Electron. The reviewer watches the real window.";
+
+const programRunner = "/^(spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)$/";
+
+const runsAProgram = `CallExpression:matches([callee.name=${programRunner}], [callee.property.name=${programRunner}])`;
+
+function textMatching(pattern: string): string {
+	return `:matches(Literal[value=${pattern}], TemplateElement[value.raw=${pattern}])`;
+}
+
+const browserWindowOpeners = [
+	"Identifier[name='_electron']",
+	`${runsAProgram} ${textMatching("/--headed\\b/")}`,
+	"Property:matches([key.name='headless'], [key.value='headless'])[value.value=false]",
+];
+
+const electronInTests = [
+	"ImportDeclaration[source.value='electron'][importKind!='type']",
+	"ImportExpression[source.value='electron']",
+	"CallExpression[arguments.0.value='electron']",
+	textMatching("/\\brequire\\(\\s*[\"']electron[\"']\\s*\\)/"),
+	`${runsAProgram} ${textMatching("/\\belectron\\b/")}`,
+];
+
+function windowRule(selectors: readonly string[]): Linter.RuleEntry {
+	return ["error", ...selectors.map((selector) => ({ selector, message: neverOpenAWindow }))];
+}
 
 export default defineConfig(
 	globalIgnores(["node_modules/", ".venv/", ".work/"]),
@@ -93,5 +127,12 @@ export default defineConfig(
 				})),
 			],
 		},
+	},
+	{
+		rules: { "no-restricted-syntax": windowRule(browserWindowOpeners) },
+	},
+	{
+		files: testFiles,
+		rules: { "no-restricted-syntax": windowRule([...browserWindowOpeners, ...electronInTests]) },
 	},
 );
