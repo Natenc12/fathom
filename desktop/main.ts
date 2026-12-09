@@ -1,8 +1,8 @@
-import { app, BrowserWindow, ipcMain, protocol, type IpcMainInvokeEvent } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, protocol, type IpcMainInvokeEvent } from "electron";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
-import { classesView, Helper } from "./main-helper.ts";
+import { chosenFiles, Helper, LibraryCalls } from "./main-helper.ts";
 import { channels } from "./preload-bridge.ts";
 
 const desktopFolder = import.meta.dirname;
@@ -50,6 +50,22 @@ function fromOurPage(event: IpcMainInvokeEvent): boolean {
 	return url !== undefined && isOurPage(url);
 }
 
+function handleFromOurPage(
+	channel: string,
+	handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => Promise<unknown>,
+): void {
+	ipcMain.handle(channel, (event, ...args: unknown[]) => {
+		if (!fromOurPage(event)) {
+			throw new Error("Only the tutor's own page may call the tutor.");
+		}
+		return handler(event, ...args);
+	});
+}
+
+function isTextList(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((each) => typeof each === "string");
+}
+
 function openWindow(preload: string): BrowserWindow {
 	const window = new BrowserWindow({
 		width: 640,
@@ -94,11 +110,30 @@ function start(): void {
 		},
 	);
 
-	ipcMain.handle(channels.listClasses, async (event) => {
-		if (!fromOurPage(event)) {
-			throw new Error("Only the tutor's own page may ask for the classes.");
+	const calls = new LibraryCalls(helper);
+
+	handleFromOurPage(channels.listClasses, () => calls.listClasses());
+
+	handleFromOurPage(channels.addClass, (_event, name) => {
+		if (typeof name !== "string") {
+			throw new Error("A new class needs its name as text.");
 		}
-		return classesView(await helper.request({ op: "list" }));
+		return calls.addClass(name);
+	});
+
+	handleFromOurPage(channels.chooseFiles, () =>
+		chosenFiles((options) => dialog.showOpenDialog(window, options)),
+	);
+
+	handleFromOurPage(channels.importFiles, (event, className, paths, batch) => {
+		if (typeof className !== "string" || !isTextList(paths) || typeof batch !== "number") {
+			throw new Error("An import needs a class name, a list of paths and a batch number.");
+		}
+		return calls.importFiles(className, paths, (step) => {
+			if (!event.sender.isDestroyed()) {
+				event.sender.send(channels.importProgress, { ...step, batch });
+			}
+		});
 	});
 
 	let helperEnded = false;
