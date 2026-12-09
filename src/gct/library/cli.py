@@ -463,7 +463,7 @@ def _import(arguments: argparse.Namespace, _: Callable[[], Generation], out: Tex
     with _existing(arguments.library, out) as library:
         target = _class(library, arguments.library, arguments.class_name)
         for file in arguments.files:
-            imported, message, _ = _import_one(library, target, file)
+            imported, message = _import_one(library, target, file)[:2]
             refused += not imported
             print(message, file=out)
     if refused < len(arguments.files):
