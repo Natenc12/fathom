@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import errno
 import io
+import json
 import shutil
 import sqlite3
+import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,6 +24,7 @@ import gct.library.cli as cli
 from gct.ingest.parse import ParsedUnit
 from gct.library import (
     Library,
+    LibraryError,
     NewerLibraryError,
     OutdatedLibraryError,
     OutsideSandboxError,
@@ -42,6 +46,29 @@ PAGES = [
     "The base flow of a river is the part of its flow fed by groundwater.",
 ]
 ORIGINAL = b"%PDF-1.7 lecture-01 " + bytes(range(256)) * 8
+
+UPGRADE_THAT_WAITS_AFTER_ITS_COPY = """
+import json, sys
+from gct.library import Library, LibraryError, schema
+
+path, future = sys.argv[1], json.loads(sys.argv[2])
+schema.VERSION = future["version"]
+schema.STATEMENTS = (*schema.STATEMENTS, *future["tables"])
+schema.UPGRADES = {future["from"]: tuple(future["step"])}
+real = Library._has_expected_shape
+
+def wait_after_the_copy(library):
+    print("copied", flush=True)
+    sys.stdin.readline()
+    return real(library)
+
+Library._has_expected_shape = wait_after_the_copy
+try:
+    with Library(path) as library:
+        print(json.dumps({"copy": str(library.upgraded.copy)}), flush=True)
+except LibraryError as exc:
+    print(json.dumps({"error": str(exc)}), flush=True)
+"""
 
 
 @pytest.fixture
@@ -317,6 +344,64 @@ def test_a_library_another_window_upgraded_first_is_opened_without_a_second_upgr
     assert calls > 1
     assert first_copy.exists()
     assert _siblings(old_library) == siblings
+
+
+def test_a_window_from_before_an_update_cannot_save_into_an_upgrade_running_in_another_process(
+    old_library: Path,
+):
+    """A bug: the copy was read through a file handle of its own, and closing it dropped every
+    lock the upgrading process held on the library, because POSIX locks belong to the process,
+    not the handle. A window still open from before the update could then save while the upgrade
+    was unfinished; the upgrade's commit failed, it said the library was unchanged when it was
+    not, and it deleted its copy.
+
+    The upgrade runs in a process of its own, as a second tutor would, and waits after its copy.
+    This process is the window from before the update: it stays at today's version.
+    """
+    before = old_library.read_bytes()
+    future = {"version": TODAY + 1, "tables": [NOTES_V3], "from": TODAY, "step": STEP_TO_V3}
+    with Library(old_library, timeout=0.1) as window:
+        upgrade = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                UPGRADE_THAT_WAITS_AFTER_ITS_COPY,
+                str(old_library),
+                json.dumps(future),
+            ],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            assert upgrade.stdout is not None
+            assert upgrade.stdout.readline() == "copied\n", upgrade.communicate(timeout=60)
+            with pytest.raises(LibraryError, match="another window is using the library"):
+                window.create_class("Geology")
+            assert [found.name for found in window.list_classes()] == ["Hydrology"]
+            finished, problems = upgrade.communicate("go on\n", timeout=60)
+        finally:
+            if upgrade.poll() is None:
+                upgrade.kill()
+                upgrade.wait()
+        copy = old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
+        assert json.loads(finished) == {"copy": str(copy)}, problems
+        window.create_class("Geology")
+
+    assert copy.read_bytes() == before
+    assert _siblings(old_library) == sorted([old_library.name, copy.name])
+    connection = sqlite3.connect(old_library)
+    try:
+        assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert connection.execute("PRAGMA user_version").fetchone() == (TODAY + 1,)
+        assert connection.execute("SELECT name FROM classes ORDER BY name").fetchall() == [
+            ("Geology",),
+            ("Hydrology",),
+        ]
+        assert connection.execute("SELECT body FROM notes").fetchall() == [("lecture-01.pdf",)]
+    finally:
+        connection.close()
 
 
 def test_a_version_with_no_upgrade_step_is_still_refused_and_left_untouched(
