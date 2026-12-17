@@ -234,20 +234,22 @@ test("C answer paragraphs: an answer the helper sends in two paragraphs shows as
 	]);
 });
 
-test("C partial, refusal and failed states: each kind of answer says plainly what it is", () => {
-	const shown = view(afterAnswers(given.partial, given.refusal, given.flagged));
-	const [partly, refused, unchecked] = nodes(shown, (each) => each.tag === "article");
-	assert.ok(partly && refused && unchecked);
+test("C partial, refusal and failed states: each kind of answer shows the helper's heading and the terminal's sentences, as the window writes no answer wording of its own", () => {
+	const shown = view(afterAnswers(given.grounded, given.partial, given.refusal, given.flagged));
+	const [grounded, partly, refused, unchecked] = nodes(shown, (each) => each.tag === "article");
+	assert.ok(grounded && partly && refused && unchecked);
+	const label = (answer: Node): string => texts(only(withClass(answer, "label")));
 
-	assert.match(texts(partly), /^Partly in your materials/);
+	assert.equal(label(grounded), "answered from your files.");
+
+	assert.equal(label(partly), "partly answered from your files; some of the question is not covered.");
 	assert.match(texts(partly), /Understood as: How is base flow measured\?/);
-	assert.match(texts(partly), /Not covered by your materials:Which instruments are used to measure base flow in the field\./);
+	assert.match(texts(partly), /Not covered by your files:Which instruments are used to measure base flow in the field\./);
 
-	assert.match(texts(refused), /^Not in your materials/);
-	assert.match(texts(refused), /No passage in your materials matched this question\./);
+	assert.equal(texts(refused), "not answered, because your files for this class do not cover it.Nothing in your files for this class matched this question.");
 	assert.deepEqual(cites(refused), []);
 
-	assert.match(texts(unchecked), /^Sources could not be checked — do not rely on this answer/);
+	assert.equal(label(unchecked), "the answer's sources could not be checked, so do not rely on it.");
 	assert.match(texts(unchecked), /Why it could not be checked:cited label\(s\) S4 were not in the 3 sources provided/);
 
 	const failedAsk = run(inHydrology, sent(only(withClass(view(inHydrology), "ask")), { question: "What is base flow?" }), {
@@ -255,7 +257,7 @@ test("C partial, refusal and failed states: each kind of answer says plainly wha
 		view: given.askProblem,
 	}).workspace;
 	const failed = only(nodes(view(failedAsk), (each) => each.tag === "article"));
-	assert.match(texts(failed), /^No answer/);
+	assert.equal(label(failed), "no answer.");
 	assert.match(texts(failed), /your Claude login has expired/);
 	assert.equal(button(view(failedAsk), "Ask").attrs["disabled"], undefined);
 

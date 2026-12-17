@@ -248,13 +248,6 @@ function listed(heading: string, items: string[]): Child {
 	return items.length > 0 && h("div", { class: "listed" }, h("p", {}, heading), h("ul", {}, ...items.map((item) => h("li", {}, item))));
 }
 
-const stateLabels: Record<SavedReply["state"], string> = {
-	GROUNDED: "From your materials",
-	PARTIAL: "Partly in your materials",
-	REFUSAL: "Not in your materials",
-	INTEGRITY_FLAGGED: "Sources could not be checked — do not rely on this answer",
-};
-
 function classesNav(now: Workspace): Node {
 	const { classes } = now;
 	const shown = classes?.shown === "classes" ? classes.classes : [];
@@ -346,6 +339,16 @@ function replyView(now: Workspace, reply: SavedReply, index: number): Node {
 		const label = `${String(citation.number)}  ${citation.file}, ${where(citation)}`;
 		return h("li", {}, button(label, { kind: "open", reply: index, citation }, { class: "source" }));
 	};
+	const paragraphs = reply.answer.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== "");
+	const found: Child[] = reply.nothingMatched
+		? [h("p", {}, "Nothing in your files for this class matched this question.")]
+		: [
+				...paragraphs.map((paragraph) => h("p", { class: "text" }, ...linked(now, paragraph, reply, index))),
+				listed("Why it could not be checked:", reply.uncheckedBecause),
+				reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
+				listed("Not covered by your files:", reply.gaps),
+				h("p", { class: "muted" }, `Answered by ${reply.answeredBy}.`),
+			];
 	return h(
 		"li",
 		{ "data-reply": String(index) },
@@ -353,18 +356,9 @@ function replyView(now: Workspace, reply: SavedReply, index: number): Node {
 		h(
 			"article",
 			{ class: `answer state-${reply.state.toLowerCase()}` },
-			h("p", { class: "label" }, stateLabels[reply.state]),
+			h("p", { class: "label" }, reply.heading),
 			reply.understoodAs !== null && h("p", { class: "muted" }, `Understood as: ${reply.understoodAs}`),
-			...reply.answer
-				.split(/\n\s*\n/)
-				.filter((paragraph) => paragraph.trim() !== "")
-				.map((paragraph) => h("p", { class: "text" }, ...linked(now, paragraph, reply, index))),
-			reply.state === "REFUSAL" && h("p", {}, "Your files for this class do not cover this, so the tutor does not guess."),
-			reply.nothingMatched && h("p", {}, "No passage in your materials matched this question."),
-			listed("Not covered by your materials:", reply.gaps),
-			listed("Why it could not be checked:", reply.uncheckedBecause),
-			reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
-			h("p", { class: "muted" }, `Answered by ${reply.answeredBy}.`),
+			...found,
 		),
 	);
 }
@@ -397,7 +391,7 @@ function conversation(now: Workspace, className: string): Child[] {
 					"li",
 					{},
 					h("p", { class: "question" }, failed.question),
-					h("article", { class: "answer state-error" }, h("p", { class: "label" }, "No answer"), h("p", {}, failed.message)),
+					h("article", { class: "answer state-error" }, h("p", { class: "label" }, "no answer."), h("p", {}, failed.message)),
 				),
 		),
 		replies.length === 0 &&
