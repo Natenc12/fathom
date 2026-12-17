@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
-import type { SavedReply } from "./contract.ts";
+import type { ImportProgress, SavedReply } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { opening, update, view } from "./workspace.ts";
 import type * as Served from "./workspace.ts";
@@ -146,7 +146,37 @@ test("C add material: chosen files are imported into the chosen class, cancellin
 	assert.match(texts(view(refused.workspace)), /The library file is locked by another program\./);
 });
 
-test("C refused class name: the store's refusal shows beside Make class, not as an alert over the class, and clears on the next make or pick", () => {
+test("re-added file, the owner's choice on review: a file already in the class shows the tutor's words, not Added, and is not counted as added", () => {
+	const notes = "/Users/student/Course files/watershed-notes.pdf";
+	const lab = "/Users/student/Course files/rivers-lab.pdf";
+	const alreadyIn = "watershed-notes.pdf is already in this class, so nothing was added.";
+	const asked = run(inHydrology, clicked(button(view(inHydrology), "Add material"))).workspace;
+	const progress: ImportProgress[] = [
+		{ batch: 1, step: "started", file: notes },
+		{ batch: 1, step: "finished", file: notes, imported: true, message: alreadyIn, length: null },
+		{ batch: 1, step: "started", file: lab },
+		{ batch: 1, step: "finished", file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages).", length: "6 pages" },
+	];
+	const ended = run(asked, ...progress.map((each): Message => ({ kind: "progress", progress: each }))).workspace;
+	assert.deepEqual(withClass(view(ended), "added").map(texts), ["rivers-lab.pdfAdded · 6 pages"]);
+	assert.deepEqual(withClass(view(ended), "unchanged").map(texts), [`watershed-notes.pdf${alreadyIn}`]);
+
+	const done = run(ended, {
+		kind: "imported",
+		view: {
+			shown: "done",
+			className: given.hydrology,
+			files: [
+				{ file: notes, imported: true, message: alreadyIn },
+				{ file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages)." },
+			],
+		},
+	}).workspace;
+	assert.match(texts(view(done)), /1 of 2 files added\./);
+	assert.deepEqual(withClass(view(done), "unchanged").map(texts), [`watershed-notes.pdf${alreadyIn}`]);
+});
+
+test("C refused class name:the store's refusal shows beside Make class, not as an alert over the class, and clears on the next make or pick", () => {
 	const message = "A class called Hydrology already exists; choose another name.";
 	const form = only(withClass(view(inHydrology), "make"));
 	const refused = run(inHydrology, sent(form, { name: "Hydrology" }), { kind: "made", view: { shown: "problem", message } }).workspace;
