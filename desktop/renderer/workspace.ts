@@ -1,0 +1,478 @@
+import type {
+	AddClassView,
+	AskView,
+	Citation,
+	ClassesView,
+	ImportProgress,
+	ImportStep,
+	ImportView,
+	SavedReply,
+	ShownFile,
+	SourceView,
+} from "./contract.ts";
+
+export interface Node {
+	tag: string;
+	attrs: Readonly<Record<string, string>>;
+	children: (Node | string)[];
+	click?: Message;
+	submit?: (fields: Readonly<Record<string, string>>) => Message;
+}
+
+export type Request =
+	| { call: "listClasses" }
+	| { call: "addClass"; name: string }
+	| { call: "chooseFiles"; className: string; batch: number }
+	| { call: "ask"; className: string; question: string; conversation: number | null }
+	| { call: "openSource"; className: string; passageId: string };
+
+export type Message =
+	| { kind: "pick"; className: string }
+	| { kind: "make"; name: string }
+	| { kind: "add" }
+	| { kind: "ask"; question: string }
+	| { kind: "open"; reply: number; citation: Citation }
+	| { kind: "back" }
+	| { kind: "classes"; view: ClassesView }
+	| { kind: "made"; view: AddClassView }
+	| { kind: "progress"; progress: ImportProgress }
+	| { kind: "imported"; view: ImportView }
+	| { kind: "asked"; view: AskView }
+	| { kind: "source"; view: SourceView }
+	| { kind: "stopped"; message: string };
+
+interface Talk {
+	conversation: number | null;
+	replies: SavedReply[];
+}
+
+interface Place {
+	className: string;
+	conversation: number | null;
+	reply: number;
+	citation: Citation;
+}
+
+export interface Workspace {
+	classes: ClassesView | undefined;
+	chosen: string | undefined;
+	talks: Readonly<Record<string, Talk>>;
+	asking: { className: string; question: string } | undefined;
+	failedAsk: { className: string; question: string; message: string } | undefined;
+	note: { className: string; text: string } | undefined;
+	batch: number;
+	importing: { className: string; batch: number; steps: ImportStep[]; result: ImportView | undefined } | undefined;
+	reading: (Place & { source: SourceView | undefined }) | undefined;
+	returnTo: Place | undefined;
+	trouble: string | undefined;
+}
+
+export interface Step {
+	workspace: Workspace;
+	request?: Request;
+}
+
+export const opening: Workspace = {
+	classes: undefined,
+	chosen: undefined,
+	talks: {},
+	asking: undefined,
+	failedAsk: undefined,
+	note: undefined,
+	batch: 0,
+	importing: undefined,
+	reading: undefined,
+	returnTo: undefined,
+	trouble: undefined,
+};
+
+function talkOf(now: Workspace, className: string): Talk {
+	return now.talks[className] ?? { conversation: null, replies: [] };
+}
+
+function withReply(now: Workspace, className: string, conversation: number | null, reply: SavedReply): Workspace {
+	const talk = talkOf(now, className);
+	const replies = [...talk.replies, reply];
+	return { ...now, talks: { ...now.talks, [className]: { conversation: conversation ?? talk.conversation, replies } } };
+}
+
+function withProgress(steps: ImportStep[], progress: ImportStep): ImportStep[] {
+	const known = steps.some((step) => step.file === progress.file);
+	return known ? steps.map((step) => (step.file === progress.file ? progress : step)) : [...steps, progress];
+}
+
+function answered(now: Workspace, view: AskView): Workspace {
+	if (view.shown === "problem" || view.shown === "stopped") {
+		const failedAsk = now.asking && { ...now.asking, message: view.message };
+		return { ...now, asking: undefined, failedAsk, trouble: failedAsk ? now.trouble : view.message };
+	}
+	const conversation = view.shown === "answered" ? view.conversation : null;
+	const text = [view.notice, view.shown === "unsaved" ? view.message : null].filter((each) => each !== null).join(" ");
+	const note = text === "" ? undefined : { className: view.className, text };
+	return { ...withReply(now, view.className, conversation, view.reply), asking: undefined, note };
+}
+
+function opened(now: Workspace, view: SourceView): Workspace {
+	const { reading } = now;
+	const current =
+		view.shown === "problem" ||
+		view.shown === "stopped" ||
+		(view.className === reading?.className && view.passageId === reading.citation.passageId);
+	return reading !== undefined && current ? { ...now, reading: { ...reading, source: view } } : now;
+}
+
+export function update(now: Workspace, message: Message): Step {
+	const { chosen } = now;
+	switch (message.kind) {
+		case "pick":
+			return { workspace: { ...now, chosen: message.className, reading: undefined, returnTo: undefined } };
+		case "make": {
+			const name = message.name.trim();
+			return name === "" ? { workspace: now } : { workspace: now, request: { call: "addClass", name } };
+		}
+		case "add": {
+			if (chosen === undefined) {
+				return { workspace: now };
+			}
+			const batch = now.batch + 1;
+			const importing = { className: chosen, batch, steps: [], result: undefined };
+			return { workspace: { ...now, batch, importing }, request: { call: "chooseFiles", className: chosen, batch } };
+		}
+		case "ask": {
+			const question = message.question.trim();
+			if (chosen === undefined || question === "" || now.asking !== undefined) {
+				return { workspace: now };
+			}
+			const { conversation } = talkOf(now, chosen);
+			const asking = { className: chosen, question };
+			return {
+				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined },
+				request: { call: "ask", className: chosen, question, conversation },
+			};
+		}
+		case "open": {
+			if (chosen === undefined) {
+				return { workspace: now };
+			}
+			const { reply, citation } = message;
+			const reading = { className: chosen, conversation: talkOf(now, chosen).conversation, reply, citation, source: undefined };
+			return {
+				workspace: { ...now, reading, returnTo: undefined },
+				request: { call: "openSource", className: chosen, passageId: citation.passageId },
+			};
+		}
+		case "back": {
+			const { reading } = now;
+			if (reading === undefined) {
+				return { workspace: now };
+			}
+			const { className, conversation, reply, citation } = reading;
+			const returnTo = { className, conversation, reply, citation };
+			return { workspace: { ...now, chosen: className, reading: undefined, returnTo } };
+		}
+		case "classes":
+			return { workspace: { ...now, classes: message.view } };
+		case "made": {
+			const { view } = message;
+			if (view.shown !== "made") {
+				return { workspace: { ...now, trouble: view.message } };
+			}
+			return { workspace: { ...now, classes: view.classes, chosen: view.name, reading: undefined, returnTo: undefined } };
+		}
+		case "progress": {
+			const { importing } = now;
+			if (importing?.batch !== message.progress.batch) {
+				return { workspace: now };
+			}
+			return { workspace: { ...now, importing: { ...importing, steps: withProgress(importing.steps, message.progress) } } };
+		}
+		case "imported": {
+			const { importing } = now;
+			if (importing === undefined) {
+				return { workspace: now };
+			}
+			return { workspace: { ...now, importing: { ...importing, result: message.view } }, request: { call: "listClasses" } };
+		}
+		case "asked":
+			return { workspace: answered(now, message.view) };
+		case "source":
+			return { workspace: opened(now, message.view) };
+		case "stopped":
+			return { workspace: { ...now, trouble: message.message } };
+	}
+}
+
+type Child = Node | string | false | undefined;
+
+function h(tag: string, attrs: Readonly<Record<string, string>>, ...children: Child[]): Node {
+	return { tag, attrs, children: children.filter((child) => child !== false && child !== undefined) };
+}
+
+function button(label: string, click: Message, attrs: Readonly<Record<string, string>> = {}): Node {
+	return { tag: "button", attrs: { type: "button", ...attrs }, children: [label], click };
+}
+
+function status(kind: "working" | "trouble" | "note", text: string): Node {
+	return h("p", { class: kind, role: kind === "trouble" ? "alert" : "status" }, text);
+}
+
+function where(citation: Citation): string {
+	return `${citation.unit} ${String(citation.pageOrSlide)}`;
+}
+
+function listed(heading: string, items: string[]): Child {
+	return items.length > 0 && h("div", { class: "listed" }, h("p", {}, heading), h("ul", {}, ...items.map((item) => h("li", {}, item))));
+}
+
+const stateLabels: Record<SavedReply["state"], string> = {
+	GROUNDED: "From your materials",
+	PARTIAL: "Partly in your materials",
+	REFUSAL: "Not in your materials",
+	INTEGRITY_FLAGGED: "Sources could not be checked — do not rely on this answer",
+};
+
+function classesNav(now: Workspace): Node {
+	const { classes } = now;
+	const shown = classes?.shown === "classes" ? classes.classes : [];
+	const pick = (name: string): Node =>
+		h("li", {}, button(name, { kind: "pick", className: name }, name === now.chosen ? { "aria-current": "true" } : {}));
+	const make: Node = {
+		tag: "form",
+		attrs: { class: "make" },
+		children: [
+			h("input", { name: "name", placeholder: "New class, like Hydrology", "aria-label": "New class name", autocomplete: "off" }),
+			h("button", { type: "submit" }, "Make class"),
+		],
+		submit: (fields) => ({ kind: "make", name: fields["name"] ?? "" }),
+	};
+	return h(
+		"nav",
+		{ class: "classes", "aria-label": "Classes" },
+		h("h1", {}, "Your classes"),
+		classes === undefined && status("working", "Opening your library…"),
+		classes !== undefined && classes.shown !== "classes" && status("trouble", classes.message),
+		h("ul", {}, ...shown.map((each) => pick(each.name))),
+		make,
+	);
+}
+
+function fileRow(kind: string, file: string, state: string): Node {
+	const name = file.split("/").pop() ?? file;
+	return h("li", { class: `file ${kind}` }, h("span", { class: "name" }, name), h("span", { class: "muted" }, state));
+}
+
+function importRow(step: ImportStep): Node {
+	switch (step.step) {
+		case "started":
+			return fileRow("importing", step.file, "Starting…");
+		case "read":
+			return fileRow("importing", step.file, `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}`);
+		case "finished":
+			return step.imported ? fileRow("added", step.file, `Added · ${step.length ?? ""}`) : fileRow("failed", step.file, step.message);
+	}
+}
+
+function summary(result: ImportView): Node {
+	if (result.shown !== "done") {
+		return status("trouble", result.message);
+	}
+	const added = result.files.filter((file) => file.imported).length;
+	const total = result.files.length;
+	return status("note", `${String(added)} of ${String(total)} ${total === 1 ? "file" : "files"} added.`);
+}
+
+function materials(files: ShownFile[], importing: Workspace["importing"]): Node {
+	const result = importing?.result;
+	const steps = importing?.steps.filter((step) => result === undefined || (step.step === "finished" && !step.imported)) ?? [];
+	return h(
+		"section",
+		{ class: "materials", "aria-label": "Material" },
+		h("ul", {}, ...files.map((file) => fileRow("ready", file.filename, file.length)), ...steps.map(importRow)),
+		files.length === 0 &&
+			steps.length === 0 &&
+			h("p", { class: "empty" }, "No material yet. Add PDF or PowerPoint files and the tutor reads them, page by page."),
+		importing?.steps.length === 0 && result === undefined && status("working", "Choose PDF or PowerPoint files to add…"),
+		result && summary(result),
+	);
+}
+
+function citeButton(now: Workspace, citation: Citation, reply: number): Node {
+	const at = (place: Place | undefined): boolean => place?.reply === reply && place.citation.number === citation.number;
+	return button(String(citation.number), { kind: "open", reply, citation }, {
+		class: "cite",
+		"aria-label": `Source ${String(citation.number)}: ${citation.file}, ${where(citation)}`,
+		"aria-pressed": String(at(now.reading)),
+		...(at(now.returnTo) ? { "data-return": "true" } : {}),
+	});
+}
+
+function linked(now: Workspace, reply: SavedReply, index: number): Child[] {
+	return reply.answer.split(/\[(\d+)\]/).map((piece, at) => {
+		if (at % 2 === 0) {
+			return piece;
+		}
+		const citation = reply.citations.find((each) => String(each.number) === piece);
+		return citation === undefined ? `[${piece}]` : citeButton(now, citation, index);
+	});
+}
+
+function replyView(now: Workspace, reply: SavedReply, index: number): Node {
+	const source = (citation: Citation): Node => {
+		const label = `${String(citation.number)}  ${citation.file}, ${where(citation)}`;
+		return h("li", {}, button(label, { kind: "open", reply: index, citation }, { class: "source" }));
+	};
+	return h(
+		"li",
+		{ "data-reply": String(index) },
+		h("p", { class: "question" }, reply.question),
+		h(
+			"article",
+			{ class: `answer state-${reply.state.toLowerCase()}` },
+			h("p", { class: "label" }, stateLabels[reply.state]),
+			reply.understoodAs !== null && h("p", { class: "muted" }, `Understood as: ${reply.understoodAs}`),
+			reply.answer !== "" && h("p", { class: "text" }, ...linked(now, reply, index)),
+			reply.state === "REFUSAL" && h("p", {}, "Your files for this class do not cover this, so the tutor does not guess."),
+			reply.nothingMatched && h("p", {}, "No passage in your materials matched this question."),
+			listed("Not covered by your materials:", reply.gaps),
+			listed("Why it could not be checked:", reply.uncheckedBecause),
+			reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
+			h("p", { class: "muted" }, `Answered by ${reply.answeredBy}.`),
+		),
+	);
+}
+
+function conversation(now: Workspace, className: string): Child[] {
+	const files = now.classes?.shown === "classes" ? (now.classes.classes.find((each) => each.name === className)?.files ?? []) : [];
+	const { replies } = talkOf(now, className);
+	const asking = now.asking?.className === className ? now.asking : undefined;
+	const failed = now.failedAsk?.className === className ? now.failedAsk : undefined;
+	const ask: Node = {
+		tag: "form",
+		attrs: { class: "ask" },
+		children: [
+			h("textarea", { name: "question", rows: "2", placeholder: `Ask about ${className}…`, "aria-label": "Your question" }),
+			h("button", { type: "submit", class: "primary", ...(now.asking === undefined ? {} : { disabled: "" }) }, "Ask"),
+		],
+		submit: (fields) => ({ kind: "ask", question: fields["question"] ?? "" }),
+	};
+	return [
+		h("header", { class: "class-head" }, h("h2", {}, className), button("Add material", { kind: "add" }, { class: "primary" })),
+		materials(files, now.importing?.className === className ? now.importing : undefined),
+		h(
+			"ol",
+			{ class: "replies" },
+			...replies.map((reply, index) => replyView(now, reply, index)),
+			asking &&
+				h("li", { class: "pending" }, h("p", { class: "question" }, asking.question), status("working", "Looking through your materials…")),
+			failed &&
+				h(
+					"li",
+					{},
+					h("p", { class: "question" }, failed.question),
+					h("article", { class: "answer state-error" }, h("p", { class: "label" }, "No answer"), h("p", {}, failed.message)),
+				),
+		),
+		replies.length === 0 &&
+			!asking &&
+			!failed &&
+			h("p", { class: "empty" }, "Ask anything about your materials. Each answer points to the page or slide it came from."),
+		now.note?.className === className && status("note", now.note.text),
+		ask,
+	];
+}
+
+interface Row {
+	number: number;
+	pieces: { text: string; marked: boolean }[];
+}
+
+function rowsOf(source: { before: string; marked: string; after: string }): Row[] {
+	const rows: Row[] = [{ number: 1, pieces: [] }];
+	for (const [text, marked] of [[source.before, false], [source.marked, true], [source.after, false]] as const) {
+		text.split("\n").forEach((part, at) => {
+			if (at > 0) {
+				rows.push({ number: rows.length + 1, pieces: [] });
+			}
+			if (part !== "") {
+				rows.at(-1)?.pieces.push({ text: part, marked });
+			}
+		});
+	}
+	return rows;
+}
+
+function sourceBody(className: string, citation: Citation, source: SourceView): Node {
+	if (source.shown === "missing") {
+		const cited = `Cited from ${citation.file}, ${where(citation)}.`;
+		return h("div", { class: "missing" }, h("p", {}, source.message), h("p", { class: "muted" }, cited));
+	}
+	if (source.shown !== "source") {
+		return status("trouble", source.message);
+	}
+	const rows = rowsOf(source);
+	const marked = rows.filter((row) => row.pieces.some((piece) => piece.marked)).map((row) => row.number);
+	const first = Math.min(...marked);
+	const last = Math.max(...marked);
+	const lines = first === last ? `line ${String(first)}` : `lines ${String(first)}–${String(last)}`;
+	const span = marked.length === 0 ? "" : ` · ${lines}`;
+	const page = `${source.unit} ${String(source.pageOrSlide)} of ${String(source.pageCount)}`;
+	return h(
+		"div",
+		{},
+		h("p", { class: "where" }, `${className} · ${page}${span}`),
+		h(
+			"div",
+			{ class: "page" },
+			...rows.map((row) =>
+				h(
+					"div",
+					{ class: row.number >= first && row.number <= last ? "row marked" : "row" },
+					h("span", { class: "n", "aria-hidden": "true" }, String(row.number)),
+					h("span", { class: "t" }, ...row.pieces.map((piece) => (piece.marked ? h("mark", {}, piece.text) : piece.text))),
+				),
+			),
+		),
+	);
+}
+
+function evidence(reading: NonNullable<Workspace["reading"]>): Node {
+	const { className, citation, source } = reading;
+	return h(
+		"aside",
+		{ class: "evidence", id: "evidence", "aria-label": "Source" },
+		button("Back to conversation", { kind: "back" }, { class: "back" }),
+		h("h2", {}, h("span", { class: "badge" }, String(citation.number)), ` ${citation.file}`),
+		source === undefined ? status("working", `Opening ${where(citation)}…`) : sourceBody(className, citation, source),
+	);
+}
+
+export function view(now: Workspace): Node {
+	const { chosen, classes, reading } = now;
+	const none = classes?.shown === "classes" && classes.classes.length === 0;
+	const welcome =
+		classes !== undefined &&
+		h(
+			"div",
+			{ class: "empty welcome" },
+			h("h2", {}, none ? "Make your first class" : "Pick a class"),
+			h(
+				"p",
+				{},
+				none
+					? "A class holds the course files you study from. Name one, like Hydrology, then add its PDF or PowerPoint files."
+					: "Choose a class to see its material and ask about it.",
+			),
+		);
+	return h(
+		"div",
+		{ class: reading === undefined ? "workspace" : "workspace reading" },
+		classesNav(now),
+		h(
+			"main",
+			{ class: "conversation", id: "conversation" },
+			now.trouble !== undefined && status("trouble", now.trouble),
+			...(chosen === undefined ? [welcome] : conversation(now, chosen)),
+		),
+		reading !== undefined && evidence(reading),
+	);
+}
