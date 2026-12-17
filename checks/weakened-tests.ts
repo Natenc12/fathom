@@ -34,7 +34,7 @@ const largeTimeout = 10 * 60 * 1000;
 
 const testFunctions = new Set(["test", "it"]);
 
-export const settingsFile = ".board/weakened-tests.json";
+export const settingsFile = "checks/weakened-tests.json";
 
 export interface Settings {
 	environment: Record<string, string>;

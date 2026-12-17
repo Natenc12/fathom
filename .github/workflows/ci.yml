@@ -16,10 +16,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The merge gate (review/gate.ts) merges only when every check run named `check` on the pull
-  # request's newest commit has passed; check.yml makes the other one. This job carries that name
-  # itself and needs no other job, so its check run exists, pending, from the moment CI starts.
-  # tests/github/test_ci_check.py holds every job in this file to that.
+  # Each job below reports as its own check run, named after the job: `check`, `desktop` and
+  # `weakened-tests`. A branch rule that requires checks names them, so renaming a job means
+  # changing that rule too.
   check:
     name: check
     runs-on: [self-hosted, factory-mac-pr]
@@ -32,9 +31,10 @@ jobs:
     # install 3.14` only makes 3.14 available — `uv sync`/`uv run` could still
     # resolve a different Python, so the suite might not run on the 3.14 that
     # `.python-version` pins locally.
-    # A hung job should fail in minutes, not burn the 360-minute default. The suite runs in ~30s;
-    # anything near 10 minutes means a test is stuck (a lock or a wait), not working hard.
-    timeout-minutes: 10
+    # A hung job should fail in minutes, not burn the 360-minute default. On main the job takes
+    # about 9 minutes, most of it in pytest, and pull-request runs were cancelled at a 10-minute
+    # limit; 20 leaves room while a stuck test (a lock or a wait) still fails the job.
+    timeout-minutes: 20
     env:
       UV_PYTHON: "3.14"
       # Applies --locked to EVERY uv command below, `uv run` included. Two things this buys:
@@ -129,3 +129,71 @@ jobs:
 
       - name: Tests (everything except paid-API `live`)
         run: uv run pytest -m "not live"
+
+  # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/. Some
+  # of those tests run `uv lock` and pytest on small made-up projects, so uv is set up too.
+  desktop:
+    name: desktop
+    runs-on: [self-hosted, factory-mac-pr]
+    permissions:
+      contents: read
+    # The node tests took 7.5 of a 9-minute run when they ran in their own workflow, beside this
+    # file's other jobs on the same Mac, so a 10-minute limit would cancel ordinary runs.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+
+      - run: npm ci
+
+      - run: npx tsc --noEmit
+
+      - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
+
+      - run: node checks/run-tests.ts
+        env:
+          TMPDIR: ${{ runner.temp }}
+
+  # A pull request that edits, moves or deletes a test on its base must leave that test catching
+  # every broken version of the code it caught there (checks/weakened-tests.ts). Weakening a test
+  # is the owner's decision, so a red run here goes to the owner rather than being worked around.
+  # It reads checks/weakened-tests.json from the base, so a pull request that edits those settings
+  # is still checked with the base's.
+  weakened-tests:
+    name: weakened-tests
+    if: github.event_name == 'pull_request'
+    runs-on: [self-hosted, factory-mac-pr]
+    permissions:
+      contents: read
+    # The check stops trying broken versions after 5 minutes, but first runs each changed test
+    # file on the base and on the change.
+    timeout-minutes: 30
+    steps:
+      # The merge commit and its first parent, the base, which the check compares it with.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+
+      - run: npm ci
+
+      - name: Tests on the base still catch what they caught there
+        id: weakened-tests
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          if [ -f uv.lock ]; then uv sync --locked --all-extras; fi
+          node checks/weakened-tests.ts "$(git rev-parse HEAD^1)"
