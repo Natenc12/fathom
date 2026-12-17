@@ -120,6 +120,7 @@ class Passage:
     filename: str
     page_or_slide: int
     text: str
+    ordinal: int
 
 
 @dataclass(frozen=True)
@@ -601,7 +602,7 @@ class Library:
         with self._reading("The passage could not be read"):
             row = self._connection.execute(
                 "SELECT passages.stable_id, documents.id, documents.filename, "
-                "passages.page_or_slide, passages.text "
+                "passages.page_or_slide, passages.text, passages.ordinal "
                 "FROM passages JOIN documents ON documents.id = passages.document_id "
                 "WHERE passages.stable_id = ? AND documents.class_id = ?",
                 (passage_id, class_id),
