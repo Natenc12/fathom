@@ -146,6 +146,33 @@ test("C add material: chosen files are imported into the chosen class, cancellin
 	assert.match(texts(view(refused.workspace)), /The library file is locked by another program\./);
 });
 
+test("C one import at a time: while a file choice or import is unfinished, Add material is disabled in every class, pressing it again starts nothing, and the running import keeps its progress", () => {
+	const add = (now: Workspace): Message => clicked(button(view(now), "Add material"));
+	const choosing = run(inHydrology, add(inHydrology)).workspace;
+	assert.equal(button(view(choosing), "Add material").attrs["disabled"], "");
+	assert.deepEqual(run(choosing, add(choosing)).requests, []);
+
+	const paths = [...new Set(given.mixedImport.map((progress) => progress.file))];
+	const reading = run(choosing, { kind: "chose", paths }, ...given.mixedImport.map((progress): Message => ({ kind: "progress", progress }))).workspace;
+	const medieval = run(reading, clicked(button(view(reading), "Medieval Trade"))).workspace;
+	assert.equal(button(view(medieval), "Add material").attrs["disabled"], "");
+	const pressedAgain = run(medieval, add(medieval));
+	assert.deepEqual(pressedAgain.requests, []);
+	const backInHydrology = run(pressedAgain.workspace, clicked(button(view(medieval), given.hydrology))).workspace;
+	assert.deepEqual(withClass(view(backInHydrology), "importing").map(texts), [
+		"rivers-lab.pdfReading page 2 of 6",
+		"field-photos.pptxStarting…",
+	]);
+
+	const done = run(
+		backInHydrology,
+		...given.mixedImportEnds.map((progress): Message => ({ kind: "progress", progress })),
+		{ kind: "imported", view: given.mixedImportDone },
+	).workspace;
+	assert.equal(button(view(done), "Add material").attrs["disabled"], undefined);
+	assert.deepEqual(run(done, add(done)).requests, [{ call: "chooseFiles" }]);
+});
+
 test("C ask: the question shows at once with a working reply, the class and conversation go with it, and only citation numbers the answer has become links", () => {
 	const form = only(withClass(view(inHydrology), "ask"));
 	const asking = run(inHydrology, sent(form, { question: "  What is base flow?  " }));

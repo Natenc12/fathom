@@ -103,6 +103,10 @@ function withProgress(steps: ImportStep[], progress: ImportStep): ImportStep[] {
 	return known ? steps.map((step) => (step.file === progress.file ? progress : step)) : [...steps, progress];
 }
 
+function unfinished(now: Workspace): boolean {
+	return now.importing !== undefined && now.importing.result === undefined;
+}
+
 function answered(now: Workspace, view: AskView): Workspace {
 	if (view.shown === "problem" || view.shown === "stopped") {
 		const failedAsk = now.asking && { ...now.asking, message: view.message };
@@ -133,7 +137,7 @@ export function update(now: Workspace, message: Message): Step {
 			return name === "" ? { workspace: now } : { workspace: now, request: { call: "addClass", name } };
 		}
 		case "add": {
-			if (chosen === undefined) {
+			if (chosen === undefined || unfinished(now)) {
 				return { workspace: now };
 			}
 			const batch = now.batch + 1;
@@ -368,7 +372,7 @@ function conversation(now: Workspace, className: string): Child[] {
 		submit: (fields) => ({ kind: "ask", question: fields["question"] ?? "" }),
 	};
 	return [
-		h("header", { class: "class-head" }, h("h2", {}, className), button("Add material", { kind: "add" }, { class: "primary" })),
+		h("header", { class: "class-head" }, h("h2", {}, className), button("Add material", { kind: "add" }, { class: "primary", ...(unfinished(now) ? { disabled: "" } : {}) })),
 		materials(files, now.importing?.className === className ? now.importing : undefined),
 		h(
 			"ol",
