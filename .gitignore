@@ -34,6 +34,12 @@ data/dogfood/**
 # Staged uploads (ADR 0010, `gct.staging`) — bytes a student sent; never committed.
 data/staging/
 
+# --- Tutor libraries: one SQLite file holds a person's classes, files and conversations ---
+# checks/repository.test.ts also fails if one is ever tracked; these rules keep it from being staged.
+*.sqlite
+*.sqlite3
+*.sqlite3-journal
+
 # --- Planted-bug audit results (tools/audit.py); the committed baseline is in tools/ ---
 .audit/
 
