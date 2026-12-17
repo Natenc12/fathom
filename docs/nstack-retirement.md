@@ -6,7 +6,8 @@ a pin on the template's own files and a check for weakened tests. Changes now la
 ordinary branches, pull requests, an independent review and the owner's own merge
 ([`AGENTS.md`](../AGENTS.md)), so that automation is being retired.
 
-This page lists what is left to do, in order. Delete it in the change that finishes the list.
+This page lists the steps in order; step 1 is done. Delete the page in the change that finishes
+the list.
 
 ## What stays
 
@@ -25,13 +26,13 @@ This page lists what is left to do, in order. Delete it in the change that finis
 
 ## Before any push or pull request
 
-1. In the repository's Actions settings, disable the `review` workflow
-   (`.github/workflows/review.yml`) and the `Risk gate` workflow
-   (`.github/workflows/risk-gate.yml`). Disabling can be undone. While `review` runs, every
-   non-draft pull request gets a Claude review on the owner's token. One that closes an issue
-   labelled `ready`, has at most 300 counted lines, passes its checks and draws no review findings
-   is merged by the workflow itself. Editing such an issue starts the review again. Draft pull
-   requests skip the review but still get CI and a risk label.
+1. Done: the `review` workflow (`.github/workflows/review.yml`) and the `Risk gate` workflow
+   (`.github/workflows/risk-gate.yml`) are disabled in the repository's Actions settings. Keep
+   them disabled until step 4 deletes them. If `review` were enabled again, every non-draft pull
+   request would get a Claude review on the owner's token. One that closes an issue labelled
+   `ready`, has at most 300 counted lines, passes its checks and draws no review findings would be
+   merged by the workflow itself, and editing such an issue would start the review again. Draft
+   pull requests skip `review`; `Risk gate`, if enabled again, labels drafts too.
 
 ## The retirement change
 
