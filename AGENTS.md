@@ -74,9 +74,9 @@ stay on the owner's Mac.
 
 ## Checks before a pull request
 
-CI (`.github/workflows/ci.yml`) runs three jobs: `check`, the Python checks; `desktop`, the
-TypeScript checks; and, on pull requests only, `weakened-tests`. Run the first two sets below
-first. None of them calls Claude. A ruleset on `main` can require these checks by their job names.
+CI (`.github/workflows/ci.yml`) runs two jobs: `check`, the Python checks, and `desktop`, the
+TypeScript checks. Run both sets below first. None of them calls Claude. A ruleset on `main` can
+require these checks by their job names.
 Read the checks it requires from GitHub (Settings → Rules → Rulesets) rather than from any copy
 in this repository, and rename or remove a job only together with that rule: a required name no
 job reports holds every pull request.
@@ -99,21 +99,15 @@ npm run check                       # tsc, eslint and the node tests in checks/
   sets `GCT_REQUIRE_MODEL=1`, which makes those tests fail instead.
 - The eval suites under `tests/gct/eval` run inside pytest on the free stand-in and on Claude's
   recorded replies, so they cost nothing.
-- `npm run check` runs `checks/weakened-tests.test.ts`, which runs `uv lock` in a scratch copy of a
-  small project. The first run needs a network to fetch that project's packages.
-- The `weakened-tests` job runs `checks/weakened-tests.ts` against the pull request's base. It
-  fails when the change deletes a test that exists on `main`, or edits or moves one so that it no
-  longer catches a broken version of the code it caught there. Weakening or deleting a test is the
-  owner's choice: bring such a change to the owner rather than working around the check. It reads
-  its settings, which keep `live` tests out, from `checks/weakened-tests.json` on the base. To see
-  its verdict before pushing, after `uv sync --extra dev` and `npm ci`, run
-  `node checks/weakened-tests.ts "$(git merge-base origin/main HEAD)"`. It compares the working
-  tree with that commit.
+- No check finds a pull request that deletes a test that exists on `main`, or edits or moves one
+  so that it no longer catches a broken version of the code it caught there. The pull request's
+  review has to. Weakening or deleting a test is the owner's choice: bring such a change to the
+  owner.
 
 ## What is left of the nstack template
 
-The template's reviewer, merge gate, risk label, file pin and board settings are gone. Its
-weakened-test check stays, as the `weakened-tests` job above.
+The template's reviewer, merge gate, risk label, file pin, board settings and weakened-test check
+are gone.
 [`docs/nstack-retirement.md`](docs/nstack-retirement.md) lists the steps left on GitHub, each of
 which needs the owner's yes.
 

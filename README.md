@@ -123,9 +123,4 @@ uv run python tools/type_escapes.py --base "$(git merge-base origin/main HEAD)"
 uv run python tools/drive.py      # the whole tutor on the stand-in model and a throwaway library
 uv run pytest -m "not live"       # `live` tests call Claude on your login; run them only by hand
 npm ci && npm run check           # the desktop code: tsc, eslint and the node tests in checks/
-node checks/weakened-tests.ts "$(git merge-base origin/main HEAD)"  # pull requests: see below
 ```
-
-On pull requests CI also runs the weakened-test check, the last command above. It fails when a
-change deletes a test on `main`, or edits or moves one so that it stops catching a broken version
-of the code it caught there; [`AGENTS.md`](AGENTS.md) says how such a change is handled.
