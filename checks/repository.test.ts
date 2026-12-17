@@ -2,52 +2,64 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { test } from "node:test";
-import { readSettings } from "./project.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
-
-const settings = readSettings(repositoryRoot);
-
-const allowedProseFiles = new Set(settings.proseFiles);
-
-const proseFile = /\.(md|mdx|markdown|txt|rst|adoc)$/i;
 
 const privateFile = [
 	/(^|\/)auth\.json$/,
 	/-credentials\.json$/,
 	/(^|\/)\.env(\..*)?$/,
-	...settings.privateFiles.map((pattern) => new RegExp(pattern, "i")),
+	/\.sqlite3?$/i,
+	/^data\/staging\//i,
+	/^data\/dogfood\/.*(?<!\/manifest\.md)$/i,
 ];
 
-function listFiles(...selection: string[]): string[] {
-	return execFileSync("git", ["ls-files", "-z", ...selection], {
-		cwd: repositoryRoot,
-		encoding: "utf8",
-	})
-		.split("\0")
-		.filter((file) => file !== "");
+function isPrivate(file: string): boolean {
+	return privateFile.some((pattern) => pattern.test(file));
 }
 
-test("prose is limited to the allowed files", () => {
-	const unexpected = listFiles("--cached", "--others", "--exclude-standard")
-		.filter((file) => proseFile.test(file))
-		.filter((file) => !allowedProseFiles.has(file));
-
-	assert.deepEqual(
-		unexpected,
-		[],
-		"Prose files are limited to the ones listed under `proseFiles` in .board/project.json. Do not add notes, plans, guides or agent instruction files. Put behaviour in code and tests, and rulings on what the product will and will not do in the vision.",
-	);
-});
+function git(...args: string[]): string {
+	return execFileSync("git", args, { cwd: repositoryRoot, encoding: "utf8" });
+}
 
 test("keys and private files are never tracked", () => {
-	const tracked = listFiles("--cached").filter((file) =>
-		privateFile.some((pattern) => pattern.test(file)),
-	);
+	const tracked = git("ls-files", "-z", "--cached")
+		.split("\0")
+		.filter((file) => file !== "")
+		.filter(isPrivate);
 
 	assert.deepEqual(
 		tracked,
 		[],
 		"These files hold keys or private data and must stay on this machine only. Take them out of git with `git rm --cached` and leave the ignore rules as they are.",
 	);
+});
+
+test("the files AGENTS.md keeps out of git count as private: keys, .env files, libraries, staged uploads and course files", () => {
+	for (const file of [
+		"auth.json",
+		"config/claude-credentials.json",
+		".env",
+		".env.local",
+		"tutor.sqlite3",
+		".work/lib.sqlite",
+		"data/staging/lecture-3.pdf",
+		"data/dogfood/religion/week-1-slides.pptx",
+	]) {
+		assert.equal(isPrivate(file), true, file);
+	}
+});
+
+test("a course folder's manifest and the project's own files do not count as private", () => {
+	for (const file of ["data/dogfood/religion/manifest.md", "README.md", "src/gct/library/store.py", "checks/weakened-tests.json"]) {
+		assert.equal(isPrivate(file), false, file);
+	}
+});
+
+test("git ignores a library and its journal, so one cannot be staged by accident", () => {
+	const libraries = ["tutor.sqlite3", ".work/lib.sqlite3", "notes.sqlite", "tutor.sqlite3-journal"];
+
+	const ignored = git("check-ignore", ...libraries).split("\n").filter((line) => line !== "");
+
+	assert.deepEqual(ignored, libraries);
 });

@@ -16,8 +16,8 @@ as a Terminal command (`uv run tutor`, below). A first desktop window opens and 
 classes; the rest of the window is being built
 ([#216](https://github.com/Natenc12/grounded-class-tutor/issues/216)).
 
-The repository is private. If you have access and run the code, you run it on your own
-responsibility, with your own account. This is a statement of intended use, not legal advice.
+The repository is public. If you run the code, you run it on your own responsibility, with your
+own account. This is a statement of intended use, not legal advice.
 
 ## Status
 
@@ -123,4 +123,9 @@ uv run python tools/type_escapes.py --base "$(git merge-base origin/main HEAD)"
 uv run python tools/drive.py      # the whole tutor on the stand-in model and a throwaway library
 uv run pytest -m "not live"       # `live` tests call Claude on your login; run them only by hand
 npm ci && npm run check           # the desktop code: tsc, eslint and the node tests in checks/
+node checks/weakened-tests.ts "$(git merge-base origin/main HEAD)"  # pull requests: see below
 ```
+
+On pull requests CI also runs the weakened-test check, the last command above. It fails when a
+change deletes a test on `main`, or edits or moves one so that it stops catching a broken version
+of the code it caught there; [`AGENTS.md`](AGENTS.md) says how such a change is handled.

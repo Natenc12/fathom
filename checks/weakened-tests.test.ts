@@ -8,17 +8,25 @@ import { findWeakenedTests, mostBrokenVersions, typeScript } from "./weakened-te
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
-const checkWorkflow = readFileSync(path.join(repositoryRoot, ".github", "workflows", "check.yml"), "utf8");
+const ciWorkflow = readFileSync(path.join(repositoryRoot, ".github", "workflows", "ci.yml"), "utf8");
+
+const thisProjectsSettings = path.join(repositoryRoot, "checks", "weakened-tests.json");
 
 interface Step {
 	id: string | undefined;
-	condition: string | undefined;
 	env: [string, string][];
 	script: string | undefined;
 }
 
-function stepsOfTheCheck(): Step[] {
-	return (checkWorkflow.split("\n    steps:\n")[1] ?? "")
+function jobInCi(name: string): string {
+	const parts = (ciWorkflow.split("\njobs:\n")[1] ?? "").split(/^ {2}([A-Za-z0-9_-]+):\n/m);
+	const at = parts.findIndex((part, index) => index % 2 === 1 && part === name);
+	assert.notEqual(at, -1, `ci.yml has no ${name} job`);
+	return parts[at + 1] ?? "";
+}
+
+function theCheckStep(): { env: [string, string][]; script: string } {
+	const steps: Step[] = (jobInCi("weakened-tests").split("\n    steps:\n")[1] ?? "")
 		.split(/^ {6}- /m)
 		.slice(1)
 		.map((text) => {
@@ -27,17 +35,21 @@ function stepsOfTheCheck(): Step[] {
 			const runBlock = /^ {8}run: \|\n((?: {10}.*\n)+)/m.exec(block)?.[1];
 			return {
 				id: /^ {8}id: (.+)$/m.exec(block)?.[1],
-				condition: /^ {8}if: (.+)$/m.exec(block)?.[1],
 				env: [...envBlock.matchAll(/^ {10}([A-Z_]+): (.+)$/gm)].map(([, name, value]): [string, string] => [name ?? "", value ?? ""]),
 				script: runBlock === undefined ? /^ {8}run: (.+)$/m.exec(block)?.[1] : runBlock.replace(/^ {10}/gm, ""),
 			};
 		});
+	const [step, ...others] = steps.filter((each) => each.id === "weakened-tests");
+	if (step?.script === undefined || others.length > 0) {
+		assert.fail("ci.yml's weakened-tests job must have exactly one step with the id weakened-tests, and that step must run the check.");
+	}
+	return { env: step.env, script: step.script };
 }
 
 function filledIn(value: string, context: ReadonlyMap<string, string>): string {
 	return value.replace(/\$\{\{ ([^}]+) \}\}/g, (_, expression: string) => {
 		const known = context.get(expression);
-		assert.ok(known !== undefined, `the test cannot fill in \${{ ${expression} }} for check.yml`);
+		assert.ok(known !== undefined, `the test cannot fill in \${{ ${expression} }} for ci.yml`);
 		return known;
 	});
 }
@@ -74,7 +86,7 @@ function checksOnTheMergedChange(t: TestContext, main: Record<string, string>, c
 	mkdirSync(temp);
 	git(origin, "init", "--quiet", "--initial-branch=main");
 	mkdirSync(path.join(origin, "tests"));
-	cpSync(path.join(repositoryRoot, "checks"), path.join(origin, "checks"), { recursive: true });
+	cpSync(path.join(repositoryRoot, "checks"), path.join(origin, "checks"), { recursive: true, filter: (source) => source !== thisProjectsSettings });
 	withFiles(origin, { ".gitignore": "node_modules/\n.venv/\n", ...main });
 	if ("pyproject.toml" in main) {
 		execFileSync("uv", ["lock", "--quiet"], { cwd: origin });
@@ -88,37 +100,21 @@ function checksOnTheMergedChange(t: TestContext, main: Record<string, string>, c
 	const head = git(origin, "rev-parse", "HEAD");
 	git(origin, "switch", "--quiet", "main");
 	git(root, "clone", "--quiet", origin, checkout);
+	git(checkout, "merge", "--quiet", "--no-ff", "--no-edit", head);
 	symlinkSync(path.join(repositoryRoot, "node_modules"), path.join(checkout, "node_modules"));
 
-	const outputs = path.join(root, "outputs");
-	const context = new Map([
-		["inputs.head", head],
-		["runner.temp", temp],
-	]);
+	const step = theCheckStep();
+	const context = new Map([["runner.temp", temp]]);
 	const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== "NODE_TEST_CONTEXT"));
-	let output = "";
-	for (const step of stepsOfTheCheck().filter((each) => each.condition === "inputs.head" && each.script !== undefined)) {
-		writeFileSync(outputs, "");
-		const ran = spawnSync("bash", ["-e", "-c", step.script ?? ""], {
-			cwd: checkout,
-			encoding: "utf8",
-			env: {
-				...environment,
-				GIT_AUTHOR_NAME: "test",
-				GIT_COMMITTER_NAME: "test",
-				GITHUB_OUTPUT: outputs,
-				...Object.fromEntries(step.env.map(([name, value]) => [name, filledIn(value, context)])),
-			},
-		});
-		output += `${ran.stdout}${ran.stderr}`;
-		for (const [, name, value] of readFileSync(outputs, "utf8").matchAll(/^([^=\n]+)=(.*)$/gm)) {
-			context.set(`steps.${step.id ?? ""}.outputs.${name ?? ""}`, value ?? "");
-		}
-		if (ran.status !== 0) {
-			return { passed: false, output };
-		}
-	}
-	return { passed: true, output };
+	const ran = spawnSync("bash", ["-e", "-c", step.script], {
+		cwd: checkout,
+		encoding: "utf8",
+		env: {
+			...environment,
+			...Object.fromEntries(step.env.map(([name, value]) => [name, filledIn(value, context)])),
+		},
+	});
+	return { passed: ran.status === 0, output: `${ran.stdout}${ran.stderr}` };
 }
 
 const form = `export interface Form {
@@ -400,7 +396,7 @@ test("a project can keep its paid-model tests out of the same checks: they never
 		...pythonOnMain,
 		"pyproject.toml": pythonProjectWithLiveTests,
 		"tests/test_model.py": liveTests,
-		".board/weakened-tests.json": JSON.stringify({ pytestArguments: ["-m", "not live"] }),
+		"checks/weakened-tests.json": JSON.stringify({ pytestArguments: ["-m", "not live"] }),
 	};
 
 	const run = checksOnTheMergedChange(t, main, { "tests/test_model.py": weakenedPythonAges(liveTests) });
@@ -409,7 +405,7 @@ test("a project can keep its paid-model tests out of the same checks: they never
 	assert.equal(run.passed, true, run.output);
 	assert.match(
 		run.output,
-		new RegExp(`These changed tests were not checked: on main and as this change leaves them, pytest leaves them out of its run \\(main's \\.board/weakened-tests\\.json gives it \\["-m","not live"\\]\\)[^\\n]*\\n- tests/test_model\\.py: "${liveTest}"`),
+		new RegExp(`These changed tests were not checked: on main and as this change leaves them, pytest leaves them out of its run \\(main's checks/weakened-tests\\.json gives it \\["-m","not live"\\]\\)[^\\n]*\\n- tests/test_model\\.py: "${liveTest}"`),
 		run.output,
 	);
 });
@@ -434,7 +430,7 @@ test("a project can give the same checks the environment and setup its tests nee
 		...pythonOnMain,
 		".gitignore": "node_modules/\n.venv/\n.model/\n",
 		"tests/test_form.py": modelTests,
-		".board/weakened-tests.json": JSON.stringify({
+		"checks/weakened-tests.json": JSON.stringify({
 			environment: { VOTING_MODEL_DIR: ".model" },
 			setup: 'mkdir -p "$VOTING_MODEL_DIR" && echo 18 > "$VOTING_MODEL_DIR/voting-age"',
 		}),
@@ -448,7 +444,7 @@ test("a project can give the same checks the environment and setup its tests nee
 
 const keepsLiveTestsOut = JSON.stringify({ pytestArguments: ["-m", "not live"] });
 
-const pythonOnMainWithLiveTests = { ...pythonOnMain, "pyproject.toml": pythonProjectWithLiveTests, ".board/weakened-tests.json": keepsLiveTestsOut };
+const pythonOnMainWithLiveTests = { ...pythonOnMain, "pyproject.toml": pythonProjectWithLiveTests, "checks/weakened-tests.json": keepsLiveTestsOut };
 
 test("the same checks fail when a change marks a test on main as a paid-model test, which the project keeps out of the checks, and weakens it", (t) => {
 	const markedLive = weakenedPythonAges(pythonFormTests)
@@ -474,7 +470,7 @@ test("the same checks fail when a change keeps a test on main out of pytest's ru
 test("the same checks take their settings from main, so a change cannot keep the test it weakens out of them", (t) => {
 	const run = checksOnTheMergedChange(t, pythonOnMain, {
 		"tests/test_form.py": weakenedPythonAges(pythonFormTests),
-		".board/weakened-tests.json": JSON.stringify({ pytestArguments: ["-k", `not ${pythonAgeTest}`] }),
+		"checks/weakened-tests.json": JSON.stringify({ pytestArguments: ["-k", `not ${pythonAgeTest}`] }),
 	});
 
 	assert.equal(run.passed, false, run.output);
@@ -501,7 +497,7 @@ test("the environment and setup a project gives the same checks also hold for th
 		...pythonOnMain,
 		".gitignore": "node_modules/\n.venv/\n.model/\n",
 		"tests/test_form.py": modelTests,
-		".board/weakened-tests.json": JSON.stringify({
+		"checks/weakened-tests.json": JSON.stringify({
 			environment: { VOTING_MODEL_DIR: ".model" },
 			setup: 'mkdir -p "$VOTING_MODEL_DIR" && echo 18 > "$VOTING_MODEL_DIR/voting-age"',
 		}),
