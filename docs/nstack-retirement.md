@@ -29,19 +29,18 @@ owner in person: the token was made in the owner's Claude account.
 12. Delete the repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, which only the `review` workflow
     used, and `OPENAI_API_KEY`, which nothing uses. The owner revokes the Claude token where it
     was made.
-13. Make the checks that `main` requires match the jobs in `.github/workflows/ci.yml`. The owner
-    has already taken the template's `merge-check` and `risk-gate` out of the ruleset "main — CI
-    gate". Before changing it again, read what `main` requires now, in Settings → Rules →
-    Rulesets or from `GET /repos/{owner}/{repo}/rules/branches/main`, rather than from a copy of
-    it in this repository. A required check is matched by the name of the check run a job
-    reports, which is the job's `name:` in `ci.yml` (`check`, `desktop`, `weakened-tests`), not
-    the workflow's name. A required name that no job reports holds every pull request.
+13. Have the ruleset on `main` require the checks `check` and `desktop`, and decide whether it
+    also requires `weakened-tests`. Requiring `weakened-tests` would hold every change that
+    deletes or weakens a test until the owner overrides the rule. A required check is matched by
+    the name of the check run a job reports, which is the job's `name:` in `ci.yml`, not the
+    workflow's name, and a required name that no job reports holds every pull request.
+    - Read what `main` requires at the time, in Settings → Rules → Rulesets or from
+      `GET /repos/{owner}/{repo}/rules/branches/main`, rather than from a copy of it in this
+      repository, and change only what differs.
     - Before the removal, `check.yml`'s job also reported as `check`. Since it, `check` is the
-      Python checks alone and the desktop checks report as `desktop`, so require `desktop` too for
-      them to stay required. `main` has no job by that name until the removal merges, so
-      requiring it earlier would hold every pull request.
-    - Requiring `weakened-tests` as well would hold every change that deletes or weakens a test
-      until the owner overrides the rule.
+      Python checks alone, so the desktop checks stay required only if `desktop` is required.
+      `main` has no `desktop` job until the removal merges, so requiring it earlier would hold
+      every pull request.
 14. Delete the branch `template/no-window-tests`, the head of the closed template update in pull
     request #365, if it still exists (`git ls-remote --heads origin`). Decide each other open pull
     request on its own.
