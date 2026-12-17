@@ -98,6 +98,8 @@ def measured(question: EvalQuestion, asked: AskResult) -> QuestionCoverage:
 
 
 def accepted(question: EvalQuestion, asked: AskResult) -> bool:
+    """Everything the eval can check once this diagnostic exists: the historical pass (grounded
+    state plus the required-term check) and every expected page cited."""
     cited = measured(question, asked).cited
     return historical(question, asked).passed and cited is not None and cited.complete
 
