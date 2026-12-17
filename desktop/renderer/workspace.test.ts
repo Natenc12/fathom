@@ -234,7 +234,7 @@ test("C answer paragraphs: an answer the helper sends in two paragraphs shows as
 	]);
 });
 
-test("C partial, refusal and failed states: each kind of answer shows the helper's heading and the terminal's sentences, as the window writes no answer wording of its own", () => {
+test("C partial, refusal and unchecked states: each kind of answer shows the helper's heading and the terminal's sentences, as the window writes no answer wording of its own", () => {
 	const shown = view(afterAnswers(given.grounded, given.partial, given.refusal, given.flagged));
 	const [grounded, partly, refused, unchecked] = nodes(shown, (each) => each.tag === "article");
 	assert.ok(grounded && partly && refused && unchecked);
@@ -252,18 +252,26 @@ test("C partial, refusal and failed states: each kind of answer shows the helper
 	assert.equal(label(unchecked), "the answer's sources could not be checked, so do not rely on it.");
 	assert.match(texts(unchecked), /Why it could not be checked:cited label\(s\) S4 were not in the 3 sources provided/);
 
-	const failedAsk = run(inHydrology, sent(only(withClass(view(inHydrology), "ask")), { question: "What is base flow?" }), {
-		kind: "asked",
-		view: given.askProblem,
-	}).workspace;
-	const failed = only(nodes(view(failedAsk), (each) => each.tag === "article"));
-	assert.equal(label(failed), "no answer.");
-	assert.match(texts(failed), /your Claude login has expired/);
-	assert.equal(button(view(failedAsk), "Ask").attrs["disabled"], undefined);
 
 	const unsaved = view(run(inHydrology, { kind: "asked", view: given.notSaved }).workspace);
 	assert.match(texts(unsaved), /Search by meaning is off, so keyword search was used\./);
 	assert.match(texts(unsaved), /The answer could not be saved to your library\./);
+});
+
+test("C failed ask: the helper's failure block shows once, in its own paragraphs, with no heading of the window's own", () => {
+	const failedAsk = run(inHydrology, sent(only(withClass(view(inHydrology), "ask")), { question: "What is base flow?" }), {
+		kind: "asked",
+		view: given.askProblem,
+	}).workspace;
+	const shown = view(failedAsk);
+	const failed = only(nodes(shown, (each) => each.tag === "article"));
+	assert.deepEqual(failed.children.map(texts), [
+		"ERROR: no answer.",
+		"Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.",
+		"Search by meaning is off because the search model is not installed, so keyword search was used. To turn it on, run: uv run python -m gct.search.model",
+	]);
+	assert.equal(texts(only(withClass(shown, "replies"))).split("no answer.").length, 2);
+	assert.equal(button(shown, "Ask").attrs["disabled"], undefined);
 });
 
 test("C open exact evidence: a citation opens its page beside the answer, by class and passage id, with line numbers, line breaks kept and the passage marked", () => {

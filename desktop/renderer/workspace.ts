@@ -324,6 +324,10 @@ function citeButton(now: Workspace, citation: Citation, reply: number): Node {
 	});
 }
 
+function paragraphsOf(text: string): string[] {
+	return text.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== "");
+}
+
 function linked(now: Workspace, paragraph: string, reply: SavedReply, index: number): Child[] {
 	return paragraph.split(/\[(\d+)\]/).map((piece, at) => {
 		if (at % 2 === 0) {
@@ -339,11 +343,10 @@ function replyView(now: Workspace, reply: SavedReply, index: number): Node {
 		const label = `${String(citation.number)}  ${citation.file}, ${where(citation)}`;
 		return h("li", {}, button(label, { kind: "open", reply: index, citation }, { class: "source" }));
 	};
-	const paragraphs = reply.answer.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== "");
 	const found: Child[] = reply.nothingMatched
 		? [h("p", {}, "Nothing in your files for this class matched this question.")]
 		: [
-				...paragraphs.map((paragraph) => h("p", { class: "text" }, ...linked(now, paragraph, reply, index))),
+				...paragraphsOf(reply.answer).map((paragraph) => h("p", { class: "text" }, ...linked(now, paragraph, reply, index))),
 				listed("Why it could not be checked:", reply.uncheckedBecause),
 				reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
 				listed("Not covered by your files:", reply.gaps),
@@ -391,7 +394,7 @@ function conversation(now: Workspace, className: string): Child[] {
 					"li",
 					{},
 					h("p", { class: "question" }, failed.question),
-					h("article", { class: "answer state-error" }, h("p", { class: "label" }, "no answer."), h("p", {}, failed.message)),
+					h("article", { class: "answer state-error" }, ...paragraphsOf(failed.message).map((paragraph) => h("p", { class: "text" }, paragraph))),
 				),
 		),
 		replies.length === 0 &&

@@ -127,7 +127,7 @@ export const notSaved: AskView = {
 export const askProblem: AskView = {
 	shown: "problem",
 	message:
-		"Claude did not answer: your Claude login has expired. Sign in again with `claude` in Terminal, then ask again.",
+		"ERROR: no answer.\n\nClaude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.\n\nSearch by meaning is off because the search model is not installed, so keyword search was used. To turn it on, run: uv run python -m gct.search.model",
 };
 
 export const page3: SourceView = {
