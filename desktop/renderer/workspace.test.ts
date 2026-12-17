@@ -146,6 +146,28 @@ test("C add material: chosen files are imported into the chosen class, cancellin
 	assert.match(texts(view(refused.workspace)), /The library file is locked by another program\./);
 });
 
+test("C refused class name: the store's refusal shows beside Make class, not as an alert over the class, and clears on the next make or pick", () => {
+	const message = "A class called Hydrology already exists; choose another name.";
+	const form = only(withClass(view(inHydrology), "make"));
+	const refused = run(inHydrology, sent(form, { name: "Hydrology" }), { kind: "made", view: { shown: "problem", message } }).workspace;
+	const shown = view(refused);
+	assert.match(texts(only(withClass(shown, "classes"))), /A class called Hydrology already exists; choose another name\./);
+	assert.doesNotMatch(texts(only(withClass(shown, "conversation"))), /already exists/);
+
+	const madeAgain = run(refused, sent(only(withClass(shown, "make")), { name: "Soil Science" }));
+	assert.deepEqual(madeAgain.requests, [{ call: "addClass", name: "Soil Science" }]);
+	assert.doesNotMatch(texts(view(madeAgain.workspace)), /already exists/);
+	assert.doesNotMatch(texts(view(run(refused, clicked(button(shown, "Medieval Trade"))).workspace)), /already exists/);
+
+	const stopped = run(inHydrology, { kind: "made", view: { shown: "stopped", message: "The tutor stopped. Quit the app and open it again." } }).workspace;
+	assert.match(texts(only(withClass(view(stopped), "conversation"))), /The tutor stopped\./);
+});
+
+test("C late ask failure: a failed answer that arrives with no question waiting leaves no alert behind", () => {
+	const late = run(inHydrology, { kind: "asked", view: given.askProblem }).workspace;
+	assert.deepEqual(nodes(view(late), (each) => each.attrs["role"] === "alert"), []);
+});
+
 test("C one import at a time: while a file choice or import is unfinished, Add material is disabled in every class, pressing it again starts nothing, and the running import keeps its progress", () => {
 	const add = (now: Workspace): Message => clicked(button(view(now), "Add material"));
 	const choosing = run(inHydrology, add(inHydrology)).workspace;

@@ -66,6 +66,7 @@ export interface Workspace {
 	importing: { className: string; batch: number; steps: ImportStep[]; result: ImportView | undefined } | undefined;
 	reading: (Place & { source: SourceView | undefined }) | undefined;
 	returnTo: Place | undefined;
+	refusedName: string | undefined;
 	trouble: string | undefined;
 }
 
@@ -85,6 +86,7 @@ export const opening: Workspace = {
 	importing: undefined,
 	reading: undefined,
 	returnTo: undefined,
+	refusedName: undefined,
 	trouble: undefined,
 };
 
@@ -109,8 +111,10 @@ function unfinished(now: Workspace): boolean {
 
 function answered(now: Workspace, view: AskView): Workspace {
 	if (view.shown === "problem" || view.shown === "stopped") {
-		const failedAsk = now.asking && { ...now.asking, message: view.message };
-		return { ...now, asking: undefined, failedAsk, trouble: failedAsk ? now.trouble : view.message };
+		if (now.asking !== undefined) {
+			return { ...now, asking: undefined, failedAsk: { ...now.asking, message: view.message } };
+		}
+		return view.shown === "stopped" ? { ...now, trouble: view.message } : now;
 	}
 	const conversation = view.shown === "answered" ? view.conversation : null;
 	const text = [view.notice, view.shown === "unsaved" ? view.message : null].filter((each) => each !== null).join(" ");
@@ -131,10 +135,11 @@ export function update(now: Workspace, message: Message): Step {
 	const { chosen } = now;
 	switch (message.kind) {
 		case "pick":
-			return { workspace: { ...now, chosen: message.className, reading: undefined, returnTo: undefined } };
+			return { workspace: { ...now, chosen: message.className, reading: undefined, returnTo: undefined, refusedName: undefined } };
 		case "make": {
 			const name = message.name.trim();
-			return name === "" ? { workspace: now } : { workspace: now, request: { call: "addClass", name } };
+			const cleared = { ...now, refusedName: undefined };
+			return name === "" ? { workspace: cleared } : { workspace: cleared, request: { call: "addClass", name } };
 		}
 		case "add": {
 			if (chosen === undefined || unfinished(now)) {
@@ -190,7 +195,10 @@ export function update(now: Workspace, message: Message): Step {
 			return { workspace: { ...now, classes: message.view } };
 		case "made": {
 			const { view } = message;
-			if (view.shown !== "made") {
+			if (view.shown === "problem") {
+				return { workspace: { ...now, refusedName: view.message } };
+			}
+			if (view.shown === "stopped") {
 				return { workspace: { ...now, trouble: view.message } };
 			}
 			return { workspace: { ...now, classes: view.classes, chosen: view.name, reading: undefined, returnTo: undefined } };
@@ -253,12 +261,13 @@ function classesNav(now: Workspace): Node {
 	const pick = (name: string): Node =>
 		h("li", {}, button(name, { kind: "pick", className: name }, name === now.chosen ? { "aria-current": "true" } : {}));
 	const make: Node = {
-		tag: "form",
-		attrs: { class: "make" },
-		children: [
+		...h(
+			"form",
+			{ class: "make" },
 			h("input", { name: "name", placeholder: "New class, like Hydrology", "aria-label": "New class name", autocomplete: "off" }),
 			h("button", { type: "submit" }, "Make class"),
-		],
+			now.refusedName !== undefined && h("p", { class: "refused", role: "alert" }, now.refusedName),
+		),
 		submit: (fields) => ({ kind: "make", name: fields["name"] ?? "" }),
 	};
 	return h(
