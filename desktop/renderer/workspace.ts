@@ -22,7 +22,8 @@ export interface Node {
 export type Request =
 	| { call: "listClasses" }
 	| { call: "addClass"; name: string }
-	| { call: "chooseFiles"; className: string; batch: number }
+	| { call: "chooseFiles" }
+	| { call: "importFiles"; className: string; paths: string[]; batch: number }
 	| { call: "ask"; className: string; question: string; conversation: number | null }
 	| { call: "openSource"; className: string; passageId: string };
 
@@ -30,6 +31,7 @@ export type Message =
 	| { kind: "pick"; className: string }
 	| { kind: "make"; name: string }
 	| { kind: "add" }
+	| { kind: "chose"; paths: string[] }
 	| { kind: "ask"; question: string }
 	| { kind: "open"; reply: number; citation: Citation }
 	| { kind: "back" }
@@ -136,7 +138,17 @@ export function update(now: Workspace, message: Message): Step {
 			}
 			const batch = now.batch + 1;
 			const importing = { className: chosen, batch, steps: [], result: undefined };
-			return { workspace: { ...now, batch, importing }, request: { call: "chooseFiles", className: chosen, batch } };
+			return { workspace: { ...now, batch, importing }, request: { call: "chooseFiles" } };
+		}
+		case "chose": {
+			const { importing } = now;
+			if (importing === undefined) {
+				return { workspace: now };
+			}
+			const { className, batch } = importing;
+			return message.paths.length === 0
+				? { workspace: { ...now, importing: undefined } }
+				: { workspace: now, request: { call: "importFiles", className, paths: message.paths, batch } };
 		}
 		case "ask": {
 			const question = message.question.trim();
