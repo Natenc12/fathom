@@ -71,7 +71,10 @@ stay on the owner's Mac.
 
 CI (`.github/workflows/ci.yml`) runs three jobs: `check`, the Python checks; `desktop`, the
 TypeScript checks; and, on pull requests only, `weakened-tests`. Run the first two sets below
-first. None of them calls Claude.
+first. None of them calls Claude. A ruleset on `main` can require these checks by their job names.
+Read the checks it requires from GitHub (Settings → Rules → Rulesets) rather than from any copy
+in this repository, and rename or remove a job only together with that rule: a required name no
+job reports holds every pull request.
 
 ```sh
 uv sync --extra dev

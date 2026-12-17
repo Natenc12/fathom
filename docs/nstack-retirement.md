@@ -29,15 +29,22 @@ owner in person: the token was made in the owner's Claude account.
 12. Delete the repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, which only the `review` workflow
     used, and `OPENAI_API_KEY`, which nothing uses. The owner revokes the Claude token where it
     was made.
-13. The ruleset "main — CI gate" (Settings → Rules → Rulesets) requires the checks `merge-check`
-    and `risk-gate` on every pull request into `main`. No workflow reports either of them now, so
-    while GitHub enforces the ruleset, no pull request can merge. GitHub's free plan enforces
-    rulesets on public repositories, not on private ones. Make it require `check` and `desktop`
-    instead, or delete it. Requiring `weakened-tests` as well would block every change that
-    deletes or weakens a test until the owner overrides the rule. No classic branch rule protects
-    `main`.
-14. Close pull request #365, a template update, and delete the branches `template/no-window-tests`
-    and `govern/opus-only`. Decide the other open pull requests one at a time.
+13. Make the checks that `main` requires match the jobs in `.github/workflows/ci.yml`. The owner
+    has already taken the template's `merge-check` and `risk-gate` out of the ruleset "main — CI
+    gate". Before changing it again, read what `main` requires now, in Settings → Rules →
+    Rulesets or from `GET /repos/{owner}/{repo}/rules/branches/main`, rather than from a copy of
+    it in this repository. A required check is matched by the name of the check run a job
+    reports, which is the job's `name:` in `ci.yml` (`check`, `desktop`, `weakened-tests`), not
+    the workflow's name. A required name that no job reports holds every pull request.
+    - Before the removal, `check.yml`'s job also reported as `check`. Since it, `check` is the
+      Python checks alone and the desktop checks report as `desktop`, so require `desktop` too for
+      them to stay required. `main` has no job by that name until the removal merges, so
+      requiring it earlier would hold every pull request.
+    - Requiring `weakened-tests` as well would hold every change that deletes or weakens a test
+      until the owner overrides the rule.
+14. Delete the branches `template/no-window-tests`, the head of the closed template update in pull
+    request #365, and `govern/opus-only`, if they still exist (`git ls-remote --heads origin`).
+    Decide each other open pull request on its own.
 15. Leave the `ready`, `needs-owner` and `risk:*` labels as they are. Nothing acts on them once the
     workflows are gone.
 16. Optional, later: unregister the self-hosted runners of the trusted pool (`factory-mac`), which
