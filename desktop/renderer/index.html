@@ -42,7 +42,7 @@
 			.workspace .file.failed .muted { color: #9b2c1f; flex-basis: 100%; }
 			.workspace .welcome { max-width: 28rem; margin: 4rem auto; text-align: center; }
 			.workspace .welcome h2 { color: #1e2530; }
-			.workspace .replies > li { margin-bottom: 1.25rem; }
+			.workspace .replies > li { margin-bottom: 1.25rem; scroll-margin-bottom: 7rem; }
 			.workspace .question { width: fit-content; max-width: 85%; margin: 0 0 0.5rem auto; padding: 0.5rem 0.85rem; background: #2f6f68; color: #fff; border-radius: 14px 14px 4px 14px; }
 			.workspace .answer { background: #fff; border: 1px solid #e8e0d3; border-left: 4px solid #2f6f68; border-radius: 12px; padding: 0.6rem 1rem; }
 			.workspace .answer p { margin: 0.35rem 0; }
@@ -87,6 +87,7 @@
 				.workspace .classes li button { width: auto; border-color: #e2d9ca; }
 				.workspace .conversation, .workspace .evidence { padding: 1rem; border-left: 0; overflow-y: visible; }
 				.workspace.reading .conversation { display: none; }
+				.workspace.reading .evidence { min-height: 100vh; box-sizing: border-box; }
 			}
 		</style>
 		<script type="module" src="page.ts"></script>
