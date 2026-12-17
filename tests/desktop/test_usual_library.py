@@ -1,8 +1,9 @@
 """The window's idea of the usual library is the tutor command's (#342).
 
-desktop/main-helper.ts shows a new user "You have no classes yet." when GCT_LIBRARY is unset and
-the usual library file does not exist. That file and that variable must be the ones the helper
-itself uses, or the window would call a user new while the helper reads a library elsewhere.
+desktop/main-helper.ts treats a user as new, and gives the window an empty class list, when
+GCT_LIBRARY is unset and the usual library file does not exist. That file and that variable must
+be the ones the helper itself uses, or the window would call a user new while the helper reads a
+library elsewhere.
 """
 
 from __future__ import annotations
