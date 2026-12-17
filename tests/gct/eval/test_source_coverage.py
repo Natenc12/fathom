@@ -22,13 +22,14 @@ import pytest
 from gct.contracts import AskResult, RetrievedChunk
 from gct.eval.questions import EvalQuestion, ExpectedSource, load_questions
 from gct.eval.runner import QuestionResult, load_course, score_answers, search_all
+from gct.eval.scoring import Outcome
 from gct.eval.source_coverage import (
     QuestionCoverage,
     SourceCoverage,
     measure_coverage,
     source_coverage,
 )
-from gct.grounder.answer import Failed, GrounderError, answer
+from gct.grounder.answer import Failed, GrounderError, GrounderState, answer
 from gct.library.ask import ERROR_KIND_SEARCH_FAILED
 from gct.providers.base import Message
 
@@ -46,8 +47,8 @@ GRADING = ExpectedSource(file="HIS140 Syllabus.pdf", page_or_slide=1)
 class Reply:
     model_id = "scripted-reply"
 
-    def __init__(self, prose: str) -> None:
-        self.text = f"{prose}\nCOVERAGE: complete"
+    def __init__(self, text: str) -> None:
+        self.text = text
 
     def generate(self, messages: Sequence[Message]) -> str:
         return self.text
@@ -82,7 +83,9 @@ def ask(
 ) -> AskResult:
     chunks = retrieved[question.id]
     return AskResult(
-        result=answer(question.question, chunks, "student", generator=Reply(prose)),
+        result=answer(
+            question.question, chunks, "student", generator=Reply(f"{prose}\nCOVERAGE: complete")
+        ),
         retrieved=chunks,
     )
 
@@ -148,6 +151,7 @@ class TestControls:
             retrieved=retrieved[RESERVOIR.id],
         )
 
+        assert refused.result.state is GrounderState.REFUSAL
         coverage = measured(RESERVOIR, refused)
         assert coverage.retrieved == SourceCoverage(
             expected=(LECTURE, SURVEY), reached=(LECTURE, SURVEY)
@@ -277,6 +281,18 @@ class TestWrongAnswersTheEvalStillAccepts:
         assert not accepted(ESSAY, asked)
 
 
+def figures_reworded(
+    retrieved: dict[str, list[RetrievedChunk]], essay: tuple[str, str]
+) -> AskResult:
+    length, grading = essay
+    return ask(
+        ESSAY,
+        retrieved,
+        f"A HIS 140 essay needs 2000 to 2500 words {length}, and a late essay loses 5% for "
+        f"each day {grading}.",
+    )
+
+
 class TestCorrectParaphrases:
     def test_a_rewording_that_keeps_the_reservoir_figures_is_accepted(self, retrieved, reservoir):
         lecture, survey = reservoir
@@ -301,22 +317,26 @@ class TestCorrectParaphrases:
 
         assert accepted(ESSAY, asked)
 
+    def test_a_rewording_that_writes_the_figures_differently_is_grounded_and_fully_cited(
+        self, retrieved, essay
+    ):
+        asked = figures_reworded(retrieved, essay)
+
+        scored = historical(ESSAY, asked)
+        assert scored.state is GrounderState.GROUNDED and scored.outcome is Outcome.PASS
+        assert measured(ESSAY, asked).cited == SourceCoverage(
+            expected=(LENGTH, GRADING), reached=(LENGTH, GRADING)
+        )
+
     @pytest.mark.xfail(
         strict=True,
         raises=AssertionError,
         reason=(
             "Open gap: the historical term check looks for the exact text '2,000' and "
-            "'5 percent', so a correct answer that writes 2000 and 5% fails although both "
-            "expected pages are cited."
+            "'5 percent', so it rejects a correct answer that writes 2000 and 5%."
         ),
     )
-    def test_a_rewording_that_writes_the_figures_differently_is_accepted(self, retrieved, essay):
-        length, grading = essay
-        asked = ask(
-            ESSAY,
-            retrieved,
-            f"A HIS 140 essay needs 2000 to 2500 words {length}, and a late essay loses 5% for "
-            f"each day {grading}.",
-        )
-
-        assert accepted(ESSAY, asked)
+    def test_the_term_check_accepts_a_rewording_that_writes_the_figures_differently(
+        self, retrieved, essay
+    ):
+        assert historical(ESSAY, figures_reworded(retrieved, essay)).strings.ok
