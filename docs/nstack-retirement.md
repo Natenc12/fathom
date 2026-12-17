@@ -42,9 +42,9 @@ owner in person: the token was made in the owner's Claude account.
       requiring it earlier would hold every pull request.
     - Requiring `weakened-tests` as well would hold every change that deletes or weakens a test
       until the owner overrides the rule.
-14. Delete the branches `template/no-window-tests`, the head of the closed template update in pull
-    request #365, and `govern/opus-only`, if they still exist (`git ls-remote --heads origin`).
-    Decide each other open pull request on its own.
+14. Delete the branch `template/no-window-tests`, the head of the closed template update in pull
+    request #365, if it still exists (`git ls-remote --heads origin`). Decide each other open pull
+    request on its own.
 15. Leave the `ready`, `needs-owner` and `risk:*` labels as they are. Nothing acts on them once the
     workflows are gone.
 16. Optional, later: unregister the self-hosted runners of the trusted pool (`factory-mac`), which
