@@ -349,11 +349,11 @@ def test_a_library_another_window_upgraded_first_is_opened_without_a_second_upgr
 def test_a_window_from_before_an_update_cannot_save_into_an_upgrade_running_in_another_process(
     old_library: Path,
 ):
-    """A bug: the copy was read through a file handle of its own, and closing it dropped every
-    lock the upgrading process held on the library, because POSIX locks belong to the process,
-    not the handle. A window still open from before the update could then save while the upgrade
-    was unfinished; the upgrade's commit failed, it said the library was unchanged when it was
-    not, and it deleted its copy.
+    """The upgrade reads its copy through a file handle of its own, and POSIX locks belong to the
+    process, not the handle, so that handle must stay open until the upgrade's transaction ends.
+    Closing it earlier drops the upgrade's write lock and lets a window from before the update
+    save into the unfinished upgrade, whose commit then fails, says the library is unchanged when
+    it is not, and deletes the copy.
 
     The upgrade runs in a process of its own, as a second tutor would, and waits after its copy.
     This process is the window from before the update: it stays at today's version.
