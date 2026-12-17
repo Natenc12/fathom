@@ -1,0 +1,105 @@
+# Working on Grounded Class Tutor
+
+These instructions are for anyone who changes this repository, people and coding agents alike.
+What the app is for, and what it will and will not do, is in [`docs/vision.md`](docs/vision.md).
+That page belongs to the owner, and every change must fit its principles.
+
+## How a change lands
+
+- Make an ordinary branch from `main` for each change. Never commit to `main` directly.
+- Open one pull request for the change. Say which line of the vision it moves forward, or that it
+  is a fix, a test or upkeep.
+- Every pull request gets an independent review, by someone other than its author, before it
+  merges.
+- Only the owner merges, by hand, once the review is done and CI is green. Nothing merges by
+  itself.
+- The repository is private. Do not change its visibility, and do not copy its code, course files
+  or recorded replies anywhere else.
+- Commit messages and pull request text carry no AI attribution: no `Co-Authored-By` line for a
+  model or a tool, and no "generated with" note.
+
+## Choices that need the owner
+
+Inner workings are the builder's call. These are not: each needs the owner's word on the pull
+request, or a line in the vision.
+
+- Anything that changes what Claude is told or allowed to do: the grounder's prompt, what counts
+  as a cited answer or a refusal, and which model answers.
+- The eval questions, their expected answers and Claude's recorded replies
+  (`eval/synthetic/replies/claude.json`). Changing them changes what the grounder is measured
+  against. Only the owner re-records Claude's replies, on the owner's own login
+  (`scripts/record_replies.py`).
+- Anything on the vision's Out list, and any edit to `docs/vision.md` itself.
+
+## Running the tutor safely
+
+- Never open `~/tutor.sqlite3`, the owner's real library. Never print or read `.env`; the tutor
+  reads its settings only from the shell.
+- Before any `tutor` command, test run or drive, export these, each as its own command, with your
+  own scratch folder:
+
+  ```sh
+  export GCT_PROVIDERS=standin
+  export GCT_LIBRARY=<scratch folder>/lib.sqlite3
+  export GCT_MODEL_DIR=<scratch folder>/models
+  ```
+
+  Never rely on a `--library` path held in a shell variable: zsh, the Mac's shell, does not split
+  words.
+- Run from a git worktree, the tutor opens a library only inside that worktree (its refusal
+  suggests a `.work/` folder there) or outside your home folder. Keep scratch folders out of
+  commits.
+- Make no real calls to Claude and run nothing marked `live`. Always give pytest `-m "not live"`: a
+  bare `uv run pytest` runs a test that calls Claude on the owner's login. With `GCT_PROVIDERS`
+  unset or `claude`, any command that generates an answer (`tutor ask`, the recorder) calls Claude
+  on the owner's login even with no `claude` on `PATH`, because the Claude Agent SDK bundles its
+  own copy. Test those cases through the provider selection function, the command overview or
+  `--help`, never through `ask`.
+- Do not open the desktop window (`npm run desktop`) from an automated run: it opens on the
+  owner's screen. Test desktop code without a window.
+
+## Files that never go in git
+
+`checks/repository.test.ts` fails when any of these is tracked: `.env` files, `auth.json`,
+`*-credentials.json`, SQLite files (`*.sqlite`, `*.sqlite3`), anything under `data/staging/`, and
+anything under `data/dogfood/` except its `manifest.md` files. Real course files stay on the
+owner's Mac.
+
+## Checks before a pull request
+
+CI runs the Python checks (`.github/workflows/ci.yml`) and the TypeScript checks
+(`.github/workflows/check.yml`). Run both sets first. None of them calls Claude.
+
+```sh
+uv sync --extra dev
+uv run python -m gct.search.model   # once: the local search model (about 91 MB, needs a network)
+uv run ruff check
+uv run ruff format --check .
+uv run mypy
+uv run python tools/type_escapes.py --base "$(git merge-base origin/main HEAD)"
+uv run python tools/drive.py
+uv run pytest -m "not live"
+
+npm ci
+npm run check                       # tsc, eslint and the node tests in checks/
+```
+
+- Without the search model, `tools/drive.py` fails and the tests that search by meaning skip. CI
+  sets `GCT_REQUIRE_MODEL=1`, which makes those tests fail instead.
+- The eval suites under `tests/gct/eval` run inside pytest on the free stand-in and on Claude's
+  recorded replies, so they cost nothing.
+- `npm run check` runs `checks/weakened-tests.test.ts`, which runs `uv lock` in a scratch copy of a
+  small project. The first run needs a network to fetch that project's packages.
+
+## Leftovers from the nstack template
+
+The repository still carries the automation of the nstack template, which is being retired.
+[`docs/nstack-retirement.md`](docs/nstack-retirement.md) lists the remaining steps. Until they
+are done:
+
+- Keep the `review` and `Risk gate` workflows disabled in the repository's Actions settings. The
+  `review` workflow can merge or close a pull request by itself.
+- Files listed in `.board/template.json`, among them `tsconfig.json` and `eslint.config.ts`, are
+  pinned: `checks/template.test.ts` fails when any of them changes.
+- A new prose file (`.md`, `.txt` and the like) must be listed under `proseFiles` in
+  `.board/project.json`, or `checks/repository.test.ts` fails.

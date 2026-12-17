@@ -5,6 +5,7 @@
 	"proseFiles": [
 		".board/builder-notes.md",
 		".github/risk/rules.txt",
+		"AGENTS.md",
 		"README.md",
 		"data/dogfood/religion/manifest.md",
 		"design/HANDOFF.md",
