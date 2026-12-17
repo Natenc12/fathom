@@ -1,0 +1,198 @@
+import type {
+	AskView,
+	Citation,
+	ClassesView,
+	ImportProgress,
+	ImportView,
+	SavedReply,
+	SourceView,
+} from "../contract.ts";
+
+export const hydrology = "Hydrology";
+
+export const library: ClassesView = {
+	shown: "classes",
+	classes: [
+		{
+			name: hydrology,
+			files: [
+				{ filename: "watershed-notes.pdf", length: "12 pages" },
+				{ filename: "groundwater-week-5.pptx", length: "18 slides" },
+			],
+		},
+		{ name: "Medieval Trade", files: [] },
+		{ name: "Cell Biology", files: [{ filename: "cell-structure.pdf", length: "20 pages" }] },
+	],
+};
+
+export const emptyLibrary: ClassesView = { shown: "classes", classes: [] };
+
+export const notesPage3: Citation = {
+	number: 1,
+	passageId: "p-7f3a91",
+	file: "watershed-notes.pdf",
+	unit: "page",
+	pageOrSlide: 3,
+};
+
+export const slide7: Citation = {
+	number: 2,
+	passageId: "p-c20e44",
+	file: "groundwater-week-5.pptx",
+	unit: "slide",
+	pageOrSlide: 7,
+};
+
+export const notesPage9: Citation = {
+	number: 1,
+	passageId: "p-0b9d12",
+	file: "watershed-notes.pdf",
+	unit: "page",
+	pageOrSlide: 9,
+};
+
+const savedReply = {
+	askedAt: "2026-12-14T19:05:00-05:00",
+	understoodAs: null,
+	nothingMatched: false,
+	gaps: [],
+	uncheckedBecause: [],
+	answeredBy: "the free stand-in model (standin-1), which does not really read",
+};
+
+export const grounded: SavedReply = {
+	...savedReply,
+	question: "What is base flow?",
+	state: "GROUNDED",
+	heading: "answered from your files.",
+	answer:
+		"Base flow is the part of a stream's flow that comes from groundwater seeping into the channel, not from recent rain [1]. It is what keeps a river running through dry weeks [2].",
+	citations: [notesPage3, slide7],
+};
+
+export const partial: SavedReply = {
+	...savedReply,
+	question: "How is it measured?",
+	understoodAs: "How is base flow measured?",
+	state: "PARTIAL",
+	heading: "partly answered from your files; some of the question is not covered.",
+	answer:
+		"Base flow is estimated by splitting a stream hydrograph into quick flow and base flow [1]. Your notes also mention a tracer method [3].",
+	citations: [notesPage9],
+	gaps: ["Which instruments are used to measure base flow in the field."],
+};
+
+export const refusal: SavedReply = {
+	...savedReply,
+	question: "Who first described the water cycle?",
+	state: "REFUSAL",
+	heading: "not answered, because your files for this class do not cover it.",
+	answer: "",
+	citations: [],
+	nothingMatched: true,
+};
+
+export const flagged: SavedReply = {
+	...savedReply,
+	question: "What is a losing stream?",
+	state: "INTEGRITY_FLAGGED",
+	heading: "the answer's sources could not be checked, so do not rely on it.",
+	answer: "A losing stream gives water to the ground beneath its bed [1].",
+	citations: [notesPage3],
+	uncheckedBecause: ["cited label(s) S4 were not in the 3 sources provided"],
+};
+
+export function answered(reply: SavedReply, conversation = 4): AskView {
+	return { shown: "answered", className: hydrology, conversation, notice: null, reply };
+}
+
+export const notSaved: AskView = {
+	shown: "unsaved",
+	className: hydrology,
+	notice: "Search by meaning is off, so keyword search was used.",
+	reply: grounded,
+	message: "The answer could not be saved to your library. It is shown here, but it will not be kept.",
+};
+
+export const askProblem: AskView = {
+	shown: "problem",
+	message:
+		"Claude did not answer: your Claude login has expired. Sign in again with `claude` in Terminal, then ask again.",
+};
+
+export const page3: SourceView = {
+	shown: "source",
+	className: hydrology,
+	passageId: notesPage3.passageId,
+	file: notesPage3.file,
+	unit: "page",
+	pageOrSlide: 3,
+	pageCount: 12,
+	before: "3  Stream flow and its parts\n\nA hydrograph shows a stream's discharge over time.\n",
+	marked:
+		"Base flow is the part of stream flow that comes from\ngroundwater seeping into the channel, not from recent\nrain or snowmelt.",
+	after: "\n\nQuick flow is the fast response to a storm:\nit rises and falls within hours or days.",
+};
+
+export const slide7Source: SourceView = {
+	shown: "source",
+	className: hydrology,
+	passageId: slide7.passageId,
+	file: slide7.file,
+	unit: "slide",
+	pageOrSlide: 7,
+	pageCount: 18,
+	before: "",
+	marked: "Why rivers keep running\n•  Groundwater feeds the stream between storms\n•  Base flow carries rivers through dry weeks",
+	after: "",
+};
+
+export const page9Missing: SourceView = {
+	shown: "missing",
+	className: hydrology,
+	passageId: notesPage9.passageId,
+	message: "This passage is no longer in Hydrology. Its file may have been removed or imported again.",
+};
+
+const lab = "/Users/student/Course files/rivers-lab.pdf";
+const scan = "/Users/student/Course files/field-photos.pptx";
+
+export const mixedImport: ImportProgress[] = [
+	{ batch: 1, step: "started", file: lab },
+	{ batch: 1, step: "read", file: lab, unit: "page", number: 1, of: 6 },
+	{ batch: 1, step: "read", file: lab, unit: "page", number: 2, of: 6 },
+	{ batch: 1, step: "started", file: scan },
+];
+
+export const mixedImportEnds: ImportProgress[] = [
+	{
+		batch: 1,
+		step: "finished",
+		file: lab,
+		imported: true,
+		message: "Imported rivers-lab.pdf (6 pages).",
+		length: "6 pages",
+	},
+	{
+		batch: 1,
+		step: "finished",
+		file: scan,
+		imported: false,
+		message:
+			"field-photos.pptx has no text the tutor can search; it is probably a scan or made only of pictures. Use a version with text you can select, or run text recognition (OCR) on it first.",
+		length: null,
+	},
+];
+
+export const mixedImportDone: ImportView = {
+	shown: "done",
+	className: hydrology,
+	files: [
+		{ file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages)." },
+		{
+			file: scan,
+			imported: false,
+			message: "field-photos.pptx has no text the tutor can search; it is probably a scan or made only of pictures.",
+		},
+	],
+};
