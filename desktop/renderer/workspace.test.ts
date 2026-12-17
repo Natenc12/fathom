@@ -111,10 +111,19 @@ test("C empty and working states: the library opening, an empty library, and a c
 	assert.match(texts(only(withClass(view(medieval), "materials"))), /No material yet/);
 });
 
-test("C add material: files are asked for the chosen class, each file shows its reading progress, and a mixed import says which failed and why", () => {
+test("C add material: chosen files are imported into the chosen class, cancelling the choice ends the wait, each file shows its reading progress, and a mixed import says which failed and why", () => {
 	const asked = run(inHydrology, clicked(button(view(inHydrology), "Add material")));
-	assert.deepEqual(asked.requests, [{ call: "chooseFiles", className: "Hydrology", batch: 1 }]);
+	assert.deepEqual(asked.requests, [{ call: "chooseFiles" }]);
 	assert.match(texts(view(asked.workspace)), /Choose PDF or PowerPoint files to add…/);
+
+	const paths = ["/Users/student/Course files/rivers-lab.pdf", "/Users/student/Course files/field-photos.pptx"];
+	assert.deepEqual(run(asked.workspace, { kind: "chose", paths }).requests, [
+		{ call: "importFiles", className: "Hydrology", paths, batch: 1 },
+	]);
+	const cancelled = run(asked.workspace, { kind: "chose", paths: [] });
+	assert.deepEqual(cancelled.requests, []);
+	assert.doesNotMatch(texts(view(cancelled.workspace)), /Choose PDF or PowerPoint files/);
+	assert.match(texts(only(withClass(view(cancelled.workspace), "materials"))), /watershed-notes\.pdf/);
 
 	const reading = run(asked.workspace, ...given.mixedImport.map((progress): Message => ({ kind: "progress", progress })), {
 		kind: "progress",
