@@ -5,6 +5,7 @@
 	"proseFiles": [
 		".board/builder-notes.md",
 		".github/risk/rules.txt",
+		"AGENTS.md",
 		"README.md",
 		"data/dogfood/religion/manifest.md",
 		"design/HANDOFF.md",
@@ -50,6 +51,7 @@
 		"design/pre-mortem.md",
 		"design/requirements.md",
 		"design/roadmap.md",
+		"docs/nstack-retirement.md",
 		"docs/vision.md",
 		"eval/FINDINGS.md"
 	],
