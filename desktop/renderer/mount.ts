@@ -11,6 +11,8 @@ interface PageText {
 
 interface PageElement {
 	readonly id: string;
+	readonly tagName: string;
+	readonly textContent: string | null;
 	scrollTop: number;
 	value?: string;
 	setAttribute: (name: string, value: string) => void;
@@ -38,6 +40,11 @@ export type Send = (request: Request, reply: (message: Message) => void) => void
 
 type Dispatch = (message: Message) => void;
 
+interface Held {
+	control: string;
+	at: number;
+}
+
 const clearedOnSend: Partial<Record<Message["kind"], string>> = { ask: "question", make: "name" };
 
 function typedFields(within: PageElement): [string, string][] {
@@ -45,6 +52,25 @@ function typedFields(within: PageElement): [string, string][] {
 		const name = field.getAttribute("name");
 		return name === null || field.value === undefined ? [] : [[name, field.value]];
 	});
+}
+
+const controls = "button, input, textarea";
+
+function controlOf(element: PageElement): string {
+	return `${element.tagName} ${element.getAttribute("name") ?? element.getAttribute("aria-label") ?? element.textContent ?? ""}`;
+}
+
+function sameControls(root: PageRoot, control: string): PageElement[] {
+	return [...root.querySelectorAll(controls)].filter((each) => controlOf(each) === control);
+}
+
+function heldBy(root: PageRoot, element: PageElement | null): Held | undefined {
+	if (element === null) {
+		return undefined;
+	}
+	const control = controlOf(element);
+	const at = sameControls(root, control).indexOf(element);
+	return at < 0 ? undefined : { control, at };
 }
 
 function build(page: PageDocument, node: Node, dispatch: Dispatch): PageElement {
@@ -68,10 +94,10 @@ function build(page: PageDocument, node: Node, dispatch: Dispatch): PageElement 
 	return made;
 }
 
-function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined): void {
+function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, owed: Held | undefined): Held | undefined {
 	const scrolled = [...root.querySelectorAll("[id]")].map((each): [string, number] => [each.id, each.scrollTop]);
 	const typed = typedFields(root);
-	const focused = root.ownerDocument.activeElement?.getAttribute("name") ?? null;
+	const held = heldBy(root, root.ownerDocument.activeElement) ?? owed;
 	const cleared = message === undefined ? undefined : clearedOnSend[message.kind];
 	root.replaceChildren(build(root.ownerDocument, view(now), dispatch));
 	for (const [id, top] of scrolled) {
@@ -86,42 +112,44 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			found.value = value;
 		}
 	}
-	if (focused !== null) {
-		root.querySelector(`[name="${focused}"]`)?.focus({ preventScroll: true });
-	}
+	const regained = held === undefined ? undefined : sameControls(root, held.control)[held.at];
+	regained?.focus({ preventScroll: true });
+	const stillOwed = regained !== undefined && regained.getAttribute("disabled") !== null ? held : undefined;
 	switch (message?.kind) {
 		case "open":
 			root.querySelector('.cite[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
-			return;
+			root.querySelector(".back")?.focus({ preventScroll: true });
+			return undefined;
 		case "source":
 			root.querySelector(".row.marked")?.scrollIntoView({ block: "center" });
-			return;
+			return stillOwed;
 		case "ask":
 		case "asked":
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "nearest" });
-			return;
+			return stillOwed;
 		case "back": {
 			const returnTo = root.querySelector("[data-return]");
 			returnTo?.focus({ preventScroll: true });
 			returnTo?.scrollIntoView({ block: "center" });
-			return;
+			return undefined;
 		}
 		default:
-			return;
+			return stillOwed;
 	}
 }
 
 export function mount(root: PageRoot, send: Send): Dispatch {
 	let now = opening;
+	let owed: Held | undefined;
 	const dispatch: Dispatch = (message) => {
 		const step = update(now, message);
 		now = step.workspace;
-		draw(root, now, dispatch, message);
+		owed = draw(root, now, dispatch, message, owed);
 		if (step.request !== undefined) {
 			send(step.request, dispatch);
 		}
 	};
-	draw(root, now, dispatch, undefined);
+	owed = draw(root, now, dispatch, undefined, owed);
 	send({ call: "listClasses" }, dispatch);
 	return dispatch;
 }
