@@ -35,8 +35,9 @@ request, or a line in the vision.
 
 - Never open `~/tutor.sqlite3`, the owner's real library. Never print or read `.env`; the tutor
   reads its settings only from the shell.
-- Before any `tutor` command, test run or drive, export these, each as its own command, with your
-  own scratch folder:
+- Before any `tutor` command, search model fetch, test run or drive, export these, each as its own
+  command, with your own scratch folder. Without `GCT_MODEL_DIR`, the model fetch writes into the
+  owner's own app folder:
 
   ```sh
   export GCT_PROVIDERS=standin
@@ -72,7 +73,7 @@ CI runs the Python checks (`.github/workflows/ci.yml`) and the TypeScript checks
 
 ```sh
 uv sync --extra dev
-uv run python -m gct.search.model   # once: the local search model (about 91 MB, needs a network)
+uv run python -m gct.search.model   # once per GCT_MODEL_DIR: about 91 MB, needs a network
 uv run ruff check
 uv run ruff format --check .
 uv run mypy

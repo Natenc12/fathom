@@ -6,8 +6,7 @@ a pin on the template's own files and a check for weakened tests. Changes now la
 ordinary branches, pull requests, an independent review and the owner's own merge
 ([`AGENTS.md`](../AGENTS.md)), so that automation is being retired.
 
-This page lists the steps in order; step 1 is done. Delete the page in the change that finishes
-the list.
+This page lists what is left to do, in order. Delete it in the change that finishes the list.
 
 ## What stays
 
@@ -26,21 +25,22 @@ the list.
 
 ## Before any push or pull request
 
-1. Done: the `review` workflow (`.github/workflows/review.yml`) and the `Risk gate` workflow
-   (`.github/workflows/risk-gate.yml`) are disabled in the repository's Actions settings. Keep
-   them disabled until step 4 deletes them. If `review` were enabled again, every non-draft pull
-   request would get a Claude review on the owner's token. One that closes an issue labelled
-   `ready`, has at most 300 counted lines, passes its checks and draws no review findings would be
-   merged by the workflow itself, and editing such an issue would start the review again. Draft
-   pull requests skip `review`; `Risk gate`, if enabled again, labels drafts too.
+1. Keep the `review` workflow (`.github/workflows/review.yml`) and the `Risk gate` workflow
+   (`.github/workflows/risk-gate.yml`) disabled in the repository's Actions settings, as they are
+   now, until step 4 deletes them. Before any push, confirm that both still read disabled. If
+   `review` were enabled again, every non-draft pull request would get a Claude review on the
+   owner's token. One that closes an issue labelled `ready`, has at most 300 counted lines, passes
+   its checks and draws no review findings would be merged by the workflow itself, and editing
+   such an issue would start the review again. Draft pull requests skip `review`; `Risk gate`, if
+   enabled again, labels drafts too.
 
 ## The retirement change
 
-One pull request, made after step 1, covers steps 2 to 11.
+One pull request, made while step 1 holds, covers steps 2 to 11.
 
 2. Move the desktop checks into CI. Add a `desktop` job to `ci.yml` that runs on
-   `[self-hosted, factory-mac-pr]` with `contents: read` and actions pinned to commit SHAs, like
-   the `check` job. It sets up Node 26 and runs `npm ci`, `npx tsc --noEmit`,
+   `[self-hosted, factory-mac-pr]` with `contents: read`, `timeout-minutes: 10` and actions pinned
+   to commit SHAs, like the `check` job. It sets up Node 26 and runs `npm ci`, `npx tsc --noEmit`,
    `npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config` and
    `node checks/run-tests.ts` with `TMPDIR` set to the runner's temporary folder. Then delete
    `.github/workflows/check.yml`.
@@ -79,10 +79,14 @@ to stay.
 
 ## After the retirement change merges
 
-These are repository settings, which only the owner can change.
+Each step here needs the owner's yes. Steps 12, 14 and 16 are GitHub writes that can be made
+through the owner's sign-in once the owner agrees. Revoking the Claude token in step 12 and the
+check in step 13 need the owner in person: the token was made in the owner's Claude account, and
+the API cannot read the rules on this plan.
 
 12. Delete the repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, which only the `review` workflow
-    used, and `OPENAI_API_KEY`, which nothing uses. Revoke the Claude token where it was made.
+    used, and `OPENAI_API_KEY`, which nothing uses. The owner revokes the Claude token where it
+    was made.
 13. `risk-gate.yml` says the `risk-gate` check is required on `main` by a classic branch rule and
     by a ruleset named "main — CI gate". A private repository on GitHub's free plan does not
     enforce either, and the API cannot show whether they still exist. Look in Settings → Rules →
@@ -94,8 +98,9 @@ These are repository settings, which only the owner can change.
 15. Leave the `ready`, `needs-owner` and `risk:*` labels as they are. Nothing acts on them once the
     workflows are gone.
 16. Optional, later: unregister the self-hosted runners of the trusted pool (`factory-mac`), which
-    only the retired workflows use. Keep the pull-request pool (`factory-mac-pr`) for CI, or move
-    CI to GitHub-hosted runners so that pull-request code no longer runs on the owner's Mac.
+    only the retired workflows use. Removing the runner software from the Mac afterwards needs an
+    administrator there. Keep the pull-request pool (`factory-mac-pr`) for CI, or move CI to
+    GitHub-hosted runners so that pull-request code no longer runs on the owner's Mac.
 
 ## Decisions for the owner
 
