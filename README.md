@@ -12,11 +12,12 @@ subscription. It is not a service, and it does not offer Claude to anyone else.
 
 The tutor gets its answers from Claude through the Claude Agent SDK, using the Claude login
 already on the machine. It has no sign-in screen of its own and needs no API key. Today it runs
-as a Terminal command (`uv run tutor`, below); a desktop window is planned
+as a Terminal command (`uv run tutor`, below). A first desktop window opens and lists your
+classes; the rest of the window is being built
 ([#216](https://github.com/Natenc12/grounded-class-tutor/issues/216)).
 
-The code is public, but if you clone it, you run it on your own responsibility, with your own
-account. This is a statement of intended use, not legal advice.
+The repository is private. If you have access and run the code, you run it on your own
+responsibility, with your own account. This is a statement of intended use, not legal advice.
 
 ## Status
 
@@ -30,8 +31,10 @@ files, PDF and PowerPoint files are imported into it, and answers come from Clau
 login, all through the `tutor` command (see Local setup). Stage 2 has removed the hosted web app:
 the web client, the HTTP API, the job queue and worker, Postgres and the OpenAI provider are gone.
 Search combines keyword search with search by meaning, which runs on a free local model
-([#282](https://github.com/Natenc12/grounded-class-tutor/issues/282)). The desktop window is
-planned; #216 lists the stages.
+([#282](https://github.com/Natenc12/grounded-class-tutor/issues/282)). The desktop window has
+started: `npm run desktop` opens an Electron window that starts the tutor in the background and
+lists your classes. Importing, asking, saved conversations and the source view are not in the
+window yet; #216 lists the stages.
 
 **Before the move: the hosted web app (history).** These slices were built for the hosted app.
 Stage 2 removed their web, queue and database code; the grounding core they proved (the Grounder,
@@ -51,17 +54,15 @@ the file reader and chunker, and the eval scoring) is still in use.
 - **Slice 4 (client): not finished.** The React client only got as far as a typed API client and a
   placeholder page.
 
-[The ready frontier](https://github.com/Natenc12/grounded-class-tutor/issues?q=is%3Aopen+label%3Aready)
-tracks what's ready to pick up — the board is the single writer for that, so this file doesn't
-restate it.
-
-#216 has the live build sequence. [`design/roadmap.md`](design/roadmap.md) is the original plan for
-the hosted app, kept as history.
+Changes land through ordinary branches and pull requests. Each pull request gets an independent
+review, and the owner merges it by hand once CI is green; [`AGENTS.md`](AGENTS.md) has the rules
+and the checks. #216 has the live build sequence. [`design/roadmap.md`](design/roadmap.md) is the
+original plan for the hosted app, kept as history.
 
 ## Local setup
 
 Prereqs: Python 3.14 and [uv](https://docs.astral.sh/uv/). For real answers, a Claude login on this
-Mac.
+Mac. For the desktop window and the TypeScript checks, Node 26 and npm.
 
 ```sh
 # 1. Python deps. --extra dev brings the Claude Agent SDK, pytest and ruff; a bare
@@ -79,6 +80,15 @@ uv run tutor ask Hydrology "What is base flow?"
 # 4. See your classes and their files, and check the library is sound.
 uv run tutor list
 uv run tutor check
+
+# 5. Come back to a conversation: list them, show one again, or ask a follow-up in it.
+uv run tutor conversations Hydrology
+uv run tutor show Hydrology 1
+uv run tutor ask Hydrology "How is it measured?" --in 1
+
+# 6. The desktop window, which so far lists your classes.
+npm ci
+npm run desktop
 ```
 
 - `uv run tutor` on its own lists the commands; `uv run tutor ask --help` explains one.
@@ -100,14 +110,17 @@ uv run tutor check
   preparation and says nothing.
 - Settings come only from the shell environment; nothing reads a `.env` file.
 
-The checks the merge check runs, all free: none calls Claude or any other answer model. The drive
-and the tests that search by meaning need the local search model, so fetch it first (step 2
-above). Without it the drive fails and those tests skip; the merge check sets
-`GCT_REQUIRE_MODEL=1`, which makes them fail instead.
+The checks CI runs, all free: none calls Claude or any other answer model. The drive and the
+tests that search by meaning need the local search model, so fetch it first (step 2 above).
+Without it the drive fails and those tests skip; CI sets `GCT_REQUIRE_MODEL=1`, which makes them
+fail instead.
 
 ```sh
 uv run ruff check
 uv run ruff format --check .
+uv run mypy
+uv run python tools/type_escapes.py --base "$(git merge-base origin/main HEAD)"
 uv run python tools/drive.py      # the whole tutor on the stand-in model and a throwaway library
 uv run pytest -m "not live"       # `live` tests call Claude on your login; run them only by hand
+npm ci && npm run check           # the desktop code: tsc, eslint and the node tests in checks/
 ```
