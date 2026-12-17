@@ -4,7 +4,7 @@ import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { chosenFiles, Helper, LibraryCalls, unfinished, type Outcome } from "./main-helper.ts";
+import { chosenFiles, Helper, LibraryCalls, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
 import { notOurPage, pageCalls, type PageEvent } from "./main-page.ts";
 import { bridgeName, channels, type ImportProgress, type ImportStep, type SavedReply } from "./preload-bridge.ts";
 
@@ -18,10 +18,18 @@ interface Sent {
 
 class StandInHelper {
 	readonly sent: Sent[] = [];
+	readonly #answerAtOnce: Outcome | undefined;
+
+	constructor(answerAtOnce?: Outcome) {
+		this.#answerAtOnce = answerAtOnce;
+	}
 
 	request(fields: Record<string, unknown>, onProgress?: (progress: Progress) => void) {
 		return new Promise<Outcome>((answer) => {
 			this.sent.push({ fields, progress: onProgress ?? (() => undefined), answer });
+			if (this.#answerAtOnce !== undefined) {
+				answer(this.#answerAtOnce);
+			}
 		});
 	}
 
@@ -543,7 +551,7 @@ test("any other reply that breaks the contract becomes a problem in the unfinish
 });
 
 test("every page call is refused from any other page or with malformed arguments, and import progress goes back to the calling page with its batch", async () => {
-	const helper = new StandInHelper();
+	const helper = new StandInHelper({ stopped: stoppedWorking });
 	const toPage: unknown[][] = [];
 	const from = (url: string | null): PageEvent => ({
 		senderFrame: url === null ? null : { url },
