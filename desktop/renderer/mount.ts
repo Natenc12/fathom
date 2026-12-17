@@ -9,12 +9,18 @@ interface PageText {
 	readonly data: string;
 }
 
+type Direction = "forward" | "backward" | "none";
+
 interface PageElement {
 	readonly id: string;
 	readonly tagName: string;
 	readonly textContent: string | null;
 	scrollTop: number;
 	value?: string;
+	readonly selectionStart?: number | null;
+	readonly selectionEnd?: number | null;
+	readonly selectionDirection?: Direction | null;
+	setSelectionRange?: (start: number, end: number, direction: Direction) => void;
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (type: "click" | "submit", listener: (event: PageEvent) => void) => void;
@@ -45,6 +51,13 @@ interface Held {
 	at: number;
 }
 
+interface Caret {
+	start: number;
+	end: number;
+	direction: Direction;
+	top: number;
+}
+
 const clearedOnSend: Partial<Record<Message["kind"], string>> = { ask: "question", make: "name" };
 
 function typedFields(within: PageElement): [string, string][] {
@@ -73,6 +86,15 @@ function heldBy(root: PageRoot, element: PageElement | null): Held | undefined {
 	return at < 0 ? undefined : { control, at };
 }
 
+function caretIn(element: PageElement | null): Caret | undefined {
+	const start = element?.selectionStart;
+	const end = element?.selectionEnd;
+	if (element === null || typeof start !== "number" || typeof end !== "number") {
+		return undefined;
+	}
+	return { start, end, direction: element.selectionDirection ?? "none", top: element.scrollTop };
+}
+
 function build(page: PageDocument, node: Node, dispatch: Dispatch): PageElement {
 	const made = page.createElement(node.tag);
 	for (const [name, value] of Object.entries(node.attrs)) {
@@ -97,7 +119,10 @@ function build(page: PageDocument, node: Node, dispatch: Dispatch): PageElement 
 function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, owed: Held | undefined): Held | undefined {
 	const scrolled = [...root.querySelectorAll("[id]")].map((each): [string, number] => [each.id, each.scrollTop]);
 	const typed = typedFields(root);
-	const held = heldBy(root, root.ownerDocument.activeElement) ?? owed;
+	const active = root.ownerDocument.activeElement;
+	const mine = heldBy(root, active);
+	const held = mine ?? owed;
+	const caret = mine === undefined ? undefined : caretIn(active);
 	const cleared = message === undefined ? undefined : clearedOnSend[message.kind];
 	root.replaceChildren(build(root.ownerDocument, view(now), dispatch));
 	for (const [id, top] of scrolled) {
@@ -114,6 +139,10 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	}
 	const regained = held === undefined ? undefined : sameControls(root, held.control)[held.at];
 	regained?.focus({ preventScroll: true });
+	if (regained !== undefined && caret !== undefined) {
+		regained.setSelectionRange?.(caret.start, caret.end, caret.direction);
+		regained.scrollTop = caret.top;
+	}
 	const stillOwed = regained !== undefined && regained.getAttribute("disabled") !== null ? held : undefined;
 	switch (message?.kind) {
 		case "open":
