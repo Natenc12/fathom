@@ -16,8 +16,8 @@ as a Terminal command (`uv run tutor`, below). A first desktop window opens and 
 classes; the rest of the window is being built
 ([#216](https://github.com/Natenc12/grounded-class-tutor/issues/216)).
 
-The repository is private. If you have access and run the code, you run it on your own
-responsibility, with your own account. This is a statement of intended use, not legal advice.
+The repository is public. If you run the code, you run it on your own responsibility, with your
+own account. This is a statement of intended use, not legal advice.
 
 ## Status
 
