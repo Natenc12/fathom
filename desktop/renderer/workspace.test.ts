@@ -221,6 +221,19 @@ test("C ask: the question shows at once with a working reply, the class and conv
 	assert.match(texts(second), /Your notes also mention a tracer method \[3\]\./);
 });
 
+test("C answer paragraphs: an answer the helper sends in two paragraphs shows as two paragraphs, each keeping its citation links", () => {
+	const answer = only(nodes(view(afterAnswers(given.twoParagraphs)), (each) => each.tag === "article"));
+	const paragraphs = withClass(answer, "text");
+	assert.deepEqual(paragraphs.map(texts), [
+		"Base flow is the part of stream flow that comes from groundwater seeping into the channel, not from recent rain or snowmelt 1.",
+		"Quick flow is the fast response to a storm: it rises and falls within hours or days 1. Between storms, groundwater keeps the river running 2.",
+	]);
+	assert.deepEqual(paragraphs.map((paragraph) => cites(paragraph).map((each) => each.attrs["aria-label"])), [
+		["Source 1: watershed-notes.pdf, page 3"],
+		["Source 1: watershed-notes.pdf, page 3", "Source 2: groundwater-week-5.pptx, slide 7"],
+	]);
+});
+
 test("C partial, refusal and failed states: each kind of answer says plainly what it is", () => {
 	const shown = view(afterAnswers(given.partial, given.refusal, given.flagged));
 	const [partly, refused, unchecked] = nodes(shown, (each) => each.tag === "article");

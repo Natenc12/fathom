@@ -331,8 +331,8 @@ function citeButton(now: Workspace, citation: Citation, reply: number): Node {
 	});
 }
 
-function linked(now: Workspace, reply: SavedReply, index: number): Child[] {
-	return reply.answer.split(/\[(\d+)\]/).map((piece, at) => {
+function linked(now: Workspace, paragraph: string, reply: SavedReply, index: number): Child[] {
+	return paragraph.split(/\[(\d+)\]/).map((piece, at) => {
 		if (at % 2 === 0) {
 			return piece;
 		}
@@ -355,7 +355,10 @@ function replyView(now: Workspace, reply: SavedReply, index: number): Node {
 			{ class: `answer state-${reply.state.toLowerCase()}` },
 			h("p", { class: "label" }, stateLabels[reply.state]),
 			reply.understoodAs !== null && h("p", { class: "muted" }, `Understood as: ${reply.understoodAs}`),
-			reply.answer !== "" && h("p", { class: "text" }, ...linked(now, reply, index)),
+			...reply.answer
+				.split(/\n\s*\n/)
+				.filter((paragraph) => paragraph.trim() !== "")
+				.map((paragraph) => h("p", { class: "text" }, ...linked(now, paragraph, reply, index))),
 			reply.state === "REFUSAL" && h("p", {}, "Your files for this class do not cover this, so the tutor does not guess."),
 			reply.nothingMatched && h("p", {}, "No passage in your materials matched this question."),
 			listed("Not covered by your materials:", reply.gaps),

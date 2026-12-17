@@ -70,6 +70,16 @@ export const grounded: SavedReply = {
 	citations: [notesPage3, slide7],
 };
 
+export const twoParagraphs: SavedReply = {
+	...savedReply,
+	question: "How is base flow different from quick flow?",
+	state: "GROUNDED",
+	heading: "answered from your files.",
+	answer:
+		"Base flow is the part of stream flow that comes from groundwater seeping into the channel, not from recent rain or snowmelt [1].\n\nQuick flow is the fast response to a storm: it rises and falls within hours or days [1]. Between storms, groundwater keeps the river running [2].",
+	citations: [notesPage3, slide7],
+};
+
 export const partial: SavedReply = {
 	...savedReply,
 	question: "How is it measured?",
