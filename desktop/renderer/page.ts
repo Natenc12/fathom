@@ -1,57 +1,56 @@
-import type { ClassesView, TutorBridge } from "../preload-bridge.ts";
-
-interface PageElement {
-	textContent: string | null;
-	replaceChildren: (...children: PageElement[]) => void;
-}
+import type { TutorBridge } from "./contract.ts";
+import { mount } from "./mount.ts";
+import type { PageRoot, Send } from "./mount.ts";
 
 declare const document: {
-	getElementById: (id: string) => PageElement | null;
-	createElement: (tag: "p" | "ul" | "li") => PageElement;
+	getElementById: (id: string) => PageRoot | null;
 };
 
 declare const tutor: TutorBridge;
 
-const noClassesYet = "You have no classes yet.";
-
-const area = document.getElementById("classes");
-
-function paragraph(text: string): PageElement {
-	const shown = document.createElement("p");
-	shown.textContent = text;
-	return shown;
-}
-
-function list(names: string[]): PageElement {
-	const shown = document.createElement("ul");
-	shown.replaceChildren(
-		...names.map((name) => {
-			const item = document.createElement("li");
-			item.textContent = name;
-			return item;
-		}),
-	);
-	return shown;
-}
-
-function show(view: ClassesView): void {
-	if (view.shown === "classes") {
-		const names = view.classes.map((each) => each.name);
-		area?.replaceChildren(names.length === 0 ? paragraph(noClassesYet) : list(names));
-		return;
+const perform: Send = (request, reply) => {
+	switch (request.call) {
+		case "listClasses":
+			void tutor.listClasses().then((view) => {
+				reply({ kind: "classes", view });
+			});
+			return;
+		case "addClass":
+			void tutor.addClass(request.name).then((view) => {
+				reply({ kind: "made", view });
+			});
+			return;
+		case "chooseFiles":
+			void tutor.chooseFiles().then((paths) => {
+				reply({ kind: "chose", paths });
+			});
+			return;
+		case "importFiles":
+			void tutor.importFiles(request.className, request.paths, request.batch).then((view) => {
+				reply({ kind: "imported", view });
+			});
+			return;
+		case "ask":
+			void tutor.ask(request.className, request.question, request.conversation).then((view) => {
+				reply({ kind: "asked", view });
+			});
+			return;
+		case "openSource":
+			void tutor.openSource(request.className, request.passageId).then((view) => {
+				reply({ kind: "source", view });
+			});
+			return;
 	}
-	area?.replaceChildren(paragraph(view.message));
+};
+
+const root = document.getElementById("app");
+
+if (root !== null) {
+	const dispatch = mount(root, perform);
+	tutor.onImportProgress((progress) => {
+		dispatch({ kind: "progress", progress });
+	});
+	tutor.onHelperStopped((message) => {
+		dispatch({ kind: "stopped", message });
+	});
 }
-
-let helperStopped = false;
-
-tutor.onHelperStopped((message) => {
-	helperStopped = true;
-	show({ shown: "stopped", message });
-});
-
-void tutor.listClasses().then((classes) => {
-	if (!helperStopped) {
-		show(classes);
-	}
-});
