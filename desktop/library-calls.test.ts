@@ -1,0 +1,609 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
+import path from "node:path";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+import { chosenFiles, Helper, LibraryCalls, unfinished, type Outcome } from "./main-helper.ts";
+import { notOurPage, pageCalls, type PageEvent } from "./main-page.ts";
+import { bridgeName, channels, type ImportProgress, type ImportStep, type SavedReply } from "./preload-bridge.ts";
+
+type Progress = Record<string, unknown>;
+
+interface Sent {
+	fields: Record<string, unknown>;
+	progress: (progress: Progress) => void;
+	answer: (outcome: Outcome) => void;
+}
+
+class StandInHelper {
+	readonly sent: Sent[] = [];
+
+	request(fields: Record<string, unknown>, onProgress?: (progress: Progress) => void) {
+		return new Promise<Outcome>((answer) => {
+			this.sent.push({ fields, progress: onProgress ?? (() => undefined), answer });
+		});
+	}
+
+	ops(): unknown[] {
+		return this.sent.map((each) => each.fields["op"]);
+	}
+
+	answer(position: number, ok: boolean, result: unknown, error: string | null = null): void {
+		this.sent[position]?.answer({ reply: { ok, result, error } });
+	}
+}
+
+const listed = {
+	classes: [
+		{
+			name: "Hydrology",
+			files: [
+				{ filename: "hydrology-notes.pdf", page_count: 4, unit: "page", length: "4 pages" },
+				{ filename: "one-slide.pptx", page_count: 1, unit: "slide", length: "1 slide" },
+			],
+		},
+	],
+};
+
+const shownClasses = {
+	shown: "classes",
+	classes: [
+		{
+			name: "Hydrology",
+			files: [
+				{ filename: "hydrology-notes.pdf", length: "4 pages" },
+				{ filename: "one-slide.pptx", length: "1 slide" },
+			],
+		},
+	],
+};
+
+const keywordOnly =
+	"Search by meaning is off because the search model is not installed, so keyword search was used. To turn it on, run: uv run python -m gct.search.model";
+const standIn = "the free stand-in model (standin-quoted-sentence-v1), which does not really read";
+const baseFlowPassage = "05e0f7aa5da581dd9b27dc987e682ae5c019645ee23bcbaaa1b9bb16ff308f9f";
+const firstGaugePassage = "922857d8038d25034e42995968158c518e64036e63e10f559aa7e9b603697373";
+const middleGaugePassage = "e9600a5fd4ef7f8ca300ac10675c88a807adbe9cab330c5da91b931199db3514";
+
+const baseFlowExchange = {
+	question: "What is base flow?",
+	asked_at: "2026-12-17T22:51:40.835070+00:00",
+	understood_as: null,
+	state: "GROUNDED",
+	heading: "answered from your files.",
+	nothing_matched: false,
+	answer: "The base flow of a river is the part of its flow fed by groundwater. [1]",
+	citations: [
+		{ number: 1, label: "S1", passage_id: baseFlowPassage, file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2 },
+	],
+	unchecked_because: [],
+	sources: [{ numbers: [1], file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2 }],
+	gaps: [],
+	answered_by: standIn,
+};
+
+const baseFlowReply: SavedReply = {
+	question: "What is base flow?",
+	askedAt: "2026-12-17T22:51:40.835070+00:00",
+	understoodAs: null,
+	state: "GROUNDED",
+	heading: "answered from your files.",
+	nothingMatched: false,
+	answer: "The base flow of a river is the part of its flow fed by groundwater. [1]",
+	citations: [{ number: 1, passageId: baseFlowPassage, file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2 }],
+	gaps: [],
+	uncheckedBecause: [],
+	answeredBy: standIn,
+};
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("making a class writes it and a fresh list to the helper together, and answers with both", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+
+	const made = calls.addClass("Hydrology");
+
+	assert.deepEqual(
+		helper.sent.map((each) => each.fields),
+		[{ op: "add-class", name: "Hydrology" }, { op: "list" }],
+	);
+	helper.answer(0, true, { class: "Hydrology", new_library: false });
+	helper.answer(1, true, listed);
+	assert.deepEqual(await made, { shown: "made", name: "Hydrology", classes: shownClasses });
+	const listing = calls.listClasses();
+	helper.answer(2, true, listed);
+	assert.deepEqual(await listing, shownClasses);
+});
+
+test("a class the library refuses comes back with the helper's own words", async () => {
+	const helper = new StandInHelper();
+	const refusal =
+		"There is already a class called 'Hydrology'. Names that differ only in capital letters are too easy to mix up; choose another name.";
+
+	const made = new LibraryCalls(helper).addClass("hydrology");
+	helper.answer(0, false, {}, refusal);
+	helper.answer(1, true, listed);
+
+	assert.deepEqual(await made, { shown: "problem", message: refusal });
+});
+
+test("an import passes on each step the helper reports, refusals in the helper's own words, and only pages and slides as units", async () => {
+	const helper = new StandInHelper();
+	const steps: ImportStep[] = [];
+	const refusal = "notes.txt is not a PDF or PowerPoint (.pptx) file. Save or export it as a PDF, then import that.";
+
+	const imported = new LibraryCalls(helper).importFiles("Hydrology", ["/a.pdf", "/notes.txt"], (step) => {
+		steps.push(step);
+	});
+	await settled();
+	const [sent] = helper.sent;
+	assert.ok(sent);
+	assert.deepEqual(sent.fields, { op: "import", class: "Hydrology", files: ["/a.pdf", "/notes.txt"] });
+	const progress = { id: 1, type: "progress" };
+	sent.progress({ ...progress, step: "started", file: "/a.pdf" });
+	sent.progress({ ...progress, step: "read", file: "/a.pdf", unit: "page", number: 1, of: 4 });
+	sent.progress({ ...progress, step: "read", file: "/a.pdf", unit: "chapter", number: 2, of: 4 });
+	sent.progress({ ...progress, step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages).", length: "4 pages" });
+	sent.progress({ ...progress, step: "finished", file: "/notes.txt", imported: false, message: refusal, length: null });
+	helper.answer(
+		0,
+		false,
+		{
+			class: "Hydrology",
+			files: [
+				{ file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages)." },
+				{ file: "/notes.txt", imported: false, message: refusal },
+			],
+		},
+		refusal,
+	);
+
+	assert.equal((await imported).shown, "done");
+	assert.deepEqual(steps, [
+		{ step: "started", file: "/a.pdf" },
+		{ step: "read", file: "/a.pdf", unit: "page", number: 1, of: 4 },
+		{ step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages).", length: "4 pages" },
+		{ step: "finished", file: "/notes.txt", imported: false, message: refusal, length: null },
+	]);
+});
+
+test("an import with a refused file comes back done with each file's outcome, not as a problem", async () => {
+	const helper = new StandInHelper();
+	const missing = "/Users/student/Desktop/missing.pdf";
+	const refusal = `There is no file at ${missing}. Check the file's name and folder, then try again; you can drag the file from Finder onto Terminal to type its path.`;
+
+	const imported = new LibraryCalls(helper).importFiles(
+		"Hydrology",
+		["/Users/student/Desktop/hydrology-notes.pdf", "/Users/student/Desktop/field-trip.pptx", missing],
+		() => undefined,
+	);
+	await settled();
+	helper.answer(
+		0,
+		false,
+		{
+			class: "Hydrology",
+			files: [
+				{ file: "/Users/student/Desktop/hydrology-notes.pdf", imported: true, message: "Imported hydrology-notes.pdf (4 pages)." },
+				{ file: "/Users/student/Desktop/field-trip.pptx", imported: true, message: "Imported field-trip.pptx (2 slides)." },
+				{ file: missing, imported: false, message: refusal },
+			],
+		},
+		refusal,
+	);
+
+	assert.deepEqual(await imported, {
+		shown: "done",
+		className: "Hydrology",
+		files: [
+			{ file: "/Users/student/Desktop/hydrology-notes.pdf", imported: true, message: "Imported hydrology-notes.pdf (4 pages)." },
+			{ file: "/Users/student/Desktop/field-trip.pptx", imported: true, message: "Imported field-trip.pptx (2 slides)." },
+			{ file: missing, imported: false, message: refusal },
+		],
+	});
+});
+
+test("an import into a class the library cannot find comes back with the helper's own words", async () => {
+	const helper = new StandInHelper();
+	const refusal = "There is no class called 'Geology' in this library. Its classes are: Hydrology.";
+
+	const imported = new LibraryCalls(helper).importFiles("Geology", ["/a.pdf"], () => undefined);
+	await settled();
+	helper.answer(0, false, {}, refusal);
+
+	assert.deepEqual(await imported, { shown: "problem", message: refusal });
+});
+
+test("a second import, in any class, waits until the first ends, and nothing slips between a class and its list", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+
+	const first = calls.importFiles("Hydrology", ["/a.pdf"], () => undefined);
+	const second = calls.importFiles("Geology", ["/b.pdf"], () => undefined);
+	await settled();
+	assert.deepEqual(helper.ops(), ["import"]);
+
+	void calls.addClass("Botany");
+	helper.answer(0, true, { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }] });
+	assert.deepEqual(await first, {
+		shown: "done",
+		className: "Hydrology",
+		files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }],
+	});
+	await settled();
+
+	assert.deepEqual(helper.ops(), ["import", "add-class", "list", "import"]);
+	assert.equal(helper.sent[3]?.fields["class"], "Geology");
+	helper.answer(3, true, { class: "Geology", files: [{ file: "/b.pdf", imported: true, message: "Imported b.pdf (1 page)." }] });
+	assert.deepEqual(await second, {
+		shown: "done",
+		className: "Geology",
+		files: [{ file: "/b.pdf", imported: true, message: "Imported b.pdf (1 page)." }],
+	});
+});
+
+test("the helper process's progress lines reach the request they belong to, before its reply", async () => {
+	const standInProcess = `
+		const lines = require("node:readline").createInterface({ input: process.stdin });
+		lines.on("line", (line) => {
+			const { id } = JSON.parse(line);
+			const say = (message) => process.stdout.write(JSON.stringify({ id, ...message }) + "\\n");
+			say({ type: "progress", step: "started", file: "/a.pdf" });
+			say({ type: "progress", step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page).", length: "1 page" });
+			say({ type: "reply", ok: true, result: { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }] }, error: null });
+		});
+	`;
+	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname }, () => undefined);
+	const steps: ImportStep[] = [];
+	try {
+		const imported = await new LibraryCalls(helper).importFiles("Hydrology", ["/a.pdf"], (step) => {
+			steps.push(step);
+		});
+		assert.deepEqual(imported, {
+			shown: "done",
+			className: "Hydrology",
+			files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }],
+		});
+		assert.deepEqual(steps, [
+			{ step: "started", file: "/a.pdf" },
+			{ step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page).", length: "1 page" },
+		]);
+	} finally {
+		await helper.stop();
+	}
+});
+
+test("the file picker asks for one or more PDF and PowerPoint files, and a cancel chooses none", async () => {
+	const asked: unknown[] = [];
+	const picked = await chosenFiles((options) => {
+		asked.push(options);
+		return Promise.resolve({ canceled: false, filePaths: ["/a.pdf", "/b.pptx"] });
+	});
+	const cancelled = await chosenFiles(() => Promise.resolve({ canceled: true, filePaths: ["/a.pdf"] }));
+
+	assert.deepEqual(picked, ["/a.pdf", "/b.pptx"]);
+	assert.deepEqual(cancelled, []);
+	assert.deepEqual(asked, [
+		{
+			properties: ["openFile", "multiSelections"],
+			filters: [{ name: "PDF and PowerPoint", extensions: ["pdf", "pptx"] }],
+		},
+	]);
+});
+
+test("the preload gives the page only the ten named calls, each on its own channel", async () => {
+	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
+	const invoked: unknown[][] = [];
+	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
+	const electron = {
+		contextBridge: {
+			exposeInMainWorld: (name: string, value: Record<string, (...args: unknown[]) => unknown>) => {
+				exposed[name] = value;
+			},
+		},
+		ipcRenderer: {
+			invoke: (...args: unknown[]) => {
+				invoked.push(args);
+				return Promise.resolve("answered");
+			},
+			on: (channel: string, listener: (event: unknown, value: unknown) => void) => {
+				listened[channel] = listener;
+			},
+		},
+	};
+	const source = stripTypeScriptTypes(readFileSync(path.join(import.meta.dirname, "preload.ts"), "utf8"));
+	runInNewContext(source, { require: (name: string) => (name === "electron" ? electron : undefined) });
+
+	assert.deepEqual(Object.keys(exposed), [bridgeName]);
+	const bridge = exposed[bridgeName] ?? {};
+	assert.deepEqual(Object.keys(bridge).sort(), [
+		"addClass",
+		"ask",
+		"chooseFiles",
+		"importFiles",
+		"listClasses",
+		"listConversations",
+		"onHelperStopped",
+		"onImportProgress",
+		"openSource",
+		"showConversation",
+	]);
+	assert.equal(await bridge["listClasses"]?.(), "answered");
+	await bridge["addClass"]?.("Hydrology");
+	await bridge["chooseFiles"]?.();
+	await bridge["importFiles"]?.("Hydrology", ["/a.pdf"], 7);
+	await bridge["listConversations"]?.("Hydrology");
+	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
+	await bridge["showConversation"]?.("Hydrology", 1);
+	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
+	assert.deepEqual(invoked, [
+		["tutor:list-classes"],
+		["tutor:add-class", "Hydrology"],
+		["tutor:choose-files"],
+		["tutor:import-files", "Hydrology", ["/a.pdf"], 7],
+		["tutor:list-conversations", "Hydrology"],
+		["tutor:ask", "Hydrology", "What is base flow?", null],
+		["tutor:show-conversation", "Hydrology", 1],
+		["tutor:open-source", "Hydrology", baseFlowPassage],
+	]);
+	const heard: unknown[] = [];
+	bridge["onImportProgress"]?.((progress: unknown) => heard.push(progress));
+	bridge["onHelperStopped"]?.((message: unknown) => heard.push(message));
+	listened[channels.importProgress]?.({ sender: "main" }, { step: "started", file: "/a.pdf", batch: 7 });
+	listened[channels.helperStopped]?.({ sender: "main" }, "The tutor lost touch with your library.");
+	assert.deepEqual(heard, [
+		{ step: "started", file: "/a.pdf", batch: 7 },
+		"The tutor lost touch with your library.",
+	]);
+});
+
+test("an answered ask comes back with its class, conversation, notice and numbered citations with passage IDs", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+
+	const asked = calls.ask("Hydrology", "What is base flow?", null);
+	void calls.ask("Hydrology", "How is it measured?", 1);
+	helper.answer(0, true, { conversation: 1, class: "Hydrology", notice: keywordOnly, ...baseFlowExchange });
+
+	assert.deepEqual(
+		helper.sent.map((each) => each.fields),
+		[
+			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
+			{ op: "ask", class: "Hydrology", question: "How is it measured?", conversation: 1 },
+		],
+	);
+	assert.deepEqual(await asked, {
+		shown: "answered",
+		className: "Hydrology",
+		conversation: 1,
+		notice: keywordOnly,
+		reply: baseFlowReply,
+	});
+});
+
+test("an answer the library could not save comes back unsaved, with the reply and the helper's words", async () => {
+	const helper = new StandInHelper();
+	const notSaved = "The question and its answer were not saved: the disk is full.";
+
+	const asked = new LibraryCalls(helper).ask("Hydrology", "What is base flow?", null);
+	helper.answer(0, false, { class: "Hydrology", notice: null, ...baseFlowExchange }, notSaved);
+
+	assert.deepEqual(await asked, {
+		shown: "unsaved",
+		className: "Hydrology",
+		notice: null,
+		reply: baseFlowReply,
+		message: notSaved,
+	});
+});
+
+test("a failed ask comes back as a problem in the helper's exact words", async () => {
+	const helper = new StandInHelper();
+	const failure =
+		"ERROR: no answer.\n\nClaude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.\n\n" +
+		keywordOnly;
+
+	const asked = new LibraryCalls(helper).ask("Hydrology", "What is base flow?", null);
+	helper.answer(0, false, {}, failure);
+
+	assert.deepEqual(await asked, { shown: "problem", message: failure });
+});
+
+test("a class's conversations come back numbered, with when each started, its count of questions and its first question", async () => {
+	const helper = new StandInHelper();
+
+	const listing = new LibraryCalls(helper).listConversations("Hydrology");
+	helper.answer(0, true, {
+		class: "Hydrology",
+		conversations: [
+			{ number: 1, started_at: "2026-12-17T22:51:40+00:00", questions: 2, first_question: "What is base flow?" },
+		],
+	});
+
+	assert.deepEqual(helper.sent[0]?.fields, { op: "conversations", class: "Hydrology" });
+	assert.deepEqual(await listing, {
+		shown: "conversations",
+		className: "Hydrology",
+		conversations: [{ number: 1, startedAt: "2026-12-17T22:51:40+00:00", questions: 2, firstQuestion: "What is base flow?" }],
+	});
+});
+
+test("a shown conversation keeps each reply's citations, two on one page each with its own passage", async () => {
+	const helper = new StandInHelper();
+	const gauge = (number: number, passage: string) => ({
+		number,
+		label: `S${String(number)}`,
+		passage_id: passage,
+		file: "gauge-log.pdf",
+		unit: "page",
+		page_or_slide: 1,
+	});
+	const saved = (question: string, answer: string, citations: ReturnType<typeof gauge>[]) => ({
+		...baseFlowExchange,
+		question,
+		answer,
+		citations,
+		sources: [{ numbers: citations.map((each) => each.number), file: "gauge-log.pdf", unit: "page", page_or_slide: 1 }],
+	});
+	const cited = (number: number, passageId: string) => ({ number, passageId, file: "gauge-log.pdf", unit: "page", pageOrSlide: 1 });
+	const first = "Gauge 0 on the Tamar read 1.0 metres at dawn. [1]";
+	const both = "Gauge 0 on the Tamar read 1.0 metres at dawn. [1] Gauge 21 on the Tamar read 2.1 metres at dawn. [2]";
+
+	const shown = new LibraryCalls(helper).showConversation("Rivers", 1);
+	helper.answer(0, true, {
+		class: "Rivers",
+		conversation: 1,
+		exchanges: [
+			saved("What did gauge 0 read?", first, [gauge(1, firstGaugePassage)]),
+			saved("And gauge 21?", both, [gauge(1, firstGaugePassage), gauge(2, middleGaugePassage)]),
+		],
+	});
+
+	assert.deepEqual(helper.sent[0]?.fields, { op: "show", class: "Rivers", number: 1 });
+	assert.deepEqual(await shown, {
+		shown: "conversation",
+		className: "Rivers",
+		conversation: 1,
+		replies: [
+			{ ...baseFlowReply, question: "What did gauge 0 read?", answer: first, citations: [cited(1, firstGaugePassage)] },
+			{
+				...baseFlowReply,
+				question: "And gauge 21?",
+				answer: both,
+				citations: [cited(1, firstGaugePassage), cited(2, middleGaugePassage)],
+			},
+		],
+	});
+});
+
+test("an opened source comes back split around its passage; a missing one keeps the helper's words and a malformed one gets the unfinished wording", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const missing = "That passage is not in this class; it may have been deleted.";
+	const page = {
+		class: "Hydrology",
+		passage: baseFlowPassage,
+		file: "hydrology-notes.pdf",
+		unit: "page",
+		page_or_slide: 2,
+		page_count: 4,
+		before: "Rivers keep flowing in dry weeks. ",
+		marked: "The base flow of a river\nis the part of its flow fed by groundwater.",
+		after: " Gauges record it after rain ends.\n",
+	};
+
+	const opened = calls.openSource("Hydrology", baseFlowPassage);
+	const gone = calls.openSource("Rivers", baseFlowPassage);
+	const broken = calls.openSource("Hydrology", baseFlowPassage);
+	helper.answer(0, true, page);
+	helper.answer(1, false, { class: "Rivers", passage: baseFlowPassage, missing: true }, missing);
+	helper.answer(2, true, { ...page, page_count: "4" });
+
+	assert.deepEqual(helper.sent[0]?.fields, { op: "source", class: "Hydrology", passage: baseFlowPassage });
+	assert.deepEqual(await opened, {
+		shown: "source",
+		className: "Hydrology",
+		passageId: baseFlowPassage,
+		file: "hydrology-notes.pdf",
+		unit: "page",
+		pageOrSlide: 2,
+		pageCount: 4,
+		before: "Rivers keep flowing in dry weeks. ",
+		marked: "The base flow of a river\nis the part of its flow fed by groundwater.",
+		after: " Gauges record it after rain ends.\n",
+	});
+	assert.deepEqual(await gone, { shown: "missing", className: "Rivers", passageId: baseFlowPassage, message: missing });
+	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
+});
+
+test("any other reply that breaks the contract becomes a problem in the unfinished wording", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const withoutPassage = { number: 1, label: "S1", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2 };
+
+	const views = [
+		calls.ask("Hydrology", "What is base flow?", null),
+		calls.ask("Hydrology", "What is base flow?", null),
+		calls.listConversations("Hydrology"),
+		calls.showConversation("Hydrology", 1),
+		calls.importFiles("Hydrology", ["/a.pdf"], () => undefined),
+	];
+	helper.answer(0, true, { conversation: 1, class: "Hydrology", notice: null, ...baseFlowExchange, citations: [withoutPassage] });
+	helper.answer(1, true, { conversation: 1, class: "Hydrology", notice: null, ...baseFlowExchange, state: "ERROR" });
+	helper.answer(2, true, { class: "Hydrology", conversations: [{ number: "1", started_at: "2026-12-17T22:51:40+00:00", questions: 1, first_question: "What is base flow?" }] });
+	helper.answer(3, true, { class: "Hydrology", conversation: 1, exchanges: null });
+	await settled();
+	helper.answer(4, true, { class: "Hydrology", files: [{ file: "/a.pdf", imported: true }] });
+
+	for (const view of await Promise.all(views)) {
+		assert.deepEqual(view, { shown: "problem", message: unfinished });
+	}
+});
+
+test("every page call is refused from any other page or with malformed arguments, and import progress goes back to the calling page with its batch", async () => {
+	const helper = new StandInHelper();
+	const toPage: unknown[][] = [];
+	const from = (url: string | null): PageEvent => ({
+		senderFrame: url === null ? null : { url },
+		sender: {
+			isDestroyed: () => false,
+			send: (channel: string, progress: ImportProgress) => {
+				toPage.push([channel, progress]);
+			},
+		},
+	});
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve(["/a.pdf"]));
+	const wellFormed: Record<string, unknown[]> = {
+		[channels.listClasses]: [],
+		[channels.addClass]: ["Hydrology"],
+		[channels.chooseFiles]: [],
+		[channels.importFiles]: ["Hydrology", ["/a.pdf"], 7],
+		[channels.listConversations]: ["Hydrology"],
+		[channels.ask]: ["Hydrology", "What is base flow?", null],
+		[channels.showConversation]: ["Hydrology", 1],
+		[channels.openSource]: ["Hydrology", baseFlowPassage],
+	};
+	const malformed: Record<string, unknown[]> = {
+		[channels.addClass]: [7],
+		[channels.importFiles]: ["Hydrology", "/a.pdf", 7],
+		[channels.listConversations]: [null],
+		[channels.ask]: ["Hydrology", "What is base flow?", "1"],
+		[channels.showConversation]: ["Hydrology", 1.5],
+		[channels.openSource]: ["Hydrology", 7],
+	};
+
+	assert.deepEqual(Object.keys(calls).sort(), Object.keys(wellFormed).sort());
+	for (const [channel, call] of Object.entries(calls)) {
+		const args = wellFormed[channel] ?? [];
+		for (const url of ["https://example.com/", "tutor://other/", "file:///Users/student/page.html", null]) {
+			await assert.rejects(call(from(url), ...args), { message: notOurPage }, `${channel} from ${String(url)}`);
+		}
+		const wrong = malformed[channel];
+		if (wrong !== undefined) {
+			await assert.rejects(call(from("tutor://app/"), ...wrong), /needs/, `${channel} with ${JSON.stringify(wrong)}`);
+		}
+	}
+	assert.deepEqual(helper.ops(), []);
+
+	for (const [channel, call] of Object.entries(calls)) {
+		void call(from("tutor://app/"), ...(wellFormed[channel] ?? []));
+	}
+	await settled();
+	assert.deepEqual(
+		helper.sent.map((each) => each.fields),
+		[
+			{ op: "list" },
+			{ op: "add-class", name: "Hydrology" },
+			{ op: "list" },
+			{ op: "conversations", class: "Hydrology" },
+			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
+			{ op: "show", class: "Hydrology", number: 1 },
+			{ op: "source", class: "Hydrology", passage: baseFlowPassage },
+			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
+		],
+	);
+	helper.sent[7]?.progress({ id: 8, type: "progress", step: "started", file: "/a.pdf" });
+	assert.deepEqual(toPage, [[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }]]);
+});
