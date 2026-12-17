@@ -75,14 +75,11 @@ which is still not *proven faithful* — see caveat).  **Rigor:** Deep (ADR 0001
 - **Spike Pass 2 — tune:** full bake-off (chunking, k, embedder, generator) on a representative corpus,
   scored against the grown eval file; provisional defaults → evidence-backed choices.
 
-## Working the issue board
-The board runs on labels:
-- **`needs-triage`**: captured, not yet reviewed with the owner. Don't pick these up.
-- **`ready`**: signed off by the owner, clearly defined, nothing blocking. Only these are pickable.
-- **`blocked`**: signed off, but waiting on another issue first. Leave it until that issue closes.
-- **`in-progress`**: someone is working the ticket. Add it when you start; one claim at a time.
-
-Issues closed at triage get `duplicate` or `wontfix`.
+## How changes land
+Each change gets its own branch and one pull request, an independent review, and a merge the owner
+makes by hand once CI is green; [`AGENTS.md`](../AGENTS.md) has the rules and the checks. The
+issue labels from the old board (`needs-triage`, `ready`, `blocked`, `in-progress`) are left as
+they are, and nothing acts on them.
 
 ## Readiness gate ✅  (all true → handoff valid)
 - [x] **No load-bearing design questions left open.** PM-1 (eval scoring rule) was the last one →

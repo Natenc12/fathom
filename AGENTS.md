@@ -63,13 +63,15 @@ request, or a line in the vision.
 
 `checks/repository.test.ts` fails when any of these is tracked: `.env` files, `auth.json`,
 `*-credentials.json`, SQLite files (`*.sqlite`, `*.sqlite3`), anything under `data/staging/`, and
-anything under `data/dogfood/` except its `manifest.md` files. Real course files stay on the
-owner's Mac.
+anything under `data/dogfood/` except its `manifest.md` files. `.gitignore` also keeps SQLite
+files (`*.sqlite`, `*.sqlite3` and their `-journal` files) from being staged. Real course files
+stay on the owner's Mac.
 
 ## Checks before a pull request
 
-CI runs the Python checks (`.github/workflows/ci.yml`) and the TypeScript checks
-(`.github/workflows/check.yml`). Run both sets first. None of them calls Claude.
+CI (`.github/workflows/ci.yml`) runs three jobs: `check`, the Python checks; `desktop`, the
+TypeScript checks; and, on pull requests only, `weakened-tests`. Run the first two sets below
+first. None of them calls Claude.
 
 ```sh
 uv sync --extra dev
@@ -91,16 +93,22 @@ npm run check                       # tsc, eslint and the node tests in checks/
   recorded replies, so they cost nothing.
 - `npm run check` runs `checks/weakened-tests.test.ts`, which runs `uv lock` in a scratch copy of a
   small project. The first run needs a network to fetch that project's packages.
+- The `weakened-tests` job runs `checks/weakened-tests.ts` against the pull request's base. It
+  fails when the change deletes a test that exists on `main`, or edits or moves one so that it no
+  longer catches a broken version of the code it caught there. Weakening or deleting a test is the
+  owner's choice: bring such a change to the owner rather than working around the check. It reads
+  its settings, which keep `live` tests out, from `checks/weakened-tests.json` on the base. To see
+  its verdict before pushing, after `uv sync --extra dev` and `npm ci`, run
+  `node checks/weakened-tests.ts "$(git merge-base origin/main HEAD)"`. It compares the working
+  tree with that commit.
 
-## Leftovers from the nstack template
+## What is left of the nstack template
 
-The repository still carries the automation of the nstack template, which is being retired.
-[`docs/nstack-retirement.md`](docs/nstack-retirement.md) lists the remaining steps. Until they
-are done:
+The template's reviewer, merge gate, risk label, file pin and board settings are gone. Its
+weakened-test check stays, as the `weakened-tests` job above.
+[`docs/nstack-retirement.md`](docs/nstack-retirement.md) lists the steps left on GitHub, each of
+which needs the owner's yes.
 
-- Keep the `review` and `Risk gate` workflows disabled in the repository's Actions settings. The
+- Leave the `review` and `Risk gate` workflows disabled in the repository's Actions settings, even
+  now that their files are gone from `main`: branches cut before then still carry them, and the
   `review` workflow can merge or close a pull request by itself.
-- Files listed in `.board/template.json`, among them `tsconfig.json` and `eslint.config.ts`, are
-  pinned: `checks/template.test.ts` fails when any of them changes.
-- A new prose file (`.md`, `.txt` and the like) must be listed under `proseFiles` in
-  `.board/project.json`, or `checks/repository.test.ts` fails.
