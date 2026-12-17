@@ -12,9 +12,9 @@ subscription. It is not a service, and it does not offer Claude to anyone else.
 
 The tutor gets its answers from Claude through the Claude Agent SDK, using the Claude login
 already on the machine. It has no sign-in screen of its own and needs no API key. Today it runs
-as a Terminal command (`uv run tutor`, below). A first desktop window opens and lists your
-classes; the rest of the window is being built
-([#216](https://github.com/Natenc12/grounded-class-tutor/issues/216)).
+as a Terminal command (`uv run tutor`, below). A first desktop window opens the study workspace:
+make a class, add its files, ask, and open the page or slide an answer cites; the rest of the
+window is being built ([#216](https://github.com/Natenc12/grounded-class-tutor/issues/216)).
 
 The repository is public. If you run the code, you run it on your own responsibility, with your
 own account. This is a statement of intended use, not legal advice.
@@ -33,8 +33,10 @@ the web client, the HTTP API, the job queue and worker, Postgres and the OpenAI 
 Search combines keyword search with search by meaning, which runs on a free local model
 ([#282](https://github.com/Natenc12/grounded-class-tutor/issues/282)). The desktop window has
 started: `npm run desktop` opens an Electron window that starts the tutor in the background and
-lists your classes. Importing, asking, saved conversations and the source view are not in the
-window yet; #216 lists the stages.
+shows the study workspace. In it you make a class, add PDF and PowerPoint files and watch each
+one being read, and ask questions. A follow-up joins the same saved conversation, and a citation
+number opens its page or slide with the passage marked. The window does not list past
+conversations yet; `uv run tutor conversations` does. #216 lists the stages.
 
 **Before the move: the hosted web app (history).** These slices were built for the hosted app.
 Stage 2 removed their web, queue and database code; the grounding core they proved (the Grounder,
@@ -86,7 +88,7 @@ uv run tutor conversations Hydrology
 uv run tutor show Hydrology 1
 uv run tutor ask Hydrology "How is it measured?" --in 1
 
-# 6. The desktop window, which so far lists your classes.
+# 6. The desktop window: the same classes, files, questions and cited pages.
 npm ci
 npm run desktop
 ```
