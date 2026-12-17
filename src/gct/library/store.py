@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 import uuid
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
@@ -249,11 +249,12 @@ def _unused_copy_path(library: Path, version: int) -> Path:
     return candidate
 
 
-def _save_copy(library: Path, version: int) -> Path:
+def _save_copy(library: Path, version: int, closed_after_the_transaction: ExitStack) -> Path:
     copy = _unused_copy_path(library, version)
     partial = copy.with_name(f"{copy.name}.partial")
     try:
-        with library.open("rb") as source, partial.open("wb") as target:
+        source = closed_after_the_transaction.enter_context(library.open("rb"))
+        with partial.open("wb") as target:
             shutil.copyfileobj(source, target)
             target.flush()
             os.fsync(target.fileno())
@@ -383,10 +384,13 @@ class Library:
         copy: Path | None = None
         upgraded: Upgrade | None = None
         try:
-            with self._transaction(f"The upgrade of {self.path} did not finish"):
+            with (
+                ExitStack() as closed_after_the_transaction,
+                self._transaction(f"The upgrade of {self.path} did not finish"),
+            ):
                 if self._stamp()[1] == version:
                     try:
-                        copy = _save_copy(self.path, schema.VERSION)
+                        copy = _save_copy(self.path, schema.VERSION, closed_after_the_transaction)
                     except OSError as exc:
                         raise UpgradeError(
                             f"{self.path} was not upgraded, because a copy of it could not be "
