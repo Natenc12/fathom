@@ -38,6 +38,7 @@ function performOne(request: Request, reply: (message: Message) => void): void {
 			void tutor.setLook(request.choice).then((view) => {
 				reply({ kind: "looked", view });
 			});
+			return;
 		case "startListening":
 			void tutor.startListening().catch(() => {
 				reply({ kind: "heard", heard: { heard: "unavailable", message: "Voice input could not start. Try again, or type your question." } });
