@@ -352,7 +352,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the fifteen named calls, each on its own channel", async () => {
+test("the preload gives the page only the seventeen named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -381,6 +381,7 @@ test("the preload gives the page only the fifteen named calls, each on its own c
 		"addClass",
 		"ask",
 		"chooseFiles",
+		"courseMap",
 		"importFiles",
 		"listClasses",
 		"listConversations",
@@ -393,6 +394,7 @@ test("the preload gives the page only the fifteen named calls, each on its own c
 		"setLook",
 		"showConversation",
 		"status",
+		"thumbnails",
 	]);
 	assert.equal(await bridge["listClasses"]?.(), "answered");
 	await bridge["addClass"]?.("Hydrology");
@@ -402,6 +404,8 @@ test("the preload gives the page only the fifteen named calls, each on its own c
 	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
+	await bridge["courseMap"]?.("Hydrology");
+	await bridge["thumbnails"]?.("Hydrology", "watershed-notes.pdf", [3, 4]);
 	await bridge["status"]?.();
 	await bridge["look"]?.();
 	await bridge["setLook"]?.("dark");
@@ -414,6 +418,8 @@ test("the preload gives the page only the fifteen named calls, each on its own c
 		["tutor:ask", "Hydrology", "What is base flow?", null],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
+		["tutor:course-map", "Hydrology"],
+		["tutor:thumbnails", "Hydrology", "watershed-notes.pdf", [3, 4]],
 		["tutor:status"],
 		["tutor:look"],
 		["tutor:set-look", "dark"],
@@ -735,6 +741,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.ask]: ["Hydrology", "What is base flow?", null],
 		[channels.showConversation]: ["Hydrology", 1],
 		[channels.openSource]: ["Hydrology", baseFlowPassage],
+		[channels.courseMap]: ["Hydrology"],
+		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, 4]],
 		[channels.status]: [],
 		[channels.look]: [],
 		[channels.setLook]: ["light"],
@@ -746,6 +754,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.ask]: ["Hydrology", "What is base flow?", "1"],
 		[channels.showConversation]: ["Hydrology", 1.5],
 		[channels.openSource]: ["Hydrology", 7],
+		[channels.courseMap]: [null],
+		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, "4"]],
 		[channels.setLook]: ["purple"],
 	};
 
@@ -778,14 +788,69 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
 			{ op: "show", class: "Hydrology", number: 1 },
 			{ op: "source", class: "Hydrology", passage: baseFlowPassage },
+			{ op: "map", class: "Hydrology" },
+			{ op: "thumbnails", class: "Hydrology", file: "watershed-notes.pdf", pages: [3, 4] },
 			{ op: "status" },
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[8]?.progress({ id: 8, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[10]?.progress({ id: 10, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[4]?.progress({ id: 5, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],
 		[channels.askStage, { stage: "writing" }],
 	]);
+});
+
+test("the course map turns the helper's topics and links into what the window shows, and refuses a map that breaks the contract", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const topic = { id: "0-0", title: "Watershed basics", first_page: 1, last_page: 2, pages: [{ page: 1, passage: "p-a1" }, { page: 2, passage: null }], pages_cited: 1, questions: 2 };
+	const map = {
+		class: "Hydrology",
+		files: [{ filename: "hydrology-notes.pdf", unit: "page", page_count: 4, topics: [topic] }],
+		links: [{ from: "0-0", to: "1-0", page: 2 }],
+	};
+
+	const good = calls.courseMap("Hydrology");
+	const noPages = calls.courseMap("Hydrology");
+	const gone = calls.courseMap("Rivers");
+	helper.answer(0, true, map);
+	helper.answer(1, true, { ...map, files: [{ ...map.files[0], topics: [{ ...topic, pages_cited: "1" }] }] });
+	helper.answer(2, false, undefined, "There is no class called Rivers.");
+
+	assert.deepEqual(helper.sent[0]?.fields, { op: "map", class: "Hydrology" });
+	assert.deepEqual(await good, {
+		shown: "map",
+		className: "Hydrology",
+		files: [
+			{
+				filename: "hydrology-notes.pdf",
+				unit: "page",
+				pageCount: 4,
+				topics: [{ id: "0-0", title: "Watershed basics", firstPage: 1, lastPage: 2, pages: [{ page: 1, passage: "p-a1" }, { page: 2, passage: null }], pagesCited: 1, questions: 2 }],
+			},
+		],
+		links: [{ from: "0-0", to: "1-0", page: 2 }],
+	});
+	assert.deepEqual(await noPages, { shown: "problem", message: unfinished });
+	assert.deepEqual(await gone, { shown: "problem", message: "There is no class called Rivers." });
+});
+
+test("page pictures for a topic come back as WebP data the window can draw, and a picture that is not base64 WebP data is refused", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const shown = calls.thumbnails("Hydrology", "hydrology-notes.pdf", [1, 2]);
+	const wrong = calls.thumbnails("Hydrology", "hydrology-notes.pdf", [1]);
+	helper.answer(0, true, { thumbnails: [{ page: 1, width: 160, height: 120, data: "AAAA" }] });
+	helper.answer(1, true, { thumbnails: [{ page: 1, width: 160, height: 120, data: "not base64!" }] });
+
+	assert.deepEqual(helper.sent[0]?.fields, { op: "thumbnails", class: "Hydrology", file: "hydrology-notes.pdf", pages: [1, 2] });
+	assert.deepEqual(await shown, {
+		shown: "thumbnails",
+		className: "Hydrology",
+		file: "hydrology-notes.pdf",
+		thumbnails: [{ page: 1, width: 160, height: 120, src: "data:image/webp;base64,AAAA" }],
+	});
+	assert.deepEqual(await wrong, { shown: "problem", message: unfinished });
 });

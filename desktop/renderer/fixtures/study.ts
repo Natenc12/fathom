@@ -6,6 +6,9 @@ import type {
 	ConversationView,
 	ImportProgress,
 	ImportView,
+	MapFile,
+	MapTopic,
+	MapView,
 	SavedReply,
 	SourceView,
 } from "../contract.ts";
@@ -310,4 +313,44 @@ export const cellBiologyConversation1: ConversationView = {
 export const noConversation: ConversationView = {
 	shown: "problem",
 	message: "There is no conversation 4 in Hydrology. See its conversations with:\n  uv run tutor conversations Hydrology",
+};
+
+const knownPassages: Record<string, string> = {
+	"watershed-notes.pdf:3": "p-7f3a91",
+	"watershed-notes.pdf:9": "p-0b9d12",
+	"groundwater-week-5.pptx:7": "p-c20e44",
+};
+
+function topic(file: string, id: string, title: string, first: number, last: number, cited: { pages: number; questions: number } = { pages: 0, questions: 0 }): MapTopic {
+	const pages = Array.from({ length: last - first + 1 }, (_each, at) => ({ page: first + at, passage: knownPassages[`${file}:${String(first + at)}`] ?? `p-${id}-${String(first + at)}` }));
+	return { id, title, firstPage: first, lastPage: last, pages, pagesCited: cited.pages, questions: cited.questions };
+}
+
+const notes: MapFile = {
+	filename: "watershed-notes.pdf",
+	unit: "page",
+	pageCount: 12,
+	topics: [
+		topic("watershed-notes.pdf", "0-0", "Watershed basics", 1, 4, { pages: 1, questions: 2 }),
+		topic("watershed-notes.pdf", "0-1", "Infiltration", 5, 8),
+		topic("watershed-notes.pdf", "0-2", "Runoff and hydrographs", 9, 12),
+	],
+};
+
+const groundwater: MapFile = {
+	filename: "groundwater-week-5.pptx",
+	unit: "slide",
+	pageCount: 18,
+	topics: [
+		topic("groundwater-week-5.pptx", "1-0", "Aquifers", 1, 6),
+		topic("groundwater-week-5.pptx", "1-1", "Base flow", 7, 12, { pages: 1, questions: 2 }),
+		topic("groundwater-week-5.pptx", "1-2", "Pumping and drawdown", 13, 18),
+	],
+};
+
+export const hydrologyMap: MapView = {
+	shown: "map",
+	className: hydrology,
+	files: [notes, groundwater],
+	links: [{ from: "0-2", to: "1-1", page: 10 }],
 };
