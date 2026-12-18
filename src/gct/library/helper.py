@@ -316,8 +316,6 @@ class Helper:
 
 
 def _no_chosen_file(file: Path) -> str:
-    # The window's paths come from its file dialog, so the command line's advice to check a typed
-    # path or drag the file onto Terminal does not fit here.
     return (
         f"There is no file at {file}. It may have been moved, renamed or deleted since you chose "
         "it; add it again from where it is now."
