@@ -1096,7 +1096,7 @@ test("voice input (brief): the question box has a microphone beside send, and pr
 	assert.equal(only(withClass(note, "meter")).attrs["style"], "--level: 0.6");
 	assert.equal(micButton(live.workspace).attrs["aria-pressed"], "true");
 	assert.equal(micButton(live.workspace).attrs["aria-label"], "Ask by voice");
-	assert.equal(only(withClass(micButton(live.workspace), "icon")).children.length, 1);
+	assert.deepEqual(only(withClass(micButton(live.workspace), "icon")), only(withClass(micButton(inHydrology), "icon")));
 });
 
 test("voice input (brief): pressing the microphone again, or Esc, stops listening, and Esc does nothing when not listening", () => {
