@@ -202,6 +202,14 @@ test("refused class name: the store's refusal shows beside the name field, not a
 	assert.match(texts(only(withClass(view(stopped), "banner"))), /The tutor stopped\./);
 });
 
+test("class list problem (old intent): a library that cannot list its classes shows the helper's words on Home, apart from the search warning", () => {
+	const words = "There is no library at /Users/someone/Fathom Data/library.sqlite3.";
+	const broken = run(opening, { kind: "classes", view: { shown: "problem", message: words } }).workspace;
+	const withSearch = run(broken, { kind: "status", view: { shown: "problem", message: "Search is not ready." } }).workspace;
+	assert.deepEqual(withClass(view(withSearch), "trouble").map(texts), [words]);
+	assert.deepEqual(withClass(view(withSearch), "banner").map(texts), ["Search is not ready."]);
+});
+
 test("header (brief): the open tab shows its name, the other tab only has a tooltip with its shortcut, and Review and Map are not offered yet", () => {
 	const ask = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Ask"));
 	const files = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Files"));

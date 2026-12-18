@@ -461,6 +461,7 @@ function homeScreen(now: Workspace): Node {
 				{ class: "column wide" },
 				h("h2", { class: "page-title" }, none ? "Make your first class" : "Your classes"),
 				now.classes === undefined && status("working", "Opening your library…"),
+				now.classes !== undefined && now.classes.shown !== "classes" && status("trouble", now.classes.message),
 				none && h("p", { class: "muted" }, "A class holds the course files you study from, like Hydrology."),
 				h("div", { class: "cards" }, ...names.map(card), press("New class", { kind: "making", open: true }, { class: "class-card new" }, icon("plus", 18), h("span", { class: "card-name" }, "New class"))),
 			),
