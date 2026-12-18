@@ -612,9 +612,73 @@ test("an opened source comes back split around its passage; a missing one keeps 
 		before: "Rivers keep flowing in dry weeks. ",
 		marked: "The base flow of a river\nis the part of its flow fed by groundwater.",
 		after: " Gauges record it after rain ends.\n",
+		picture: null,
 	});
 	assert.deepEqual(await gone, { shown: "missing", className: "Rivers", passageId: baseFlowPassage, message: missing });
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
+});
+
+test("an opened source carries its page picture and the boxes marking the passage; a picture that breaks the contract is dropped and the text still opens", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const page = {
+		class: "Hydrology",
+		passage: baseFlowPassage,
+		file: "hydrology-notes.pdf",
+		unit: "page",
+		page_or_slide: 2,
+		page_count: 4,
+		before: "",
+		marked: "The base flow of a river",
+		after: "",
+	};
+	const picture = { mime: "image/webp", width: 1000, height: 1294, data: "UklGRhoAAABXRUJQ", marks: [[0.1, 0.2, 0.8, 0.25]] };
+
+	const good = calls.openSource("Hydrology", baseFlowPassage);
+	const notWebp = calls.openSource("Hydrology", baseFlowPassage);
+	const notBase64 = calls.openSource("Hydrology", baseFlowPassage);
+	const markOutside = calls.openSource("Hydrology", baseFlowPassage);
+	helper.answer(0, true, { ...page, picture });
+	helper.answer(1, true, { ...page, picture: { ...picture, mime: "text/html" } });
+	helper.answer(2, true, { ...page, picture: { ...picture, data: 'x" onerror="alert(1)' } });
+	helper.answer(3, true, { ...page, picture: { ...picture, marks: [[0.1, 0.2, 1.4, 0.25]] } });
+
+	const shown = await good;
+	assert.equal(shown.shown, "source");
+	assert.deepEqual(shown.picture, {
+		src: "data:image/webp;base64,UklGRhoAAABXRUJQ",
+		width: 1000,
+		height: 1294,
+		marks: [{ left: 0.1, top: 0.2, right: 0.8, bottom: 0.25 }],
+	});
+	for (const dropped of [await notWebp, await notBase64, await markOutside]) {
+		assert.equal(dropped.shown, "source");
+		assert.equal(dropped.picture, null);
+	}
+});
+
+test("a library from before page pictures is filled one step at a time until none remain, and filling stops quietly when the helper cannot", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const now = (): Promise<void> => Promise.resolve();
+
+	const filled = calls.fillPictures(now);
+	assert.deepEqual(helper.ops(), ["pictures"]);
+	helper.answer(0, true, { remaining: 2 });
+	await Promise.resolve();
+	await Promise.resolve();
+	helper.answer(1, true, { remaining: 1 });
+	await Promise.resolve();
+	await Promise.resolve();
+	helper.answer(2, true, { remaining: 0 });
+	await filled;
+	assert.deepEqual(helper.ops(), ["pictures", "pictures", "pictures"]);
+
+	const failing = new StandInHelper();
+	const stopped = new LibraryCalls(failing).fillPictures(now);
+	failing.answer(0, false, {}, "There is no library yet.");
+	await stopped;
+	assert.deepEqual(failing.ops(), ["pictures"]);
 });
 
 test("any other reply that breaks the contract becomes a problem in the unfinished wording", async () => {

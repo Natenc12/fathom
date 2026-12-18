@@ -164,6 +164,22 @@ export const page3: SourceView = {
 	marked:
 		"Base flow is the part of stream flow that comes from\ngroundwater seeping into the channel, not from recent\nrain or snowmelt.",
 	after: "\n\nQuick flow is the fast response to a storm:\nit rises and falls within hours or days.",
+	picture: null,
+};
+
+const tinyWebp = "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
+
+export const page3Pictured: SourceView = {
+	...page3,
+	picture: {
+		src: tinyWebp,
+		width: 1000,
+		height: 1294,
+		marks: [
+			{ left: 0.119, top: 0.3, right: 0.8, bottom: 0.31 },
+			{ left: 0.119, top: 0.32, right: 0.873, bottom: 0.33 },
+		],
+	},
 };
 
 export const slide7Source: SourceView = {
@@ -177,6 +193,12 @@ export const slide7Source: SourceView = {
 	before: "",
 	marked: "Why rivers keep running\n•  Groundwater feeds the stream between storms\n•  Base flow carries rivers through dry weeks",
 	after: "",
+	picture: null,
+};
+
+export const slide7Pictured: SourceView = {
+	...slide7Source,
+	picture: { src: tinyWebp, width: 1000, height: 750, marks: [] },
 };
 
 export const page9Missing: SourceView = {

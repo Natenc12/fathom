@@ -1,0 +1,667 @@
+"""A picture of every page and slide, kept with each passage's place on its page (vision line 4).
+
+Clicking a citation shows the page or slide it came from. The picture of a PDF page also has the
+cited passage marked on it; a slide is one whole passage, so its picture has no mark. Pictures are
+drawn at import, older libraries are filled in later, and opening a source takes under 150 ms.
+The files are made here with reportlab and python-pptx, drawn by the real PDFium and Pillow, and
+read back through the real helper.
+"""
+
+from __future__ import annotations
+
+import base64
+import io
+import itertools
+import json
+import socket
+import statistics
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.util import Inches
+from reportlab.pdfgen import canvas
+
+from gct.ingest import pictures as drawing
+from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
+from gct.library import Library, LibraryError, cli, importer, pictures, schema
+from gct.library.helper import Helper
+from gct.providers.standin import StandInGeneration
+from gct.search.model import ModelError
+
+WORDS_PER_LINE = 10
+LINE_PITCH_POINTS = 11
+FIRST_BASELINE_POINTS = 750
+PAGE_WIDTH_POINTS, PAGE_HEIGHT_POINTS = 612, 792
+LEFT_MARGIN_POINTS = 72
+STRIDE_LINES = (CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS) // WORDS_PER_LINE
+
+
+def no_search_model():
+    raise ModelError("the search model is not needed here")
+
+
+def line_of_words(line: int) -> str:
+    return " ".join(f"line{line}word{word}" for word in range(WORDS_PER_LINE))
+
+
+def write_pdf(path: Path, pages: int = 1, lines: int = 60) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(PAGE_WIDTH_POINTS, PAGE_HEIGHT_POINTS))
+    pdf.setFont("Helvetica", 8)
+    for _ in range(pages):
+        for line in range(lines):
+            baseline = FIRST_BASELINE_POINTS - LINE_PITCH_POINTS * line
+            pdf.drawString(LEFT_MARGIN_POINTS, baseline, line_of_words(line))
+        pdf.showPage()
+    pdf.save()
+    return path
+
+
+def write_deck(path: Path) -> Path:
+    deck = Presentation()
+    for text in ("Base flow is groundwater feeding a river", None):
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        if text is not None:
+            slide.shapes.add_textbox(
+                Inches(1), Inches(1), Inches(8), Inches(1)
+            ).text_frame.text = text
+        else:
+            slide.shapes.add_textbox(
+                Inches(1), Inches(1), Inches(8), Inches(1)
+            ).text_frame.text = "A second slide about recession curves"
+    deck.save(str(path))
+    return path
+
+
+def import_into(library: Library, class_id: str, path: Path):
+    return importer.import_file(library, class_id, path, load_model=no_search_model)
+
+
+def decoded(image: bytes) -> Image.Image:
+    picture = Image.open(io.BytesIO(image))
+    picture.load()
+    return picture
+
+
+def passages_of(library: Library, class_id: str, filename: str) -> list[str]:
+    [document] = [each for each in library.list_documents(class_id) if each.filename == filename]
+    return [
+        stable_id
+        for (stable_id,) in library._connection.execute(
+            "SELECT stable_id FROM passages WHERE document_id = ? ORDER BY page_or_slide, ordinal",
+            (document.id,),
+        )
+    ]
+
+
+@pytest.fixture
+def course(tmp_path: Path):
+    with Library(tmp_path / "lib.sqlite3") as library:
+        yield library, library.create_class("Hydrology")
+
+
+def asker(library_path: Path) -> Callable[..., dict]:
+    written: list[str] = []
+    helper = Helper(cli._place(str(library_path)), StandInGeneration, written.append)
+    numbers = itertools.count(1)
+
+    def request(op: str, **fields: object) -> dict:
+        helper.handle(json.dumps({"id": next(numbers), "op": op, **fields}).encode())
+        return json.loads(written[-1])
+
+    return request
+
+
+def test_every_page_and_slide_gets_a_picture_when_it_is_imported(course, tmp_path: Path):
+    library, hydrology = course
+    pdf = write_pdf(tmp_path / "gauge-log.pdf", pages=3)
+    deck = write_deck(tmp_path / "recession.pptx")
+
+    assert not isinstance(import_into(library, hydrology.id, pdf), importer.Refused)
+    assert not isinstance(import_into(library, hydrology.id, deck), importer.Refused)
+
+    for filename, count in (("gauge-log.pdf", 3), ("recession.pptx", 2)):
+        [document] = [d for d in library.list_documents(hydrology.id) if d.filename == filename]
+        for page in range(1, count + 1):
+            picture = library.page_picture(document.id, page)
+            assert picture is not None
+            assert (picture.width, picture.height) == decoded(picture.image).size
+            assert picture.width == drawing.PICTURE_WIDTH
+
+
+def test_a_pdf_page_is_drawn_with_its_own_proportions(course, tmp_path: Path):
+    library, hydrology = course
+    import_into(library, hydrology.id, write_pdf(tmp_path / "gauge-log.pdf"))
+    [document] = library.list_documents(hydrology.id)
+
+    picture = library.page_picture(document.id, 1)
+
+    assert picture is not None
+    assert picture.height == pytest.approx(
+        picture.width * PAGE_HEIGHT_POINTS / PAGE_WIDTH_POINTS, abs=1
+    )
+
+
+def test_a_passage_is_marked_at_the_lines_it_starts_and_ends_on(course, tmp_path: Path):
+    library, hydrology = course
+    import_into(library, hydrology.id, write_pdf(tmp_path / "gauge-log.pdf"))
+    first, second, third = passages_of(library, hydrology.id, "gauge-log.pdf")
+
+    def lines_of(passage: str) -> list[drawing.Box]:
+        return library.passage_marks(hydrology.id, passage)
+
+    def top_of(line: int) -> float:
+        baseline = FIRST_BASELINE_POINTS - LINE_PITCH_POINTS * line
+        return (PAGE_HEIGHT_POINTS - baseline - 6) / PAGE_HEIGHT_POINTS
+
+    last_line = 59
+    for passage, start, end in (
+        (first, 0, 24),
+        (second, STRIDE_LINES, STRIDE_LINES + 24),
+        (third, 2 * STRIDE_LINES, last_line),
+    ):
+        boxes = lines_of(passage)
+        assert len(boxes) == end - start + 1
+        assert boxes[0].y0 == pytest.approx(top_of(start), abs=0.004)
+        assert boxes[-1].y0 == pytest.approx(top_of(end), abs=0.004)
+        assert all(
+            box.x0 == pytest.approx(LEFT_MARGIN_POINTS / PAGE_WIDTH_POINTS, abs=0.004)
+            for box in boxes
+        )
+        assert all(0 <= box.x0 < box.x1 <= 1 and 0 <= box.y0 < box.y1 <= 1 for box in boxes)
+        assert all(
+            box.y1 - box.y0 == pytest.approx(8 / PAGE_HEIGHT_POINTS, abs=0.004) for box in boxes
+        )
+
+
+def test_the_mark_lands_on_the_cited_words_in_the_picture(course, tmp_path: Path):
+    library, hydrology = course
+    import_into(library, hydrology.id, write_pdf(tmp_path / "gauge-log.pdf"))
+    [document] = library.list_documents(hydrology.id)
+    _, second, _ = passages_of(library, hydrology.id, "gauge-log.pdf")
+    picture = library.page_picture(document.id, 1)
+    assert picture is not None
+    page = decoded(picture.image).convert("L")
+
+    box = library.passage_marks(hydrology.id, second)[0]
+    left, right = round(box.x0 * page.width), round(box.x1 * page.width)
+    top, bottom = round(box.y0 * page.height), round(box.y1 * page.height)
+    slack = 3
+    strip = page.crop((left, top - slack, right, bottom + slack))
+
+    rows_with_ink = [
+        row
+        for row in range(strip.height)
+        if strip.crop((0, row, strip.width, row + 1)).getextrema()[0] < 128
+    ]
+
+    assert rows_with_ink
+    assert top - slack + rows_with_ink[0] == pytest.approx(top, abs=slack)
+    assert top - slack + rows_with_ink[-1] == pytest.approx(bottom, abs=slack)
+
+
+def test_a_slide_picture_carries_no_mark(course, tmp_path: Path):
+    library, hydrology = course
+    import_into(library, hydrology.id, write_deck(tmp_path / "recession.pptx"))
+
+    for passage in passages_of(library, hydrology.id, "recession.pptx"):
+        assert library.passage_marks(hydrology.id, passage) == []
+
+
+def test_a_slide_picture_shows_the_slides_words(course, tmp_path: Path):
+    library, hydrology = course
+    import_into(library, hydrology.id, write_deck(tmp_path / "recession.pptx"))
+    [document] = library.list_documents(hydrology.id)
+    picture = library.page_picture(document.id, 1)
+    assert picture is not None
+
+    slide = decoded(picture.image).convert("L")
+    text_band = slide.crop((0, round(slide.height * 0.1), slide.width, round(slide.height * 0.3)))
+    margin = slide.crop((0, 0, slide.width, round(slide.height * 0.05)))
+
+    assert text_band.getextrema()[0] < 100
+    assert margin.getextrema() == (255, 255)
+
+
+def drawn_slide(path: Path) -> Image.Image:
+    drawn = drawing.draw_pages(path.read_bytes(), ".pptx", [1])
+    return decoded(drawn.pictures[0].image).convert("RGB")
+
+
+def near(found: tuple[int, int, int], wanted: tuple[int, int, int]) -> bool:
+    return max(abs(a - b) for a, b in zip(found, wanted, strict=True)) <= 8
+
+
+def at_inches(slide: Image.Image, x: float, y: float) -> tuple[int, int, int]:
+    scale = slide.width / 10
+    return slide.getpixel((round(x * scale), round(y * scale)))
+
+
+def test_a_slide_draws_its_shapes_as_they_are_and_leaves_out_ones_it_cannot_draw(tmp_path: Path):
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    oval = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(1), Inches(1), Inches(3), Inches(2))
+    arrow = slide.shapes.add_shape(
+        MSO_SHAPE.RIGHT_ARROW, Inches(5), Inches(1), Inches(4), Inches(2)
+    )
+    for shape in (oval, arrow):
+        shape.fill.solid()
+        shape.fill.fore_color.rgb = RGBColor(200, 30, 30)
+    deck.save(tmp_path / "shapes.pptx")
+
+    picture = drawn_slide(tmp_path / "shapes.pptx")
+
+    assert near(at_inches(picture, 2.5, 2.0), (200, 30, 30))
+    assert near(at_inches(picture, 1.05, 1.05), (255, 255, 255))
+    assert near(at_inches(picture, 7.0, 2.0), (255, 255, 255))
+
+
+def test_a_slide_leaves_out_a_freeform_shape_instead_of_boxing_it(tmp_path: Path):
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    wave = slide.shapes.build_freeform(Inches(1), Inches(1))
+    wave.add_line_segments([(Inches(5), Inches(1)), (Inches(1), Inches(4))])
+    shape = wave.convert_to_shape()
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = RGBColor(20, 90, 160)
+    deck.save(tmp_path / "freeform.pptx")
+
+    picture = drawn_slide(tmp_path / "freeform.pptx")
+
+    assert near(at_inches(picture, 4.5, 3.5), (255, 255, 255))
+
+
+def test_a_slide_takes_its_background_from_the_template_it_uses(tmp_path: Path):
+    deck = Presentation()
+    layout = deck.slide_layouts[6]
+    layout.background.fill.solid()
+    layout.background.fill.fore_color.rgb = RGBColor(18, 52, 86)
+    deck.slides.add_slide(layout)
+    deck.save(tmp_path / "template.pptx")
+
+    assert near(at_inches(drawn_slide(tmp_path / "template.pptx"), 5.0, 3.5), (18, 52, 86))
+
+
+def test_a_slide_draws_bullets_and_bold_words_for_a_body(tmp_path: Path):
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[1])
+    body = slide.placeholders[1]
+    body.text_frame.text = "Peak flow"
+    deck.save(tmp_path / "bullets.pptx")
+    plain = drawn_slide(tmp_path / "bullets.pptx")
+
+    slide.placeholders[1].text_frame.paragraphs[0].runs[0].font.bold = True
+    deck.save(tmp_path / "bold.pptx")
+    bold = drawn_slide(tmp_path / "bold.pptx")
+
+    left = body.left / 914_400
+    margin = plain.crop((round((left + 0.05) * 100), 150, round((left + 0.35) * 100), 200))
+    assert margin.convert("L").getextrema()[0] < 100
+    assert sum(bold.convert("L").histogram()[:128]) > sum(plain.convert("L").histogram()[:128])
+
+
+def test_the_source_reply_carries_the_picture_and_the_marks(tmp_path: Path):
+    path = tmp_path / "lib.sqlite3"
+    with Library(path) as library:
+        hydrology = library.create_class("Hydrology")
+        import_into(library, hydrology.id, write_pdf(tmp_path / "gauge-log.pdf"))
+        import_into(library, hydrology.id, write_deck(tmp_path / "recession.pptx"))
+        _, second, _ = passages_of(library, hydrology.id, "gauge-log.pdf")
+        [slide] = passages_of(library, hydrology.id, "recession.pptx")[:1]
+        stored = library.passage_marks(hydrology.id, second)
+    request = asker(path)
+
+    page = request("source", **{"class": "Hydrology"}, passage=second)["result"]["picture"]
+    slide_reply = request("source", **{"class": "Hydrology"}, passage=slide)["result"]["picture"]
+
+    assert page["mime"] == "image/webp"
+    assert decoded(base64.b64decode(page["data"])).size == (page["width"], page["height"])
+    assert page["marks"] == [[box.x0, box.y0, box.x1, box.y1] for box in stored]
+    assert len(page["marks"]) == 25
+    assert slide_reply["marks"] == []
+    assert slide_reply["width"] == drawing.PICTURE_WIDTH
+
+
+def test_the_source_opens_in_under_150_ms(tmp_path: Path):
+    path = tmp_path / "lib.sqlite3"
+    with Library(path) as library:
+        hydrology = library.create_class("Hydrology")
+        import_into(library, hydrology.id, write_pdf(tmp_path / "gauge-log.pdf", pages=20))
+        cited = passages_of(library, hydrology.id, "gauge-log.pdf")
+    request = asker(path)
+    request("list")
+
+    times = []
+    for passage in cited[::3]:
+        started = time.perf_counter()
+        reply = request("source", **{"class": "Hydrology"}, passage=passage)
+        times.append(time.perf_counter() - started)
+        assert reply["ok"] and reply["result"]["picture"] is not None
+
+    assert statistics.median(times) < 0.150
+    assert max(times) < 0.150
+
+
+def test_a_file_whose_pictures_will_not_draw_still_imports(
+    course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    library, hydrology = course
+
+    def broken(*_: object, **__: object):
+        raise RuntimeError("PDFium could not draw this")
+
+    monkeypatch.setattr(drawing, "draw_pages", broken)
+    imported = import_into(library, hydrology.id, write_pdf(tmp_path / "gauge-log.pdf"))
+
+    assert isinstance(imported, importer.Imported)
+    [document] = library.list_documents(hydrology.id)
+    assert library.document_pages(hydrology.id, document.id)[0].text.startswith("line0word0")
+    assert library.page_picture(document.id, 1) is None
+    assert library.picture_state(document.id) == "unavailable"
+    assert pictures.fill_some(library) == 0
+
+
+def test_one_page_that_will_not_draw_does_not_cost_the_others(
+    course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    library, hydrology = course
+    real = drawing._picture
+
+    def refuse_second_page(number: int, image):
+        if number == 2:
+            raise RuntimeError("page 2 is damaged")
+        return real(number, image)
+
+    monkeypatch.setattr(drawing, "_picture", refuse_second_page)
+    import_into(library, hydrology.id, write_pdf(tmp_path / "gauge-log.pdf", pages=3))
+    [document] = library.list_documents(hydrology.id)
+
+    assert [library.page_picture(document.id, n) is not None for n in (1, 2, 3)] == [
+        True,
+        False,
+        True,
+    ]
+    assert library.pages_without_pictures(document.id) == []
+    assert library.picture_state(document.id) == "drawn"
+
+
+def test_a_page_whose_passages_cannot_be_placed_keeps_its_picture_without_a_mark(
+    course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    library, hydrology = course
+
+    def cannot_place(*_: object, **__: object):
+        raise RuntimeError("the page's text could not be read")
+
+    monkeypatch.setattr(drawing, "_place_on_page", cannot_place)
+    import_into(library, hydrology.id, write_pdf(tmp_path / "gauge-log.pdf"))
+    [document] = library.list_documents(hydrology.id)
+
+    assert library.page_picture(document.id, 1) is not None
+    assert (
+        library.passage_marks(hydrology.id, passages_of(library, hydrology.id, "gauge-log.pdf")[0])
+        == []
+    )
+
+
+def older_library(path: Path, monkeypatch: pytest.MonkeyPatch, files: list[Path]) -> None:
+    with monkeypatch.context() as before:
+        before.setattr(schema, "VERSION", 5)
+        before.setattr(
+            schema,
+            "STATEMENTS",
+            tuple(s for s in schema.STATEMENTS if s not in schema.PICTURES),
+        )
+        before.setattr(schema, "UPGRADES", {})
+        with Library(path) as old:
+            hydrology = old.create_class("Hydrology")
+            for file in files:
+                assert isinstance(import_into(old, hydrology.id, file), importer.Imported)
+
+
+def test_a_library_from_before_pictures_is_filled_in_and_filling_again_does_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    older_library(
+        path,
+        monkeypatch,
+        [write_pdf(tmp_path / "gauge-log.pdf", pages=3), write_deck(tmp_path / "d.pptx")],
+    )
+
+    with Library(path) as library:
+        assert library.upgraded is not None
+        assert library.documents_to_draw() == 2
+        steps = 0
+        while pictures.fill_some(library):
+            steps += 1
+            assert steps < 10
+        assert library.documents_to_draw() == 0
+        documents = library.list_documents(library.list_classes()[0].id)
+        counts = {
+            d.filename: [
+                library.page_picture(d.id, n) is not None for n in range(1, d.page_count + 1)
+            ]
+            for d in documents
+        }
+        marks = library._connection.execute("SELECT count(*) FROM passage_marks").fetchone()[0]
+        before = library._connection.execute(
+            "SELECT count(*), sum(length(image)) FROM page_pictures"
+        ).fetchone()
+
+        assert pictures.fill_some(library) == 0
+        assert (
+            library._connection.execute(
+                "SELECT count(*), sum(length(image)) FROM page_pictures"
+            ).fetchone()
+            == before
+        )
+
+    assert counts == {"d.pptx": [True, True], "gauge-log.pdf": [True, True, True]}
+    assert marks > 0
+
+
+def test_a_long_document_is_filled_a_few_dozen_pages_at_a_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    pages = pictures.PAGES_PER_STEP + 5
+    older_library(path, monkeypatch, [write_pdf(tmp_path / "long.pdf", pages=pages, lines=2)])
+
+    with Library(path) as library:
+        [document] = library.list_documents(library.list_classes()[0].id)
+        assert pictures.fill_some(library) == 1
+        assert len(library.pages_without_pictures(document.id)) == 5
+        assert pictures.fill_some(library) == 0
+        assert library.pages_without_pictures(document.id) == []
+
+
+def test_a_file_that_cannot_be_drawn_is_set_aside_and_the_rest_are_filled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    older_library(path, monkeypatch, [write_deck(tmp_path / "d.pptx")])
+    with monkeypatch.context() as before:
+        before.setattr(schema, "VERSION", 5)
+        before.setattr(
+            schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in schema.PICTURES)
+        )
+        before.setattr(schema, "UPGRADES", {})
+        with Library(path) as old:
+            [hydrology] = old.list_classes()
+            damaged = tmp_path / "damaged.pdf"
+            write_pdf(damaged)
+            old.save_document(
+                hydrology.id,
+                "damaged.pdf",
+                b"%PDF-1.7 not really a pdf",
+                1,
+                [drawing_unit("damaged.pdf")],
+            )
+
+    with Library(path) as library:
+        while pictures.fill_some(library):
+            pass
+        states = dict(
+            library._connection.execute(
+                "SELECT filename, state FROM documents JOIN document_pictures "
+                "ON document_id = documents.id"
+            ).fetchall()
+        )
+
+    assert states == {"d.pptx": "drawn", "damaged.pdf": "unavailable"}
+
+
+def drawing_unit(filename: str):
+    from gct.ingest.parse import ParsedUnit
+
+    return ParsedUnit(text="Base flow is fed by groundwater.", file=filename, page_or_slide=1)
+
+
+def test_a_source_opened_before_the_fill_reaches_it_is_drawn_on_the_spot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    older_library(path, monkeypatch, [write_pdf(tmp_path / "gauge-log.pdf", pages=2)])
+    with Library(path) as library:
+        [hydrology] = library.list_classes()
+        _, second, _ = passages_of(library, hydrology.id, "gauge-log.pdf")[:3]
+        assert library.documents_to_draw() == 1
+
+    reply = asker(path)("source", **{"class": "Hydrology"}, passage=second)
+
+    assert reply["ok"]
+    assert reply["result"]["picture"]["marks"]
+    assert reply["result"]["picture"]["width"] == drawing.PICTURE_WIDTH
+
+
+def test_the_helper_fills_a_library_a_step_at_a_time_and_says_how_many_documents_remain(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    older_library(
+        path, monkeypatch, [write_pdf(tmp_path / "a.pdf"), write_pdf(tmp_path / "b.pdf", pages=2)]
+    )
+    request = asker(path)
+
+    remaining = [request("pictures")["result"]["remaining"] for _ in range(3)]
+
+    assert remaining == [1, 0, 0]
+
+
+def test_drawing_and_reading_pictures_uses_no_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def forbidden(*_: object, **__: object):
+        raise AssertionError("the picture code reached for the network")
+
+    monkeypatch.setattr(socket.socket, "connect", forbidden)
+    monkeypatch.setattr(socket, "getaddrinfo", forbidden)
+    path = tmp_path / "lib.sqlite3"
+    with Library(path) as library:
+        hydrology = library.create_class("Hydrology")
+        import_into(library, hydrology.id, write_pdf(tmp_path / "gauge-log.pdf"))
+        import_into(library, hydrology.id, write_deck(tmp_path / "d.pptx"))
+        cited = passages_of(library, hydrology.id, "gauge-log.pdf")[0]
+
+    assert asker(path)("source", **{"class": "Hydrology"}, passage=cited)["ok"]
+
+
+def test_a_line_placed_off_the_page_gets_no_box_and_costs_the_page_nothing(course, tmp_path: Path):
+    library, hydrology = course
+    pdf = canvas.Canvas(str(tmp_path / "overflow.pdf"), pagesize=(PAGE_WIDTH_POINTS, 792))
+    pdf.setFont("Helvetica", 8)
+    pdf.drawString(72, 700, "Base flow is groundwater feeding a river")
+    pdf.drawString(PAGE_WIDTH_POINTS, 680, "edge words start exactly on the page edge")
+    pdf.drawString(PAGE_WIDTH_POINTS + 300, 660, "beyond words sit wholly outside the page")
+    pdf.showPage()
+    pdf.save()
+
+    import_into(library, hydrology.id, tmp_path / "overflow.pdf")
+    [document] = library.list_documents(hydrology.id)
+    [passage] = passages_of(library, hydrology.id, "overflow.pdf")
+
+    assert library.page_picture(document.id, 1) is not None
+    assert library.picture_state(document.id) == "drawn"
+    boxes = library.passage_marks(hydrology.id, passage)
+    assert len(boxes) == 1
+    assert boxes[0].y0 == pytest.approx((792 - 700 - 6) / 792, abs=0.005)
+
+
+def test_a_source_still_opens_as_text_when_its_picture_cannot_be_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    older_library(path, monkeypatch, [write_pdf(tmp_path / "gauge-log.pdf")])
+    with Library(path) as library:
+        [hydrology] = library.list_classes()
+        [first, *_] = passages_of(library, hydrology.id, "gauge-log.pdf")
+
+    def disk_full(*_: object, **__: object):
+        raise LibraryError("The page pictures were not saved: the disk is full.")
+
+    monkeypatch.setattr(Library, "save_pictures", disk_full)
+    reply = asker(path)("source", **{"class": "Hydrology"}, passage=first)
+
+    assert reply["ok"]
+    assert reply["result"]["picture"] is None
+    assert reply["result"]["marked"].startswith("line0word0")
+
+
+def test_a_fill_that_cannot_save_moves_past_the_pages_instead_of_failing_every_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    older_library(path, monkeypatch, [write_pdf(tmp_path / "gauge-log.pdf", pages=2)])
+    real = Library.save_pictures
+
+    def refuse_pictures(self, document_id, pictures_, marks, *, state, skipped=()):
+        if pictures_:
+            raise LibraryError("The page pictures were not saved: the disk is busy.")
+        return real(self, document_id, pictures_, marks, state=state, skipped=skipped)
+
+    monkeypatch.setattr(Library, "save_pictures", refuse_pictures)
+    with Library(path) as library:
+        steps = 0
+        while pictures.fill_some(library):
+            steps += 1
+            assert steps < 5
+        [document] = library.list_documents(library.list_classes()[0].id)
+        assert library.pages_without_pictures(document.id) == []
+
+
+def test_a_fill_that_cannot_save_anything_stops_instead_of_redrawing_forever(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    older_library(path, monkeypatch, [write_pdf(tmp_path / "gauge-log.pdf", pages=2)])
+
+    def refuse_everything(self, document_id, pictures_, marks, *, state, skipped=()):
+        raise LibraryError("The page pictures were not saved: the library is read-only.")
+
+    monkeypatch.setattr(Library, "save_pictures", refuse_everything)
+    with Library(path) as library, pytest.raises(LibraryError):
+        pictures.fill_some(library)
+
+
+def test_a_new_file_is_drawn_and_saved_a_few_pages_at_a_time(
+    course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    library, hydrology = course
+    saved: list[int] = []
+    real = Library.save_pictures
+
+    def counting(self, document_id, pictures_, marks, *, state, skipped=()):
+        saved.append(len(pictures_))
+        return real(self, document_id, pictures_, marks, state=state, skipped=skipped)
+
+    monkeypatch.setattr(Library, "save_pictures", counting)
+    pages = 2 * pictures.PAGES_PER_STEP + 3
+    import_into(library, hydrology.id, write_pdf(tmp_path / "long.pdf", pages=pages, lines=2))
+
+    assert [count for count in saved if count] == [pictures.PAGES_PER_STEP] * 2 + [3]

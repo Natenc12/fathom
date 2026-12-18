@@ -183,13 +183,15 @@ async function start(setup: Setup): Promise<void> {
 		}
 	});
 
-	const calls = pageCalls(new LibraryCalls(helper, setup.isNewUser), () =>
+	const libraryCalls = new LibraryCalls(helper, setup.isNewUser);
+	const calls = pageCalls(libraryCalls, () =>
 		chosenFiles((options) => dialog.showOpenDialog(window, options)),
 		appearance,
 	);
 	for (const [channel, call] of Object.entries(calls)) {
 		ipcMain.handle(channel, call);
 	}
+	void libraryCalls.fillPictures();
 
 	let helperEnded = false;
 

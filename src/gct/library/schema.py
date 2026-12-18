@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 5
+VERSION = 6
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (
@@ -62,10 +62,46 @@ UNDERSTOOD_AS = """
     ) STRICT
     """
 
+PICTURES = (
+    """
+    CREATE TABLE page_pictures (
+        document_id TEXT NOT NULL,
+        page_or_slide INTEGER NOT NULL,
+        width INTEGER NOT NULL CHECK (width >= 1),
+        height INTEGER NOT NULL CHECK (height >= 1),
+        image BLOB NOT NULL CHECK (length(image) > 0),
+        PRIMARY KEY (document_id, page_or_slide),
+        FOREIGN KEY (document_id, page_or_slide) REFERENCES pages (document_id, page_or_slide)
+            ON DELETE CASCADE
+    ) STRICT, WITHOUT ROWID
+    """,
+    """
+    CREATE TABLE passage_marks (
+        passage_id INTEGER NOT NULL REFERENCES passages (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL CHECK (position >= 0),
+        x0 REAL NOT NULL,
+        y0 REAL NOT NULL,
+        x1 REAL NOT NULL,
+        y1 REAL NOT NULL,
+        PRIMARY KEY (passage_id, position),
+        CHECK (0 <= x0 AND x0 < x1 AND x1 <= 1 AND 0 <= y0 AND y0 < y1 AND y1 <= 1)
+    ) STRICT, WITHOUT ROWID
+    """,
+    """
+    CREATE TABLE document_pictures (
+        document_id TEXT PRIMARY KEY REFERENCES documents (id) ON DELETE CASCADE,
+        state TEXT NOT NULL CHECK (state IN ('drawing', 'drawn', 'unavailable')),
+        skipped TEXT NOT NULL DEFAULT '[]'
+            CHECK (json_valid(skipped) AND json_type(skipped) = 'array')
+    ) STRICT
+    """,
+)
+
 UPGRADES: Mapping[int, tuple[str, ...]] = {
     2: (PASSAGE_VECTORS,),
     3: CONVERSATIONS,
     4: (UNDERSTOOD_AS,),
+    5: PICTURES,
 }
 
 STATEMENTS = (
@@ -146,4 +182,5 @@ STATEMENTS = (
     PASSAGE_VECTORS,
     *CONVERSATIONS,
     UNDERSTOOD_AS,
+    *PICTURES,
 )

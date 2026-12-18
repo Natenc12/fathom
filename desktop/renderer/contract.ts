@@ -95,6 +95,20 @@ export type ConversationView =
 	| { shown: "conversation"; className: string; conversation: number; replies: SavedReply[] }
 	| Trouble;
 
+export interface PictureMark {
+	left: number;
+	top: number;
+	right: number;
+	bottom: number;
+}
+
+export interface SourcePicture {
+	src: string;
+	width: number;
+	height: number;
+	marks: PictureMark[];
+}
+
 export type SourceView =
 	| {
 			shown: "source";
@@ -107,6 +121,7 @@ export type SourceView =
 			before: string;
 			marked: string;
 			after: string;
+			picture: SourcePicture | null;
 	  }
 	| { shown: "missing"; className: string; passageId: string; message: string }
 	| Trouble;

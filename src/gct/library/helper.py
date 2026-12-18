@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import io
 import json
 import sys
@@ -13,7 +14,7 @@ from typing import BinaryIO, TextIO, assert_never
 
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
-from gct.library import cli
+from gct.library import cli, pictures
 from gct.library.ask import exchange
 from gct.library.store import (
     Exchange,
@@ -42,6 +43,7 @@ OPERATIONS = (
     "source",
     "check",
     "status",
+    "pictures",
 )
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 
@@ -150,6 +152,7 @@ class Helper:
             "source": self._source,
             "check": self._check,
             "status": self._status,
+            "pictures": self._pictures,
         }
 
     def _existing(self, notices: io.StringIO) -> AbstractContextManager[Library]:
@@ -312,6 +315,13 @@ class Helper:
                     result={"class": target.name, "passage": passage_id, "missing": True},
                     error=str(exc),
                 )
+            try:
+                picture = pictures.ensure_page(
+                    library, passage.document_id, passage.filename, passage.page_or_slide
+                )
+                marks = library.passage_marks(target.id, passage_id)
+            except Exception:
+                picture, marks = None, []
         [page] = [each for each in pages if each.page_or_slide == passage.page_or_slide]
         start, end = _marked(page.text, passage)
         return _Reply(
@@ -325,8 +335,22 @@ class Helper:
                 "before": page.text[:start],
                 "marked": page.text[start:end],
                 "after": page.text[end:],
+                "picture": None
+                if picture is None
+                else {
+                    "mime": "image/webp",
+                    "width": picture.width,
+                    "height": picture.height,
+                    "data": base64.b64encode(picture.image).decode("ascii"),
+                    "marks": [[box.x0, box.y0, box.x1, box.y1] for box in marks],
+                },
             }
         )
+
+    def _pictures(self, request: _Request, notices: io.StringIO) -> _Reply:
+        with self._existing(notices) as library:
+            remaining = pictures.fill_some(library)
+        return _Reply(result={"remaining": remaining})
 
     def _status(self, request: _Request, notices: io.StringIO) -> _Reply:
         return _Reply(result={"search_problem": model.problem()})

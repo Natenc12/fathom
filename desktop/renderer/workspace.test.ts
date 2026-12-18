@@ -510,6 +510,29 @@ test("source panel (brief): a citation opens its page beside the answer, by clas
 	assert.equal(texts(only(withClass(view(slide), "where"))), "Hydrology · slide 7 of 18 · lines 1–3");
 });
 
+test("page picture (vision line 4): a PDF page's picture carries one mark per line of the cited passage, a slide's picture carries none, and a source without a picture shows only its text", () => {
+	const answered = afterAnswers(given.grounded);
+	const open = (source: typeof given.page3, chip = "1"): Node =>
+		only(withClass(view(run(answered, clicked(only(cites(view(answered)).filter((each) => texts(each) === chip))), { kind: "source", view: source }).workspace), "source-panel"));
+	const pdf = open(given.page3Pictured);
+	const figure = only(withClass(pdf, "page-picture"));
+	assert.equal(figure.attrs["style"], "aspect-ratio: 1000 / 1294");
+	assert.equal(only(nodes(figure, (each) => each.tag === "img")).attrs["src"], "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==");
+	assert.deepEqual(
+		withClass(figure, "passage-mark").map((each) => each.attrs["style"]),
+		["left: 11.90%; top: 30.00%; width: 68.10%; height: 1.00%", "left: 11.90%; top: 32.00%; width: 75.40%; height: 1.00%"],
+	);
+	assert.equal(withClass(pdf, "row").length, 9);
+
+	const slide = open(given.slide7Pictured, "2");
+	assert.equal(withClass(slide, "page-picture").length, 1);
+	assert.equal(withClass(slide, "passage-mark").length, 0);
+	assert.equal(texts(only(withClass(slide, "picture-note"))), "A slide is one passage, so its picture carries no mark.");
+	assert.equal(withClass(pdf, "picture-note").length, 0);
+
+	assert.equal(withClass(open(given.page3), "page-picture").length, 0);
+});
+
 test("citation preview (brief): every chip carries its file and page, and the cited words once the page was read ahead of the click, and a read-ahead page opens at once", () => {
 	const answered = afterAnswers(given.grounded);
 	const plain = withClass(view(answered), "preview").map(texts);

@@ -1678,3 +1678,32 @@ mark {
 	background: var(--hv);
 	color: var(--t1);
 }
+
+.page-picture {
+	position: relative;
+	margin: 0 0 14px;
+	border: 1px solid var(--ln);
+	border-radius: 6px;
+	overflow: hidden;
+	background: #fff;
+}
+
+.page-picture img {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+
+.passage-mark {
+	position: absolute;
+	background: color-mix(in srgb, var(--ev) 32%, transparent);
+	box-shadow: inset 0 -2px 0 var(--ev);
+	mix-blend-mode: multiply;
+	pointer-events: none;
+}
+
+.picture-note {
+	margin: -6px 0 14px;
+	font-size: 11.5px;
+	color: var(--t3);
+}

@@ -18,6 +18,7 @@ from pathlib import Path
 from gct.grounder.answer import GrounderState
 from gct.ingest.chunk import chunk_units
 from gct.ingest.parse import ParsedUnit
+from gct.ingest.pictures import Box, PagePicture, WantedPassage
 from gct.library import schema
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal
@@ -164,6 +165,9 @@ _OWNED_TABLES = (
     "messages",
     "citations",
     "understood_as",
+    "page_pictures",
+    "passage_marks",
+    "document_pictures",
 )
 
 Shape = tuple[object, ...]
@@ -612,6 +616,135 @@ class Library:
                 "That passage is not in this class; it may have been deleted."
             )
         return Passage(*row)
+
+    def document_to_draw(self) -> tuple[str, str, int] | None:
+        with self._reading("The documents could not be listed"):
+            row = self._connection.execute(
+                "SELECT documents.id, documents.filename, documents.page_count FROM documents "
+                "LEFT JOIN document_pictures ON document_pictures.document_id = documents.id "
+                "WHERE document_pictures.state IS NULL OR document_pictures.state = 'drawing' "
+                "ORDER BY documents.rowid LIMIT 1"
+            ).fetchone()
+        return None if row is None else (row[0], row[1], row[2])
+
+    def documents_to_draw(self) -> int:
+        with self._reading("The documents could not be listed"):
+            return int(
+                self._connection.execute(
+                    "SELECT count(*) FROM documents WHERE NOT EXISTS (SELECT 1 FROM "
+                    "document_pictures WHERE document_id = documents.id AND state <> 'drawing')"
+                ).fetchone()[0]
+            )
+
+    def pages_without_pictures(self, document_id: str) -> list[int]:
+        with self._reading("The pages could not be listed"):
+            rows = self._connection.execute(
+                "SELECT pages.page_or_slide FROM pages "
+                "LEFT JOIN page_pictures ON page_pictures.document_id = pages.document_id "
+                "AND page_pictures.page_or_slide = pages.page_or_slide "
+                "WHERE pages.document_id = ? AND page_pictures.document_id IS NULL "
+                "ORDER BY pages.page_or_slide",
+                (document_id,),
+            ).fetchall()
+            skipped = self._skipped(document_id)
+        return [row[0] for row in rows if row[0] not in skipped]
+
+    def _skipped(self, document_id: str) -> set[int]:
+        row = self._connection.execute(
+            "SELECT skipped FROM document_pictures WHERE document_id = ?", (document_id,)
+        ).fetchone()
+        return set() if row is None else set(json.loads(row[0]))
+
+    def picture_state(self, document_id: str) -> str | None:
+        with self._reading("The page pictures could not be read"):
+            row = self._connection.execute(
+                "SELECT state FROM document_pictures WHERE document_id = ?", (document_id,)
+            ).fetchone()
+        return None if row is None else str(row[0])
+
+    def original(self, document_id: str) -> bytes:
+        with self._reading("The file could not be read"):
+            row = self._connection.execute(
+                "SELECT original FROM documents WHERE id = ?", (document_id,)
+            ).fetchone()
+        if row is None:
+            raise UnknownDocumentError("That document is not in this library.")
+        return bytes(row[0])
+
+    def passages_to_place(self, document_id: str, pages: Sequence[int]) -> list[WantedPassage]:
+        with self._reading("The passages could not be read"):
+            rows = self._connection.execute(
+                "SELECT id, page_or_slide, ordinal, text FROM passages WHERE document_id = ? "
+                "AND page_or_slide IN (SELECT value FROM json_each(?)) "
+                "ORDER BY page_or_slide, ordinal",
+                (document_id, json.dumps(list(pages))),
+            ).fetchall()
+        return [WantedPassage(*row) for row in rows]
+
+    def save_pictures(
+        self,
+        document_id: str,
+        pictures: Sequence[PagePicture],
+        marks: dict[int, list[Box]],
+        *,
+        state: str,
+        skipped: Sequence[int] = (),
+    ) -> None:
+        with self._transaction("The page pictures were not saved"):
+            if (
+                self._connection.execute(
+                    "SELECT 1 FROM documents WHERE id = ?", (document_id,)
+                ).fetchone()
+                is None
+            ):
+                raise UnknownDocumentError("That document is not in this library.")
+            self._connection.executemany(
+                "INSERT OR REPLACE INTO page_pictures "
+                "(document_id, page_or_slide, width, height, image) VALUES (?, ?, ?, ?, ?)",
+                [
+                    (document_id, each.page_or_slide, each.width, each.height, each.image)
+                    for each in pictures
+                ],
+            )
+            for passage_id, boxes in marks.items():
+                self._connection.execute(
+                    "DELETE FROM passage_marks WHERE passage_id = ?", (passage_id,)
+                )
+                self._connection.executemany(
+                    "INSERT INTO passage_marks (passage_id, position, x0, y0, x1, y1) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    [
+                        (passage_id, position, box.x0, box.y0, box.x1, box.y1)
+                        for position, box in enumerate(boxes)
+                    ],
+                )
+            left_out = sorted(self._skipped(document_id) | set(skipped))
+            self._connection.execute(
+                "INSERT OR REPLACE INTO document_pictures (document_id, state, skipped) "
+                "VALUES (?, ?, ?)",
+                (document_id, state, json.dumps(left_out)),
+            )
+
+    def page_picture(self, document_id: str, page_or_slide: int) -> PagePicture | None:
+        with self._reading("The page picture could not be read"):
+            row = self._connection.execute(
+                "SELECT width, height, image FROM page_pictures "
+                "WHERE document_id = ? AND page_or_slide = ?",
+                (document_id, page_or_slide),
+            ).fetchone()
+        return None if row is None else PagePicture(page_or_slide, row[0], row[1], bytes(row[2]))
+
+    def passage_marks(self, class_id: str, passage_id: str) -> list[Box]:
+        with self._reading("The passage's place could not be read"):
+            rows = self._connection.execute(
+                "SELECT passage_marks.x0, passage_marks.y0, passage_marks.x1, passage_marks.y1 "
+                "FROM passage_marks JOIN passages ON passages.id = passage_marks.passage_id "
+                "JOIN documents ON documents.id = passages.document_id "
+                "WHERE passages.stable_id = ? AND documents.class_id = ? "
+                "ORDER BY passage_marks.position",
+                (passage_id, class_id),
+            ).fetchall()
+        return [Box(*row) for row in rows]
 
     def unprepared_passages(
         self, class_id: str, model: str, dimensions: int

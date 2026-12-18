@@ -864,6 +864,7 @@ def test_a_cited_passage_opens_with_its_page_split_around_the_passage(tmp_path: 
 
     source = result(request("source", **HYDROLOGY, passage=middle))
     before, marked, after = source.pop("before"), source.pop("marked"), source.pop("after")
+    source.pop("picture")
 
     assert source == {
         "class": "Hydrology",
