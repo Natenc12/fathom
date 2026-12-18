@@ -37,6 +37,7 @@ import type {
 	ReviewMoreView,
 	ReviewOverviewView,
 	ReviewResultView,
+	ReviewScope,
 	ReviewStartView,
 	ReviewTopic,
 	SavedReply,
@@ -580,6 +581,10 @@ function reviewOverviewView(outcome: Outcome): ReviewOverviewView {
 	return classes === undefined ? failed(outcome) : { shown: "overview", classes };
 }
 
+function scopeFields(scope: ReviewScope | null): Record<string, string | number> {
+	return scope === null ? {} : { file: scope.file, first_page: scope.firstPage, last_page: scope.lastPage };
+}
+
 function reviewStartView(outcome: Outcome): ReviewStartView {
 	const result = answered(outcome);
 	const className = result?.["class"];
@@ -787,12 +792,12 @@ export class LibraryCalls {
 		return reviewOverviewView(await this.#helper.request({ op: "review" }));
 	}
 
-	async startReview(className: string): Promise<ReviewStartView> {
-		return reviewStartView(await this.#helper.request({ op: "review-start", class: className }));
+	async startReview(className: string, scope: ReviewScope | null): Promise<ReviewStartView> {
+		return reviewStartView(await this.#helper.request({ op: "review-start", class: className, ...scopeFields(scope) }));
 	}
 
-	async moreReview(className: string): Promise<ReviewMoreView> {
-		return reviewMoreView(await this.#helper.request({ op: "review-more", class: className }));
+	async moreReview(className: string, scope: ReviewScope | null): Promise<ReviewMoreView> {
+		return reviewMoreView(await this.#helper.request({ op: "review-more", class: className, ...scopeFields(scope) }));
 	}
 
 	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {

@@ -194,7 +194,7 @@ def test_the_next_review_names_a_weekday_only_within_the_week():
 def test_a_library_problem_after_a_model_hiccup_is_shown_as_the_library_problem(
     start_helper, monkeypatch
 ):
-    def start(library, class_id, model, written_by, today, declined):
+    def start(library, class_id, model, written_by, today, declined, scope=None):
         with pytest.raises(ClaudeNotSignedInError):
             model.generate([])
         raise LibraryError("The library is locked by another program.")
@@ -204,3 +204,55 @@ def test_a_library_problem_after_a_model_hiccup_is_shown_as_the_library_problem(
     failed = start_helper(SignedOut)("review-start", **HYDROLOGY)
 
     assert (failed["ok"], failed["error"]) == (False, "The library is locked by another program.")
+
+
+RECHARGE_AND_WELLS = {"file": "Lecture 07 Groundwater.pdf", "first_page": 2, "last_page": 3}
+SCOPE_REFUSED = (
+    "This request needs 'file' as text with 'first_page' and 'last_page' as whole "
+    "numbers from 1 up, the first no later than the last, or none of the three."
+)
+UNFINISHED = (
+    "Something went wrong in the tutor and this request was not finished. Try again, and if it "
+    "keeps happening, quit and open the app again."
+)
+
+
+def test_quiz_me_on_a_map_topic_reaches_the_helper_as_a_file_and_its_pages(start_helper):
+    request = start_helper()
+
+    started = result(request("review-start", **HYDROLOGY, **RECHARGE_AND_WELLS))
+    following = result(request("review-more", **HYDROLOGY, **RECHARGE_AND_WELLS))
+    finished = result(request("review-more", **HYDROLOGY, **RECHARGE_AND_WELLS))
+
+    [first] = started["questions"]  # type: ignore[misc]
+    second = following["question"]
+    assert started["total"] == 2
+    assert [(each["file"], each["page_or_slide"]) for each in (first, second)] == [  # type: ignore[index]
+        ("Lecture 07 Groundwater.pdf", 2),
+        ("Lecture 07 Groundwater.pdf", 3),
+    ]
+    assert (finished["question"], finished["trouble"]) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [
+        {"file": "Lecture 07 Groundwater.pdf"},
+        {"first_page": 2, "last_page": 3},
+        {"file": "Lecture 07 Groundwater.pdf", "first_page": 0, "last_page": 3},
+        {"file": "Lecture 07 Groundwater.pdf", "first_page": 3, "last_page": 2},
+        {"file": "Lecture 07 Groundwater.pdf", "first_page": "2", "last_page": "3"},
+        {"file": "Lecture 07 Groundwater.pdf", "first_page": True, "last_page": 3},
+    ],
+)
+@pytest.mark.parametrize("op", ["review-start", "review-more"])
+def test_quiz_me_on_a_map_topic_refuses_a_partial_or_malformed_topic_and_writes_nothing(
+    start_helper, capsys, op, scope
+):
+    request = start_helper()
+
+    refused = request(op, **HYDROLOGY, **scope)
+
+    assert (refused["ok"], refused["error"]) == (False, UNFINISHED)
+    assert SCOPE_REFUSED in capsys.readouterr().err
+    assert [each["questions"] for each in overview(request, "Hydrology")["topics"]] == [0, 0]  # type: ignore[attr-defined, index]

@@ -6,16 +6,24 @@ import type {
 	ReviewOutcome,
 	ReviewOverviewView,
 	ReviewResultView,
+	ReviewScope,
 	ReviewStartView,
 } from "./contract.ts";
 
 export type Graded = Extract<ReviewResultView, { shown: "result" }>;
+
+export interface QuizTopic {
+	id: string;
+	title: string;
+	scope: ReviewScope;
+}
 
 export type ReviewPhase = "starting" | "asking" | "checking" | "graded" | "writing" | "done" | "failed";
 
 export interface ReviewSession {
 	where: "tab" | "chat";
 	className: string;
+	topic: QuizTopic | undefined;
 	ticket: number;
 	cards: ReviewCard[];
 	total: number;
@@ -46,7 +54,7 @@ export const noReview: ReviewState = {
 
 export type ReviewMessage =
 	| { kind: "overview"; view: ReviewOverviewView }
-	| { kind: "begin"; className: string; where: "tab" | "chat" }
+	| { kind: "begin"; className: string; where: "tab" | "chat"; topic?: QuizTopic }
 	| { kind: "started"; ticket: number; view: ReviewStartView }
 	| { kind: "answer"; answer: string | null }
 	| { kind: "graded"; ticket: number; view: ReviewResultView }
@@ -58,8 +66,8 @@ export type ReviewMessage =
 
 export type ReviewRequest =
 	| { call: "reviewOverview" }
-	| { call: "startReview"; className: string; ticket: number }
-	| { call: "moreReview"; className: string; ticket: number }
+	| { call: "startReview"; className: string; ticket: number; scope?: ReviewScope }
+	| { call: "moreReview"; className: string; ticket: number; scope?: ReviewScope }
 	| { call: "checkReview"; className: string; question: number; answer: string | null; ticket: number }
 	| { call: "addReview"; className: string; passageId: string };
 
@@ -104,6 +112,10 @@ function inSession(session: ReviewSession | undefined, ticket: number): session 
 
 const refreshed: ReviewRequest = { call: "reviewOverview" };
 
+function scopeOf(topic: QuizTopic | undefined): { scope?: ReviewScope } {
+	return topic === undefined ? {} : { scope: topic.scope };
+}
+
 export function updateReview(now: ReviewState, message: ReviewMessage): ReviewStep {
 	const { session } = now;
 	switch (message.kind) {
@@ -126,6 +138,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			const started: ReviewSession = {
 				where: message.where,
 				className: message.className,
+				topic: message.topic,
 				ticket,
 				cards: [],
 				total: 0,
@@ -139,7 +152,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			};
 			return {
 				review: { ...now, ticket, session: started },
-				requests: [{ call: "startReview", className: message.className, ticket }],
+				requests: [{ call: "startReview", className: message.className, ticket, ...scopeOf(message.topic) }],
 			};
 		}
 		case "started": {
@@ -193,7 +206,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 						fetching: session.fetching || asking,
 					},
 				},
-				requests: asking ? [{ call: "moreReview", className: session.className, ticket: session.ticket }] : [],
+				requests: asking ? [{ call: "moreReview", className: session.className, ticket: session.ticket, ...scopeOf(session.topic) }] : [],
 			};
 		}
 		case "more": {

@@ -32,8 +32,8 @@ import type {
 	Unit,
 } from "./contract.ts";
 import { rank } from "./palette.ts";
-import { noReview, updateReview } from "./review.ts";
-import type { ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
+import { busy, noReview, updateReview } from "./review.ts";
+import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
 
 export type Tab = "ask" | "files" | "review" | "map";
@@ -99,6 +99,7 @@ export type Message =
 	| { kind: "choose"; at?: number }
 	| { kind: "command"; command: string }
 	| { kind: "askIn"; className: string; question: string }
+	| { kind: "fromTopic"; mode: "guide" | "quiz" }
 	| { kind: "copy"; reply: number }
 	| { kind: "copied"; reply: number; ok: boolean }
 	| { kind: "uncopy" }
@@ -547,6 +548,15 @@ export function topicAt(now: Workspace, className: string, file: string, page: n
 export function chosenTopic(now: Workspace, className: string): Placed | undefined {
 	const all = topicsOf(now, className);
 	return topicNamed(now, className, now.topics[className]) ?? all.find((each) => each.topic.questions > 0) ?? all[0];
+}
+
+export function topicQuestion(placed: Placed): string {
+	return `Explain \u201c${placed.topic.title}\u201d from ${placed.file.filename}.`;
+}
+
+function quizTopic(placed: Placed): QuizTopic {
+	const { file, topic } = placed;
+	return { id: topic.id, title: topic.title, scope: { file: file.filename, firstPage: topic.firstPage, lastPage: topic.lastPage } };
 }
 
 export function sitsAt(now: Workspace, className: string, reply: SavedReply): Placed | undefined {
@@ -1083,6 +1093,22 @@ function apply(now: Workspace, message: Message): Step {
 			const into = className === chosen ? { workspace: { ...now, tab: "ask" as const, modes: false } } : picked(now, className);
 			const asked = update(into.workspace, { kind: "ask", question });
 			return { workspace: asked.workspace, requests: [...(into.requests ?? []), ...(asked.requests ?? [])] };
+		}
+		case "fromTopic": {
+			const placed = chosen === undefined ? undefined : chosenTopic(now, chosen);
+			if (chosen === undefined || placed === undefined) {
+				return { workspace: now };
+			}
+			if (message.mode === "guide") {
+				return cannotAsk(now, chosen) ? { workspace: now } : apply({ ...now, mode: "guide" }, { kind: "guideStart", question: topicQuestion(placed) });
+			}
+			const held = now.review.session;
+			if (busy(held)) {
+				return { workspace: now };
+			}
+			const quizzing = { ...now, mode: "quiz" as const, modes: false, tab: "ask" as const };
+			const underway = held?.where === "chat" && held.className === chosen && held.topic?.id === placed.topic.id && held.phase !== "done" && held.phase !== "failed";
+			return underway ? { workspace: quizzing } : withReview(quizzing, { kind: "begin", className: chosen, where: "chat", topic: quizTopic(placed) });
 		}
 		case "copy": {
 			const reply = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply;

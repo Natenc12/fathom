@@ -29,6 +29,7 @@ from gct.library.store import (
     LibraryError,
     Passage,
     ReviewQuestion,
+    ReviewScope,
     SavedCitation,
     UnknownDocumentError,
     UnknownPassageError,
@@ -145,6 +146,26 @@ class _Request:
                 f"This request needs {name!r} as a list of at most {most} whole numbers from 1 up."
             )
         return [int(each) for each in value]
+
+    def review_scope(self) -> ReviewScope | None:
+        filename, first, last = (
+            self.fields.get(name) for name in ("file", "first_page", "last_page")
+        )
+        if filename is None and first is None and last is None:
+            return None
+        if (
+            isinstance(filename, str)
+            and isinstance(first, int)
+            and not isinstance(first, bool)
+            and isinstance(last, int)
+            and not isinstance(last, bool)
+            and 1 <= first <= last
+        ):
+            return ReviewScope(filename, first, last)
+        raise _BadRequest(
+            "This request needs 'file' as text with 'first_page' and 'last_page' as whole "
+            "numbers from 1 up, the first no later than the last, or none of the three."
+        )
 
     def number_or_none(self, name: str) -> int | None:
         return None if self.fields.get(name) is None else self.number(name)
@@ -291,12 +312,19 @@ class Helper:
 
     def _review_start(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
+        scope = request.review_scope()
         model = self._watched()
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 started = session.start(
-                    library, target.id, model, model.answered_by, self._today(), self._declined
+                    library,
+                    target.id,
+                    model,
+                    model.answered_by,
+                    self._today(),
+                    self._declined,
+                    scope=scope,
                 )
             except LibraryError:
                 raise
@@ -315,12 +343,19 @@ class Helper:
 
     def _review_more(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
+        scope = request.review_scope()
         model = self._watched()
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 found = session.more(
-                    library, target.id, model, model.answered_by, self._today(), self._declined
+                    library,
+                    target.id,
+                    model,
+                    model.answered_by,
+                    self._today(),
+                    self._declined,
+                    scope=scope,
                 )
             except LibraryError:
                 raise

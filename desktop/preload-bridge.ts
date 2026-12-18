@@ -72,6 +72,7 @@ export type {
 	ReviewMoreView,
 	ReviewOverviewView,
 	ReviewResultView,
+	ReviewScope,
 	ReviewStartView,
 	ReviewTopic,
 	SavedReply,

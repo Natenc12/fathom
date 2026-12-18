@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ConversationSummary, ConversationsView, GuideHint, ImportProgress, SavedReply } from "./contract.ts";
+import type { ConversationSummary, ConversationsView, GuideHint, ImportProgress, ReviewCard, SavedReply } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -1578,14 +1578,98 @@ test("map (goal): a topic lists the topics it names and the ones that name it, e
 	assert.equal(texts(only(withClass(view(alone), "topic-panel"))).includes("Linked in your files"), false);
 });
 
-test("map (goal): Ask about it asks about the topic in the Ask tab, and Guide me and Quiz me stay out of the panel until their parts exist", () => {
-	const chosen = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Infiltration"))).workspace;
-	const panel = only(withClass(view(chosen), "topic-panel"));
-	const actions = only(withClass(panel, "topic-actions"));
-	assert.deepEqual(actions.children.map((each) => (typeof each === "string" ? each : `${texts(each)}:${each.attrs["disabled"] ?? "on"}`)), ["Ask about it:on"]);
-	const asked = run(chosen, clicked(button(actions, "Ask about it")));
+function chosenOnMap(title: string): Workspace {
+	return run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, title))).workspace;
+}
+
+function topicActions(now: Workspace): Node {
+	return only(withClass(only(withClass(view(now), "topic-panel")), "topic-actions"));
+}
+
+function actionStates(now: Workspace): string[] {
+	return topicActions(now).children.map((each) => (typeof each === "string" ? each : `${texts(each)}:${each.attrs["class"] ?? ""}:${each.attrs["disabled"] === undefined ? "on" : "off"}`));
+}
+
+const infiltrationPages = { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 };
+const infiltrationCard: ReviewCard = {
+	id: 21,
+	question: "Fill in the missing word: Infiltration is water soaking from the surface into the _____.",
+	file: "watershed-notes.pdf",
+	unit: "page",
+	pageOrSlide: 6,
+	passageId: "p-0-1-6",
+};
+
+test("map (goal): the topic panel offers Ask about it, Guide me and Quiz me in the approved prototype's order, and Ask about it asks about the topic in the Ask tab", () => {
+	const chosen = chosenOnMap("Infiltration");
+	assert.deepEqual(actionStates(chosen), ["Ask about it:primary-small:on", "Guide me:quiet-button:on", "Quiz me:quiet-button:on"]);
+	const asked = run(chosen, clicked(button(topicActions(chosen), "Ask about it")));
 	assert.equal(asked.workspace.tab, "ask");
+	assert.equal(asked.workspace.mode, "answer");
 	assert.deepEqual(asked.requests, [{ call: "ask", className: given.hydrology, question: "Explain \u201cInfiltration\u201d from watershed-notes.pdf.", conversation: null }]);
+
+	const answering = run(asked.workspace, { kind: "tab", tab: "map" }).workspace;
+	assert.deepEqual(actionStates(answering), ["Ask about it:primary-small:off", "Guide me:quiet-button:off", "Quiz me:quiet-button:on"]);
+	const refused = run(answering, clicked(button(topicActions(answering), "Guide me")));
+	assert.equal(refused.workspace, answering);
+	assert.deepEqual(refused.requests, []);
+});
+
+test("map (goal): Guide me in the topic panel starts a guided session on that topic in the Ask tab", () => {
+	const chosen = chosenOnMap("Infiltration");
+	const guided = run(chosen, clicked(button(topicActions(chosen), "Guide me")));
+	assert.equal(guided.workspace.tab, "ask");
+	assert.equal(guided.workspace.mode, "guide");
+	assert.deepEqual(guided.requests, [{ call: "guide", className: given.hydrology, question: "Explain \u201cInfiltration\u201d from watershed-notes.pdf.", move: "next", turns: [] }]);
+	assert.equal(texts(only(withClass(view(guided.workspace), "mode-button"))), "Guide me");
+	assert.equal(guideCard(guided.workspace).attrs["aria-label"], "Guide me");
+});
+
+test("map (goal): Quiz me in the topic panel quizzes in the chat on that topic's pages only, under a Quiz me on line, as the approved prototype shows, and Ask about it goes back to answers without dropping the quiz", () => {
+	const chosen = chosenOnMap("Infiltration");
+	const quiz = run(chosen, clicked(button(topicActions(chosen), "Quiz me")));
+	assert.equal(quiz.workspace.tab, "ask");
+	assert.equal(quiz.workspace.mode, "quiz");
+	assert.equal(texts(only(withClass(view(quiz.workspace), "mode-button"))), "Quiz me");
+	assert.deepEqual(quiz.requests, [{ call: "startReview", className: given.hydrology, ticket: 1, scope: infiltrationPages }]);
+
+	const asking = run(quiz.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [infiltrationCard], total: 2, trouble: null } } }).workspace;
+	const card = only(withClass(view(asking), "quiz"));
+	assert.equal(texts(only(withClass(card, "question"))), "Quiz me on Infiltration");
+	assert.equal(texts(only(nodes(card, (each) => each.tag === "h3"))), infiltrationCard.question);
+
+	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "soil" } });
+	const ticket = checking.requests.flatMap((each) => (each.call === "checkReview" ? [each.ticket] : []))[0];
+	assert.ok(ticket !== undefined);
+	const onMapAgain = run(checking.workspace, { kind: "tab", tab: "map" }).workspace;
+	assert.equal(actionStates(onMapAgain).at(-1), "Quiz me:quiet-button:off");
+	const graded = run(checking.workspace, {
+		kind: "review",
+		message: {
+			kind: "graded",
+			ticket,
+			view: { shown: "result", className: given.hydrology, question: infiltrationCard.id, outcome: "remembered", quote: "Infiltration is water soaking from the surface into the soil.", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 6, passageId: infiltrationCard.passageId, days: 3 },
+		},
+	});
+	assert.deepEqual(
+		graded.requests.filter((each) => each.call === "moreReview"),
+		[{ call: "moreReview", className: given.hydrology, ticket: 1, scope: infiltrationPages }],
+	);
+
+	const back = run(graded.workspace, { kind: "tab", tab: "map" }).workspace;
+	const same = run(back, clicked(button(topicActions(back), "Quiz me")));
+	assert.deepEqual(same.requests, []);
+	assert.equal(same.workspace.tab, "ask");
+	assert.equal(same.workspace.review.session, graded.workspace.review.session);
+
+	const answering = run(back, clicked(button(topicActions(back), "Ask about it"))).workspace;
+	assert.equal(answering.mode, "answer");
+	assert.deepEqual(withClass(view(answering), "quiz"), []);
+	assert.equal(answering.review.session, graded.workspace.review.session);
+
+	const other = run(back, clicked(topicRowNamed(back, "Runoff and hydrographs")));
+	const moved = run(other.workspace, clicked(button(topicActions(other.workspace), "Quiz me")));
+	assert.deepEqual(moved.requests, [{ call: "startReview", className: given.hydrology, ticket: 2, scope: { file: "watershed-notes.pdf", firstPage: 9, lastPage: 12 } }]);
 });
 
 test("map (goal): an answer offers Where this sits once the map is known, and it opens the map on the topic its first cited page belongs to", () => {

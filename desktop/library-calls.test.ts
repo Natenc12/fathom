@@ -71,6 +71,7 @@ const keywordOnly =
 	"Search by meaning is off because the search model is not installed, so keyword search was used. To turn it on, run: uv run python -m gct.search.model";
 const standIn = "the free stand-in model (standin-quoted-sentence-v1), which does not really read";
 const baseFlowPassage = "05e0f7aa5da581dd9b27dc987e682ae5c019645ee23bcbaaa1b9bb16ff308f9f";
+const runoffTopic = { file: "watershed-notes.pdf", firstPage: 9, lastPage: 12 };
 const firstGaugePassage = "922857d8038d25034e42995968158c518e64036e63e10f559aa7e9b603697373";
 const middleGaugePassage = "e9600a5fd4ef7f8ca300ac10675c88a807adbe9cab330c5da91b931199db3514";
 
@@ -421,8 +422,8 @@ test("the preload gives the page only the twenty-six named calls, each on its ow
 	await bridge["courseMap"]?.("Hydrology");
 	await bridge["thumbnails"]?.("Hydrology", "watershed-notes.pdf", [3, 4]);
 	await bridge["reviewOverview"]?.();
-	await bridge["startReview"]?.("Hydrology");
-	await bridge["moreReview"]?.("Hydrology");
+	await bridge["startReview"]?.("Hydrology", null);
+	await bridge["moreReview"]?.("Hydrology", runoffTopic);
 	await bridge["checkReview"]?.("Hydrology", 3, "Water that seeps into streams.");
 	await bridge["checkReview"]?.("Hydrology", 4, null);
 	await bridge["addReview"]?.("Hydrology", baseFlowPassage);
@@ -446,8 +447,8 @@ test("the preload gives the page only the twenty-six named calls, each on its ow
 		["tutor:course-map", "Hydrology"],
 		["tutor:thumbnails", "Hydrology", "watershed-notes.pdf", [3, 4]],
 		["tutor:review-overview"],
-		["tutor:start-review", "Hydrology"],
-		["tutor:more-review", "Hydrology"],
+		["tutor:start-review", "Hydrology", null],
+		["tutor:more-review", "Hydrology", runoffTopic],
 		["tutor:check-review", "Hydrology", 3, "Water that seeps into streams."],
 		["tutor:check-review", "Hydrology", 4, null],
 		["tutor:add-review", "Hydrology", baseFlowPassage],
@@ -698,7 +699,7 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 		],
 	});
 
-	const started = calls.startReview("Hydrology");
+	const started = calls.startReview("Hydrology", null);
 	helper.answer(1, true, { class: "Hydrology", questions: [card], total: 6, trouble: null });
 	assert.deepEqual(await started, {
 		shown: "started",
@@ -708,7 +709,7 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 		trouble: null,
 	});
 
-	const more = calls.moreReview("Hydrology");
+	const more = calls.moreReview("Hydrology", null);
 	helper.answer(2, true, { class: "Hydrology", question: card, trouble: null });
 	assert.deepEqual(await more, {
 		shown: "more",
@@ -716,7 +717,7 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 		card: { id: 3, question: card.question, file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2, passageId: baseFlowPassage },
 		trouble: null,
 	});
-	const none = calls.moreReview("Hydrology");
+	const none = calls.moreReview("Hydrology", null);
 	helper.answer(3, true, { class: "Hydrology", question: null, trouble: "the passage holds nothing worth asking" });
 	assert.deepEqual(await none, { shown: "more", className: "Hydrology", card: null, trouble: "the passage holds nothing worth asking" });
 
@@ -750,7 +751,7 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 		],
 	);
 
-	const refused = calls.startReview("Hydrology");
+	const refused = calls.startReview("Hydrology", null);
 	helper.answer(6, false, null, "The tutor could not write questions.");
 	assert.deepEqual(await refused, { shown: "problem", message: "The tutor could not write questions." });
 	const broken = calls.checkReview("Hydrology", 3, null);
@@ -931,8 +932,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.courseMap]: ["Hydrology"],
 		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, 4]],
 		[channels.reviewOverview]: [],
-		[channels.startReview]: ["Hydrology"],
-		[channels.moreReview]: ["Hydrology"],
+		[channels.startReview]: ["Hydrology", null],
+		[channels.moreReview]: ["Hydrology", runoffTopic],
 		[channels.checkReview]: ["Hydrology", 3, null],
 		[channels.addReview]: ["Hydrology", baseFlowPassage],
 		[channels.status]: [],
@@ -953,8 +954,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.courseMap]: [null],
 		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, "4"]],
 		[channels.setLook]: ["purple"],
-		[channels.startReview]: [4],
-		[channels.moreReview]: [null],
+		[channels.startReview]: [4, null],
+		[channels.moreReview]: ["Hydrology", { file: "watershed-notes.pdf", firstPage: 0, lastPage: 12 }],
 		[channels.checkReview]: ["Hydrology", "3", null],
 		[channels.addReview]: ["Hydrology", 7],
 	};
@@ -1000,7 +1001,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "thumbnails", class: "Hydrology", file: "watershed-notes.pdf", pages: [3, 4] },
 			{ op: "review" },
 			{ op: "review-start", class: "Hydrology" },
-			{ op: "review-more", class: "Hydrology" },
+			{ op: "review-more", class: "Hydrology", file: "watershed-notes.pdf", first_page: 9, last_page: 12 },
 			{ op: "review-check", class: "Hydrology", question: 3, answer: null },
 			{ op: "review-add", class: "Hydrology", passage: baseFlowPassage },
 			{ op: "status" },
@@ -1028,6 +1029,35 @@ const baseFlowHint = {
 	gaps: [],
 	unchecked_because: [],
 };
+
+test("Quiz me on a map topic (goal): Review's start and next-question calls reach the helper only with a file and whole page numbers from 1, the first no later than the last", async () => {
+	const helper = new StandInHelper({ stopped: stoppedWorking });
+	const page: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
+	const unused = { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (): LookView => ({ choice: "dark", shown: "dark" }) };
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() });
+	const start = calls[channels.startReview];
+	const more = calls[channels.moreReview];
+	assert.ok(start && more);
+	const wrong: unknown[] = [
+		undefined,
+		"watershed-notes.pdf",
+		{ file: "watershed-notes.pdf", firstPage: 9 },
+		{ file: 7, firstPage: 9, lastPage: 12 },
+		{ file: "watershed-notes.pdf", firstPage: 9.5, lastPage: 12 },
+		{ file: "watershed-notes.pdf", firstPage: "9", lastPage: 12 },
+		{ file: "watershed-notes.pdf", firstPage: 12, lastPage: 9 },
+		{ file: "watershed-notes.pdf", firstPage: 0, lastPage: 12 },
+	];
+	for (const scope of wrong) {
+		await assert.rejects(start(page, "Hydrology", scope), { message: "A review needs a class name, and a file with its first and last page or null." }, `start with ${JSON.stringify(scope)}`);
+		await assert.rejects(more(page, "Hydrology", scope), { message: "A review needs a class name, and a file with its first and last page or null." }, `more with ${JSON.stringify(scope)}`);
+	}
+	assert.deepEqual(helper.ops(), []);
+
+	void start(page, "Hydrology", { file: "watershed-notes.pdf", firstPage: 12, lastPage: 12 });
+	await settled();
+	assert.deepEqual(helper.sent.map((each) => each.fields), [{ op: "review-start", class: "Hydrology", file: "watershed-notes.pdf", first_page: 12, last_page: 12 }]);
+});
 
 test("a guide step goes to the helper with its move and earlier steps, reports the same stages as an ask, and comes back as a cited hint with its question and choices", async () => {
 	const helper = new StandInHelper();
