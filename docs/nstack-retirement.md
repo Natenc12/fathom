@@ -7,9 +7,9 @@ ordinary branches, pull requests, an independent review and the owner's own merg
 ([`AGENTS.md`](../AGENTS.md)).
 
 Steps 2 to 11 of this list, the removal itself, are done: the reviewer, the merge gate, the risk
-label, the file pin and the board settings are gone, the desktop checks run in
-`.github/workflows/ci.yml`, and the weakened-test check runs there too, as the `weakened-tests`
-job, instead of being deleted. What is left is on GitHub. Delete this page in the change that
+label, the file pin and the board settings are gone, and the desktop checks run in
+`.github/workflows/ci.yml`. The weakened-test check ran there for a while as the `weakened-tests`
+job and was then removed too. What is left is on GitHub. Delete this page in the change that
 finishes the list.
 
 ## Standing condition
@@ -29,11 +29,10 @@ owner in person: the token was made in the owner's Claude account.
 12. Delete the repository secrets `CLAUDE_CODE_OAUTH_TOKEN`, which only the `review` workflow
     used, and `OPENAI_API_KEY`, which nothing uses. The owner revokes the Claude token where it
     was made.
-13. Have the ruleset on `main` require the checks `check` and `desktop`, and decide whether it
-    also requires `weakened-tests`. Requiring `weakened-tests` would hold every change that
-    deletes or weakens a test until the owner overrides the rule. A required check is matched by
-    the name of the check run a job reports, which is the job's `name:` in `ci.yml`, not the
-    workflow's name, and a required name that no job reports holds every pull request.
+13. Have the ruleset on `main` require the checks `check` and `desktop`, and not
+    `weakened-tests`, which no job reports any more. A required check is matched by the name of
+    the check run a job reports, which is the job's `name:` in `ci.yml`, not the workflow's name,
+    and a required name that no job reports holds every pull request.
     - Read what `main` requires at the time, in Settings → Rules → Rulesets or from
       `GET /repos/{owner}/{repo}/rules/branches/main`, rather than from a copy of it in this
       repository, and change only what differs.
