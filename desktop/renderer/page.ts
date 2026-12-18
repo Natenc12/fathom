@@ -10,11 +10,33 @@ declare const document: {
 
 declare const tutor: TutorBridge;
 
+declare const navigator: { clipboard: { writeText: (text: string) => Promise<void> } };
+
 function performOne(request: Request, reply: (message: Message) => void): void {
 	switch (request.call) {
 		case "status":
 			void tutor.status().then((view) => {
 				reply({ kind: "status", view });
+			});
+			return;
+		case "copy":
+			navigator.clipboard.writeText(request.text).then(
+				() => {
+					reply({ kind: "copied", reply: request.reply, ok: true });
+				},
+				() => {
+					reply({ kind: "copied", reply: request.reply, ok: false });
+				},
+			);
+			return;
+		case "look":
+			void tutor.look().then((view) => {
+				reply({ kind: "looked", view });
+			});
+			return;
+		case "setLook":
+			void tutor.setLook(request.choice).then((view) => {
+				reply({ kind: "looked", view });
 			});
 			return;
 		case "listClasses":

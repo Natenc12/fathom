@@ -243,18 +243,18 @@ test("menu commands (brief): each command the Mac menu sends does its page actio
 test("search (brief): Cmd-K lists actions, classes and chats, typing narrows them, the arrows move and choosing opens the match, and Escape closes it", () => {
 	const open = run(listedHydrology, { kind: "search", open: true }).workspace;
 	const labels = (now: Workspace): string[] => withClass(view(now), "palette").flatMap((each) => nodes(each, (item) => item.attrs["role"] === "option").map((item) => texts(only(withClass(item, "label")))));
-	assert.deepEqual(labels(open).slice(0, 3), ["Home", "New class", "New chat"]);
+	assert.deepEqual(labels(open).slice(0, 4), ["Ask Hydrology", "Home", "New class", "New chat"]);
 
 	const chatFound = run(open, { kind: "typed", query: "losing" }).workspace;
-	assert.deepEqual(labels(chatFound), [given.flagged.question]);
+	assert.deepEqual(labels(chatFound), [given.flagged.question, "Ask Hydrology: \u201closing\u201d"]);
 
 	const typed = run(open, { kind: "typed", query: "cell" }).workspace;
-	assert.deepEqual(labels(typed), ["Cell Biology"]);
+	assert.deepEqual(labels(typed), ["Cell Biology", "Ask Hydrology: \u201ccell\u201d"]);
 	const chosen = run(typed, { kind: "choose" });
 	assert.equal(chosen.workspace.chosen, given.cellBiology);
 	assert.equal(chosen.workspace.palette, undefined);
 
-	const moved = run(open, { kind: "move", step: 1 }, { kind: "choose" });
+	const moved = run(open, { kind: "move", step: 1 }, { kind: "move", step: 1 }, { kind: "choose" });
 	assert.equal(moved.workspace.making, true);
 	const hidden = run(open, { kind: "typed", query: "sidebar" }, { kind: "choose" });
 	assert.equal(hidden.workspace.sidebar, false);
@@ -272,7 +272,7 @@ test("search (brief): Cmd-K lists actions, classes and chats, typing narrows the
 	);
 
 	assert.equal(run(open, { kind: "search", open: false }).workspace.palette, undefined);
-	const none = run(open, { kind: "typed", query: "zzzzqq" }).workspace;
+	const none = searching(opening, "zzzzqq");
 	assert.match(texts(view(none)), /Nothing matches/);
 	assert.equal(run(none, { kind: "choose" }).workspace.palette, undefined);
 });
@@ -894,4 +894,155 @@ test("source and back in a reopened chat (vision 4 and 6): Back returns to the c
 	const lateSource = run(switched, { kind: "source", view: given.page3 }).workspace;
 	assert.deepEqual(withClass(view(lateSource), "source-panel"), []);
 	assert.equal(view(lateSource).attrs["data-panel"], "closed");
+});
+
+function rows(now: Workspace): string[] {
+	return withClass(view(now), "palette").flatMap((each) => nodes(each, (item) => item.attrs["role"] === "option").map((item) => texts(only(withClass(item, "label")))));
+}
+
+function searching(now: Workspace, query: string): Workspace {
+	return run(now, { kind: "search", open: true }, { kind: "typed", query }).workspace;
+}
+
+function chooseRow(now: Workspace, label: string): { workspace: Workspace; requests: Request[] } {
+	const at = rows(now).indexOf(label);
+	assert.notEqual(at, -1, `no row ${label}`);
+	return run(now, { kind: "choose", at });
+}
+
+test("copy (goal): a Copy button under each answer puts the answer, what it left uncovered and its sources on the clipboard, says Copied until it is cleared, and is absent where there is no answer to copy", () => {
+	const now = afterAnswers(given.grounded, given.partial, given.refusal, given.flagged);
+	const buttons = nodes(view(now), (each) => each.attrs["aria-label"] === "Copy answer");
+	const [first, second] = buttons;
+	assert.ok(first && second && buttons.length === 2);
+
+	assert.deepEqual(run(now, clicked(first)).requests, [
+		{
+			call: "copy",
+			reply: 0,
+			text: "Base flow is the part of a stream's flow that comes from groundwater seeping into the channel, not from recent rain [1]. It is what keeps a river running through dry weeks [2].\n\nSources:\n[1] watershed-notes.pdf, page 3\n[2] groundwater-week-5.pptx, slide 7",
+		},
+	]);
+	assert.deepEqual(run(now, clicked(second)).requests, [
+		{
+			call: "copy",
+			reply: 1,
+			text: "Base flow is estimated by splitting a stream hydrograph into quick flow and base flow [1]. Your notes also mention a tracer method [3].\n\nNot covered by your files:\n- Which instruments are used to measure base flow in the field.\n\nSources:\n[1] watershed-notes.pdf, page 9",
+		},
+	]);
+
+	const done = run(now, { kind: "copied", reply: 0, ok: true }).workspace;
+	assert.deepEqual(
+		nodes(view(done), (each) => each.attrs["aria-label"] === "Copy answer").map(texts),
+		["Copied", "Copy"],
+	);
+	assert.deepEqual(
+		nodes(view(run(done, { kind: "uncopy" }).workspace), (each) => each.attrs["aria-label"] === "Copy answer").map(texts),
+		["Copy", "Copy"],
+	);
+
+	const failed = run(now, { kind: "copied", reply: 0, ok: false }).workspace;
+	assert.equal(failed.trouble, "Fathom could not copy to the clipboard.");
+	assert.equal(failed.copied, undefined);
+});
+
+test("search (goal): typing a question and pressing Enter on the Ask row asks it in the class, and the Ask row alone just goes to the question box", () => {
+	const empty = run(listedHydrology, { kind: "search", open: true }).workspace;
+	assert.equal(rows(empty)[0], "Ask Hydrology");
+	const onFiles = run(empty, { kind: "tab", tab: "files" }).workspace;
+	const toBox = run(onFiles, { kind: "search", open: true }, { kind: "choose" });
+	assert.equal(toBox.workspace.tab, "ask");
+	assert.deepEqual(toBox.requests, []);
+
+	const typed = searching(listedHydrology, "how does recharge reach the aquifer");
+	assert.deepEqual(rows(typed), ["Ask Hydrology: \u201chow does recharge reach the aquifer\u201d"]);
+	const asked = run(typed, { kind: "choose" });
+	assert.deepEqual(asked.requests, [{ call: "ask", className: "Hydrology", question: "how does recharge reach the aquifer", conversation: null }]);
+	assert.deepEqual(asked.workspace.asking, { className: "Hydrology", question: "how does recharge reach the aquifer", late: false, stage: { stage: "searching" } });
+	assert.equal(asked.workspace.palette, undefined);
+
+	assert.deepEqual(rows(run(asked.workspace, { kind: "search", open: true }, { kind: "typed", query: "another question" }).workspace), []);
+	assert.equal(rows(run(asked.workspace, { kind: "search", open: true }).workspace).some((label) => label.startsWith("Ask Hydrology")), false);
+});
+
+test("search (goal): from Home each class offers its own Ask row, and choosing one opens that class and asks there", () => {
+	const typed = searching(loaded, "what is aquifer yield");
+	assert.deepEqual(rows(typed), [
+		"Ask Hydrology: \u201cwhat is aquifer yield\u201d",
+		"Ask Medieval Trade: \u201cwhat is aquifer yield\u201d",
+		"Ask Cell Biology: \u201cwhat is aquifer yield\u201d",
+	]);
+	const asked = chooseRow(typed, "Ask Cell Biology: \u201cwhat is aquifer yield\u201d");
+	assert.equal(asked.workspace.chosen, "Cell Biology");
+	assert.ok(asked.requests.some((request) => request.call === "ask" && request.className === "Cell Biology" && request.question === "what is aquifer yield"));
+	assert.equal(rows(run(loaded, { kind: "search", open: true }).workspace).some((label) => label.startsWith("Ask ")), false);
+});
+
+test("search (goal): Open rows list the current chat's cited pages, newest answer first, and choosing one opens that page beside the chat", () => {
+	const now = afterAnswers(given.grounded, given.partial);
+	const open = run(now, { kind: "search", open: true }).workspace;
+	assert.deepEqual(
+		rows(open).filter((label) => label.startsWith("Open ")),
+		["Open watershed-notes.pdf, page 9", "Open watershed-notes.pdf, page 3", "Open groundwater-week-5.pptx, slide 7"],
+	);
+	const chosen = chooseRow(open, "Open watershed-notes.pdf, page 3");
+	assert.deepEqual(chosen.workspace.reading?.citation, given.notesPage3);
+	assert.equal(chosen.workspace.reading.reply, 0);
+	assert.deepEqual(chosen.requests, [{ call: "openSource", className: "Hydrology", passageId: given.notesPage3.passageId }]);
+
+	const byFile = searching(now, "groundwater-week");
+	assert.ok(rows(byFile).includes("Open groundwater-week-5.pptx, slide 7"));
+
+	const home = run(now, { kind: "home" }, { kind: "search", open: true }).workspace;
+	assert.equal(rows(home).some((label) => label.startsWith("Open ")), false);
+	assert.equal(rows(run(inHydrology, { kind: "search", open: true }).workspace).some((label) => label.startsWith("Open ")), false);
+});
+
+test("look (goal): choosing a look asks the whole window to change, and once one is chosen a row offers to follow the Mac again", () => {
+	const wording = (now: Workspace): string[] => rows(run(now, { kind: "search", open: true }).workspace).filter((label) => /^(Switch to|Follow)/.test(label));
+	assert.deepEqual(wording(inHydrology), ["Switch to the dark look"]);
+	assert.deepEqual(chooseRow(run(inHydrology, { kind: "search", open: true }).workspace, "Switch to the dark look").requests, [{ call: "setLook", choice: "dark" }]);
+
+	const dark = run(inHydrology, { kind: "looked", view: { choice: "dark", shown: "dark" } }).workspace;
+	assert.deepEqual(wording(dark), ["Switch to the light look", "Follow the Mac\u2019s look"]);
+	assert.deepEqual(chooseRow(run(dark, { kind: "search", open: true }).workspace, "Switch to the light look").requests, [{ call: "setLook", choice: "light" }]);
+	assert.deepEqual(chooseRow(run(dark, { kind: "search", open: true }).workspace, "Follow the Mac\u2019s look").requests, [{ call: "setLook", choice: "system" }]);
+
+	const following = run(dark, { kind: "looked", view: { choice: "system", shown: "dark" } }).workspace;
+	assert.deepEqual(wording(following), ["Switch to the light look"]);
+	assert.equal(run(following, { kind: "lookSeen", look: "light" }).workspace.shown, "light");
+	assert.equal(run(following, { kind: "lookSeen", look: "dark" }).workspace, following);
+});
+
+test("copy (review): a failed copy never hides a more serious warning, and the next copy that works clears its own warning", () => {
+	const now = afterAnswers(given.grounded);
+	const failed = run(now, { kind: "copied", reply: 0, ok: false }).workspace;
+	assert.equal(failed.trouble, "Fathom could not copy to the clipboard.");
+	assert.equal(run(failed, { kind: "copied", reply: 0, ok: true }).workspace.trouble, undefined);
+
+	const stopped = run(now, { kind: "stopped", message: "The helper stopped." }).workspace;
+	assert.equal(run(stopped, { kind: "copied", reply: 0, ok: false }).workspace.trouble, "The helper stopped.");
+	assert.equal(run(stopped, { kind: "copied", reply: 0, ok: true }).workspace.trouble, "The helper stopped.");
+});
+
+test("search (review): two cited passages on one page give one Open row, and many classes never push the list past twelve rows", () => {
+	const second = { ...given.notesPage3, passageId: "p-other-passage", number: 2 };
+	const twice: SavedReply = { ...given.grounded, citations: [given.notesPage3, second] };
+	const open = run(afterAnswers(twice), { kind: "search", open: true }).workspace;
+	assert.deepEqual(rows(open).filter((label) => label.startsWith("Open ")), ["Open watershed-notes.pdf, page 3"]);
+
+	const names = Array.from({ length: 15 }, (_, at) => `Class ${String(at)}`);
+	const many = run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name) => ({ name, files: [] })) } }).workspace;
+	const asking = searching(many, "what is a hydrograph");
+	assert.equal(paletteResults(asking).length, 4);
+	assert.equal(paletteResults(run(many, { kind: "search", open: true }).workspace).length, 12);
+	assert.ok(paletteResults(searching(many, "class")).length <= 12);
+});
+
+test("search (prototype): the sidebar button and the box say Search or ask, and the look row follows the Open rows", () => {
+	const now = afterAnswers(given.grounded);
+	assert.equal(texts(only(withClass(view(now), "search"))), "Search or ask⌘K");
+	const open = run(now, { kind: "search", open: true }).workspace;
+	const labels = rows(open);
+	assert.ok(labels.indexOf("Switch to the dark look") > labels.indexOf("Open groundwater-week-5.pptx, slide 7"));
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
-import { readState, restoredState, savedAfterStill, writeState, type Rectangle } from "./window-state.ts";
+import { readLook, readState, restoredState, savedAfterStill, writeLook, writeState, type Rectangle } from "./window-state.ts";
 
 const laptop: Rectangle = { x: 0, y: 0, width: 1512, height: 982 };
 const external: Rectangle = { x: 1512, y: 0, width: 2560, height: 1440 };
@@ -26,6 +26,26 @@ test("saved bounds and the maximised and full-screen flags come back from the fi
 	const state = { ...saved, maximized: true };
 	writeState(path.join(folder, "app"), state);
 	assert.deepEqual(readState(path.join(folder, "app"), [laptop, external]), state);
+});
+
+test("a chosen look is saved beside the window's place, survives the window moving, and is dropped when the Mac is followed again", (t) => {
+	const folder = path.join(scratchFolder(t, "window-look-"), "app");
+	assert.equal(readLook(folder), undefined);
+	writeLook(folder, "dark");
+	assert.equal(readLook(folder), "dark");
+	writeState(folder, saved);
+	assert.equal(readLook(folder), "dark");
+	assert.deepEqual(readState(folder, [laptop, external]), saved);
+	writeLook(folder, undefined);
+	assert.equal(readLook(folder), undefined);
+	assert.deepEqual(readState(folder, [laptop, external]), saved);
+});
+
+test("a look chosen before the window has ever been placed is kept", (t) => {
+	const folder = path.join(scratchFolder(t, "window-look-"), "app");
+	writeLook(folder, "light");
+	assert.equal(readLook(folder), "light");
+	assert.equal(readState(folder, [laptop]), undefined);
 });
 
 test("a burst of moves writes once, 500 ms after the last, and closing writes at once", () => {

@@ -10,6 +10,9 @@ import type {
 	ImportProgress,
 	ImportStep,
 	ImportView,
+	Look,
+	LookChoice,
+	LookView,
 	SavedReply,
 	SourceView,
 	StatusView,
@@ -28,6 +31,9 @@ export type Request =
 	| { call: "ask"; className: string; question: string; conversation: number | null }
 	| { call: "openSource"; className: string; passageId: string }
 	| { call: "peekSource"; className: string; passageId: string }
+	| { call: "copy"; text: string; reply: number }
+	| { call: "look" }
+	| { call: "setLook"; choice: LookChoice }
 	| { call: "listConversations"; className: string; ticket: number }
 	| { call: "showConversation"; className: string; conversation: number; ticket: number };
 
@@ -54,6 +60,13 @@ export type Message =
 	| { kind: "move"; step: 1 | -1 }
 	| { kind: "choose"; at?: number }
 	| { kind: "command"; command: string }
+	| { kind: "askIn"; className: string; question: string }
+	| { kind: "copy"; reply: number }
+	| { kind: "copied"; reply: number; ok: boolean }
+	| { kind: "uncopy" }
+	| { kind: "look"; choice: LookChoice }
+	| { kind: "looked"; view: LookView }
+	| { kind: "lookSeen"; look: Look }
 	| { kind: "status"; view: StatusView }
 	| { kind: "classes"; view: ClassesView }
 	| { kind: "made"; view: AddClassView }
@@ -97,6 +110,12 @@ export interface Palette {
 	selected: number;
 }
 
+export interface Copied {
+	className: string;
+	conversation: number | null;
+	reply: number;
+}
+
 export interface Workspace {
 	classes: ClassesView | undefined;
 	chosen: string | undefined;
@@ -120,6 +139,9 @@ export interface Workspace {
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
 	trouble: string | undefined;
+	copied: Copied | undefined;
+	look: LookChoice;
+	shown: Look;
 }
 
 export interface Step {
@@ -150,12 +172,34 @@ export const opening: Workspace = {
 	returnTo: undefined,
 	refusedName: undefined,
 	trouble: undefined,
+	copied: undefined,
+	look: "system",
+	shown: "light",
 };
 
 const newConversation: Talk = { conversation: null, replies: [], opening: undefined, failed: undefined };
 
 export function talkOf(now: Workspace, className: string): Talk {
 	return now.talks[className] ?? newConversation;
+}
+
+export function where(citation: Citation): string {
+	return `${citation.unit} ${String(citation.pageOrSlide)}`;
+}
+
+export function copyable(reply: SavedReply): boolean {
+	return !reply.nothingMatched && reply.state !== "INTEGRITY_FLAGGED" && reply.answer.trim() !== "";
+}
+
+export function copyText(reply: SavedReply): string {
+	const sources = reply.citations.map((citation) => `[${String(citation.number)}] ${citation.file}, ${where(citation)}`);
+	return [
+		reply.answer.trim(),
+		reply.gaps.length > 0 ? `Not covered by your files:\n${reply.gaps.map((gap) => `- ${gap}`).join("\n")}` : "",
+		sources.length > 0 ? `Sources:\n${sources.join("\n")}` : "",
+	]
+		.filter((part) => part !== "")
+		.join("\n\n");
 }
 
 export function peekKey(className: string, passageId: string): string {
@@ -310,7 +354,22 @@ export interface Pick {
 	message: Message;
 }
 
-export function paletteItems(now: Workspace): Pick[] {
+const shownOpens = 3;
+const copyFailed = "Fathom could not copy to the clipboard.";
+
+function citedHere(now: Workspace, className: string): { reply: number; citation: Citation }[] {
+	const seen = new Set<string>();
+	return talkOf(now, className)
+		.replies.map((said, reply) => ({ said, reply }))
+		.reverse()
+		.flatMap(({ said, reply }) => said.reply.citations.map((citation) => ({ reply, citation })))
+		.filter(({ citation }) => {
+			const page = `${citation.file}\u0000${where(citation)}`;
+			return !seen.has(page) && seen.add(page);
+		});
+}
+
+export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 	const here = now.chosen;
 	const actions: Pick[] = [
 		{ label: "Home", hint: "Go", message: { kind: "home" } },
@@ -325,6 +384,15 @@ export function paletteItems(now: Workspace): Pick[] {
 				]),
 		{ label: "Show or hide sidebar", hint: "View", message: { kind: "sidebar" } },
 	];
+	const cited = here === undefined ? [] : citedHere(now, here);
+	const opens = (searching ? cited : cited.slice(0, shownOpens)).map(
+		({ reply, citation }): Pick => ({ label: `Open ${citation.file}, ${where(citation)}`, hint: "Source", message: { kind: "open", reply, citation } }),
+	);
+	const next: Look = now.shown === "dark" ? "light" : "dark";
+	const looks: Pick[] = [
+		{ label: `Switch to the ${next} look`, hint: "View", message: { kind: "look", choice: next } },
+		...(now.look === "system" ? [] : [{ label: "Follow the Mac\u2019s look", hint: "View", message: { kind: "look", choice: "system" } satisfies Message }]),
+	];
 	const classes = classNamed(now).map((name): Pick => ({ label: name, hint: "Class", message: { kind: "pick", className: name } }));
 	const chats = classNamed(now).flatMap((name) =>
 		chatsOf(now, name).map((chat): Pick => ({
@@ -333,13 +401,33 @@ export function paletteItems(now: Workspace): Pick[] {
 			message: { kind: "chat", className: name, conversation: chat.number },
 		})),
 	);
-	return [...actions, ...classes, ...chats];
+	return [...actions, ...opens, ...looks, ...classes, ...chats];
 }
 
 const shownResults = 12;
+const shownAsks = 4;
+
+function askRows(now: Workspace, query: string): Pick[] {
+	const question = query.trim();
+	const classes = question === "" ? (now.chosen === undefined ? [] : [now.chosen]) : now.chosen === undefined ? classNamed(now) : [now.chosen];
+	return classes
+		.filter((name) => !cannotAsk(now, name))
+		.slice(0, shownAsks)
+		.map((name): Pick => ({
+			label: question === "" ? `Ask ${name}` : `Ask ${name}: \u201c${question}\u201d`,
+			hint: "Question",
+			message: { kind: "askIn", className: name, question },
+		}));
+}
 
 export function paletteResults(now: Workspace): Pick[] {
-	return now.palette === undefined ? [] : rank(paletteItems(now), now.palette.query).slice(0, shownResults);
+	if (now.palette === undefined) {
+		return [];
+	}
+	const { query } = now.palette;
+	const asks = askRows(now, query);
+	const found = rank(paletteItems(now, query.trim() !== ""), query).slice(0, shownResults - asks.length);
+	return query.trim() === "" ? [...asks, ...found] : [...found, ...asks];
 }
 
 const commandMessages: Record<Command, Message | undefined> = {
@@ -537,6 +625,32 @@ export function update(now: Workspace, message: Message): Step {
 			const closed = { ...now, palette: undefined };
 			return chosenItem === undefined ? { workspace: closed } : update(closed, chosenItem.message);
 		}
+		case "askIn": {
+			const { className, question } = message;
+			if (question.trim() === "") {
+				return className === chosen ? update(now, { kind: "tab", tab: "ask" }) : picked(now, className);
+			}
+			const into = className === chosen ? { workspace: { ...now, tab: "ask" as const, modes: false } } : picked(now, className);
+			const asked = update(into.workspace, { kind: "ask", question });
+			return { workspace: asked.workspace, requests: [...(into.requests ?? []), ...(asked.requests ?? [])] };
+		}
+		case "copy": {
+			const reply = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply;
+			return reply === undefined || !copyable(reply) ? { workspace: now } : { workspace: now, requests: [{ call: "copy", text: copyText(reply), reply: message.reply }] };
+		}
+		case "copied":
+			if (!message.ok) {
+				return { workspace: { ...now, trouble: now.trouble ?? copyFailed } };
+			}
+			return chosen === undefined ? { workspace: now } : { workspace: { ...now, trouble: now.trouble === copyFailed ? undefined : now.trouble, copied: { className: chosen, conversation: talkOf(now, chosen).conversation, reply: message.reply } } };
+		case "uncopy":
+			return now.copied === undefined ? { workspace: now } : { workspace: { ...now, copied: undefined } };
+		case "look":
+			return { workspace: now, requests: [{ call: "setLook", choice: message.choice }] };
+		case "looked":
+			return { workspace: { ...now, look: message.view.choice, shown: message.view.shown } };
+		case "lookSeen":
+			return message.look === now.shown ? { workspace: now } : { workspace: { ...now, shown: message.look } };
 		case "command": {
 			const next = commandMessage(message.command);
 			return next === undefined ? { workspace: now } : update(now, next);

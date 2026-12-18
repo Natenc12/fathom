@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { chosenFiles, Helper, LibraryCalls, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
 import { notOurPage, pageCalls, type PageEvent } from "./main-page.ts";
-import { bridgeName, channels, type AskStage, type ImportProgress, type ImportStep, type SavedReply } from "./preload-bridge.ts";
+import { bridgeName, channels, type AskStage, type ImportProgress, type ImportStep, type LookChoice, type LookView, type SavedReply } from "./preload-bridge.ts";
 
 type Progress = Record<string, unknown>;
 
@@ -352,7 +352,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the thirteen named calls, each on its own channel", async () => {
+test("the preload gives the page only the fifteen named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -384,11 +384,13 @@ test("the preload gives the page only the thirteen named calls, each on its own 
 		"importFiles",
 		"listClasses",
 		"listConversations",
+		"look",
 		"onAskStage",
 		"onCommand",
 		"onHelperStopped",
 		"onImportProgress",
 		"openSource",
+		"setLook",
 		"showConversation",
 		"status",
 	]);
@@ -401,6 +403,8 @@ test("the preload gives the page only the thirteen named calls, each on its own 
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
 	await bridge["status"]?.();
+	await bridge["look"]?.();
+	await bridge["setLook"]?.("dark");
 	assert.deepEqual(invoked, [
 		["tutor:list-classes"],
 		["tutor:add-class", "Hydrology"],
@@ -411,6 +415,8 @@ test("the preload gives the page only the thirteen named calls, each on its own 
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
 		["tutor:status"],
+		["tutor:look"],
+		["tutor:set-look", "dark"],
 	]);
 	const heard: unknown[] = [];
 	bridge["onImportProgress"]?.((progress: unknown) => heard.push(progress));
@@ -647,7 +653,15 @@ test("every page call is refused from any other page or with malformed arguments
 			},
 		},
 	});
-	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve(["/a.pdf"]));
+	const looks: LookChoice[] = [];
+	const appearance = {
+		look: (): LookView => ({ choice: "dark", shown: "dark" }),
+		set: (choice: LookChoice): LookView => {
+			looks.push(choice);
+			return { choice, shown: choice === "light" ? "light" : "dark" };
+		},
+	};
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve(["/a.pdf"]), appearance);
 	const wellFormed: Record<string, unknown[]> = {
 		[channels.listClasses]: [],
 		[channels.addClass]: ["Hydrology"],
@@ -658,6 +672,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.showConversation]: ["Hydrology", 1],
 		[channels.openSource]: ["Hydrology", baseFlowPassage],
 		[channels.status]: [],
+		[channels.look]: [],
+		[channels.setLook]: ["light"],
 	};
 	const malformed: Record<string, unknown[]> = {
 		[channels.addClass]: [7],
@@ -666,6 +682,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.ask]: ["Hydrology", "What is base flow?", "1"],
 		[channels.showConversation]: ["Hydrology", 1.5],
 		[channels.openSource]: ["Hydrology", 7],
+		[channels.setLook]: ["purple"],
 	};
 
 	assert.deepEqual(Object.keys(calls).sort(), Object.keys(wellFormed).sort());
@@ -680,11 +697,13 @@ test("every page call is refused from any other page or with malformed arguments
 		}
 	}
 	assert.deepEqual(helper.ops(), []);
+	assert.deepEqual(looks, []);
 
 	for (const [channel, call] of Object.entries(calls)) {
 		void call(from("tutor://app/"), ...(wellFormed[channel] ?? []));
 	}
 	await settled();
+	assert.deepEqual(looks, ["light"]);
 	assert.deepEqual(
 		helper.sent.map((each) => each.fields),
 		[

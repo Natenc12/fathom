@@ -10,6 +10,8 @@ import type {
 	ConversationView,
 	ImportProgress,
 	ImportView,
+	LookChoice,
+	LookView,
 	SourceView,
 	StatusView,
 	TutorBridge,
@@ -35,6 +37,8 @@ const openSource: Channels["openSource"] = "tutor:open-source";
 const helperStopped: Channels["helperStopped"] = "tutor:helper-stopped";
 const status: Channels["status"] = "tutor:status";
 const command: Channels["command"] = "tutor:command";
+const look: Channels["look"] = "tutor:look";
+const setLook: Channels["setLook"] = "tutor:set-look";
 const bridgeName: typeof sharedBridgeName = "tutor";
 
 const bridge: TutorBridge = {
@@ -46,6 +50,8 @@ const bridge: TutorBridge = {
 			}
 		});
 	},
+	look: () => ipcRenderer.invoke(look) as Promise<LookView>,
+	setLook: (choice: LookChoice) => ipcRenderer.invoke(setLook, choice) as Promise<LookView>,
 	listClasses: () => ipcRenderer.invoke(listClasses) as Promise<ClassesView>,
 	addClass: (name) => ipcRenderer.invoke(addClass, name) as Promise<AddClassView>,
 	chooseFiles: () => ipcRenderer.invoke(chooseFiles) as Promise<string[]>,

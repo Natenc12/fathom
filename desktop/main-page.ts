@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import type { LibraryCalls } from "./main-helper.ts";
-import { channels, type AskStage, type ImportProgress } from "./preload-bridge.ts";
+import { channels, type AskStage, type ImportProgress, type LookChoice, type LookView } from "./preload-bridge.ts";
 
 const desktopFolder = import.meta.dirname;
 
@@ -81,6 +81,15 @@ type Library = Pick<
 	| "status"
 >;
 
+export interface Appearance {
+	look: () => LookView;
+	set: (choice: LookChoice) => LookView;
+}
+
+function isLookChoice(value: unknown): value is LookChoice {
+	return value === "light" || value === "dark" || value === "system";
+}
+
 function fromOurPage(event: PageEvent): boolean {
 	const url = event.senderFrame?.url;
 	return url !== undefined && isOurPage(url);
@@ -106,7 +115,7 @@ function guarded(call: PageCall): PageCall {
 	return (event, ...args) => (fromOurPage(event) ? call(event, ...args) : refused(notOurPage));
 }
 
-export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>): Record<string, PageCall> {
+export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance): Record<string, PageCall> {
 	const calls: Record<string, PageCall> = {
 		[channels.listClasses]: () => library.listClasses(),
 		[channels.addClass]: (_event, name) =>
@@ -143,6 +152,9 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.openSource(className, passageId)
 				: refused("Opening a source needs a class name and a passage ID."),
 		[channels.status]: () => library.status(),
+		[channels.look]: () => Promise.resolve(appearance.look()),
+		[channels.setLook]: (_event, choice) =>
+			isLookChoice(choice) ? Promise.resolve(appearance.set(choice)) : refused("The look needs light, dark or system."),
 	};
 	return Object.fromEntries(Object.entries(calls).map(([channel, call]) => [channel, guarded(call)]));
 }

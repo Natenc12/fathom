@@ -52,8 +52,14 @@ interface PageElement {
 	requestSubmit?: () => void;
 }
 
+interface DarkQuery {
+	readonly matches: boolean;
+	addEventListener: (type: "change", listener: (event: { readonly matches: boolean }) => void) => void;
+}
+
 interface PageDocument {
 	readonly activeElement: PageElement | null;
+	readonly defaultView?: { matchMedia?: (query: string) => DarkQuery } | null;
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
 	createTextNode: (text: string) => PageText;
@@ -82,6 +88,17 @@ interface Caret {
 
 export interface Clock {
 	now: () => number;
+	later?: (ms: number, run: () => void) => void;
+}
+
+const copiedFor = 1600;
+
+function later(clock: Clock, ms: number, run: () => void): void {
+	if (clock.later === undefined) {
+		setTimeout(run, ms);
+	} else {
+		clock.later(ms, run);
+	}
 }
 
 const svgTags = new Set(["svg", "path", "circle", "rect", "line"]);
@@ -359,10 +376,23 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 				redraw();
 			}
 		}
+		if (message.kind === "copied" && message.ok) {
+			later(clock, copiedFor, () => {
+				dispatch({ kind: "uncopy" });
+			});
+		}
 		if (requests.length > 0) {
 			send(requests, dispatch);
 		}
 	};
+	const dark = root.ownerDocument.defaultView?.matchMedia?.("(prefers-color-scheme: dark)");
+	if (dark !== undefined) {
+		const shown = (matches: boolean): Message => ({ kind: "lookSeen", look: matches ? "dark" : "light" });
+		now = update(now, shown(dark.matches)).workspace;
+		dark.addEventListener("change", (event) => {
+			dispatch(shown(event.matches));
+		});
+	}
 	owed = draw(root, now, dispatch, undefined, owed, seen, clock);
 	root.addEventListener("pointerover", (event) => {
 		placePreview(event.target);
@@ -370,6 +400,6 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 	root.addEventListener("focusin", (event) => {
 		placePreview(event.target);
 	});
-	send([{ call: "listClasses" }, { call: "status" }], dispatch);
+	send([{ call: "listClasses" }, { call: "status" }, { call: "look" }], dispatch);
 	return dispatch;
 }
