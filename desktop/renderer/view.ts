@@ -716,8 +716,7 @@ function typeOf(filename: string): string {
 }
 
 function coverPicture(unit: Unit, firstPage: string): Node {
-	const words = firstPage.split(" ").filter((word) => word !== "");
-	return h("span", { class: `cover-page ${unit === "slide" ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: "cover-heading" }, words.slice(0, 6).join(" ")), h("span", { class: "cover-text" }, words.slice(6).join(" ")));
+	return h("span", { class: `cover-page ${unit === "slide" ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: "cover-text" }, firstPage));
 }
 
 function addedOn(addedAt: string | null, now: Workspace): string | undefined {
@@ -726,7 +725,7 @@ function addedOn(addedAt: string | null, now: Workspace): string | undefined {
 		return undefined;
 	}
 	const sameYear = now.clock === undefined || new Date(now.clock.at).getFullYear() === date.getFullYear();
-	return `Added ${date.toLocaleDateString("en-US", sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" })}`;
+	return date.toLocaleDateString("en-US", sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
 }
 
 function renamingFile(now: Workspace, className: string, id: string): boolean {
@@ -766,7 +765,7 @@ function progressCard(now: Workspace, step: ImportStep): Node {
 		"li",
 		{ class: `file-card loading${done ? " added" : ""}`, "aria-label": `${name}: ${state}` },
 		h("div", { class: "file-open" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: "cover-fill" })), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }))),
-		!done && press("Stop", { kind: "stop" }, { class: "icon-button small stop", "aria-label": `Stop adding ${name}`, "data-tip": "Stop adding", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14)),
+		!done && press("Stop", { kind: "stop" }, { class: "icon-button small stop", "aria-label": `Stop adding ${name}`, "data-tip": "Stop adding", "data-press": "down", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14)),
 	);
 }
 
@@ -792,7 +791,7 @@ function filesScreen(now: Workspace, className: string): Node {
 	const progress = result === undefined ? (importing?.steps.filter((step) => step.step !== "finished" || (step.imported && step.length !== null)) ?? []) : [];
 	const problems = importing?.steps.filter((step) => step.step === "finished" && (!step.imported || finishedWithNothingAdded(step))) ?? [];
 	const adding = unfinished(now);
-	const addTile = press("Add files", { kind: "add" }, { class: "file-card add-tile", ...(adding ? { disabled: "" } : {}) }, icon("plus", 18), h("span", {}, "Add files"));
+	const addTile = press("Add files", { kind: "add" }, { class: "file-card add-tile", ...(adding ? { disabled: "" } : {}) }, icon("plus", 18), h("span", {}, "Add files"), h("small", {}, "PDF or PowerPoint, or drop them anywhere"));
 	return h(
 		"section",
 		{ class: "files-screen", id: "files", "aria-label": "Files" },
@@ -808,8 +807,7 @@ function filesScreen(now: Workspace, className: string): Node {
 					h("div", {}, h("h2", {}, "Files"), h("p", { class: "muted" }, holding(files))),
 					press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files")),
 				),
-				importing?.steps.length === 0 && result === undefined && status("working", "Choose PDF or PowerPoint files to add\u2026"),
-				importSummary(now),
+				h("div", { class: "files-status" }, importing?.steps.length === 0 && result === undefined && status("working", "Choose PDF or PowerPoint files to add\u2026"), importSummary(now)),
 				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), h("li", { class: "shelf-add" }, addTile)),
 				problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems.map((step) => (step.step === "finished" ? fileRow(step.imported ? "unchanged" : "failed", step.file, step.message) : false))),
 				files.length === 0 && progress.length === 0 && importing === undefined && h("p", { class: "muted shelf-note" }, "PDF and PowerPoint files. Fathom reads them page by page. You can also drop them anywhere on this window."),
@@ -1382,14 +1380,14 @@ function markedLines(source: { before: string; marked: string; after: string }):
 	return { rows, first: Math.min(...marked), last: Math.max(...marked) };
 }
 
-function placeOf(className: string, citation: Citation, source: SourceView | undefined): string {
+function placeOf(citation: Citation, source: SourceView | undefined): string {
 	if (source?.shown !== "source") {
-		return `${className} · ${where(citation)}`;
+		return where(citation);
 	}
 	const { first, last } = markedLines(source);
 	const lines = first === last ? `line ${String(first)}` : `lines ${String(first)}–${String(last)}`;
 	const span = Number.isFinite(first) ? ` · ${lines}` : "";
-	return `${className} · ${source.unit} ${String(source.pageOrSlide)} of ${String(source.pageCount)}${span}`;
+	return `${source.unit} ${String(source.pageOrSlide)} of ${String(source.pageCount)}${span}`;
 }
 
 function pagePicture(picture: SourcePicture, citation: Citation, unit: Unit): Node {
@@ -1442,7 +1440,7 @@ function evidence(reading: NonNullable<Workspace["reading"]>): Node {
 			h(
 				"div",
 				{ class: "source-head" },
-				h("div", { class: "source-name" }, h("b", { class: "source-title" }, citation.file), h("small", { class: source?.shown === "source" ? "where" : "place" }, placeOf(className, citation, source))),
+				h("div", { class: "source-name" }, h("b", { class: "source-title" }, citation.file), h("small", { class: source?.shown === "source" ? "where" : "place" }, placeOf(citation, source))),
 				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
 			h("div", { class: "source-scroll" }, source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(className, citation, source)),

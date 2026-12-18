@@ -67,9 +67,10 @@ class FakeElement {
 		this.listeners.push({ type, run });
 	}
 
-	fire(type: string, event: object = {}): void {
+	fire(type: string, event: object | number = {}): void {
+		const given = typeof event === "number" ? { button: event } : event;
 		for (const each of this.listeners.filter((listener) => listener.type === type)) {
-			each.run({ preventDefault: () => undefined, ...event } as never);
+			each.run({ button: 0, preventDefault: () => undefined, ...given } as never);
 		}
 	}
 
@@ -719,4 +720,24 @@ test("quiz answer box (goal): keeping a typed answer does not redraw the page on
 
 	assert.equal(answerBox(open.root), box);
 	assert.equal(focused(open.root), box);
+});
+
+test("Stop (review): pressing Stop asks the helper to stop on the press itself, because progress redraws replace the button before a click could finish", () => {
+	const document = new FakeDocument();
+	const root = new FakeElement(document, "div");
+	const sent: string[] = [];
+	const dispatch = mount(root as unknown as PageRoot, (requests) => {
+		sent.push(...requests.map((request) => request.call));
+	});
+	dispatch({ kind: "classes", view: given.library });
+	dispatch({ kind: "pick", className: given.hydrology });
+	dispatch({ kind: "drop", paths: ["/files/big.pdf"] });
+	dispatch({ kind: "progress", progress: { step: "read", file: "/files/big.pdf", unit: "page", number: 3, of: 400, batch: 1 } });
+	const stop = root.querySelectorAll("button").find((each) => each.getAttribute("aria-label") === "Stop adding big.pdf");
+	assert.ok(stop);
+	dispatch({ kind: "progress", progress: { step: "read", file: "/files/big.pdf", unit: "page", number: 4, of: 400, batch: 1 } });
+	stop.fire("mousedown", 2);
+	assert.ok(!sent.includes("stopImport"));
+	stop.fire("mousedown");
+	assert.ok(sent.includes("stopImport"));
 });

@@ -500,7 +500,7 @@ test("source panel (brief): a citation opens its page beside the answer, by clas
 	assert.equal(cites(waiting)[0]?.attrs["aria-pressed"], "true");
 
 	const shown = only(withClass(view(run(opened.workspace, { kind: "source", view: given.page3 }).workspace), "source-panel"));
-	assert.equal(texts(only(withClass(shown, "where"))), "Hydrology · page 3 of 12 · lines 4–6");
+	assert.equal(texts(only(withClass(shown, "where"))), "page 3 of 12 · lines 4–6");
 	const rows = withClass(shown, "row");
 	assert.deepEqual(rows.map((row) => texts(only(withClass(row, "n")))), ["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 	assert.deepEqual(rows.map((row) => texts(only(withClass(row, "t")))), [
@@ -521,7 +521,7 @@ test("source panel (brief): a citation opens its page beside the answer, by clas
 	);
 
 	const slide = run(answered, clicked(only(cites(view(answered)).filter((each) => texts(each) === "2"))), { kind: "source", view: given.slide7Source }).workspace;
-	assert.equal(texts(only(withClass(view(slide), "where"))), "Hydrology · slide 7 of 18 · lines 1–3");
+	assert.equal(texts(only(withClass(view(slide), "where"))), "slide 7 of 18 · lines 1–3");
 });
 
 test("page picture (vision line 4): a PDF page's picture carries one mark per line of the cited passage, a slide's picture carries none, and a source without a picture shows only its text", () => {

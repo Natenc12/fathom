@@ -13,6 +13,7 @@ interface PageEvent {
 	readonly clientX?: number;
 	readonly clientY?: number;
 	readonly relatedTarget?: unknown;
+	readonly button?: number;
 	readonly dataTransfer?: Transfer | null;
 	preventDefault: () => void;
 }
@@ -59,7 +60,7 @@ interface PageElement {
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "submit" | "keydown" | "input" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "mousedown" | "submit" | "keydown" | "input" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
 	) => void;
 	closest?: (selector: string) => PageElement | null;
@@ -264,6 +265,13 @@ function build(page: PageDocument, node: Node, dispatch: Dispatch, form: Around)
 		const onlySelf = node.attrs["data-self-click"] === "true";
 		made.addEventListener("click", (event) => {
 			if (!onlySelf || event.target === made) {
+				dispatch(click);
+			}
+		});
+	}
+	if (click !== undefined && node.attrs["data-press"] === "down") {
+		made.addEventListener("mousedown", (event) => {
+			if ((event.button ?? 0) === 0) {
 				dispatch(click);
 			}
 		});
