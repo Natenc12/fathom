@@ -372,14 +372,6 @@ def test_a_failed_request_gets_the_terminals_message_and_the_helper_answers_the_
         "There is no class called 'Geology' in this library. Its classes are: Hydrology."
     )
 
-    missing = tmp_path / "not-there.pdf"
-    progress, refused = helper.request("import", **HYDROLOGY, files=[str(missing)])
-    code, out, _ = terminal(library, "import", "Hydrology", str(missing))
-    assert code == 1
-    assert refused["ok"] is False
-    assert refused["error"] == out.strip()
-    assert progress[-1]["message"] == out.strip()
-
     imported = result(helper.request("import", **HYDROLOGY, files=[str(pdf)])[1])
     assert imported["files"] == [
         {"file": str(pdf), "imported": True, "message": "Imported hydrology-notes.pdf (4 pages)."}
@@ -389,6 +381,50 @@ def test_a_failed_request_gets_the_terminals_message_and_the_helper_answers_the_
     assert asked["sources"] == [
         {"numbers": [1], "file": "hydrology-notes.pdf", "unit": "page", "page_or_slide": 2}
     ]
+
+
+def test_a_missing_file_is_refused_in_the_windows_words_while_the_terminal_keeps_its_own(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, _ = course
+    missing = tmp_path / "field-trip-handout.pdf"
+    helper = start()
+    library = tmp_path / "helper.sqlite3"
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    progress, refused = helper.request("import", **HYDROLOGY, files=[str(pdf), str(missing)])
+    code, out, _ = terminal(library, "import", "Hydrology", str(missing))
+
+    in_the_window = (
+        f"There is no file at {missing}. It may have been moved, renamed or deleted since you "
+        "chose it; add it again from where it is now."
+    )
+    in_the_terminal = (
+        f"There is no file at {missing}. Check the file's name and folder, then try again; you "
+        "can drag the file from Finder onto Terminal to type its path."
+    )
+    assert refused["ok"] is False
+    assert refused["error"] == in_the_window
+    assert refused["result"] == {
+        "class": "Hydrology",
+        "files": [
+            {
+                "file": str(pdf),
+                "imported": True,
+                "message": "Imported hydrology-notes.pdf (4 pages).",
+            },
+            {"file": str(missing), "imported": False, "message": in_the_window},
+        ],
+    }
+    assert {k: v for k, v in progress[-1].items() if k != "id"} == {
+        "type": "progress",
+        "step": "finished",
+        "file": str(missing),
+        "imported": False,
+        "message": in_the_window,
+        "length": None,
+    }
+    assert (code, out) == (1, f"{in_the_terminal}\n")
 
 
 def test_each_listed_and_newly_added_file_carries_its_length_as_the_terminal_lists_it(
