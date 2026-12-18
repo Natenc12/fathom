@@ -1872,6 +1872,7 @@ test("a class renamed while a delete is held commits the delete first and keeps 
 		{ call: "deleteConversation", className: given.hydrology, conversation: 1, id },
 		{ call: "renameClass", name: given.hydrology, to: "Rivers" },
 	]);
+	assert.equal(renaming.workspace.toast, undefined, "the Undo of a delete that is already being saved is still on screen");
 	const renamed = run(renaming.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } });
 	assert.deepEqual(renamed.workspace.pending.map((each) => each.target), [{ kind: "chat", className: "Rivers", conversation: 1 }]);
 

@@ -1664,7 +1664,9 @@ function apply(now: Workspace, message: Message): Step {
 			}
 			if (target.kind === "class") {
 				const flushed = commitPending(now);
-				return { workspace: { ...flushed.workspace, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameClass", name: target.name, to: next }] };
+				const { toast } = flushed.workspace;
+				const deadUndo = toast?.undo?.kind === "restore" && flushed.workspace.pending.some((held) => held.id === toast.id && held.committing);
+				return { workspace: { ...flushed.workspace, toast: deadUndo ? undefined : toast, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameClass", name: target.name, to: next }] };
 			}
 			if (target.kind === "file") {
 				return { workspace: { ...now, renaming: { target, refused: undefined } }, requests: [{ call: "renameFile", className: target.className, fileId: target.id, name: next }] };
