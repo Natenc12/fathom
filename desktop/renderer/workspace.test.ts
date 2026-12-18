@@ -958,7 +958,7 @@ test("search (goal): typing a question and pressing Enter on the Ask row asks it
 	assert.deepEqual(rows(typed), ["Ask Hydrology: \u201chow does recharge reach the aquifer\u201d"]);
 	const asked = run(typed, { kind: "choose" });
 	assert.deepEqual(asked.requests, [{ call: "ask", className: "Hydrology", question: "how does recharge reach the aquifer", conversation: null }]);
-	assert.deepEqual(asked.workspace.asking, { className: "Hydrology", question: "how does recharge reach the aquifer" });
+	assert.deepEqual(asked.workspace.asking, { className: "Hydrology", question: "how does recharge reach the aquifer", late: false, stage: { stage: "searching" } });
 	assert.equal(asked.workspace.palette, undefined);
 
 	assert.deepEqual(rows(run(asked.workspace, { kind: "search", open: true }, { kind: "typed", query: "another question" }).workspace), []);
