@@ -100,6 +100,7 @@ export interface Guided {
 	fromAnswer: boolean;
 	question: string;
 	done: GuideTurn[];
+	shown: { step: GuideHint; said: string | null }[];
 	step: GuideHint | undefined;
 	ended: Exclude<GuideView, GuideHint | { shown: "problem" } | { shown: "stopped" }> | undefined;
 	pending: { said: string | null } | undefined;
@@ -303,10 +304,11 @@ function guided(now: Workspace, view: GuideView): Step {
 			? [...current.done, { hint: current.step.hint, question: current.step.question, said: current.pending.said }]
 			: current.done;
 	const note = view.notice === null ? undefined : { className, text: view.notice };
+	const shown = current.step !== undefined && current.pending !== undefined ? [...current.shown, { step: current.step, said: current.pending.said }] : current.shown;
 	const next: Guided =
 		view.shown === "hint"
-			? { ...current, done, step: view, ended: undefined, pending: undefined, failed: undefined }
-			: { ...current, done, step: undefined, ended: view, pending: undefined, failed: undefined };
+			? { ...current, done, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
+			: { ...current, done, shown, step: undefined, ended: view, pending: undefined, failed: undefined };
 	return { workspace: { ...now, asking: undefined, note, guides: { ...now.guides, [className]: next } }, requests: peeksFor(now, className, [view.shown === "hint" ? view : undefined]) };
 }
 
@@ -639,7 +641,7 @@ export function update(now: Workspace, message: Message): Step {
 			if (chosen === undefined || question === "" || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			const started: Guided = { fromAnswer: message.fromAnswer === true, question, done: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
+			const started: Guided = { fromAnswer: message.fromAnswer === true, question, done: [], shown: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
 			return {
 				workspace: {
 					...now,

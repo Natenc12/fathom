@@ -383,10 +383,19 @@ function choiceButtons(now: Workspace, className: string, guided: Guided, step: 
 	);
 }
 
+function earlierStep(now: Workspace, className: string, past: Guided["shown"][number]): Node {
+	return h(
+		"div",
+		{ class: "guide-past" },
+		h("p", { class: "text hint" }, ...linked(now, className, past.step.hint, past.step.citations, -1)),
+		h("p", { class: "guide-question" }, past.step.question),
+		h("div", { class: "choices", role: "group", "aria-label": "Earlier choices" }, ...past.step.choices.map((choice) => h("span", { class: choice === past.said ? "choice picked" : "choice", ...(choice === past.said ? { "aria-current": "true" } : {}) }, choice))),
+	);
+}
+
 function guideCard(now: Workspace, className: string, guided: Guided): Node {
 	const { step } = guided;
 	const asking = now.asking?.className === className && now.asking.guide === true;
-	const earlier = guided.done.filter((turn) => turn.said !== null);
 	const stop = press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) });
 	return h(
 		"li",
@@ -395,7 +404,9 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 		h(
 			"article",
 			{ class: "answer guide-card", "aria-label": "Guide me", "data-enter": `guide-${className}-${String(guided.done.length)}-${guided.question}` },
-			earlier.length > 0 && h("ol", { class: "tries" }, ...earlier.map((turn) => h("li", { class: "muted" }, `You tried: ${turn.said ?? ""}`))),
+			step !== undefined && h("div", { class: "pips", role: "img", "aria-label": `Step ${String(guided.shown.length + 1)}` }, ...[...guided.shown, undefined].map((each) => h("i", { class: each === undefined ? "on" : "" }))),
+			h("div", { class: "guide-thread" },
+			...guided.shown.map((past) => earlierStep(now, className, past)),
 			step !== undefined && h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -1)),
 			step !== undefined && h("p", { class: "guide-question" }, step.question),
 			step !== undefined && choiceButtons(now, className, guided, step),
@@ -404,6 +415,7 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 			guided.ended?.shown === "unchecked" && h("p", { class: "text" }, "This step could not be checked against your pages, so it is not shown."),
 			guided.ended?.shown === "unchecked" && listed("Why it could not be checked:", guided.ended.reasons),
 			guided.failed !== undefined && h("p", { class: "trouble failed", role: "alert" }, guided.failed),
+			),
 			asking && h("p", { class: "waiting", role: "status", "data-enter": `guide-waiting-${className}-${String(guided.done.length)}` }, waitingLine(now, className)),
 			h("div", { class: "acts" }, stop),
 		),

@@ -1095,7 +1095,7 @@ function choiceAt(now: Workspace, position: number): Node {
 }
 
 function guideButtons(now: Workspace): string[] {
-	return [...withClass(guideCard(now), "choice"), ...withClass(guideCard(now), "acts").flatMap((row) => row.children.filter((each): each is Node => typeof each !== "string"))].map(texts);
+	return [...withClass(guideCard(now), "choice").filter((each) => each.tag === "button"), ...withClass(guideCard(now), "acts").flatMap((row) => row.children.filter((each): each is Node => typeof each !== "string"))].map(texts);
 }
 
 function started(): { workspace: Workspace; requests: Request[] } {
@@ -1143,7 +1143,10 @@ test("Guide me: picking a choice sends it as the student's try with every earlie
 
 	const tried = run(picked.workspace, { kind: "guided", view: nextStep }).workspace;
 	assert.deepEqual(guideButtons(tried), ["Base flow", "Quick flow", "Neither", "Give me a hint", "Explain it to me", "Stop guiding"]);
-	assert.match(texts(only(withClass(guideCard(tried), "tries"))), /You tried: Last night's rain/);
+	const past = only(withClass(guideCard(tried), "guide-past"));
+	assert.equal(texts(only(withClass(past, "guide-question"))), "Where does base flow come from?");
+	assert.deepEqual(withClass(past, "choice").map(texts), ["Groundwater seeping in", "Last night's rain"]);
+	assert.equal(texts(only(withClass(past, "picked"))), "Last night's rain");
 
 	const explained = run(tried, clicked(button(guideCard(tried), "Explain it to me")));
 	assert.deepEqual(explained.requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null }]);
