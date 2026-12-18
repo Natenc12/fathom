@@ -89,6 +89,7 @@ type Library = Pick<
 	| "renameClass"
 	| "deleteClass"
 	| "deleteFile"
+	| "renameFile"
 	| "readPage"
 	| "renameConversation"
 	| "deleteConversation"
@@ -208,6 +209,10 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) ? library.deleteClass(className) : refused("Deleting a class needs its name."),
 		[channels.deleteFile]: (_event, className, fileId) =>
 			isText(className) && isText(fileId) ? library.deleteFile(className, fileId) : refused("Deleting a file needs a class name and the file's ID."),
+		[channels.renameFile]: (_event, className, fileId, name) =>
+			isText(className) && isText(fileId) && isText(name)
+				? library.renameFile(className, fileId, name)
+				: refused("Renaming a file needs a class name, the file's ID and the new name."),
 		[channels.readPage]: (_event, className, fileId, number) =>
 			isText(className) && isText(fileId) && isConversation(number)
 				? library.readPage(className, fileId, number)
@@ -220,9 +225,9 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isConversation(conversation)
 				? library.deleteConversation(className, conversation)
 				: refused("Deleting a conversation needs a class name and its number."),
-		[channels.moveConversation]: (_event, className, conversation, to) =>
-			isText(className) && isConversation(conversation) && isText(to)
-				? library.moveConversation(className, conversation, to)
+		[channels.moveConversation]: (_event, className, conversation, to, want) =>
+			isText(className) && isConversation(conversation) && isText(to) && (want === undefined || isConversation(want))
+				? library.moveConversation(className, conversation, to, want)
 				: refused("Moving a conversation needs a class name, its number and the class to move it to."),
 		[channels.listConversations]: (_event, className) =>
 			isText(className)

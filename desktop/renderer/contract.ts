@@ -340,10 +340,11 @@ export interface TutorBridge {
 	renameClass: (className: string, name: string) => Promise<RenamedView>;
 	deleteClass: (className: string) => Promise<DoneView>;
 	deleteFile: (className: string, fileId: string) => Promise<DoneView>;
+	renameFile: (className: string, fileId: string, name: string) => Promise<RenamedView>;
 	readPage: (className: string, fileId: string, number: number) => Promise<PageView>;
 	renameConversation: (className: string, conversation: number, name: string) => Promise<RenamedView>;
 	deleteConversation: (className: string, conversation: number) => Promise<DoneView>;
-	moveConversation: (className: string, conversation: number, to: string) => Promise<MovedView>;
+	moveConversation: (className: string, conversation: number, to: string, want?: number) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode) => Promise<AskView>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;

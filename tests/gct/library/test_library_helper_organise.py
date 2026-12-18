@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import itertools
 import json
+import sqlite3
 import threading
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
@@ -19,7 +20,7 @@ import gct.library.cli as cli
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
 from gct.library import Library
-from gct.library.helper import COVER_LENGTH, NOT_STARTED, OPERATIONS, Helper
+from gct.library.helper import COVER_LENGTH, NOT_STARTED, OPERATIONS, STOPPED_READING, Helper
 from gct.library.store import Exchange, SavedCitation
 from gct.providers import active
 from gct.providers.standin import StandInGeneration
@@ -110,6 +111,7 @@ def test_every_new_operation_is_listed():
         "rename-conversation",
         "move-conversation",
         "page",
+        "rename-file",
         "stop-import",
     } <= set(OPERATIONS)
 
@@ -322,22 +324,24 @@ def test_stopping_an_import_between_files_keeps_the_finished_ones_and_lists_the_
     first_running = threading.Event()
     imported: list[str] = []
 
-    def slow_import(library: Library, target: object, file: Path, **_: object):
+    release = threading.Event()
+
+    def import_a_file(library: Library, target: object, file: Path, **_: object):
         imported.append(file.name)
         first_running.set()
-        for _ in range(3000):
-            if helper._stop_requested("import-1"):
-                break
-            threading.Event().wait(0.01)
+        release.wait(30)
         return True, f"Imported {file.name} (1 page).", "1 page"
 
-    monkeypatch.setattr(cli, "_import_one", slow_import)
+    monkeypatch.setattr(cli, "_import_one", import_a_file)
 
     lines.put(
         _line("import-1", "import", **{"class": "Hydrology", "files": ["a.pdf", "b.pdf", "c.pdf"]})
     )
     assert first_running.wait(30)
     lines.put(_line("stop-1", "stop-import", target="import-1"))
+    while not helper._stop_requested("import-1"):
+        threading.Event().wait(0.01)
+    release.set()
     lines.put(_line("after", "status"))
     lines.put(None)
     thread.join(60)
@@ -402,4 +406,192 @@ def test_stopping_an_import_that_is_not_running_does_nothing_and_a_bad_target_is
     assert replies["s1"]["result"] == {"target": "finished-long-ago", "stopping": False}
     assert replies["s2"]["ok"] is False
     assert "needs 'target'" in str(replies["s2"]["error"])
-    assert not helper._stops
+    assert helper._stops == set()
+
+
+def _a_file(folder: Path, name: str) -> Path:
+    file = folder / name
+    file.write_bytes(b"%PDF-1.7 " + name.encode())
+    return file
+
+
+def test_stopping_within_one_file_abandons_it_unsaved_and_lists_it_with_the_files_after_it(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    files = [_a_file(tmp_path, name) for name in ("a.pdf", "b.pdf", "c.pdf")]
+    helper, lines, written, thread = _serve(path)
+    midway = threading.Event()
+    go = threading.Event()
+    saved: list[str] = []
+
+    def importing(library: Library, class_id: str, file: Path, *, read=None, **_: object):
+        for number in (1, 2, 3):
+            if file.name == "b.pdf" and number == 3:
+                midway.set()
+                assert go.wait(30)
+            read(number, 3)
+        saved.append(file.name)
+        document = library.save_document(
+            class_id, file.name, file.read_bytes(), 1, _units(file.name, ["Words " + file.name])
+        ).document
+        return cli.Imported(document, already_in_class=False)
+
+    monkeypatch.setattr(cli, "import_file", importing)
+
+    lines.put(
+        _line("import-1", "import", **{"class": "Hydrology", "files": [str(f) for f in files]})
+    )
+    assert midway.wait(30)
+    lines.put(_line("stop-1", "stop-import", target="import-1"))
+    while not helper._stop_requested("import-1"):
+        threading.Event().wait(0.01)
+    go.set()
+    lines.put(None)
+    thread.join(60)
+
+    [reply] = [each for each in written if each["id"] == "import-1" and each["type"] == "reply"]
+    assert reply["ok"] is True
+    result = reply["result"]
+    assert isinstance(result, dict)
+    assert result["stopped"] is True
+    outcomes = [(Path(each["file"]).name, each["imported"]) for each in result["files"]]
+    assert outcomes == [("a.pdf", True), ("b.pdf", False), ("c.pdf", False)]
+    assert result["files"][1]["message"] == STOPPED_READING
+    assert result["files"][2]["message"] == NOT_STARTED
+    assert STOPPED_READING == "Not added: stopped while reading this file."
+    assert saved == ["a.pdf"]
+    with Library(path) as library:
+        [hydrology] = library.list_classes()
+        assert [each.filename for each in library.list_documents(hydrology.id)] == ["a.pdf"]
+
+
+def _citing_the_file(path: Path) -> tuple[str, str]:
+    with Library(path) as library:
+        hydrology = library.create_class("Hydrology")
+        library.create_class("Geology")
+        saved = library.save_document(
+            hydrology.id, "notes.pdf", b"%PDF-1.7 notes", 2, _units("notes.pdf", PAGES)
+        ).document
+        library.save_document(
+            hydrology.id, "other.pdf", b"%PDF-1.7 other", 1, _units("other.pdf", ["Other."])
+        )
+    with sqlite3.connect(path) as connection:
+        [stable] = connection.execute(
+            "SELECT stable_id FROM passages WHERE page_or_slide = 2"
+        ).fetchone()
+    with Library(path) as library:
+        library.save_exchange(
+            hydrology.id,
+            Exchange(
+                asked_at=ASKED,
+                question="What is base flow?",
+                state=GrounderState.GROUNDED,
+                answer="Fed by groundwater. [S1]",
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(SavedCitation("S1", "notes.pdf", 2, stable),),
+                answered_by="a test model",
+            ),
+            conversation=None,
+        )
+    return saved.id, stable
+
+
+def test_renaming_a_file_replies_with_its_new_name_and_old_chats_and_the_cited_count_follow_it(
+    request_: Callable[..., Reply], path: Path
+):
+    notes, stable = _citing_the_file(path)
+
+    renamed = _ok(
+        request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "  Week 1.PDF "})
+    )
+
+    assert renamed == {"class": "Hydrology", "file": notes, "name": "Week 1.PDF"}
+    [_, hydrology] = _ok(request_("list"))["classes"]
+    assert hydrology["pages_cited"] == 1
+    assert sorted(each["filename"] for each in hydrology["files"]) == ["Week 1.PDF", "other.pdf"]
+    [exchange] = _ok(request_("show", **{"class": "Hydrology", "number": 1}))["exchanges"]
+    assert [(c["file"], c["page_or_slide"]) for c in exchange["citations"]] == [("Week 1.PDF", 2)]
+    assert [s["file"] for s in exchange["sources"]] == ["Week 1.PDF"]
+    source = _ok(request_("source", **{"class": "Hydrology", "passage": stable}))
+    assert source["file"] == "Week 1.PDF"
+
+
+def test_renaming_a_file_refuses_a_blank_a_changed_ending_a_clash_and_a_file_not_in_the_class(
+    request_: Callable[..., Reply], path: Path
+):
+    notes, _ = _citing_the_file(path)
+
+    def attempt(name: str, cls: str = "Hydrology") -> str:
+        reply = request_("rename-file", **{"class": cls, "file": notes, "name": name})
+        assert reply["ok"] is False
+        return str(reply["error"])
+
+    assert attempt("   ") == "Give the file a name with at least one visible character."
+    assert "Keep the file's ending, .pdf" in attempt("notes.pptx")
+    assert "Keep the file's ending, .pdf" in attempt("notes")
+    assert (
+        attempt("Other.PDF")
+        == "A file called 'Other.PDF' is already in this class; choose another name."
+    )
+    assert "slashes" in attempt("a/b.pdf")
+    assert attempt("x.pdf", "Geology") == "That document is not in this class; refresh the list."
+    assert request_("rename-file", **{"class": "Hydrology", "file": notes})["ok"] is False
+    same = _ok(
+        request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "notes.pdf"})
+    )
+    assert same["name"] == "notes.pdf"
+
+
+def test_a_moved_chat_can_still_open_its_sources_from_the_file_left_behind(
+    request_: Callable[..., Reply], path: Path
+):
+    _, stable = _citing_the_file(path)
+    elsewhere = request_("source", **{"class": "Geology", "passage": stable})
+    assert elsewhere["ok"] is False
+
+    _ok(request_("move-conversation", **{"class": "Hydrology", "number": 1, "to": "Geology"}))
+    opened = _ok(request_("source", **{"class": "Geology", "passage": stable}))
+    again = _ok(request_("source", **{"class": "Hydrology", "passage": stable}))
+
+    assert opened["file"] == "notes.pdf"
+    assert opened["page_or_slide"] == 2
+    assert opened["page_count"] == 2
+    assert opened["marked"] == "Base flow is fed by groundwater."
+    assert opened["passage"] == again["passage"] == stable
+
+
+def test_a_chat_moved_back_with_a_wanted_number_takes_it_only_when_it_is_free(
+    request_: Callable[..., Reply], seeded: dict[str, str]
+):
+    hydrology: dict[str, object] = {"class": "Hydrology", "to": "Geology"}
+    geology: dict[str, object] = {"class": "Geology", "to": "Hydrology"}
+    _ok(request_("move-conversation", **hydrology, number=1))
+
+    back = _ok(request_("move-conversation", **geology, number=1, want=1))
+    _ok(request_("move-conversation", **hydrology, number=1))
+    taken = _ok(request_("move-conversation", **geology, number=1, want=2))
+    bad = request_("move-conversation", **hydrology, number=1, want=0)
+
+    assert back == {"class": "Hydrology", "from": "Geology", "conversation": 1, "number": 1}
+    assert taken == {"class": "Hydrology", "from": "Geology", "conversation": 3, "number": 1}
+    assert bad["ok"] is False
+    numbers = _ok(request_("conversations", **{"class": "Hydrology"}))["conversations"]
+    assert [each["number"] for each in numbers] == [2, 3]
+
+
+def test_a_page_is_one_read_not_the_whole_file(
+    request_: Callable[..., Reply], seeded: dict[str, str], monkeypatch: pytest.MonkeyPatch
+):
+    def refuse(*_: object, **__: object) -> None:
+        raise AssertionError("the page op read every page")
+
+    monkeypatch.setattr(Library, "document_pages", refuse)
+
+    page = _ok(request_("page", **{"class": "Hydrology", "file": seeded["notes"], "number": 2}))
+
+    assert page["text"] == PAGES[1]
+    assert page["page_count"] == 2

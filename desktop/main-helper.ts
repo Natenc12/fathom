@@ -790,6 +790,10 @@ export class LibraryCalls {
 		return doneView(await this.#helper.request({ op: "delete-file", class: className, file: fileId }));
 	}
 
+	async renameFile(className: string, fileId: string, name: string): Promise<RenamedView> {
+		return renamedView(await this.#helper.request({ op: "rename-file", class: className, file: fileId, name }), "name");
+	}
+
 	async readPage(className: string, fileId: string, number: number): Promise<PageView> {
 		return pageView(await this.#helper.request({ op: "page", class: className, file: fileId, number }));
 	}
@@ -802,8 +806,9 @@ export class LibraryCalls {
 		return doneView(await this.#helper.request({ op: "delete-conversation", class: className, number: conversation }));
 	}
 
-	async moveConversation(className: string, conversation: number, to: string): Promise<MovedView> {
-		return movedView(await this.#helper.request({ op: "move-conversation", class: className, number: conversation, to }));
+	async moveConversation(className: string, conversation: number, to: string, want?: number): Promise<MovedView> {
+		const fields = { op: "move-conversation", class: className, number: conversation, to };
+		return movedView(await this.#helper.request(want === undefined ? fields : { ...fields, want }));
 	}
 
 	async listConversations(className: string): Promise<ConversationsView> {

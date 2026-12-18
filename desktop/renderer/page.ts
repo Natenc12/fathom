@@ -11,6 +11,9 @@ declare const document: {
 declare const tutor: TutorBridge;
 
 declare const navigator: { clipboard: { writeText: (text: string) => Promise<void> } };
+declare function setInterval(run: () => void, ms: number): unknown;
+
+const clockNow = (): Message => ({ kind: "clock", clock: { at: Date.now(), hour: new Date().getHours() } });
 
 let opened = false;
 
@@ -31,7 +34,10 @@ const root = document.getElementById("app");
 
 if (root !== null) {
 	const dispatch = mount(root, perform, undefined, { pathsOf: (files) => tutor.pathsOfDropped(files) });
-	dispatch({ kind: "clock", clock: { at: Date.now(), hour: new Date().getHours() } });
+	dispatch(clockNow());
+	setInterval(() => {
+		dispatch(clockNow());
+	}, 60_000);
 	tutor.onImportProgress((progress) => {
 		dispatch({ kind: "progress", progress });
 	});

@@ -415,6 +415,7 @@ test("the preload gives the page only the twenty-six named calls, each on its ow
 		"renameClass",
 		"renameConversation",
 		"reviewOverview",
+		"renameFile",
 		"setLook",
 		"showConversation",
 		"startListening",
@@ -456,6 +457,8 @@ test("the preload gives the page only the twenty-six named calls, each on its ow
 	await bridge["renameConversation"]?.("Hydrology", 1, "Base flow");
 	await bridge["deleteConversation"]?.("Hydrology", 1);
 	await bridge["moveConversation"]?.("Hydrology", 1, "Geology");
+	await bridge["moveConversation"]?.("Geology", 4, "Hydrology", 1);
+	await bridge["renameFile"]?.("Hydrology", "d1", "week1.pdf");
 	assert.deepEqual(invoked, [
 		["tutor:list-classes"],
 		["tutor:add-class", "Hydrology"],
@@ -489,6 +492,8 @@ test("the preload gives the page only the twenty-six named calls, each on its ow
 		["tutor:rename-conversation", "Hydrology", 1, "Base flow"],
 		["tutor:delete-conversation", "Hydrology", 1],
 		["tutor:move-conversation", "Hydrology", 1, "Geology"],
+		["tutor:move-conversation", "Geology", 4, "Hydrology", 1],
+		["tutor:rename-file", "Hydrology", "d1", "week1.pdf"],
 	]);
 	const heard: unknown[] = [];
 	bridge["onImportProgress"]?.((progress: unknown) => heard.push(progress));
@@ -977,6 +982,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.renameClass]: ["Hydrology", "Rivers"],
 		[channels.deleteClass]: ["Hydrology"],
 		[channels.deleteFile]: ["Hydrology", "d1"],
+		[channels.renameFile]: ["Hydrology", "d1", "week1.pdf"],
 		[channels.readPage]: ["Hydrology", "d1", 2],
 		[channels.renameConversation]: ["Hydrology", 1, "Base flow"],
 		[channels.deleteConversation]: ["Hydrology", 1],
@@ -1005,6 +1011,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.renameConversation]: ["Hydrology", "1", "Base flow"],
 		[channels.deleteConversation]: ["Hydrology", null],
 		[channels.moveConversation]: ["Hydrology", 1, 7],
+		[channels.renameFile]: ["Hydrology", "d1", 7],
 	};
 
 	assert.deepEqual(Object.keys(calls).sort(), Object.keys(wellFormed).sort());
@@ -1041,6 +1048,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "rename-class", class: "Hydrology", name: "Rivers" },
 			{ op: "delete-class", class: "Hydrology" },
 			{ op: "delete-file", class: "Hydrology", file: "d1" },
+			{ op: "rename-file", class: "Hydrology", file: "d1", name: "week1.pdf" },
 			{ op: "page", class: "Hydrology", file: "d1", number: 2 },
 			{ op: "rename-conversation", class: "Hydrology", number: 1, name: "Base flow" },
 			{ op: "delete-conversation", class: "Hydrology", number: 1 },
@@ -1063,10 +1071,8 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[18]?.progress({ id: 19, type: "progress", step: "started", file: "/a.pdf" });
-	helper.sent[4]?.progress({ id: 5, type: "progress", step: "ask", stage: "writing", citations: null });
-	helper.sent[17]?.progress({ id: 17, type: "progress", step: "started", file: "/a.pdf" });
-	helper.sent[11]?.progress({ id: 12, type: "progress", step: "ask", stage: "writing", citations: null });
+	helper.sent[18]?.progress({ id: 18, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[12]?.progress({ id: 13, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],
 		[channels.askStage, { stage: "writing" }],
@@ -1202,4 +1208,38 @@ test("page pictures for a topic come back as WebP data the window can draw, and 
 		thumbnails: [{ page: 1, width: 160, height: 120, src: "data:image/webp;base64,AAAA" }],
 	});
 	assert.deepEqual(await wrong, { shown: "problem", message: unfinished });
+});
+
+test("moving a chat back passes the original number as want only when asked, a whole number only is accepted, and a rename of a file answers with the new filename", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const page = pageCalls(calls, () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }) }, { start: () => Promise.resolve(), stop: () => Promise.resolve() });
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
+	const move = page[channels.moveConversation];
+	assert.ok(move);
+	for (const want of [1.5, "1"]) {
+		const refused = assert.rejects(move(event, "Geology", 4, "Hydrology", want), /needs/);
+		await settled();
+		helper.sent[0]?.answer({ reply: { ok: false, result: null, error: "reached the helper" } });
+		await refused;
+	}
+	assert.deepEqual(helper.ops(), []);
+
+	const back = calls.moveConversation("Geology", 4, "Hydrology", 1);
+	const plain = calls.moveConversation("Hydrology", 1, "Geology");
+	assert.deepEqual(helper.sent.map((each) => each.fields), [
+		{ op: "move-conversation", class: "Geology", number: 4, to: "Hydrology", want: 1 },
+		{ op: "move-conversation", class: "Hydrology", number: 1, to: "Geology" },
+	]);
+	helper.answer(0, true, { class: "Hydrology", conversation: 1 });
+	helper.answer(1, true, { class: "Geology", conversation: 4 });
+	assert.deepEqual(await back, { shown: "moved", className: "Hydrology", conversation: 1 });
+	assert.deepEqual(await plain, { shown: "moved", className: "Geology", conversation: 4 });
+
+	const renamed = calls.renameFile("Hydrology", "d1", "week1.pdf");
+	helper.answer(2, true, { class: "Hydrology", file: "d1", name: "week1.pdf" });
+	assert.deepEqual(await renamed, { shown: "renamed", name: "week1.pdf" });
+	const refused = calls.renameFile("Hydrology", "d1", "x.pdf");
+	helper.answer(3, false, null, "A file is already called x.pdf.");
+	assert.deepEqual(await refused, { shown: "problem", message: "A file is already called x.pdf." });
 });

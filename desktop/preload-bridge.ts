@@ -9,6 +9,7 @@ export const channels = {
 	renameClass: "tutor:rename-class",
 	deleteClass: "tutor:delete-class",
 	deleteFile: "tutor:delete-file",
+	renameFile: "tutor:rename-file",
 	readPage: "tutor:read-page",
 	renameConversation: "tutor:rename-conversation",
 	deleteConversation: "tutor:delete-conversation",

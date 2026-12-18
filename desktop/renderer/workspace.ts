@@ -103,14 +103,16 @@ export type Request =
 	| { call: "look" }
 	| { call: "setLook"; choice: LookChoice }
 	| { call: "stopImport" }
+	| { call: "readClock" }
 	| { call: "hold"; id: number; ms: number }
 	| { call: "renameClass"; name: string; to: string }
 	| { call: "deleteClass"; name: string; id: number }
 	| { call: "deleteFile"; className: string; fileId: string; id: number }
+	| { call: "renameFile"; className: string; fileId: string; name: string }
 	| { call: "readPage"; className: string; fileId: string; page: number }
 	| { call: "renameConversation"; className: string; conversation: number; name: string }
 	| { call: "deleteConversation"; className: string; conversation: number; id: number }
-	| { call: "moveConversation"; className: string; conversation: number; to: string; undoing: boolean }
+	| { call: "moveConversation"; className: string; conversation: number; to: string; undoing: boolean; want?: number }
 	| { call: "listConversations"; className: string; ticket: number }
 	| { call: "showConversation"; className: string; conversation: number; ticket: number }
 	| ReviewRequest;
@@ -193,6 +195,7 @@ export type Message =
 	| { kind: "rename-cancel" }
 	| { kind: "renamed-class"; name: string; view: RenamedView }
 	| { kind: "renamed-chat"; className: string; view: RenamedView }
+	| { kind: "renamed-file"; className: string; id: string; view: RenamedView }
 	| { kind: "remove"; target: Target }
 	| { kind: "removed"; id: number; view: DoneView }
 	| { kind: "undo" }
@@ -957,6 +960,20 @@ function without(now: Workspace, target: Target): Workspace {
 	return { ...now, lists: { ...now.lists, [target.className]: { ...listed, view: kept } } };
 }
 
+function retargeted(target: Target, from: string, to: string): Target {
+	if (target.kind === "class") {
+		return target.name === from ? { ...target, name: to } : target;
+	}
+	return target.className === from ? { ...target, className: to } : target;
+}
+
+function reundo(undo: Undo | undefined, from: string, to: string): Undo | undefined {
+	if (undo?.kind !== "unmove") {
+		return undo;
+	}
+	return { ...undo, from: undo.from === from ? to : undo.from, to: undo.to === from ? to : undo.to };
+}
+
 function remapped(now: Workspace, from: string, to: string): Workspace {
 	const rekey = <Value,>(record: Readonly<Record<string, Value>>): Record<string, Value> =>
 		Object.fromEntries(Object.entries(record).map(([key, value]) => [key === from ? to : key, value]));
@@ -978,6 +995,8 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 		reading: place(now.reading),
 		returnTo: place(now.returnTo),
 		viewing: place(now.viewing),
+		pending: now.pending.map((held) => ({ ...held, target: retargeted(held.target, from, to) })),
+		toast: now.toast === undefined ? undefined : { ...now.toast, undo: reundo(now.toast.undo, from, to) },
 	};
 }
 
@@ -1200,7 +1219,7 @@ function apply(now: Workspace, message: Message): Step {
 		case "pick":
 			return picked(now, message.className);
 		case "home":
-			return { workspace: { ...now, chosen: undefined, reading: undefined, returnTo: undefined, viewing: undefined, palette: undefined, menu: undefined, modes: false, making: false, tab: "ask" } };
+			return { workspace: { ...now, chosen: undefined, reading: undefined, returnTo: undefined, viewing: undefined, palette: undefined, menu: undefined, modes: false, making: false, tab: "ask" }, requests: [{ call: "readClock" }] };
 		case "fold": {
 			const open = now.expanded[message.className] === true;
 			return open && message.className === chosen
@@ -1626,7 +1645,7 @@ function apply(now: Workspace, message: Message): Step {
 			return now.menu === undefined ? { workspace: now } : { workspace: { ...now, menu: { ...now.menu, moving: true } } };
 		case "rename-start": {
 			const { target } = message;
-			if (target.kind === "file" || busyWith(now, owner(target))) {
+			if (busyWith(now, owner(target))) {
 				return { workspace: { ...now, menu: undefined } };
 			}
 			return { workspace: { ...now, menu: undefined, sidebar: true, renaming: { target, refused: undefined }, expanded: target.kind === "chat" ? { ...now.expanded, [target.className]: true } : now.expanded } };
@@ -1640,11 +1659,15 @@ function apply(now: Workspace, message: Message): Step {
 			}
 			const next = message.name.trim();
 			const { target } = renaming;
-			if (next === "" || next === nameOf(now, target) || target.kind === "file") {
+			if (next === "" || next === nameOf(now, target)) {
 				return { workspace: { ...now, renaming: undefined } };
 			}
 			if (target.kind === "class") {
-				return { workspace: { ...now, renaming: { target, refused: undefined } }, requests: [{ call: "renameClass", name: target.name, to: next }] };
+				const flushed = commitPending(now);
+				return { workspace: { ...flushed.workspace, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameClass", name: target.name, to: next }] };
+			}
+			if (target.kind === "file") {
+				return { workspace: { ...now, renaming: { target, refused: undefined } }, requests: [{ call: "renameFile", className: target.className, fileId: target.id, name: next }] };
 			}
 			return {
 				workspace: { ...sentTitle(now, target.className, target.conversation, next), renaming: undefined },
@@ -1673,6 +1696,19 @@ function apply(now: Workspace, message: Message): Step {
 			}
 			return view.shown === "problem" ? joined(toasted(now, view.message), listing(now, className)) : { workspace: now };
 		}
+		case "renamed-file": {
+			const { view, className, id } = message;
+			const renamingThis = now.renaming?.target.kind === "file" && now.renaming.target.id === id && now.renaming.target.className === className;
+			if (view.shown === "stopped") {
+				return { workspace: { ...now, trouble: view.message } };
+			}
+			if (view.shown === "problem") {
+				return renamingThis && now.renaming !== undefined ? { workspace: { ...now, renaming: { ...now.renaming, refused: view.message } } } : toasted(now, view.message);
+			}
+			const classes = now.classes?.shown === "classes" ? { ...now.classes, classes: now.classes.classes.map((each) => (each.name === className ? { ...each, files: each.files.map((file) => (file.id === id ? { ...file, filename: view.name } : file)) } : each)) } : now.classes;
+			const viewing = now.viewing?.id === id && now.viewing.className === className ? { ...now.viewing, file: view.name } : now.viewing;
+			return { workspace: { ...now, classes, viewing, renaming: renamingThis ? undefined : now.renaming }, requests: [{ call: "listClasses" }] };
+		}
 		case "remove":
 			return removing(now, message.target);
 		case "undo": {
@@ -1684,8 +1720,8 @@ function apply(now: Workspace, message: Message): Step {
 			if (toast.undo.kind === "restore") {
 				return { workspace: { ...cleared, pending: now.pending.filter((held) => held.id !== toast.id || held.committing) } };
 			}
-			const { from, to, conversation } = toast.undo;
-			return { workspace: cleared, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true }] };
+			const { from, to, conversation, number } = toast.undo;
+			return { workspace: cleared, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true, want: number }] };
 		}
 		case "expired": {
 			const cleared = now.toast?.id === message.id ? { ...now, toast: undefined } : now;

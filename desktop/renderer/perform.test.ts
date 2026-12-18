@@ -55,6 +55,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		renameConversation: answer("renameConversation"),
 		deleteConversation: answer("deleteConversation"),
 		moveConversation: answer("moveConversation"),
+		renameFile: answer("renameFile"),
 	};
 }
 

@@ -131,6 +131,14 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "stopImport":
 			void tutor.stopImport();
 			return;
+		case "readClock":
+			reply({ kind: "clock", clock: { at: timers.now(), hour: new Date().getHours() } });
+			return;
+		case "renameFile":
+			void tutor.renameFile(request.className, request.fileId, request.name).then((view) => {
+				reply({ kind: "renamed-file", className: request.className, id: request.fileId, view });
+			});
+			return;
 		case "hold":
 			timers.after(request.ms, () => {
 				reply({ kind: "expired", id: request.id });
@@ -167,7 +175,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "moveConversation":
-			void tutor.moveConversation(request.className, request.conversation, request.to).then((view) => {
+			void tutor.moveConversation(request.className, request.conversation, request.to, request.want).then((view) => {
 				reply({ kind: "moved", from: request.className, number: request.conversation, undoing: request.undoing, view });
 			});
 			return;

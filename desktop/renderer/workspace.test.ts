@@ -119,6 +119,10 @@ function reopen(start: Workspace, number: number): { workspace: Workspace; reque
 	return run(start, clicked(past(view(start), number)));
 }
 
+function showsChat(now: Workspace, className: string, number: number): boolean {
+	return withClass(view(now), "chat-row").some((each) => each.click?.kind === "chat" && each.click.className === className && each.click.conversation === number);
+}
+
 function summaries(shown: ConversationsView): ConversationSummary[] {
 	assert.ok(shown.shown === "conversations", "the fixture is not a list of conversations");
 	return shown.conversations;
@@ -1767,7 +1771,10 @@ test("deleting a chat hides it at once, asks the library to delete only after th
 	const chatList = listed(inHydrology, given.hydrology, inHydrology.lists[given.hydrology]?.newest ?? 0, given.hydrologyConversations);
 	const target = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
 
+	assert.equal(showsChat(chatList, given.hydrology, 1), true);
 	const removed = run(chatList, { kind: "remove", target });
+	assert.equal(showsChat(removed.workspace, given.hydrology, 1), false, "the deleted chat still shows in the sidebar");
+	assert.equal(showsChat(removed.workspace, given.hydrology, 2), true, "another chat vanished with it");
 	const id = removed.workspace.ticket;
 	assert.deepEqual(removed.requests.filter((each) => each.call !== "hold"), []);
 	assert.ok(removed.requests.some((each) => each.call === "hold" && each.id === id));
@@ -1776,12 +1783,13 @@ test("deleting a chat hides it at once, asks the library to delete only after th
 	const undone = run(removed.workspace, { kind: "undo" }, { kind: "expired", id });
 	assert.deepEqual(undone.requests, []);
 	assert.deepEqual(undone.workspace.pending, []);
+	assert.equal(showsChat(undone.workspace, given.hydrology, 1), true, "Undo did not bring the chat back to the sidebar");
 
 	const expired = run(removed.workspace, { kind: "expired", id });
 	assert.deepEqual(expired.requests, [{ call: "deleteConversation", className: given.hydrology, conversation: 1, id }]);
 });
 
-test("a chat dragged to another class is moved at once, and Undo moves it back under its new number (brief: dragging a chat onto a class moves it)", () => {
+test("a chat dragged to another class is moved at once, and Undo moves it back asking for its original number (brief: dragging a chat onto a class moves it)", () => {
 	const moving = run(loaded, { kind: "move-chat", className: given.hydrology, conversation: 2, to: given.cellBiology });
 	assert.deepEqual(moving.requests, [{ call: "moveConversation", className: given.hydrology, conversation: 2, to: given.cellBiology, undoing: false }]);
 
@@ -1791,7 +1799,7 @@ test("a chat dragged to another class is moved at once, and Undo moves it back u
 	);
 	assert.equal(done.workspace.toast?.text, `Moved to ${given.cellBiology}`);
 	const back = run(done.workspace, { kind: "undo" });
-	assert.deepEqual(back.requests, [{ call: "moveConversation", className: given.cellBiology, conversation: 5, to: given.hydrology, undoing: true }]);
+	assert.deepEqual(back.requests, [{ call: "moveConversation", className: given.cellBiology, conversation: 5, to: given.hydrology, undoing: true, want: 2 }]);
 
 	assert.deepEqual(run(loaded, { kind: "move-chat", className: given.hydrology, conversation: 2, to: given.hydrology }).requests, []);
 });
@@ -1832,8 +1840,78 @@ test("a class refused a new name keeps the rename field open with the library's 
 	);
 });
 
-test("at launch each class's chats are fetched and the last class is unfolded (brief: every class shows its chat count at launch)", () => {
+test("at launch each class's chats are fetched and the class holding the newest chat is the unfolded one (brief: every class shows its chat count at launch)", () => {
 	const launched = run(loaded, { kind: "launch" });
-	const asked = launched.requests.filter((each) => each.call === "listConversations").map((each) => each.className);
-	assert.deepEqual(asked.sort(), [given.cellBiology, given.hydrology, "Medieval Trade"].sort());
+	const asks = launched.requests.filter((each) => each.call === "listConversations");
+	assert.deepEqual(asks.map((each) => each.className).sort(), [given.cellBiology, given.hydrology, "Medieval Trade"].sort());
+
+	const newerCells: ConversationsView = {
+		shown: "conversations",
+		className: given.cellBiology,
+		conversations: [{ number: 1, startedAt: "2026-12-17T10:00:00+00:00", questions: 1, firstQuestion: given.membrane.question, title: null, lastAskedAt: "2026-12-17T10:00:00+00:00" }],
+	};
+	const emptyList = (className: string): ConversationsView => ({ shown: "conversations", className, conversations: [] });
+	const answers = asks.map((each): Message => ({
+		kind: "listed",
+		className: each.className,
+		ticket: each.ticket,
+		view: each.className === given.cellBiology ? newerCells : each.className === given.hydrology ? given.hydrologyConversations : emptyList(each.className),
+	}));
+	const settled = run(launched.workspace, ...answers).workspace;
+	assert.deepEqual(settled.expanded, { [given.cellBiology]: true });
+	const folds = Object.fromEntries([given.cellBiology, given.hydrology, "Medieval Trade"].map((name) => [name, classRow(view(settled), name).attrs["aria-expanded"]]));
+	assert.deepEqual(folds, { [given.cellBiology]: "true", [given.hydrology]: "false", "Medieval Trade": "false" });
+});
+
+test("a class renamed while a delete is held commits the delete first and keeps the held delete and a move's Undo pointing at the renamed class (brief: Undo after every delete and move)", () => {
+	const chatList = listed(inHydrology, given.hydrology, inHydrology.lists[given.hydrology]?.newest ?? 0, given.hydrologyConversations);
+	const held = run(chatList, { kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } });
+	const id = held.workspace.ticket;
+	const renaming = run(held.workspace, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
+	assert.deepEqual(renaming.requests, [
+		{ call: "deleteConversation", className: given.hydrology, conversation: 1, id },
+		{ call: "renameClass", name: given.hydrology, to: "Rivers" },
+	]);
+	const renamed = run(renaming.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } });
+	assert.deepEqual(renamed.workspace.pending.map((each) => each.target), [{ kind: "chat", className: "Rivers", conversation: 1 }]);
+
+	const moved = run(
+		loaded,
+		{ kind: "move-chat", className: given.hydrology, conversation: 2, to: given.cellBiology },
+		{ kind: "moved", from: given.hydrology, number: 2, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 5 } },
+	);
+	const afterRename = run(moved.workspace, { kind: "renamed-class", name: given.cellBiology, view: { shown: "renamed", name: "Cells" } }, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } });
+	const back = run(afterRename.workspace, { kind: "undo" });
+	assert.deepEqual(back.requests, [{ call: "moveConversation", className: "Cells", conversation: 5, to: "Rivers", undoing: true, want: 2 }]);
+});
+
+test("a file can be renamed from its menu: the field shows the library's refusal, and an accepted name replaces the old one on the shelf and in the open viewer (brief: rename files)", () => {
+	const target = { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" } as const;
+	const onShelf = run(inHydrology, { kind: "tab", tab: "files" }, { kind: "open-file", id: "d-1c0a", page: 1 }).workspace;
+	const menu = run(onShelf, { kind: "menu", target, x: 10, y: 10 }).workspace;
+	const item = only(withClass(view(menu), "menu-item").filter((each) => texts(each) === "Rename"));
+	assert.deepEqual(clicked(item), { kind: "rename-start", target });
+
+	const editing = run(menu, clicked(item)).workspace;
+	assert.ok(editing.renaming, "rename-start ignored a file");
+	assert.equal(labelled(view(editing), "Rename watershed-notes.pdf").attrs["value"], "watershed-notes.pdf");
+	const sentOff = run(editing, { kind: "rename", name: " week1.pdf " });
+	assert.deepEqual(sentOff.requests, [{ call: "renameFile", className: given.hydrology, fileId: "d-1c0a", name: "week1.pdf" }]);
+
+	const refused = run(sentOff.workspace, { kind: "renamed-file", className: given.hydrology, id: "d-1c0a", view: { shown: "problem", message: "A file is already called week1.pdf." } });
+	assert.equal(texts(only(withClass(view(refused.workspace), "refused"))), "A file is already called week1.pdf.");
+
+	const accepted = run(sentOff.workspace, { kind: "renamed-file", className: given.hydrology, id: "d-1c0a", view: { shown: "renamed", name: "week1.pdf" } });
+	assert.deepEqual(accepted.requests, [{ call: "listClasses" }]);
+	assert.equal(accepted.workspace.renaming, undefined);
+	assert.equal(accepted.workspace.viewing?.file, "week1.pdf");
+	assert.ok(withClass(view(accepted.workspace), "file-name").some((each) => texts(each) === "week1.pdf"));
+	assert.ok(!withClass(view(accepted.workspace), "file-name").some((each) => texts(each) === "watershed-notes.pdf"));
+});
+
+test("Home reads the clock again whenever it is shown, so its greeting and times do not go stale (brief: Home greets by the time of day)", () => {
+	const home = run(inHydrology, { kind: "home" });
+	assert.deepEqual(home.requests, [{ call: "readClock" }]);
+	const later = run(home.workspace, { kind: "clock", clock: { at: 5, hour: 21 } }).workspace;
+	assert.deepEqual(later.clock, { at: 5, hour: 21 });
 });

@@ -49,6 +49,7 @@ const stopImport: Channels["stopImport"] = "tutor:stop-import";
 const renameClass: Channels["renameClass"] = "tutor:rename-class";
 const deleteClass: Channels["deleteClass"] = "tutor:delete-class";
 const deleteFile: Channels["deleteFile"] = "tutor:delete-file";
+const renameFile: Channels["renameFile"] = "tutor:rename-file";
 const readPage: Channels["readPage"] = "tutor:read-page";
 const renameConversation: Channels["renameConversation"] = "tutor:rename-conversation";
 const deleteConversation: Channels["deleteConversation"] = "tutor:delete-conversation";
@@ -113,13 +114,17 @@ const bridge: TutorBridge = {
 	renameClass: (className, name) => ipcRenderer.invoke(renameClass, className, name) as Promise<RenamedView>,
 	deleteClass: (className) => ipcRenderer.invoke(deleteClass, className) as Promise<DoneView>,
 	deleteFile: (className, fileId) => ipcRenderer.invoke(deleteFile, className, fileId) as Promise<DoneView>,
+	renameFile: (className, fileId, name) =>
+		ipcRenderer.invoke(renameFile, className, fileId, name) as Promise<RenamedView>,
 	readPage: (className, fileId, number) => ipcRenderer.invoke(readPage, className, fileId, number) as Promise<PageView>,
 	renameConversation: (className, conversation, name) =>
 		ipcRenderer.invoke(renameConversation, className, conversation, name) as Promise<RenamedView>,
 	deleteConversation: (className, conversation) =>
 		ipcRenderer.invoke(deleteConversation, className, conversation) as Promise<DoneView>,
-	moveConversation: (className, conversation, to) =>
-		ipcRenderer.invoke(moveConversation, className, conversation, to) as Promise<MovedView>,
+	moveConversation: (className, conversation, to, want) =>
+		(want === undefined
+			? ipcRenderer.invoke(moveConversation, className, conversation, to)
+			: ipcRenderer.invoke(moveConversation, className, conversation, to, want)) as Promise<MovedView>,
 	listConversations: (className) =>
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
 	ask: (className, question, conversation, mode) =>

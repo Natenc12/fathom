@@ -729,8 +729,16 @@ function addedOn(addedAt: string | null, now: Workspace): string | undefined {
 	return `Added ${date.toLocaleDateString("en-US", sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" })}`;
 }
 
+function renamingFile(now: Workspace, className: string, id: string): boolean {
+	const target = now.renaming?.target;
+	return target?.kind === "file" && target.className === className && target.id === id;
+}
+
 function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 	const target: Target = { kind: "file", className, id: file.id, filename: file.filename };
+	if (renamingFile(now, className, file.id)) {
+		return h("li", { class: "file-card editing" }, renameField(`Rename ${file.filename}`, file.filename, now.renaming?.refused));
+	}
 	const added = addedOn(file.addedAt, now);
 	return withBehaviour(
 		h(
@@ -1562,7 +1570,7 @@ function menuItems(now: Workspace, menu: NonNullable<Workspace["menu"]>): Node[]
 		case "class":
 			return [item("Rename", "pencil", { kind: "rename-start", target }, { "data-autofocus": "true" }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
 		case "file":
-			return [item("Open", "page", { kind: "open-file", id: target.id, page: 1 }, { "data-autofocus": "true" }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
+			return [item("Open", "page", { kind: "open-file", id: target.id, page: 1 }, { "data-autofocus": "true" }), item("Rename", "pencil", { kind: "rename-start", target }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
 	}
 }
 
