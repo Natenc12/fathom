@@ -4,6 +4,7 @@ export const channels = {
 	chooseFiles: "tutor:choose-files",
 	importFiles: "tutor:import-files",
 	importProgress: "tutor:import-progress",
+	askStage: "tutor:ask-stage",
 	listConversations: "tutor:list-conversations",
 	ask: "tutor:ask",
 	showConversation: "tutor:show-conversation",
@@ -20,6 +21,7 @@ export const bridgeName = "tutor";
 export type {
 	AddClassView,
 	AnswerState,
+	AskStage,
 	AskView,
 	Citation,
 	ClassesView,

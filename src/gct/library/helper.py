@@ -230,8 +230,20 @@ class Helper:
         conversation = request.number_or_none("conversation")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
+
+            def report(stage: str, citations: int | None) -> None:
+                self._send(
+                    {
+                        "id": request.id,
+                        "type": "progress",
+                        "step": "ask",
+                        "stage": stage,
+                        "citations": citations,
+                    }
+                )
+
             asked, model = cli._asked(
-                library, self._place, target, question, conversation, self._generator
+                library, self._place, target, question, conversation, self._generator, report
             )
             result = asked.result
             match result:

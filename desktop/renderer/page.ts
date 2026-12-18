@@ -1,5 +1,6 @@
 import type { TutorBridge } from "./contract.ts";
 import { mount } from "./mount.ts";
+import { askPaced, realTimers } from "./pacing.ts";
 import type { PageRoot, Send } from "./mount.ts";
 import type { Message, Request } from "./workspace.ts";
 
@@ -37,9 +38,7 @@ function performOne(request: Request, reply: (message: Message) => void): void {
 			});
 			return;
 		case "ask":
-			void tutor.ask(request.className, request.question, request.conversation).then((view) => {
-				reply({ kind: "asked", view });
-			});
+			askPaced(() => tutor.ask(request.className, request.question, request.conversation), reply, realTimers());
 			return;
 		case "openSource":
 			void tutor.openSource(request.className, request.passageId).then((view) => {
@@ -76,6 +75,9 @@ if (root !== null) {
 	const dispatch = mount(root, perform);
 	tutor.onImportProgress((progress) => {
 		dispatch({ kind: "progress", progress });
+	});
+	tutor.onAskStage((stage) => {
+		dispatch({ kind: "stage", stage });
 	});
 	tutor.onCommand((command) => {
 		dispatch({ kind: "command", command });

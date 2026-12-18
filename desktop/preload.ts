@@ -1,6 +1,7 @@
 import type { ContextBridge, IpcRenderer } from "electron";
 import type {
 	AddClassView,
+	AskStage,
 	AskView,
 	bridgeName as sharedBridgeName,
 	Channels,
@@ -26,6 +27,7 @@ const addClass: Channels["addClass"] = "tutor:add-class";
 const chooseFiles: Channels["chooseFiles"] = "tutor:choose-files";
 const importFiles: Channels["importFiles"] = "tutor:import-files";
 const importProgress: Channels["importProgress"] = "tutor:import-progress";
+const askStage: Channels["askStage"] = "tutor:ask-stage";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
 const ask: Channels["ask"] = "tutor:ask";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
@@ -52,6 +54,11 @@ const bridge: TutorBridge = {
 	onImportProgress: (listener) => {
 		ipcRenderer.on(importProgress, (_event, progress: ImportProgress) => {
 			listener(progress);
+		});
+	},
+	onAskStage: (listener) => {
+		ipcRenderer.on(askStage, (_event, stage: AskStage) => {
+			listener(stage);
 		});
 	},
 	listConversations: (className) =>

@@ -1,5 +1,6 @@
 import type {
 	AddClassView,
+	AskStage,
 	AskView,
 	Citation,
 	ClassesView,
@@ -58,6 +59,8 @@ export type Message =
 	| { kind: "made"; view: AddClassView }
 	| { kind: "progress"; progress: ImportProgress }
 	| { kind: "imported"; view: ImportView }
+	| { kind: "stage"; stage: AskStage }
+	| { kind: "late" }
 	| { kind: "asked"; view: AskView }
 	| { kind: "source"; view: SourceView }
 	| { kind: "peeked"; view: SourceView }
@@ -108,7 +111,7 @@ export interface Workspace {
 	talks: Readonly<Record<string, Talk>>;
 	lists: Readonly<Record<string, Listing>>;
 	ticket: number;
-	asking: { className: string; question: string } | undefined;
+	asking: { className: string; question: string; stage: AskStage; late: boolean } | undefined;
 	failedAsk: { className: string; question: string; message: string } | undefined;
 	note: { className: string; text: string } | undefined;
 	batch: number;
@@ -179,6 +182,30 @@ function closedFor(now: Workspace, className: string): Workspace {
 
 export function askingIn(now: Workspace, className: string): boolean {
 	return now.asking?.className === className;
+}
+
+function counted(count: number, noun: string): string {
+	return `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+export function waitingLine(now: Workspace, className: string): string {
+	const { asking } = now;
+	if (asking === undefined) {
+		return "";
+	}
+	if (asking.late) {
+		return "Still working…";
+	}
+	switch (asking.stage.stage) {
+		case "searching": {
+			const files = filesOf(now, className).length;
+			return files === 0 ? "Looking through your files…" : `Looking through your ${counted(files, "file")}…`;
+		}
+		case "writing":
+			return "Writing the answer…";
+		case "checking":
+			return asking.stage.citations === null || asking.stage.citations === 0 ? "Checking the answer…" : `Checking ${counted(asking.stage.citations, "citation")}…`;
+	}
 }
 
 export function cannotAsk(now: Workspace, className: string): boolean {
@@ -419,7 +446,7 @@ export function update(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const { conversation } = talkOf(now, chosen);
-			const asking = { className: chosen, question };
+			const asking = { className: chosen, question, stage: { stage: "searching" } as const, late: false };
 			return {
 				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false },
 				requests: [{ call: "ask", className: chosen, question, conversation }],
@@ -540,6 +567,10 @@ export function update(now: Workspace, message: Message): Step {
 			}
 			return { workspace: { ...now, importing: { ...importing, result: message.view } }, requests: [{ call: "listClasses" }] };
 		}
+		case "stage":
+			return now.asking === undefined ? { workspace: now } : { workspace: { ...now, asking: { ...now.asking, stage: message.stage } } };
+		case "late":
+			return now.asking === undefined ? { workspace: now } : { workspace: { ...now, asking: { ...now.asking, late: true } } };
 		case "asked":
 			return answered(now, message.view);
 		case "source":

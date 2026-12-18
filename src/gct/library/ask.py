@@ -17,6 +17,7 @@ from gct.grounder.answer import (
     IntegrityFlagged,
     Partial,
     Refusal,
+    ReportStage,
     answer,
 )
 from gct.library import (
@@ -55,7 +56,10 @@ def ask(
     document_id: str | None = None,
     k: int = DEFAULT_K,
     load_model: ModelLoader = meaning.load_model,
+    on_stage: ReportStage | None = None,
 ) -> AskResult:
+    if on_stage is not None:
+        on_stage("searching", None)
     understood_as: str | None = None
     if earlier:
         rewritten = _rewrite(question, earlier, generator)
@@ -75,7 +79,7 @@ def ask(
             understood_as=understood_as,
         )
     return AskResult(
-        result=answer(searched, found.passages, _OWNER, generator=generator),
+        result=answer(searched, found.passages, _OWNER, generator=generator, on_stage=on_stage),
         retrieved=found.passages,
         notice=found.notice,
         understood_as=understood_as,

@@ -23,6 +23,7 @@ from gct.grounder.answer import (
     IntegrityFlagged,
     Partial,
     Refusal,
+    ReportStage,
 )
 from gct.ingest.parse import Read
 from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
@@ -536,6 +537,7 @@ def _asked(
     question: str,
     conversation: int | None,
     generator: Callable[[], Generation],
+    on_stage: ReportStage | None = None,
 ) -> tuple[AskResult, _Watched]:
     if not re.search(r"[^\W_]", question):
         raise _Stop(
@@ -552,7 +554,10 @@ def _asked(
         _refuse_unknown_conversation(library, place, target, conversation)
         earlier = library.conversation(target.id, conversation)
     model = _Watched(generator())
-    return ask(library, target.id, question, generator=model, earlier=earlier), model
+    return (
+        ask(library, target.id, question, generator=model, earlier=earlier, on_stage=on_stage),
+        model,
+    )
 
 
 def _follow_up(place: _Place, target: LibraryClass, number: int) -> str:

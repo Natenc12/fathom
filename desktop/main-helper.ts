@@ -7,6 +7,7 @@ import type { OpenDialogOptions } from "electron";
 import type {
 	AddClassView,
 	AnswerState,
+	AskStage,
 	AskView,
 	Citation,
 	ClassesView,
@@ -350,6 +351,20 @@ function sourceView(outcome: Outcome): SourceView {
 		: failed(outcome);
 }
 
+function askStage(progress: Progress): AskStage | undefined {
+	const { step, stage, citations } = progress;
+	if (step !== "ask") {
+		return undefined;
+	}
+	if (stage === "searching" || stage === "writing") {
+		return { stage };
+	}
+	if (stage === "checking" && (citations === null || isWholeNumber(citations))) {
+		return { stage, citations };
+	}
+	return undefined;
+}
+
 function importStep(progress: Progress): ImportStep | undefined {
 	const { step, file, unit, number, of, imported, message, length } = progress;
 	if (!isText(file)) {
@@ -429,8 +444,20 @@ export class LibraryCalls {
 		return conversationsView(await this.#helper.request({ op: "conversations", class: className }));
 	}
 
-	async ask(className: string, question: string, conversation: number | null): Promise<AskView> {
-		return askView(await this.#helper.request({ op: "ask", class: className, question, conversation }));
+	async ask(
+		className: string,
+		question: string,
+		conversation: number | null,
+		onStage: (stage: AskStage) => void = () => undefined,
+	): Promise<AskView> {
+		return askView(
+			await this.#helper.request({ op: "ask", class: className, question, conversation }, (progress) => {
+				const stage = askStage(progress);
+				if (stage !== undefined) {
+					onStage(stage);
+				}
+			}),
+		);
 	}
 
 	async showConversation(className: string, conversation: number): Promise<ConversationView> {

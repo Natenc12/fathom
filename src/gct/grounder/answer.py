@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Literal
@@ -10,6 +10,9 @@ from gct.contracts import RetrievedChunk
 from gct.providers.base import Generation, Message, TransientGenerationError
 
 MAX_GENERATION_ATTEMPTS = 2
+
+type Stage = Literal["searching", "writing", "checking"]
+type ReportStage = Callable[[Stage, int | None], None]
 
 type ErrorKind = Literal[
     "provider_transient",
@@ -263,13 +266,19 @@ def _integrity_flagged(
     )
 
 
+def _ignored(stage: Stage, citations: int | None) -> None:
+    return None
+
+
 def answer(
     question: str,
     retrieved: Sequence[RetrievedChunk],
     owner_id: str,
     *,
     generator: Generation,
+    on_stage: ReportStage | None = None,
 ) -> GrounderResult:
+    report = on_stage or _ignored
     if not retrieved:
         return _empty_retrieval_refusal()
 
@@ -281,6 +290,7 @@ def answer(
     last_transient: str | None = None
 
     for _attempt in range(MAX_GENERATION_ATTEMPTS):
+        report("writing", None)
         try:
             raw = generator.generate(messages)
         except TransientGenerationError as err:
@@ -293,6 +303,7 @@ def answer(
             )
 
         parsed = _parse(raw)
+        report("checking", len(set(parsed.ordinals)))
         reasons = _validate(parsed, len(sources))
         if not reasons:
             return _decide(parsed, _resolve(parsed.ordinals, sources))
