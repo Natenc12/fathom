@@ -809,3 +809,23 @@ harbour page; #336 is about its half answer.
 **What it does not show:** this is one recording on each side. A single recording cannot tell a
 real gain from run-to-run variation. Triage for #247 measured 96 to 97 of 100 over three runs of
 one wording, so the four flips may be partly noise.
+
+---
+
+## 2026-12-17 — the stand-in without the search model: 62 of 103
+
+With an empty model folder, search falls back to keyword search alone, and the stand-in's totals
+are 62 of 103 passed and 64 of 72 citing an expected page, one fewer of each than with the pinned
+model (63 and 65). Every other count is the same. Measured at 3bd0b25 with and without the model.
+
+Only s033 ("How often did the League council meet?") changes. Keyword search hands the stand-in
+Lecture 09 Decline p.4, HIS140 Syllabus p.3, the expected Lecture 02 Founding p.4, Lecture 02
+Founding p.2 and Reader Harbour Book p.1. The stand-in cites at most two sources, the ones sharing
+most of the question's words: the harbour page shares three of four ("often", "League",
+"council"), and Lecture 09 p.4 wins the two-of-four tie with the expected page by ranking higher.
+The answer misses "twice a year". With the model, the harbour page is not in the top five, and the
+stand-in cites Lecture 09 p.4 and the expected page.
+
+The stand-in's totals were pinned with the model only, and the test did not ask for it, so a run
+without the model failed it. `tests/gct/eval/test_synthetic_suite.py` now pins each: the
+model's totals need the model, and keyword search alone has its own pin.

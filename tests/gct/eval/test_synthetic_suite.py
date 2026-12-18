@@ -93,11 +93,26 @@ def counts(grounded: int, refusal: int, total: int) -> GroundingCounts:
     )
 
 
+@pytest.mark.usefixtures("search_model")
 def test_the_stand_in_totals_are_pinned_so_any_change_shows_up():
     suite, _ = run()
 
     assert (suite.passed, suite.total) == (63, 103), PINNED
     assert suite.citation_hits == (65, 72), PINNED
+    assert suite.metrics.answer == counts(grounded=57, refusal=5, total=62), PINNED
+    assert suite.metrics.partial_expected == counts(grounded=8, refusal=2, total=10), PINNED
+    assert suite.metrics.refuse == counts(grounded=13, refusal=18, total=31), PINNED
+
+
+@pytest.mark.usefixtures("no_search_model")
+def test_the_stand_in_totals_with_keyword_search_only_are_pinned_so_any_change_shows_up():
+    # One question fewer than with the model: for s033, keyword search alone also hands the
+    # stand-in the long harbour page, which shares more of the question's words than the expected
+    # page, so the stand-in cites it instead (eval/FINDINGS.md has s033's keyword ranks).
+    suite, _ = run()
+
+    assert (suite.passed, suite.total) == (62, 103), PINNED
+    assert suite.citation_hits == (64, 72), PINNED
     assert suite.metrics.answer == counts(grounded=57, refusal=5, total=62), PINNED
     assert suite.metrics.partial_expected == counts(grounded=8, refusal=2, total=10), PINNED
     assert suite.metrics.refuse == counts(grounded=13, refusal=18, total=31), PINNED
