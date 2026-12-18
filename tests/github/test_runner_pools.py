@@ -19,7 +19,12 @@ HOSTED_MAC = "macos-26"
 REQUIRED_CHECKS = {"check", "desktop"}
 
 
-def runs_on(workflow: str) -> dict[str, str]:
+def jobs_in(workflow: str) -> dict[str, tuple[str, str]]:
+    """Each job, by its key, with the check name GitHub reports for it and the runner it names.
+
+    Keyed by job key, which is unique where a name need not be, so every job's runner is checked
+    even when two jobs share a name.
+    """
     text = (WORKFLOWS / workflow).read_text(encoding="utf-8")
     body = text.split("\njobs:\n", 1)[1]
     parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.MULTILINE)
@@ -30,11 +35,11 @@ def runs_on(workflow: str) -> dict[str, str]:
         # GitHub reports a job's check under its name, or under its key when it has no name, and
         # that check name is what a branch rule requires.
         named = re.search(r"^    name: (.+?)\s*$", job, re.MULTILINE)
-        found[named.group(1) if named else key] = line.group(1)
+        found[key] = (named.group(1) if named else key, line.group(1))
     return found
 
 
 def test_ci_runs_every_job_on_a_github_hosted_mac():
-    jobs = runs_on("ci.yml")
-    assert REQUIRED_CHECKS <= jobs.keys()
-    assert jobs == {name: HOSTED_MAC for name in jobs}
+    jobs = jobs_in("ci.yml")
+    assert REQUIRED_CHECKS <= {check for check, _ in jobs.values()}
+    assert {key: runner for key, (_, runner) in jobs.items()} == {key: HOSTED_MAC for key in jobs}
