@@ -1287,6 +1287,8 @@ function homeDue(now: Workspace): Node | false {
 		{ class: "due-today" },
 		h("p", {}, `${plural(total, "question")} due today`),
 		press(`Review ${String(total)}`, { kind: "reviewTab", className: first }, { class: "quiet-button", "aria-label": `Review ${String(total)} due ${total === 1 ? "question" : "questions"}${lines.length > 1 ? `, starting with ${first}` : ` in ${first}`}` }),
+	);
+}
 
 function greeting(now: Workspace): string {
 	const hour = now.clock?.hour;
@@ -1321,6 +1323,7 @@ function classCard(now: Workspace, name: string): Node {
 	const pages = files.reduce((sum, file) => sum + file.pageCount, 0);
 	const used = Math.min(pagesCitedIn(now, name), pages);
 	const share = pages === 0 ? 0 : Math.round((used / pages) * 100);
+	const due = dueIn(now.review, name);
 	const target: Target = { kind: "class", name };
 	const colour = colourOf(name);
 	return withBehaviour(
@@ -1332,7 +1335,7 @@ function classCard(now: Workspace, name: string): Node {
 				{ kind: "pick", className: name },
 				{ class: "card-open", "aria-label": `Open ${name}` },
 				h("span", { class: "card-cover", style: `--swatch: ${colour}`, "aria-hidden": "true" }, h("svg", { viewBox: "0 0 200 60", preserveAspectRatio: "none" }, h("path", { d: "M0 38 C30 20 60 52 100 34 S170 18 200 36 V60 H0Z" }))),
-				h("span", { class: "card-body" }, h("b", { class: "card-name" }, name), h("small", {}, `${counted(files.length, "file")} \u00b7 ${counted(pages, "page")}`), h("span", { class: "bar", role: "img", "aria-label": `${String(share)}% of this class's pages used in your answers`, "data-tip": "Pages your answers have drawn on" }, h("span", { class: "fill", style: `width: ${String(share)}%` }))),
+				h("span", { class: "card-body" }, h("b", { class: "card-name" }, name), h("small", {}, `${counted(files.length, "file")} \u00b7 ${counted(pages, "page")}${due > 0 ? ` \u00b7 ${String(due)} due` : ""}`), h("span", { class: "bar", role: "img", "aria-label": `${String(share)}% of this class's pages used in your answers`, "data-tip": "Pages your answers have drawn on" }, h("span", { class: "fill", style: `width: ${String(share)}%` }))),
 			),
 			moreButton(`More for ${name}`, target),
 		),

@@ -1,4 +1,4 @@
-"""The helper's operations for organising a library, and stopping an import (schema version 7).
+"""The helper's operations for organising a library, and stopping an import (schema version 8).
 
 These run the helper in this process on a temporary library, with the free stand-in model for any
 answer and a fixed clock for saved questions.
@@ -180,6 +180,21 @@ def test_a_name_that_is_already_taken_exactly_is_refused_with_the_stores_message
 
     assert taken["ok"] is False
     assert taken["error"] == "A class called 'Hydrology' already exists; choose another name."
+
+
+def test_a_rename_differing_only_in_capitals_from_another_class_is_refused_but_not_from_itself(
+    request_: Callable[..., Reply], seeded: dict[str, str]
+):
+    clash = request_("rename-class", **{"class": "Geology", "name": "hydrology"})
+    own = _ok(request_("rename-class", **{"class": "Hydrology", "name": "HYDROLOGY"}))
+
+    assert clash["ok"] is False
+    assert clash["error"] == (
+        "There is already a class called 'Hydrology'. Names that differ only in "
+        "capital letters are too easy to mix up; choose another name."
+    )
+    assert own == {"class": "HYDROLOGY"}
+    assert [each["name"] for each in _ok(request_("list"))["classes"]] == ["Geology", "HYDROLOGY"]
 
 
 def test_deleting_a_class_removes_it_and_an_unknown_one_is_refused(

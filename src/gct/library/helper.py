@@ -847,6 +847,8 @@ class Helper:
         name = request.text("name")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
+            others = [each for each in library.list_classes() if each.id != target.id]
+            cli._refuse_capitals_clash(others, name.strip())
             renamed = library.rename_class(target.id, name)
         return _Reply(result={"class": renamed.name})
 

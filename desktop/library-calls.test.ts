@@ -361,7 +361,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the twenty-six named calls, each on its own channel", async () => {
+test("the preload gives the page only the thirty-six named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -414,8 +414,8 @@ test("the preload gives the page only the twenty-six named calls, each on its ow
 		"readPage",
 		"renameClass",
 		"renameConversation",
-		"reviewOverview",
 		"renameFile",
+		"reviewOverview",
 		"setLook",
 		"showConversation",
 		"startListening",
@@ -1071,7 +1071,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[18]?.progress({ id: 18, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[24]?.progress({ id: 24, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[12]?.progress({ id: 13, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],

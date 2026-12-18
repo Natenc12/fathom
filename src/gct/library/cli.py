@@ -430,15 +430,17 @@ def _add_class(arguments: argparse.Namespace, _: Callable[[], Generation], out: 
     return 0
 
 
-def _new_class(library: Library, name: str) -> LibraryClass:
-    wanted = name.strip()
-    classes = library.list_classes()
-    for found in [] if wanted in {each.name for each in classes} else classes:
+def _refuse_capitals_clash(others: list[LibraryClass], wanted: str) -> None:
+    for found in [] if wanted in {each.name for each in others} else others:
         if found.name.casefold() == wanted.casefold():
             raise _Stop(
                 f"There is already a class called {found.name!r}. Names that differ only in "
                 "capital letters are too easy to mix up; choose another name."
             )
+
+
+def _new_class(library: Library, name: str) -> LibraryClass:
+    _refuse_capitals_clash(library.list_classes(), name.strip())
     return library.create_class(name)
 
 
