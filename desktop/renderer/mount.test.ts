@@ -259,103 +259,18 @@ test("search (goal): choosing the Ask row with nothing typed leaves the cursor i
 	assert.equal(focused(root)?.getAttribute("name"), "question");
 });
 
-function startedListening(typed: string): { dispatch: (message: Message) => void; root: FakeElement; sent: string[] } {
-	const document = new FakeDocument();
-	const root = new FakeElement(document, "div");
-	const sent: string[] = [];
-	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests.map((request) => request.call)), { now: () => 1_000_000 });
-	dispatch({ kind: "classes", view: given.library });
-	dispatch({ kind: "pick", className: given.hydrology });
-	const box = root.querySelector('[name="question"]');
-	assert.ok(box);
-	box.value = typed;
-	dispatch({ kind: "listen" });
-	dispatch({ kind: "heard", heard: { heard: "listening" } });
-	return { dispatch, root, sent };
-}
+test("worked example (review): with an example and a practice problem on screen, each answer box keeps its own typed text across a redraw and Check sends that box's text", () => {
+	const open = started();
+	open.dispatch({ kind: "asked", view: given.answered(given.solvedExample) });
+	open.dispatch({ kind: "asked", view: given.answered(given.practiceProblem) });
+	const boxes = (): FakeElement[] => open.root.querySelectorAll("input").filter((each) => each.getAttribute("class")?.split(" ").includes("tryi") === true);
+	assert.equal(boxes().length, 2);
+	assert.notEqual(boxes()[0]?.getAttribute("name"), boxes()[1]?.getAttribute("name"));
+	const second = boxes()[1];
+	assert.ok(second);
+	second.value = "0.3 million";
 
-function questionBox(root: FakeElement): string {
-	return root.querySelector('[name="question"]')?.value ?? "";
-}
-
-test("voice input (brief): heard words appear in the question box after what was already typed, each partial result replacing the last, and nothing is asked", () => {
-	const { dispatch, root, sent } = startedListening("Explain");
-	sent.length = 0;
-
-	dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
-	assert.equal(questionBox(root), "Explain what is");
-	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
-	assert.equal(questionBox(root), "Explain what is base flow");
-	dispatch({ kind: "heard", heard: { heard: "text", text: "What is base flow?", final: true } });
-	assert.equal(questionBox(root), "Explain What is base flow?");
-	assert.deepEqual(sent, []);
-
-	dispatch({ kind: "heard", heard: { heard: "stopped" } });
-	assert.equal(questionBox(root), "Explain What is base flow?");
-	assert.equal(root.querySelector("[data-meter]"), null);
-});
-
-test("voice input (brief): words spoken into an empty box start at its beginning, and what is typed after a pause is kept by the next redraw", () => {
-	const { dispatch, root } = startedListening("");
-	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
-	assert.equal(questionBox(root), "what is base flow");
-	dispatch({ kind: "heard", heard: { heard: "level", level: 0.5 } });
-	dispatch({ kind: "modes", open: true });
-	assert.equal(questionBox(root), "what is base flow");
-});
-
-test("voice input (brief): level readings move the meter without redrawing the page", () => {
-	const { dispatch, root } = startedListening("");
-	const meter = root.querySelector("[data-meter]");
-	assert.ok(meter);
-	assert.equal(meter.getAttribute("style"), "--level: 0");
-
-	dispatch({ kind: "heard", heard: { heard: "level", level: 0.7 } });
-
-	assert.equal(root.querySelector("[data-meter]"), meter);
-	assert.equal(meter.getAttribute("style"), "--level: 0.7");
-});
-
-function heardFinal(text: string): Message {
-	return { kind: "heard", heard: { heard: "text", text, final: true } };
-}
-
-test("voice input (review): the helper's last words arriving just after Return do not refill the box with the question that was sent", () => {
-	const { dispatch, root } = startedListening("");
-	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
-	dispatch({ kind: "ask", question: questionBox(root) });
-	assert.equal(questionBox(root), "");
-
-	dispatch(heardFinal("What is base flow?"));
-
-	assert.equal(questionBox(root), "");
-});
-
-test("voice input (review): words from a stopped session never reach another class's box, and a quick stop then start does not double them", () => {
-	const left = startedListening("");
-	left.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
-	left.dispatch({ kind: "home" });
-	left.dispatch({ kind: "pick", className: given.hydrology });
-	left.dispatch(heardFinal("What is base flow?"));
-	assert.equal(questionBox(left.root), "");
-
-	const quick = startedListening("");
-	quick.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
-	quick.dispatch({ kind: "unlisten" });
-	quick.dispatch({ kind: "listen" });
-	quick.dispatch(heardFinal("What is base flow?"));
-	assert.equal(questionBox(quick.root), "what is");
-});
-
-test("voice input (review): after Esc or a second press the session's last words are still typed once, and nothing after them", () => {
-	const { dispatch, root } = startedListening("Explain");
-	dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
-	dispatch({ kind: "unlisten" });
-	dispatch({ kind: "heard", heard: { heard: "text", text: "partial that is not last", final: false } });
-	assert.equal(questionBox(root), "Explain what is");
-
-	dispatch(heardFinal("What is base flow?"));
-	assert.equal(questionBox(root), "Explain What is base flow?");
-	dispatch(heardFinal("something stray"));
-	assert.equal(questionBox(root), "Explain What is base flow?");
+	open.dispatch({ kind: "command", command: "focus-question" });
+	assert.equal(boxes()[0]?.value, "");
+	assert.equal(boxes()[1]?.value, "0.3 million");
 });

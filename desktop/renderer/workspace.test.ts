@@ -1107,7 +1107,7 @@ test("worked example (brief, prototype): the problem and step 1 show at once, la
 
 test("worked example (prototype): the header names the topic, the cited file and page and the step count", () => {
 	const header = texts(only(withClass(view(afterAnswers(given.solvedExample)), "exh")));
-	assert.equal(header, "Worked example · how much storage a reservoir loses to sedimentProblem from storage-lecture-4.pdf, page 2 · 3 steps · every step cited");
+	assert.equal(header, "Worked example · How much storage a reservoir loses to sedimentProblem from storage-lecture-4.pdf, page 2 · 3 steps · every step cited");
 });
 
 test("worked example (brief): the mode menu choice sends the example mode with the question, and Answer now goes back to a plain ask", () => {
@@ -1121,7 +1121,7 @@ test("worked example (brief): Check sends the typed answer with the reply's posi
 	const now = afterAnswers(given.solvedExample);
 	assert.deepEqual(run(now, { kind: "check", reply: 0, answer: "   " }).requests, []);
 
-	const first = run(now, sent(only(withClass(view(now), "try-form")), { answer: " 0.2 million " }));
+	const first = run(now, sent(only(withClass(view(now), "try-form")), { "answer-0": " 0.2 million " }));
 	assert.deepEqual(first.requests, [{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 1, at: 0, answer: "0.2 million" }]);
 	assert.match(texts(view(first.workspace)), /Checking…/);
 	assert.equal(run(first.workspace, { kind: "check", reply: 0, answer: "again" }).requests.length, 0);

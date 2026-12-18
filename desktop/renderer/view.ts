@@ -319,10 +319,10 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 					"form",
 					{ class: "try-form" },
 					h("label", { for: `try-${String(index)}` }, "or work out the answer yourself:"),
-					h("input", { name: "answer", id: `try-${String(index)}`, class: "tryi", placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(unsaved ? { disabled: "" } : {}) }),
+					h("input", { name: `answer-${String(index)}`, id: `try-${String(index)}`, class: "tryi", placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(unsaved ? { disabled: "" } : {}) }),
 					h("button", { type: "submit", class: "check-button", ...(pending || unsaved ? { disabled: "" } : {}) }, pending ? "Checking…" : "Check"),
 				),
-				{ submit: (fields) => ({ kind: "check", reply: index, answer: fields["answer"] ?? "" }) },
+				{ submit: (fields) => ({ kind: "check", reply: index, answer: fields[`answer-${String(index)}`] ?? "" }) },
 			),
 		result,
 	);
@@ -344,7 +344,8 @@ function exampleView(now: Workspace, className: string, reply: SavedReply, examp
 	const solved = attempt?.view?.shown === "checked" && attempt.view.verdict === "correct";
 	const shown = solved ? total + 1 : Math.min((made ? 0 : 1) + revealed, total + 1);
 	const place = reply.citations.find((each) => each.number === example.problem.citations[0]);
-	const title = made ? "Try one more" : `Worked example · ${reply.understoodAs ?? reply.question}`;
+	const topic = (reply.understoodAs ?? reply.question).trim();
+	const title = made ? "Try one more" : `Worked example · ${topic.charAt(0).toUpperCase()}${topic.slice(1)}`;
 	const small = made
 		? [h("small", { class: "made-up-label" }, icon("warning", 13), `${madeUp} · no page to check it against`)]
 		: [h("small", {}, `${place === undefined ? "Problem" : `Problem from ${place.file}, ${where(place)}`} · ${String(total)} ${total === 1 ? "step" : "steps"} · every step cited`)];
