@@ -64,10 +64,13 @@ final class Listener {
 				if result.isFinal { self.finish() }
 			} else if let error = error as NSError? {
 				// Code 1110 is "no speech detected": a quiet stop, not a failure to report.
-				if self.stopping || self.heardWords || error.code == 1110 { self.finish() }
-				unavailable(
-					"recognizer",
-					"Speech recognition stopped working. Check that Dictation is turned on in System Settings, Keyboard, Dictation, then try again.")
+				if self.stopping || self.heardWords || error.code == 1110 {
+					self.finish()
+				} else {
+					unavailable(
+						"recognizer",
+						"Speech recognition stopped working. Check that Dictation is turned on in System Settings, Keyboard, Dictation, then try again.")
+				}
 			}
 		}
 	}

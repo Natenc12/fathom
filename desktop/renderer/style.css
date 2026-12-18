@@ -1288,30 +1288,21 @@ kbd {
 	flex: none;
 }
 
-.hear,
-.hear-inline {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-	font-size: 13px;
-	font-weight: 500;
-	color: var(--ac-fill);
-}
-
 .hear {
 	position: absolute;
 	top: 11px;
 	left: 14px;
+	display: inline-flex;
+	align-items: center;
+	gap: 9px;
 	height: 21px;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--ac-text);
 	pointer-events: none;
 }
 
-.hear-inline {
-	margin-right: 4px;
-}
-
-.box:has(textarea:not(:placeholder-shown)) .hear,
-.box:has(textarea:placeholder-shown) .hear-inline {
+.box:has(textarea:not(:placeholder-shown)) .hear {
 	display: none;
 }
 
@@ -1326,7 +1317,7 @@ kbd {
 	width: 3px;
 	height: calc(4px + var(--level, 0) * var(--weight, 1) * 12px);
 	border-radius: 2px;
-	background: var(--ac-fill);
+	background: currentColor;
 	transition: height 80ms linear;
 }
 

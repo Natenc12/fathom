@@ -46,7 +46,6 @@ const icons = {
 	quiz: "M6.2 6.2a1.9 1.9 0 1 1 2.6 1.7c-.5.3-.8.7-.8 1.3M8 11.6v.1",
 	send: "M8 13V3M4 7l4-4 4 4",
 	mic: "M8 2a2 2 0 0 0-2 2v4a2 2 0 0 0 4 0V4a2 2 0 0 0-2-2zM3.8 7.5a4.2 4.2 0 0 0 8.4 0M8 11.7V14",
-	stop: "M5.5 5.5h5v5h-5z",
 	check: "M3.5 8.5l3 3 6-7",
 	close: "M4 4l8 8M12 4l-8 8",
 	sidebar: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3zM6.5 3v10",
@@ -359,32 +358,31 @@ function composer(now: Workspace, className: string): Node {
 	const voice = now.voice;
 	const listening = listeningNow(now);
 	const mic = press(
-		listening ? "Stop listening" : "Speak your question",
+		"Ask by voice",
 		{ kind: "listen" },
 		{
 			class: `mic${listening ? " on" : ""}`,
-			"aria-label": listening ? "Stop listening" : "Speak your question",
+			"aria-label": "Ask by voice",
 			"aria-pressed": String(listening),
-			"data-tip": listening ? "Stop  Esc" : "Speak your question",
+			"data-tip": listening ? "Stop  Esc" : "Ask by voice",
 			...(blocked && !listening ? { disabled: "" } : {}),
 		},
-		icon(listening ? "stop" : "mic", 16),
+		icon("mic", 16),
 	);
 	const heard = voice?.phase === "unavailable" ? h("p", { class: "voice-note", role: "alert" }, icon("warning", 14), h("span", {}, voice.message)) : undefined;
 	const level = voice?.phase === "listening" ? voice.level : 0;
-	const hearing = (attrs: Readonly<Record<string, string>>): Node =>
-		h(
-			"span",
-			{ ...attrs },
-			h("span", { class: "meter", "aria-hidden": "true", "data-meter": "", style: `--level: ${String(level)}` }, ...[0.5, 0.8, 1, 0.8, 0.5].map((weight) => h("i", { style: `--weight: ${String(weight)}` }))),
-			h("span", {}, voice?.phase === "starting" ? "Starting…" : "Listening…"),
-		);
+	const hearing = h(
+		"span",
+		{ class: "hear", role: "status" },
+		h("span", {}, voice?.phase === "starting" ? "Starting…" : "Listening"),
+		h("span", { class: "meter", "aria-hidden": "true", "data-meter": "", style: `--level: ${String(level)}` }, ...[0.5, 0.8, 1, 0.8, 0.5].map((weight) => h("i", { style: `--weight: ${String(weight)}` }))),
+	);
 	const send = h("button", { type: "submit", class: "send", "aria-label": "Send", "data-tip": "Send  ↵", ...(blocked ? { disabled: "" } : {}) }, icon("send", 16));
 	return withBehaviour(
 		h(
 			"form",
 			{ class: "composer" },
-			h("div", { class: "box" }, field, listening && hearing({ class: "hear", role: "status", "data-enter": "listening" }), !listening && suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")), heard, h("div", { class: "box-row" }, mode, h("div", { class: "actions" }, listening && hearing({ class: "hear-inline", "aria-hidden": "true" }), mic, send))),
+			h("div", { class: "box" }, field, listening && hearing, !listening && suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")), heard, h("div", { class: "box-row" }, mode, h("div", { class: "actions" }, mic, send))),
 		),
 		{ keys: listening ? { Escape: { message: { kind: "unlisten" } } } : {}, submit: (fields) => ({ kind: "ask", question: fields["question"] ?? "" }) },
 	);

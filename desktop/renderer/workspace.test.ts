@@ -1081,7 +1081,7 @@ function listening(start: Workspace = inHydrology): Workspace {
 
 test("voice input (brief): the question box has a microphone beside send, and pressing it starts the helper once and shows Listening with a level meter that follows the readings", () => {
 	const mic = micButton(inHydrology);
-	assert.equal(mic.attrs["aria-label"], "Speak your question");
+	assert.equal(mic.attrs["aria-label"], "Ask by voice");
 	assert.deepEqual(withClass(only(withClass(view(inHydrology), "actions")), "send").length, 1);
 	assert.deepEqual(withClass(view(inHydrology), "hear"), []);
 
@@ -1092,10 +1092,11 @@ test("voice input (brief): the question box has a microphone beside send, and pr
 	const live = run(pressed.workspace, { kind: "heard", heard: { heard: "listening" } }, { kind: "heard", heard: { heard: "level", level: 0.6 } });
 	assert.deepEqual(live.requests, []);
 	const note = only(withClass(view(live.workspace), "hear"));
-	assert.equal(texts(note), "Listening…");
+	assert.equal(texts(note), "Listening");
 	assert.equal(only(withClass(note, "meter")).attrs["style"], "--level: 0.6");
 	assert.equal(micButton(live.workspace).attrs["aria-pressed"], "true");
-	assert.equal(micButton(live.workspace).attrs["aria-label"], "Stop listening");
+	assert.equal(micButton(live.workspace).attrs["aria-label"], "Ask by voice");
+	assert.equal(only(withClass(micButton(live.workspace), "icon")).children.length, 1);
 });
 
 test("voice input (brief): pressing the microphone again, or Esc, stops listening, and Esc does nothing when not listening", () => {
@@ -1133,7 +1134,7 @@ test("voice input (brief): when on-device recognition is unavailable the reason 
 
 	assert.equal(texts(only(withClass(view(refused), "voice-note"))), why);
 	assert.equal(only(withClass(view(refused), "voice-note")).attrs["role"], "alert");
-	assert.equal(micButton(refused).attrs["aria-label"], "Speak your question");
+	assert.equal(micButton(refused).attrs["aria-label"], "Ask by voice");
 	assert.deepEqual(run(refused, clicked(micButton(refused))).requests, [{ call: "startListening" }]);
 });
 
@@ -1151,14 +1152,14 @@ test("voice input (brief): leaving the question box for another tab, Home or Sea
 	assert.deepEqual(late.voice, { phase: "starting" });
 });
 
-test("voice input (approved preview): while listening the suggested question and its Tab hint are hidden and the Listening label sits on the box's first line, in the accent", () => {
+test("voice input (approved preview): while listening the suggested question and its Tab hint are not drawn, a Listening label is inside the box, and the placeholder is empty", () => {
 	const box = (now: Workspace): Node => only(withClass(view(now), "box"));
 	assert.equal(withClass(box(inHydrology), "ghost").length, 1);
 
 	const now = listening();
 	assert.deepEqual(withClass(box(now), "ghost"), []);
 	assert.equal(only(withClass(box(now), "hear")).tag, "span");
-	assert.equal(texts(only(withClass(box(now), "hear"))), "Listening…");
+	assert.equal(texts(only(withClass(box(now), "hear"))), "Listening");
 	assert.equal(only(nodes(box(now), (each) => each.tag === "textarea")).attrs["placeholder"], "");
 });
 
