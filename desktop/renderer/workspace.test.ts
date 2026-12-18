@@ -146,7 +146,7 @@ test("C add material: chosen files are imported into the chosen class, cancellin
 	assert.match(texts(view(refused.workspace)), /The library file is locked by another program\./);
 });
 
-test("re-added file, the owner's choice on review: a file already in the class shows the tutor's words, not Added, and is not counted as added", () => {
+test("C re-added file: a file already in the class shows the tutor's words, not Added, and is not counted as added", () => {
 	const notes = "/Users/student/Course files/watershed-notes.pdf";
 	const lab = "/Users/student/Course files/rivers-lab.pdf";
 	const alreadyIn = "watershed-notes.pdf is already in this class, so nothing was added.";
@@ -176,7 +176,7 @@ test("re-added file, the owner's choice on review: a file already in the class s
 	assert.deepEqual(withClass(view(done), "unchanged").map(texts), [`watershed-notes.pdf${alreadyIn}`]);
 });
 
-test("C refused class name:the store's refusal shows beside Make class, not as an alert over the class, and clears on the next make or pick", () => {
+test("C refused class name: the store's refusal shows beside Make class, not as an alert over the class, and clears on the next make or pick", () => {
 	const message = "A class called Hydrology already exists; choose another name.";
 	const form = only(withClass(view(inHydrology), "make"));
 	const refused = run(inHydrology, sent(form, { name: "Hydrology" }), { kind: "made", view: { shown: "problem", message } }).workspace;
