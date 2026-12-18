@@ -24,10 +24,13 @@ def runs_on(workflow: str) -> dict[str, str]:
     body = text.split("\njobs:\n", 1)[1]
     parts = re.split(r"^  ([A-Za-z0-9_-]+):\n", body, flags=re.MULTILINE)
     found = {}
-    for name, job in zip(parts[1::2], parts[2::2], strict=True):
+    for key, job in zip(parts[1::2], parts[2::2], strict=True):
         line = re.search(r"^    runs-on: (.+?)\s*$", job, re.MULTILINE)
-        assert line, f"{workflow}: job {name} names no runner"
-        found[name] = line.group(1)
+        assert line, f"{workflow}: job {key} names no runner"
+        # GitHub reports a job's check under its name, or under its key when it has no name, and
+        # that check name is what a branch rule requires.
+        named = re.search(r"^    name: (.+?)\s*$", job, re.MULTILINE)
+        found[named.group(1) if named else key] = line.group(1)
     return found
 
 
