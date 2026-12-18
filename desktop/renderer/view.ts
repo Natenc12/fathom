@@ -125,7 +125,7 @@ function classTree(now: Workspace, name: string): Node {
 				{
 					class: "chat-row",
 					"aria-label": `Chat: ${chat.firstQuestion}`,
-					...(name === now.chosen && chat.number === opened && now.tab === "ask" ? { "aria-current": "page" } : {}),
+					...(name === now.chosen && chat.number === opened ? { "aria-current": "page" } : {}),
 					...held,
 				},
 				h("span", { class: "label" }, chat.firstQuestion),
@@ -145,7 +145,7 @@ function classTree(now: Workspace, name: string): Node {
 					h(
 						"ul",
 						{ class: "chats" },
-						unsaved && h("li", {}, press(chatTitle(now, name), { kind: "tab", tab: "ask" }, { class: "draft-row", "aria-label": `Chat: ${chatTitle(now, name)}`, ...(now.tab === "ask" ? { "aria-current": "page" } : {}) }, h("span", { class: "label" }, chatTitle(now, name)))),
+						unsaved && h("li", {}, press(chatTitle(now, name), { kind: "tab", tab: "ask" }, { class: "draft-row", "aria-label": `Chat: ${chatTitle(now, name)}`, "aria-current": "page" }, h("span", { class: "label" }, chatTitle(now, name)))),
 						...chats.map(chatRow),
 					),
 				open && view?.shown === "conversations" && chats.length === 0 && h("p", { class: "quiet" }, "No saved chats yet"),

@@ -673,7 +673,7 @@ test("reopen (vision 6): choosing a saved chat opens it by class and number, the
 	]);
 });
 
-test("sidebar (approved preview): a class shows how many chats it holds outside its spoken name, and the open chat stays highlighted while its source is open", () => {
+test("sidebar (approved preview): a class shows how many chats it holds outside its spoken name, and the open chat stays highlighted while its source is open and on the Files tab", () => {
 	const opened = inConversation1();
 	const row = classRow(view(opened), given.hydrology);
 	assert.equal(texts(only(withClass(row, "count"))), "3");
@@ -683,13 +683,14 @@ test("sidebar (approved preview): a class shows how many chats it holds outside 
 	const reading = run(opened, clicked(first)).workspace;
 	assert.equal(view(reading).attrs["data-panel"], "open");
 	assert.equal(past(view(reading), 1).attrs["aria-current"], "page");
+	assert.equal(past(view(run(opened, { kind: "tab", tab: "files" }).workspace), 1).attrs["aria-current"], "page");
 });
 
 test("sidebar (approved preview): a chat not saved yet shows as New chat at the top of its class as the open row, and goes once its first answer is saved", () => {
 	const drafts = (workspace: Workspace): string[][] => withClass(view(workspace), "draft-row").map((each) => [texts(each), String(each.attrs["aria-current"])]);
 	assert.deepEqual(drafts(listedHydrology), [["New chat", "page"]]);
 	assert.match(texts(only(withClass(view(listedHydrology), "chats"))), /^New chat/);
-	assert.deepEqual(drafts(run(listedHydrology, { kind: "tab", tab: "files" }).workspace), [["New chat", "undefined"]]);
+	assert.deepEqual(drafts(run(listedHydrology, { kind: "tab", tab: "files" }).workspace), [["New chat", "page"]]);
 	const saved = run(ask(listedHydrology, "What is quick flow?").workspace, { kind: "asked", view: given.answered({ ...given.twoParagraphs, question: "What is quick flow?" }, 4) }).workspace;
 	assert.deepEqual(drafts(saved), []);
 	assert.deepEqual(drafts(inConversation1()), []);
