@@ -44,8 +44,10 @@ class FakeElement {
 		return this.attributes.get(name) ?? null;
 	}
 
-	addEventListener(): void {
-		return;
+	listeners = new Map<string, ((event: { preventDefault: () => void }) => void)[]>();
+
+	addEventListener(type: string, listener: (event: { preventDefault: () => void }) => void): void {
+		this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
 	}
 
 	append(...children: Child[]): void {
@@ -273,4 +275,11 @@ test("worked example (review): with an example and a practice problem on screen,
 	open.dispatch({ kind: "command", command: "focus-question" });
 	assert.equal(boxes()[0]?.value, "");
 	assert.equal(boxes()[1]?.value, "0.3 million");
+
+	const forms = open.root.querySelectorAll("form").filter((each) => each.getAttribute("class")?.split(" ").includes("try-form") === true);
+	assert.equal(forms.length, 2);
+	for (const listener of forms[1]?.listeners.get("submit") ?? []) {
+		listener({ preventDefault: () => undefined });
+	}
+	assert.deepEqual(open.sent.filter((each) => each.call === "checkAnswer"), [{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, at: 1, answer: "0.3 million" }]);
 });
