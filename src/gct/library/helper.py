@@ -12,9 +12,18 @@ from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
 
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
+from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.library import cli
 from gct.library.ask import exchange
-from gct.library.store import Exchange, Library, LibraryClass, LibraryError
+from gct.library.store import (
+    Exchange,
+    Library,
+    LibraryClass,
+    LibraryError,
+    Passage,
+    UnknownDocumentError,
+    UnknownPassageError,
+)
 from gct.providers.base import Generation
 
 Message = dict[str, object]
@@ -22,7 +31,8 @@ UNFINISHED = (
     "Something went wrong in the tutor and this request was not finished. Try again, and if it "
     "keeps happening, quit and open the app again."
 )
-OPERATIONS = ("add-class", "list", "import", "ask", "conversations", "show", "check")
+OPERATIONS = ("add-class", "list", "import", "ask", "conversations", "show", "source", "check")
+PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 
 
 class _BadRequest(Exception):
@@ -126,6 +136,7 @@ class Helper:
             "ask": self._ask,
             "conversations": self._conversations,
             "show": self._show,
+            "source": self._source,
             "check": self._check,
         }
 
@@ -154,6 +165,7 @@ class Helper:
                                 "filename": document.filename,
                                 "page_count": document.page_count,
                                 "unit": cli._unit(document.filename),
+                                "length": cli._units(document.filename, document.page_count),
                             }
                             for document in documents
                         ],
@@ -194,8 +206,8 @@ class Helper:
             report("read", unit=unit, number=number, of=total)
 
         report("started")
-        imported, message = cli._import_one(library, target, path, read=read)
-        report("finished", imported=imported, message=message)
+        imported, message, length = cli._import_one(library, target, path, read=read)
+        report("finished", imported=imported, message=message, length=length)
         return imported, message
 
     def _ask(self, request: _Request, notices: io.StringIO) -> _Reply:
@@ -260,6 +272,36 @@ class Helper:
             }
         )
 
+    def _source(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        passage_id = request.text("passage")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            try:
+                passage = library.passage(target.id, passage_id)
+                pages = library.document_pages(target.id, passage.document_id)
+            except (UnknownPassageError, UnknownDocumentError) as exc:
+                return _Reply(
+                    ok=False,
+                    result={"class": target.name, "passage": passage_id, "missing": True},
+                    error=str(exc),
+                )
+        [page] = [each for each in pages if each.page_or_slide == passage.page_or_slide]
+        start, end = _marked(page.text, passage)
+        return _Reply(
+            result={
+                "class": target.name,
+                "passage": passage.id,
+                "file": passage.filename,
+                "unit": cli._unit(passage.filename),
+                "page_or_slide": passage.page_or_slide,
+                "page_count": len(pages),
+                "before": page.text[:start],
+                "marked": page.text[start:end],
+                "after": page.text[end:],
+            }
+        )
+
     def _check(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             problems = library.check()
@@ -282,6 +324,50 @@ def _parsed(line: bytes) -> _Request:
     return _Request(identifier, fields)
 
 
+def _word_spans(text: str) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    start: int | None = None
+    for at, character in enumerate(text):
+        if character.isspace():
+            if start is not None:
+                spans.append((start, at))
+            start = None
+        elif start is None:
+            start = at
+    if start is not None:
+        spans.append((start, len(text)))
+    return spans
+
+
+def _marked(page: str, passage: Passage) -> tuple[int, int]:
+    spans = _word_spans(page)
+    words = [page[start:end] for start, end in spans]
+    wanted = passage.text.split()
+    found = [
+        at for at in range(len(words) - len(wanted) + 1) if words[at : at + len(wanted)] == wanted
+    ]
+    if not found:
+        raise LookupError(f"Passage {passage.id} is not among the words of its page.")
+    first = min(found, key=lambda at: abs(at - passage.ordinal * PASSAGE_STRIDE))
+    return spans[first][0], spans[first + len(wanted) - 1][1]
+
+
+def _citations(saved: Exchange) -> list[Message]:
+    sources = {citation.label: citation for citation in saved.citations}
+    numbers = cli._numbers(saved.answer or "", sources)
+    return [
+        {
+            "number": number,
+            "label": label,
+            "passage_id": sources[label].passage_id,
+            "file": sources[label].file,
+            "unit": cli._unit(sources[label].file),
+            "page_or_slide": sources[label].page_or_slide,
+        }
+        for label, number in numbers.items()
+    ]
+
+
 def _exchange(saved: Exchange) -> Message:
     prose, places = cli._shown(saved)
     return {
@@ -292,6 +378,7 @@ def _exchange(saved: Exchange) -> Message:
         "heading": cli.state_heading(saved.state),
         "nothing_matched": saved.nothing_matched,
         "answer": prose,
+        "citations": _citations(saved),
         "unchecked_because": list(saved.unchecked_because),
         "sources": [
             {

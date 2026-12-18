@@ -1,41 +1,11 @@
-import { app, BrowserWindow, ipcMain, protocol, type IpcMainInvokeEvent } from "electron";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { stripTypeScriptTypes } from "node:module";
+import { app, BrowserWindow, dialog, ipcMain, protocol } from "electron";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { classesView, Helper } from "./main-helper.ts";
+import { chosenFiles, Helper, LibraryCalls } from "./main-helper.ts";
+import { pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
 import { channels } from "./preload-bridge.ts";
 
-const desktopFolder = import.meta.dirname;
-const repositoryRoot = path.dirname(desktopFolder);
-const scheme = "tutor";
-const pageHost = "app";
-const pageOrigin = `${scheme}://${pageHost}`;
-
-const pageFiles: Record<string, { file: string; type: string; typescript: boolean }> = {
-	"/": { file: "renderer/index.html", type: "text/html", typescript: false },
-	"/page.ts": { file: "renderer/page.ts", type: "text/javascript", typescript: true },
-};
-
-function source(file: string, typescript: boolean): string {
-	const text = readFileSync(path.join(desktopFolder, file), "utf8");
-	return typescript ? stripTypeScriptTypes(text) : text;
-}
-
-function isOurPage(address: string): boolean {
-	const url = new URL(address);
-	return url.protocol === `${scheme}:` && url.host === pageHost;
-}
-
-function servePage(request: Request): Response {
-	const url = new URL(request.url);
-	const page = isOurPage(request.url) ? pageFiles[url.pathname] : undefined;
-	if (page === undefined) {
-		return new Response("Not found", { status: 404 });
-	}
-	return new Response(source(page.file, page.typescript), {
-		headers: { "content-type": `${page.type}; charset=utf-8` },
-	});
-}
+const repositoryRoot = path.dirname(import.meta.dirname);
 
 function writePreload(): string {
 	const folder = app.getPath("userData");
@@ -43,11 +13,6 @@ function writePreload(): string {
 	const file = path.join(folder, "preload.js");
 	writeFileSync(file, source("preload.ts", true));
 	return file;
-}
-
-function fromOurPage(event: IpcMainInvokeEvent): boolean {
-	const url = event.senderFrame?.url;
-	return url !== undefined && isOurPage(url);
 }
 
 function openWindow(preload: string): BrowserWindow {
@@ -94,12 +59,12 @@ function start(): void {
 		},
 	);
 
-	ipcMain.handle(channels.listClasses, async (event) => {
-		if (!fromOurPage(event)) {
-			throw new Error("Only the tutor's own page may ask for the classes.");
-		}
-		return classesView(await helper.request({ op: "list" }));
-	});
+	const calls = pageCalls(new LibraryCalls(helper), () =>
+		chosenFiles((options) => dialog.showOpenDialog(window, options)),
+	);
+	for (const [channel, call] of Object.entries(calls)) {
+		ipcMain.handle(channel, call);
+	}
 
 	let helperEnded = false;
 

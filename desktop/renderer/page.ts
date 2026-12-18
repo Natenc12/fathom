@@ -36,7 +36,8 @@ function list(names: string[]): PageElement {
 
 function show(view: ClassesView): void {
 	if (view.shown === "classes") {
-		area?.replaceChildren(view.names.length === 0 ? paragraph(noClassesYet) : list(view.names));
+		const names = view.classes.map((each) => each.name);
+		area?.replaceChildren(names.length === 0 ? paragraph(noClassesYet) : list(names));
 		return;
 	}
 	area?.replaceChildren(paragraph(view.message));

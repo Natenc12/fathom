@@ -3,12 +3,34 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import type { ClassesView } from "./preload-bridge.ts";
+import type { OpenDialogOptions } from "electron";
+import type {
+	AddClassView,
+	AnswerState,
+	AskView,
+	Citation,
+	ClassesView,
+	ConversationsView,
+	ConversationSummary,
+	ConversationView,
+	ImportedFile,
+	ImportStep,
+	ImportView,
+	SavedReply,
+	ShownClass,
+	ShownFile,
+	SourceView,
+	Trouble,
+	Unit,
+} from "./preload-bridge.ts";
 
 export const couldNotStart =
 	"The tutor could not start properly. Quit the app and open it again.";
 export const stoppedWorking =
 	"The tutor lost touch with your library. Quit the app and open it again.";
+
+export const unfinished =
+	"Something went wrong in the tutor and this request was not finished. Try again, and if it keeps happening, quit and open the app again.";
 
 const graceBeforeTerm = 3000;
 const graceBeforeKill = 2000;
@@ -19,18 +41,25 @@ interface Reply {
 	error: string | null;
 }
 
-type Outcome = { reply: Reply } | { stopped: string };
+export type Outcome = { reply: Reply } | { stopped: string };
+
+type Progress = Record<string, unknown>;
+
+type Line = { id: unknown; reply: Reply } | { id: unknown; progress: Progress };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parsedReply(line: string): { id: unknown; reply: Reply } | undefined {
+function parsedLine(line: string): Line | undefined {
 	let found: unknown;
 	try {
 		found = JSON.parse(line);
 	} catch {
 		return undefined;
+	}
+	if (isRecord(found) && found["type"] === "progress") {
+		return { id: found["id"], progress: found };
 	}
 	if (!isRecord(found) || found["type"] !== "reply" || typeof found["ok"] !== "boolean") {
 		return undefined;
@@ -46,13 +75,143 @@ function parsedReply(line: string): { id: unknown; reply: Reply } | undefined {
 	};
 }
 
-function classNames(result: unknown): string[] | undefined {
-	if (!isRecord(result) || !Array.isArray(result["classes"])) {
+const answerStates: readonly unknown[] = ["GROUNDED", "PARTIAL", "REFUSAL", "INTEGRITY_FLAGGED"];
+
+function isText(value: unknown): value is string {
+	return typeof value === "string";
+}
+
+function isTextOrNull(value: unknown): value is string | null {
+	return value === null || typeof value === "string";
+}
+
+function isWholeNumber(value: unknown): value is number {
+	return Number.isInteger(value);
+}
+
+function isUnit(value: unknown): value is Unit {
+	return value === "page" || value === "slide";
+}
+
+function isAnswerState(value: unknown): value is AnswerState {
+	return answerStates.includes(value);
+}
+
+function shownList<Shown>(found: unknown, shown: (each: unknown) => Shown | undefined): Shown[] | undefined {
+	if (!Array.isArray(found)) {
 		return undefined;
 	}
-	const classes: unknown[] = result["classes"];
-	const names = classes.map((each) => (isRecord(each) ? each["name"] : undefined));
-	return names.every((name) => typeof name === "string") ? names : undefined;
+	const listed: unknown[] = found;
+	const kept: Shown[] = [];
+	for (const each of listed) {
+		const one = shown(each);
+		if (one === undefined) {
+			return undefined;
+		}
+		kept.push(one);
+	}
+	return kept;
+}
+
+function texts(found: unknown): string[] | undefined {
+	return shownList(found, (each) => (isText(each) ? each : undefined));
+}
+
+function shownFile(found: unknown): ShownFile | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { filename, length } = found;
+	return isText(filename) && isText(length) ? { filename, length } : undefined;
+}
+
+function shownClass(found: unknown): ShownClass | undefined {
+	if (!isRecord(found) || !isText(found["name"])) {
+		return undefined;
+	}
+	const files = shownList(found["files"], shownFile);
+	return files === undefined ? undefined : { name: found["name"], files };
+}
+
+function shownClasses(result: unknown): ShownClass[] | undefined {
+	return isRecord(result) ? shownList(result["classes"], shownClass) : undefined;
+}
+
+function importedFile(found: unknown): ImportedFile | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { file, imported, message } = found;
+	return isText(file) && typeof imported === "boolean" && isText(message)
+		? { file, imported, message }
+		: undefined;
+}
+
+function conversationSummary(found: unknown): ConversationSummary | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { number, started_at: startedAt, questions, first_question: firstQuestion } = found;
+	return isWholeNumber(number) && isText(startedAt) && isWholeNumber(questions) && isText(firstQuestion)
+		? { number, startedAt, questions, firstQuestion }
+		: undefined;
+}
+
+function citation(found: unknown): Citation | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { number, passage_id: passageId, file, unit, page_or_slide: pageOrSlide } = found;
+	return isWholeNumber(number) && isText(passageId) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide)
+		? { number, passageId, file, unit, pageOrSlide }
+		: undefined;
+}
+
+function savedReply(found: unknown): SavedReply | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const {
+		question,
+		asked_at: askedAt,
+		understood_as: understoodAs,
+		state,
+		heading,
+		nothing_matched: nothingMatched,
+		answer,
+		answered_by: answeredBy,
+	} = found;
+	const citations = shownList(found["citations"], citation);
+	const gaps = texts(found["gaps"]);
+	const uncheckedBecause = texts(found["unchecked_because"]);
+	if (
+		!isText(question) ||
+		!isText(askedAt) ||
+		!isTextOrNull(understoodAs) ||
+		!isAnswerState(state) ||
+		!isText(heading) ||
+		typeof nothingMatched !== "boolean" ||
+		!isText(answer) ||
+		citations === undefined ||
+		gaps === undefined ||
+		uncheckedBecause === undefined ||
+		!isText(answeredBy)
+	) {
+		return undefined;
+	}
+	return {
+		question,
+		askedAt,
+		understoodAs,
+		state,
+		heading,
+		nothingMatched,
+		answer,
+		citations,
+		gaps,
+		uncheckedBecause,
+		answeredBy,
+	};
 }
 
 export function isNewUserWithNoLibrary(): boolean {
@@ -66,11 +225,11 @@ export function classesView(outcome: Outcome): ClassesView {
 	}
 	const { reply } = outcome;
 	if (!reply.ok && isNewUserWithNoLibrary()) {
-		return { shown: "classes", names: [] };
+		return { shown: "classes", classes: [] };
 	}
-	const names = reply.ok ? classNames(reply.result) : undefined;
-	if (names !== undefined) {
-		return { shown: "classes", names };
+	const classes = reply.ok ? shownClasses(reply.result) : undefined;
+	if (classes !== undefined) {
+		return { shown: "classes", classes };
 	}
 	return {
 		shown: "problem",
@@ -78,6 +237,198 @@ export function classesView(outcome: Outcome): ClassesView {
 			reply.error ??
 			"Something went wrong in the tutor and your classes could not be listed. Quit the app and open it again.",
 	};
+}
+
+function failed(outcome: Outcome): Trouble {
+	return "stopped" in outcome
+		? { shown: "stopped", message: outcome.stopped }
+		: { shown: "problem", message: outcome.reply.error ?? unfinished };
+}
+
+function answered(outcome: Outcome): Record<string, unknown> | undefined {
+	return "reply" in outcome && outcome.reply.ok && isRecord(outcome.reply.result)
+		? outcome.reply.result
+		: undefined;
+}
+
+function addClassView(made: Outcome, listed: Outcome): AddClassView {
+	const name = answered(made)?.["class"];
+	return isText(name) ? { shown: "made", name, classes: classesView(listed) } : failed(made);
+}
+
+function importView(outcome: Outcome): ImportView {
+	const result = "reply" in outcome ? outcome.reply.result : undefined;
+	const className = isRecord(result) ? result["class"] : undefined;
+	const files = isRecord(result) ? shownList(result["files"], importedFile) : undefined;
+	return isText(className) && files !== undefined
+		? { shown: "done", className, files }
+		: failed(outcome);
+}
+
+function conversationsView(outcome: Outcome): ConversationsView {
+	const result = answered(outcome);
+	const className = result?.["class"];
+	const conversations = shownList(result?.["conversations"], conversationSummary);
+	return isText(className) && conversations !== undefined
+		? { shown: "conversations", className, conversations }
+		: failed(outcome);
+}
+
+function askView(outcome: Outcome): AskView {
+	if ("stopped" in outcome) {
+		return failed(outcome);
+	}
+	const { ok, result, error } = outcome.reply;
+	if (!isRecord(result)) {
+		return failed(outcome);
+	}
+	const { class: className, notice, conversation } = result;
+	const reply = savedReply(result);
+	if (!isText(className) || !isTextOrNull(notice) || reply === undefined) {
+		return failed(outcome);
+	}
+	if (ok && isWholeNumber(conversation)) {
+		return { shown: "answered", className, conversation, notice, reply };
+	}
+	return !ok && error !== null
+		? { shown: "unsaved", className, notice, reply, message: error }
+		: failed(outcome);
+}
+
+function conversationView(outcome: Outcome): ConversationView {
+	const result = answered(outcome);
+	const className = result?.["class"];
+	const conversation = result?.["conversation"];
+	const replies = shownList(result?.["exchanges"], savedReply);
+	return isText(className) && isWholeNumber(conversation) && replies !== undefined
+		? { shown: "conversation", className, conversation, replies }
+		: failed(outcome);
+}
+
+function missingSource(outcome: Outcome): SourceView | undefined {
+	if (!("reply" in outcome) || outcome.reply.ok || !isRecord(outcome.reply.result)) {
+		return undefined;
+	}
+	const { class: className, passage: passageId, missing } = outcome.reply.result;
+	const message = outcome.reply.error;
+	return missing === true && isText(className) && isText(passageId) && message !== null
+		? { shown: "missing", className, passageId, message }
+		: undefined;
+}
+
+function sourceView(outcome: Outcome): SourceView {
+	const missing = missingSource(outcome);
+	if (missing !== undefined) {
+		return missing;
+	}
+	const result = answered(outcome);
+	if (result === undefined) {
+		return failed(outcome);
+	}
+	const {
+		class: className,
+		passage: passageId,
+		file,
+		unit,
+		page_or_slide: pageOrSlide,
+		page_count: pageCount,
+		before,
+		marked,
+		after,
+	} = result;
+	return isText(className) &&
+		isText(passageId) &&
+		isText(file) &&
+		isUnit(unit) &&
+		isWholeNumber(pageOrSlide) &&
+		isWholeNumber(pageCount) &&
+		isText(before) &&
+		isText(marked) &&
+		isText(after)
+		? { shown: "source", className, passageId, file, unit, pageOrSlide, pageCount, before, marked, after }
+		: failed(outcome);
+}
+
+function importStep(progress: Progress): ImportStep | undefined {
+	const { step, file, unit, number, of, imported, message, length } = progress;
+	if (!isText(file)) {
+		return undefined;
+	}
+	if (step === "started") {
+		return { step, file };
+	}
+	if (step === "read" && isUnit(unit) && isWholeNumber(number) && isWholeNumber(of)) {
+		return { step, file, unit, number, of };
+	}
+	const ended = typeof imported === "boolean" && isText(message);
+	if (step === "finished" && ended && isTextOrNull(length)) {
+		return { step, file, imported, message, length };
+	}
+	return undefined;
+}
+
+type Picked = Promise<{ canceled: boolean; filePaths: string[] }>;
+
+export async function chosenFiles(show: (options: OpenDialogOptions) => Picked): Promise<string[]> {
+	const chosen = await show({
+		properties: ["openFile", "multiSelections"],
+		filters: [{ name: "PDF and PowerPoint", extensions: ["pdf", "pptx"] }],
+	});
+	return chosen.canceled ? [] : chosen.filePaths;
+}
+
+export class LibraryCalls {
+	readonly #helper: Pick<Helper, "request">;
+	#lastImport: Promise<unknown> = Promise.resolve();
+
+	constructor(helper: Pick<Helper, "request">) {
+		this.#helper = helper;
+	}
+
+	async listClasses(): Promise<ClassesView> {
+		return classesView(await this.#helper.request({ op: "list" }));
+	}
+
+	async addClass(name: string): Promise<AddClassView> {
+		const made = this.#helper.request({ op: "add-class", name });
+		const listed = this.#helper.request({ op: "list" });
+		return addClassView(await made, await listed);
+	}
+
+	importFiles(
+		className: string,
+		files: string[],
+		onStep: (step: ImportStep) => void,
+	): Promise<ImportView> {
+		const turn = this.#lastImport.then(() =>
+			this.#helper.request({ op: "import", class: className, files }, (progress) => {
+				const step = importStep(progress);
+				if (step !== undefined) {
+					onStep(step);
+				}
+			}),
+		);
+		this.#lastImport = turn;
+		return turn.then(importView);
+	}
+
+	async listConversations(className: string): Promise<ConversationsView> {
+		return conversationsView(await this.#helper.request({ op: "conversations", class: className }));
+	}
+
+	async ask(className: string, question: string, conversation: number | null): Promise<AskView> {
+		return askView(await this.#helper.request({ op: "ask", class: className, question, conversation }));
+	}
+
+	async showConversation(className: string, conversation: number): Promise<ConversationView> {
+		return conversationView(
+			await this.#helper.request({ op: "show", class: className, number: conversation }),
+		);
+	}
+
+	async openSource(className: string, passageId: string): Promise<SourceView> {
+		return sourceView(await this.#helper.request({ op: "source", class: className, passage: passageId }));
+	}
 }
 
 export interface HelperCommand {
@@ -89,6 +440,7 @@ export interface HelperCommand {
 export class Helper {
 	readonly #child: ChildProcessWithoutNullStreams;
 	readonly #pending = new Map<number, (outcome: Outcome) => void>();
+	readonly #progress = new Map<number, (progress: Progress) => void>();
 	readonly #exited: Promise<void>;
 	#nextId = 1;
 	#answered = false;
@@ -117,6 +469,7 @@ export class Helper {
 					settle({ stopped: message });
 				}
 				this.#pending.clear();
+				this.#progress.clear();
 				if (!this.#stopping) {
 					onStopped(message);
 				}
@@ -127,13 +480,19 @@ export class Helper {
 		});
 	}
 
-	request(fields: Record<string, unknown>): Promise<Outcome> {
+	request(
+		fields: Record<string, unknown>,
+		onProgress?: (progress: Progress) => void,
+	): Promise<Outcome> {
 		if (this.#stoppedBecause !== undefined) {
 			return Promise.resolve({ stopped: this.#stoppedBecause });
 		}
 		const id = this.#nextId++;
 		return new Promise((resolve) => {
 			this.#pending.set(id, resolve);
+			if (onProgress !== undefined) {
+				this.#progress.set(id, onProgress);
+			}
 			this.#child.stdin.write(`${JSON.stringify({ ...fields, id })}\n`);
 		});
 	}
@@ -165,11 +524,16 @@ export class Helper {
 	}
 
 	#received(line: string): void {
-		const parsed = parsedReply(line);
+		const parsed = parsedLine(line);
 		if (parsed === undefined || typeof parsed.id !== "number") {
 			return;
 		}
 		this.#answered = true;
+		if ("progress" in parsed) {
+			this.#progress.get(parsed.id)?.(parsed.progress);
+			return;
+		}
+		this.#progress.delete(parsed.id);
 		const settle = this.#pending.get(parsed.id);
 		this.#pending.delete(parsed.id);
 		settle?.({ reply: parsed.reply });

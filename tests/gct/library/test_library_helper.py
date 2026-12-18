@@ -16,7 +16,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable, Iterator, Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -25,11 +25,15 @@ from pptx.util import Inches
 from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
+from gct.grounder.answer import GrounderState
+from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.library.helper import Helper
+from gct.library.store import Exchange, Library, LibraryClass, SavedCitation
 from gct.providers import active
 from gct.providers.base import Generation, Message
 from gct.providers.claude import NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
+from gct.search.passages import class_passages
 
 PDF_PAGES: list[str | None] = [
     "Hydrology studies how water moves over and under the land.",
@@ -307,7 +311,7 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
 
     progress, reply = helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])
 
-    def steps(file: Path, unit: str, count: int, message: str) -> list[Reply]:
+    def steps(file: Path, unit: str, count: int, message: str, length: str) -> list[Reply]:
         return [
             {"type": "progress", "step": "started", "file": str(file)},
             *(
@@ -327,12 +331,19 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
                 "file": str(file),
                 "imported": True,
                 "message": message,
+                "length": length,
             },
         ]
 
     assert [{k: v for k, v in each.items() if k != "id"} for each in progress] == [
-        *steps(pdf, "page", len(PDF_PAGES), "Imported hydrology-notes.pdf (4 pages)."),
-        *steps(pptx, "slide", len(PPTX_SLIDES), "Imported groundwater-slides.pptx (2 slides)."),
+        *steps(pdf, "page", len(PDF_PAGES), "Imported hydrology-notes.pdf (4 pages).", "4 pages"),
+        *steps(
+            pptx,
+            "slide",
+            len(PPTX_SLIDES),
+            "Imported groundwater-slides.pptx (2 slides).",
+            "2 slides",
+        ),
     ]
     assert result(reply)["files"] == [
         {"file": str(pdf), "imported": True, "message": "Imported hydrology-notes.pdf (4 pages)."},
@@ -378,6 +389,38 @@ def test_a_failed_request_gets_the_terminals_message_and_the_helper_answers_the_
     assert asked["sources"] == [
         {"numbers": [1], "file": "hydrology-notes.pdf", "unit": "page", "page_or_slide": 2}
     ]
+
+
+def test_each_listed_and_newly_added_file_carries_its_length_as_the_terminal_lists_it(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, _ = course
+    single = write_pptx(tmp_path / "one-slide.pptx", PPTX_SLIDES[:1])
+    missing = tmp_path / "not-there.pdf"
+    helper = start()
+    library = tmp_path / "helper.sqlite3"
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    progress, _ = helper.request(
+        "import", **HYDROLOGY, files=[str(pdf), str(single), str(missing), str(pdf)]
+    )
+    listed = result(helper.request("list")[1])
+    code, out, _ = terminal(library, "list")
+
+    finished = [each for each in progress if each["step"] == "finished"]
+    assert [each["length"] for each in finished] == ["4 pages", "1 slide", None, None]
+    assert finished[3]["message"] == (
+        "hydrology-notes.pdf is already in this class, so nothing was added."
+    )
+    classes = listed["classes"]
+    assert isinstance(classes, list)
+    assert code == 0
+    assert out == "".join(
+        f"{each['name']}\n"
+        + "".join(f"  {file['filename']} ({file['length']})\n" for file in each["files"])
+        for each in classes
+    )
+    assert out == "Hydrology\n  hydrology-notes.pdf (4 pages)\n  one-slide.pptx (1 slide)\n"
 
 
 UNREADABLE = {
@@ -458,32 +501,61 @@ def in_process(place: cli._Place, generator: Callable[[], Generation]) -> Callab
     return request
 
 
-def test_when_claude_is_signed_out_the_helper_says_what_the_terminal_says_and_keeps_going(
-    course: tuple[Path, Path], tmp_path: Path
-):
+KEYWORD_ONLY_MISSING = (
+    "Search by meaning is off because the search model is not installed, so keyword search was "
+    "used. To turn it on, run: uv run python -m gct.search.model"
+)
+HYDROLOGY_LISTED = [
+    {
+        "name": "Hydrology",
+        "files": [
+            {
+                "filename": "hydrology-notes.pdf",
+                "page_count": 4,
+                "unit": "page",
+                "length": "4 pages",
+            }
+        ],
+    }
+]
+
+
+def _signed_out(course: tuple[Path, Path], tmp_path: Path) -> tuple[Reply, int, str, Reply]:
     pdf, _ = course
     library = tmp_path / "signed-out.sqlite3"
     assert terminal(library, "add-class", "Hydrology")[0] == 0
     assert terminal(library, "import", "Hydrology", str(pdf))[0] == 0
     signed_out = Failing(ClaudeNotSignedInError(NOT_SIGNED_IN))
     request = in_process(cli._place(str(library)), lambda: signed_out)
-
     failed = request("ask", **HYDROLOGY, question="What is base flow?")
     code, out, _ = terminal(
         library, "ask", "Hydrology", "What is base flow?", generator=lambda: signed_out
     )
-    listed = request("list")
+    return failed, code, out, request("list")
+
+
+def test_signed_out_without_the_search_model_the_helper_adds_the_keyword_notice(
+    no_search_model, course: tuple[Path, Path], tmp_path: Path
+):
+    failed, code, out, listed = _signed_out(course, tmp_path)
+
+    assert code == 1
+    assert failed["ok"] is False
+    assert failed["error"] == out.strip()
+    assert failed["error"] == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING}"
+    assert result(listed)["classes"] == HYDROLOGY_LISTED
+
+
+def test_signed_out_with_the_search_model_the_helper_says_only_the_sign_in_words(
+    search_model, course: tuple[Path, Path], tmp_path: Path
+):
+    failed, code, out, listed = _signed_out(course, tmp_path)
 
     assert code == 1
     assert failed["ok"] is False
     assert failed["error"] == out.strip()
     assert failed["error"] == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}"
-    assert result(listed)["classes"] == [
-        {
-            "name": "Hydrology",
-            "files": [{"filename": "hydrology-notes.pdf", "page_count": 4, "unit": "page"}],
-        }
-    ]
+    assert result(listed)["classes"] == HYDROLOGY_LISTED
 
 
 def test_from_a_sandbox_the_helper_asks_no_claude_that_was_not_chosen(
@@ -576,3 +648,224 @@ def test_a_request_that_hits_an_unexpected_fault_is_answered_and_the_helper_keep
     }
     assert "RuntimeError: the model could not be built" in capsys.readouterr().err
     assert result(checked) == {"problems": []}
+
+
+GAUGE_LOG = [
+    f"Gauge {n} on the Tamar read {n % 5 + 1}.{n % 10} metres at dawn." for n in range(1, 51)
+]
+TIDE_LOG = ["The river rose and fell with the tide each day."] * 50
+STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
+MISSING_PASSAGE = "That passage is not in this class; it may have been deleted."
+
+
+def write_lines_pdf(path: Path, lines: Sequence[str]) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(612, 792))
+    for row, line in enumerate(lines):
+        pdf.drawString(40, 760 - 14 * row, line)
+    pdf.showPage()
+    pdf.save()
+    return path
+
+
+def named(library: Library, name: str) -> LibraryClass:
+    return next(each for each in library.list_classes() if each.name == name)
+
+
+def page_and_passages(library_path: Path, name: str) -> tuple[str, list[str]]:
+    with Library(library_path) as library:
+        found = named(library, name)
+        [document] = library.list_documents(found.id)
+        [page] = library.document_pages(found.id, document.id)
+        passages = class_passages(library, found.id, document_id=None, model=None, dimensions=0)
+    return page.text, [each.stable_id for each in passages]
+
+
+def one_page_class(tmp_path: Path, lines: Sequence[str]) -> tuple[Path, Callable[..., Reply]]:
+    library = tmp_path / "source.sqlite3"
+    pdf = write_lines_pdf(tmp_path / "gauge-log.pdf", lines)
+    assert terminal(library, "add-class", "Hydrology")[0] == 0
+    assert terminal(library, "import", "Hydrology", str(pdf))[0] == 0
+    return library, in_process(cli._place(str(library)), StandInGeneration)
+
+
+def test_every_ask_and_show_reply_names_its_class_and_gives_each_citation_number_its_passage(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, pptx = course
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+    result(helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])[1])
+
+    asked = result(helper.request("ask", **HYDROLOGY, question="What is base flow?")[1])
+    shown = result(helper.request("show", **HYDROLOGY, number=1)[1])
+    with Library(tmp_path / "helper.sqlite3") as library:
+        hydrology = named(library, "Hydrology").id
+        [saved] = library.conversation(hydrology, 1)
+        [citation] = saved.citations
+        cited = library.passage(hydrology, citation.passage_id)
+
+    assert (asked["class"], shown["class"]) == ("Hydrology", "Hydrology")
+    assert asked["citations"] == [
+        {
+            "number": 1,
+            "label": citation.label,
+            "passage_id": citation.passage_id,
+            "file": "hydrology-notes.pdf",
+            "unit": "page",
+            "page_or_slide": 2,
+        }
+    ]
+    assert (cited.filename, cited.page_or_slide, cited.text) == (
+        "hydrology-notes.pdf",
+        2,
+        PDF_PAGES[1],
+    )
+    exchanges = shown["exchanges"]
+    assert isinstance(exchanges, list)
+    assert [each["citations"] for each in exchanges] == [asked["citations"]]
+    assert asked["sources"] == [
+        {"numbers": [1], "file": "hydrology-notes.pdf", "unit": "page", "page_or_slide": 2}
+    ]
+
+
+def test_two_citations_on_one_page_keep_their_own_passages(tmp_path: Path):
+    """Search keeps one passage per page, so today two arrive only from a saved answer."""
+    library, request = one_page_class(tmp_path, GAUGE_LOG)
+    _, [first, middle, _] = page_and_passages(library, "Hydrology")
+    with Library(library) as opened:
+        opened.save_exchange(
+            named(opened, "Hydrology").id,
+            Exchange(
+                asked_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+                question="Which gauges read 5.4 metres?",
+                state=GrounderState.GROUNDED,
+                answer="Gauge 4 read 5.4 metres at dawn. [S1] So did gauge 24. [S2]",
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(
+                    SavedCitation("S1", "gauge-log.pdf", 1, first),
+                    SavedCitation("S2", "gauge-log.pdf", 1, middle),
+                ),
+                answered_by=StandInGeneration.model_id,
+            ),
+            conversation=None,
+        )
+
+    [shown] = result(request("show", **HYDROLOGY, number=1))["exchanges"]
+    opened_marks = [
+        str(result(request("source", **HYDROLOGY, passage=each["passage_id"]))["marked"])
+        for each in shown["citations"]
+    ]
+
+    assert shown["citations"] == [
+        {
+            "number": 1,
+            "label": "S1",
+            "passage_id": first,
+            "file": "gauge-log.pdf",
+            "unit": "page",
+            "page_or_slide": 1,
+        },
+        {
+            "number": 2,
+            "label": "S2",
+            "passage_id": middle,
+            "file": "gauge-log.pdf",
+            "unit": "page",
+            "page_or_slide": 1,
+        },
+    ]
+    assert shown["sources"] == [
+        {"numbers": [1, 2], "file": "gauge-log.pdf", "unit": "page", "page_or_slide": 1}
+    ]
+    assert [mark.split("\n", 1)[0] for mark in opened_marks] == [GAUGE_LOG[0], GAUGE_LOG[21]]
+
+
+def test_a_cited_passage_opens_with_its_page_split_around_the_passage(tmp_path: Path):
+    library, request = one_page_class(tmp_path, GAUGE_LOG)
+    page, [_, middle, _] = page_and_passages(library, "Hydrology")
+    words = " ".join(GAUGE_LOG).split()
+
+    source = result(request("source", **HYDROLOGY, passage=middle))
+    before, marked, after = source.pop("before"), source.pop("marked"), source.pop("after")
+
+    assert source == {
+        "class": "Hydrology",
+        "passage": middle,
+        "file": "gauge-log.pdf",
+        "unit": "page",
+        "page_or_slide": 1,
+        "page_count": 1,
+    }
+    assert isinstance(before, str) and isinstance(marked, str) and isinstance(after, str)
+    assert before + marked + after == page
+    assert before.split() == words[:STRIDE]
+    assert marked.split() == words[STRIDE : STRIDE + CHUNK_SIZE_WORDS]
+    assert after.split() == words[STRIDE + CHUNK_SIZE_WORDS :]
+
+
+def test_a_passage_across_lines_keeps_its_line_breaks_in_the_marked_text(tmp_path: Path):
+    library, request = one_page_class(tmp_path, GAUGE_LOG)
+    _, [first, middle, _] = page_and_passages(library, "Hydrology")
+
+    opened = [result(request("source", **HYDROLOGY, passage=each)) for each in (first, middle)]
+
+    assert [each["marked"] for each in opened] == [
+        "\n".join(GAUGE_LOG[:25]),
+        "\n".join(GAUGE_LOG[21:46]),
+    ]
+
+
+def test_the_second_passage_on_a_long_page_is_marked_where_it_starts(tmp_path: Path):
+    library, request = one_page_class(tmp_path, TIDE_LOG)
+    page, [first, second, _] = page_and_passages(library, "Hydrology")
+
+    opened = [result(request("source", **HYDROLOGY, passage=each)) for each in (first, second)]
+
+    assert first != second
+    assert [len(str(each["before"]).split()) for each in opened] == [0, STRIDE]
+    assert [each["marked"] for each in opened] == ["\n".join(TIDE_LOG[:25])] * 2
+    assert [f"{each['before']}{each['marked']}{each['after']}" for each in opened] == [page] * 2
+
+
+def test_a_passage_from_a_deleted_file_is_missing_in_the_stores_words(tmp_path: Path):
+    library, request = one_page_class(tmp_path, GAUGE_LOG)
+    _, [first, *_] = page_and_passages(library, "Hydrology")
+    with Library(library) as opened:
+        hydrology = named(opened, "Hydrology").id
+        [document] = opened.list_documents(hydrology)
+        opened.delete_document(hydrology, document.id)
+
+    missing = request("source", **HYDROLOGY, passage=first)
+    listed = request("list")
+
+    assert {key: missing[key] for key in ("ok", "result", "error")} == {
+        "ok": False,
+        "result": {"class": "Hydrology", "passage": first, "missing": True},
+        "error": MISSING_PASSAGE,
+    }
+    assert result(listed)["classes"] == [{"name": "Hydrology", "files": []}]
+
+
+def test_a_passage_from_another_class_is_missing(tmp_path: Path):
+    library, request = one_page_class(tmp_path, GAUGE_LOG)
+    _, [first, *_] = page_and_passages(library, "Hydrology")
+    assert terminal(library, "add-class", "Geology")[0] == 0
+
+    elsewhere = request("source", **GEOLOGY, passage=first)
+    unknown = request("source", **{"class": "Botany"}, passage=first)
+    here = request("source", **HYDROLOGY, passage=first)
+
+    assert {key: elsewhere[key] for key in ("ok", "result", "error")} == {
+        "ok": False,
+        "result": {"class": "Geology", "passage": first, "missing": True},
+        "error": MISSING_PASSAGE,
+    }
+    assert result(here)["marked"] == "\n".join(GAUGE_LOG[:25])
+    assert {key: unknown[key] for key in ("ok", "result", "error")} == {
+        "ok": False,
+        "result": {},
+        "error": "There is no class called 'Botany' in this library. Its classes are: Geology, "
+        "Hydrology.",
+    }
