@@ -641,6 +641,10 @@ function plural(count: number, noun: string): string {
 	return `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
 }
 
+function sentence(text: string): string {
+	return text.endsWith(".") ? text : `${text}.`;
+}
+
 function dueSummary(info: ReviewClass): string {
 	const count = Math.min(info.due, info.daily);
 	return `${plural(count, "question")} · about ${plural(info.minutes, "minute")}`;
@@ -828,7 +832,7 @@ function reviewStart(now: Workspace, className: string): Node {
 				: caughtUp
 					? nextLine(info)
 					: "Fathom writes questions from your pages and brings each one back just before you would forget it.";
-	const label = info.due > 0 ? "Start review" : caughtUp ? "Review more" : "Start review";
+	const label = info.due > 0 ? "Start review" : caughtUp ? "Go again" : "Start review";
 	return h(
 		"div",
 		{ class: "column wide", "data-enter": `review-start-${className}` },
@@ -878,7 +882,7 @@ function questionCard(session: ReviewSession): Node | false {
 				"div",
 				{ class: `feedback ${graded.outcome === "remembered" ? "ok" : "no"}`, role: "status", "data-enter": `feedback-${String(session.ticket)}-${String(card.id)}` },
 				h("b", {}, graded.outcome === "remembered" ? icon("check", 14) : false, graded.outcome === "remembered" ? `Remembered · back ${dayWords(graded.days)}` : `Not yet · back ${dayWords(graded.days)}`),
-				h("q", { class: "quote" }, graded.quote),
+				h("p", { class: "quote-line" }, "Your notes say: ", h("q", { class: "quote" }, graded.quote)),
 				press(`${graded.file}, ${graded.unit} ${String(graded.pageOrSlide)}`, { kind: "showPage", citation }, { class: "source-card", "aria-label": `Show ${graded.file}, ${graded.unit} ${String(graded.pageOrSlide)}` }, h("span", { class: `cover-thumb ${graded.unit === "slide" ? "slides" : ""}`.trim() }, icon("page", 12)), h("span", { class: "label" }, h("b", {}, graded.file), h("span", { class: "place" }, ` · ${graded.unit} ${String(graded.pageOrSlide)}`))),
 			)
 		: false;
@@ -918,7 +922,7 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 	const empty = total === 0;
 	const summary = empty
 		? (session.message ?? "There is nothing to review in this class yet.")
-		: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${info === undefined ? "" : ` ${nextLine(info)}.`}`;
+		: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`}`;
 	return h(
 		"div",
 		{ class: "done", "data-enter": `done-${String(session.ticket)}` },
@@ -929,7 +933,7 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 			"div",
 			{ class: "q-actions center" },
 			...(session.where === "tab"
-				? [press("Back to Ask", { kind: "tab", tab: "ask" }, { class: "quiet-button" }), press("Back to Review", { kind: "review", message: { kind: "end" } }, { class: "big-button", "data-autofocus": "true" })]
+				? [press("Back to Ask", { kind: "tab", tab: "ask" }, { class: "big-button", "data-autofocus": "true" }), press("Back to Review", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })]
 				: [press("Done", { kind: "review", message: { kind: "end" } }, { class: "big-button", "data-autofocus": "true" })]),
 		),
 	);
@@ -987,15 +991,16 @@ function quizCard(now: Workspace, className: string): Node | false {
 
 function homeDue(now: Workspace): Node | false {
 	const lines = classNamed(now).filter((name) => dueIn(now.review, name) > 0);
-	if (lines.length === 0) {
+	const [first] = [...lines].sort((a, b) => dueIn(now.review, b) - dueIn(now.review, a));
+	if (first === undefined) {
 		return false;
 	}
 	const total = totalDue(now.review);
 	return h(
 		"div",
 		{ class: "due-today" },
-		h("p", {}, `${plural(total, "question")} due for review today`),
-		h("div", { class: "due-list" }, ...lines.map((name) => press(name, { kind: "reviewTab", className: name }, { class: "due-chip", "aria-label": `Review ${name}: ${plural(dueIn(now.review, name), "question")} due` }, swatch(name), h("span", { class: "label" }, name), h("small", {}, String(dueIn(now.review, name)))))),
+		h("p", {}, `${plural(total, "question")} due today`),
+		press(`Review ${String(total)}`, { kind: "reviewTab", className: first }, { class: "quiet-button", "aria-label": `Review ${String(total)} due ${total === 1 ? "question" : "questions"}${lines.length > 1 ? `, starting with ${first}` : ` in ${first}`}` }),
 	);
 }
 

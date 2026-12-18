@@ -254,7 +254,7 @@ function build(page: PageDocument, node: Node, dispatch: Dispatch, form: { submi
 	if (keys !== undefined) {
 		made.addEventListener("keydown", (event) => {
 			const name = keyName(event);
-			const key = name === undefined ? undefined : keys[name];
+			const key = name === undefined ? undefined : (keys[name] ?? (name === "Meta+Enter" ? keys["Enter"] : undefined));
 			if (key !== undefined) {
 				pressed(made, key, event, dispatch, ownForm.submit);
 			}

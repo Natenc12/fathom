@@ -9,11 +9,12 @@ from pathlib import Path
 import pytest
 
 import gct.library.cli as cli
-from gct.library import Library
-from gct.library.helper import Helper
+from gct.library import Library, LibraryError
+from gct.library.helper import Helper, _next_label
 from gct.providers.base import Generation, Message
 from gct.providers.claude import NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
+from gct.review import session
 
 Reply = dict[str, object]
 Request = Callable[..., Reply]
@@ -119,7 +120,7 @@ def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_he
     assert (missed["file"], missed["page_or_slide"]) == (first["file"], first["page_or_slide"])
     assert missed["passage_id"] == first["passage_id"]
     found = overview(request, "Hydrology")
-    assert (found["due"], found["next"]) == (4, {"label": "Saturday", "count": 2})
+    assert (found["due"], found["next"]) == (4, {"label": "tomorrow", "count": 2})
 
     clock.now = START + timedelta(days=1)
     assert overview(request, "Hydrology")["due"] == 6
@@ -171,3 +172,30 @@ def test_checking_a_question_that_is_not_in_the_class_is_refused(start_helper):
 
     assert refused["ok"] is False
     assert "not in this class" in str(refused["error"])
+
+
+def test_the_next_review_names_a_weekday_only_within_the_week():
+    today = START.date()
+    assert [_next_label(today + timedelta(days=days), today) for days in (0, 1, 3, 6, 7, 30)] == [
+        "today",
+        "tomorrow",
+        "Monday",
+        "Thursday",
+        "in 7 days",
+        "in 30 days",
+    ]
+
+
+def test_a_library_problem_after_a_model_hiccup_is_shown_as_the_library_problem(
+    start_helper, monkeypatch
+):
+    def start(library, class_id, model, written_by, today):
+        with pytest.raises(ClaudeNotSignedInError):
+            model.generate([])
+        raise LibraryError("The library is locked by another program.")
+
+    monkeypatch.setattr(session, "start", start)
+
+    failed = start_helper(SignedOut)("review-start", **HYDROLOGY)
+
+    assert (failed["ok"], failed["error"]) == (False, "The library is locked by another program.")

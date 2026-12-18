@@ -200,12 +200,12 @@ test("Quiz me (brief): the Ask mode menu puts the same question card in the chat
 	assert.deepEqual(withClass(view(ended), "quiz"), []);
 });
 
-test("Home (brief): shows the due count and a chip per class that opens its Review", () => {
+test("Home (brief): shows the due count and one Review button that opens the class with the most due", () => {
 	const home = view(withOverview);
-	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due for review todayHydrology2");
-	const chip = only(withClass(home, "due-chip"));
-	assert.equal(chip.attrs["aria-label"], "Review Hydrology: 2 questions due");
-	const opened = run(withOverview, clicked(chip));
+	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due todayReview 2");
+	const open = only(withClass(home, "due-today").flatMap((each) => nodes(each, (node) => node.tag === "button")));
+	assert.equal(open.attrs["aria-label"], "Review 2 due questions in Hydrology");
+	const opened = run(withOverview, clicked(open));
 	assert.equal(opened.workspace.tab, "review");
 	assert.equal(opened.workspace.chosen, given.hydrology);
 	assert.match(texts(only(withClass(home, "class-card").filter((each) => texts(each).startsWith("Hydrology")))), /2 due/);
@@ -236,4 +236,36 @@ test("a class with no questions yet explains Review and starts one; a failed sta
 	const failed = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "problem", message: "The tutor could not write questions." } } }).workspace;
 	assert.equal(texts(only(withClass(view(failed), "trouble"))), "The tutor could not write questions.");
 	button(view(failed), "Try again");
+});
+
+test("Quiz me (review fix): it starts a chat quiz even when a Review-tab session or another class's chat quiz is still held", () => {
+	const inAsk = run(started(onReview.workspace, "tab"), { kind: "tab", tab: "ask" }).workspace;
+	assert.equal(inAsk.review.session?.where, "tab");
+	const quiz = run(inAsk, { kind: "mode", mode: "quiz" });
+	assert.equal(quiz.workspace.review.session?.where, "chat");
+	assert.deepEqual(quiz.requests, [{ call: "startReview", className: given.hydrology, ticket: 2 }]);
+
+	const asking = run(quiz.workspace, { kind: "review", message: { kind: "started", ticket: 2, view: { shown: "started", className: given.hydrology, cards: [first], trouble: null } } }).workspace;
+	const again = run(asking, { kind: "mode", mode: "quiz" });
+	assert.deepEqual(again.requests, []);
+	assert.equal(again.workspace.review.session?.where, "chat");
+
+	const elsewhere = run(asking, { kind: "pick", className: given.cellBiology }, { kind: "mode", mode: "quiz" });
+	assert.equal(elsewhere.workspace.review.session?.className, given.cellBiology);
+	assert.ok(elsewhere.requests.some((each) => each.call === "startReview" && each.className === given.cellBiology));
+});
+
+test("Esc or End while an answer is being checked changes nothing, so the student still sees the grade", () => {
+	const asking = started(onReview.workspace, "tab");
+	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
+	const ended = run(checking.workspace, { kind: "review", message: { kind: "end" } });
+	assert.equal(ended.workspace, checking.workspace);
+	assert.deepEqual(ended.requests, []);
+});
+
+test("Next does nothing until the answer has been graded", () => {
+	const asking = started(onReview.workspace, "tab");
+	const early = run(asking, { kind: "review", message: { kind: "next" } });
+	assert.equal(early.workspace, asking);
+	assert.deepEqual(early.requests, []);
 });

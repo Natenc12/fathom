@@ -695,7 +695,9 @@ function apply(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const closed = { ...now, mode: message.mode, modes: false, tab: "ask" as const };
-			if (message.mode === "quiz" && closed.review.session === undefined) {
+			const held = closed.review.session;
+			const quizHere = held?.where === "chat" && held.className === chosen;
+			if (message.mode === "quiz" && !quizHere) {
 				return withReview(closed, { kind: "begin", className: chosen, where: "chat" });
 			}
 			return { workspace: closed };

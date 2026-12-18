@@ -44,8 +44,20 @@ class FakeElement {
 		return this.attributes.get(name) ?? null;
 	}
 
-	addEventListener(): void {
-		return;
+	readonly listeners: { type: string; run: (event: never) => void }[] = [];
+
+	addEventListener(type: string, run: (event: never) => void): void {
+		this.listeners.push({ type, run });
+	}
+
+	fire(type: string, event: object = {}): void {
+		for (const each of this.listeners.filter((listener) => listener.type === type)) {
+			each.run({ preventDefault: () => undefined, ...event } as never);
+		}
+	}
+
+	requestSubmit(): void {
+		this.fire("submit");
 	}
 
 	append(...children: Child[]): void {
@@ -358,4 +370,34 @@ test("voice input (review): after Esc or a second press the session's last words
 	assert.equal(questionBox(root), "Explain What is base flow?");
 	dispatch(heardFinal("something stray"));
 	assert.equal(questionBox(root), "Explain What is base flow?");
+});
+
+test("keys (review fix): Cmd-Enter still sends a question from the Ask box and the review answer box", () => {
+	const { dispatch, root, sent } = started();
+	const question = root.querySelector('[name="question"]');
+	assert.ok(question);
+	question.value = "What is base flow?";
+	question.fire("keydown", { key: "Enter", metaKey: true });
+	assert.deepEqual(
+		sent.flatMap((each) => (each.call === "ask" ? [each.question] : [])),
+		["What is base flow?"],
+	);
+
+	dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, where: "tab" } });
+	const ticket = sent.flatMap((each) => (each.call === "startReview" ? [each.ticket] : []))[0];
+	assert.ok(ticket !== undefined);
+	dispatch({ kind: "tab", tab: "review" });
+	dispatch({
+		kind: "review",
+		message: {
+			kind: "started",
+			ticket,
+			view: { shown: "started", className: given.hydrology, trouble: null, cards: [{ id: 5, question: "Q?", file: "a.pdf", unit: "page", pageOrSlide: 1, passageId: "p-1" }] },
+		},
+	});
+	const answer = root.querySelector('[name="answer"]');
+	assert.ok(answer);
+	answer.value = "groundwater";
+	answer.fire("keydown", { key: "Enter", metaKey: true });
+	assert.deepEqual(sent.filter((each) => each.call === "checkReview"), [{ call: "checkReview", className: given.hydrology, question: 5, answer: "groundwater", ticket }]);
 });

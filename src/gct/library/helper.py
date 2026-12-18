@@ -118,6 +118,17 @@ class _Request:
         return value
 
 
+def _next_label(day: date, today: date) -> str:
+    ahead = (day - today).days
+    if ahead <= 0:
+        return "today"
+    if ahead == 1:
+        return "tomorrow"
+    if ahead <= 6:
+        return day.strftime("%A")
+    return f"in {ahead} days"
+
+
 class Helper:
     def __init__(
         self,
@@ -216,7 +227,7 @@ class Helper:
                         "next": None
                         if each.next_on is None
                         else {
-                            "label": each.next_on.strftime("%A"),
+                            "label": _next_label(each.next_on, today),
                             "count": each.next_count,
                         },
                         "topics": [
@@ -243,6 +254,8 @@ class Helper:
             target = cli._class(library, self._place, class_name)
             try:
                 started = session.start(library, target.id, model, model.answered_by, self._today())
+            except LibraryError:
+                raise
             except Exception:
                 if model.failure is None:
                     raise

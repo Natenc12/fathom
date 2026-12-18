@@ -682,7 +682,7 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 	helper.answer(4, false, null, "The tutor could not write questions.");
 	assert.deepEqual(await refused, { shown: "problem", message: "The tutor could not write questions." });
 	const broken = calls.checkReview("Hydrology", 3, null);
-	helper.answer(5, true, { class: "Hydrology", question: 3, outcome: "maybe" });
+	helper.answer(5, true, { class: "Hydrology", question: 3, outcome: "maybe", quote: "Base flow is the slow part.", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, passage_id: baseFlowPassage, days: 1 });
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
 

@@ -187,7 +187,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			return { review: { ...now, session: { ...session, phase: "done", graded: undefined } }, requests: [refreshed] };
 		}
 		case "end":
-			return session === undefined ? { review: now, requests: [] } : { review: { ...now, session: undefined }, requests: [refreshed] };
+			return session === undefined || busy(session) ? { review: now, requests: [] } : { review: { ...now, session: undefined }, requests: [refreshed] };
 		case "add": {
 			if (message.passageId in now.adds && now.adds[message.passageId] === addingLine) {
 				return { review: now, requests: [] };
