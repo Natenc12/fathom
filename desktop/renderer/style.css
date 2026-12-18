@@ -2188,12 +2188,10 @@ button.page-tile:hover {
 }
 
 .topic-actions {
-	flex: none;
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
-	padding: 12px 16px;
-	border-top: 1px solid var(--ln);
+	margin-top: 20px;
 }
 
 .primary-small {

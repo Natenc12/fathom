@@ -911,13 +911,13 @@ function topicDetail(now: Workspace, className: string): Child {
 				more > 0 && h("p", { class: "muted" }, `and ${String(more)} more ${more === 1 ? file.unit : `${file.unit}s`}`),
 			),
 			linkedRows(placed, [...out.map((row) => ({ ...row, outgoing: true })), ...into.map((row) => ({ ...row, outgoing: false }))]),
-		),
-		h(
-			"div",
-			{ class: "topic-actions" },
-			press("Ask about it", { kind: "askIn", className, question: topicQuestion(placed) }, { class: "primary-small", ...asking }, "Ask about it"),
-			press("Guide me", { kind: "fromTopic", mode: "guide" }, { class: "quiet-button", ...asking }, "Guide me"),
-			press("Quiz me", { kind: "fromTopic", mode: "quiz" }, { class: "quiet-button", ...(busy(now.review.session) ? { disabled: "" } : {}) }, "Quiz me"),
+			h(
+				"div",
+				{ class: "topic-actions" },
+				press("Ask about it", { kind: "askIn", className, question: topicQuestion(placed) }, { class: "primary-small", ...asking }, "Ask about it"),
+				press("Guide me", { kind: "fromTopic", mode: "guide" }, { class: "quiet-button", ...asking }, "Guide me"),
+				press("Quiz me", { kind: "fromTopic", mode: "quiz" }, { class: "quiet-button", ...(busy(now.review.session) ? { disabled: "" } : {}) }, "Quiz me"),
+			),
 		),
 	);
 }

@@ -1600,9 +1600,15 @@ const infiltrationCard: ReviewCard = {
 	passageId: "p-0-1-6",
 };
 
-test("map (goal): the topic panel offers Ask about it, Guide me and Quiz me in the approved prototype's order, and Ask about it asks about the topic in the Ask tab", () => {
+test("map (goal): the topic panel offers Ask about it, Guide me and Quiz me in the approved prototype's order, straight under the linked topics, and Ask about it asks about the topic in the Ask tab", () => {
 	const chosen = chosenOnMap("Infiltration");
 	assert.deepEqual(actionStates(chosen), ["Ask about it:primary-small:on", "Guide me:quiet-button:on", "Quiz me:quiet-button:on"]);
+	const linked = chosenOnMap("Base flow");
+	const scrolled = only(withClass(only(withClass(view(linked), "topic-panel")), "topic-scroll")).children.filter((each): each is Node => typeof each !== "string");
+	const [links, row] = scrolled.slice(-2);
+	assert.ok(links && row);
+	assert.equal(texts(only(nodes(links, (each) => each.tag === "h3"))), "Linked in your files");
+	assert.equal(row.attrs["class"], "topic-actions");
 	const asked = run(chosen, clicked(button(topicActions(chosen), "Ask about it")));
 	assert.equal(asked.workspace.tab, "ask");
 	assert.equal(asked.workspace.mode, "answer");
