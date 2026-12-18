@@ -117,7 +117,6 @@ export type Voice =
 export type AskMode = "answer" | "example";
 
 export interface Attempt {
-	given: string;
 	view: CheckView | undefined;
 }
 
@@ -757,7 +756,7 @@ function updated(now: Workspace, message: Message): Step {
 			if (here.attempt !== undefined && here.attempt.view === undefined) {
 				return { workspace: now };
 			}
-			const worked = { ...now.worked, [key]: { ...here, attempt: { given, view: undefined } } };
+			const worked = { ...now.worked, [key]: { ...here, attempt: { view: undefined } } };
 			return {
 				workspace: { ...now, worked },
 				requests: [{ call: "checkAnswer", className: chosen, conversation, reply: position, at: message.reply, answer: given }],
@@ -769,10 +768,7 @@ function updated(now: Workspace, message: Message): Step {
 			if (here?.attempt === undefined) {
 				return { workspace: now };
 			}
-			const solved = message.view.shown === "checked" && message.view.verdict === "correct";
-			const steps = talkOf(now, message.className).replies[message.reply]?.reply.example?.steps.length ?? 0;
-			const revealed = solved ? steps + 1 : here.revealed;
-			return { workspace: { ...now, worked: { ...now.worked, [key]: { revealed, attempt: { ...here.attempt, view: message.view } } } } };
+			return { workspace: { ...now, worked: { ...now.worked, [key]: { ...here, attempt: { ...here.attempt, view: message.view } } } } };
 		}
 		case "practice": {
 			const { conversation, replies } = chosen === undefined ? { conversation: null, replies: [] } : talkOf(now, chosen);

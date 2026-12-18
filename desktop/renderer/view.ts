@@ -324,7 +324,6 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 				),
 				{ submit: (fields) => ({ kind: "check", reply: index, answer: fields["answer"] ?? "" }) },
 			),
-		attempt !== undefined && !right && h("span", { class: "muted given" }, `Your answer: ${attempt.given}`),
 		result,
 	);
 }
@@ -332,7 +331,7 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 function row(locked: boolean, mark: string, current: boolean, key: string, body: Node[]): Node {
 	return h(
 		"li",
-		{ class: `stp ${locked ? "lk" : "dn"}`, ...(locked ? { "aria-hidden": "true" } : {}), ...(!locked && current ? { "data-enter": key } : {}) },
+		{ class: `stp ${locked ? "lk" : "dn"}`, ...(locked ? { inert: "" } : {}), ...(!locked && current ? { "data-enter": key } : {}) },
 		h("span", { class: "step-number", "aria-hidden": "true" }, mark),
 		h("div", { class: "step-body" }, ...body),
 	);
@@ -341,7 +340,9 @@ function row(locked: boolean, mark: string, current: boolean, key: string, body:
 function exampleView(now: Workspace, className: string, reply: SavedReply, example: ExampleBody, index: number, unsaved: boolean): Node {
 	const made = example.kind === "practice";
 	const total = example.steps.length;
-	const shown = Math.min((made ? 0 : 1) + workedOf(now, className, index).revealed, total + 1);
+	const { revealed, attempt } = workedOf(now, className, index);
+	const solved = attempt?.view?.shown === "checked" && attempt.view.verdict === "correct";
+	const shown = solved ? total + 1 : Math.min((made ? 0 : 1) + revealed, total + 1);
 	const place = reply.citations.find((each) => each.number === example.problem.citations[0]);
 	const title = made ? "Try one more" : `Worked example · ${reply.understoodAs ?? reply.question}`;
 	const small = made

@@ -1,4 +1,4 @@
-"""Replay recorded replies to the worked-example eval with no model (GRCT-68, finding f8).
+"""Replay recorded replies to the worked-example eval with no model.
 
 The owner records Claude's replies once (`uv run scripts/record_replies.py --suite examples`,
 AGENTS.md). Until that file is committed the Claude test skips; the replay path itself is proved

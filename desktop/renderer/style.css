@@ -1922,10 +1922,7 @@ mark {
 }
 
 .try {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px;
+	display: contents;
 }
 
 .try-form {
@@ -1965,13 +1962,8 @@ mark {
 	background: var(--hv);
 }
 
-.try .given {
-	font-size: 12px;
-	user-select: text;
-	-webkit-user-select: text;
-}
-
 .try-result {
+	flex-basis: 100%;
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;

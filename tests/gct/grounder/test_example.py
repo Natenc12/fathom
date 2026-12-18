@@ -1,4 +1,4 @@
-"""Worked examples and practice problems (GRCT-68's examples part).
+"""Worked examples and practice problems.
 
 The captain's words: a solved problem from the class's own files, laid out step by step with every
 step cited; and, as a separate kind, practice problems that Claude makes up, always marked as

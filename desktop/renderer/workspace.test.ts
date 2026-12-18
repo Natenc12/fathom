@@ -1087,7 +1087,7 @@ test("worked example (brief, prototype): the problem and step 1 show at once, la
 	assert.equal(stepRows(now).length, 5);
 	assert.deepEqual(stepRows(now).map((each) => each.attrs["class"]), ["stp dn", "stp dn", "stp lk", "stp lk", "stp lk"]);
 	assert.match(unlocked(now)[1] ?? "", /^1Write the loss rate as a fraction/);
-	assert.ok(stepRows(now).slice(2).every((each) => each.attrs["aria-hidden"] === "true"));
+	assert.ok(stepRows(now).slice(2).every((each) => each.attrs["inert"] === ""));
 	assert.equal(texts(only(withClass(view(now), "reveal"))), "Show next step");
 
 	now = run(now, clicked(only(withClass(view(now), "reveal")))).workspace;
@@ -1181,4 +1181,25 @@ test("practice problem (review): Practice problem asks in practice mode with the
 	const plain = run(afterAnswers(given.solvedExample), { kind: "practice", reply: 0 });
 	assert.deepEqual(plain.requests, [{ call: "ask", className: "Hydrology", question: "how much storage a reservoir loses to sediment", conversation: 4, mode: "practice" }]);
 	assert.equal(withClass(view(afterAnswers(given.solvedExample)), "made-up-label").length, 0);
+});
+
+test("worked example (review): a locked step or answer holds no control the keyboard can reach, and unlocking one drops its lock", () => {
+	const now = afterAnswers(given.solvedExample);
+	const locked = stepRows(now).filter((each) => each.attrs["class"] === "stp lk");
+	assert.equal(locked.length, 3);
+	assert.ok(locked.every((each) => each.attrs["inert"] === ""));
+	assert.ok(stepRows(now).filter((each) => each.attrs["class"] === "stp dn").every((each) => each.attrs["inert"] === undefined));
+	const next = stepRows(run(now, { kind: "reveal", reply: 0 }).workspace);
+	assert.equal(next.filter((each) => each.attrs["inert"] === "").length, 2);
+});
+
+test("worked example (review): a right answer unlocks the example it was checked for even when the student has moved to another chat before it came back", () => {
+	const now = afterAnswers(given.solvedExample);
+	const requested = run(now, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+	const elsewhere = run(requested, { kind: "fresh", className: given.hydrology }).workspace;
+	const back = run(elsewhere, { kind: "checked", className: "Hydrology", conversation: 4, reply: 0, view: { shown: "checked", verdict: "correct", feedback: "" } }).workspace;
+	const opening = run(back, { kind: "resume", conversation: 4 });
+	const reopened = run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.hydrology, conversation: 4, replies: [given.solvedExample] } }).workspace;
+	assert.equal(stepRows(reopened).length, 5);
+	assert.equal(stepRows(reopened).filter((each) => each.attrs["class"] === "stp lk").length, 0);
 });

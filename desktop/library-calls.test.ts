@@ -845,6 +845,9 @@ test("every page call is refused from any other page or with malformed arguments
 			await assert.rejects(call(from("tutor://app/"), ...wrong), /needs/, `${channel} with ${JSON.stringify(wrong)}`);
 		}
 	}
+	const plainAsk = calls[channels.ask];
+	assert.ok(plainAsk);
+	await assert.rejects(plainAsk(from("tutor://app/"), "Hydrology", "What is base flow?", "1"), /needs/, "a text conversation number");
 	assert.deepEqual(helper.ops(), []);
 	assert.deepEqual(looks, []);
 	assert.deepEqual(voiced, []);
@@ -852,6 +855,7 @@ test("every page call is refused from any other page or with malformed arguments
 	for (const [channel, call] of Object.entries(calls)) {
 		void call(from("tutor://app/"), ...(wellFormed[channel] ?? []));
 	}
+	void plainAsk(from("tutor://app/"), "Hydrology", "What is base flow?", null);
 	await settled();
 	assert.deepEqual(looks, ["light"]);
 	assert.deepEqual(voiced, ["start", "stop"]);
@@ -869,10 +873,11 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "map", class: "Hydrology" },
 			{ op: "thumbnails", class: "Hydrology", file: "watershed-notes.pdf", pages: [3, 4] },
 			{ op: "status" },
+			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[9]?.progress({ id: 8, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[10]?.progress({ id: 8, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[4]?.progress({ id: 5, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],

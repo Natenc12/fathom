@@ -1,4 +1,4 @@
-"""Worked examples and practice problems through the helper (GRCT-68's examples part).
+"""Worked examples and practice problems through the helper.
 
 A real PDF with a solved problem is imported through the tutor's own import, then asked about in
 the example mode with the free stand-in, as the window will. The stand-in copies the page's

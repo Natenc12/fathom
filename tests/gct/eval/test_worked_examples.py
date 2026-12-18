@@ -1,4 +1,4 @@
-"""The worked-example eval suite (GRCT-68's examples part), on the free stand-in.
+"""The worked-example eval suite, on the free stand-in.
 
 The stand-in copies a solved problem's lines; it does not read. So this proves the machinery:
 a small course with two solved problems goes through the library, every question is asked in the
