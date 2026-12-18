@@ -1,6 +1,17 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol } from "electron";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
+import {
+	developmentSetup,
+	electronFolders,
+	makeDemoFolders,
+	packagedSetup,
+	preparation,
+	prepared,
+	Refusal,
+	type Setup,
+} from "./install.ts";
 import { chosenFiles, Helper, LibraryCalls } from "./main-helper.ts";
 import { pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
 import { channels } from "./preload-bridge.ts";
@@ -15,11 +26,11 @@ function writePreload(): string {
 	return file;
 }
 
-function openWindow(preload: string): BrowserWindow {
+function openWindow(preload: string, setup: Setup): BrowserWindow {
 	const window = new BrowserWindow({
 		width: 1100,
 		height: 760,
-		title: "Grounded Class Tutor",
+		title: setup.title,
 		webPreferences: {
 			preload,
 			contextIsolation: true,
@@ -27,6 +38,11 @@ function openWindow(preload: string): BrowserWindow {
 			nodeIntegration: false,
 		},
 	});
+	if (setup.label !== undefined) {
+		window.on("page-title-updated", (event) => {
+			event.preventDefault();
+		});
+	}
 	window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 	window.webContents.on("will-navigate", (event) => {
 		event.preventDefault();
@@ -35,31 +51,50 @@ function openWindow(preload: string): BrowserWindow {
 	return window;
 }
 
+function refuse(name: string, message: string): void {
+	dialog.showErrorBox(`${name} cannot open`, message);
+	app.exit(1);
+}
+
+function chosenSetup(): Setup {
+	if (!app.isPackaged) {
+		return developmentSetup(repositoryRoot, process.env);
+	}
+	const setup = packagedSetup(process.resourcesPath, process.env, homedir());
+	if (setup.demo !== undefined) {
+		makeDemoFolders(setup.demo);
+		for (const [name, folder] of electronFolders(setup.demo)) {
+			app.setPath(name, folder);
+		}
+		app.setAppLogsPath(setup.demo.logs);
+	}
+	return setup;
+}
+
 protocol.registerSchemesAsPrivileged([
 	{ scheme, privileges: { standard: true, secure: true } },
 ]);
 
-app.setName("Grounded Class Tutor");
+async function start(setup: Setup): Promise<void> {
+	protocol.handle(scheme, (request) => servePage(request, setup.label));
 
-function start(): void {
-	protocol.handle(scheme, servePage);
+	if (setup.demo !== undefined) {
+		const problem = await prepared(preparation(setup.helper, setup.demo));
+		if (problem !== undefined) {
+			refuse(setup.name, problem);
+			return;
+		}
+	}
 
-	const window = openWindow(writePreload());
+	const window = openWindow(writePreload(), setup);
 
-	const helper = new Helper(
-		{
-			command: "uv",
-			args: ["run", "--project", repositoryRoot, "python", "-m", "gct.library.helper"],
-			cwd: repositoryRoot,
-		},
-		(message) => {
-			if (!window.isDestroyed()) {
-				window.webContents.send(channels.helperStopped, message);
-			}
-		},
-	);
+	const helper = new Helper(setup.helper, (message) => {
+		if (!window.isDestroyed()) {
+			window.webContents.send(channels.helperStopped, message);
+		}
+	});
 
-	const calls = pageCalls(new LibraryCalls(helper), () =>
+	const calls = pageCalls(new LibraryCalls(helper, setup.isNewUser), () =>
 		chosenFiles((options) => dialog.showOpenDialog(window, options)),
 	);
 	for (const [channel, call] of Object.entries(calls)) {
@@ -84,4 +119,13 @@ function start(): void {
 	});
 }
 
-void app.whenReady().then(start);
+try {
+	const setup = chosenSetup();
+	app.setName(setup.name);
+	void app.whenReady().then(() => start(setup));
+} catch (error) {
+	if (!(error instanceof Refusal)) {
+		throw error;
+	}
+	refuse(app.getName(), error.message);
+}
