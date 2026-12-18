@@ -324,6 +324,7 @@ function composer(now: Workspace, className: string): Node {
 		h("textarea", {
 			name: "question",
 			rows: "1",
+			...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
 			placeholder: listeningNow(now) ? "" : (suggestion ?? `Ask about ${className}`),
 			"aria-label": "Your question",
 			"data-grow": "true",

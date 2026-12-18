@@ -45,6 +45,9 @@ final class Listener {
 	var heardWords = false
 	let lock = NSLock()
 	var peak = 0.0
+	var spoken = ""
+	var lastText = ""
+	var lastCount = 0
 
 	func noteLevel(_ level: Double) {
 		lock.lock()
@@ -78,7 +81,16 @@ final class Listener {
 					if result.isFinal { self.finish() }
 					return
 				}
-				let text = result.bestTranscription.formattedString
+				let current = result.bestTranscription.formattedString
+				let count = result.bestTranscription.segments.count
+				// After a pause the recognizer starts a new transcription that holds only the next
+				// sentence, so the words heard so far are kept and the new ones are added to them.
+				if self.lastCount - count >= 2 {
+					self.spoken += self.lastText + " "
+				}
+				self.lastText = current
+				self.lastCount = count
+				let text = self.spoken + current
 				if !text.isEmpty { self.heardWords = true }
 				say(["event": "text", "text": text, "final": result.isFinal])
 				if result.isFinal { self.finish() }

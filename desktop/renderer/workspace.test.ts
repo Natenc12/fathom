@@ -1096,6 +1096,9 @@ test("voice input (brief): the question box has a microphone beside send, and pr
 	assert.equal(only(withClass(note, "meter")).attrs["style"], "--level: 0.6");
 	assert.equal(micButton(live.workspace).attrs["aria-pressed"], "true");
 	assert.equal(micButton(live.workspace).attrs["aria-label"], "Ask by voice");
+	const questionBox = (now: typeof live.workspace): Node => only(nodes(view(now), (each) => each.tag === "textarea"));
+	assert.equal(questionBox(live.workspace).attrs["class"], "hearing");
+	assert.equal(questionBox(inHydrology).attrs["class"], undefined);
 	assert.deepEqual(only(withClass(micButton(live.workspace), "icon")), only(withClass(micButton(inHydrology), "icon")));
 });
 
