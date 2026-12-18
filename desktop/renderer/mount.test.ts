@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as given from "./fixtures/study.ts";
-import { mount } from "./mount.ts";
-import type { PageRoot } from "./mount.ts";
+import { mount, placePreview } from "./mount.ts";
+import type { PageRoot, Rect } from "./mount.ts";
 import type { Message } from "./workspace.ts";
 
 class FakeText {
@@ -182,4 +182,29 @@ test("motion (brief): closing the source panel slides on a click and does not on
 	const before = keyboard.root.ownerDocument.slides;
 	keyboard.dispatch({ kind: "command", command: "back" });
 	assert.equal(keyboard.root.ownerDocument.slides, before);
+});
+
+function rect(left: number, right: number, top: number, bottom: number): Rect {
+	return { left, right, top, bottom, width: right - left, height: bottom - top };
+}
+
+function placedBeside(chip: Rect, conversation: Rect): Map<string, string> {
+	const set = new Map<string, string>();
+	const preview = { getBoundingClientRect: () => rect(0, 250, 0, 123.4), setAttribute: (name: string, value: string) => set.set(name, value) };
+	const frame = { getBoundingClientRect: () => conversation };
+	const wrap = {
+		getBoundingClientRect: () => chip,
+		querySelector: (selector: string) => (selector === ".preview" ? preview : null),
+		closest: (selector: string) => (selector === ".scroll" ? frame : null),
+	};
+	placePreview({ closest: (selector: string) => (selector === ".cite-wrap" ? wrap : null) });
+	return set;
+}
+
+test("citation preview (approved preview): the preview opens centred under its chip, slides inside the conversation at its edge, and opens above a chip near its bottom", () => {
+	const wholeChat = rect(212, 1000, 52, 526);
+	const besideSource = rect(212, 660, 52, 526);
+	assert.deepEqual([...placedBeside(rect(547.1, 568.1, 152, 176), wholeChat)], [["style", "--nudge: 0px"], ["data-side", "below"]]);
+	assert.deepEqual([...placedBeside(rect(287.3, 308.3, 200, 224), besideSource)], [["style", "--nudge: 47px"], ["data-side", "below"]]);
+	assert.deepEqual([...placedBeside(rect(592, 613, 416.2, 440.2), wholeChat)], [["style", "--nudge: 0px"], ["data-side", "above"]]);
 });

@@ -184,7 +184,7 @@ test("class creation (brief): the plus in the sidebar opens a name field, a name
 	}).workspace;
 	assert.equal(made.chosen, "Soil Science");
 	assert.deepEqual(withClass(view(made), "make"), []);
-	assert.match(texts(view(made)), /Ask a question and the answer points to the page it came from\./);
+	assert.equal(texts(only(withClass(view(made), "empty"))), "Soil ScienceNo files yet");
 });
 
 test("refused class name: the store's refusal shows beside the name field, not as an alert over the class, and clears on the next make or pick", () => {
@@ -218,7 +218,7 @@ test("header (brief): the open tab shows its name, the other tab only has a tool
 	assert.equal(withClass(view(inHydrology), "tab").length, 2);
 
 	const onFiles = run(inHydrology, clicked(files)).workspace;
-	assert.equal(texts(only(withClass(view(onFiles), "crumb"))), "HydrologyFiles");
+	assert.equal(texts(only(withClass(view(onFiles), "crumb"))), "Hydrology");
 	assert.equal(only(withClass(view(onFiles), "files-screen")).attrs["aria-label"], "Files");
 	assert.equal(texts(only(withClass(view(inHydrology), "crumb"))), "HydrologyNew chat");
 	assert.equal(texts(only(withClass(view(listedHydrology), "crumb"))), "HydrologyNew chat");
@@ -591,14 +591,22 @@ test("failed state: the tutor stopping, a status call that finds trouble, or the
 	assert.deepEqual(withClass(view(ready), "banner"), []);
 });
 
-test("sidebar toggle and mode menu (brief): hiding the sidebar is remembered in the page, and the mode menu offers Answer now with the later modes shown as not ready", () => {
+test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar is remembered in the page, and the mode menu offers Answer now with the later modes, each with its line, shown as not ready", () => {
 	const hidden = run(inHydrology, { kind: "sidebar" }).workspace;
 	assert.equal(view(hidden).attrs["data-sidebar"], "closed");
 	assert.equal(view(run(hidden, { kind: "sidebar" }).workspace).attrs["data-sidebar"], "open");
 
 	const menu = run(inHydrology, clicked(only(withClass(view(inHydrology), "mode-button")))).workspace;
 	const items = withClass(only(withClass(view(menu), "menu")), "menu-item");
-	assert.deepEqual(items.map((each) => texts(each)), ["Answer now", "Guide meSoon", "Worked exampleSoon", "Quiz meSoon"]);
+	assert.deepEqual(
+		items.map((each) => texts(each)),
+		[
+			"Answer nowA cited answer from your files",
+			"Guide meSoonHints first; you work it out",
+			"Worked exampleSoonStep by step from a solved problem",
+			"Quiz meSoonQuestions checked against your pages",
+		],
+	);
 	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, "", "", ""]);
 	assert.equal(items[0]?.attrs["aria-checked"], "true");
 	assert.deepEqual(withClass(view(run(menu, clicked(items[0])).workspace), "menu"), []);
@@ -689,13 +697,13 @@ test("continue (vision 6): a follow-up in a reopened chat goes to that chat and 
 	assert.equal(past(view(saved.workspace), 1).attrs["aria-current"], "page");
 });
 
-test("new chat (vision 6): a new chat starts an empty thread apart from the open one, its first question goes with no number, and its saved number becomes the open one", () => {
+test("new chat (vision 6, approved preview): a new chat starts an empty thread apart from the open one, showing the class and what its files hold, its first question goes with no number, and its saved number becomes the open one", () => {
 	const opened = inConversation1();
 	const fresh = run(opened, clicked(newChat(view(opened))));
 	assert.deepEqual(fresh.requests, []);
 	const empty = view(fresh.workspace);
 	assert.deepEqual(questions(empty), []);
-	assert.match(texts(empty), /Ask a question and the answer points to the page it came from\./);
+	assert.equal(texts(only(withClass(empty, "empty"))), "Hydrology2 files · 12 pages · 18 slides");
 	assert.equal(past(empty, 1).attrs["aria-current"], undefined);
 
 	const asked = ask(fresh.workspace, "What is quick flow?");
@@ -785,7 +793,8 @@ test("open failure (plan for vision 6): a chat the library cannot open shows the
 	const shown = view(failed);
 	assert.ok(given.noConversation.shown === "problem");
 	assert.equal(texts(only(withClass(shown, "failed"))), given.noConversation.message);
-	assert.doesNotMatch(texts(shown), /Opening this chat…|Ask a question and the answer points/);
+	assert.doesNotMatch(texts(shown), /Opening this chat…/);
+	assert.deepEqual(withClass(shown, "empty"), []);
 	assert.equal(sendButton(failed).attrs["disabled"], "");
 	assert.deepEqual(ask(failed, "Where is the gauge?").requests, []);
 
@@ -794,7 +803,8 @@ test("open failure (plan for vision 6): a chat the library cannot open shows the
 	const stopped = view(stoppedWorkspace);
 	assert.deepEqual(withClass(only(withClass(stopped, "chat")), "trouble"), []);
 	assert.deepEqual(withClass(stopped, "banner").map(texts), [lost]);
-	assert.doesNotMatch(texts(stopped), /Opening this chat…|Ask a question and the answer points/);
+	assert.doesNotMatch(texts(stopped), /Opening this chat…/);
+	assert.deepEqual(withClass(stopped, "empty"), []);
 	assert.equal(sendButton(stoppedWorkspace).attrs["disabled"], "");
 
 	const fresh = run(failed, clicked(newChat(shown))).workspace;

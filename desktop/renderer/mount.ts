@@ -17,6 +17,15 @@ interface PageText {
 
 type Direction = "forward" | "backward" | "none";
 
+export interface Rect {
+	readonly left: number;
+	readonly right: number;
+	readonly top: number;
+	readonly bottom: number;
+	readonly width: number;
+	readonly height: number;
+}
+
 interface PageElement {
 	readonly id: string;
 	readonly tagName: string;
@@ -31,7 +40,9 @@ interface PageElement {
 	setSelectionRange?: (start: number, end: number, direction: Direction) => void;
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
-	addEventListener: (type: "click" | "submit" | "keydown" | "input", listener: (event: PageEvent) => void) => void;
+	addEventListener: (type: "click" | "submit" | "keydown" | "input" | "pointerover" | "focusin", listener: (event: PageEvent) => void) => void;
+	closest?: (selector: string) => PageElement | null;
+	getBoundingClientRect?: () => Rect;
 	append: (...children: (PageElement | PageText)[]) => void;
 	replaceChildren: (...children: PageElement[]) => void;
 	querySelector: (selector: string) => PageElement | null;
@@ -115,10 +126,33 @@ function caretIn(element: PageElement | null): Caret | undefined {
 }
 
 function grow(field: PageElement): void {
+	if (field.style !== undefined && field.value === "") {
+		field.style.height = "";
+		return;
+	}
 	if (field.style !== undefined && field.scrollHeight !== undefined) {
 		field.style.height = "auto";
 		field.style.height = `${String(Math.min(field.scrollHeight, 160))}px`;
 	}
+}
+
+const previewGap = 8;
+
+export function placePreview(target: unknown): void {
+	const wrap = (target as Partial<PageElement> | null)?.closest?.(".cite-wrap") ?? null;
+	const preview = wrap?.querySelector(".preview") ?? null;
+	const frame = wrap?.closest?.(".scroll") ?? null;
+	const chip = wrap?.getBoundingClientRect?.();
+	const room = frame?.getBoundingClientRect?.();
+	const size = preview?.getBoundingClientRect?.();
+	if (preview === null || chip === undefined || room === undefined || size === undefined) {
+		return;
+	}
+	const centred = chip.left + chip.width / 2 - size.width / 2;
+	const left = Math.max(room.left + previewGap, Math.min(centred, room.right - previewGap - size.width));
+	const fitsBelow = chip.bottom + previewGap + size.height <= room.bottom;
+	preview.setAttribute("style", `--nudge: ${String(Math.round(left - centred))}px`);
+	preview.setAttribute("data-side", fitsBelow ? "below" : "above");
 }
 
 export function keyName(event: PageEvent): string | undefined {
@@ -330,6 +364,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 		}
 	};
 	owed = draw(root, now, dispatch, undefined, owed, seen, clock);
+	root.addEventListener("pointerover", (event) => {
+		placePreview(event.target);
+	});
+	root.addEventListener("focusin", (event) => {
+		placePreview(event.target);
+	});
 	send([{ call: "listClasses" }, { call: "status" }], dispatch);
 	return dispatch;
 }
