@@ -727,3 +727,22 @@ def test_stopping_after_the_pictures_and_before_search_is_prepared_drops_the_sav
     [outcome] = result["files"]
     assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
     _nothing_kept(path)
+
+
+def test_the_map_counts_the_pages_a_renamed_file_was_cited_for(
+    request_: Callable[..., Reply], path: Path
+):
+    notes, _ = _citing_the_file(path)
+
+    def cited() -> dict[str, int]:
+        files = _ok(request_("map", **{"class": "Hydrology"}))["files"]
+        return {
+            each["filename"]: sum(topic["pages_cited"] for topic in each["topics"])
+            for each in files
+        }
+
+    assert cited() == {"notes.pdf": 1, "other.pdf": 0}
+
+    _ok(request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "Week 1.pdf"}))
+
+    assert cited() == {"Week 1.pdf": 1, "other.pdf": 0}

@@ -793,12 +793,16 @@ class Library:
         with self._reading("The citations could not be read"):
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
-                "SELECT DISTINCT citations.file, citations.page_or_slide, messages.id "
+                "SELECT DISTINCT coalesce(cited.filename, citations.file), "
+                "citations.page_or_slide, messages.id "
                 "FROM citations JOIN messages ON messages.id = citations.message_id "
                 "JOIN conversations ON conversations.id = messages.conversation_id "
-                "WHERE conversations.class_id = ? ORDER BY messages.id, citations.file, "
+                "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
+                "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
+                "AND cited.class_id = :class "
+                "WHERE conversations.class_id = :class ORDER BY messages.id, 1, "
                 "citations.page_or_slide",
-                (class_id,),
+                {"class": class_id},
             ).fetchall()
         return [(file, page, message) for file, page, message in rows]
 
