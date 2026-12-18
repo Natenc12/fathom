@@ -163,13 +163,20 @@ jobs:
   # the Python tests that only run on a Mac.
   desktop:
     name: desktop
-    # A standard GitHub-hosted Mac: Apple silicon, a fresh machine for each job, no charge for a
-    # public repository, and never the owner's Mac. It stays on a Mac even though GitHub's Apple
-    # silicon Macs can run short: the desktop app it checks is built for the Mac, and the Python
-    # tests at the end need one. The macOS major version is named, not macos-latest, so it changes
-    # only by a reviewed edit; GitHub still updates the image's tools and point releases on its
-    # own schedule.
-    runs-on: macos-26
+    # A standard GitHub-hosted Mac with an Intel processor: a fresh machine for each job, no charge
+    # for a public repository, and never the owner's Mac. Not GitHub's Apple silicon Mac,
+    # macos-26: GitHub ran short of those, each waiting job carried GitHub's notice that "jobs
+    # targeting macOS arm64 runners may experience longer queue times", and a job with no machine
+    # after 15 minutes was cancelled ("not acquired by Runner of type hosted"), as this job and
+    # `check` were. Every Apple silicon label, macos-15 included, waits for the same machines; the
+    # Intel label is served from GitHub's other Macs. It stays on a Mac because the Python tests at
+    # the end need one; nothing it runs depends on the processor. GitHub still updates the image's
+    # tools and point releases on its own schedule.
+    # This is the last Intel label: macOS 26 is Apple's last release for Intel Macs, and GitHub has
+    # said it stops offering Intel Macs after its macOS 15 image retires in fall 2027. When GitHub
+    # retires this label, the job goes back to an Apple silicon label and drops the two
+    # --no-install-package flags and the --no-sync below, which exist only for the Intel Mac.
+    runs-on: macos-26-intel
     permissions:
       contents: read
     # The node tests took 7.5 of a 9-minute run when they ran in their own workflow, beside this
@@ -177,12 +184,12 @@ jobs:
     timeout-minutes: 20
     steps:
       # The runner check, as in `check` but for a Mac, before the pull request's code is on it.
-      - name: Require a GitHub-hosted macOS ARM64 runner
+      - name: Require a GitHub-hosted macOS X64 runner
         run: |
           seen="$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH"
           echo "Runner: $seen; image ${ImageOS:-unknown} ${ImageVersion:-unknown}; macOS $(sw_vers -productVersion 2>/dev/null || echo unknown)"
-          if [ "$seen" != "github-hosted/macOS/ARM64" ]; then
-            echo "::error::This job runs only on a GitHub-hosted macOS ARM64 runner, not $seen."
+          if [ "$seen" != "github-hosted/macOS/X64" ]; then
+            echo "::error::This job runs only on a GitHub-hosted macOS X64 runner, not $seen."
             exit 1
           fi
 
@@ -219,12 +226,18 @@ jobs:
       - name: Install Python 3.14
         run: uv python install 3.14
 
+      # uv.lock has no build for an Intel Mac of two packages: onnxruntime publishes none, and
+      # cryptography only its source, which would need a Rust and OpenSSL build here. The tests
+      # below import neither, so the sync leaves both out. tests/github/test_runner_pools.py holds
+      # this list to exactly the locked packages with no Intel Mac build.
       - name: Sync Python dependencies
         env:
           UV_PYTHON: "3.14"
           UV_LOCKED: "1"
-        run: uv sync --extra dev
+        run: uv sync --extra dev --no-install-package onnxruntime --no-install-package cryptography
 
+      # --no-sync: by default `uv run` installs the whole lock first, onnxruntime included, which
+      # fails on an Intel Mac.
       - name: Python tests that need a Mac
         env:
           UV_PYTHON: "3.14"
@@ -233,6 +246,6 @@ jobs:
           GCT_LIBRARY: ~/gct-scratch/lib.sqlite3
           GCT_MODEL_DIR: ~/.cache/gct-models
         run: >-
-          uv run pytest -m "not live"
+          uv run --no-sync pytest -m "not live"
           tests/gct/library/test_library_open.py
           tests/gct/search/test_model_root.py
