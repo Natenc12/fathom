@@ -1847,19 +1847,6 @@ mark {
 	background: var(--sf);
 }
 
-.topic-empty {
-	margin: auto;
-	padding: 24px;
-	text-align: center;
-	color: var(--t3);
-}
-
-.topic-empty h2 {
-	margin: 10px 0 4px;
-	font-size: 15px;
-	color: var(--t1);
-}
-
 .topic-head {
 	flex: none;
 	padding: 14px 16px 12px;
@@ -1987,11 +1974,14 @@ button.page-tile:hover {
 	min-width: 0;
 }
 
-.link-row b,
-.link-row small {
+.link-row b {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.link-row small {
+	overflow-wrap: anywhere;
 }
 
 .link-row small,

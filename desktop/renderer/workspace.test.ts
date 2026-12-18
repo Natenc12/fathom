@@ -1210,3 +1210,12 @@ test("map (review): a map that fails to load leaves the subtitle empty instead o
 	const failed = run(broken, { kind: "mapped", className: given.hydrology, ticket: 1, view: { shown: "problem", message: "The map could not be read." } }).workspace;
 	assert.equal(texts(view(failed)).includes("Reading your files…"), false);
 });
+
+test("map (review): the side panel stays out until the map has a topic, so it never says there are none while files are still being read or after a failure", () => {
+	const waiting = run(inHydrology, { kind: "tab", tab: "map" }).workspace;
+	assert.equal(withClass(view(waiting), "topic-panel").length, 0);
+	assert.equal(texts(view(waiting)).includes("No topics yet"), false);
+	const failed = run(waiting, { kind: "mapped", className: given.hydrology, ticket: 1, view: { shown: "problem", message: "The map could not be read." } }).workspace;
+	assert.equal(withClass(view(failed), "topic-panel").length, 0);
+	assert.equal(withClass(view(onMap().workspace), "topic-panel").length, 1);
+});

@@ -601,10 +601,10 @@ function linkedRows(here: Placed, rows: { placed: Placed; page: number; outgoing
 	);
 }
 
-function topicDetail(now: Workspace, className: string): Node {
+function topicDetail(now: Workspace, className: string): Child {
 	const placed = chosenTopic(now, className);
 	if (placed === undefined) {
-		return h("aside", { class: "topic-panel", id: "topic", "aria-label": "Topic" }, h("div", { class: "topic-empty" }, h("span", { class: "empty-mark", "aria-hidden": "true" }, icon("map", 20)), h("h2", {}, "No topics yet"), h("p", {}, "Topics appear once a file has been read.")));
+		return false;
 	}
 	const { file, topic } = placed;
 	const { out, into } = linkedTopics(now, className, topic.id);
