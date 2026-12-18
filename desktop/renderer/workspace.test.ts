@@ -735,6 +735,16 @@ test("new chat (vision 6, approved preview): a new chat starts an empty thread a
 	assert.deepEqual(followUp.requests, [{ call: "ask", className: given.hydrology, question: "And base flow?", conversation: 4 }]);
 });
 
+test("class colours (approved preview; brief: amber only on the cited passage): the preview's three classes take its teal, blue and purple, and each keeps its colour in the sidebar, on Home and on its new chat", () => {
+	const preview = { shown: "classes" as const, classes: ["Hydrology 201", "Organic Chemistry", "Microeconomics"].map((name) => ({ name, files: [] })) };
+	const home = run(opening, { kind: "classes", view: preview }).workspace;
+	const colours = (node: Node, name: string): string[] => withClass(node, name).map((each) => String(each.attrs["style"]));
+	const previewColours = ["--swatch: #2f6f68", "--swatch: #4a6fa5", "--swatch: #7a5cc4"];
+	assert.deepEqual(colours(only(withClass(view(home), "tree")), "swatch"), previewColours);
+	assert.deepEqual(colours(only(withClass(view(home), "cards")), "swatch"), previewColours);
+	assert.deepEqual(colours(view(pick(home, "Organic Chemistry").workspace), "empty-mark"), ["--swatch: #4a6fa5"]);
+});
+
 test("class summary (approved preview): a file of a thousand pages or more, which the helper writes as 1,200 pages, counts in full, and the total is written the same way on a new chat and on the Files tab", () => {
 	const textbook = { shown: "classes" as const, classes: [{ name: given.hydrology, files: [{ filename: "watershed-notes.pdf", length: "12 pages" }, { filename: "hydrology-textbook.pdf", length: "1,200 pages" }] }] };
 	const opened = pick(run(opening, { kind: "classes", view: textbook }).workspace, given.hydrology).workspace;

@@ -353,7 +353,7 @@ kbd {
 	width: 8px;
 	height: 8px;
 	border-radius: 3px;
-	background: hsl(var(--hue, 180) 28% 52%);
+	background: var(--swatch, var(--ac));
 }
 
 .fold {
@@ -992,7 +992,11 @@ kbd {
 	height: 30px;
 	margin-bottom: 10px;
 	border-radius: 9px;
-	background: hsl(var(--hue) 28% 52%);
+	background: var(--swatch, var(--ac));
+}
+
+.empty .summary {
+	font-size: 11px;
 }
 
 @keyframes pulse {
@@ -1320,7 +1324,7 @@ kbd {
 }
 
 .files-head .muted {
-	font-size: 12px;
+	font-size: 11px;
 }
 
 .page-title {

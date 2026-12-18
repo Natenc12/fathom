@@ -80,12 +80,18 @@ function listed(heading: string, items: string[]): Child {
 	return items.length > 0 && h("div", { class: "listed" }, h("p", {}, heading), h("ul", {}, ...items.map((item) => h("li", {}, item))));
 }
 
-function hueOf(name: string): number {
-	return Array.from(name).reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
+const classColours = ["#4a6fa5", "#2f6f68", "#7a5cc4"] as const;
+
+function colourOf(name: string): string {
+	let hash = 2166136261;
+	for (const letter of name) {
+		hash = Math.imul(hash ^ (letter.codePointAt(0) ?? 0), 16777619) >>> 0;
+	}
+	return classColours[hash % classColours.length] ?? classColours[0];
 }
 
 function swatch(name: string): Node {
-	return h("span", { class: "swatch", style: `--hue: ${String(hueOf(name))}`, "aria-hidden": "true" });
+	return h("span", { class: "swatch", style: `--swatch: ${colourOf(name)}`, "aria-hidden": "true" });
 }
 
 function classTree(now: Workspace, name: string): Node {
@@ -379,7 +385,7 @@ function conversation(now: Workspace, className: string): Node {
 			h(
 				"div",
 				{ class: "column" },
-				empty && h("div", { class: "empty" }, h("span", { class: "empty-mark classed", style: `--hue: ${String(hueOf(className))}`, "aria-hidden": "true" }), h("h2", {}, className), h("p", {}, holding(filesOf(now, className)))),
+				empty && h("div", { class: "empty" }, h("span", { class: "empty-mark classed", style: `--swatch: ${colourOf(className)}`, "aria-hidden": "true" }), h("h2", {}, className), h("p", { class: "summary" }, holding(filesOf(now, className)))),
 				h(
 					"ol",
 					{ class: "replies" },
