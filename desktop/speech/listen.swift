@@ -43,6 +43,20 @@ final class Listener {
 	var finished = false
 	var stopping = false
 	var heardWords = false
+	let lock = NSLock()
+	var peak = 0.0
+
+	func noteLevel(_ level: Double) {
+		lock.lock()
+		peak = max(peak, level)
+		lock.unlock()
+	}
+
+	func wasSound() -> Bool {
+		lock.lock()
+		defer { lock.unlock() }
+		return peak >= 0.02
+	}
 
 	init(_ recognizer: SFSpeechRecognizer) { self.recognizer = recognizer }
 
@@ -58,6 +72,12 @@ final class Listener {
 	func follow(_ request: SFSpeechRecognitionRequest) {
 		task = recognizer.recognitionTask(with: request) { result, error in
 			if let result = result {
+				// The recognizer will invent a word such as "No" for pure silence, so words
+				// are passed on only when the audio itself carried some sound.
+				if !self.wasSound() {
+					if result.isFinal { self.finish() }
+					return
+				}
 				let text = result.bestTranscription.formattedString
 				if !text.isEmpty { self.heardWords = true }
 				say(["event": "text", "text": text, "final": result.isFinal])
@@ -86,7 +106,9 @@ final class Listener {
 		}
 		input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
 			request.append(buffer)
-			say(["event": "level", "level": levelOf(buffer)])
+			let level = levelOf(buffer)
+			self.noteLevel(level)
+			say(["event": "level", "level": level])
 		}
 		do {
 			try engine.start()
@@ -99,23 +121,37 @@ final class Listener {
 			_ = readLine()
 			self.stopping = true
 			request.endAudio()
-			// Give the recognizer a moment to return its final words before ending.
-			DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.finish() }
+			// The last words come back only after the audio ends; wait for them before exiting.
+			DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { self.finish() }
 		}
 	}
 
 	func fromFile(_ path: String) {
-		let request = SFSpeechURLRecognitionRequest(url: URL(fileURLWithPath: path))
+		guard let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)),
+			let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+			(try? file.read(into: buffer)) != nil
+		else {
+			unavailable("recognizer", "Speech recognition stopped working. Check that Dictation is turned on in System Settings, Keyboard, Dictation, then try again.")
+		}
+		let request = SFSpeechAudioBufferRecognitionRequest()
 		request.requiresOnDeviceRecognition = true
 		request.shouldReportPartialResults = true
 		say(["event": "listening"])
-		if let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)),
-			let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
-			(try? file.read(into: buffer)) != nil
-		{
-			say(["event": "level", "level": levelOf(buffer)])
-		}
+		let level = levelOf(buffer)
+		noteLevel(level)
+		say(["event": "level", "level": level])
 		follow(request)
+		request.append(buffer)
+		// A live stop leaves silence after the last word; a file ends on it, which clips the word.
+		let tail = AVAudioFrameCount(file.processingFormat.sampleRate * 1.5)
+		if let quiet = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: tail) {
+			quiet.frameLength = tail
+			for channel in 0..<Int(file.processingFormat.channelCount) {
+				memset(quiet.floatChannelData![channel], 0, Int(tail) * MemoryLayout<Float>.size)
+			}
+			request.append(quiet)
+		}
+		request.endAudio()
 	}
 }
 
