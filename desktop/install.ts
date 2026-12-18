@@ -9,7 +9,7 @@ export const bundledPython = ["python", "bin", "python3"] as const;
 export const bundledModels = "models";
 export const appFolder = "app";
 export const editionFile = "edition.json";
-export const appNames = { app: "Grounded Class Tutor", demo: "Grounded Class Tutor Demo" } as const;
+export const appNames = { app: "Fathom", demo: "Fathom Demo" } as const;
 export const demoLabel = "Demo · stand-in answers";
 export const demoNote = "About this folder.txt";
 export const demoPath = "/usr/bin:/bin";
@@ -232,7 +232,7 @@ export function electronFolders(copy: DemoCopy): [ElectronFolder, string][] {
 }
 
 const noteText =
-	"Grounded Class Tutor Demo keeps this copy's classes, conversations and window data here.\nIt uses fictional course files and stand-in answers, never Claude. Delete this folder to start the demo afresh.\n";
+	"Fathom Demo keeps this copy's classes, conversations and window data here.\nIt uses fictional course files and stand-in answers, never Claude. Delete this folder to start the demo afresh.\n";
 
 export function makeDemoFolders(copy: DemoCopy): void {
 	const notInTheWay = `Move it away, or put the demo app in a folder of its own, then open the app again.`;

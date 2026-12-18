@@ -79,7 +79,7 @@ test("a fresh clone builds both apps, which keep working once the clone moves", 
 				[],
 			);
 		}
-		assert.deepEqual(readdirSync(path.join(firstPlace, "dist")).sort(), ["Grounded Class Tutor Demo.app", "Grounded Class Tutor.app"]);
+		assert.deepEqual(readdirSync(path.join(firstPlace, "dist")).sort(), ["Fathom Demo.app", "Fathom.app"]);
 	});
 
 	await t.test("after the source folder moves, both apps still pass every check and name neither folder", () => {
@@ -105,6 +105,6 @@ test("a fresh clone builds both apps, which keep working once the clone moves", 
 		assert.equal(status, 1);
 		assert.deepEqual(shippedFiles(demo), before);
 		assert.deepEqual(readFileSync(path.join(demo, "Contents", "Resources", appFolder, editionFile)), identity);
-		assert.deepEqual(readdirSync(path.join(movedPlace, "dist")).sort(), ["Grounded Class Tutor Demo.app", "Grounded Class Tutor.app"]);
+		assert.deepEqual(readdirSync(path.join(movedPlace, "dist")).sort(), ["Fathom Demo.app", "Fathom.app"]);
 	});
 });

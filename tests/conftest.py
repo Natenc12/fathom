@@ -90,7 +90,7 @@ def owner_home(tmp_path, monkeypatch):
 
 
 def _checkout(home, monkeypatch, *, worktree: bool):
-    checkout = home / "repos" / ("t320" if worktree else "grounded-class-tutor")
+    checkout = home / "repos" / ("t320" if worktree else "fathom")
     package = checkout / "src" / "gct"
     package.mkdir(parents=True)
     if worktree:

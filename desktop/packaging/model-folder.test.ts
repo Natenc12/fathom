@@ -8,7 +8,7 @@ import { worktreeOf } from "../install.ts";
 import { modelFolderRefusal } from "./model-folder.ts";
 
 const desktopFolder = path.resolve(import.meta.dirname, "..");
-const ownModelFolder = path.join("/", "Users", "someone", "Library", "Application Support", "Grounded Class Tutor", "models");
+const ownModelFolder = path.join("/", "Users", "someone", "Library", "Application Support", "Fathom", "models");
 
 function gitWorktree(t: TestContext, name = "study-notes"): string {
 	const worktree = path.join(scratchFolder(t, "model-folder-"), name);
@@ -18,7 +18,7 @@ function gitWorktree(t: TestContext, name = "study-notes"): string {
 }
 
 function ownCheckout(t: TestContext): string {
-	const checkout = path.join(scratchFolder(t, "model-folder-"), "grounded-class-tutor");
+	const checkout = path.join(scratchFolder(t, "model-folder-"), "fathom");
 	mkdirSync(path.join(checkout, ".git"), { recursive: true });
 	return checkout;
 }

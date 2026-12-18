@@ -250,7 +250,7 @@ def _refusal(path: Path, sandbox: Path) -> str:
 
 @pytest.mark.parametrize(
     "inside_home",
-    ["tutor.sqlite3", "Documents/notes/other.sqlite3", "repos/grounded-class-tutor/lib.sqlite3"],
+    ["tutor.sqlite3", "Documents/notes/other.sqlite3", "repos/fathom/lib.sqlite3"],
 )
 def test_from_a_sandbox_a_library_in_the_owners_home_is_refused_and_nothing_is_made(
     fake_sandbox: Path, owner_home: Path, inside_home: str
@@ -299,7 +299,7 @@ def test_from_a_sandbox_a_link_inside_it_to_the_owners_library_is_refused(
 def test_from_a_sandbox_the_folder_it_is_run_from_does_not_change_the_answer(
     fake_sandbox: Path, owner_home: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    main_checkout = owner_home / "repos" / "grounded-class-tutor"
+    main_checkout = owner_home / "repos" / "fathom"
     (main_checkout / ".git").mkdir(parents=True)
     monkeypatch.chdir(main_checkout)
 

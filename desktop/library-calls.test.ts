@@ -127,7 +127,7 @@ test("making a class writes it and a fresh list to the helper together, and answ
 
 test("a list the helper cannot give is an empty list for a new user, and the helper's own words for the demo", async () => {
 	const missing =
-		"There is no library at /Users/someone/Grounded Class Tutor Demo data/library.sqlite3. Check the path, or make a new library with:\n  tutor add-class --library '/Users/someone/Grounded Class Tutor Demo data/library.sqlite3' CLASS";
+		"There is no library at /Users/someone/Fathom Demo data/library.sqlite3. Check the path, or make a new library with:\n  tutor add-class --library '/Users/someone/Fathom Demo data/library.sqlite3' CLASS";
 	const refused: Outcome = { reply: { ok: false, result: null, error: missing } };
 
 	const forNewUser = await new LibraryCalls(new StandInHelper(refused), () => true).listClasses();
@@ -306,7 +306,7 @@ test("the helper process gets exactly the settings it is given, none of the wind
 			process.stdout.write(JSON.stringify({ id, type: "reply", ok: true, result: process.env, error: null }) + "\\n");
 		});
 	`;
-	const given = { GCT_PROVIDERS: "standin", GCT_LIBRARY: "/Users/someone/Grounded Class Tutor Demo data/library.sqlite3" };
+	const given = { GCT_PROVIDERS: "standin", GCT_LIBRARY: "/Users/someone/Fathom Demo data/library.sqlite3" };
 	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname, env: given }, () => undefined);
 	try {
 		const answer = await helper.request({ op: "list" });

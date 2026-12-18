@@ -1,4 +1,4 @@
-# Grounded Class Tutor
+# Fathom
 
 A study tutor that answers from **your own course materials** — every answer is either cited to
 the exact slide/page it came from, or an honest *"that's not in your materials."* Trust is the
@@ -14,7 +14,7 @@ The tutor gets its answers from Claude through the Claude Agent SDK, using the C
 already on the machine. It has no sign-in screen of its own and needs no API key. Today it runs
 as a Terminal command (`uv run tutor`, below). A first desktop window opens the study workspace:
 make a class, add its files, ask, and open the page or slide an answer cites; the rest of the
-window is being built ([#216](https://github.com/Natenc12/grounded-class-tutor/issues/216)).
+window is being built ([#216](https://github.com/Natenc12/fathom/issues/216)).
 
 The repository is public. If you run the code, you run it on your own responsibility, with your
 own account. This is a statement of intended use, not legal advice.
@@ -25,13 +25,13 @@ own account. This is a statement of intended use, not legal advice.
 finished.
 
 **Now: a personal app on one Mac, built in stages.**
-[#216](https://github.com/Natenc12/grounded-class-tutor/issues/216) tracks the move from the hosted
+[#216](https://github.com/Natenc12/fathom/issues/216) tracks the move from the hosted
 web app to a desktop app. Stage 1 is merged: one SQLite library file holds your classes and their
 files, PDF and PowerPoint files are imported into it, and answers come from Claude on the Mac's
 login, all through the `tutor` command (see Local setup). Stage 2 has removed the hosted web app:
 the web client, the HTTP API, the job queue and worker, Postgres and the OpenAI provider are gone.
 Search combines keyword search with search by meaning, which runs on a free local model
-([#282](https://github.com/Natenc12/grounded-class-tutor/issues/282)). The desktop window has
+([#282](https://github.com/Natenc12/fathom/issues/282)). The desktop window has
 started: `npm run desktop` opens an Electron window that starts the tutor in the background and
 shows the study workspace. In it you make a class, add PDF and PowerPoint files and watch each
 one being read, and ask questions. A follow-up joins the same saved conversation, and a citation
@@ -104,8 +104,9 @@ npm run desktop
   read. It is for trying the commands and for tests, not for study. Unset, the tutor uses Claude.
 - `uv run python -m gct.search.model` fetches the free local search model (MiniLM, about 91 MB)
   that search by meaning needs, in one pinned version, and checks it before keeping it. It is
-  kept in `~/Library/Application Support/Grounded Class Tutor/models`, or in `GCT_MODEL_DIR` if
-  set. Running it again with the model already there downloads nothing.
+  kept in `~/Library/Application Support/Fathom/models`, or in `GCT_MODEL_DIR` if
+  set. A model already in the old `Grounded Class Tutor/models` folder stays in use until a
+  `Fathom/models` folder exists, so keep that folder. Running it again with the model already there downloads nothing.
 - Search combines keyword search with search by meaning. With the model there, `tutor import`
   prepares each file for search by meaning and `tutor ask` searches both ways. Without it (or when
   it fails its check or does not run), `tutor ask` uses keyword search alone and prints one line
@@ -130,21 +131,21 @@ npm ci && npm run check           # the desktop code: tsc, eslint and the node t
 
 ## Build the Mac app
 
-`npm run build-app` builds `dist/Grounded Class Tutor.app`, the desktop window as an app that needs
+`npm run build-app` builds `dist/Fathom.app`, the desktop window as an app that needs
 no checkout, `uv` or terminal. It carries Electron, its own Python 3.14 with the packages `uv.lock`
 pins, the window and tutor code that git tracks, and the checked search model. Opened from Finder,
 it uses `~/tutor.sqlite3` and answers from Claude on this Mac's login, as the `tutor` command does.
 It is built for the Mac that builds it, and it is not signed or notarized.
 
-`npm run build-app -- --demo` builds `dist/Grounded Class Tutor Demo.app`, for showing the tutor
+`npm run build-app -- --demo` builds `dist/Fathom Demo.app`, for showing the tutor
 with fictional course files. It shows "Demo · stand-in answers" in its window, answers only from
 the free stand-in model, carries no Claude Agent SDK and ignores the shell's settings. Each copy
-keeps its library and window data in a `Grounded Class Tutor Demo data` folder beside it, so two
+keeps its library and window data in a `Fathom Demo data` folder beside it, so two
 copies in two folders share nothing. Delete that folder to start that copy afresh.
 
 ```sh
-npm run build-app                              # dist/Grounded Class Tutor.app
-npm run build-app -- --demo                    # dist/Grounded Class Tutor Demo.app
+npm run build-app                              # dist/Fathom.app
+npm run build-app -- --demo                    # dist/Fathom Demo.app
 node checks/run-tests.ts desktop/packaging/clean-build.ts   # both, from a fresh clone, then moved
 ```
 

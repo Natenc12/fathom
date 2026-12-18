@@ -22,7 +22,7 @@ const conflictingShell = {
 	TMPDIR: path.join("/", "private", "var", "folders", "xy", "T"),
 	GCT_PROVIDERS: "claude",
 	GCT_LIBRARY: path.join(someonesHome, "tutor.sqlite3"),
-	GCT_MODEL_DIR: path.join(someonesHome, "Library", "Application Support", "Grounded Class Tutor", "models"),
+	GCT_MODEL_DIR: path.join(someonesHome, "Library", "Application Support", "Fathom", "models"),
 	ANTHROPIC_API_KEY: "fictional-key",
 };
 
@@ -45,7 +45,7 @@ function installed(t: TestContext, bundle: string, edition: string | undefined, 
 }
 
 function demoApp(t: TestContext, where?: string): Installed {
-	return installed(t, "Grounded Class Tutor Demo.app", "demo", where);
+	return installed(t, "Fathom Demo.app", "demo", where);
 }
 
 function demoFolders(copy: DemoCopy): string[] {
@@ -53,7 +53,7 @@ function demoFolders(copy: DemoCopy): string[] {
 }
 
 test("in development, the window starts its helper with uv in the checkout and the shell's own settings, as before", () => {
-	const checkout = path.join(someonesHome, "grounded-class-tutor");
+	const checkout = path.join(someonesHome, "fathom");
 
 	const setup = developmentSetup(checkout, conflictingShell);
 
@@ -63,14 +63,14 @@ test("in development, the window starts its helper with uv in the checkout and t
 		cwd: checkout,
 		env: conflictingShell,
 	});
-	assert.equal(setup.title, "Grounded Class Tutor");
+	assert.equal(setup.title, "Fathom");
 	assert.equal(setup.label, undefined);
 	assert.equal(setup.demo, undefined);
 	assert.equal(setup.isNewUser, isNewUserWithNoLibrary);
 });
 
 test("the built app starts its own Python with its own search model and keeps every other setting, so its defaults stay", (t) => {
-	const { resources } = installed(t, "Grounded Class Tutor.app", "app");
+	const { resources } = installed(t, "Fathom.app", "app");
 
 	const setup = packagedSetup(resources, conflictingShell, someonesHome);
 
@@ -80,7 +80,7 @@ test("the built app starts its own Python with its own search model and keeps ev
 		cwd: someonesHome,
 		env: { ...conflictingShell, GCT_MODEL_DIR: path.join(resources, "models") },
 	});
-	assert.equal(setup.title, "Grounded Class Tutor");
+	assert.equal(setup.title, "Fathom");
 	assert.equal(setup.label, undefined);
 	assert.equal(setup.demo, undefined);
 	assert.equal(setup.isNewUser, isNewUserWithNoLibrary);
@@ -88,7 +88,7 @@ test("the built app starts its own Python with its own search model and keeps ev
 
 test("the demo app starts its own Python with fixed settings inside its own data folder, whatever the shell sets", (t) => {
 	const { where, resources } = demoApp(t);
-	const data = path.join(where, "Grounded Class Tutor Demo data");
+	const data = path.join(where, "Fathom Demo data");
 
 	for (const shell of [conflictingShell, {}]) {
 		const setup = packagedSetup(resources, shell, someonesHome);
@@ -106,8 +106,8 @@ test("the demo app starts its own Python with fixed settings inside its own data
 				GCT_MODEL_DIR: path.join(resources, "models"),
 			},
 		});
-		assert.equal(setup.name, "Grounded Class Tutor Demo");
-		assert.equal(setup.title, "Grounded Class Tutor Demo · stand-in answers");
+		assert.equal(setup.name, "Fathom Demo");
+		assert.equal(setup.title, "Fathom Demo · stand-in answers");
 		assert.equal(setup.label, "Demo · stand-in answers");
 		assert.equal(setup.isNewUser(), false);
 	}
@@ -122,7 +122,7 @@ test("each demo copy keeps its library, helper home and Electron profile, sessio
 		[practice, "Practice"],
 		[take, "Take"],
 	] as const) {
-		const data = path.join(folder, place, "Grounded Class Tutor Demo data");
+		const data = path.join(folder, place, "Fathom Demo data");
 		assert.deepEqual(copy, {
 			data,
 			library: path.join(data, "library.sqlite3"),
@@ -208,9 +208,9 @@ test("the demo will not keep data in a folder that became a link, or open a libr
 });
 
 test("a built app that does not say which app it is refuses to start", (t) => {
-	const unmarked = installed(t, "Grounded Class Tutor.app", undefined).resources;
-	const unknown = installed(t, "Grounded Class Tutor.app", "pro").resources;
-	const unreadable = installed(t, "Grounded Class Tutor.app", "app").resources;
+	const unmarked = installed(t, "Fathom.app", undefined).resources;
+	const unknown = installed(t, "Fathom.app", "pro").resources;
+	const unreadable = installed(t, "Fathom.app", "app").resources;
 	writeFileSync(path.join(unreadable, "app", "edition.json"), "{");
 
 	for (const resources of [unmarked, unknown, unreadable]) {
@@ -252,7 +252,7 @@ test("a built app missing its Python or search model, or whose files link outsid
 	];
 	for (const edition of ["app", "demo"]) {
 		for (const [breakage, change] of breakages) {
-			const { resources } = installed(t, edition === "app" ? "Grounded Class Tutor.app" : "Grounded Class Tutor Demo.app", edition);
+			const { resources } = installed(t, edition === "app" ? "Fathom.app" : "Fathom Demo.app", edition);
 			change(resources);
 
 			assert.throws(
@@ -267,7 +267,7 @@ test("a built app missing its Python or search model, or whose files link outsid
 test("a demo app that macOS opened from a temporary place, or that sits outside an app bundle, refuses to start", (t) => {
 	const translocated = path.join(scratchFolder(t, "install-"), "AppTranslocation", "3F2A", "d");
 	mkdirSync(translocated, { recursive: true });
-	const loose = installed(t, "Grounded Class Tutor Demo", "demo").resources;
+	const loose = installed(t, "Fathom Demo", "demo").resources;
 
 	assert.throws(
 		() => packagedSetup(demoApp(t, translocated).resources, {}, someonesHome),

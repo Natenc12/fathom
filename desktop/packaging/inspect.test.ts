@@ -6,7 +6,7 @@ import { scratchFolder } from "../../checks/scratch.ts";
 import { bundleProblems } from "./inspect.ts";
 
 function cleanApp(t: TestContext): string {
-	const app = path.join(scratchFolder(t, "inspect-"), "Grounded Class Tutor.app");
+	const app = path.join(scratchFolder(t, "inspect-"), "Fathom.app");
 	const site = path.join(app, "Contents", "Resources", "python", "lib", "python3.14", "site-packages", "gct");
 	mkdirSync(site, { recursive: true });
 	writeFileSync(path.join(site, "__init__.py"), "");
@@ -16,7 +16,7 @@ function cleanApp(t: TestContext): string {
 }
 
 test("an app holding only its own files and links inside it has no problems", (t) => {
-	assert.deepEqual(bundleProblems(cleanApp(t), ["/Users/someone/grounded-class-tutor"]), []);
+	assert.deepEqual(bundleProblems(cleanApp(t), ["/Users/someone/fathom"]), []);
 });
 
 test("a database, journal, key file, credentials file or log inside the app is named", (t) => {
@@ -53,7 +53,7 @@ test("a broken link, or a link that leads outside the app, is named", (t) => {
 
 test("a file that names the folder the app was built in is named, binary files included", (t) => {
 	const app = cleanApp(t);
-	const checkout = path.join("/", "Users", "someone", "grounded-class-tutor");
+	const checkout = path.join("/", "Users", "someone", "fathom");
 	const site = path.join(app, "Contents", "Resources", "python", "lib", "python3.14", "site-packages");
 	writeFileSync(path.join(site, "gct", "__init__.cpython-314.pyc"), Buffer.concat([Buffer.from([0xe3, 0, 0, 0]), Buffer.from(`${checkout}/src/gct/__init__.py`)]));
 	writeFileSync(path.join(site, "_sysconfigdata.py"), `build_time_vars = {'prefix': '${checkout}/.venv'}\n`);

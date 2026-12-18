@@ -72,9 +72,15 @@ def default_root() -> Path:
     if chosen:
         return Path(chosen).expanduser()
     if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "Grounded Class Tutor" / "models"
+        base = Path.home() / "Library" / "Application Support"
+        if (
+            not (base / "Fathom" / "models").exists()
+            and (base / "Grounded Class Tutor" / "models").exists()
+        ):
+            return base / "Grounded Class Tutor" / "models"
+        return base / "Fathom" / "models"
     cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
-    return Path(cache) / "grounded-class-tutor" / "models"
+    return Path(cache) / "fathom" / "models"
 
 
 def model_dir(root: Path | None = None) -> Path:

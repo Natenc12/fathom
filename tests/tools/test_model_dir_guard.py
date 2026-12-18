@@ -96,7 +96,7 @@ def test_ignores_tools_other_than_bash():
 @pytest.mark.parametrize(
     "value",
     [
-        "~/Library/Application Support/Grounded Class Tutor/models",
+        "~/Library/Application Support/Fathom/models",
         "/tmp/models",
         ".work/204/models",  # relative: where it lands depends on the shell's folder
         "{sandbox}/.work",  # the .work/ folder itself, not a folder inside it

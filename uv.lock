@@ -398,7 +398,7 @@ wheels = [
 ]
 
 [[package]]
-name = "grounded-class-tutor"
+name = "fathom"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
@@ -426,7 +426,7 @@ dev = [
 requires-dist = [
     { name = "claude-agent-sdk", marker = "extra == 'claude'", specifier = ">=0.2.187" },
     { name = "coverage", marker = "extra == 'dev'", specifier = ">=7.10" },
-    { name = "grounded-class-tutor", extras = ["claude"], marker = "extra == 'dev'" },
+    { name = "fathom", extras = ["claude"], marker = "extra == 'dev'" },
     { name = "mypy", marker = "extra == 'dev'", specifier = "~=2.4.1" },
     { name = "numpy", specifier = ">=2.5.5" },
     { name = "onnxruntime", specifier = ">=1.32.0" },

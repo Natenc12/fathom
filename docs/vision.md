@@ -1,6 +1,6 @@
 # Vision
 
-Grounded Class Tutor is a Mac app I open from the Dock. I drop my course files into a class, ask a question, and get an answer that points to the exact page or slide it came from, or an honest "that's not in your materials." Everything lives on my Mac and runs on my own Claude login.
+Fathom is a Mac app I open from the Dock. I drop my course files into a class, ask a question, and get an answer that points to the exact page or slide it came from, or an honest "that's not in your materials." Everything lives on my Mac and runs on my own Claude login.
 
 The owner is building it to learn what it takes to build a real application from start to finish, and to finish one. It does not have to earn its place as a study tool. So the goal is a small app that is complete and well made, not an app that keeps growing.
 

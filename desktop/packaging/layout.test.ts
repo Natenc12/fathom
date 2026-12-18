@@ -23,7 +23,7 @@ test("the window's runtime code ships, and its tests, test fixtures and the buil
 });
 
 function appAt(t: TestContext, folder: string, mark: string): string {
-	const app = path.join(scratchFolder(t, "layout-"), folder, "Grounded Class Tutor.app");
+	const app = path.join(scratchFolder(t, "layout-"), folder, "Fathom.app");
 	mkdirSync(app, { recursive: true });
 	writeFileSync(path.join(app, "mark"), mark);
 	return app;
@@ -42,7 +42,7 @@ test("a checked build replaces the earlier one, and leaves nothing of it behind"
 
 test("when the new build cannot be moved in, the earlier build stays where it was", (t) => {
 	const earlier = appAt(t, "dist", "earlier");
-	const missing = path.join(scratchFolder(t, "layout-"), "Grounded Class Tutor.app");
+	const missing = path.join(scratchFolder(t, "layout-"), "Fathom.app");
 
 	assert.throws(() => {
 		putInPlace(missing, earlier);
