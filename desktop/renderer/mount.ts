@@ -39,6 +39,7 @@ interface PageElement {
 	readonly selectionDirection?: Direction | null;
 	setSelectionRange?: (start: number, end: number, direction: Direction) => void;
 	setAttribute: (name: string, value: string) => void;
+	removeAttribute: (name: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (type: "click" | "submit" | "keydown" | "input" | "pointerover" | "focusin", listener: (event: PageEvent) => void) => void;
 	closest?: (selector: string) => PageElement | null;
@@ -52,8 +53,15 @@ interface PageElement {
 	requestSubmit?: () => void;
 }
 
+interface DarkQuery {
+	readonly matches: boolean;
+	addEventListener: (type: "change", listener: (event: { readonly matches: boolean }) => void) => void;
+}
+
 interface PageDocument {
 	readonly activeElement: PageElement | null;
+	readonly documentElement?: PageElement;
+	readonly defaultView?: { matchMedia?: (query: string) => DarkQuery } | null;
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
 	createTextNode: (text: string) => PageText;
@@ -82,6 +90,17 @@ interface Caret {
 
 export interface Clock {
 	now: () => number;
+	later?: (ms: number, run: () => void) => void;
+}
+
+const copiedFor = 1600;
+
+function later(clock: Clock, ms: number, run: () => void): void {
+	if (clock.later === undefined) {
+		setTimeout(run, ms);
+	} else {
+		clock.later(ms, run);
+	}
 }
 
 const svgTags = new Set(["svg", "path", "circle", "rect", "line"]);
@@ -259,6 +278,11 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	const held = mine ?? owed;
 	const caret = mine === undefined ? undefined : caretIn(active);
 	const cleared = message === undefined ? undefined : clearedOnSend[message.kind];
+	if (now.look === undefined) {
+		root.ownerDocument.documentElement?.removeAttribute("data-look");
+	} else {
+		root.ownerDocument.documentElement?.setAttribute("data-look", now.look);
+	}
 	root.replaceChildren(build(root.ownerDocument, view(now), dispatch, { submit: () => undefined }));
 	for (const [id, top] of scrolled) {
 		const found = root.querySelector(`[id="${id}"]`);
@@ -359,10 +383,23 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 				redraw();
 			}
 		}
+		if (message.kind === "copied" && message.ok) {
+			later(clock, copiedFor, () => {
+				dispatch({ kind: "uncopy" });
+			});
+		}
 		if (requests.length > 0) {
 			send(requests, dispatch);
 		}
 	};
+	const dark = root.ownerDocument.defaultView?.matchMedia?.("(prefers-color-scheme: dark)");
+	if (dark !== undefined) {
+		const system = (matches: boolean): Message => ({ kind: "system", look: matches ? "dark" : "light" });
+		now = update(now, system(dark.matches)).workspace;
+		dark.addEventListener("change", (event) => {
+			dispatch(system(event.matches));
+		});
+	}
 	owed = draw(root, now, dispatch, undefined, owed, seen, clock);
 	root.addEventListener("pointerover", (event) => {
 		placePreview(event.target);

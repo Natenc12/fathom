@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as given from "./fixtures/study.ts";
 import { mount, placePreview } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
-import type { Message } from "./workspace.ts";
+import type { Message, Request } from "./workspace.ts";
 
 class FakeText {
 	readonly data: string;
@@ -38,6 +38,10 @@ class FakeElement {
 
 	setAttribute(name: string, value: string): void {
 		this.attributes.set(name, value);
+	}
+
+	removeAttribute(name: string): void {
+		this.attributes.delete(name);
 	}
 
 	getAttribute(name: string): string | null {
@@ -92,6 +96,8 @@ class FakeElement {
 class FakeDocument {
 	activeElement: FakeElement | null = null;
 	slides = 0;
+	readonly documentElement = new FakeElement(this, "html");
+	defaultView: { matchMedia: (query: string) => { matches: boolean; addEventListener: (type: string, listener: (event: { matches: boolean }) => void) => void } } | null = null;
 	startViewTransition(change: () => void): void {
 		this.slides++;
 		change();
@@ -104,14 +110,17 @@ class FakeDocument {
 	}
 }
 
-function started(): { dispatch: (message: Message) => void; root: FakeElement; time: { now: number } } {
+function started(macIsDark = false): { dispatch: (message: Message) => void; root: FakeElement; time: { now: number }; timers: { ms: number; run: () => void }[]; sent: Request[] } {
 	const document = new FakeDocument();
+	document.defaultView = { matchMedia: () => ({ matches: macIsDark, addEventListener: () => undefined }) };
 	const root = new FakeElement(document, "div");
 	const time = { now: 1_000_000 };
-	const dispatch = mount(root as unknown as PageRoot, () => undefined, { now: () => time.now });
+	const timers: { ms: number; run: () => void }[] = [];
+	const sent: Request[] = [];
+	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests), { now: () => time.now, later: (ms, run) => timers.push({ ms, run }) });
 	dispatch({ kind: "classes", view: given.library });
 	dispatch({ kind: "pick", className: given.hydrology });
-	return { dispatch, root, time };
+	return { dispatch, root, time, timers, sent };
 }
 
 function focused(root: FakeElement): FakeElement | null {
@@ -207,4 +216,48 @@ test("citation preview (approved preview): the preview opens centred under its c
 	assert.deepEqual([...placedBeside(rect(547.1, 568.1, 152, 176), wholeChat)], [["style", "--nudge: 0px"], ["data-side", "below"]]);
 	assert.deepEqual([...placedBeside(rect(287.3, 308.3, 200, 224), besideSource)], [["style", "--nudge: 47px"], ["data-side", "below"]]);
 	assert.deepEqual([...placedBeside(rect(592, 613, 416.2, 440.2), wholeChat)], [["style", "--nudge: 0px"], ["data-side", "above"]]);
+});
+
+test("copy (goal): the Copy button keeps the cursor while it says Copied, and goes back to Copy by itself", () => {
+	const open = started();
+	open.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	const copyButton = (): FakeElement => {
+		const found = open.root.querySelectorAll("button").find((each) => each.getAttribute("aria-label") === "Copy answer");
+		assert.ok(found);
+		return found;
+	};
+	copyButton().focus();
+	open.dispatch({ kind: "copy", reply: 0 });
+	assert.equal(open.sent.at(-1)?.call, "copy");
+	open.dispatch({ kind: "copied", reply: 0, ok: true });
+	assert.equal(copyButton().textContent, "Copied");
+	assert.equal(focused(open.root), copyButton());
+	assert.deepEqual(open.timers.map((each) => each.ms), [1600]);
+	open.timers[0]?.run();
+	assert.equal(copyButton().textContent, "Copy");
+
+	open.dispatch({ kind: "copied", reply: 0, ok: false });
+	assert.equal(open.timers.length, 1);
+});
+
+test("search (goal): the chosen look is set on the page and nothing is set while the Mac's own look is followed, and a Mac in dark mode offers the light look", () => {
+	const light = started();
+	const page = light.root.ownerDocument;
+	assert.equal(page.documentElement.getAttribute("data-look"), null);
+	light.dispatch({ kind: "look", look: "dark" });
+	assert.equal(page.documentElement.getAttribute("data-look"), "dark");
+	light.dispatch({ kind: "look", look: "light" });
+	assert.equal(page.documentElement.getAttribute("data-look"), "light");
+
+	const dark = started(true);
+	assert.equal(dark.root.ownerDocument.documentElement.getAttribute("data-look"), null);
+	dark.dispatch({ kind: "search", open: true });
+	assert.ok(dark.root.querySelectorAll("li").some((each) => each.textContent.startsWith("Switch to the light look")));
+});
+
+test("search (goal): choosing the Ask row with nothing typed leaves the cursor in the question box", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "search", open: true });
+	dispatch({ kind: "choose", at: 0 });
+	assert.equal(focused(root)?.getAttribute("name"), "question");
 });

@@ -1,5 +1,5 @@
 import type { Citation, ImportStep, SavedReply, ShownFile, SourceView } from "./contract.ts";
-import { askingIn, cannotAsk, waitingLine, chatsOf, chatTitle, classNamed, filesOf, hintsFor, paletteResults, peekKey, talkOf, unfinished } from "./workspace.ts";
+import { askingIn, cannotAsk, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, paletteResults, peekKey, talkOf, unfinished, where } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { Message, Said, Tab, Workspace } from "./workspace.ts";
 
@@ -48,6 +48,9 @@ const icons = {
 	check: "M3.5 8.5l3 3 6-7",
 	close: "M4 4l8 8M12 4l-8 8",
 	sidebar: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3zM6.5 3v10",
+	sun: "M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1",
+	moon: "M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5z",
+	copy: "M5.5 5.5h7v8h-7zM3.5 10.5v-8h7",
 	warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.2v.1",
 } as const;
 
@@ -71,10 +74,6 @@ function iconButton(name: IconName, tip: string, click: Message, attrs: Readonly
 
 function status(kind: "working" | "trouble" | "note", text: string, attrs: Readonly<Record<string, string>> = {}): Node {
 	return h("p", { class: kind, role: kind === "trouble" ? "alert" : "status", ...attrs }, text);
-}
-
-function where(citation: Citation): string {
-	return `${citation.unit} ${String(citation.pageOrSlide)}`;
 }
 
 function listed(heading: string, items: string[]): Child {
@@ -272,6 +271,14 @@ function linked(now: Workspace, className: string, paragraph: string, reply: Sav
 	});
 }
 
+function copyRow(now: Workspace, className: string, index: number, reply: SavedReply): Child {
+	if (!copyable(reply)) {
+		return false;
+	}
+	const done = now.copied?.className === className && now.copied.conversation === talkOf(now, className).conversation && now.copied.reply === index;
+	return h("div", { class: "acts", "aria-live": "polite" }, press(done ? "Copied" : "Copy", { kind: "copy", reply: index }, { "aria-label": "Copy answer" }, icon(done ? "check" : "copy", 13), done ? "Copied" : "Copy"));
+}
+
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
 	const source = (citation: Citation): Node => {
@@ -285,6 +292,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 				listed("Why it could not be checked:", reply.uncheckedBecause),
 				reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
 				listed("Not covered by your files:", reply.gaps),
+				copyRow(now, className, index, reply),
 				h("p", { class: "muted" }, `Answered by ${reply.answeredBy}.`),
 			];
 	return h(
@@ -590,6 +598,20 @@ function evidence(reading: NonNullable<Workspace["reading"]>): Node {
 	);
 }
 
+function paletteIcon(message: Message): IconName {
+	switch (message.kind) {
+		case "chat":
+		case "askIn":
+			return "ask";
+		case "open":
+			return "page";
+		case "look":
+			return message.look === "dark" ? "moon" : "sun";
+		default:
+			return "go";
+	}
+}
+
 function searchPalette(now: Workspace): Node | false {
 	const { palette } = now;
 	if (palette === undefined) {
@@ -597,7 +619,7 @@ function searchPalette(now: Workspace): Node | false {
 	}
 	const results = paletteResults(now);
 	const field = withBehaviour(
-		h("input", { name: "query", placeholder: "Search classes, chats and actions", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results" }),
+		h("input", { name: "query", placeholder: "Search or ask anything", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results" }),
 		{
 			input: (query) => ({ kind: "typed", query }),
 			keys: {
@@ -624,7 +646,7 @@ function searchPalette(now: Workspace): Node | false {
 								h(
 									"li",
 									{ role: "option", "aria-selected": String(at === palette.selected) },
-									icon(result.message.kind === "chat" ? "ask" : "go", 14),
+									icon(paletteIcon(result.message), 14),
 									h("span", { class: "label" }, result.label),
 									h("small", {}, result.hint),
 									at === palette.selected && h("kbd", { "aria-hidden": "true" }, "↵"),
