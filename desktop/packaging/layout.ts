@@ -6,8 +6,8 @@ import { appNames, type Edition } from "../install.ts";
 export const repositoryRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const bundleIds: Record<Edition, string> = {
-	app: "com.natenc12.grounded-class-tutor",
-	demo: "com.natenc12.grounded-class-tutor.demo",
+	app: "com.natenc12.fathom",
+	demo: "com.natenc12.fathom.demo",
 };
 
 export const appConfig = ["package.json", "edition.json"] as const;

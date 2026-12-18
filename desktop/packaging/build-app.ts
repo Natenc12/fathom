@@ -87,7 +87,7 @@ function makeWindowApp(edition: Edition, stagedApp: string): void {
 		mkdirSync(path.dirname(path.join(appCode, file)), { recursive: true });
 		copyFileSync(path.join(repositoryRoot, "desktop", file), path.join(appCode, file));
 	}
-	const manifest = { name: "grounded-class-tutor", productName: name, version, private: true, type: "module", main: "main.ts" };
+	const manifest = { name: "fathom", productName: name, version, private: true, type: "module", main: "main.ts" };
 	writeFileSync(path.join(appCode, "package.json"), `${JSON.stringify(manifest, null, "\t")}\n`);
 	const changed = read("git", ["status", "--porcelain", "--untracked-files=no", "--", "desktop", "src/gct", "pyproject.toml", "uv.lock"]) !== "";
 	const identity = { edition, commit: read("git", ["rev-parse", "HEAD"]), uncommittedChanges: changed };

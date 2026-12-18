@@ -1,5 +1,5 @@
 [project]
-name = "grounded-class-tutor"
+name = "fathom"
 version = "0.1.0"
 description = "A study tutor grounded in your own course materials — cited answers or an honest refusal."
 requires-python = ">=3.14"
@@ -17,7 +17,7 @@ tutor = "gct.library.cli:run"
 [project.optional-dependencies]
 claude = ["claude-agent-sdk>=0.2.187"]
 dev = [
-    "grounded-class-tutor[claude]",
+    "fathom[claude]",
     "pytest>=8.0",
     # Bounded, unlike the floors above: CI gates `ruff format --check`, and ruff's formatter
     # style is allowed to change across minor releases — the ceiling keeps a routine

@@ -1,4 +1,4 @@
-# Working on Grounded Class Tutor
+# Working on Fathom
 
 These instructions are for anyone who changes this repository, people and coding agents alike.
 What the app is for, and what it will and will not do, is in [`docs/vision.md`](docs/vision.md).
