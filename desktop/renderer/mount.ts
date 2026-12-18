@@ -60,7 +60,7 @@ interface PageElement {
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "mousedown" | "submit" | "keydown" | "input" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "mousedown" | "mouseup" | "submit" | "keydown" | "input" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
 	) => void;
 	closest?: (selector: string) => PageElement | null;
@@ -265,13 +265,6 @@ function build(page: PageDocument, node: Node, dispatch: Dispatch, form: Around)
 		const onlySelf = node.attrs["data-self-click"] === "true";
 		made.addEventListener("click", (event) => {
 			if (!onlySelf || event.target === made) {
-				dispatch(click);
-			}
-		});
-	}
-	if (click !== undefined && node.attrs["data-press"] === "down") {
-		made.addEventListener("mousedown", (event) => {
-			if ((event.button ?? 0) === 0) {
 				dispatch(click);
 			}
 		});
@@ -486,13 +479,32 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	}
 }
 
+const releaseWait = 50;
+
 export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Date.now() }, drops?: Drops): Dispatch {
 	let now = opening;
+	let drawn = opening;
 	const drag: Around["drag"] = { current: undefined };
 	let owed: Held | undefined;
+	let pressing = false;
+	let waiting: { message: Message | undefined } | undefined;
 	const seen = new Map<string, number>();
 	let spokenOver = "";
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
+	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
+		const before = drawn;
+		drawn = now;
+		const slides = message !== undefined && message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
+		const page = root.ownerDocument;
+		const paint = (): void => {
+			owed = draw(root, now, dispatch, message, owed, seen, clock, drag);
+		};
+		if (slides && page.startViewTransition !== undefined) {
+			page.startViewTransition(paint);
+		} else {
+			paint();
+		}
+	};
 	const dispatch: Dispatch = (message) => {
 		if (message.kind === "listen" && !listeningNow(now)) {
 			spokenOver = spacedForSpeech(questionField()?.value ?? "");
@@ -522,22 +534,17 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 		const step = update(now, message);
 		const requests = step.requests ?? [];
 		if (step.workspace !== now) {
-			const before = now;
+			const previous = now;
 			now = step.workspace;
-			const slides = message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
-			const page = root.ownerDocument;
-			const dictationEnded = takesWords(before) && now.voice?.phase !== before.voice?.phase;
-			const redraw = (): void => {
-				owed = draw(root, now, dispatch, message, owed, seen, clock, drag);
+			const dictationEnded = takesWords(previous) && now.voice?.phase !== previous.voice?.phase;
+			if (pressing) {
+				waiting = { message };
+			} else {
+				redraw(dispatch, message);
 				const shown = dictationEnded ? questionField()?.value : undefined;
 				if (shown !== undefined) {
 					now = update(now, { kind: "draft", question: shown }).workspace;
 				}
-			};
-			if (slides && page.startViewTransition !== undefined) {
-				page.startViewTransition(redraw);
-			} else {
-				redraw();
 			}
 		}
 		if (message.kind === "copied" && message.ok) {
@@ -557,6 +564,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			dispatch(shown(event.matches));
 		});
 	}
+	const release = (): void => {
+		pressing = false;
+		const owedDraw = waiting;
+		waiting = undefined;
+		if (owedDraw !== undefined && now !== drawn) {
+			redraw(dispatch, owedDraw.message);
+		}
+	};
 	owed = draw(root, now, dispatch, undefined, owed, seen, clock, drag);
 	const carriesFiles = (event: PageEvent): boolean => event.dataTransfer?.types.includes("Files") === true;
 	root.addEventListener("dragenter", (event) => {
@@ -584,6 +599,22 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			dispatch({ kind: "drop", paths: drops?.pathsOf(event.dataTransfer?.files) ?? [] });
 		}
 	});
+	root.addEventListener("mousedown", (event) => {
+		if ((event.button ?? 0) === 0) {
+			pressing = true;
+		}
+	});
+	root.addEventListener("mouseup", () => {
+		if (pressing) {
+			setTimeout(release, releaseWait);
+		}
+	});
+	root.addEventListener("click", () => {
+		if (pressing) {
+			release();
+		}
+	});
+	root.addEventListener("dragend", release);
 	root.addEventListener("pointerover", (event) => {
 		placePreview(event.target);
 	});

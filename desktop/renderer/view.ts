@@ -715,8 +715,16 @@ function typeOf(filename: string): string {
 	return filename.toLowerCase().endsWith(".pptx") ? "PPT" : "PDF";
 }
 
+function coverParts(firstPage: string): { title: string; rest: string } {
+	const text = firstPage.trim();
+	const sentence = /^(.*?[.!?])(?:\s+|$)/.exec(text)?.[1] ?? text;
+	return { title: sentence, rest: text.slice(sentence.length).trim() };
+}
+
 function coverPicture(unit: Unit, firstPage: string): Node {
-	return h("span", { class: `cover-page ${unit === "slide" ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: "cover-text" }, firstPage));
+	const kind = unit === "slide" ? "slides" : "pages";
+	const { title, rest } = coverParts(firstPage);
+	return h("span", { class: `cover-band ${kind}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${kind}` }, h("span", { class: "cover-heading" }, title), rest !== "" && h("span", { class: "cover-text" }, rest)));
 }
 
 function addedOn(addedAt: string | null, now: Workspace): string | undefined {
@@ -764,24 +772,34 @@ function progressCard(now: Workspace, step: ImportStep): Node {
 	return h(
 		"li",
 		{ class: `file-card loading${done ? " added" : ""}`, "aria-label": `${name}: ${state}` },
-		h("div", { class: "file-open" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: "cover-fill" })), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }))),
-		!done && press("Stop", { kind: "stop" }, { class: "icon-button small stop", "aria-label": `Stop adding ${name}`, "data-tip": "Stop adding", "data-press": "down", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14)),
+		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }))),
+		!done && press("Stop", { kind: "stop" }, { class: "icon-button small stop", "aria-label": `Stop adding ${name}`, "data-tip": "Stop adding", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14)),
 	);
+}
+
+function troubleNote(now: Workspace): Child {
+	const result = now.importing?.result;
+	return result !== undefined && result.shown !== "done" && status("trouble", result.message);
+}
+
+function subtitleStatus(now: Workspace, choosing: boolean): Child {
+	const summary = importSummary(now);
+	if (summary !== false) {
+		return h("span", {}, " \u00b7 ", summary);
+	}
+	return choosing && h("span", {}, " \u00b7 ", h("span", { class: "working", role: "status" }, "Choose PDF or PowerPoint files to add\u2026"));
 }
 
 function importSummary(now: Workspace): Child {
 	const result = now.importing?.result;
-	if (result === undefined) {
+	if (result?.shown !== "done") {
 		return false;
-	}
-	if (result.shown !== "done") {
-		return status("trouble", result.message);
 	}
 	const unchanged = (now.importing?.steps ?? []).filter(finishedWithNothingAdded).map((step) => step.file);
 	const added = result.files.filter((file) => file.imported && !unchanged.includes(file.file)).length;
 	const total = result.files.length;
 	const counts = `${String(added)} of ${String(total)} ${total === 1 ? "file" : "files"} added.`;
-	return status("note", result.stopped ? `Stopped. ${counts}` : counts);
+	return h("span", { class: "note", role: "status" }, result.stopped ? `Stopped. ${counts}` : counts);
 }
 
 function filesScreen(now: Workspace, className: string): Node {
@@ -804,11 +822,11 @@ function filesScreen(now: Workspace, className: string): Node {
 				h(
 					"div",
 					{ class: "files-head" },
-					h("div", {}, h("h2", {}, "Files"), h("p", { class: "muted" }, holding(files))),
+					h("div", { class: "files-title" }, h("h2", {}, "Files"), h("p", { class: "muted" }, holding(files), subtitleStatus(now, importing?.steps.length === 0 && result === undefined))),
 					press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files")),
 				),
-				h("div", { class: "files-status" }, importing?.steps.length === 0 && result === undefined && status("working", "Choose PDF or PowerPoint files to add\u2026"), importSummary(now)),
 				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), h("li", { class: "shelf-add" }, addTile)),
+				troubleNote(now),
 				problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems.map((step) => (step.step === "finished" ? fileRow(step.imported ? "unchanged" : "failed", step.file, step.message) : false))),
 				files.length === 0 && progress.length === 0 && importing === undefined && h("p", { class: "muted shelf-note" }, "PDF and PowerPoint files. Fathom reads them page by page. You can also drop them anywhere on this window."),
 			),
@@ -1333,9 +1351,9 @@ function homeScreen(now: Workspace): Node {
 					chatName(latest.chat),
 					{ kind: "chat", className: latest.className, conversation: latest.chat.number },
 					{ class: "resume", "aria-label": `Resume: ${chatName(latest.chat)}` },
-					swatch(latest.className),
-					h("span", { class: "resume-text" }, h("small", {}, "Pick up where you left off"), h("b", {}, chatName(latest.chat)), h("small", {}, [latest.className, counted(latest.chat.questions, "question"), ago(latest.chat.lastAskedAt, now)].filter((part) => part !== "").join(" \u00b7 "))),
-					icon("go", 16),
+					h("span", { class: "resume-tile", "aria-hidden": "true" }, icon("ask", 16)),
+					h("span", { class: "resume-text" }, h("b", {}, `Pick up ${latest.className}`), h("small", {}, [chatName(latest.chat), ago(latest.chat.lastAskedAt, now)].filter((part) => part !== "").join(" \u00b7 "))),
+					h("span", { class: "resume-go", "aria-hidden": "true" }, "Resume"),
 				);
 	return h(
 		"section",
@@ -1347,12 +1365,12 @@ function homeScreen(now: Workspace): Node {
 				"div",
 				{ class: "column wide" },
 				h("h2", { class: "page-title" }, none ? "Make your first class" : greeting(now)),
+				!none && names.length > 0 && h("p", { class: "home-sub" }, names.length === 1 ? "1 class" : `${String(names.length)} classes`),
 				now.classes === undefined && status("working", "Opening your library\u2026"),
 				now.classes !== undefined && now.classes.shown !== "classes" && status("trouble", now.classes.message),
 				none && h("p", { class: "muted" }, "A class holds the course files you study from, like Hydrology."),
 				resume,
 				homeDue(now),
-				!none && names.length > 0 && h("h3", { class: "section-title" }, "Your classes"),
 				h("ul", { class: "cards" }, ...names.map((name) => classCard(now, name)), h("li", { class: "class-card new" }, press("New class", { kind: "making", open: true }, { class: "card-open new-open" }, icon("plus", 18), h("span", { class: "card-name" }, "New class")))),
 			),
 		),
@@ -1387,7 +1405,7 @@ function placeOf(citation: Citation, source: SourceView | undefined): string {
 	const { first, last } = markedLines(source);
 	const lines = first === last ? `line ${String(first)}` : `lines ${String(first)}–${String(last)}`;
 	const span = Number.isFinite(first) ? ` · ${lines}` : "";
-	return `${source.unit} ${String(source.pageOrSlide)} of ${String(source.pageCount)}${span}`;
+	return `${source.unit === "slide" ? "Slide" : "Page"} ${String(source.pageOrSlide)} of ${String(source.pageCount)}${span}`;
 }
 
 function pagePicture(picture: SourcePicture, citation: Citation, unit: Unit): Node {
