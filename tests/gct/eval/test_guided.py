@@ -1,8 +1,8 @@
 """The guide questions (the plan's question 1) run through the stand-in model.
 
 The stand-in matches words and does not read, so nothing here says how well Claude guides. It
-proves the machinery: every question is guided through a hint, a second hint and a wrong try, and scored, and the scorer fails a
-hint that gives the answer away or is cited to the wrong page.
+proves the machinery: every question is guided through a hint, a second hint and a wrong try and
+scored, and the scorer fails a hint that gives the answer away or is cited to the wrong page.
 """
 
 from __future__ import annotations
