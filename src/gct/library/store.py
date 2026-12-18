@@ -691,7 +691,7 @@ class Library:
             raise UnknownDocumentError("That document is not in this class; refresh the list.")
         return str(row[0])
 
-    def cited_pages(self, class_id: str) -> set[tuple[str, int]]:
+    def pages_cited_once(self, class_id: str) -> set[tuple[str, int]]:
         with self._reading("The cited pages could not be read"):
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(

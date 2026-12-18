@@ -165,7 +165,7 @@ def test_a_version_5_library_is_upgraded_in_place_with_a_copy_and_old_files_have
         assert upgraded.document_added(hydrology_id) == {}
         [summary] = upgraded.list_conversations(hydrology_id)
         assert (summary.first_question, summary.title) == ("What is hydrology?", None)
-        assert upgraded.cited_pages(hydrology_id) == {("lecture-01.pdf", 1)}
+        assert upgraded.pages_cited_once(hydrology_id) == {("lecture-01.pdf", 1)}
         assert upgraded.documents_to_draw() == 1
         assert upgraded.picture_state("old-file") is None
 
@@ -246,7 +246,7 @@ def test_a_version_6_library_is_upgraded_in_place_and_keeps_its_pictures_and_mar
         assert upgraded.document_added(hydrology_id) == {}
         [summary] = upgraded.list_conversations(hydrology_id)
         assert (summary.first_question, summary.title) == ("What is hydrology?", None)
-        assert upgraded.cited_pages(hydrology_id) == {("lecture-01.pdf", 1)}
+        assert upgraded.pages_cited_once(hydrology_id) == {("lecture-01.pdf", 1)}
         upgraded.rename_conversation(hydrology_id, 1, "Water")
         assert upgraded.list_conversations(hydrology_id)[0].title == "Water"
 
@@ -433,11 +433,11 @@ def test_cited_pages_count_each_place_once_and_only_while_the_file_and_page_exis
         geology.id, _asked("C?", cites=(("lecture-01.pdf", 1),)), conversation=None
     )
 
-    assert library.cited_pages(hydrology.id) == {
+    assert library.pages_cited_once(hydrology.id) == {
         ("lecture-01.pdf", 2),
         ("lecture-01.pdf", 3),
         ("deck.pptx", 1),
     }
-    assert library.cited_pages(geology.id) == set()
+    assert library.pages_cited_once(geology.id) == set()
     library.delete_document(hydrology.id, lecture.id)
-    assert library.cited_pages(hydrology.id) == {("deck.pptx", 1)}
+    assert library.pages_cited_once(hydrology.id) == {("deck.pptx", 1)}

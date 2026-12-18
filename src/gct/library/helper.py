@@ -526,7 +526,7 @@ class Helper:
                     found,
                     library.list_documents(found.id),
                     library.document_added(found.id),
-                    len(library.cited_pages(found.id)),
+                    len(library.pages_cited_once(found.id)),
                 )
                 for found in library.list_classes()
             ]
