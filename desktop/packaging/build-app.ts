@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { appFolder, appNames, bundledModels, bundledPython, editionFile, type Edition } from "../install.ts";
-import { bundleIds, builtApp, editionFromArguments, putInPlace, repositoryRoot, trackedFiles, windowCode } from "./layout.ts";
+import { bundleIds, builtApp, editionFromArguments, putInPlace, repositoryRoot, runTests, trackedFiles, windowCode } from "./layout.ts";
 import { modelFolderRefusal } from "./model-folder.ts";
 
 const placeholderPrefix = "/install";
@@ -258,15 +258,14 @@ function build(edition: Edition): void {
 		compilePython(resources, stdlib);
 
 		step("Check the app before it replaces any earlier build");
-		execFileSync(
-			process.execPath,
-			[path.join(repositoryRoot, "checks", "run-tests.ts"), path.join(repositoryRoot, "desktop", "packaging", "prove-app.ts")],
-			{
-				cwd: repositoryRoot,
-				stdio: "inherit",
-				env: { ...process.env, GCT_BUILT_APP: stagedApp, GCT_BUILT_FROM: repositoryRoot, GCT_BUILD_TREES: staging },
-			},
-		);
+		const checks = runTests(repositoryRoot, path.join(repositoryRoot, "desktop", "packaging", "prove-app.ts"), {
+			GCT_BUILT_APP: stagedApp,
+			GCT_BUILT_FROM: repositoryRoot,
+			GCT_BUILD_TREES: staging,
+		});
+		if (checks !== 0) {
+			throw new Error("The new app failed its checks.");
+		}
 
 		step("Put the app in place");
 		putInPlace(stagedApp, final);

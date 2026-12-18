@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { scratchFolder } from "../../checks/scratch.ts";
 import { appFolder, appNames, editionFile, type Edition } from "../install.ts";
-import { builtApp, repositoryRoot } from "./layout.ts";
+import { builtApp, repositoryRoot, runTests } from "./layout.ts";
 
 const editions: Edition[] = ["app", "demo"];
 const longest = { timeout: 3_600_000 };
@@ -23,21 +23,11 @@ function build(checkout: string, edition: Edition): number | null {
 }
 
 function prove(checkout: string, edition: Edition, buildTrees: string[]): number | null {
-	const run = spawnSync(
-		process.execPath,
-		[path.join(checkout, "checks", "run-tests.ts"), path.join(checkout, "desktop", "packaging", "prove-app.ts")],
-		{
-			cwd: checkout,
-			stdio: "inherit",
-			env: {
-				...process.env,
-				GCT_BUILT_APP: builtApp(checkout, edition),
-				GCT_BUILT_FROM: checkout,
-				GCT_BUILD_TREES: buildTrees.join(path.delimiter),
-			},
-		},
-	);
-	return run.status;
+	return runTests(checkout, path.join(checkout, "desktop", "packaging", "prove-app.ts"), {
+		GCT_BUILT_APP: builtApp(checkout, edition),
+		GCT_BUILT_FROM: checkout,
+		GCT_BUILD_TREES: buildTrees.join(path.delimiter),
+	});
 }
 
 function shippedFiles(folderInApp: string): string[] {

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { appNames, type Edition } from "../install.ts";
@@ -31,6 +31,21 @@ export function isRuntimeWindowFile(file: string): boolean {
 
 export function windowCode(checkout: string): string[] {
 	return trackedFiles(checkout, "desktop").filter(isRuntimeWindowFile).sort();
+}
+
+export function runTests(
+	checkout: string,
+	testFile: string,
+	settings: Record<string, string>,
+	output: "inherit" | "ignore" = "inherit",
+): number | null {
+	const shell = Object.entries(process.env).filter(([name]) => name !== "NODE_TEST_CONTEXT");
+	const run = spawnSync(process.execPath, [path.join(checkout, "checks", "run-tests.ts"), testFile], {
+		cwd: checkout,
+		stdio: output,
+		env: { ...Object.fromEntries(shell), ...settings },
+	});
+	return run.status;
 }
 
 export function editionFromArguments(args: readonly string[]): Edition | undefined {

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../../checks/scratch.ts";
-import { editionFromArguments, isRuntimeWindowFile, putInPlace } from "./layout.ts";
+import { editionFromArguments, isRuntimeWindowFile, putInPlace, repositoryRoot, runTests } from "./layout.ts";
 
 test("the build makes the app with no arguments, the demo copy with --demo, and nothing else", () => {
 	assert.equal(editionFromArguments([]), "app");
@@ -49,4 +49,12 @@ test("when the new build cannot be moved in, the earlier build stays where it wa
 	});
 
 	assert.equal(readFileSync(path.join(earlier, "mark"), "utf8"), "earlier");
+});
+
+test("the app's checks still run, and still fail, when the build itself runs inside a test run", (t) => {
+	const failing = path.join(scratchFolder(t, "layout-"), "failing-check.ts");
+	writeFileSync(failing, 'import { test } from "node:test";\ntest("a check the app fails", () => {\n\tthrow new Error("the app failed this check");\n});\n');
+	assert.ok(process.env["NODE_TEST_CONTEXT"], "this test runs inside node's test runner");
+
+	assert.equal(runTests(repositoryRoot, failing, {}, "ignore"), 1);
 });
