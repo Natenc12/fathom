@@ -65,7 +65,7 @@ test("git ignores a library and its journal, so one cannot be staged by accident
 });
 
 test("git ignores the .work scratch folder, so a search model or window profile inside it cannot be staged by accident", () => {
-	const scratch = [".work/models/model.bin", ".work/lib.sqlite3", ".work/electron/Cookies"];
+	const scratch = [".work", ".work/models/model.bin", ".work/lib.sqlite3", ".work/electron/Cookies"];
 
 	const ignored = git("check-ignore", ...scratch).split("\n").filter((line) => line !== "");
 
