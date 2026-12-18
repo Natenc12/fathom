@@ -170,9 +170,12 @@ jobs:
     # after 15 minutes was cancelled ("not acquired by Runner of type hosted"), as this job and
     # `check` were. Every Apple silicon label, macos-15 included, waits for the same machines; the
     # Intel label is served from GitHub's other Macs. It stays on a Mac because the Python tests at
-    # the end need one; nothing it runs depends on the processor. The macOS major version is named
-    # in the label, so it changes only by a reviewed edit; GitHub still updates the image's tools
-    # and point releases on its own schedule.
+    # the end need one; nothing it runs depends on the processor. GitHub still updates the image's
+    # tools and point releases on its own schedule.
+    # This is the last Intel label: macOS 26 is Apple's last release for Intel Macs, and GitHub has
+    # said it stops offering Intel Macs after its macOS 15 image retires in fall 2027. When GitHub
+    # retires this label, the job goes back to an Apple silicon label and drops the two
+    # --no-install-package flags and the --no-sync below, which exist only for the Intel Mac.
     runs-on: macos-26-intel
     permissions:
       contents: read
