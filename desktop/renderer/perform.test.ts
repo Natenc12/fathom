@@ -31,6 +31,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		onAskStage: () => undefined,
 		listConversations: answer("listConversations"),
 		ask: answer("ask"),
+		guide: answer("guide"),
 		showConversation: answer("showConversation"),
 		openSource: answer("openSource"),
 		courseMap: answer("courseMap"),
@@ -132,4 +133,11 @@ test("map (review): every request the window can make is answered by exactly one
 		moreReview: "review:more",
 		addReview: "review:added",
 	});
+});
+
+test("guide me (brief): a guide request reaches the bridge with its move and earlier steps, and its reply comes back as a guided step", async () => {
+	const turns = [{ hint: "Look at page 3 [1].", question: "Which source?", said: null }];
+	const { seen, messages } = await perform({ call: "guide", className: "Hydrology", question: "What is base flow?", move: "hint", turns });
+	assert.deepEqual(seen, [{ method: "guide", args: ["Hydrology", "What is base flow?", "hint", turns] }]);
+	assert.deepEqual(messages, [{ kind: "guided", view: trouble("guide") }]);
 });

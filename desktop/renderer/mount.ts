@@ -106,7 +106,7 @@ function later(clock: Clock, ms: number, run: () => void): void {
 const svgTags = new Set(["svg", "g", "path", "circle", "rect", "line"]);
 const svgSpace = "http://www.w3.org/2000/svg";
 
-const clearedOnSend: Partial<Record<Message["kind"], string>> = { ask: "question", make: "name" };
+const clearedOnSend: Partial<Record<Message["kind"], string>> = { send: "question", make: "name" };
 
 const reviewStarts = new Set(["begin", "next", "end"]);
 

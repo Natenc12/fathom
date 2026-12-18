@@ -1798,6 +1798,98 @@ mark {
 	color: var(--t3);
 }
 
+.guide-card .guide-thread {
+	border-left: 1px solid var(--ln);
+	padding-left: 14px;
+}
+
+.guide-card .pips {
+	display: flex;
+	gap: 4px;
+	margin: 0 0 10px;
+}
+
+.guide-card .pips i {
+	width: 18px;
+	height: 3px;
+	border-radius: 2px;
+	background: var(--ln);
+}
+
+.guide-card .pips i.on {
+	background: var(--ac);
+}
+
+.guide-card .guide-past {
+	margin-bottom: 14px;
+}
+
+.guide-card .guide-past .choice {
+	opacity: 0.55;
+	pointer-events: none;
+}
+
+.guide-card .guide-past .choice.picked {
+	opacity: 1;
+	border-color: var(--ac);
+}
+
+.guide-card .guide-question {
+	margin: 10px 0 8px;
+	font-weight: 500;
+	color: var(--t1);
+}
+
+.choices {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-start;
+	gap: 6px;
+	margin: 0 0 4px;
+}
+
+.choice {
+	text-align: left;
+	padding: 8px 12px;
+	border: 1px solid var(--ln);
+	border-radius: 9px;
+	background: var(--sf);
+	color: var(--t1);
+	font-size: 13px;
+	line-height: 18px;
+	transition: border-color var(--fast) ease, background-color var(--fast) ease;
+}
+
+.choice:hover:not(:disabled) {
+	border-color: color-mix(in srgb, var(--ac) 40%, var(--ln));
+	background: var(--hv);
+}
+
+.choice:active:not(:disabled) {
+	background: var(--pz);
+}
+
+.choice.aside {
+	color: var(--t2);
+}
+
+.choice:disabled {
+	opacity: 0.6;
+}
+
+.guide-through {
+	font-size: 12px;
+}
+
+.acts .guide-act.quiet {
+	margin-left: auto;
+}
+
+.acts .guide-act:disabled,
+.acts .guide-through:disabled {
+	opacity: 0.5;
+}
+
 .map-screen {
 	flex: 1 1 0;
 	display: flex;

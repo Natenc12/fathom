@@ -73,7 +73,10 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "ask":
-			askPaced(() => tutor.ask(request.className, request.question, request.conversation), reply, timers);
+			askPaced(() => tutor.ask(request.className, request.question, request.conversation), reply, timers, (view) => ({ kind: "asked", view }));
+			return;
+		case "guide":
+			askPaced(() => tutor.guide(request.className, request.question, request.move, request.turns), reply, timers, (view) => ({ kind: "guided", view }));
 			return;
 		case "openSource":
 			void tutor.openSource(request.className, request.passageId).then((view) => {

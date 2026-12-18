@@ -95,6 +95,17 @@ def test_the_stand_in_recording_matches_the_committed_one_byte_for_byte(replies,
     assert "git add replies/standin.json" in out
 
 
+def test_the_guide_recording_matches_the_committed_one_byte_for_byte(replies, capsys):
+    assert command.main(["--stand-in", "--guide"]) == 0
+
+    assert (replies / "standin_guide.json").read_bytes() == (
+        COMMITTED.with_name("standin_guide.json").read_bytes()
+    )
+    out = capsys.readouterr().out
+    assert "Questions: 13, of which 13 are still to record." in out
+    assert "replies to the Guide me questions." in out
+
+
 def test_a_finished_recording_is_never_replaced_without_again(replies, monkeypatch, capsys):
     command.main(["--stand-in"])
     before = (replies / "standin.json").read_bytes()
