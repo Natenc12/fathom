@@ -17,7 +17,7 @@ from PIL import Image
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
 from gct.grounder.example import MADE_UP, check_answer
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
-from gct.library import cli, pictures
+from gct.library import cli, course_map, pictures
 from gct.library.ask import ask_example, example_exchange, exchange
 from gct.library.store import (
     Exchange,
@@ -93,6 +93,19 @@ class _Request:
         if value not in ("answer", "example", "practice"):
             raise _BadRequest("This request needs 'mode' to be answer, example or practice.")
         return str(value)
+
+    def numbers(self, name: str, *, most: int) -> list[int]:
+        value = self.fields.get(name)
+        if (
+            not isinstance(value, list)
+            or not all(isinstance(each, int) and not isinstance(each, bool) for each in value)
+            or any(each < 1 for each in value)
+            or len(value) > most
+        ):
+            raise _BadRequest(
+                f"This request needs {name!r} as a list of at most {most} whole numbers from 1 up."
+            )
+        return [int(each) for each in value]
 
     def number_or_none(self, name: str) -> int | None:
         return None if self.fields.get(name) is None else self.number(name)

@@ -40,6 +40,7 @@ export type {
 	ExampleBody,
 	ExampleMode,
 	ExamplePart,
+	Heard,
 	ImportedFile,
 	ImportProgress,
 	ImportStep,

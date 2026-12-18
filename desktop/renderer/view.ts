@@ -1,7 +1,7 @@
-import type { Citation, ExampleBody, ExamplePart, ImportStep, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { askingIn, cannotAsk, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, madeUp, modeNames, paletteResults, peekKey, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import type { Citation, ExampleBody, ExamplePart, ImportStep, MapFile, MapTopic, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
+import { askingIn, cannotAsk, chosenTopic, fileProgress, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicsOf, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, listeningNow, madeUp, modeNames, paletteResults, peekKey, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
-import type { AskMode, Message, Said, Tab, Workspace } from "./workspace.ts";
+import type { AskMode, Message, Placed, Said, Tab, Workspace } from "./workspace.ts";
 
 export interface Key {
 	message?: Message;
@@ -384,7 +384,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 			? [
 					exampleView(now, className, reply, reply.example, index, unsaved !== null),
 					reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
-					copyRow(now, className, index, reply),
+					actsRow(now, className, index, reply),
 					h("p", { class: "muted" }, `Written by ${reply.answeredBy}.`),
 				]
 			: [
@@ -425,7 +425,8 @@ function composer(now: Workspace, className: string): Node {
 		h("textarea", {
 			name: "question",
 			rows: "1",
-			placeholder: suggestion ?? (now.mode === "example" ? "Name a topic to see a solved example" : `Ask about ${className}`),
+			...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
+			placeholder: listeningNow(now) ? "" : (suggestion ?? (now.mode === "example" ? "Name a topic to see a solved example" : `Ask about ${className}`)),
 			"aria-label": "Your question",
 			"data-grow": "true",
 		}),

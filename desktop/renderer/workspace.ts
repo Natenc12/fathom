@@ -9,6 +9,7 @@ import type {
 	ConversationsView,
 	ConversationView,
 	ExampleMode,
+	Heard,
 	ImportProgress,
 	ImportStep,
 	ImportView,
@@ -176,6 +177,7 @@ export interface Workspace {
 	modes: boolean;
 	mode: AskMode;
 	worked: Readonly<Record<string, Worked>>;
+	voice: Voice | undefined;
 	hint: number;
 	peeks: Readonly<Record<string, SourceView>>;
 	talks: Readonly<Record<string, Talk>>;
@@ -214,6 +216,7 @@ export const opening: Workspace = {
 	modes: false,
 	mode: "answer",
 	worked: {},
+	voice: undefined,
 	hint: 0,
 	peeks: {},
 	talks: {},
@@ -340,6 +343,17 @@ export function workedOf(now: Workspace, className: string, reply: number): Work
 }
 
 export const modeNames: Record<AskMode, string> = { answer: "Answer now", example: "Worked example" };
+
+export function listeningNow(now: Workspace): boolean {
+	return now.voice?.phase === "starting" || now.voice?.phase === "listening";
+}
+
+export function wantsWords(now: Workspace, heard: Heard): boolean {
+	if (heard.heard !== "text") {
+		return false;
+	}
+	return now.voice?.phase === "listening" || (now.voice?.phase === "finishing" && heard.final);
+}
 
 export function cannotAsk(now: Workspace, className: string): boolean {
 	const talk = talkOf(now, className);
@@ -727,8 +741,8 @@ function updated(now: Workspace, message: Message): Step {
 			const mode: ExampleMode | null = now.mode === "example" ? "example" : null;
 			const asking = { className: chosen, question, stage: { stage: "searching" } as const, late: false, ...(mode === null ? {} : { mode }) };
 			return {
-				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false },
-				requests: [{ call: "ask", className: chosen, question, conversation, ...(mode === null ? {} : { mode }) }],
+				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, voice: undefined },
+				requests: [...(listeningNow(now) ? [{ call: "stopListening" } as const] : []), { call: "ask", className: chosen, question, conversation, ...(mode === null ? {} : { mode }) }],
 			};
 		}
 		case "mode":

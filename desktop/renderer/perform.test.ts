@@ -31,6 +31,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		onAskStage: () => undefined,
 		listConversations: answer("listConversations"),
 		ask: answer("ask"),
+		checkAnswer: answer("checkAnswer"),
 		showConversation: answer("showConversation"),
 		openSource: answer("openSource"),
 		courseMap: answer("courseMap"),
