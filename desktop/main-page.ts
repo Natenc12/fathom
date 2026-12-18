@@ -124,7 +124,12 @@ function guarded(call: PageCall): PageCall {
 	return (event, ...args) => (fromOurPage(event) ? call(event, ...args) : refused(notOurPage));
 }
 
-export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance): Record<string, PageCall> {
+export interface Voice {
+	start: () => Promise<void>;
+	stop: () => Promise<void>;
+}
+
+export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance, voice: Voice): Record<string, PageCall> {
 	const calls: Record<string, PageCall> = {
 		[channels.listClasses]: () => library.listClasses(),
 		[channels.addClass]: (_event, name) =>
@@ -170,6 +175,8 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 		[channels.look]: () => Promise.resolve(appearance.look()),
 		[channels.setLook]: (_event, choice) =>
 			isLookChoice(choice) ? Promise.resolve(appearance.set(choice)) : refused("The look needs light, dark or system."),
+		[channels.startListening]: () => voice.start(),
+		[channels.stopListening]: () => voice.stop(),
 	};
 	return Object.fromEntries(Object.entries(calls).map(([channel, call]) => [channel, guarded(call)]));
 }

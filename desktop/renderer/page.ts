@@ -30,6 +30,9 @@ if (root !== null) {
 	tutor.onCommand((command) => {
 		dispatch({ kind: "command", command });
 	});
+	tutor.onHeard((heard) => {
+		dispatch({ kind: "heard", heard });
+	});
 	tutor.onHelperStopped((message) => {
 		dispatch({ kind: "stopped", message });
 	});

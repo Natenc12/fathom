@@ -8,6 +8,7 @@ import type {
 	ClassesView,
 	ConversationsView,
 	ConversationView,
+	Heard,
 	ImportProgress,
 	ImportView,
 	LookChoice,
@@ -43,6 +44,9 @@ const status: Channels["status"] = "tutor:status";
 const command: Channels["command"] = "tutor:command";
 const look: Channels["look"] = "tutor:look";
 const setLook: Channels["setLook"] = "tutor:set-look";
+const startListening: Channels["startListening"] = "tutor:start-listening";
+const stopListening: Channels["stopListening"] = "tutor:stop-listening";
+const heard: Channels["heard"] = "tutor:heard";
 const bridgeName: typeof sharedBridgeName = "tutor";
 
 const bridge: TutorBridge = {
@@ -87,6 +91,13 @@ const bridge: TutorBridge = {
 			if (typeof message === "string") {
 				listener(message);
 			}
+		});
+	},
+	startListening: () => ipcRenderer.invoke(startListening) as Promise<void>,
+	stopListening: () => ipcRenderer.invoke(stopListening) as Promise<void>,
+	onHeard: (listener) => {
+		ipcRenderer.on(heard, (_event, what: Heard) => {
+			listener(what);
 		});
 	},
 };

@@ -176,6 +176,13 @@ export interface LookView {
 
 export type StatusView = { shown: "ready" } | Trouble;
 
+export type Heard =
+	| { heard: "listening" }
+	| { heard: "level"; level: number }
+	| { heard: "text"; text: string; final: boolean }
+	| { heard: "unavailable"; message: string }
+	| { heard: "stopped" };
+
 export type Command =
 	| "home"
 	| "search"
@@ -208,4 +215,7 @@ export interface TutorBridge {
 	courseMap: (className: string) => Promise<MapView>;
 	thumbnails: (className: string, file: string, pages: number[]) => Promise<ThumbnailsView>;
 	onHelperStopped: (listener: (message: string) => void) => void;
+	startListening: () => Promise<void>;
+	stopListening: () => Promise<void>;
+	onHeard: (listener: (heard: Heard) => void) => void;
 }

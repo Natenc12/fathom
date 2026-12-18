@@ -34,6 +34,14 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "looked", view });
 			});
 			return;
+		case "startListening":
+			void tutor.startListening().catch(() => {
+				reply({ kind: "heard", heard: { heard: "unavailable", message: "Voice input could not start. Try again, or type your question." } });
+			});
+			return;
+		case "stopListening":
+			void tutor.stopListening();
+			return;
 		case "courseMap":
 			void tutor.courseMap(request.className).then((view) => {
 				reply({ kind: "mapped", className: request.className, ticket: request.ticket, view });

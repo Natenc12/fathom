@@ -17,7 +17,7 @@ test("the window's runtime code ships, and its tests, test fixtures and the buil
 	for (const file of ["main.ts", "preload.ts", "renderer/index.html", "renderer/workspace.ts"]) {
 		assert.equal(isRuntimeWindowFile(file), true, file);
 	}
-	for (const file of ["install.test.ts", "renderer/workspace.test.ts", "renderer/fixtures/study.ts", "packaging/build-app.ts", "packaging/prove-app.ts"]) {
+	for (const file of ["install.test.ts", "renderer/workspace.test.ts", "renderer/fixtures/study.ts", "packaging/build-app.ts", "packaging/prove-app.ts", "speech/listen.swift", "speech/Info.plist"]) {
 		assert.equal(isRuntimeWindowFile(file), false, file);
 	}
 });

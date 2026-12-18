@@ -36,6 +36,9 @@ function standIn(seen: Seen[]): TutorBridge {
 		courseMap: answer("courseMap"),
 		thumbnails: answer("thumbnails"),
 		onHelperStopped: () => undefined,
+		startListening: answer("startListening"),
+		stopListening: answer("stopListening"),
+		onHeard: () => undefined,
 	};
 }
 

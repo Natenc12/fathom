@@ -22,7 +22,9 @@ import {
 	type Setup,
 } from "../install.ts";
 import { Helper, LibraryCalls, type HelperCommand } from "../main-helper.ts";
+import { listenerFile, speechFolder } from "../main-listen.ts";
 import { bundleProblems } from "./inspect.ts";
+import { usageKeys } from "./speech-build.ts";
 import { appConfig, builtApp, bundleIds, repositoryRoot, trackedFiles, windowCode } from "./layout.ts";
 
 const app = path.resolve(process.env["GCT_BUILT_APP"] ?? builtApp(repositoryRoot, "app"));
@@ -173,6 +175,14 @@ test(`${name} is Electron under its own name and identifier`, () => {
 	assert.ok(existsSync(path.join(app, "Contents", "Frameworks", "Electron Framework.framework")));
 });
 
+test(`${name} asks for the microphone and speech recognition in words, and carries its speech helper`, () => {
+	for (const key of usageKeys) {
+		assert.match(info(key), /never sent/, key);
+	}
+	const helper = path.join(resources, speechFolder, listenerFile);
+	assert.ok((statSync(helper).mode & 0o111) !== 0);
+});
+
 test("the app's window code is exactly what git tracks in desktop/, without tests, fixtures or the build", () => {
 	const shipped = filesIn(path.join(resources, appFolder));
 	const tracked = new Set(trackedFiles(builtFrom, "desktop"));
@@ -180,7 +190,7 @@ test("the app's window code is exactly what git tracks in desktop/, without test
 
 	assert.deepEqual(shipped, [...windowCode(builtFrom), ...appConfig].sort());
 	assert.deepEqual(
-		code.filter((file) => !tracked.has(file) || file.endsWith(".test.ts") || file.startsWith("packaging/") || file.includes("fixtures/")),
+		code.filter((file) => !tracked.has(file) || file.endsWith(".test.ts") || file.startsWith("packaging/") || file.startsWith("speech/") || file.includes("fixtures/")),
 		[],
 	);
 	assert.ok(code.includes("main.ts") && code.includes("preload.ts") && code.includes("renderer/index.html"), JSON.stringify(code));

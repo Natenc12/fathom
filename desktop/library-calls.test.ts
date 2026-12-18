@@ -352,7 +352,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the seventeen named calls, each on its own channel", async () => {
+test("the preload gives the page only the nineteen named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -388,12 +388,15 @@ test("the preload gives the page only the seventeen named calls, each on its own
 		"look",
 		"onAskStage",
 		"onCommand",
+		"onHeard",
 		"onHelperStopped",
 		"onImportProgress",
 		"openSource",
 		"setLook",
 		"showConversation",
+		"startListening",
 		"status",
+		"stopListening",
 		"thumbnails",
 	]);
 	assert.equal(await bridge["listClasses"]?.(), "answered");
@@ -409,6 +412,8 @@ test("the preload gives the page only the seventeen named calls, each on its own
 	await bridge["status"]?.();
 	await bridge["look"]?.();
 	await bridge["setLook"]?.("dark");
+	await bridge["startListening"]?.();
+	await bridge["stopListening"]?.();
 	assert.deepEqual(invoked, [
 		["tutor:list-classes"],
 		["tutor:add-class", "Hydrology"],
@@ -423,18 +428,23 @@ test("the preload gives the page only the seventeen named calls, each on its own
 		["tutor:status"],
 		["tutor:look"],
 		["tutor:set-look", "dark"],
+		["tutor:start-listening"],
+		["tutor:stop-listening"],
 	]);
 	const heard: unknown[] = [];
 	bridge["onImportProgress"]?.((progress: unknown) => heard.push(progress));
 	bridge["onAskStage"]?.((stage: unknown) => heard.push(stage));
 	bridge["onHelperStopped"]?.((message: unknown) => heard.push(message));
 	bridge["onCommand"]?.((name: unknown) => heard.push(name));
+	bridge["onHeard"]?.((what: unknown) => heard.push(what));
+	listened[channels.heard]?.({ sender: "main" }, { heard: "level", level: 0.5 });
 	listened[channels.command]?.({ sender: "main" }, "new-chat");
 	listened[channels.command]?.({ sender: "main" }, 7);
 	listened[channels.importProgress]?.({ sender: "main" }, { step: "started", file: "/a.pdf", batch: 7 });
 	listened[channels.askStage]?.({ sender: "main" }, { stage: "writing" });
 	listened[channels.helperStopped]?.({ sender: "main" }, "The tutor lost touch with your library.");
 	assert.deepEqual(heard, [
+		{ heard: "level", level: 0.5 },
 		"new-chat",
 		{ step: "started", file: "/a.pdf", batch: 7 },
 		{ stage: "writing" },
@@ -723,6 +733,7 @@ test("every page call is refused from any other page or with malformed arguments
 			},
 		},
 	});
+	const voiced: string[] = [];
 	const looks: LookChoice[] = [];
 	const appearance = {
 		look: (): LookView => ({ choice: "dark", shown: "dark" }),
@@ -731,7 +742,16 @@ test("every page call is refused from any other page or with malformed arguments
 			return { choice, shown: choice === "light" ? "light" : "dark" };
 		},
 	};
-	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve(["/a.pdf"]), appearance);
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve(["/a.pdf"]), appearance, {
+		start: () => {
+			voiced.push("start");
+			return Promise.resolve();
+		},
+		stop: () => {
+			voiced.push("stop");
+			return Promise.resolve();
+		},
+	});
 	const wellFormed: Record<string, unknown[]> = {
 		[channels.listClasses]: [],
 		[channels.addClass]: ["Hydrology"],
@@ -746,6 +766,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.status]: [],
 		[channels.look]: [],
 		[channels.setLook]: ["light"],
+		[channels.startListening]: [],
+		[channels.stopListening]: [],
 	};
 	const malformed: Record<string, unknown[]> = {
 		[channels.addClass]: [7],
@@ -772,12 +794,14 @@ test("every page call is refused from any other page or with malformed arguments
 	}
 	assert.deepEqual(helper.ops(), []);
 	assert.deepEqual(looks, []);
+	assert.deepEqual(voiced, []);
 
 	for (const [channel, call] of Object.entries(calls)) {
 		void call(from("tutor://app/"), ...(wellFormed[channel] ?? []));
 	}
 	await settled();
 	assert.deepEqual(looks, ["light"]);
+	assert.deepEqual(voiced, ["start", "stop"]);
 	assert.deepEqual(
 		helper.sent.map((each) => each.fields),
 		[
