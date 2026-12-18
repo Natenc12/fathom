@@ -17,8 +17,8 @@ function writePreload(): string {
 
 function openWindow(preload: string): BrowserWindow {
 	const window = new BrowserWindow({
-		width: 640,
-		height: 480,
+		width: 1100,
+		height: 760,
 		title: "Grounded Class Tutor",
 		webPreferences: {
 			preload,

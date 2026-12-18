@@ -279,6 +279,10 @@ function fileRow(kind: string, file: string, state: string): Node {
 	return h("li", { class: `file ${kind}` }, h("span", { class: "name" }, name), h("span", { class: "muted" }, state));
 }
 
+function finishedWithNothingAdded(step: ImportStep): boolean {
+	return step.step === "finished" && step.imported && step.length === null;
+}
+
 function importRow(step: ImportStep): Node {
 	switch (step.step) {
 		case "started":
@@ -286,22 +290,29 @@ function importRow(step: ImportStep): Node {
 		case "read":
 			return fileRow("importing", step.file, `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}`);
 		case "finished":
-			return step.imported ? fileRow("added", step.file, `Added · ${step.length ?? ""}`) : fileRow("failed", step.file, step.message);
+			if (step.imported && step.length !== null) {
+				return fileRow("added", step.file, `Added · ${step.length}`);
+			}
+			return fileRow(step.imported ? "unchanged" : "failed", step.file, step.message);
 	}
 }
 
-function summary(result: ImportView): Node {
+function summary(result: ImportView, steps: ImportStep[]): Node {
 	if (result.shown !== "done") {
 		return status("trouble", result.message);
 	}
-	const added = result.files.filter((file) => file.imported).length;
+	const unchanged = steps.filter(finishedWithNothingAdded).map((step) => step.file);
+	const added = result.files.filter((file) => file.imported && !unchanged.includes(file.file)).length;
 	const total = result.files.length;
 	return status("note", `${String(added)} of ${String(total)} ${total === 1 ? "file" : "files"} added.`);
 }
 
 function materials(files: ShownFile[], importing: Workspace["importing"]): Node {
 	const result = importing?.result;
-	const steps = importing?.steps.filter((step) => result === undefined || (step.step === "finished" && !step.imported)) ?? [];
+	const steps =
+		importing?.steps.filter(
+			(step) => result === undefined || (step.step === "finished" && !step.imported) || finishedWithNothingAdded(step),
+		) ?? [];
 	return h(
 		"section",
 		{ class: "materials", "aria-label": "Material" },
@@ -310,7 +321,7 @@ function materials(files: ShownFile[], importing: Workspace["importing"]): Node 
 			steps.length === 0 &&
 			h("p", { class: "empty" }, "No material yet. Add PDF or PowerPoint files and the tutor reads them, page by page."),
 		importing?.steps.length === 0 && result === undefined && status("working", "Choose PDF or PowerPoint files to add…"),
-		result && summary(result),
+		result && summary(result, importing.steps),
 	);
 }
 

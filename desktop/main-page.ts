@@ -14,6 +14,7 @@ export const notOurPage = "Only the tutor's own page may call the tutor.";
 const pageFiles: Record<string, { file: string; type: string; typescript: boolean }> = {
 	"/": { file: "renderer/index.html", type: "text/html", typescript: false },
 	"/page.ts": { file: "renderer/page.ts", type: "text/javascript", typescript: true },
+	"/mount.ts": { file: "renderer/mount.ts", type: "text/javascript", typescript: true },
 	"/workspace.ts": { file: "renderer/workspace.ts", type: "text/javascript", typescript: true },
 };
 
