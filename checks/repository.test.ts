@@ -51,7 +51,7 @@ test("the files AGENTS.md keeps out of git count as private: keys, .env files, l
 });
 
 test("a course folder's manifest and the project's own files do not count as private", () => {
-	for (const file of ["data/dogfood/religion/manifest.md", "README.md", "src/gct/library/store.py", "checks/weakened-tests.json"]) {
+	for (const file of ["data/dogfood/religion/manifest.md", "README.md", "src/gct/library/store.py", "eval/synthetic/replies/claude.json"]) {
 		assert.equal(isPrivate(file), false, file);
 	}
 });
