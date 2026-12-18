@@ -630,7 +630,7 @@ test("history (vision 6, #347): picking a class asks for that class's chats and 
 
 test("history (vision 6): a class with no saved chats says so and still offers a new chat, and a list the library cannot give shows its words", () => {
 	const empty = listed(inHydrology, given.hydrology, 1, { shown: "conversations", className: given.hydrology, conversations: [] });
-	assert.match(texts(only(withClass(view(empty), "quiet"))), /No chats yet/);
+	assert.match(texts(only(withClass(view(empty), "quiet"))), /No saved chats yet/);
 	newChat(view(empty));
 
 	const message = "The conversations could not be listed: the library file is locked by another program.";
@@ -683,6 +683,16 @@ test("sidebar (approved preview): a class shows how many chats it holds outside 
 	const reading = run(opened, clicked(first)).workspace;
 	assert.equal(view(reading).attrs["data-panel"], "open");
 	assert.equal(past(view(reading), 1).attrs["aria-current"], "page");
+});
+
+test("sidebar (approved preview): a chat not saved yet shows as New chat at the top of its class as the open row, and goes once its first answer is saved", () => {
+	const drafts = (workspace: Workspace): string[][] => withClass(view(workspace), "draft-row").map((each) => [texts(each), String(each.attrs["aria-current"])]);
+	assert.deepEqual(drafts(listedHydrology), [["New chat", "page"]]);
+	assert.match(texts(only(withClass(view(listedHydrology), "chats"))), /^New chat/);
+	assert.deepEqual(drafts(run(listedHydrology, { kind: "tab", tab: "files" }).workspace), [["New chat", "undefined"]]);
+	const saved = run(ask(listedHydrology, "What is quick flow?").workspace, { kind: "asked", view: given.answered({ ...given.twoParagraphs, question: "What is quick flow?" }, 4) }).workspace;
+	assert.deepEqual(drafts(saved), []);
+	assert.deepEqual(drafts(inConversation1()), []);
 });
 
 test("continue (vision 6): a follow-up in a reopened chat goes to that chat and joins it, and the list is asked for again once the answer is saved", () => {

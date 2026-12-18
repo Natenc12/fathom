@@ -219,7 +219,8 @@ kbd {
 .search,
 .nav-row,
 .class-toggle,
-.chat-row {
+.chat-row,
+.draft-row {
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -251,7 +252,8 @@ kbd {
 
 .nav-row:hover,
 .class-toggle:hover,
-.chat-row:hover {
+.chat-row:hover,
+.draft-row:hover {
 	background: var(--hv);
 	color: var(--t1);
 }
@@ -259,7 +261,9 @@ kbd {
 .nav-row[aria-current],
 .nav-row[aria-current]:hover,
 .chat-row[aria-current],
-.chat-row[aria-current]:hover {
+.chat-row[aria-current]:hover,
+.draft-row[aria-current],
+.draft-row[aria-current]:hover {
 	background: var(--sf);
 	color: var(--t1);
 	font-weight: 500;
@@ -374,7 +378,8 @@ kbd {
 	position: relative;
 }
 
-.chat-row {
+.chat-row,
+.draft-row {
 	height: 26px;
 	padding: 0 28px 0 30px;
 	font-size: 12.5px;

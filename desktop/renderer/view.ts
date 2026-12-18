@@ -92,6 +92,7 @@ function classTree(now: Workspace, name: string): Node {
 	const open = now.expanded[name] === true;
 	const chats = chatsOf(now, name);
 	const opened = talkOf(now, name).conversation;
+	const unsaved = name === now.chosen && opened === null;
 	const view = now.lists[name]?.view;
 	const held = askingIn(now, name) ? { disabled: "" } : {};
 	const row = h(
@@ -134,9 +135,15 @@ function classTree(now: Workspace, name: string): Node {
 			h(
 				"div",
 				{ class: "fold-inner" },
-				open && view?.shown === "conversations" && chats.length === 0 && h("p", { class: "quiet" }, "No chats yet"),
+				(unsaved || chats.length > 0) &&
+					h(
+						"ul",
+						{ class: "chats" },
+						unsaved && h("li", {}, press(chatTitle(now, name), { kind: "tab", tab: "ask" }, { class: "draft-row", "aria-label": `Chat: ${chatTitle(now, name)}`, ...(now.tab === "ask" ? { "aria-current": "page" } : {}) }, h("span", { class: "label" }, chatTitle(now, name)))),
+						...chats.map(chatRow),
+					),
+				open && view?.shown === "conversations" && chats.length === 0 && h("p", { class: "quiet" }, "No saved chats yet"),
 				open && view !== undefined && view.shown !== "conversations" && status("trouble", view.message),
-				chats.length > 0 && h("ul", { class: "chats" }, ...chats.map(chatRow)),
 			),
 		),
 	);
