@@ -311,6 +311,10 @@ function guideAsking(className: string, question: string): NonNullable<Workspace
 	return { className, question, stage: { stage: "searching" }, late: false, guide: true };
 }
 
+function stopsListening(now: Workspace): Request[] {
+	return listeningNow(now) ? [{ call: "stopListening" }] : [];
+}
+
 function guideStep(now: Workspace, className: string, guided: Guided, pending: { said: string | null }, move: GuideMove): Step {
 	const { step } = guided;
 	if (step === undefined) {
@@ -319,8 +323,8 @@ function guideStep(now: Workspace, className: string, guided: Guided, pending: {
 	const turns = [...guided.done, { hint: step.hint, question: step.question, said: pending.said }];
 	const guides = { ...now.guides, [className]: { ...guided, pending, failed: undefined } };
 	return {
-		workspace: { ...now, guides, asking: guideAsking(className, pending.said ?? "Another hint"), modes: false },
-		requests: [guideRequest(className, guided, move, turns)],
+		workspace: { ...now, guides, asking: guideAsking(className, pending.said ?? "Another hint"), modes: false, voice: undefined },
+		requests: [...stopsListening(now), guideRequest(className, guided, move, turns)],
 	};
 }
 
@@ -702,13 +706,6 @@ function fresh(now: Workspace, className: string): Step {
 	return known ? { workspace: base } : listing(base, className);
 }
 
-function quietVoice(before: Workspace, step: Step): Step {
-	if (!listeningNow(before) || step.workspace === before) {
-		return step;
-	}
-	return { workspace: { ...step.workspace, voice: undefined }, requests: [{ call: "stopListening" }, ...(step.requests ?? [])] };
-}
-
 function plainAsk(now: Workspace, className: string, question: string): Step {
 	const { conversation } = talkOf(now, className);
 	const asking = { className, question, stage: { stage: "searching" } as const, late: false };
@@ -809,8 +806,9 @@ function updated(now: Workspace, message: Message): Step {
 					returnTo: undefined,
 					modes: false,
 					tab: "ask",
+					voice: undefined,
 				},
-				requests: [guideRequest(chosen, started, "next", [])],
+				requests: [...stopsListening(now), guideRequest(chosen, started, "next", [])],
 			};
 		}
 		case "say": {
@@ -853,10 +851,10 @@ function updated(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			if (now.guides[chosen]?.step !== undefined) {
-				return quietVoice(now, updated(now, { kind: "say", text: question }));
+				return updated(now, { kind: "say", text: question });
 			}
 			if (now.mode === "guide") {
-				return quietVoice(now, updated(now, { kind: "guideStart", question }));
+				return updated(now, { kind: "guideStart", question });
 			}
 			return plainAsk(now, chosen, question);
 		}

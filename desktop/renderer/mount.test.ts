@@ -335,15 +335,23 @@ function heardFinal(text: string): Message {
 	return { kind: "heard", heard: { heard: "text", text, final: true } };
 }
 
-test("voice input (review): the helper's last words arriving just after Return do not refill the box with the question that was sent", () => {
-	const { dispatch, root } = startedListening("");
-	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
-	dispatch({ kind: "ask", question: questionBox(root) });
-	assert.equal(questionBox(root), "");
+test("voice input (review): the helper's last words arriving just after Return, or after Esc then Return, do not refill the box with the question that was sent, in Answer now and in Guide me", () => {
+	for (const mode of ["answer", "guide"] as const) {
+		for (const stopFirst of [false, true]) {
+			const { dispatch, root } = startedListening("");
+			dispatch({ kind: "mode", mode });
+			dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
+			if (stopFirst) {
+				dispatch({ kind: "unlisten" });
+			}
+			dispatch({ kind: "send", question: questionBox(root) });
+			assert.equal(questionBox(root), "", `${mode}, stopped first: ${String(stopFirst)}`);
 
-	dispatch(heardFinal("What is base flow?"));
+			dispatch(heardFinal("What is base flow?"));
 
-	assert.equal(questionBox(root), "");
+			assert.equal(questionBox(root), "", `${mode}, stopped first: ${String(stopFirst)}`);
+		}
+	}
 });
 
 test("voice input (review): words from a stopped session never reach another class's box, and a quick stop then start does not double them", () => {
