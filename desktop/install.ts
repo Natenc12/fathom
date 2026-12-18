@@ -76,6 +76,27 @@ function kindOf(target: string): "file" | "folder" | "link" | "other" | undefine
 	return found.isFile() ? "file" : "other";
 }
 
+export const sandboxElectronFolder = path.join(".work", "electron");
+
+export function sandboxUserData(codeFolder: string): string | undefined {
+	let folder = realOrNothing(codeFolder);
+	while (folder !== undefined) {
+		const marker = kindOf(path.join(folder, ".git"));
+		if (marker === "file") {
+			return path.join(folder, sandboxElectronFolder);
+		}
+		if (marker !== undefined) {
+			return undefined;
+		}
+		const parent = path.dirname(folder);
+		if (parent === folder) {
+			return undefined;
+		}
+		folder = parent;
+	}
+	return undefined;
+}
+
 export function developmentSetup(repositoryRoot: string, environment: Environment): Setup {
 	return {
 		name: appNames.app,

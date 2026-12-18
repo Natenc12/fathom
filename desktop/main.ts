@@ -10,6 +10,7 @@ import {
 	preparation,
 	prepared,
 	Refusal,
+	sandboxUserData,
 	type Setup,
 } from "./install.ts";
 import { chosenFiles, Helper, LibraryCalls } from "./main-helper.ts";
@@ -17,6 +18,11 @@ import { pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts
 import { channels } from "./preload-bridge.ts";
 
 const repositoryRoot = path.dirname(import.meta.dirname);
+
+const sandboxFolder = app.isPackaged ? undefined : sandboxUserData(repositoryRoot);
+if (sandboxFolder !== undefined) {
+	app.setPath("userData", sandboxFolder);
+}
 
 function writePreload(): string {
 	const folder = app.getPath("userData");

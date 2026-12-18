@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
@@ -10,6 +10,7 @@ import {
 	makeDemoFolders,
 	packagedSetup,
 	Refusal,
+	sandboxUserData,
 	type DemoCopy,
 } from "./install.ts";
 import { isNewUserWithNoLibrary } from "./main-helper.ts";
@@ -276,4 +277,47 @@ test("a demo app that macOS opened from a temporary place, or that sits outside 
 		() => packagedSetup(loose, {}, someonesHome),
 		(error: unknown) => error instanceof Refusal && error.message.includes("is not inside an app bundle"),
 	);
+});
+
+function gitMarker(folder: string, kind: "file" | "folder"): void {
+	mkdirSync(folder, { recursive: true });
+	if (kind === "file") {
+		writeFileSync(path.join(folder, ".git"), "gitdir: /elsewhere/.git/worktrees/x\n");
+	} else {
+		mkdirSync(path.join(folder, ".git"));
+	}
+}
+
+test("code inside a test copy (a git worktree) keeps Electron's folder inside that copy's .work", (t) => {
+	const root = realpathSync(scratchFolder(t, "sandbox-"));
+	const copy = path.join(root, "any-name-at-all");
+	gitMarker(copy, "file");
+	const code = path.join(copy, "desktop");
+	mkdirSync(code);
+	assert.equal(sandboxUserData(code), path.join(copy, ".work", "electron"));
+});
+
+test("code inside an owner checkout (a real .git folder) leaves Electron's folder alone", (t) => {
+	const root = realpathSync(scratchFolder(t, "checkout-"));
+	gitMarker(root, "folder");
+	const code = path.join(root, "desktop");
+	mkdirSync(code);
+	assert.equal(sandboxUserData(code), undefined);
+});
+
+test("a test copy nested inside an owner checkout counts as the test copy", (t) => {
+	const root = realpathSync(scratchFolder(t, "nested-"));
+	gitMarker(root, "folder");
+	const copy = path.join(root, "copies", "ticket");
+	gitMarker(copy, "file");
+	const code = path.join(copy, "desktop");
+	mkdirSync(code);
+	assert.equal(sandboxUserData(code), path.join(copy, ".work", "electron"));
+});
+
+test("code with no git folder above it leaves Electron's folder alone", (t) => {
+	const root = realpathSync(scratchFolder(t, "loose-"));
+	const code = path.join(root, "desktop");
+	mkdirSync(code);
+	assert.equal(sandboxUserData(code), undefined);
 });
