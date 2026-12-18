@@ -849,8 +849,8 @@ function reviewStart(now: Workspace, className: string): Node {
 function pips(session: ReviewSession): Node {
 	return h(
 		"div",
-		{ class: "pip-strip", role: "img", "aria-label": `Question ${String(session.at + 1)} of ${String(session.cards.length)}` },
-		...session.cards.map((_card, at) => {
+		{ class: "pip-strip", role: "img", "aria-label": `Question ${String(session.at + 1)} of ${String(session.total)}` },
+		...Array.from({ length: Math.max(session.total, session.cards.length) }, (_none, at) => at).map((at) => {
 			const outcome = session.results[at];
 			return h("i", { class: outcome === "remembered" ? "ok" : outcome === "missed" ? "no" : at === session.at ? "cur" : "" });
 		}),
@@ -863,9 +863,9 @@ function questionCard(session: ReviewSession): Node | false {
 		return false;
 	}
 	const { graded, phase } = session;
-	const graded_ = phase === "graded" && graded !== undefined;
+	const graded_ = (phase === "graded" || phase === "writing") && graded !== undefined;
 	const citation = { number: 0, passageId: card.passageId, file: card.file, unit: card.unit, pageOrSlide: card.pageOrSlide };
-	const last = session.at + 1 >= session.cards.length;
+	const last = session.at + 1 >= session.total;
 	const field = withBehaviour(
 		h("textarea", {
 			name: "answer",
@@ -886,7 +886,9 @@ function questionCard(session: ReviewSession): Node | false {
 				press(`${graded.file}, ${graded.unit} ${String(graded.pageOrSlide)}`, { kind: "showPage", citation }, { class: "source-card", "aria-label": `Show ${graded.file}, ${graded.unit} ${String(graded.pageOrSlide)}` }, h("span", { class: `cover-thumb ${graded.unit === "slide" ? "slides" : ""}`.trim() }, icon("page", 12)), h("span", { class: "label" }, h("b", {}, graded.file), h("span", { class: "place" }, ` · ${graded.unit} ${String(graded.pageOrSlide)}`))),
 			)
 		: false;
-	const actions = graded_
+	const actions = phase === "writing"
+		? h("div", { class: "q-actions" }, h("p", { class: "waiting", role: "status", "data-enter": `writing-${String(session.ticket)}-${String(card.id)}`, "data-enter-delay": "200" }, "Writing the next question…"))
+		: graded_
 		? h(
 				"div",
 				{ class: "q-actions" },
@@ -922,7 +924,7 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 	const empty = total === 0;
 	const summary = empty
 		? (session.message ?? "There is nothing to review in this class yet.")
-		: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`}`;
+		: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`}${session.message === undefined ? "" : ` Stopped early: ${sentence(session.message)}`}`;
 	return h(
 		"div",
 		{ class: "done", "data-enter": `done-${String(session.ticket)}` },
@@ -962,7 +964,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 				"div",
 				{ class: "r-top" },
 				pips(session),
-				h("span", { class: "r-count" }, `${String(session.at + 1)} of ${String(session.cards.length)}`),
+				h("span", { class: "r-count" }, `${String(session.at + 1)} of ${String(session.total)}`),
 				iconButton("close", "End review  Esc", { kind: "review", message: { kind: "end" } }, { "aria-label": "End review", ...(busy(session) ? { disabled: "" } : {}) }),
 			),
 			questionCard(session),

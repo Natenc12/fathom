@@ -111,19 +111,28 @@ def test_the_check_quotes_the_page_and_falls_back_to_the_answer_when_the_quote_i
     assert isinstance(check(PAGE, "Q?", SENTENCE, "85", unclear), Unchecked)
 
 
-def test_a_session_tops_up_to_the_daily_amount_from_the_class_pages(
+def test_a_session_starts_with_one_written_question_and_writes_the_rest_one_at_a_time(
     hydrology: tuple[Library, str],
 ):
     library, class_id = hydrology
     started = session.start(library, class_id, StandInGeneration(), "stand-in", TODAY)
 
-    assert started.written == DAILY_QUESTIONS == len(started.questions)
+    assert len(started.questions) == 1
+    assert started.total == DAILY_QUESTIONS
     assert started.trouble is None
-    assert {each.file for each in started.questions} == {
+
+    questions = list(started.questions)
+    for _ in range(DAILY_QUESTIONS - 1):
+        found = session.more(library, class_id, StandInGeneration(), "stand-in", TODAY)
+        assert found.question is not None
+        questions.append(found.question)
+
+    assert len(questions) == DAILY_QUESTIONS
+    assert {each.file for each in questions} == {
         "Lecture 07 Groundwater.pdf",
         "HYD210 Syllabus.pdf",
     }
-    for each in started.questions:
+    for each in questions:
         page = [
             p.text
             for p in library.document_pages(
@@ -134,15 +143,14 @@ def test_a_session_tops_up_to_the_daily_amount_from_the_class_pages(
         assert each.reference in " ".join(page[0].split())
 
     again = session.start(library, class_id, StandInGeneration(), "stand-in", TODAY)
-    assert [each.id for each in again.questions] == [each.id for each in started.questions]
-    assert again.written == 0
+    assert [each.id for each in again.questions] == [each.id for each in questions]
 
 
 def test_a_class_without_files_has_nothing_to_review(tmp_path):
     with Library(tmp_path / "tutor.sqlite3") as library:
         empty = library.create_class("Geology")
         started = session.start(library, empty.id, StandInGeneration(), "stand-in", TODAY)
-    assert (started.questions, started.written, started.trouble) == ([], 0, None)
+    assert (started.questions, started.total, started.trouble) == ([], 0, None)
 
 
 def test_when_nothing_can_be_written_the_session_says_why(hydrology: tuple[Library, str]):
@@ -157,9 +165,12 @@ def test_answering_reschedules_and_the_overview_counts_what_is_due(
     hydrology: tuple[Library, str],
 ):
     library, class_id = hydrology
+    session.start(library, class_id, StandInGeneration(), "stand-in", TODAY)
+    for _ in range(DAILY_QUESTIONS - 1):
+        session.more(library, class_id, StandInGeneration(), "stand-in", TODAY)
     started = session.start(library, class_id, StandInGeneration(), "stand-in", TODAY)
     [first, second, *rest] = started.questions
-    assert hydrology_overview(library).due == len(started.questions)
+    assert hydrology_overview(library).due == len(started.questions) == DAILY_QUESTIONS
 
     remembered = session.answer(
         library,
@@ -249,3 +260,10 @@ def test_a_version_6_library_gains_review_and_keeps_its_classes(
         assert [each.name for each in upgraded.list_classes()] == ["Hydrology"]
         assert upgraded.check() == []
         assert upgraded.review_overviews(TODAY)[0].due == 0
+
+
+def test_more_says_why_when_no_further_question_can_be_written(hydrology: tuple[Library, str]):
+    library, class_id = hydrology
+    found = session.more(library, class_id, Scripted(*["UNWRITABLE"] * 40), "scripted", TODAY)
+    assert found.question is None
+    assert found.trouble == "the passage holds nothing worth asking"

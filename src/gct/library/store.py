@@ -1076,14 +1076,14 @@ class Library:
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
                 "SELECT stable_id, document_id, filename, page_or_slide, text, ordinal FROM ("
-                "SELECT passages.stable_id, documents.id AS document_id, documents.filename, "
-                "passages.page_or_slide, passages.text, passages.ordinal, "
+                "SELECT passages.id, passages.stable_id, documents.id AS document_id, "
+                "documents.filename, passages.page_or_slide, passages.text, passages.ordinal, "
                 "row_number() OVER (PARTITION BY documents.id ORDER BY "
                 "passages.page_or_slide, passages.ordinal) AS place FROM passages "
                 "JOIN documents ON documents.id = passages.document_id "
-                "WHERE documents.class_id = ? AND length(passages.text) >= 80 AND "
-                "passages.id NOT IN (SELECT passage_id FROM review_questions "
-                "WHERE class_id = ?)) ORDER BY place, filename LIMIT ?",
+                "WHERE documents.class_id = ? AND length(passages.text) >= 80) "
+                "WHERE id NOT IN (SELECT passage_id FROM review_questions "
+                "WHERE class_id = ?) ORDER BY place, filename LIMIT ?",
                 (class_id, class_id, limit),
             ).fetchall()
         return [Passage(*row) for row in rows]

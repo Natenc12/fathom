@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ReviewCard, ReviewClass, ReviewResultView } from "./contract.ts";
+import type { ReviewCard, ReviewClass, ReviewMoreView, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -100,7 +100,7 @@ function started(from: Workspace, where: "tab" | "chat"): Workspace {
 	assert.ok(ticket !== undefined, "beginning asked the helper for no questions");
 	return run(begun.workspace, {
 		kind: "review",
-		message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards: [first, second], trouble: null } },
+		message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards: [first], total: 2, trouble: null } },
 	}).workspace;
 }
 
@@ -146,7 +146,12 @@ test("Review session (brief): one question at a time with progress, Check with t
 	assert.match(texts(feedback), /watershed-notes\.pdf · page 3$/);
 	assert.equal(only(withClass(feedback, "source-card")).click?.kind, "showPage");
 
-	const next = run(graded.workspace, clicked(button(view(graded.workspace), "Next")));
+	const writing = graded.requests.flatMap((each) => (each.call === "moreReview" ? [each] : []));
+	assert.deepEqual(writing, [{ call: "moreReview", className: given.hydrology, ticket: writing[0]?.ticket ?? -1 }]);
+	assert.equal(withClass(view(graded.workspace), "pip-strip")[0]?.children.length, 2);
+	const arrived = run(graded.workspace, { kind: "review", message: { kind: "more", ticket: writing[0]?.ticket ?? -1, view: { shown: "more", className: given.hydrology, card: second, trouble: null } } });
+	assert.equal(arrived.workspace.review.session?.phase, "graded");
+	const next = run(arrived.workspace, clicked(button(view(arrived.workspace), "Next")));
 	assert.equal(texts(only(withClass(view(next.workspace), "r-count"))), "2 of 2");
 	const second2 = run(next.workspace, { kind: "review", message: { kind: "answer", answer: null } });
 	const missed = run(second2.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(second2.requests), view: result(second, "missed", 1) } });
@@ -191,7 +196,7 @@ test("Quiz me (brief): the Ask mode menu puts the same question card in the chat
 	assert.equal(quiz.workspace.mode, "quiz");
 	assert.equal(quiz.workspace.tab, "ask");
 	assert.deepEqual(quiz.requests, [{ call: "startReview", className: given.hydrology, ticket: 1 }]);
-	const asking = run(quiz.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [first], trouble: null } } }).workspace;
+	const asking = run(quiz.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [first], total: 1, trouble: null } } }).workspace;
 	assert.equal(only(withClass(view(asking), "quiz")).children.length, 1);
 	assert.equal(texts(only(nodes(only(withClass(view(asking), "quiz")), (each) => each.tag === "h3"))), first.question);
 	assert.equal(withClass(view(asking), "composer").length, 1);
@@ -245,7 +250,7 @@ test("Quiz me (review fix): it starts a chat quiz even when a Review-tab session
 	assert.equal(quiz.workspace.review.session?.where, "chat");
 	assert.deepEqual(quiz.requests, [{ call: "startReview", className: given.hydrology, ticket: 2 }]);
 
-	const asking = run(quiz.workspace, { kind: "review", message: { kind: "started", ticket: 2, view: { shown: "started", className: given.hydrology, cards: [first], trouble: null } } }).workspace;
+	const asking = run(quiz.workspace, { kind: "review", message: { kind: "started", ticket: 2, view: { shown: "started", className: given.hydrology, cards: [first], total: 1, trouble: null } } }).workspace;
 	const again = run(asking, { kind: "mode", mode: "quiz" });
 	assert.deepEqual(again.requests, []);
 	assert.equal(again.workspace.review.session?.where, "chat");
@@ -268,4 +273,52 @@ test("Next does nothing until the answer has been graded", () => {
 	const early = run(asking, { kind: "review", message: { kind: "next" } });
 	assert.equal(early.workspace, asking);
 	assert.deepEqual(early.requests, []);
+});
+
+function afterFirstAnswer(): { workspace: Workspace; more: number } {
+	const asking = started(onReview.workspace, "tab");
+	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
+	const graded = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(first, "remembered", 3) } });
+	const more = graded.requests.flatMap((each) => (each.call === "moreReview" ? [each.ticket] : []))[0];
+	assert.ok(more !== undefined, "grading the first answer did not ask for the next question");
+	return { workspace: graded.workspace, more };
+}
+
+test("first question once written, each next written after an answer: Next waits with a line until the question arrives, then shows it", () => {
+	const { workspace, more } = afterFirstAnswer();
+	const waiting = run(workspace, clicked(button(view(workspace), "Next")));
+	assert.equal(waiting.workspace.review.session?.phase, "writing");
+	assert.equal(texts(only(withClass(view(waiting.workspace), "waiting"))), "Writing the next question…");
+	assert.deepEqual(withClass(view(waiting.workspace), "q-actions").flatMap((each) => nodes(each, (node) => node.tag === "button")), []);
+	assert.deepEqual(run(waiting.workspace, { kind: "review", message: { kind: "next" } }).requests, []);
+
+	const arrived = run(waiting.workspace, { kind: "review", message: { kind: "more", ticket: more, view: { shown: "more", className: given.hydrology, card: second, trouble: null } } });
+	assert.equal(arrived.workspace.review.session?.phase, "asking");
+	assert.equal(texts(only(withClass(view(arrived.workspace), "r-count"))), "2 of 2");
+	assert.equal(texts(only(nodes(view(arrived.workspace), (each) => each.tag === "h3"))), second.question);
+	assert.deepEqual(withClass(view(arrived.workspace), "waiting"), []);
+});
+
+test("a question that cannot be written ends the review early with the reason, whether the student is waiting or not", () => {
+	const { workspace, more } = afterFirstAnswer();
+	const none: ReviewMoreView = { shown: "more", className: given.hydrology, card: null, trouble: "the passage holds nothing worth asking" };
+	const waiting = run(workspace, clicked(button(view(workspace), "Next")));
+	const early = run(waiting.workspace, { kind: "review", message: { kind: "more", ticket: more, view: none } });
+	assert.equal(early.workspace.review.session?.phase, "done");
+	assert.match(texts(only(withClass(view(early.workspace), "done"))), /^Done for today1 remembered\..* Stopped early: the passage holds nothing worth asking\./);
+	assert.deepEqual(early.requests, [{ call: "reviewOverview" }]);
+
+	const quiet = run(workspace, { kind: "review", message: { kind: "more", ticket: more, view: { shown: "problem", message: "The tutor could not write the next question." } } });
+	assert.equal(texts(button(view(quiet.workspace), "See how it went")), "See how it went↵");
+	const done = run(quiet.workspace, clicked(button(view(quiet.workspace), "See how it went")));
+	assert.equal(done.workspace.review.session?.phase, "done");
+	assert.match(texts(only(withClass(view(done.workspace), "done"))), / Stopped early: The tutor could not write the next question\./);
+});
+
+test("a next question that arrives after the review was ended or restarted is dropped", () => {
+	const { workspace, more } = afterFirstAnswer();
+	const ended = run(workspace, { kind: "review", message: { kind: "end" } }).workspace;
+	const late = run(ended, { kind: "review", message: { kind: "more", ticket: more, view: { shown: "more", className: given.hydrology, card: second, trouble: null } } });
+	assert.equal(late.workspace.review.session, undefined);
+	assert.deepEqual(late.requests, []);
 });

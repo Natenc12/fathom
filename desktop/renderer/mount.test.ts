@@ -392,7 +392,7 @@ test("keys (review fix): Cmd-Enter still sends a question from the Ask box and t
 		message: {
 			kind: "started",
 			ticket,
-			view: { shown: "started", className: given.hydrology, trouble: null, cards: [{ id: 5, question: "Q?", file: "a.pdf", unit: "page", pageOrSlide: 1, passageId: "p-1" }] },
+			view: { shown: "started", className: given.hydrology, trouble: null, total: 1, cards: [{ id: 5, question: "Q?", file: "a.pdf", unit: "page", pageOrSlide: 1, passageId: "p-1" }] },
 		},
 	});
 	const answer = root.querySelector('[name="answer"]');

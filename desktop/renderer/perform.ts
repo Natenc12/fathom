@@ -100,6 +100,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "review", message: { kind: "graded", ticket: request.ticket, view } });
 			});
 			return;
+		case "moreReview":
+			void tutor.moreReview(request.className).then((view) => {
+				reply({ kind: "review", message: { kind: "more", ticket: request.ticket, view } });
+			});
+			return;
 		case "addReview":
 			void tutor.addReview(request.className, request.passageId).then((view) => {
 				reply({ kind: "review", message: { kind: "added", passageId: request.passageId, view } });

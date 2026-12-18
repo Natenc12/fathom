@@ -27,6 +27,7 @@ import type {
 	ReviewCard,
 	ReviewClass,
 	ReviewDay,
+	ReviewMoreView,
 	ReviewOverviewView,
 	ReviewResultView,
 	ReviewStartView,
@@ -515,9 +516,21 @@ function reviewStartView(outcome: Outcome): ReviewStartView {
 	const result = answered(outcome);
 	const className = result?.["class"];
 	const cards = shownList(result?.["questions"], reviewCard);
+	const total = result?.["total"];
 	const trouble = result?.["trouble"];
-	return isText(className) && cards !== undefined && isTextOrNull(trouble)
-		? { shown: "started", className, cards, trouble }
+	return isText(className) && cards !== undefined && isWholeNumber(total) && isTextOrNull(trouble)
+		? { shown: "started", className, cards, total, trouble }
+		: failed(outcome);
+}
+
+function reviewMoreView(outcome: Outcome): ReviewMoreView {
+	const result = answered(outcome);
+	const className = result?.["class"];
+	const found = result?.["question"];
+	const card = found === null ? null : reviewCard(found);
+	const trouble = result?.["trouble"];
+	return isText(className) && card !== undefined && isTextOrNull(trouble)
+		? { shown: "more", className, card, trouble }
 		: failed(outcome);
 }
 
@@ -681,6 +694,10 @@ export class LibraryCalls {
 
 	async startReview(className: string): Promise<ReviewStartView> {
 		return reviewStartView(await this.#helper.request({ op: "review-start", class: className }));
+	}
+
+	async moreReview(className: string): Promise<ReviewMoreView> {
+		return reviewMoreView(await this.#helper.request({ op: "review-more", class: className }));
 	}
 
 	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {

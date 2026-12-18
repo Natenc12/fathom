@@ -39,6 +39,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		startReview: answer("startReview"),
 		checkReview: answer("checkReview"),
 		addReview: answer("addReview"),
+		moreReview: answer("moreReview"),
 		onHelperStopped: () => undefined,
 		startListening: answer("startListening"),
 		stopListening: answer("stopListening"),

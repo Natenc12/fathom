@@ -198,7 +198,11 @@ export interface ReviewCard {
 }
 
 export type ReviewStartView =
-	| { shown: "started"; className: string; cards: ReviewCard[]; trouble: string | null }
+	| { shown: "started"; className: string; cards: ReviewCard[]; total: number; trouble: string | null }
+	| Trouble;
+
+export type ReviewMoreView =
+	| { shown: "more"; className: string; card: ReviewCard | null; trouble: string | null }
 	| Trouble;
 
 export type ReviewOutcome = "remembered" | "missed";
@@ -271,6 +275,7 @@ export interface TutorBridge {
 	thumbnails: (className: string, file: string, pages: number[]) => Promise<ThumbnailsView>;
 	reviewOverview: () => Promise<ReviewOverviewView>;
 	startReview: (className: string) => Promise<ReviewStartView>;
+	moreReview: (className: string) => Promise<ReviewMoreView>;
 	checkReview: (className: string, question: number, answer: string | null) => Promise<ReviewResultView>;
 	addReview: (className: string, passageId: string) => Promise<ReviewAddView>;
 	onHelperStopped: (listener: (message: string) => void) => void;

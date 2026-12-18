@@ -15,7 +15,13 @@ SPARE_PASSAGES = 4
 @dataclass(frozen=True)
 class Started:
     questions: list[ReviewQuestion]
-    written: int
+    total: int
+    trouble: str | None
+
+
+@dataclass(frozen=True)
+class Next:
+    question: ReviewQuestion | None
     trouble: str | None
 
 
@@ -34,6 +40,33 @@ class Added:
     trouble: str | None
 
 
+def _write_one(
+    library: Library,
+    class_id: str,
+    generator: Generation,
+    written_by: str,
+    today: date,
+) -> Next:
+    trouble: str | None = None
+    for passage in library.passages_to_ask_about(class_id, SPARE_PASSAGES + 1):
+        drafted = write(passage.text, generator)
+        if isinstance(drafted, Unwritten):
+            trouble = drafted.reason
+            continue
+        saved, created = library.add_review_question(
+            class_id,
+            passage.id,
+            question=drafted.question,
+            reference=drafted.reference,
+            written_by=written_by,
+            source="pages",
+            today=today,
+        )
+        if created:
+            return Next(saved, None)
+    return Next(None, trouble)
+
+
 def start(
     library: Library,
     class_id: str,
@@ -43,30 +76,25 @@ def start(
     daily: int = DAILY_QUESTIONS,
 ) -> Started:
     questions = library.due_review_questions(class_id, today, daily)
-    wanted = daily - len(questions)
-    written = 0
     trouble: str | None = None
-    if wanted > 0:
-        for passage in library.passages_to_ask_about(class_id, wanted + SPARE_PASSAGES):
-            if written == wanted:
-                break
-            drafted = write(passage.text, generator)
-            if isinstance(drafted, Unwritten):
-                trouble = drafted.reason
-                continue
-            saved, created = library.add_review_question(
-                class_id,
-                passage.id,
-                question=drafted.question,
-                reference=drafted.reference,
-                written_by=written_by,
-                source="pages",
-                today=today,
-            )
-            if created:
-                questions.append(saved)
-                written += 1
-    return Started(questions, written, None if questions else trouble)
+    if not questions:
+        first = _write_one(library, class_id, generator, written_by, today)
+        trouble = first.trouble
+        if first.question is not None:
+            questions.append(first.question)
+    askable = len(library.passages_to_ask_about(class_id, daily - len(questions)))
+    total = min(daily, len(questions) + askable) if questions else 0
+    return Started(questions, total, None if questions else trouble)
+
+
+def more(
+    library: Library,
+    class_id: str,
+    generator: Generation,
+    written_by: str,
+    today: date,
+) -> Next:
+    return _write_one(library, class_id, generator, written_by, today)
 
 
 def add(

@@ -85,6 +85,7 @@ type Library = Pick<
 	| "status"
 	| "reviewOverview"
 	| "startReview"
+	| "moreReview"
 	| "checkReview"
 	| "addReview"
 >;
@@ -179,6 +180,8 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 		[channels.reviewOverview]: () => library.reviewOverview(),
 		[channels.startReview]: (_event, className) =>
 			isText(className) ? library.startReview(className) : refused("A review needs a class name."),
+		[channels.moreReview]: (_event, className) =>
+			isText(className) ? library.moreReview(className) : refused("A review needs a class name."),
 		[channels.checkReview]: (_event, className, question, answer) =>
 			isText(className) && isConversation(question) && (answer === null || isText(answer))
 				? library.checkReview(className, question, answer)

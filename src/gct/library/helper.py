@@ -55,6 +55,7 @@ OPERATIONS = (
     "thumbnails",
     "review",
     "review-start",
+    "review-more",
     "review-check",
     "review-add",
 )
@@ -201,6 +202,7 @@ class Helper:
             "thumbnails": self._thumbnails,
             "review": self._review,
             "review-start": self._review_start,
+            "review-more": self._review_more,
             "review-check": self._review_check,
             "review-add": self._review_add,
         }
@@ -264,8 +266,29 @@ class Helper:
             result={
                 "class": target.name,
                 "questions": [_card(each) for each in started.questions],
-                "written": started.written,
+                "total": started.total,
                 "trouble": started.trouble,
+            }
+        )
+
+    def _review_more(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        model = self._watched()
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            try:
+                found = session.more(library, target.id, model, model.answered_by, self._today())
+            except LibraryError:
+                raise
+            except Exception:
+                if model.failure is None:
+                    raise
+                return _Reply(ok=False, error=str(model.failure))
+        return _Reply(
+            result={
+                "class": target.name,
+                "question": None if found.question is None else _card(found.question),
+                "trouble": found.trouble,
             }
         )
 

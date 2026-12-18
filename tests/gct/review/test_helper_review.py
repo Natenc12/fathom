@@ -104,9 +104,14 @@ def test_a_library_with_no_questions_shows_nothing_due_and_each_file_as_an_empty
 def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_helper, clock):
     request = start_helper()
 
-    cards = result(request("review-start", **HYDROLOGY))["questions"]
+    started = result(request("review-start", **HYDROLOGY))
+    cards = started["questions"]
 
-    assert len(cards) == 6  # type: ignore[arg-type]
+    assert (len(cards), started["total"]) == (1, 6)  # type: ignore[arg-type]
+    assert overview(request, "Hydrology")["due"] == 1
+    for _ in range(5):
+        more = result(request("review-more", **HYDROLOGY))
+        cards.append(more["question"])  # type: ignore[attr-defined]
     first, second = cards[0], cards[1]  # type: ignore[index]
     assert first["unit"] == "page"
     assert overview(request, "Hydrology")["due"] == 6
