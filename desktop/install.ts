@@ -40,7 +40,7 @@ export interface Setup {
 	readonly helper: HelperCommand;
 	readonly demo: DemoCopy | undefined;
 	readonly isNewUser: () => boolean;
-	readonly listener: (userData: string) => ListenerSource;
+	readonly listener: () => ListenerSource;
 }
 
 const rebuild = "Build it again with npm run build-app.";
@@ -109,12 +109,7 @@ export function developmentSetup(repositoryRoot: string, environment: Environmen
 		label: undefined,
 		demo: undefined,
 		isNewUser: isNewUserWithNoLibrary,
-		listener: (userData) => ({
-			kind: "source",
-			swift: path.join(repositoryRoot, "desktop", speechFolder, "listen.swift"),
-			plist: path.join(repositoryRoot, "desktop", speechFolder, "Info.plist"),
-			into: path.join(userData, speechFolder, listenerFile),
-		}),
+		listener: () => ({ kind: "development" }),
 		helper: {
 			command: "uv",
 			args: ["run", "--project", repositoryRoot, "python", "-m", helperModule],

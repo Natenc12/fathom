@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
-import { heardFrom, Listening, listenerFailed, listenerMissing } from "./main-listen.ts";
+import { heardFrom, Listening, listenerCommand, listenerDevelopment, listenerFailed, listenerMissing } from "./main-listen.ts";
 import type { Heard } from "./preload-bridge.ts";
 
 test("voice input (brief): each line the speech helper prints becomes one thing the window hears, and anything else is ignored", () => {
@@ -177,6 +177,14 @@ test("voice input (brief): a copy of the app with no speech helper says so inste
 		{ heard: "unavailable", message: listenerMissing },
 		{ heard: "unavailable", message: listenerMissing },
 	]);
+});
+
+test("voice input (brief): a development run says plainly that voice input needs the built app and starts no helper", async () => {
+	const heard: Heard[] = [];
+	const listening = new Listening(() => Promise.resolve(listenerCommand({ kind: "development" })), (what) => heard.push(what));
+	await listening.start();
+
+	assert.deepEqual(heard, [{ heard: "unavailable", message: listenerDevelopment }]);
 });
 
 test("voice input (brief): stopping when nothing is listening does nothing", async () => {

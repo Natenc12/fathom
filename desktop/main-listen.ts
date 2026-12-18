@@ -1,6 +1,5 @@
-import { execFile, spawn, type ChildProcessByStdio } from "node:child_process";
-import { existsSync, mkdirSync, statSync } from "node:fs";
-import path from "node:path";
+import { spawn, type ChildProcessByStdio } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import type { Heard } from "./preload-bridge.ts";
@@ -13,35 +12,19 @@ export interface ListenerCommand {
 export const listenerFile = "fathom-listen";
 export const speechFolder = "speech";
 
-export type ListenerSource =
-	| { kind: "built"; file: string }
-	| { kind: "source"; swift: string; plist: string; into: string };
+export type ListenerSource = { kind: "built"; file: string } | { kind: "development" };
 
 export function compileArguments(swift: string, plist: string, out: string): string[] {
 	return ["-O", "-o", out, swift, "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", plist];
 }
 
-export function compileListener(swift: string, plist: string, out: string): Promise<string | undefined> {
-	mkdirSync(path.dirname(out), { recursive: true });
-	return new Promise((resolve) => {
-		execFile("xcrun", ["swiftc", ...compileArguments(swift, plist, out)], { encoding: "utf8", timeout: 300_000 }, (error, _out, stderr) => {
-			resolve(error === null ? undefined : `The speech helper did not compile. ${stderr.trim().split("\n").at(-1) ?? ""}`.trim());
-		});
-	});
-}
+export const listenerDevelopment = "Voice input works only in the built Fathom app. Type your question here.";
 
-function isFresh(out: string, swift: string, plist: string): boolean {
-	return existsSync(out) && statSync(out).mtimeMs >= Math.max(statSync(swift).mtimeMs, statSync(plist).mtimeMs);
-}
-
-export async function listenerCommand(source: ListenerSource): Promise<ListenerCommand | undefined> {
-	if (source.kind === "built") {
-		return existsSync(source.file) ? { command: source.file, args: [] } : undefined;
+export function listenerCommand(source: ListenerSource): ListenerCommand | string | undefined {
+	if (source.kind === "development") {
+		return listenerDevelopment;
 	}
-	if (!isFresh(source.into, source.swift, source.plist) && (await compileListener(source.swift, source.plist, source.into)) !== undefined) {
-		return undefined;
-	}
-	return { command: source.into, args: [] };
+	return existsSync(source.file) ? { command: source.file, args: [] } : undefined;
 }
 
 export const listenerFailed = "Voice input stopped unexpectedly. Try again, or type your question.";
@@ -86,12 +69,12 @@ interface Session {
 }
 
 export class Listening {
-	readonly #how: () => Promise<ListenerCommand | undefined>;
+	readonly #how: () => Promise<ListenerCommand | string | undefined>;
 	readonly #send: (heard: Heard) => void;
 	#session: Session | undefined;
 	#wanted = 0;
 
-	constructor(how: () => Promise<ListenerCommand | undefined>, send: (heard: Heard) => void) {
+	constructor(how: () => Promise<ListenerCommand | string | undefined>, send: (heard: Heard) => void) {
 		this.#how = how;
 		this.#send = send;
 	}
@@ -103,8 +86,8 @@ export class Listening {
 		if (this.#wanted !== mine) {
 			return;
 		}
-		if (how === undefined) {
-			this.#send({ heard: "unavailable", message: listenerMissing });
+		if (typeof how === "string" || how === undefined) {
+			this.#send({ heard: "unavailable", message: how ?? listenerMissing });
 			return;
 		}
 		const child = spawn(how.command, how.args, { stdio: ["pipe", "pipe", "ignore"] });

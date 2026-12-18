@@ -186,7 +186,7 @@ async function start(setup: Setup): Promise<void> {
 
 	const libraryCalls = new LibraryCalls(helper, setup.isNewUser);
 	const listening = new Listening(
-		() => listenerCommand(setup.listener(app.getPath("userData"))),
+		() => Promise.resolve(listenerCommand(setup.listener())),
 		(heard) => {
 			if (!window.isDestroyed()) {
 				window.webContents.send(channels.heard, heard);
