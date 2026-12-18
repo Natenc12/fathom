@@ -520,7 +520,7 @@ def test_the_overview_names_the_conversation_commands():
 def _version_3_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with monkeypatch.context() as before_310:
         before_310.setattr(schema, "VERSION", 3)
-        later = (*schema.CONVERSATIONS, schema.UNDERSTOOD_AS, *schema.PICTURES)
+        later = (*schema.CONVERSATIONS, schema.UNDERSTOOD_AS, *schema.PICTURES, *schema.REVIEW)
         version_3 = tuple(s for s in schema.STATEMENTS if s not in later)
         before_310.setattr(schema, "STATEMENTS", version_3)
         before_310.setattr(schema, "UPGRADES", {})
@@ -738,7 +738,9 @@ def _version_4_library(path: Path, monkeypatch: pytest.MonkeyPatch, search_model
     with monkeypatch.context() as before_311:
         before_311.setattr(schema, "VERSION", 4)
         version_4 = tuple(
-            s for s in schema.STATEMENTS if s != schema.UNDERSTOOD_AS and s not in schema.PICTURES
+            s
+            for s in schema.STATEMENTS
+            if s != schema.UNDERSTOOD_AS and s not in (*schema.PICTURES, *schema.REVIEW)
         )
         before_311.setattr(schema, "STATEMENTS", version_4)
         before_311.setattr(schema, "UPGRADES", {})

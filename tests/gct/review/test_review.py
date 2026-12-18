@@ -1,0 +1,298 @@
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+
+from gct.library import Library, ReviewOverview, ReviewQuestion, UnknownReviewQuestionError, schema
+from gct.providers.base import Message, TransientGenerationError
+from gct.providers.standin import StandInGeneration
+from gct.review import session
+from gct.review.check import Checked, Unchecked, check
+from gct.review.schedule import DAILY_QUESTIONS, after_missed, after_remembered, estimated_minutes
+from gct.review.write import Unwritten, Written, judged, write
+
+PAGE = (
+    "Lecture 7: Recharge\n\nRecharge is the share of rainfall that reaches the water table "
+    "after plants and evaporation have taken their part.\n\nThe Tamsk Aquifer is recharged at "
+    "about 85 millimetres per year."
+)
+SENTENCE = "The Tamsk Aquifer is recharged at about 85 millimetres per year."
+TODAY = date(2026, 12, 18)
+NOON = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+
+
+class Scripted:
+    model_id = "scripted"
+
+    def __init__(self, *replies: str | Exception) -> None:
+        self.replies = list(replies)
+        self.asked = 0
+
+    def generate(self, messages: list[Message]) -> str:
+        self.asked += 1
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+
+def hydrology_overview(library: Library) -> ReviewOverview:
+    [found] = [each for each in library.review_overviews(TODAY) if each.class_name == "Hydrology"]
+    return found
+
+
+def blanked_word(asked: ReviewQuestion) -> str:
+    shown = set(asked.question.lower().replace(".", " ").split())
+    [hidden] = [word for word in asked.reference.rstrip(".").split() if word.lower() not in shown]
+    return hidden
+
+
+def test_a_remembered_question_comes_back_later_and_a_missed_one_tomorrow():
+    assert after_remembered(0, TODAY) == (1, TODAY + timedelta(days=3))
+    assert after_remembered(1, TODAY) == (2, TODAY + timedelta(days=7))
+    assert after_remembered(4, TODAY) == (5, TODAY + timedelta(days=60))
+    assert after_remembered(9, TODAY) == (10, TODAY + timedelta(days=60))
+    assert after_missed(TODAY) == (0, TODAY + timedelta(days=1))
+
+
+def test_a_days_six_questions_are_about_five_minutes():
+    assert [estimated_minutes(count) for count in (0, 1, 3, 6)] == [0, 1, 2, 5]
+
+
+def test_a_written_question_must_copy_its_answer_from_the_page():
+    good = f"QUESTION: At what rate is the aquifer recharged?\nANSWER: {SENTENCE}"
+    assert judged(good, PAGE) == Written("At what rate is the aquifer recharged?", SENTENCE)
+    invented = "QUESTION: How deep is it?\nANSWER: The aquifer is 300 metres deep."
+    assert judged(invented, PAGE) == Unwritten(
+        "the answer was not copied word for word from the page"
+    )
+    giveaway = f"QUESTION: True or false: {SENTENCE}\nANSWER: {SENTENCE}"
+    assert judged(giveaway, PAGE) == Unwritten("the question already contained its whole answer")
+    assert isinstance(judged("A question about recharge.", PAGE), Unwritten)
+    assert judged("UNWRITABLE", PAGE) == Unwritten("the passage holds nothing worth asking")
+
+
+def test_writing_retries_a_busy_model_once_and_then_says_why_it_stopped():
+    good = f"QUESTION: At what rate?\nANSWER: {SENTENCE}"
+    assert write(PAGE, Scripted(TransientGenerationError("busy"), good)) == Written(
+        "At what rate?", SENTENCE
+    )
+    stuck = Scripted(TransientGenerationError("busy"), TransientGenerationError("still busy"))
+    assert write(PAGE, stuck) == Unwritten("still busy")
+
+
+def test_the_stand_in_writes_a_question_that_quotes_a_sentence_of_the_page():
+    written = write(PAGE, StandInGeneration())
+    assert isinstance(written, Written)
+    assert written.question.startswith("Fill in the missing word: ")
+    assert "_____" in written.question
+    assert written.reference in " ".join(PAGE.split())
+
+
+def test_the_stand_in_writes_nothing_for_a_page_without_a_sentence():
+    assert write("Table 3\n\n12  14  19  22", StandInGeneration()) == Unwritten(
+        "the passage holds nothing worth asking"
+    )
+
+
+def test_a_blank_answer_is_missed_without_asking_the_model():
+    model = Scripted()
+    assert check(PAGE, "Q?", SENTENCE, "   ", model) == Checked("missed", SENTENCE)
+    assert model.asked == 0
+
+
+def test_the_check_quotes_the_page_and_falls_back_to_the_answer_when_the_quote_is_not_there():
+    quoted = Scripted(f"VERDICT: remembered\nQUOTE: {SENTENCE}")
+    assert check(PAGE, "Q?", SENTENCE, "85 mm", quoted) == Checked("remembered", SENTENCE)
+    invented = Scripted("VERDICT: missed\nQUOTE: The aquifer is 300 metres deep.")
+    assert check(PAGE, "Q?", SENTENCE, "300", invented) == Checked("missed", SENTENCE)
+    unclear = Scripted("VERDICT: maybe\nQUOTE: x", "Probably remembered.")
+    assert isinstance(check(PAGE, "Q?", SENTENCE, "85", unclear), Unchecked)
+
+
+def test_a_session_starts_with_one_written_question_and_writes_the_rest_one_at_a_time(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    started = session.start(library, class_id, StandInGeneration(), "stand-in", TODAY)
+
+    assert len(started.questions) == 1
+    assert started.total == DAILY_QUESTIONS
+    assert started.trouble is None
+
+    questions = list(started.questions)
+    second = session.more(library, class_id, StandInGeneration(), "stand-in", TODAY)
+    assert second.question is not None
+    assert second.question.file != started.questions[0].file
+    questions.append(second.question)
+    for _ in range(DAILY_QUESTIONS - 2):
+        found = session.more(library, class_id, StandInGeneration(), "stand-in", TODAY)
+        assert found.question is not None
+        questions.append(found.question)
+
+    assert len(questions) == DAILY_QUESTIONS
+    assert {each.file for each in questions} == {
+        "Lecture 07 Groundwater.pdf",
+        "HYD210 Syllabus.pdf",
+    }
+    for each in questions:
+        page = [
+            p.text
+            for p in library.document_pages(
+                class_id, library.passage(class_id, each.passage_id).document_id
+            )
+            if p.page_or_slide == each.page_or_slide
+        ]
+        assert each.reference in " ".join(page[0].split())
+
+    again = session.start(library, class_id, StandInGeneration(), "stand-in", TODAY)
+    assert [each.id for each in again.questions] == [each.id for each in questions]
+
+
+def test_a_class_without_files_has_nothing_to_review(tmp_path):
+    with Library(tmp_path / "tutor.sqlite3") as library:
+        empty = library.create_class("Geology")
+        started = session.start(library, empty.id, StandInGeneration(), "stand-in", TODAY)
+    assert (started.questions, started.total, started.trouble) == ([], 0, None)
+
+
+def test_when_nothing_can_be_written_the_session_says_why(hydrology: tuple[Library, str]):
+    library, class_id = hydrology
+    refusing = Scripted(*["UNWRITABLE"] * 40)
+    started = session.start(library, class_id, refusing, "scripted", TODAY)
+    assert started.questions == []
+    assert started.trouble == "the passage holds nothing worth asking"
+
+
+def test_answering_reschedules_and_the_overview_counts_what_is_due(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    session.start(library, class_id, StandInGeneration(), "stand-in", TODAY)
+    for _ in range(DAILY_QUESTIONS - 1):
+        session.more(library, class_id, StandInGeneration(), "stand-in", TODAY)
+    started = session.start(library, class_id, StandInGeneration(), "stand-in", TODAY)
+    [first, second, *rest] = started.questions
+    assert hydrology_overview(library).due == len(started.questions) == DAILY_QUESTIONS
+
+    remembered = session.answer(
+        library,
+        class_id,
+        first.id,
+        blanked_word(first),
+        StandInGeneration(),
+        NOON,
+    )
+    missed = session.answer(library, class_id, second.id, "", StandInGeneration(), NOON)
+
+    assert (remembered.outcome, remembered.streak, remembered.due_on) == (
+        "remembered",
+        1,
+        date(2026, 12, 21),
+    )
+    assert (missed.outcome, missed.streak, missed.due_on) == ("missed", 0, date(2026, 12, 19))
+    assert missed.quote == second.reference
+    overview = hydrology_overview(library)
+    assert overview.due == len(rest)
+    assert [count for _, count in overview.week] == [len(rest), 1, 0, 1, 0, 0, 0]
+    assert (overview.next_on, overview.next_count) == (date(2026, 12, 19), 1)
+    assert [topic.questions for topic in overview.topics] == [3, 3]
+    assert max(topic.strength for topic in overview.topics) == 0
+
+    tomorrow = library.due_review_questions(class_id, date(2026, 12, 19), 10)
+    assert second.id in [each.id for each in tomorrow]
+
+
+def test_an_answer_that_could_not_be_checked_changes_nothing(hydrology: tuple[Library, str]):
+    library, class_id = hydrology
+    [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
+    garbled = Scripted("no", "still no")
+
+    result = session.answer(library, class_id, only.id, "something", garbled, NOON)
+
+    assert isinstance(result, Unchecked)
+    assert library.review_question(class_id, only.id).due_on == TODAY
+
+
+def test_a_question_is_kept_once_per_page(hydrology: tuple[Library, str]):
+    library, class_id = hydrology
+    [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
+
+    again = session.add(
+        library, class_id, only.passage_id, StandInGeneration(), "s", "answer", TODAY
+    )
+
+    assert again.created is False
+    assert again.question is not None and again.question.id == only.id
+    added = session.add(
+        library,
+        class_id,
+        library.passages_to_ask_about(class_id, 1)[0].id,
+        StandInGeneration(),
+        "s",
+        "answer",
+        TODAY,
+    )
+    assert added.created is True
+
+
+def test_answering_an_unknown_question_is_refused(hydrology: tuple[Library, str]):
+    library, class_id = hydrology
+    with pytest.raises(UnknownReviewQuestionError):
+        session.answer(library, class_id, 999, "x", StandInGeneration(), NOON)
+
+
+def test_a_version_6_library_gains_review_and_keeps_its_classes(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "tutor.sqlite3"
+    with monkeypatch.context() as before_review:
+        before_review.setattr(schema, "VERSION", 6)
+        before_review.setattr(
+            schema,
+            "STATEMENTS",
+            tuple(s for s in schema.STATEMENTS if s not in schema.REVIEW),
+        )
+        before_review.setattr(schema, "UPGRADES", {})
+        with Library(path) as old:
+            old.create_class("Hydrology")
+
+    with Library(path) as upgraded:
+        assert upgraded.upgraded is not None
+        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (6, 7)
+        assert [each.name for each in upgraded.list_classes()] == ["Hydrology"]
+        assert upgraded.check() == []
+        assert upgraded.review_overviews(TODAY)[0].due == 0
+
+
+def test_more_says_why_when_no_further_question_can_be_written(hydrology: tuple[Library, str]):
+    library, class_id = hydrology
+    found = session.more(library, class_id, Scripted(*["UNWRITABLE"] * 40), "scripted", TODAY)
+    assert found.question is None
+    assert found.trouble == "the passage holds nothing worth asking"
+
+
+class Recording:
+    model_id = "recording"
+
+    def __init__(self) -> None:
+        self.seen: list[str] = []
+
+    def generate(self, messages: list[Message]) -> str:
+        self.seen.append(str(messages[-1]["content"]))
+        return "UNWRITABLE"
+
+
+def test_a_passage_the_writer_declined_is_not_sent_again_in_later_writes(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    declined: set[str] = set()
+    first = Recording()
+    session.more(library, class_id, first, "recording", TODAY, declined)
+    second = Recording()
+    session.more(library, class_id, second, "recording", TODAY, declined)
+
+    assert first.seen
+    assert not set(first.seen) & set(second.seen)

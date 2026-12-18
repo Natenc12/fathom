@@ -26,7 +26,6 @@ The app is finished when every line below is true on the owner's Mac, with his o
 
 ## Later
 
-- **Review.** Questions made from my own pages, each cited to its page, asked again just before I would forget them. Later, because it is new study behaviour, not part of the eight lines; quizzes are allowed only in this form.
 - **Worked examples.** Step-by-step solutions taken from my course's own files, every step cited to its page. Practice problems that Claude makes up are allowed too, but each is labelled as made up and never presented as course material. Later, because it adds a new kind of answer.
 
 ## Out
@@ -35,6 +34,7 @@ The app is finished when every line below is true on the owner's Mac, with his o
 - **Hosting, sharing, or more than one user.** Out, not later, so that the eight lines can be reached and the work can stop.
 - **A phone version.** Out, not later, so that the eight lines can be reached and the work can stop.
 - **Flashcards or study guides.** Out, not later, so that the eight lines can be reached and the work can stop.
+- **Quizzes in any form other than Review.** Out, not later: Review, with questions made from my own pages and each cited to its page, is the only quiz the app has.
 - **Answers from any model other than Claude.** The free stand-in that tests use, and the local search model in line 7, are not answer providers and stay.
 
 ## Undecided

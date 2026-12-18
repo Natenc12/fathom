@@ -88,6 +88,31 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "peeked", view });
 			});
 			return;
+		case "reviewOverview":
+			void tutor.reviewOverview().then((view) => {
+				reply({ kind: "review", message: { kind: "overview", view } });
+			});
+			return;
+		case "startReview":
+			void tutor.startReview(request.className).then((view) => {
+				reply({ kind: "review", message: { kind: "started", ticket: request.ticket, view } });
+			});
+			return;
+		case "checkReview":
+			void tutor.checkReview(request.className, request.question, request.answer).then((view) => {
+				reply({ kind: "review", message: { kind: "graded", ticket: request.ticket, view } });
+			});
+			return;
+		case "moreReview":
+			void tutor.moreReview(request.className).then((view) => {
+				reply({ kind: "review", message: { kind: "more", ticket: request.ticket, view } });
+			});
+			return;
+		case "addReview":
+			void tutor.addReview(request.className, request.passageId).then((view) => {
+				reply({ kind: "review", message: { kind: "added", passageId: request.passageId, view } });
+			});
+			return;
 		case "listConversations":
 			void tutor.listConversations(request.className).then((view) => {
 				reply({ kind: "listed", className: request.className, ticket: request.ticket, view });

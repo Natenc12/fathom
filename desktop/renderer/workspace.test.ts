@@ -210,13 +210,14 @@ test("class list problem (old intent): a library that cannot list its classes sh
 	assert.deepEqual(withClass(view(withSearch), "banner").map(texts), ["Search is not ready."]);
 });
 
-test("header (brief): the open tab shows its name, the other tab only has a tooltip with its shortcut, and Review is not offered yet", () => {
+test("header (brief): the open tab shows its name, the other tabs only have a tooltip with their shortcut", () => {
 	const ask = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Ask"));
 	const files = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Files"));
 	assert.deepEqual([ask.attrs["aria-selected"], files.attrs["aria-selected"]], ["true", "false"]);
+	const review = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Review"));
 	const map = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Map"));
-	assert.deepEqual([ask.attrs["data-tip"], files.attrs["data-tip"], map.attrs["data-tip"]], ["Ask  ⌘1", "Files  ⌘2", "Map  ⌘4"]);
-	assert.deepEqual(withClass(view(inHydrology), "tab").map((each) => each.attrs["aria-label"]), ["Ask", "Files", "Map"]);
+	assert.deepEqual([ask.attrs["data-tip"], files.attrs["data-tip"], review.attrs["data-tip"], map.attrs["data-tip"]], ["Ask  ⌘1", "Files  ⌘2", "Review  ⌘3", "Map  ⌘4"]);
+	assert.deepEqual(withClass(view(inHydrology), "tab").map((each) => each.attrs["aria-label"]), ["Ask", "Files", "Review", "Map"]);
 
 	const onFiles = run(inHydrology, clicked(files)).workspace;
 	assert.equal(texts(only(withClass(view(onFiles), "crumb"))), "Hydrology");
@@ -237,7 +238,8 @@ test("menu commands (brief): each command the Mac menu sends does its page actio
 	assert.equal(command(inHydrology, "new-class").making, true);
 	assert.deepEqual(run(inHydrology, { kind: "command", command: "add-files" }).requests, [{ call: "chooseFiles" }]);
 	assert.equal(command(inHydrology, "tab-map").tab, "map");
-	for (const unknown of ["tab-review", "toString", "rm -rf", ""]) {
+	assert.equal(command(inHydrology, "tab-review").tab, "review");
+	for (const unknown of ["toString", "rm -rf", ""]) {
 		assert.equal(command(inHydrology, unknown), inHydrology, unknown);
 	}
 });
@@ -641,7 +643,7 @@ test("failed state: the tutor stopping, a status call that finds trouble, or the
 	assert.deepEqual(withClass(view(ready), "banner"), []);
 });
 
-test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar is remembered in the page, and the mode menu offers Answer now and Guide me with their lines, the later modes shown as not ready", () => {
+test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar is remembered in the page, and the mode menu offers Answer now, Guide me and Quiz me with their lines, the later modes shown as not ready", () => {
 	const hidden = run(inHydrology, { kind: "sidebar" }).workspace;
 	assert.equal(view(hidden).attrs["data-sidebar"], "closed");
 	assert.equal(view(run(hidden, { kind: "sidebar" }).workspace).attrs["data-sidebar"], "open");
@@ -654,10 +656,10 @@ test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar
 			"Answer nowA cited answer from your files",
 			"Guide meHints first, full answer on request",
 			"Worked exampleSoonStep by step from a solved problem",
-			"Quiz meSoonQuestions checked against your pages",
+			"Quiz meQuestions checked against your pages",
 		],
 	);
-	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, undefined, "", ""]);
+	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, undefined, "", undefined]);
 	assert.equal(items[0]?.attrs["aria-checked"], "true");
 	assert.deepEqual(withClass(view(run(menu, clicked(items[0])).workspace), "menu"), []);
 });
@@ -1354,6 +1356,13 @@ test("voice input (review): words are wanted only from the live session or the l
 
 	const gone = run(stopped, { kind: "home" }).workspace;
 	assert.equal(words(gone, true), false);
+});
+
+test("search (review): typing review finds the Review tab row in a class, and the row opens that tab", () => {
+	const now = afterAnswers(given.grounded);
+	const found = searching(now, "review");
+	assert.ok(rows(found).includes("Review"));
+	assert.equal(run(chooseRow(found, "Review").workspace, { kind: "search", open: false }).workspace.tab, "review");
 });
 
 const mapRequest = (ticket: number): Request => ({ call: "courseMap", className: given.hydrology, ticket });

@@ -36,6 +36,11 @@ function standIn(seen: Seen[]): TutorBridge {
 		openSource: answer("openSource"),
 		courseMap: answer("courseMap"),
 		thumbnails: answer("thumbnails"),
+		reviewOverview: answer("reviewOverview"),
+		startReview: answer("startReview"),
+		checkReview: answer("checkReview"),
+		addReview: answer("addReview"),
+		moreReview: answer("moreReview"),
 		onHelperStopped: () => undefined,
 		startListening: answer("startListening"),
 		stopListening: answer("stopListening"),
@@ -93,12 +98,18 @@ test("map (review): every request the window can make is answered by exactly one
 		{ call: "setLook", choice: "dark" },
 		{ call: "listConversations", className: "Hydrology", ticket: 3 },
 		{ call: "showConversation", className: "Hydrology", conversation: 4, ticket: 5 },
+		{ call: "reviewOverview" },
+		{ call: "startReview", className: "Hydrology", ticket: 6 },
+		{ call: "checkReview", className: "Hydrology", question: 8, answer: "base flow", ticket: 6 },
+		{ call: "moreReview", className: "Hydrology", ticket: 6 },
+		{ call: "addReview", className: "Hydrology", passageId: "p1" },
 	];
 	const kinds: Record<string, string> = {};
 	for (const request of requests) {
 		const { messages } = await perform(request);
 		assert.equal(messages.length, 1, `${request.call} answered once`);
-		kinds[request.call] = messages[0]?.kind ?? "none";
+		const [only] = messages;
+		kinds[request.call] = only?.kind === "review" ? `review:${only.message.kind}` : (only?.kind ?? "none");
 	}
 	assert.deepEqual(kinds, {
 		listClasses: "classes",
@@ -116,6 +127,11 @@ test("map (review): every request the window can make is answered by exactly one
 		setLook: "looked",
 		listConversations: "listed",
 		showConversation: "shown",
+		reviewOverview: "review:overview",
+		startReview: "review:started",
+		checkReview: "review:graded",
+		moreReview: "review:more",
+		addReview: "review:added",
 	});
 });
 

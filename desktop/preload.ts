@@ -15,6 +15,11 @@ import type {
 	LookChoice,
 	LookView,
 	MapView,
+	ReviewAddView,
+	ReviewMoreView,
+	ReviewOverviewView,
+	ReviewResultView,
+	ReviewStartView,
 	SourceView,
 	StatusView,
 	ThumbnailsView,
@@ -41,6 +46,11 @@ const showConversation: Channels["showConversation"] = "tutor:show-conversation"
 const openSource: Channels["openSource"] = "tutor:open-source";
 const courseMap: Channels["courseMap"] = "tutor:course-map";
 const thumbnails: Channels["thumbnails"] = "tutor:thumbnails";
+const reviewOverview: Channels["reviewOverview"] = "tutor:review-overview";
+const startReview: Channels["startReview"] = "tutor:start-review";
+const moreReview: Channels["moreReview"] = "tutor:more-review";
+const checkReview: Channels["checkReview"] = "tutor:check-review";
+const addReview: Channels["addReview"] = "tutor:add-review";
 const helperStopped: Channels["helperStopped"] = "tutor:helper-stopped";
 const status: Channels["status"] = "tutor:status";
 const command: Channels["command"] = "tutor:command";
@@ -90,6 +100,12 @@ const bridge: TutorBridge = {
 	courseMap: (className) => ipcRenderer.invoke(courseMap, className) as Promise<MapView>,
 	thumbnails: (className, file, pages) =>
 		ipcRenderer.invoke(thumbnails, className, file, pages) as Promise<ThumbnailsView>,
+	reviewOverview: () => ipcRenderer.invoke(reviewOverview) as Promise<ReviewOverviewView>,
+	startReview: (className) => ipcRenderer.invoke(startReview, className) as Promise<ReviewStartView>,
+	moreReview: (className) => ipcRenderer.invoke(moreReview, className) as Promise<ReviewMoreView>,
+	checkReview: (className, question, answer) =>
+		ipcRenderer.invoke(checkReview, className, question, answer) as Promise<ReviewResultView>,
+	addReview: (className, passageId) => ipcRenderer.invoke(addReview, className, passageId) as Promise<ReviewAddView>,
 	onHelperStopped: (listener) => {
 		ipcRenderer.on(helperStopped, (_event, message: unknown) => {
 			if (typeof message === "string") {
