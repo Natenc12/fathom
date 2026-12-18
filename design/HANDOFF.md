@@ -78,8 +78,8 @@ which is still not *proven faithful* — see caveat).  **Rigor:** Deep (ADR 0001
 ## How changes land
 Each change gets its own branch and one pull request, an independent review, and a merge the owner
 makes by hand once CI is green; [`AGENTS.md`](../AGENTS.md) has the rules and the checks. The
-issue labels from the old board (`needs-triage`, `ready`, `blocked`, `in-progress`) are left as
-they are, and nothing acts on them.
+issue labels left from the old board, such as `needs-triage`, `blocked` and `in-progress`, stay
+as they are, and nothing acts on them.
 
 ## Readiness gate ✅  (all true → handoff valid)
 - [x] **No load-bearing design questions left open.** PM-1 (eval scoring rule) was the last one →
