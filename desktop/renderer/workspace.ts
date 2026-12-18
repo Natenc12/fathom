@@ -632,7 +632,7 @@ export function view(now: Workspace): Node {
 	return h(
 		"div",
 		{ class: reading === undefined ? "workspace" : "workspace reading" },
-		h("div", { class: "side" }, classesNav(now), chosen !== undefined && historyNav(now, chosen)),
+		h("div", { class: "side", id: "side" }, classesNav(now), chosen !== undefined && historyNav(now, chosen)),
 		h(
 			"main",
 			{ class: "conversation", id: "conversation" },
