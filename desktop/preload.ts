@@ -11,6 +11,7 @@ import type {
 	ConversationView,
 	GuideView,
 	Heard,
+	DoneView,
 	ImportProgress,
 	ImportView,
 	LookChoice,
@@ -21,6 +22,9 @@ import type {
 	ReviewOverviewView,
 	ReviewResultView,
 	ReviewStartView,
+	MovedView,
+	PageView,
+	RenamedView,
 	SourceView,
 	StatusView,
 	ThumbnailsView,
@@ -30,9 +34,10 @@ import type {
 declare const require: (name: "electron") => {
 	contextBridge: ContextBridge;
 	ipcRenderer: IpcRenderer;
+	webUtils: { getPathForFile: (file: unknown) => string };
 };
 
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 const listClasses: Channels["listClasses"] = "tutor:list-classes";
 const addClass: Channels["addClass"] = "tutor:add-class";
@@ -40,6 +45,14 @@ const chooseFiles: Channels["chooseFiles"] = "tutor:choose-files";
 const importFiles: Channels["importFiles"] = "tutor:import-files";
 const importProgress: Channels["importProgress"] = "tutor:import-progress";
 const askStage: Channels["askStage"] = "tutor:ask-stage";
+const stopImport: Channels["stopImport"] = "tutor:stop-import";
+const renameClass: Channels["renameClass"] = "tutor:rename-class";
+const deleteClass: Channels["deleteClass"] = "tutor:delete-class";
+const deleteFile: Channels["deleteFile"] = "tutor:delete-file";
+const readPage: Channels["readPage"] = "tutor:read-page";
+const renameConversation: Channels["renameConversation"] = "tutor:rename-conversation";
+const deleteConversation: Channels["deleteConversation"] = "tutor:delete-conversation";
+const moveConversation: Channels["moveConversation"] = "tutor:move-conversation";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
 const ask: Channels["ask"] = "tutor:ask";
 const checkAnswer: Channels["checkAnswer"] = "tutor:check-answer";
@@ -89,6 +102,24 @@ const bridge: TutorBridge = {
 			listener(stage);
 		});
 	},
+	pathsOfDropped: (files) => {
+		const listed: unknown[] = Array.isArray(files) ? files : Array.from(files as ArrayLike<unknown>);
+		return listed.flatMap((file) => {
+			const found = webUtils.getPathForFile(file);
+			return found === "" ? [] : [found];
+		});
+	},
+	stopImport: () => ipcRenderer.invoke(stopImport) as Promise<void>,
+	renameClass: (className, name) => ipcRenderer.invoke(renameClass, className, name) as Promise<RenamedView>,
+	deleteClass: (className) => ipcRenderer.invoke(deleteClass, className) as Promise<DoneView>,
+	deleteFile: (className, fileId) => ipcRenderer.invoke(deleteFile, className, fileId) as Promise<DoneView>,
+	readPage: (className, fileId, number) => ipcRenderer.invoke(readPage, className, fileId, number) as Promise<PageView>,
+	renameConversation: (className, conversation, name) =>
+		ipcRenderer.invoke(renameConversation, className, conversation, name) as Promise<RenamedView>,
+	deleteConversation: (className, conversation) =>
+		ipcRenderer.invoke(deleteConversation, className, conversation) as Promise<DoneView>,
+	moveConversation: (className, conversation, to) =>
+		ipcRenderer.invoke(moveConversation, className, conversation, to) as Promise<MovedView>,
 	listConversations: (className) =>
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
 	ask: (className, question, conversation, mode) =>

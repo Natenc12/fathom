@@ -21,6 +21,7 @@ import type {
 	GuideMove,
 	GuideTurn,
 	GuideView,
+	DoneView,
 	ImportedFile,
 	ImportStep,
 	ImportView,
@@ -40,6 +41,9 @@ import type {
 	ReviewScope,
 	ReviewStartView,
 	ReviewTopic,
+	MovedView,
+	PageView,
+	RenamedView,
 	SavedReply,
 	ShownClass,
 	ShownFile,
@@ -149,8 +153,10 @@ function shownFile(found: unknown): ShownFile | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { filename, length } = found;
-	return isText(filename) && isText(length) ? { filename, length } : undefined;
+	const { id, filename, length, unit, page_count: pageCount, added_at: addedAt, first_page: firstPage } = found;
+	return isText(id) && isText(filename) && isText(length) && isUnit(unit) && isWholeNumber(pageCount) && isTextOrNull(addedAt) && isText(firstPage)
+		? { id, filename, length, unit, pageCount, addedAt, firstPage }
+		: undefined;
 }
 
 function shownClass(found: unknown): ShownClass | undefined {
@@ -158,7 +164,8 @@ function shownClass(found: unknown): ShownClass | undefined {
 		return undefined;
 	}
 	const files = shownList(found["files"], shownFile);
-	return files === undefined ? undefined : { name: found["name"], files };
+	const pagesCited = found["pages_cited"];
+	return files === undefined || !isWholeNumber(pagesCited) ? undefined : { name: found["name"], files, pagesCited };
 }
 
 function shownClasses(result: unknown): ShownClass[] | undefined {
@@ -179,9 +186,9 @@ function conversationSummary(found: unknown): ConversationSummary | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { number, started_at: startedAt, questions, first_question: firstQuestion } = found;
-	return isWholeNumber(number) && isText(startedAt) && isWholeNumber(questions) && isText(firstQuestion)
-		? { number, startedAt, questions, firstQuestion }
+	const { number, started_at: startedAt, questions, first_question: firstQuestion, title, last_asked_at: lastAskedAt } = found;
+	return isWholeNumber(number) && isText(startedAt) && isWholeNumber(questions) && isText(firstQuestion) && isTextOrNull(title) && isText(lastAskedAt)
+		? { number, startedAt, questions, firstQuestion, title, lastAskedAt }
 		: undefined;
 }
 
@@ -316,8 +323,36 @@ function importView(outcome: Outcome): ImportView {
 	const result = "reply" in outcome ? outcome.reply.result : undefined;
 	const className = isRecord(result) ? result["class"] : undefined;
 	const files = isRecord(result) ? shownList(result["files"], importedFile) : undefined;
+	const stopped = isRecord(result) && result["stopped"] === true;
 	return isText(className) && files !== undefined
-		? { shown: "done", className, files }
+		? { shown: "done", className, files, stopped }
+		: failed(outcome);
+}
+
+function renamedView(outcome: Outcome, key: string): RenamedView {
+	const name = answered(outcome)?.[key];
+	return isText(name) ? { shown: "renamed", name } : failed(outcome);
+}
+
+function doneView(outcome: Outcome): DoneView {
+	return answered(outcome) === undefined ? failed(outcome) : { shown: "done" };
+}
+
+function movedView(outcome: Outcome): MovedView {
+	const result = answered(outcome);
+	const className = result?.["class"];
+	const conversation = result?.["conversation"];
+	return isText(className) && isWholeNumber(conversation) ? { shown: "moved", className, conversation } : failed(outcome);
+}
+
+function pageView(outcome: Outcome): PageView {
+	const result = answered(outcome);
+	if (result === undefined) {
+		return failed(outcome);
+	}
+	const { class: className, id, file, unit, page_or_slide: pageOrSlide, page_count: pageCount, text } = result;
+	return isText(className) && isText(id) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isWholeNumber(pageCount) && isText(text)
+		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text }
 		: failed(outcome);
 }
 
@@ -684,6 +719,7 @@ export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
 	readonly #isNewUser: () => boolean;
 	#lastImport: Promise<unknown> = Promise.resolve();
+	#running: number | undefined;
 
 	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary) {
 		this.#helper = helper;
@@ -716,15 +752,58 @@ export class LibraryCalls {
 		onStep: (step: ImportStep) => void,
 	): Promise<ImportView> {
 		const turn = this.#lastImport.then(() =>
-			this.#helper.request({ op: "import", class: className, files }, (progress) => {
-				const step = importStep(progress);
-				if (step !== undefined) {
-					onStep(step);
-				}
-			}),
+			this.#helper.request(
+				{ op: "import", class: className, files },
+				(progress) => {
+					const step = importStep(progress);
+					if (step !== undefined) {
+						onStep(step);
+					}
+				},
+				(id) => {
+					this.#running = id;
+				},
+			),
 		);
 		this.#lastImport = turn;
-		return turn.then(importView);
+		return turn.then((outcome) => {
+			this.#running = undefined;
+			return importView(outcome);
+		});
+	}
+
+	async stopImport(): Promise<void> {
+		if (this.#running !== undefined) {
+			await this.#helper.request({ op: "stop-import", target: this.#running });
+		}
+	}
+
+	async renameClass(className: string, name: string): Promise<RenamedView> {
+		return renamedView(await this.#helper.request({ op: "rename-class", class: className, name }), "class");
+	}
+
+	async deleteClass(className: string): Promise<DoneView> {
+		return doneView(await this.#helper.request({ op: "delete-class", class: className }));
+	}
+
+	async deleteFile(className: string, fileId: string): Promise<DoneView> {
+		return doneView(await this.#helper.request({ op: "delete-file", class: className, file: fileId }));
+	}
+
+	async readPage(className: string, fileId: string, number: number): Promise<PageView> {
+		return pageView(await this.#helper.request({ op: "page", class: className, file: fileId, number }));
+	}
+
+	async renameConversation(className: string, conversation: number, name: string): Promise<RenamedView> {
+		return renamedView(await this.#helper.request({ op: "rename-conversation", class: className, number: conversation, name }), "name");
+	}
+
+	async deleteConversation(className: string, conversation: number): Promise<DoneView> {
+		return doneView(await this.#helper.request({ op: "delete-conversation", class: className, number: conversation }));
+	}
+
+	async moveConversation(className: string, conversation: number, to: string): Promise<MovedView> {
+		return movedView(await this.#helper.request({ op: "move-conversation", class: className, number: conversation, to }));
 	}
 
 	async listConversations(className: string): Promise<ConversationsView> {
@@ -879,6 +958,7 @@ export class Helper {
 	request(
 		fields: Record<string, unknown>,
 		onProgress?: (progress: Progress) => void,
+		onSent?: (id: number) => void,
 	): Promise<Outcome> {
 		if (this.#stoppedBecause !== undefined) {
 			return Promise.resolve({ stopped: this.#stoppedBecause });
@@ -890,6 +970,7 @@ export class Helper {
 				this.#progress.set(id, onProgress);
 			}
 			this.#child.stdin.write(`${JSON.stringify({ ...fields, id })}\n`);
+			onSent?.(id);
 		});
 	}
 

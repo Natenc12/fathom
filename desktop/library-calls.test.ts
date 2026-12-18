@@ -24,8 +24,9 @@ class StandInHelper {
 		this.#answerAtOnce = answerAtOnce;
 	}
 
-	request(fields: Record<string, unknown>, onProgress?: (progress: Progress) => void) {
+	request(fields: Record<string, unknown>, onProgress?: (progress: Progress) => void, onSent?: (id: number) => void) {
 		return new Promise<Outcome>((answer) => {
+			onSent?.(this.sent.length + 100);
 			this.sent.push({ fields, progress: onProgress ?? (() => undefined), answer });
 			if (this.#answerAtOnce !== undefined) {
 				answer(this.#answerAtOnce);
@@ -47,9 +48,10 @@ const listed = {
 		{
 			name: "Hydrology",
 			files: [
-				{ filename: "hydrology-notes.pdf", page_count: 4, unit: "page", length: "4 pages" },
-				{ filename: "one-slide.pptx", page_count: 1, unit: "slide", length: "1 slide" },
+				{ id: "d1", filename: "hydrology-notes.pdf", page_count: 4, unit: "page", length: "4 pages", added_at: "2026-12-17T22:51:40+00:00", first_page: "Hydrology notes. Base flow." },
+				{ id: "d2", filename: "one-slide.pptx", page_count: 1, unit: "slide", length: "1 slide", added_at: null, first_page: "" },
 			],
+			pages_cited: 3,
 		},
 	],
 };
@@ -60,9 +62,10 @@ const shownClasses = {
 		{
 			name: "Hydrology",
 			files: [
-				{ filename: "hydrology-notes.pdf", length: "4 pages" },
-				{ filename: "one-slide.pptx", length: "1 slide" },
+				{ id: "d1", filename: "hydrology-notes.pdf", length: "4 pages", pageCount: 4, unit: "page", addedAt: "2026-12-17T22:51:40+00:00", firstPage: "Hydrology notes. Base flow." },
+				{ id: "d2", filename: "one-slide.pptx", length: "1 slide", pageCount: 1, unit: "slide", addedAt: null, firstPage: "" },
 			],
+			pagesCited: 3,
 		},
 	],
 };
@@ -235,6 +238,7 @@ test("an import with a refused file comes back done with each file's outcome, no
 	assert.deepEqual(await imported, {
 		shown: "done",
 		className: "Hydrology",
+		stopped: false,
 		files: [
 			{ file: "/Users/student/Desktop/hydrology-notes.pdf", imported: true, message: "Imported hydrology-notes.pdf (4 pages)." },
 			{ file: "/Users/student/Desktop/field-trip.pptx", imported: true, message: "Imported field-trip.pptx (2 slides)." },
@@ -268,6 +272,7 @@ test("a second import, in any class, waits until the first ends, and nothing sli
 	assert.deepEqual(await first, {
 		shown: "done",
 		className: "Hydrology",
+		stopped: false,
 		files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }],
 	});
 	await settled();
@@ -278,6 +283,7 @@ test("a second import, in any class, waits until the first ends, and nothing sli
 	assert.deepEqual(await second, {
 		shown: "done",
 		className: "Geology",
+		stopped: false,
 		files: [{ file: "/b.pdf", imported: true, message: "Imported b.pdf (1 page)." }],
 	});
 });
@@ -305,6 +311,7 @@ test("the helper process's progress lines reach the request they belong to, befo
 		assert.deepEqual(imported, {
 			shown: "done",
 			className: "Hydrology",
+			stopped: false,
 			files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }],
 		});
 		assert.deepEqual(steps, [
@@ -387,24 +394,33 @@ test("the preload gives the page only the twenty-six named calls, each on its ow
 		"checkReview",
 		"chooseFiles",
 		"courseMap",
+		"deleteClass",
+		"deleteConversation",
+		"deleteFile",
 		"guide",
 		"importFiles",
 		"listClasses",
 		"listConversations",
 		"look",
 		"moreReview",
+		"moveConversation",
 		"onAskStage",
 		"onCommand",
 		"onHeard",
 		"onHelperStopped",
 		"onImportProgress",
 		"openSource",
+		"pathsOfDropped",
+		"readPage",
+		"renameClass",
+		"renameConversation",
 		"reviewOverview",
 		"setLook",
 		"showConversation",
 		"startListening",
 		"startReview",
 		"status",
+		"stopImport",
 		"stopListening",
 		"thumbnails",
 	]);
@@ -432,6 +448,14 @@ test("the preload gives the page only the twenty-six named calls, each on its ow
 	await bridge["setLook"]?.("dark");
 	await bridge["startListening"]?.();
 	await bridge["stopListening"]?.();
+	await bridge["stopImport"]?.();
+	await bridge["renameClass"]?.("Hydrology", "Rivers");
+	await bridge["deleteClass"]?.("Hydrology");
+	await bridge["deleteFile"]?.("Hydrology", "d1");
+	await bridge["readPage"]?.("Hydrology", "d1", 2);
+	await bridge["renameConversation"]?.("Hydrology", 1, "Base flow");
+	await bridge["deleteConversation"]?.("Hydrology", 1);
+	await bridge["moveConversation"]?.("Hydrology", 1, "Geology");
 	assert.deepEqual(invoked, [
 		["tutor:list-classes"],
 		["tutor:add-class", "Hydrology"],
@@ -457,6 +481,14 @@ test("the preload gives the page only the twenty-six named calls, each on its ow
 		["tutor:set-look", "dark"],
 		["tutor:start-listening"],
 		["tutor:stop-listening"],
+		["tutor:stop-import"],
+		["tutor:rename-class", "Hydrology", "Rivers"],
+		["tutor:delete-class", "Hydrology"],
+		["tutor:delete-file", "Hydrology", "d1"],
+		["tutor:read-page", "Hydrology", "d1", 2],
+		["tutor:rename-conversation", "Hydrology", 1, "Base flow"],
+		["tutor:delete-conversation", "Hydrology", 1],
+		["tutor:move-conversation", "Hydrology", 1, "Geology"],
 	]);
 	const heard: unknown[] = [];
 	bridge["onImportProgress"]?.((progress: unknown) => heard.push(progress));
@@ -605,7 +637,7 @@ test("a class's conversations come back numbered, with when each started, its co
 	helper.answer(0, true, {
 		class: "Hydrology",
 		conversations: [
-			{ number: 1, started_at: "2026-12-17T22:51:40+00:00", questions: 2, first_question: "What is base flow?" },
+			{ number: 1, started_at: "2026-12-17T22:51:40+00:00", questions: 2, first_question: "What is base flow?", last_asked_at: "2026-12-17T23:10:00+00:00", title: "Base flow" },
 		],
 	});
 
@@ -613,7 +645,7 @@ test("a class's conversations come back numbered, with when each started, its co
 	assert.deepEqual(await listing, {
 		shown: "conversations",
 		className: "Hydrology",
-		conversations: [{ number: 1, startedAt: "2026-12-17T22:51:40+00:00", questions: 2, firstQuestion: "What is base flow?" }],
+		conversations: [{ number: 1, startedAt: "2026-12-17T22:51:40+00:00", questions: 2, firstQuestion: "What is base flow?", title: "Base flow", lastAskedAt: "2026-12-17T23:10:00+00:00" }],
 	});
 });
 
@@ -941,6 +973,14 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.setLook]: ["light"],
 		[channels.startListening]: [],
 		[channels.stopListening]: [],
+		[channels.stopImport]: [],
+		[channels.renameClass]: ["Hydrology", "Rivers"],
+		[channels.deleteClass]: ["Hydrology"],
+		[channels.deleteFile]: ["Hydrology", "d1"],
+		[channels.readPage]: ["Hydrology", "d1", 2],
+		[channels.renameConversation]: ["Hydrology", 1, "Base flow"],
+		[channels.deleteConversation]: ["Hydrology", 1],
+		[channels.moveConversation]: ["Hydrology", 1, "Geology"],
 	};
 	const malformed: Record<string, unknown[]> = {
 		[channels.addClass]: [7],
@@ -958,6 +998,13 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.moreReview]: [null, null],
 		[channels.checkReview]: ["Hydrology", "3", null],
 		[channels.addReview]: ["Hydrology", 7],
+		[channels.renameClass]: ["Hydrology", 7],
+		[channels.deleteClass]: [7],
+		[channels.deleteFile]: ["Hydrology", 7],
+		[channels.readPage]: ["Hydrology", "d1", 1.5],
+		[channels.renameConversation]: ["Hydrology", "1", "Base flow"],
+		[channels.deleteConversation]: ["Hydrology", null],
+		[channels.moveConversation]: ["Hydrology", 1, 7],
 	};
 
 	assert.deepEqual(Object.keys(calls).sort(), Object.keys(wellFormed).sort());
@@ -991,6 +1038,13 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "list" },
 			{ op: "add-class", name: "Hydrology" },
 			{ op: "list" },
+			{ op: "rename-class", class: "Hydrology", name: "Rivers" },
+			{ op: "delete-class", class: "Hydrology" },
+			{ op: "delete-file", class: "Hydrology", file: "d1" },
+			{ op: "page", class: "Hydrology", file: "d1", number: 2 },
+			{ op: "rename-conversation", class: "Hydrology", number: 1, name: "Base flow" },
+			{ op: "delete-conversation", class: "Hydrology", number: 1 },
+			{ op: "move-conversation", class: "Hydrology", number: 1, to: "Geology" },
 			{ op: "conversations", class: "Hydrology" },
 			{ op: "ask", class: "Hydrology", question: "sediment loss", conversation: 1, mode: "example" },
 			{ op: "check-answer", class: "Hydrology", conversation: 1, reply: 2, answer: "0.2 million" },
@@ -1011,6 +1065,8 @@ test("every page call is refused from any other page or with malformed arguments
 	);
 	helper.sent[18]?.progress({ id: 19, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[4]?.progress({ id: 5, type: "progress", step: "ask", stage: "writing", citations: null });
+	helper.sent[17]?.progress({ id: 17, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[11]?.progress({ id: 12, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],
 		[channels.askStage, { stage: "writing" }],

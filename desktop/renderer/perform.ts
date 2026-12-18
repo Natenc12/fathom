@@ -128,6 +128,49 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "shown", className: request.className, ticket: request.ticket, view });
 			});
 			return;
+		case "stopImport":
+			void tutor.stopImport();
+			return;
+		case "hold":
+			timers.after(request.ms, () => {
+				reply({ kind: "expired", id: request.id });
+			});
+			return;
+		case "renameClass":
+			void tutor.renameClass(request.name, request.to).then((view) => {
+				reply({ kind: "renamed-class", name: request.name, view });
+			});
+			return;
+		case "deleteClass":
+			void tutor.deleteClass(request.name).then((view) => {
+				reply({ kind: "removed", id: request.id, view });
+			});
+			return;
+		case "deleteFile":
+			void tutor.deleteFile(request.className, request.fileId).then((view) => {
+				reply({ kind: "removed", id: request.id, view });
+			});
+			return;
+		case "readPage":
+			void tutor.readPage(request.className, request.fileId, request.page).then((view) => {
+				reply({ kind: "paged", view });
+			});
+			return;
+		case "renameConversation":
+			void tutor.renameConversation(request.className, request.conversation, request.name).then((view) => {
+				reply({ kind: "renamed-chat", className: request.className, view });
+			});
+			return;
+		case "deleteConversation":
+			void tutor.deleteConversation(request.className, request.conversation).then((view) => {
+				reply({ kind: "removed", id: request.id, view });
+			});
+			return;
+		case "moveConversation":
+			void tutor.moveConversation(request.className, request.conversation, request.to).then((view) => {
+				reply({ kind: "moved", from: request.className, number: request.conversation, undoing: request.undoing, view });
+			});
+			return;
 		default:
 			request satisfies never;
 	}

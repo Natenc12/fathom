@@ -1,0 +1,358 @@
+"""Organising a class library for the window: when files were added, deleting and moving chats,
+naming chats, the pages answers cited, and a file's first page (schema version 6).
+
+Everything is generated here; no model is called.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from gct.grounder.answer import GrounderState
+from gct.ingest.parse import ParsedUnit
+from gct.library import (
+    Library,
+    LibraryError,
+    UnknownClassError,
+    UnknownConversationError,
+    UnknownDocumentError,
+    schema,
+)
+from gct.library.store import (
+    TITLE_LIMIT,
+    ConversationTitleError,
+    Document,
+    Exchange,
+    SavedCitation,
+)
+
+NOTES = ["Hydrology studies water.", "Base flow is fed by groundwater.", "Clay slows recharge."]
+SLIDES = ["The Ostren League began in 1204."]
+FIRST = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
+
+
+def _save(library: Library, class_id: str, filename: str, pages: list[str]) -> Document:
+    return library.save_document(
+        class_id,
+        filename,
+        f"%PDF-1.7 {filename} {pages!r}".encode(),
+        len(pages),
+        [
+            ParsedUnit(text=text, file=filename, page_or_slide=number)
+            for number, text in enumerate(pages, start=1)
+        ],
+    ).document
+
+
+def _asked(question: str, minutes: int = 0, cites: tuple[tuple[str, int], ...] = ()) -> Exchange:
+    return Exchange(
+        asked_at=FIRST + timedelta(minutes=minutes),
+        question=question,
+        state=GrounderState.GROUNDED,
+        answer="An answer. [S1]",
+        nothing_matched=False,
+        gaps=(),
+        unchecked_because=(),
+        citations=tuple(
+            SavedCitation(f"S{n}", file, page, f"passage-{file}-{page}")
+            for n, (file, page) in enumerate(cites, start=1)
+        ),
+        answered_by="a test model",
+    )
+
+
+def _rows(path: Path, sql: str) -> list[tuple[object, ...]]:
+    connection = sqlite3.connect(path)
+    try:
+        return connection.execute(sql).fetchall()
+    finally:
+        connection.close()
+
+
+def test_a_newly_saved_file_is_dated_in_utc_to_the_second_and_a_repeat_keeps_its_date(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    before = datetime.now(UTC).replace(microsecond=0)
+
+    document = _save(library, hydrology.id, "lecture-01.pdf", NOTES)
+    again = _save(library, hydrology.id, "lecture-01.pdf", NOTES)
+
+    added = library.document_added(hydrology.id)
+    assert again.id == document.id
+    assert list(added) == [document.id]
+    assert added[document.id].tzinfo is not None
+    assert before <= added[document.id] <= datetime.now(UTC)
+    assert added[document.id].microsecond == 0
+
+
+def test_deleting_a_file_removes_its_date(library: Library):
+    hydrology = library.create_class("Hydrology")
+    document = _save(library, hydrology.id, "lecture-01.pdf", NOTES)
+
+    library.delete_document(hydrology.id, document.id)
+
+    assert library.document_added(hydrology.id) == {}
+    assert library.check() == []
+
+
+def test_the_dates_of_an_unknown_class_are_refused(library: Library):
+    with pytest.raises(UnknownClassError):
+        library.document_added("no-such-class")
+
+
+def _version_5_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """A library with a class, an old file, a chat and a citation, made as version 5 was."""
+    with monkeypatch.context() as before_6:
+        before_6.setattr(schema, "VERSION", 5)
+        later = (schema.DOCUMENT_ADDED, schema.CONVERSATION_TITLES)
+        before_6.setattr(
+            schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later)
+        )
+        before_6.setattr(schema, "UPGRADES", {})
+        with Library(path) as old:
+            hydrology = old.create_class("Hydrology")
+            old.create_class("Geology")
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute(
+                "INSERT INTO documents (id, class_id, filename, sha256, page_count, original) "
+                "VALUES ('old-file', ?, 'lecture-01.pdf', ?, 1, x'25504446')",
+                (hydrology.id, "a" * 64),
+            )
+            connection.execute(
+                "INSERT INTO pages (document_id, page_count, page_or_slide, text) "
+                "VALUES ('old-file', 1, 1, 'Hydrology studies water.')"
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        with Library(path) as old:
+            old.save_exchange(
+                hydrology.id,
+                _asked("What is hydrology?", cites=(("lecture-01.pdf", 1),)),
+                conversation=None,
+            )
+    return [hydrology.id]
+
+
+def test_a_version_5_library_is_upgraded_in_place_with_a_copy_and_old_files_have_no_date(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    folder = tmp_path / "library"
+    folder.mkdir()
+    path = folder / "tutor.sqlite3"
+    [hydrology_id] = _version_5_library(path, monkeypatch)
+    assert _rows(path, "PRAGMA user_version") == [(5,)]
+    assert _rows(path, "SELECT name FROM sqlite_schema WHERE name = 'document_added'") == []
+    before = path.read_bytes()
+
+    with Library(path) as upgraded:
+        assert upgraded.upgraded is not None
+        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (5, 6)
+        copy = upgraded.upgraded.copy
+        assert upgraded.check() == []
+        assert [c.name for c in upgraded.list_classes()] == ["Geology", "Hydrology"]
+        [document] = upgraded.list_documents(hydrology_id)
+        assert document.filename == "lecture-01.pdf"
+        assert upgraded.document_added(hydrology_id) == {}
+        [summary] = upgraded.list_conversations(hydrology_id)
+        assert (summary.first_question, summary.title) == ("What is hydrology?", None)
+        assert upgraded.cited_pages(hydrology_id) == {("lecture-01.pdf", 1)}
+
+    assert copy == folder / "tutor.before-upgrade-to-v6.sqlite3"
+    assert copy.read_bytes() == before
+    assert _rows(path, "PRAGMA user_version") == [(6,)]
+
+
+def test_the_first_page_is_read_whole_and_an_unknown_file_is_refused(library: Library):
+    hydrology = library.create_class("Hydrology")
+    geology = library.create_class("Geology")
+    document = _save(library, hydrology.id, "lecture-01.pdf", NOTES)
+
+    assert library.first_page_text(hydrology.id, document.id) == NOTES[0]
+    with pytest.raises(UnknownDocumentError):
+        library.first_page_text(geology.id, document.id)
+
+
+def test_a_conversation_lists_its_newest_question_time_and_the_order_is_unchanged(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    library.save_exchange(hydrology.id, _asked("One?", 0), conversation=None)
+    library.save_exchange(hydrology.id, _asked("Two?", 5), conversation=None)
+    library.save_exchange(hydrology.id, _asked("One again?", 30), conversation=1)
+
+    first, second = library.list_conversations(hydrology.id)
+
+    assert (first.number, first.started_at, first.last_asked_at) == (
+        1,
+        FIRST,
+        FIRST + timedelta(minutes=30),
+    )
+    assert (second.number, second.started_at, second.last_asked_at) == (
+        2,
+        FIRST + timedelta(minutes=5),
+        FIRST + timedelta(minutes=5),
+    )
+
+
+def test_deleting_a_conversation_removes_its_messages_and_citations_and_keeps_the_others(
+    library: Library, library_path: Path
+):
+    hydrology = library.create_class("Hydrology")
+    _save(library, hydrology.id, "lecture-01.pdf", NOTES)
+    cites = (("lecture-01.pdf", 2),)
+    library.save_exchange(hydrology.id, _asked("One?", cites=cites), conversation=None)
+    library.save_exchange(hydrology.id, _asked("Two?", cites=cites), conversation=None)
+
+    library.delete_conversation(hydrology.id, 1)
+
+    assert [c.number for c in library.list_conversations(hydrology.id)] == [2]
+    assert _rows(library_path, "SELECT question FROM messages") == [("Two?",)]
+    assert _rows(library_path, "SELECT count(*) FROM citations") == [(1,)]
+    assert library.check() == []
+
+
+def test_deleting_an_unknown_conversation_or_class_is_refused_in_the_stores_words(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+
+    with pytest.raises(UnknownConversationError, match="There is no conversation 4 in this class"):
+        library.delete_conversation(hydrology.id, 4)
+    with pytest.raises(UnknownClassError, match="That class is not in this library"):
+        library.delete_conversation("no-such-class", 1)
+
+
+def test_moving_a_conversation_numbers_it_after_the_targets_and_keeps_its_messages(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    geology = library.create_class("Geology")
+    library.save_exchange(geology.id, _asked("Rocks?"), conversation=None)
+    library.save_exchange(hydrology.id, _asked("Water?", 1), conversation=None)
+    library.save_exchange(hydrology.id, _asked("Rivers?", 2), conversation=None)
+    library.save_exchange(hydrology.id, _asked("More water?", 3), conversation=1)
+    library.rename_conversation(hydrology.id, 1, "Water basics")
+    kept = library.conversation(hydrology.id, 1)
+
+    moved = library.move_conversation(hydrology.id, 1, geology.id)
+
+    assert moved == 2
+    assert library.conversation(geology.id, 2) == kept
+    assert [(c.number, c.title) for c in library.list_conversations(geology.id)] == [
+        (1, None),
+        (2, "Water basics"),
+    ]
+    assert [c.number for c in library.list_conversations(hydrology.id)] == [2]
+    assert library.check() == []
+
+
+def test_a_move_to_the_same_class_or_between_unknown_classes_changes_nothing(library: Library):
+    hydrology = library.create_class("Hydrology")
+    library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
+
+    with pytest.raises(LibraryError, match="already in this class"):
+        library.move_conversation(hydrology.id, 1, hydrology.id)
+    with pytest.raises(UnknownClassError):
+        library.move_conversation(hydrology.id, 1, "no-such-class")
+    with pytest.raises(UnknownClassError):
+        library.move_conversation("no-such-class", 1, hydrology.id)
+    geology = library.create_class("Geology")
+    with pytest.raises(UnknownConversationError):
+        library.move_conversation(hydrology.id, 9, geology.id)
+
+    assert [c.number for c in library.list_conversations(hydrology.id)] == [1]
+    assert library.list_conversations(geology.id) == []
+
+
+def test_renaming_a_conversation_trims_the_title_and_a_second_rename_replaces_it(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
+
+    assert library.rename_conversation(hydrology.id, 1, "  Exam prep  ") == "Exam prep"
+    assert library.rename_conversation(hydrology.id, 1, "Final exam") == "Final exam"
+
+    [summary] = library.list_conversations(hydrology.id)
+    assert (summary.title, summary.first_question) == ("Final exam", "Water?")
+
+
+@pytest.mark.parametrize(
+    ("title", "message"),
+    [
+        ("   ", "at least one visible character"),
+        ("x" * (TITLE_LIMIT + 1), f"{TITLE_LIMIT} characters or fewer"),
+        ("\ud800", "cannot be saved"),
+    ],
+)
+def test_a_bad_conversation_title_is_refused_and_the_old_one_stays(
+    library: Library, title: str, message: str
+):
+    hydrology = library.create_class("Hydrology")
+    library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
+    library.rename_conversation(hydrology.id, 1, "Kept")
+
+    with pytest.raises(ConversationTitleError, match=message):
+        library.rename_conversation(hydrology.id, 1, title)
+
+    assert library.list_conversations(hydrology.id)[0].title == "Kept"
+
+
+def test_a_title_of_exactly_the_limit_is_accepted(library: Library):
+    hydrology = library.create_class("Hydrology")
+    library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
+
+    assert library.rename_conversation(hydrology.id, 1, "y" * TITLE_LIMIT) == "y" * TITLE_LIMIT
+
+
+def test_renaming_an_unknown_conversation_is_refused_and_deleting_the_chat_drops_its_title(
+    library: Library, library_path: Path
+):
+    hydrology = library.create_class("Hydrology")
+    library.save_exchange(hydrology.id, _asked("Water?"), conversation=None)
+    with pytest.raises(UnknownConversationError):
+        library.rename_conversation(hydrology.id, 2, "Nope")
+    library.rename_conversation(hydrology.id, 1, "Gone soon")
+
+    library.delete_conversation(hydrology.id, 1)
+
+    assert _rows(library_path, "SELECT count(*) FROM conversation_titles") == [(0,)]
+
+
+def test_cited_pages_count_each_place_once_and_only_while_the_file_and_page_exist(
+    library: Library,
+):
+    hydrology = library.create_class("Hydrology")
+    geology = library.create_class("Geology")
+    lecture = _save(library, hydrology.id, "lecture-01.pdf", NOTES)
+    _save(library, hydrology.id, "deck.pptx", SLIDES)
+    library.save_exchange(
+        hydrology.id,
+        _asked("A?", cites=(("lecture-01.pdf", 2), ("deck.pptx", 1), ("gone.pdf", 1))),
+        conversation=None,
+    )
+    library.save_exchange(
+        hydrology.id,
+        _asked("B?", cites=(("lecture-01.pdf", 2), ("lecture-01.pdf", 3))),
+        conversation=None,
+    )
+    library.save_exchange(
+        geology.id, _asked("C?", cites=(("lecture-01.pdf", 1),)), conversation=None
+    )
+
+    assert library.cited_pages(hydrology.id) == {
+        ("lecture-01.pdf", 2),
+        ("lecture-01.pdf", 3),
+        ("deck.pptx", 1),
+    }
+    assert library.cited_pages(geology.id) == set()
+    library.delete_document(hydrology.id, lecture.id)
+    assert library.cited_pages(hydrology.id) == {("deck.pptx", 1)}

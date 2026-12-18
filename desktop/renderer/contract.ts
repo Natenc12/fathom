@@ -1,13 +1,19 @@
 export type Unit = "page" | "slide";
 
 export interface ShownFile {
+	id: string;
 	filename: string;
 	length: string;
+	unit: Unit;
+	pageCount: number;
+	addedAt: string | null;
+	firstPage: string;
 }
 
 export interface ShownClass {
 	name: string;
 	files: ShownFile[];
+	pagesCited: number;
 }
 
 export type Trouble =
@@ -31,13 +37,25 @@ export interface ImportedFile {
 	message: string;
 }
 
-export type ImportView = { shown: "done"; className: string; files: ImportedFile[] } | Trouble;
+export type ImportView = { shown: "done"; className: string; files: ImportedFile[]; stopped: boolean } | Trouble;
+
+export type RenamedView = { shown: "renamed"; name: string } | Trouble;
+
+export type DoneView = { shown: "done" } | Trouble;
+
+export type MovedView = { shown: "moved"; className: string; conversation: number } | Trouble;
+
+export type PageView =
+	| { shown: "page"; className: string; id: string; file: string; unit: Unit; pageOrSlide: number; pageCount: number; text: string }
+	| Trouble;
 
 export interface ConversationSummary {
 	number: number;
 	startedAt: string;
 	questions: number;
 	firstQuestion: string;
+	title: string | null;
+	lastAskedAt: string;
 }
 
 export type ConversationsView =
@@ -317,6 +335,15 @@ export interface TutorBridge {
 	importFiles: (className: string, paths: string[], batch: number) => Promise<ImportView>;
 	onImportProgress: (listener: (progress: ImportProgress) => void) => void;
 	onAskStage: (listener: (stage: AskStage) => void) => void;
+	pathsOfDropped: (files: unknown) => string[];
+	stopImport: () => Promise<void>;
+	renameClass: (className: string, name: string) => Promise<RenamedView>;
+	deleteClass: (className: string) => Promise<DoneView>;
+	deleteFile: (className: string, fileId: string) => Promise<DoneView>;
+	readPage: (className: string, fileId: string, number: number) => Promise<PageView>;
+	renameConversation: (className: string, conversation: number, name: string) => Promise<RenamedView>;
+	deleteConversation: (className: string, conversation: number) => Promise<DoneView>;
+	moveConversation: (className: string, conversation: number, to: string) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode) => Promise<AskView>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;

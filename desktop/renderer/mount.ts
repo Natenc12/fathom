@@ -1,5 +1,5 @@
 import { view } from "./view.ts";
-import type { Key, Node } from "./view.ts";
+import type { Dragged, Key, Node } from "./view.ts";
 import { listeningNow, opening, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
@@ -10,7 +10,23 @@ interface PageEvent {
 	readonly metaKey?: boolean;
 	readonly ctrlKey?: boolean;
 	readonly isComposing?: boolean;
+	readonly clientX?: number;
+	readonly clientY?: number;
+	readonly relatedTarget?: unknown;
+	readonly dataTransfer?: Transfer | null;
 	preventDefault: () => void;
+}
+
+interface Transfer {
+	readonly types: readonly string[];
+	readonly files: unknown;
+	dropEffect: string;
+	effectAllowed: string;
+	setData: (format: string, data: string) => void;
+}
+
+export interface Drops {
+	pathsOf: (files: unknown) => string[];
 }
 
 interface PageText {
@@ -42,7 +58,10 @@ interface PageElement {
 	setSelectionRange?: (start: number, end: number, direction: Direction) => void;
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
-	addEventListener: (type: "click" | "submit" | "keydown" | "input" | "pointerover" | "focusin", listener: (event: PageEvent) => void) => void;
+	addEventListener: (
+		type: "click" | "submit" | "keydown" | "input" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		listener: (event: PageEvent) => void,
+	) => void;
 	closest?: (selector: string) => PageElement | null;
 	getBoundingClientRect?: () => Rect;
 	append: (...children: (PageElement | PageText)[]) => void;
@@ -106,7 +125,7 @@ function later(clock: Clock, ms: number, run: () => void): void {
 const svgTags = new Set(["svg", "g", "path", "circle", "rect", "line"]);
 const svgSpace = "http://www.w3.org/2000/svg";
 
-const clearedOnSend: Partial<Record<Message["kind"], string>> = { send: "question", make: "name" };
+const clearedOnSend: Partial<Record<Message["kind"], string>> = { send: "question", make: "name", rename: "rename" };
 
 const reviewStarts = new Set(["begin", "next", "end"]);
 
@@ -123,6 +142,11 @@ function pageShowsAlready(message: Message): boolean {
 
 function takesWords(now: Workspace): boolean {
 	return now.voice?.phase === "listening" || now.voice?.phase === "finishing";
+}
+
+interface Around {
+	submit: () => void;
+	drag: { current: Dragged | undefined };
 }
 
 function typedFields(within: PageElement): [string, string][] {
@@ -229,18 +253,63 @@ function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispat
 	}
 }
 
-function build(page: PageDocument, node: Node, dispatch: Dispatch, form: { submit: () => void }): PageElement {
+function build(page: PageDocument, node: Node, dispatch: Dispatch, form: Around): PageElement {
 	const made = svgTags.has(node.tag) && page.createElementNS !== undefined ? page.createElementNS(svgSpace, node.tag) : page.createElement(node.tag);
 	for (const [name, value] of Object.entries(node.attrs)) {
 		made.setAttribute(name, value);
 	}
-	const { click, submit, input, keys } = node;
-	const ownForm = submit === undefined ? form : { submit: () => made.requestSubmit?.() };
+	const { click, clickAt, menu, drag, drops, submit, input, keys } = node;
+	const ownForm: Around = submit === undefined ? form : { ...form, submit: () => made.requestSubmit?.() };
 	if (click !== undefined) {
 		const onlySelf = node.attrs["data-self-click"] === "true";
 		made.addEventListener("click", (event) => {
 			if (!onlySelf || event.target === made) {
 				dispatch(click);
+			}
+		});
+	}
+	if (clickAt !== undefined) {
+		made.addEventListener("click", () => {
+			const box = made.getBoundingClientRect?.();
+			dispatch(clickAt({ x: box?.left ?? 0, y: box?.bottom ?? 0 }));
+		});
+	}
+	if (menu !== undefined) {
+		made.addEventListener("contextmenu", (event) => {
+			event.preventDefault();
+			dispatch(menu({ x: event.clientX ?? 0, y: event.clientY ?? 0 }));
+		});
+	}
+	if (drag !== undefined) {
+		made.addEventListener("dragstart", (event) => {
+			form.drag.current = drag;
+			if (event.dataTransfer !== undefined && event.dataTransfer !== null) {
+				event.dataTransfer.effectAllowed = "move";
+				event.dataTransfer.setData("text/plain", "chat");
+			}
+		});
+		made.addEventListener("dragend", () => {
+			form.drag.current = undefined;
+		});
+	}
+	if (drops !== undefined) {
+		made.addEventListener("dragover", (event) => {
+			const held = form.drag.current;
+			if (held !== undefined && drops(held) !== undefined) {
+				event.preventDefault();
+				made.setAttribute("data-drop", "over");
+			}
+		});
+		made.addEventListener("dragleave", () => {
+			made.setAttribute("data-drop", "off");
+		});
+		made.addEventListener("drop", (event) => {
+			const held = form.drag.current;
+			const dropped = held === undefined ? undefined : drops(held);
+			form.drag.current = undefined;
+			if (dropped !== undefined) {
+				event.preventDefault();
+				dispatch(dropped);
 			}
 		});
 	}
@@ -298,7 +367,7 @@ function continueEntrances(root: PageRoot, seen: Map<string, number>, clock: Clo
 	}
 }
 
-function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, owed: Held | undefined, seen: Map<string, number>, clock: Clock): Held | undefined {
+function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, owed: Held | undefined, seen: Map<string, number>, clock: Clock, drag: Around["drag"]): Held | undefined {
 	const scrolled = [...root.querySelectorAll("[id]")].map((each): [string, number] => [each.id, each.scrollTop]);
 	const typed = typedFields(root);
 	const active = root.ownerDocument.activeElement;
@@ -306,7 +375,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	const held = mine ?? owed;
 	const caret = mine === undefined ? undefined : caretIn(active);
 	const cleared = message === undefined ? undefined : clearedBy(message);
-	root.replaceChildren(build(root.ownerDocument, view(now), dispatch, { submit: () => undefined }));
+	root.replaceChildren(build(root.ownerDocument, view(now), dispatch, { submit: () => undefined, drag }));
 	for (const [id, top] of scrolled) {
 		const found = root.querySelector(`[id="${id}"]`);
 		if (found !== null) {
@@ -358,8 +427,15 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			return stillOwed;
 		case "search":
 		case "making":
+		case "menu":
 			root.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
 			return undefined;
+		case "rename-start": {
+			const field = root.querySelector('[name="rename"]');
+			field?.focus({ preventScroll: true });
+			field?.setSelectionRange?.(0, field.value?.length ?? 0, "none");
+			return undefined;
+		}
 		case "command": {
 			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
 			if (opens) {
@@ -402,8 +478,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	}
 }
 
-export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Date.now() }): Dispatch {
+export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Date.now() }, drops?: Drops): Dispatch {
 	let now = opening;
+	const drag: Around["drag"] = { current: undefined };
 	let owed: Held | undefined;
 	const seen = new Map<string, number>();
 	let spokenOver = "";
@@ -443,7 +520,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			const page = root.ownerDocument;
 			const dictationEnded = takesWords(before) && now.voice?.phase !== before.voice?.phase;
 			const redraw = (): void => {
-				owed = draw(root, now, dispatch, message, owed, seen, clock);
+				owed = draw(root, now, dispatch, message, owed, seen, clock, drag);
 				const shown = dictationEnded ? questionField()?.value : undefined;
 				if (shown !== undefined) {
 					now = update(now, { kind: "draft", question: shown }).workspace;
@@ -472,7 +549,33 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			dispatch(shown(event.matches));
 		});
 	}
-	owed = draw(root, now, dispatch, undefined, owed, seen, clock);
+	owed = draw(root, now, dispatch, undefined, owed, seen, clock, drag);
+	const carriesFiles = (event: PageEvent): boolean => event.dataTransfer?.types.includes("Files") === true;
+	root.addEventListener("dragenter", (event) => {
+		if (carriesFiles(event)) {
+			event.preventDefault();
+			dispatch({ kind: "drop-over", over: true });
+		}
+	});
+	root.addEventListener("dragover", (event) => {
+		if (carriesFiles(event)) {
+			event.preventDefault();
+			if (event.dataTransfer !== undefined && event.dataTransfer !== null) {
+				event.dataTransfer.dropEffect = "copy";
+			}
+		}
+	});
+	root.addEventListener("dragleave", (event) => {
+		if (carriesFiles(event) && event.relatedTarget === null) {
+			dispatch({ kind: "drop-over", over: false });
+		}
+	});
+	root.addEventListener("drop", (event) => {
+		if (carriesFiles(event)) {
+			event.preventDefault();
+			dispatch({ kind: "drop", paths: drops?.pathsOf(event.dataTransfer?.files) ?? [] });
+		}
+	});
 	root.addEventListener("pointerover", (event) => {
 		placePreview(event.target);
 	});

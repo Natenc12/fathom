@@ -2,6 +2,7 @@ import type { TutorBridge } from "./contract.ts";
 import { mount } from "./mount.ts";
 import { performOne } from "./perform.ts";
 import type { PageRoot, Send } from "./mount.ts";
+import type { Message } from "./workspace.ts";
 
 declare const document: {
 	getElementById: (id: string) => PageRoot | null;
@@ -11,16 +12,26 @@ declare const tutor: TutorBridge;
 
 declare const navigator: { clipboard: { writeText: (text: string) => Promise<void> } };
 
+let opened = false;
+
 const perform: Send = (requests, reply) => {
+	const launching = (message: Message): void => {
+		reply(message);
+		if (message.kind === "classes" && !opened) {
+			opened = true;
+			reply({ kind: "launch" });
+		}
+	};
 	for (const request of requests) {
-		performOne(request, reply, tutor, navigator.clipboard);
+		performOne(request, launching, tutor, navigator.clipboard);
 	}
 };
 
 const root = document.getElementById("app");
 
 if (root !== null) {
-	const dispatch = mount(root, perform);
+	const dispatch = mount(root, perform, undefined, { pathsOf: (files) => tutor.pathsOfDropped(files) });
+	dispatch({ kind: "clock", clock: { at: Date.now(), hour: new Date().getHours() } });
 	tutor.onImportProgress((progress) => {
 		dispatch({ kind: "progress", progress });
 	});
