@@ -194,7 +194,7 @@ def test_the_next_review_names_a_weekday_only_within_the_week():
 def test_a_library_problem_after_a_model_hiccup_is_shown_as_the_library_problem(
     start_helper, monkeypatch
 ):
-    def start(library, class_id, model, written_by, today):
+    def start(library, class_id, model, written_by, today, declined):
         with pytest.raises(ClaudeNotSignedInError):
             model.generate([])
         raise LibraryError("The library is locked by another program.")

@@ -142,6 +142,7 @@ class Helper:
         self._generator = generator
         self._write = send
         self._clock = clock
+        self._declined: set[str] = set()
 
     def serve(self, lines: BinaryIO) -> None:
         for line in lines:
@@ -255,7 +256,9 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
-                started = session.start(library, target.id, model, model.answered_by, self._today())
+                started = session.start(
+                    library, target.id, model, model.answered_by, self._today(), self._declined
+                )
             except LibraryError:
                 raise
             except Exception:
@@ -277,7 +280,9 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
-                found = session.more(library, target.id, model, model.answered_by, self._today())
+                found = session.more(
+                    library, target.id, model, model.answered_by, self._today(), self._declined
+                )
             except LibraryError:
                 raise
             except Exception:

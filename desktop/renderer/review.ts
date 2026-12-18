@@ -68,6 +68,8 @@ export interface ReviewStep {
 	requests: ReviewRequest[];
 }
 
+export const noMoreLine = "No more questions could be written from your pages today.";
+
 export const addingLine = "Adding to Review…";
 export const addedLine = "Added to Review";
 export const alreadyLine = "Already in Review";
@@ -150,7 +152,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			}
 			if (view.cards.length === 0) {
 				return {
-					review: { ...now, session: { ...session, phase: "done", message: view.trouble ?? undefined } },
+					review: { ...now, session: { ...session, phase: "done", message: view.trouble === null ? undefined : noMoreLine } },
 					requests: [refreshed],
 				};
 			}
@@ -207,7 +209,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 					requests: [],
 				};
 			}
-			const because = view.shown === "more" ? (view.trouble ?? undefined) : view.message;
+			const because = view.shown === "more" ? noMoreLine : view.message;
 			const shorter = { ...session, total: session.cards.length, fetching: false, shortBecause: because };
 			return session.phase === "writing"
 				? { review: { ...now, session: { ...shorter, phase: "done", graded: undefined, message: because } }, requests: [refreshed] }

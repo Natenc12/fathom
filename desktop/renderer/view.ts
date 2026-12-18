@@ -923,8 +923,8 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 	const back = total - good;
 	const empty = total === 0;
 	const summary = empty
-		? (session.message ?? "There is nothing to review in this class yet.")
-		: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`}${session.message === undefined ? "" : ` Stopped early: ${sentence(session.message)}`}`;
+		? sentence(session.message ?? "There is nothing to review in this class yet.")
+		: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`}${session.message === undefined ? "" : ` ${sentence(session.message)}`}`;
 	return h(
 		"div",
 		{ class: "done", "data-enter": `done-${String(session.ticket)}` },

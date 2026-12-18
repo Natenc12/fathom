@@ -305,14 +305,14 @@ test("a question that cannot be written ends the review early with the reason, w
 	const waiting = run(workspace, clicked(button(view(workspace), "Next")));
 	const early = run(waiting.workspace, { kind: "review", message: { kind: "more", ticket: more, view: none } });
 	assert.equal(early.workspace.review.session?.phase, "done");
-	assert.match(texts(only(withClass(view(early.workspace), "done"))), /^Done for today1 remembered\..* Stopped early: the passage holds nothing worth asking\./);
+	assert.match(texts(only(withClass(view(early.workspace), "done"))), /^Done for today1 remembered\..* No more questions could be written from your pages today\./);
 	assert.deepEqual(early.requests, [{ call: "reviewOverview" }]);
 
 	const quiet = run(workspace, { kind: "review", message: { kind: "more", ticket: more, view: { shown: "problem", message: "The tutor could not write the next question." } } });
 	assert.equal(texts(button(view(quiet.workspace), "See how it went")), "See how it went↵");
 	const done = run(quiet.workspace, clicked(button(view(quiet.workspace), "See how it went")));
 	assert.equal(done.workspace.review.session?.phase, "done");
-	assert.match(texts(only(withClass(view(done.workspace), "done"))), / Stopped early: The tutor could not write the next question\./);
+	assert.match(texts(only(withClass(view(done.workspace), "done"))), / The tutor could not write the next question\./);
 });
 
 test("a next question that arrives after the review was ended or restarted is dropped", () => {
@@ -321,4 +321,11 @@ test("a next question that arrives after the review was ended or restarted is dr
 	const late = run(ended, { kind: "review", message: { kind: "more", ticket: more, view: { shown: "more", className: given.hydrology, card: second, trouble: null } } });
 	assert.equal(late.workspace.review.session, undefined);
 	assert.deepEqual(late.requests, []);
+});
+
+test("a class where nothing can be written says so in a plain sentence, never the writer's reason", () => {
+	const begun = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology, where: "tab" } });
+	const none = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [], total: 0, trouble: "the reply was not one QUESTION line and one ANSWER line" } } });
+	assert.match(texts(only(withClass(view(none.workspace), "done"))), /^Nothing to review yetNo more questions could be written from your pages today\./);
+	assert.doesNotMatch(texts(view(none.workspace)), /QUESTION line/);
 });

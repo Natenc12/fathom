@@ -122,7 +122,11 @@ def test_a_session_starts_with_one_written_question_and_writes_the_rest_one_at_a
     assert started.trouble is None
 
     questions = list(started.questions)
-    for _ in range(DAILY_QUESTIONS - 1):
+    second = session.more(library, class_id, StandInGeneration(), "stand-in", TODAY)
+    assert second.question is not None
+    assert second.question.file != started.questions[0].file
+    questions.append(second.question)
+    for _ in range(DAILY_QUESTIONS - 2):
         found = session.more(library, class_id, StandInGeneration(), "stand-in", TODAY)
         assert found.question is not None
         questions.append(found.question)
@@ -267,3 +271,28 @@ def test_more_says_why_when_no_further_question_can_be_written(hydrology: tuple[
     found = session.more(library, class_id, Scripted(*["UNWRITABLE"] * 40), "scripted", TODAY)
     assert found.question is None
     assert found.trouble == "the passage holds nothing worth asking"
+
+
+class Recording:
+    model_id = "recording"
+
+    def __init__(self) -> None:
+        self.seen: list[str] = []
+
+    def generate(self, messages: list[Message]) -> str:
+        self.seen.append(str(messages[-1]["content"]))
+        return "UNWRITABLE"
+
+
+def test_a_passage_the_writer_declined_is_not_sent_again_in_later_writes(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    declined: set[str] = set()
+    first = Recording()
+    session.more(library, class_id, first, "recording", TODAY, declined)
+    second = Recording()
+    session.more(library, class_id, second, "recording", TODAY, declined)
+
+    assert first.seen
+    assert not set(first.seen) & set(second.seen)
