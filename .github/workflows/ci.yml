@@ -20,12 +20,15 @@ jobs:
   # branch rule that requires checks names them, so renaming a job means changing that rule too.
   check:
     name: check
-    # A standard GitHub-hosted Mac: Apple silicon, a fresh machine for each job, no charge for a
-    # public repository, and never the owner's Mac. The macOS major version is named, not
-    # macos-latest, so it changes only by a reviewed edit; GitHub still updates the image's tools
-    # and point releases on its own schedule. tests/github/test_runner_pools.py holds every job to
-    # this runner.
-    runs-on: macos-26
+    # A standard GitHub-hosted Linux machine: a fresh one for each job, no charge for a public
+    # repository, and never the owner's Mac. Not a GitHub-hosted Mac: its Apple silicon Macs ran
+    # short, and GitHub dropped this job after 15 minutes without one, twice on one pull request.
+    # Not an Intel Mac either: uv.lock's onnxruntime has no wheel for one. The Python tests that
+    # only run on a Mac skip here and run in `desktop`, which needs a Mac anyway. The Ubuntu
+    # version is named, not ubuntu-latest, so it changes only by a reviewed edit; GitHub still
+    # updates the image's tools on its own schedule. tests/github/test_runner_pools.py holds each
+    # job to its runner.
+    runs-on: ubuntu-26.04
     # State our own floor rather than inheriting the repo default, which is a setting someone can
     # flip elsewhere: this job only ever reads code, so a write-scoped GITHUB_TOKEN here would be
     # a standing offer to any dependency that runs in it.
@@ -35,9 +38,9 @@ jobs:
     # install 3.14` only makes 3.14 available — `uv sync`/`uv run` could still
     # resolve a different Python, so the suite might not run on the 3.14 that
     # `.python-version` pins locally.
-    # A hung job should fail in minutes, not burn the 360-minute default. On main the job takes
-    # about 9 minutes, most of it in pytest, and pull-request runs were cancelled at a 10-minute
-    # limit; 20 leaves room while a stuck test (a lock or a wait) still fails the job.
+    # A hung job should fail in minutes, not burn the 360-minute default. On a hosted Mac the
+    # job took about 9 minutes, most of it in pytest, and pull-request runs were cancelled at a
+    # 10-minute limit; 20 leaves room while a stuck test (a lock or a wait) still fails the job.
     timeout-minutes: 20
     env:
       UV_PYTHON: "3.14"
@@ -63,14 +66,14 @@ jobs:
     steps:
       # First, before the pull request's code is on the machine: runs-on asks for a machine, and
       # this checks the one that took the job, as the runner itself reports it. Anything but a
-      # GitHub-hosted macOS ARM64 runner fails the job. Failing, not skipping, matters: a skipped
+      # GitHub-hosted Linux X64 runner fails the job. Failing, not skipping, matters: a skipped
       # job reports success and would satisfy the branch rule that requires it.
-      - name: Require a GitHub-hosted macOS ARM64 runner
+      - name: Require a GitHub-hosted Linux X64 runner
         run: |
           seen="$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH"
-          echo "Runner: $seen; image ${ImageOS:-unknown} ${ImageVersion:-unknown}; macOS $(sw_vers -productVersion 2>/dev/null || echo unknown)"
-          if [ "$seen" != "github-hosted/macOS/ARM64" ]; then
-            echo "::error::This job runs only on a GitHub-hosted macOS ARM64 runner, not $seen."
+          echo "Runner: $seen; image ${ImageOS:-unknown} ${ImageVersion:-unknown}; $(uname -sr)"
+          if [ "$seen" != "github-hosted/Linux/X64" ]; then
+            echo "::error::This job runs only on a GitHub-hosted Linux X64 runner, not $seen."
             exit 1
           fi
 
@@ -156,10 +159,16 @@ jobs:
       - name: Tests (everything except paid-API `live`)
         run: uv run pytest -m "not live"
 
-  # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/.
+  # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/, and
+  # the Python tests that only run on a Mac.
   desktop:
     name: desktop
-    # The same standard GitHub-hosted Mac as `check`, for the same reasons.
+    # A standard GitHub-hosted Mac: Apple silicon, a fresh machine for each job, no charge for a
+    # public repository, and never the owner's Mac. It stays on a Mac even though GitHub's Apple
+    # silicon Macs can run short: the desktop app it checks is built for the Mac, and the Python
+    # tests at the end need one. The macOS major version is named, not macos-latest, so it changes
+    # only by a reviewed edit; GitHub still updates the image's tools and point releases on its
+    # own schedule.
     runs-on: macos-26
     permissions:
       contents: read
@@ -167,7 +176,7 @@ jobs:
     # file's other jobs on the same Mac, so a 10-minute limit would cancel ordinary runs.
     timeout-minutes: 20
     steps:
-      # The same runner check as in `check`, before the pull request's code is on the machine.
+      # The runner check, as in `check` but for a Mac, before the pull request's code is on it.
       - name: Require a GitHub-hosted macOS ARM64 runner
         run: |
           seen="$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH"
@@ -196,3 +205,34 @@ jobs:
       - run: node checks/run-tests.ts
         env:
           TMPDIR: ${{ runner.temp }}
+
+      # The Python tests that `check` skips on Linux run here, on this job's Mac: where the search
+      # model lives in a Mac's Application Support folder, and the refusal to open a library in the
+      # owner's home folder written with other capitals or through the macOS firmlink. A Python
+      # test that skips off macOS goes in this list. The settings are `check`'s, given per step so
+      # the node tests above keep their own environment.
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: true
+
+      - name: Install Python 3.14
+        run: uv python install 3.14
+
+      - name: Sync Python dependencies
+        env:
+          UV_PYTHON: "3.14"
+          UV_LOCKED: "1"
+        run: uv sync --extra dev
+
+      - name: Python tests that need a Mac
+        env:
+          UV_PYTHON: "3.14"
+          UV_LOCKED: "1"
+          GCT_PROVIDERS: standin
+          GCT_LIBRARY: ~/gct-scratch/lib.sqlite3
+          GCT_MODEL_DIR: ~/.cache/gct-models
+        run: >-
+          uv run pytest -m "not live"
+          tests/gct/library/test_library_open.py
+          tests/gct/search/test_model_root.py
