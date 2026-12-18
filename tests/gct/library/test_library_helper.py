@@ -426,7 +426,10 @@ def test_each_listed_and_newly_added_file_carries_its_length_as_the_terminal_lis
 UNREADABLE = {
     "not JSON": b"this is not json",
     "not UTF-8": b'{"id": 1, "op": "list", "name": "\xff\xfe"}',
-    "nested too deeply": b'{"id": 1, "op": ' + b"[" * 100_000 + b"]" * 100_000 + b"}",
+    # How deep the JSON parser reads depends on the stack. Homebrew's Python runs with a 16 MiB
+    # stack and parses 100,000 levels, which would make the line readable and its id known. A
+    # million levels overflows it at any stack up to 64 MiB, the most `ulimit -s` allows on macOS.
+    "nested too deeply": b'{"id": 1, "op": ' + b"[" * 1_000_000 + b"]" * 1_000_000 + b"}",
     "a number past the digit limit": b'{"id": ' + b"7" * 5_000 + b', "op": "list"}',
     "not an object": b'["add-class", "Hydrology"]',
     "no id": b'{"op": "list"}',
