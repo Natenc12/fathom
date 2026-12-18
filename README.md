@@ -145,7 +145,7 @@ The speech helper (`desktop/speech/listen.swift`) is compiled with `xcrun swiftc
 the Xcode Command Line Tools. It uses the Mac's on-device speech recognition and never falls back
 to a server. The build puts the microphone and speech recognition usage descriptions in the app's
 `Info.plist`, so the first press of the microphone button asks for both permissions. A development
-run (`npm run desktop`) compiles the helper into its user data folder (the `.work` sandbox in a git worktree) on the first press.
+run (`npm run desktop`) compiles the helper into its user data folder (the `.work` sandbox in a git worktree) on the first press, but macOS checks the speech recognition description of the app that started the helper, and the stock Electron used in development does not carry one, so the helper is stopped by macOS there. Try voice input in the built app.
 
 `npm run build-app -- --demo` builds `dist/Fathom Demo.app`, for showing the tutor
 with fictional course files. It shows "Demo · stand-in answers" in its window, answers only from
