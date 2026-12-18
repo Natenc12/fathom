@@ -651,9 +651,10 @@ kbd {
 }
 
 .column {
+	--column-end: 32px;
 	max-width: calc(var(--column) + 56px);
 	margin: 0 auto;
-	padding: 8px 28px 32px;
+	padding: 8px 28px var(--column-end);
 }
 
 .column.wide {
@@ -662,7 +663,9 @@ kbd {
 }
 
 .reply {
-	margin-bottom: 26px;
+	--after-reply: 26px;
+	margin-bottom: var(--after-reply);
+	scroll-margin-bottom: calc(var(--after-reply) + var(--column-end));
 }
 
 .question {
