@@ -16,10 +16,10 @@ That page belongs to the owner, and every change must fit its principles.
 - The repository is public: anyone can read what is pushed, its history included. Do not change
   its visibility, and do not copy its code, course files or recorded replies anywhere else. Before
   a push, make sure the branch holds nothing from "Files that never go in git" below.
-- CI runs on self-hosted runners on the owner's Mac, so code from a pull request runs there. Keep
-  the Actions setting that makes a pull request from any outside contributor wait for the owner's
-  approval before its workflows run (Settings → Actions → General, "Require approval for all
-  external contributors").
+- CI runs on standard GitHub-hosted macOS runners, not on the owner's Mac. Keep the Actions
+  setting that makes a pull request from any outside contributor wait for the owner's approval
+  before its workflows run (Settings → Actions → General, "Require approval for all external
+  contributors").
 - Commit messages and pull request text carry no AI attribution: no `Co-Authored-By` line for a
   model or a tool, and no "generated with" note.
 
