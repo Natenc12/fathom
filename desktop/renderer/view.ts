@@ -48,9 +48,7 @@ const icons = {
 	check: "M3.5 8.5l3 3 6-7",
 	close: "M4 4l8 8M12 4l-8 8",
 	sidebar: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3zM6.5 3v10",
-	sun: "M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5zM8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1",
-	moon: "M13 9.5A5.5 5.5 0 0 1 6.5 3a5.5 5.5 0 1 0 6.5 6.5z",
-	copy: "M5.5 5.5h7v8h-7zM3.5 10.5v-8h7",
+	copy: "M5.5 5.5h7v7h-7zM3.5 10.5v-7h7",
 	warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.2v.1",
 } as const;
 
@@ -176,7 +174,7 @@ function sidebar(now: Workspace): Node {
 		"aside",
 		{ class: "sidebar", id: "side", "aria-label": "Sidebar" },
 		h("div", { class: "titlebar" }),
-		press("Search", { kind: "search", open: true }, { class: "search", "aria-label": "Search", "data-tip": "Search  ⌘K" }, icon("search", 14), h("span", { class: "label" }, "Search"), h("kbd", {}, "⌘K")),
+		press("Search or ask", { kind: "search", open: true }, { class: "search", "aria-label": "Search or ask", "data-tip": "Search or ask  ⌘K" }, icon("search", 14), h("span", { class: "label" }, "Search or ask"), h("kbd", {}, "⌘K")),
 		press("Home", { kind: "home" }, { class: "nav-row", ...(chosen === undefined ? { "aria-current": "page" } : {}) }, icon("home", 16), h("span", { class: "label" }, "Home")),
 		h("div", { class: "section-head" }, h("span", {}, "Classes"), iconButton("plus", "New class", { kind: "making", open: true }, { class: "icon-button small" })),
 		now.making && makeForm(now),
@@ -605,8 +603,6 @@ function paletteIcon(message: Message): IconName {
 			return "ask";
 		case "open":
 			return "page";
-		case "look":
-			return message.look === "dark" ? "moon" : "sun";
 		default:
 			return "go";
 	}
@@ -619,7 +615,7 @@ function searchPalette(now: Workspace): Node | false {
 	}
 	const results = paletteResults(now);
 	const field = withBehaviour(
-		h("input", { name: "query", placeholder: "Search or ask anything", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results" }),
+		h("input", { name: "query", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results" }),
 		{
 			input: (query) => ({ kind: "typed", query }),
 			keys: {

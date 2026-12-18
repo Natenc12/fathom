@@ -355,6 +355,7 @@ export interface Pick {
 }
 
 const shownOpens = 3;
+const copyFailed = "Fathom could not copy to the clipboard.";
 
 function citedHere(now: Workspace, className: string): { reply: number; citation: Citation }[] {
 	const seen = new Set<string>();
@@ -362,7 +363,10 @@ function citedHere(now: Workspace, className: string): { reply: number; citation
 		.replies.map((said, reply) => ({ said, reply }))
 		.reverse()
 		.flatMap(({ said, reply }) => said.reply.citations.map((citation) => ({ reply, citation })))
-		.filter(({ citation }) => !seen.has(citation.passageId) && seen.add(citation.passageId));
+		.filter(({ citation }) => {
+			const page = `${citation.file}\u0000${where(citation)}`;
+			return !seen.has(page) && seen.add(page);
+		});
 }
 
 export function paletteItems(now: Workspace, searching: boolean): Pick[] {
@@ -379,12 +383,13 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 					{ label: "Files", hint: "Tab", message: { kind: "tab", tab: "files" } satisfies Message },
 				]),
 		{ label: "Show or hide sidebar", hint: "View", message: { kind: "sidebar" } },
-		{ label: `Switch to the ${lookNow(now) === "dark" ? "light" : "dark"} look`, hint: "View", message: { kind: "look", look: lookNow(now) === "dark" ? "light" : "dark" } },
 	];
 	const cited = here === undefined ? [] : citedHere(now, here);
 	const opens = (searching ? cited : cited.slice(0, shownOpens)).map(
 		({ reply, citation }): Pick => ({ label: `Open ${citation.file}, ${where(citation)}`, hint: "Source", message: { kind: "open", reply, citation } }),
 	);
+	const next: Look = lookNow(now) === "dark" ? "light" : "dark";
+	const looks: Pick[] = [{ label: `Switch to the ${next} look`, hint: "View", message: { kind: "look", look: next } }];
 	const classes = classNamed(now).map((name): Pick => ({ label: name, hint: "Class", message: { kind: "pick", className: name } }));
 	const chats = classNamed(now).flatMap((name) =>
 		chatsOf(now, name).map((chat): Pick => ({
@@ -393,16 +398,18 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 			message: { kind: "chat", className: name, conversation: chat.number },
 		})),
 	);
-	return [...actions, ...opens, ...classes, ...chats];
+	return [...actions, ...opens, ...looks, ...classes, ...chats];
 }
 
 const shownResults = 12;
+const shownAsks = 4;
 
 function askRows(now: Workspace, query: string): Pick[] {
 	const question = query.trim();
 	const classes = question === "" ? (now.chosen === undefined ? [] : [now.chosen]) : now.chosen === undefined ? classNamed(now) : [now.chosen];
 	return classes
 		.filter((name) => !cannotAsk(now, name))
+		.slice(0, shownAsks)
 		.map((name): Pick => ({
 			label: question === "" ? `Ask ${name}` : `Ask ${name}: \u201c${question}\u201d`,
 			hint: "Question",
@@ -630,9 +637,9 @@ export function update(now: Workspace, message: Message): Step {
 		}
 		case "copied":
 			if (!message.ok) {
-				return { workspace: { ...now, trouble: "Fathom could not copy to the clipboard." } };
+				return { workspace: { ...now, trouble: now.trouble ?? copyFailed } };
 			}
-			return chosen === undefined ? { workspace: now } : { workspace: { ...now, copied: { className: chosen, conversation: talkOf(now, chosen).conversation, reply: message.reply } } };
+			return chosen === undefined ? { workspace: now } : { workspace: { ...now, trouble: now.trouble === copyFailed ? undefined : now.trouble, copied: { className: chosen, conversation: talkOf(now, chosen).conversation, reply: message.reply } } };
 		case "uncopy":
 			return now.copied === undefined ? { workspace: now } : { workspace: { ...now, copied: undefined } };
 		case "look":

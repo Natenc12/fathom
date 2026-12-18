@@ -1013,3 +1013,36 @@ test("search (goal): Switch to the dark look changes the look and then offers th
 	assert.equal(run(macDark, { kind: "system", look: "dark" }).workspace, macDark);
 	assert.equal(lookNow(run(dark, { kind: "system", look: "light" }).workspace), "dark");
 });
+
+test("copy (review): a failed copy never hides a more serious warning, and the next copy that works clears its own warning", () => {
+	const now = afterAnswers(given.grounded);
+	const failed = run(now, { kind: "copied", reply: 0, ok: false }).workspace;
+	assert.equal(failed.trouble, "Fathom could not copy to the clipboard.");
+	assert.equal(run(failed, { kind: "copied", reply: 0, ok: true }).workspace.trouble, undefined);
+
+	const stopped = run(now, { kind: "stopped", message: "The helper stopped." }).workspace;
+	assert.equal(run(stopped, { kind: "copied", reply: 0, ok: false }).workspace.trouble, "The helper stopped.");
+	assert.equal(run(stopped, { kind: "copied", reply: 0, ok: true }).workspace.trouble, "The helper stopped.");
+});
+
+test("search (review): two cited passages on one page give one Open row, and many classes never push the list past twelve rows", () => {
+	const second = { ...given.notesPage3, passageId: "p-other-passage", number: 2 };
+	const twice: SavedReply = { ...given.grounded, citations: [given.notesPage3, second] };
+	const open = run(afterAnswers(twice), { kind: "search", open: true }).workspace;
+	assert.deepEqual(rows(open).filter((label) => label.startsWith("Open ")), ["Open watershed-notes.pdf, page 3"]);
+
+	const names = Array.from({ length: 15 }, (_, at) => `Class ${String(at)}`);
+	const many = run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name) => ({ name, files: [] })) } }).workspace;
+	const asking = searching(many, "what is a hydrograph");
+	assert.equal(paletteResults(asking).length, 4);
+	assert.equal(paletteResults(run(many, { kind: "search", open: true }).workspace).length, 12);
+	assert.ok(paletteResults(searching(many, "class")).length <= 12);
+});
+
+test("search (prototype): the sidebar button and the box say Search or ask, and the look row follows the Open rows", () => {
+	const now = afterAnswers(given.grounded);
+	assert.equal(texts(only(withClass(view(now), "search"))), "Search or ask⌘K");
+	const open = run(now, { kind: "search", open: true }).workspace;
+	const labels = rows(open);
+	assert.ok(labels.indexOf("Switch to the dark look") > labels.indexOf("Open groundwater-week-5.pptx, slide 7"));
+});
