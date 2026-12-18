@@ -28,7 +28,6 @@ The app is finished when every line below is true on the owner's Mac, with his o
 
 - **Review.** Questions made from my own pages, each cited to its page, asked again just before I would forget them. Later, because it is new study behaviour, not part of the eight lines; quizzes are allowed only in this form.
 - **Worked examples.** Step-by-step solutions taken from my course's own files, every step cited to its page. Practice problems that Claude makes up are allowed too, but each is labelled as made up and never presented as course material. Later, because it adds a new kind of answer.
-- **A small course map.** The files in a class in order, their topics, and the links my files make between them. Later, because it is a view of what is already imported, not a new source of answers.
 
 ## Out
 

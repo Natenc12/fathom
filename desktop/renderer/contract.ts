@@ -152,6 +152,45 @@ export type SourceView =
 	| { shown: "missing"; className: string; passageId: string; message: string }
 	| Trouble;
 
+export interface MapPage {
+	page: number;
+	passage: string | null;
+}
+
+export interface MapTopic {
+	id: string;
+	title: string;
+	firstPage: number;
+	lastPage: number;
+	pages: MapPage[];
+	pagesCited: number;
+	questions: number;
+}
+
+export interface MapFile {
+	filename: string;
+	unit: Unit;
+	pageCount: number;
+	topics: MapTopic[];
+}
+
+export interface MapLink {
+	from: string;
+	to: string;
+	page: number;
+}
+
+export type MapView = { shown: "map"; className: string; files: MapFile[]; links: MapLink[] } | Trouble;
+
+export interface Thumbnail {
+	page: number;
+	src: string;
+	width: number;
+	height: number;
+}
+
+export type ThumbnailsView = { shown: "thumbnails"; className: string; file: string; thumbnails: Thumbnail[] } | Trouble;
+
 export type Look = "light" | "dark";
 
 export type LookChoice = Look | "system";
@@ -162,6 +201,13 @@ export interface LookView {
 }
 
 export type StatusView = { shown: "ready" } | Trouble;
+
+export type Heard =
+	| { heard: "listening" }
+	| { heard: "level"; level: number }
+	| { heard: "text"; text: string; final: boolean }
+	| { heard: "unavailable"; message: string }
+	| { heard: "stopped" };
 
 export type Command =
 	| "home"
@@ -198,5 +244,10 @@ export interface TutorBridge {
 	) => Promise<GuideView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;
 	openSource: (className: string, passageId: string) => Promise<SourceView>;
+	courseMap: (className: string) => Promise<MapView>;
+	thumbnails: (className: string, file: string, pages: number[]) => Promise<ThumbnailsView>;
 	onHelperStopped: (listener: (message: string) => void) => void;
+	startListening: () => Promise<void>;
+	stopListening: () => Promise<void>;
+	onHeard: (listener: (heard: Heard) => void) => void;
 }

@@ -9,12 +9,15 @@ import type {
 	ConversationsView,
 	ConversationView,
 	GuideView,
+	Heard,
 	ImportProgress,
 	ImportView,
 	LookChoice,
 	LookView,
+	MapView,
 	SourceView,
 	StatusView,
+	ThumbnailsView,
 	TutorBridge,
 } from "./preload-bridge.ts";
 
@@ -36,11 +39,16 @@ const ask: Channels["ask"] = "tutor:ask";
 const guide: Channels["guide"] = "tutor:guide";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
 const openSource: Channels["openSource"] = "tutor:open-source";
+const courseMap: Channels["courseMap"] = "tutor:course-map";
+const thumbnails: Channels["thumbnails"] = "tutor:thumbnails";
 const helperStopped: Channels["helperStopped"] = "tutor:helper-stopped";
 const status: Channels["status"] = "tutor:status";
 const command: Channels["command"] = "tutor:command";
 const look: Channels["look"] = "tutor:look";
 const setLook: Channels["setLook"] = "tutor:set-look";
+const startListening: Channels["startListening"] = "tutor:start-listening";
+const stopListening: Channels["stopListening"] = "tutor:stop-listening";
+const heard: Channels["heard"] = "tutor:heard";
 const bridgeName: typeof sharedBridgeName = "tutor";
 
 const bridge: TutorBridge = {
@@ -79,11 +87,21 @@ const bridge: TutorBridge = {
 		ipcRenderer.invoke(showConversation, className, conversation) as Promise<ConversationView>,
 	openSource: (className, passageId) =>
 		ipcRenderer.invoke(openSource, className, passageId) as Promise<SourceView>,
+	courseMap: (className) => ipcRenderer.invoke(courseMap, className) as Promise<MapView>,
+	thumbnails: (className, file, pages) =>
+		ipcRenderer.invoke(thumbnails, className, file, pages) as Promise<ThumbnailsView>,
 	onHelperStopped: (listener) => {
 		ipcRenderer.on(helperStopped, (_event, message: unknown) => {
 			if (typeof message === "string") {
 				listener(message);
 			}
+		});
+	},
+	startListening: () => ipcRenderer.invoke(startListening) as Promise<void>,
+	stopListening: () => ipcRenderer.invoke(stopListening) as Promise<void>,
+	onHeard: (listener) => {
+		ipcRenderer.on(heard, (_event, what: Heard) => {
+			listener(what);
 		});
 	},
 };

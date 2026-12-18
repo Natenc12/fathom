@@ -352,7 +352,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the sixteen named calls, each on its own channel", async () => {
+test("the preload gives the page only the twenty named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -381,6 +381,7 @@ test("the preload gives the page only the sixteen named calls, each on its own c
 		"addClass",
 		"ask",
 		"chooseFiles",
+		"courseMap",
 		"guide",
 		"importFiles",
 		"listClasses",
@@ -388,12 +389,16 @@ test("the preload gives the page only the sixteen named calls, each on its own c
 		"look",
 		"onAskStage",
 		"onCommand",
+		"onHeard",
 		"onHelperStopped",
 		"onImportProgress",
 		"openSource",
 		"setLook",
 		"showConversation",
+		"startListening",
 		"status",
+		"stopListening",
+		"thumbnails",
 	]);
 	assert.equal(await bridge["listClasses"]?.(), "answered");
 	await bridge["addClass"]?.("Hydrology");
@@ -404,9 +409,13 @@ test("the preload gives the page only the sixteen named calls, each on its own c
 	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", []);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
+	await bridge["courseMap"]?.("Hydrology");
+	await bridge["thumbnails"]?.("Hydrology", "watershed-notes.pdf", [3, 4]);
 	await bridge["status"]?.();
 	await bridge["look"]?.();
 	await bridge["setLook"]?.("dark");
+	await bridge["startListening"]?.();
+	await bridge["stopListening"]?.();
 	assert.deepEqual(invoked, [
 		["tutor:list-classes"],
 		["tutor:add-class", "Hydrology"],
@@ -417,21 +426,28 @@ test("the preload gives the page only the sixteen named calls, each on its own c
 		["tutor:guide", "Hydrology", "What is base flow?", "next", []],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
+		["tutor:course-map", "Hydrology"],
+		["tutor:thumbnails", "Hydrology", "watershed-notes.pdf", [3, 4]],
 		["tutor:status"],
 		["tutor:look"],
 		["tutor:set-look", "dark"],
+		["tutor:start-listening"],
+		["tutor:stop-listening"],
 	]);
 	const heard: unknown[] = [];
 	bridge["onImportProgress"]?.((progress: unknown) => heard.push(progress));
 	bridge["onAskStage"]?.((stage: unknown) => heard.push(stage));
 	bridge["onHelperStopped"]?.((message: unknown) => heard.push(message));
 	bridge["onCommand"]?.((name: unknown) => heard.push(name));
+	bridge["onHeard"]?.((what: unknown) => heard.push(what));
+	listened[channels.heard]?.({ sender: "main" }, { heard: "level", level: 0.5 });
 	listened[channels.command]?.({ sender: "main" }, "new-chat");
 	listened[channels.command]?.({ sender: "main" }, 7);
 	listened[channels.importProgress]?.({ sender: "main" }, { step: "started", file: "/a.pdf", batch: 7 });
 	listened[channels.askStage]?.({ sender: "main" }, { stage: "writing" });
 	listened[channels.helperStopped]?.({ sender: "main" }, "The tutor lost touch with your library.");
 	assert.deepEqual(heard, [
+		{ heard: "level", level: 0.5 },
 		"new-chat",
 		{ step: "started", file: "/a.pdf", batch: 7 },
 		{ stage: "writing" },
@@ -720,6 +736,7 @@ test("every page call is refused from any other page or with malformed arguments
 			},
 		},
 	});
+	const voiced: string[] = [];
 	const looks: LookChoice[] = [];
 	const appearance = {
 		look: (): LookView => ({ choice: "dark", shown: "dark" }),
@@ -728,7 +745,16 @@ test("every page call is refused from any other page or with malformed arguments
 			return { choice, shown: choice === "light" ? "light" : "dark" };
 		},
 	};
-	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve(["/a.pdf"]), appearance);
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve(["/a.pdf"]), appearance, {
+		start: () => {
+			voiced.push("start");
+			return Promise.resolve();
+		},
+		stop: () => {
+			voiced.push("stop");
+			return Promise.resolve();
+		},
+	});
 	const wellFormed: Record<string, unknown[]> = {
 		[channels.listClasses]: [],
 		[channels.addClass]: ["Hydrology"],
@@ -739,9 +765,13 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.guide]: ["Hydrology", "What is base flow?", "next", []],
 		[channels.showConversation]: ["Hydrology", 1],
 		[channels.openSource]: ["Hydrology", baseFlowPassage],
+		[channels.courseMap]: ["Hydrology"],
+		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, 4]],
 		[channels.status]: [],
 		[channels.look]: [],
 		[channels.setLook]: ["light"],
+		[channels.startListening]: [],
+		[channels.stopListening]: [],
 	};
 	const malformed: Record<string, unknown[]> = {
 		[channels.addClass]: [7],
@@ -751,6 +781,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.guide]: ["Hydrology", "What is base flow?", "gentle", "next", []],
 		[channels.showConversation]: ["Hydrology", 1.5],
 		[channels.openSource]: ["Hydrology", 7],
+		[channels.courseMap]: [null],
+		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, "4"]],
 		[channels.setLook]: ["purple"],
 	};
 
@@ -767,12 +799,14 @@ test("every page call is refused from any other page or with malformed arguments
 	}
 	assert.deepEqual(helper.ops(), []);
 	assert.deepEqual(looks, []);
+	assert.deepEqual(voiced, []);
 
 	for (const [channel, call] of Object.entries(calls)) {
 		void call(from("tutor://app/"), ...(wellFormed[channel] ?? []));
 	}
 	await settled();
 	assert.deepEqual(looks, ["light"]);
+	assert.deepEqual(voiced, ["start", "stop"]);
 	assert.deepEqual(
 		helper.sent.map((each) => each.fields),
 		[
@@ -784,11 +818,13 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "guide", class: "Hydrology", question: "What is base flow?", move: "next", turns: [] },
 			{ op: "show", class: "Hydrology", number: 1 },
 			{ op: "source", class: "Hydrology", passage: baseFlowPassage },
+			{ op: "map", class: "Hydrology" },
+			{ op: "thumbnails", class: "Hydrology", file: "watershed-notes.pdf", pages: [3, 4] },
 			{ op: "status" },
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[9]?.progress({ id: 9, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[11]?.progress({ id: 11, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[4]?.progress({ id: 5, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],
@@ -843,4 +879,57 @@ test("a guide step the files do not cover comes back as a refusal with its gaps,
 
 	const failure = new LibraryCalls(new StandInHelper({ reply: { ok: false, result: null, error: "Claude is busy." } }));
 	assert.deepEqual(await failure.guide("Hydrology", "What is base flow?", "next", []), { shown: "problem", message: "Claude is busy." });
+});
+
+test("the course map turns the helper's topics and links into what the window shows, and refuses a map that breaks the contract", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const topic = { id: "0-0", title: "Watershed basics", first_page: 1, last_page: 2, pages: [{ page: 1, passage: "p-a1" }, { page: 2, passage: null }], pages_cited: 1, questions: 2 };
+	const map = {
+		class: "Hydrology",
+		files: [{ filename: "hydrology-notes.pdf", unit: "page", page_count: 4, topics: [topic] }],
+		links: [{ from: "0-0", to: "1-0", page: 2 }],
+	};
+
+	const good = calls.courseMap("Hydrology");
+	const noPages = calls.courseMap("Hydrology");
+	const gone = calls.courseMap("Rivers");
+	helper.answer(0, true, map);
+	helper.answer(1, true, { ...map, files: [{ ...map.files[0], topics: [{ ...topic, pages_cited: "1" }] }] });
+	helper.answer(2, false, undefined, "There is no class called Rivers.");
+
+	assert.deepEqual(helper.sent[0]?.fields, { op: "map", class: "Hydrology" });
+	assert.deepEqual(await good, {
+		shown: "map",
+		className: "Hydrology",
+		files: [
+			{
+				filename: "hydrology-notes.pdf",
+				unit: "page",
+				pageCount: 4,
+				topics: [{ id: "0-0", title: "Watershed basics", firstPage: 1, lastPage: 2, pages: [{ page: 1, passage: "p-a1" }, { page: 2, passage: null }], pagesCited: 1, questions: 2 }],
+			},
+		],
+		links: [{ from: "0-0", to: "1-0", page: 2 }],
+	});
+	assert.deepEqual(await noPages, { shown: "problem", message: unfinished });
+	assert.deepEqual(await gone, { shown: "problem", message: "There is no class called Rivers." });
+});
+
+test("page pictures for a topic come back as WebP data the window can draw, and a picture that is not base64 WebP data is refused", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const shown = calls.thumbnails("Hydrology", "hydrology-notes.pdf", [1, 2]);
+	const wrong = calls.thumbnails("Hydrology", "hydrology-notes.pdf", [1]);
+	helper.answer(0, true, { thumbnails: [{ page: 1, width: 160, height: 120, data: "AAAA" }] });
+	helper.answer(1, true, { thumbnails: [{ page: 1, width: 160, height: 120, data: "not base64!" }] });
+
+	assert.deepEqual(helper.sent[0]?.fields, { op: "thumbnails", class: "Hydrology", file: "hydrology-notes.pdf", pages: [1, 2] });
+	assert.deepEqual(await shown, {
+		shown: "thumbnails",
+		className: "Hydrology",
+		file: "hydrology-notes.pdf",
+		thumbnails: [{ page: 1, width: 160, height: 120, src: "data:image/webp;base64,AAAA" }],
+	});
+	assert.deepEqual(await wrong, { shown: "problem", message: unfinished });
 });

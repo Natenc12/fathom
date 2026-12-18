@@ -20,6 +20,11 @@ import type {
 	ImportedFile,
 	ImportStep,
 	ImportView,
+	MapFile,
+	MapLink,
+	MapPage,
+	MapTopic,
+	MapView,
 	PictureMark,
 	SavedReply,
 	ShownClass,
@@ -27,6 +32,8 @@ import type {
 	SourcePicture,
 	SourceView,
 	StatusView,
+	Thumbnail,
+	ThumbnailsView,
 	Trouble,
 	Unit,
 } from "./preload-bridge.ts";
@@ -418,6 +425,65 @@ function sourceView(outcome: Outcome): SourceView {
 		: failed(outcome);
 }
 
+function mapPage(found: unknown): MapPage | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { page, passage } = found;
+	return isWholeNumber(page) && isTextOrNull(passage) ? { page, passage } : undefined;
+}
+
+function mapTopic(found: unknown): MapTopic | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { id, title, first_page: firstPage, last_page: lastPage, pages_cited: pagesCited, questions } = found;
+	const pages = shownList(found["pages"], mapPage);
+	return isText(id) && isText(title) && isWholeNumber(firstPage) && isWholeNumber(lastPage) && pages !== undefined && isWholeNumber(pagesCited) && isWholeNumber(questions)
+		? { id, title, firstPage, lastPage, pages, pagesCited, questions }
+		: undefined;
+}
+
+function mapFile(found: unknown): MapFile | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { filename, unit, page_count: pageCount } = found;
+	const topics = shownList(found["topics"], mapTopic);
+	return isText(filename) && isUnit(unit) && isWholeNumber(pageCount) && topics !== undefined ? { filename, unit, pageCount, topics } : undefined;
+}
+
+function mapLink(found: unknown): MapLink | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { from, to, page } = found;
+	return isText(from) && isText(to) && isWholeNumber(page) ? { from, to, page } : undefined;
+}
+
+function mapView(outcome: Outcome): MapView {
+	const result = answered(outcome);
+	const className = result?.["class"];
+	const files = shownList(result?.["files"], mapFile);
+	const links = shownList(result?.["links"], mapLink);
+	return isText(className) && files !== undefined && links !== undefined ? { shown: "map", className, files, links } : failed(outcome);
+}
+
+function thumbnail(found: unknown): Thumbnail | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { page, width, height, data } = found;
+	return isWholeNumber(page) && isWholeNumber(width) && isWholeNumber(height) && isText(data) && BASE64.test(data)
+		? { page, width, height, src: `data:image/webp;base64,${data}` }
+		: undefined;
+}
+
+function thumbnailsView(outcome: Outcome, className: string, file: string): ThumbnailsView {
+	const thumbnails = shownList(answered(outcome)?.["thumbnails"], thumbnail);
+	return thumbnails !== undefined ? { shown: "thumbnails", className, file, thumbnails } : failed(outcome);
+}
+
 function askStage(progress: Progress): AskStage | undefined {
 	const { step, stage, citations } = progress;
 	if (step !== "ask") {
@@ -554,6 +620,14 @@ export class LibraryCalls {
 		return conversationView(
 			await this.#helper.request({ op: "show", class: className, number: conversation }),
 		);
+	}
+
+	async courseMap(className: string): Promise<MapView> {
+		return mapView(await this.#helper.request({ op: "map", class: className }));
+	}
+
+	async thumbnails(className: string, file: string, pages: number[]): Promise<ThumbnailsView> {
+		return thumbnailsView(await this.#helper.request({ op: "thumbnails", class: className, file, pages }), className, file);
 	}
 
 	async fillPictures(pause: () => Promise<void> = pauseForOthers): Promise<void> {

@@ -25,6 +25,7 @@ const pageFiles: Record<string, { file: string; type: string; typescript: boolea
 	"/mount.ts": { file: "renderer/mount.ts", type: "text/javascript", typescript: true },
 	"/workspace.ts": { file: "renderer/workspace.ts", type: "text/javascript", typescript: true },
 	"/view.ts": { file: "renderer/view.ts", type: "text/javascript", typescript: true },
+	"/perform.ts": { file: "renderer/perform.ts", type: "text/javascript", typescript: true },
 	"/pacing.ts": { file: "renderer/pacing.ts", type: "text/javascript", typescript: true },
 	"/palette.ts": { file: "renderer/palette.ts", type: "text/javascript", typescript: true },
 	"/suggest.ts": { file: "renderer/suggest.ts", type: "text/javascript", typescript: true },
@@ -87,6 +88,8 @@ type Library = Pick<
 	| "guide"
 	| "showConversation"
 	| "openSource"
+	| "courseMap"
+	| "thumbnails"
 	| "status"
 >;
 
@@ -133,6 +136,12 @@ function isConversation(value: unknown): value is number {
 	return Number.isInteger(value);
 }
 
+export const maxThumbnails = 24;
+
+function isWholeNumberList(value: unknown): value is number[] {
+	return Array.isArray(value) && value.length <= maxThumbnails && value.every((each) => Number.isInteger(each));
+}
+
 function refused(reason: string): Promise<never> {
 	return Promise.reject(new Error(reason));
 }
@@ -141,7 +150,12 @@ function guarded(call: PageCall): PageCall {
 	return (event, ...args) => (fromOurPage(event) ? call(event, ...args) : refused(notOurPage));
 }
 
-export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance): Record<string, PageCall> {
+export interface Voice {
+	start: () => Promise<void>;
+	stop: () => Promise<void>;
+}
+
+export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance, voice: Voice): Record<string, PageCall> {
 	const calls: Record<string, PageCall> = {
 		[channels.listClasses]: () => library.listClasses(),
 		[channels.addClass]: (_event, name) =>
@@ -185,10 +199,18 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isText(passageId)
 				? library.openSource(className, passageId)
 				: refused("Opening a source needs a class name and a passage ID."),
+		[channels.courseMap]: (_event, className) =>
+			isText(className) ? library.courseMap(className) : refused("Showing the course map needs a class name."),
+		[channels.thumbnails]: (_event, className, file, pages) =>
+			isText(className) && isText(file) && isWholeNumberList(pages)
+				? library.thumbnails(className, file, pages)
+				: refused("Showing page pictures needs a class name, a file name and page numbers."),
 		[channels.status]: () => library.status(),
 		[channels.look]: () => Promise.resolve(appearance.look()),
 		[channels.setLook]: (_event, choice) =>
 			isLookChoice(choice) ? Promise.resolve(appearance.set(choice)) : refused("The look needs light, dark or system."),
+		[channels.startListening]: () => voice.start(),
+		[channels.stopListening]: () => voice.stop(),
 	};
 	return Object.fromEntries(Object.entries(calls).map(([channel, call]) => [channel, guarded(call)]));
 }
