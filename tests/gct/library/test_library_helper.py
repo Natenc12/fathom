@@ -945,3 +945,73 @@ def test_a_passage_from_another_class_is_missing(tmp_path: Path):
         "error": "There is no class called 'Botany' in this library. Its classes are: Geology, "
         "Hydrology.",
     }
+
+
+def test_a_guide_step_is_a_cited_hint_with_one_question_and_choices_and_saves_nothing(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    """Plan question 1 (hints first): the window's Guide me asks the helper for one step."""
+    pdf, pptx = course
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+    result(helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])[1])
+
+    progress, reply = helper.request(
+        "guide", **HYDROLOGY, question="What is base flow?", style="hints", move="next", turns=[]
+    )
+
+    step = result(reply)
+    assert [each["stage"] for each in progress] == ["searching", "writing", "checking"]
+    assert step["shown"] == "hint"
+    assert step["hint"] == "Read the passage on base flow again with the question in mind. [1]"
+    assert step["citations"] == [
+        {
+            "number": 1,
+            "label": "S1",
+            "passage_id": step["citations"][0]["passage_id"],  # type: ignore[index]
+            "file": "hydrology-notes.pdf",
+            "unit": "page",
+            "page_or_slide": 2,
+        }
+    ]
+    assert step["question"] == "Which idea in that passage fits the question?"
+    assert step["choices"] == [PDF_PAGES[1], "Something the passage does not say"]
+    with Library(tmp_path / "helper.sqlite3") as library:
+        assert library.list_conversations(named(library, "Hydrology").id) == []
+
+
+def test_a_guide_step_for_something_the_files_do_not_cover_is_a_refusal_with_its_gaps(
+    start, course: tuple[Path, Path]
+):
+    pdf, pptx = course
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+    result(helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])[1])
+
+    step = result(
+        helper.request(
+            "guide", **HYDROLOGY, question="Who won the cup?", style="strict", move="next", turns=[]
+        )[1]
+    )
+
+    assert step["shown"] == "refusal"
+    assert step["hint"] is None and step["choices"] == []
+    assert step["gaps"] == ["Who won the cup?"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"style": "gentle", "move": "next", "turns": []},
+        {"style": "hints", "move": "skip", "turns": []},
+        {"style": "hints", "move": "next", "turns": [{"hint": "h"}]},
+    ],
+)
+def test_a_guide_request_with_an_unknown_style_move_or_unfinished_step_is_refused(start, fields):
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    _, reply = helper.request("guide", **HYDROLOGY, question="What is base flow?", **fields)
+
+    assert reply["ok"] is False
+    assert reply["error"] == UNFINISHED

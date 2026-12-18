@@ -1,0 +1,709 @@
+{
+  "format": 1,
+  "model": "standin-quoted-sentence-v1",
+  "form": "messages",
+  "settings": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+  "passages": "250 words, overlapping by 40",
+  "questions": {
+    "g001": [
+      {
+        "sent": "d2122e46db5b05ff412e443336fd32fd284dd213541a64f453b054d4c689d96a",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "COVERAGE: gaps: What is the penalty for a late lab report in HYD 210?"
+        ]
+      },
+      {
+        "sent": "1b2400ae77e878118d4bafeaa9da6dd9a6a2a33d6e7a0d1163b23d243dda83c6",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "COVERAGE: gaps: What is the penalty for a late lab report in HYD 210?"
+        ]
+      }
+    ],
+    "g002": [
+      {
+        "sent": "b2a324243c84c2ab25ae2ec061524374874eb160498149ab297c766c34dd8fdc",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on much grade final again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The final exam in HYD 210 is worth 40 percent of the grade.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "e1615ea31cba52855c8cd427b577d8deff163a41cfb56f117858f323b1061240",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on much grade final again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The final exam in HYD 210 is worth 40 percent of the grade.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "57e945329e670c183ed3584da68186d4830f144444e518656a5130b7888512f3",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on much grade final again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The final exam in HYD 210 is worth 40 percent of the grade.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "362fb2986698a153a96d1e3c4951686736adca63303f25a2e4cbe6325a94599c",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on much grade final again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The final exam in HYD 210 is worth 40 percent of the grade.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      }
+    ],
+    "g003": [
+      {
+        "sent": "23732207e70d158828fd68aa9b90f5c8562c5ab35855182fc1a50bebad4f66d1",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on lectures meet again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: HYD 210 Syllabus: Weekly schedule Lectures for HYD 210 meet on Tuesdays and Thur",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "12f5de73aabdacc4552217dc6882ea30816bd581529dd71d8c07e3b38ec1299a",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on lectures meet again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: HYD 210 Syllabus: Weekly schedule Lectures for HYD 210 meet on Tuesdays and Thur",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "0b1b02f022b3bcefa92095546d0c5f6698287d0fa6143e64a995e6bdbb311479",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on lectures meet again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: HYD 210 Syllabus: Weekly schedule Lectures for HYD 210 meet on Tuesdays and Thur",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "77784549725fa32986d83f7941bf7cc1e561aa5cf5e42cb9d4ddcb4128677956",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on lectures meet again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: HYD 210 Syllabus: Weekly schedule Lectures for HYD 210 meet on Tuesdays and Thur",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      }
+    ],
+    "g004": [
+      {
+        "sent": "6acf3eaa4e1b8121f2a39ace6e530148265a2405b71ad7366b3d33546001f9bf",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.2"
+        ],
+        "reply": [
+          "HINT: Read the passage on week midterm again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The midterm for HYD 210 is held in week 7.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "0fad5010bafb4f82f854f685e803b03654f3ea0aa474761a2cb0873a5a3f3708",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.2"
+        ],
+        "reply": [
+          "HINT: Read the passage on week midterm again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The midterm for HYD 210 is held in week 7.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "497b1e3f9a9da231f79a5ec2b7a328afa293fb68f925e98224ea988704f390dd",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.2"
+        ],
+        "reply": [
+          "HINT: Read the passage on week midterm again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The midterm for HYD 210 is held in week 7.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "ea42018feda2285b74dea5cf60d728ed268246e78797951b9e743b01ae279cc2",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.2"
+        ],
+        "reply": [
+          "HINT: Read the passage on week midterm again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The midterm for HYD 210 is held in week 7.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      }
+    ],
+    "g005": [
+      {
+        "sent": "b22e98cb068ab78fb4725b1f37c769471cb0b2c770cab631db24782eefb67306",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.1",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on must students bring again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Students on the field trip must bring waterproof boots and a hard hat.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "bf4a361777de38c7836689fade5e8a29e2ce004ff66dc64625f529572659d944",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.1",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on must students bring again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Students on the field trip must bring waterproof boots and a hard hat.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "194199fd58ebfed643698f57cd940e840c081df994364df887ff15560a3f93a4",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.1",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on must students bring again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Students on the field trip must bring waterproof boots and a hard hat.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "1d983fc3e31ec396a622eb0faf9228a974d29ffa33f616f31ded3a9381a14976",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.1",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on must students bring again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Students on the field trip must bring waterproof boots and a hard hat.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      }
+    ],
+    "g006": [
+      {
+        "sent": "35d5600e3bef37b26ef314ea45f592690858f100f1865071d98b635682c25211",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "Basin Survey 2019.pdf, p.1"
+        ],
+        "reply": [
+          "COVERAGE: gaps: What must be written on a water sample label in the HYD 210 lab?"
+        ]
+      },
+      {
+        "sent": "3d7eff5871514a74340f62b268c532661afa65c806228526f739f0b743cfb78a",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "Basin Survey 2019.pdf, p.1"
+        ],
+        "reply": [
+          "COVERAGE: gaps: What must be written on a water sample label in the HYD 210 lab?"
+        ]
+      }
+    ],
+    "g007": [
+      {
+        "sent": "6cd4bfac4a39448803d76b5c28ce5621728a8c603ff22fec91f5c367342882bd",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1",
+          "Basin Survey 2019.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on eating allowed brannock again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Eating and drinking are not allowed anywhere in the Brannock Water Lab.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "c7a35c9a148ac67b512417f3cfc708ebe2319ac6187e8f6330f6df7b0edcdf69",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1",
+          "Basin Survey 2019.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on eating allowed brannock again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Eating and drinking are not allowed anywhere in the Brannock Water Lab.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "37e7ae91dc89dbc9e84805a2c8d722c26deba628db3d27864a415a0b154f3747",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1",
+          "Basin Survey 2019.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on eating allowed brannock again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Eating and drinking are not allowed anywhere in the Brannock Water Lab.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "8bfbec2e325430b4109b831b8a0c135289f2af8c13ab7276558fc56e138748a9",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1",
+          "Basin Survey 2019.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on eating allowed brannock again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Eating and drinking are not allowed anywhere in the Brannock Water Lab.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      }
+    ],
+    "g008": [
+      {
+        "sent": "8c09c85d38b66319e826f0f571df6464e2699e33381c3aec5fefbaf3d4882ecd",
+        "sources": [
+          "Basin Survey 2019.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.1",
+          "Lecture 03 Reservoirs.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Basin Survey 2019.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on kell reservoir formed again with the question in mind. [S2]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The Kell Reservoir was formed by damming the Varrow River at Kell Gorge.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "fc6ddcd7d02c3b6c00ace9d49881a0a2e1d81419b3c71b81cc822efa5646d6be",
+        "sources": [
+          "Basin Survey 2019.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.1",
+          "Lecture 03 Reservoirs.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Basin Survey 2019.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on kell reservoir formed again with the question in mind. [S2]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The Kell Reservoir was formed by damming the Varrow River at Kell Gorge.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "f0fcd4e00b5e07f52c4aa709b600c9bf36e8300cc6901cf1073e825afceb044e",
+        "sources": [
+          "Basin Survey 2019.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.1",
+          "Lecture 03 Reservoirs.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Basin Survey 2019.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on kell reservoir formed again with the question in mind. [S2]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The Kell Reservoir was formed by damming the Varrow River at Kell Gorge.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "d853e33682176839ee4b12eb5489913c73bf7a18adbff3df89ca74c8d7ca079f",
+        "sources": [
+          "Basin Survey 2019.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.1",
+          "Lecture 03 Reservoirs.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Basin Survey 2019.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on kell reservoir formed again with the question in mind. [S2]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The Kell Reservoir was formed by damming the Varrow River at Kell Gorge.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      }
+    ],
+    "g009": [
+      {
+        "sent": "e2570111c8e7e2e2d711431171052398ef834d7e26bcfaddba7f96de1b0333e0",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.4"
+        ],
+        "reply": [
+          "HINT: Read the passage on rate tamsk aquifer again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The Tamsk Aquifer is recharged at about 85 millimetres per year.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "05c4711f4e479d7441aa07aa1bc51222092300495874c3d37d6a1fe864d51ad1",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.4"
+        ],
+        "reply": [
+          "HINT: Read the passage on rate tamsk aquifer again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The Tamsk Aquifer is recharged at about 85 millimetres per year.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "ed7456889c9c9dc19f768c2c4853884e90671198afc368586d5a90fcafbb1a43",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.4"
+        ],
+        "reply": [
+          "HINT: Read the passage on rate tamsk aquifer again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The Tamsk Aquifer is recharged at about 85 millimetres per year.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "5506f526c1cc28066f4ed3c132917cb7be6d0afb43de1fd77a2a9eebce5d1685",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.4"
+        ],
+        "reply": [
+          "HINT: Read the passage on rate tamsk aquifer again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: The Tamsk Aquifer is recharged at about 85 millimetres per year.",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      }
+    ],
+    "g010": [
+      {
+        "sent": "a29024db95114ddb5be40efb11f5de5c0efaf38968b555bb757cf4191a369686",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on boiling point water again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Lecture 7: Wells and pumping tests A pumping test runs a well at a steady rate a",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "f6ade7ee703adffe99ece4b1756d7f948fcf082d6649e633dcfb5ad3d9014d4d",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on boiling point water again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Lecture 7: Wells and pumping tests A pumping test runs a well at a steady rate a",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "4ce7b39bdb6d584c43aa442d20e73637f632897ce8024a6297159be86d83dbf8",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on boiling point water again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Lecture 7: Wells and pumping tests A pumping test runs a well at a steady rate a",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "cb185c8d4a746dcb9fc4f3e27585ed8d56c37e7171e183ce18baa76a166fe47d",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Read the passage on boiling point water again with the question in mind. [S1]",
+          "QUESTION: Which idea in that passage fits the question?",
+          "CHOICE: Lecture 7: Wells and pumping tests A pumping test runs a well at a steady rate a",
+          "CHOICE: Something the passage does not say",
+          "COVERAGE: complete"
+        ]
+      }
+    ],
+    "g011": [
+      {
+        "sent": "b1db7702b1f81fb17c412f0abc495673713d619263ae057655a63ed0348fdff5",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.1",
+          "Lecture 11 Snowmelt.pdf, p.1",
+          "Basin Survey 2019.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.2"
+        ],
+        "reply": [
+          "COVERAGE: gaps: Who discovered the law that describes groundwater flow through sand?"
+        ]
+      },
+      {
+        "sent": "2c6b6ab15fd6c401a394e05a70f9df103f90958e34198d2e3a618e308ae948b7",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.1",
+          "Lecture 11 Snowmelt.pdf, p.1",
+          "Basin Survey 2019.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.2"
+        ],
+        "reply": [
+          "COVERAGE: gaps: Who discovered the law that describes groundwater flow through sand?"
+        ]
+      }
+    ],
+    "g012": [
+      {
+        "sent": "0262cb71d5627a20e9c6294142b36cca212c5e93238aad30a55067197d5dec1b",
+        "sources": [
+          "Lecture 03 Reservoirs.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Reader Floods.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.2"
+        ],
+        "reply": [
+          "COVERAGE: gaps: In what year was the Orrin Dam completed?"
+        ]
+      },
+      {
+        "sent": "20c703c8ff7d16ad5e8b90448e8b036fc7af871c9ad189074523fe287df19599",
+        "sources": [
+          "Lecture 03 Reservoirs.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.2",
+          "Reader Floods.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.2"
+        ],
+        "reply": [
+          "COVERAGE: gaps: In what year was the Orrin Dam completed?"
+        ]
+      }
+    ],
+    "g013": [
+      {
+        "sent": "d5ec7c5e2a5d36e2566415d6b262198bc5e82277a06242f83a38b6e4e82667f0",
+        "sources": [
+          "HIS140 Syllabus.pdf, p.4",
+          "HIS140 Syllabus.pdf, p.2",
+          "Lecture 05 Goods.pdf, p.3",
+          "HIS140 Syllabus.pdf, p.3",
+          "Lecture 05 Goods.pdf, p.2"
+        ],
+        "reply": [
+          "COVERAGE: gaps: How much water does the Kell Reservoir hold at full supply?"
+        ]
+      },
+      {
+        "sent": "ae209d5b47d49e154b236e89ca89d3227c4181538c71db11dc07d608c25c6a27",
+        "sources": [
+          "HIS140 Syllabus.pdf, p.4",
+          "HIS140 Syllabus.pdf, p.2",
+          "Lecture 05 Goods.pdf, p.3",
+          "HIS140 Syllabus.pdf, p.3",
+          "Lecture 05 Goods.pdf, p.2"
+        ],
+        "reply": [
+          "COVERAGE: gaps: How much water does the Kell Reservoir hold at full supply?"
+        ]
+      }
+    ]
+  }
+}

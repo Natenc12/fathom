@@ -352,7 +352,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the fifteen named calls, each on its own channel", async () => {
+test("the preload gives the page only the sixteen named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -381,6 +381,7 @@ test("the preload gives the page only the fifteen named calls, each on its own c
 		"addClass",
 		"ask",
 		"chooseFiles",
+		"guide",
 		"importFiles",
 		"listClasses",
 		"listConversations",
@@ -400,6 +401,7 @@ test("the preload gives the page only the fifteen named calls, each on its own c
 	await bridge["importFiles"]?.("Hydrology", ["/a.pdf"], 7);
 	await bridge["listConversations"]?.("Hydrology");
 	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
+	await bridge["guide"]?.("Hydrology", "What is base flow?", "hints", "next", []);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
 	await bridge["status"]?.();
@@ -412,6 +414,7 @@ test("the preload gives the page only the fifteen named calls, each on its own c
 		["tutor:import-files", "Hydrology", ["/a.pdf"], 7],
 		["tutor:list-conversations", "Hydrology"],
 		["tutor:ask", "Hydrology", "What is base flow?", null],
+		["tutor:guide", "Hydrology", "What is base flow?", "hints", "next", []],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
 		["tutor:status"],
@@ -733,6 +736,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.importFiles]: ["Hydrology", ["/a.pdf"], 7],
 		[channels.listConversations]: ["Hydrology"],
 		[channels.ask]: ["Hydrology", "What is base flow?", null],
+		[channels.guide]: ["Hydrology", "What is base flow?", "hints", "next", []],
 		[channels.showConversation]: ["Hydrology", 1],
 		[channels.openSource]: ["Hydrology", baseFlowPassage],
 		[channels.status]: [],
@@ -744,6 +748,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.importFiles]: ["Hydrology", "/a.pdf", 7],
 		[channels.listConversations]: [null],
 		[channels.ask]: ["Hydrology", "What is base flow?", "1"],
+		[channels.guide]: ["Hydrology", "What is base flow?", "gentle", "next", []],
 		[channels.showConversation]: ["Hydrology", 1.5],
 		[channels.openSource]: ["Hydrology", 7],
 		[channels.setLook]: ["purple"],
@@ -776,16 +781,66 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "list" },
 			{ op: "conversations", class: "Hydrology" },
 			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
+			{ op: "guide", class: "Hydrology", question: "What is base flow?", style: "hints", move: "next", turns: [] },
 			{ op: "show", class: "Hydrology", number: 1 },
 			{ op: "source", class: "Hydrology", passage: baseFlowPassage },
 			{ op: "status" },
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[8]?.progress({ id: 8, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[9]?.progress({ id: 9, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[4]?.progress({ id: 5, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],
 		[channels.askStage, { stage: "writing" }],
 	]);
+});
+
+const baseFlowHint = {
+	class: "Hydrology",
+	notice: null,
+	shown: "hint",
+	hint: "Reread the passage on groundwater [1].",
+	citations: [{ number: 1, label: "S1", passage_id: "p-7f3a91", file: "watershed-notes.pdf", unit: "page", page_or_slide: 3 }],
+	question: "Where does base flow come from?",
+	choices: ["Groundwater", "Rain"],
+	answered_by: "the free stand-in model",
+	gaps: [],
+	unchecked_because: [],
+};
+
+test("a guide step goes to the helper with its style, move and earlier steps, reports the same stages as an ask, and comes back as a cited hint with its question and choices", async () => {
+	const helper = new StandInHelper();
+	const stages: AskStage[] = [];
+	const turns = [{ hint: "Look at page 3 [1].", question: "Which source?", said: null }];
+
+	const step = new LibraryCalls(helper).guide("Hydrology", "What is base flow?", "strict", "hint", turns, (stage) => stages.push(stage));
+
+	assert.deepEqual(helper.sent.map((each) => each.fields), [
+		{ op: "guide", class: "Hydrology", question: "What is base flow?", style: "strict", move: "hint", turns },
+	]);
+	helper.sent[0]?.progress({ id: 1, type: "progress", step: "ask", stage: "checking", citations: 1 });
+	helper.answer(0, true, baseFlowHint);
+	assert.deepEqual(stages, [{ stage: "checking", citations: 1 }]);
+	assert.deepEqual(await step, {
+		shown: "hint",
+		className: "Hydrology",
+		notice: null,
+		hint: "Reread the passage on groundwater [1].",
+		citations: [{ number: 1, passageId: "p-7f3a91", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3 }],
+		question: "Where does base flow come from?",
+		choices: ["Groundwater", "Rain"],
+		answeredBy: "the free stand-in model",
+	});
+});
+
+test("a guide step the files do not cover comes back as a refusal with its gaps, an unchecked one with its reasons, and a failed one as the helper's words", async () => {
+	const refusal = new LibraryCalls(new StandInHelper({ reply: { ok: true, result: { class: "Hydrology", notice: null, shown: "refusal", gaps: ["volcanoes"], unchecked_because: [] }, error: null } }));
+	assert.deepEqual(await refusal.guide("Hydrology", "Why do volcanoes erupt?", "hints", "next", []), { shown: "refusal", className: "Hydrology", notice: null, gaps: ["volcanoes"] });
+
+	const unchecked = new LibraryCalls(new StandInHelper({ reply: { ok: true, result: { class: "Hydrology", notice: null, shown: "unchecked", gaps: [], unchecked_because: ["the hint carries no citation label"] }, error: null } }));
+	assert.deepEqual(await unchecked.guide("Hydrology", "What is base flow?", "hints", "next", []), { shown: "unchecked", className: "Hydrology", notice: null, reasons: ["the hint carries no citation label"] });
+
+	const failure = new LibraryCalls(new StandInHelper({ reply: { ok: false, result: null, error: "Claude is busy." } }));
+	assert.deepEqual(await failure.guide("Hydrology", "What is base flow?", "hints", "next", []), { shown: "problem", message: "Claude is busy." });
 });

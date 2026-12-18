@@ -35,7 +35,7 @@ SETUPS = {
     "standin": setup_of(StandInGeneration()),
     "claude": setup_of(ClaudeGeneration(model=DEFAULT_MODEL)),
 }
-RECORDINGS = sorted(REPLIES.glob("*.json"))
+RECORDINGS = sorted(p for p in REPLIES.glob("*.json") if not p.stem.endswith("_guide"))
 pytestmark = pytest.mark.usefixtures("search_model")
 
 RE_RECORD = (

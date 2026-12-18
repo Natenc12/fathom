@@ -13,15 +13,18 @@ from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
 
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
+from gct.grounder.guide import MOVES, STYLES, GuideHint, Move, Style, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.library import cli, pictures
 from gct.library.ask import exchange
+from gct.library.guided import guided_step
 from gct.library.store import (
     Exchange,
     Library,
     LibraryClass,
     LibraryError,
     Passage,
+    SavedCitation,
     UnknownDocumentError,
     UnknownPassageError,
 )
@@ -38,6 +41,7 @@ OPERATIONS = (
     "list",
     "import",
     "ask",
+    "guide",
     "conversations",
     "show",
     "source",
@@ -79,6 +83,31 @@ class _Request:
         ):
             raise _BadRequest(f"This request needs {name!r} as a list of one or more paths.")
         return [str(each) for each in value]
+
+    def choice(self, name: str, allowed: tuple[str, ...]) -> str:
+        value = self.fields.get(name)
+        if not isinstance(value, str) or value not in allowed:
+            raise _BadRequest(f"This request needs {name!r} to be one of {', '.join(allowed)}.")
+        return value
+
+    def turns(self, name: str) -> list[Turn]:
+        value = self.fields.get(name)
+        if not isinstance(value, list):
+            raise _BadRequest(f"This request needs {name!r} as a list of earlier steps.")
+        found: list[Turn] = []
+        for each in value:
+            said = each.get("said") if isinstance(each, dict) else None
+            if not (
+                isinstance(each, dict)
+                and isinstance(each.get("hint"), str)
+                and isinstance(each.get("question"), str)
+                and (said is None or isinstance(said, str))
+            ):
+                raise _BadRequest(
+                    f"Each of the {name!r} needs a hint, a question and what was said."
+                )
+            found.append(Turn(hint=each["hint"], question=each["question"], said=said))
+        return found
 
     def number_or_none(self, name: str) -> int | None:
         return None if self.fields.get(name) is None else self.number(name)
@@ -147,6 +176,7 @@ class Helper:
             "list": self._list,
             "import": self._import,
             "ask": self._ask,
+            "guide": self._guide,
             "conversations": self._conversations,
             "show": self._show,
             "source": self._source,
@@ -265,6 +295,98 @@ class Helper:
             except LibraryError as exc:
                 return _Reply(ok=False, result=answered, error=str(exc))
         return _Reply(result={"conversation": number, **answered})
+
+    def _guide(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        question = request.text("question").strip()
+        style: Style = "hints" if request.choice("style", STYLES) == "hints" else "strict"
+        move: Move = "next" if request.choice("move", MOVES) == "next" else "hint"
+        turns = request.turns("turns")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            if not question or not library.list_documents(target.id):
+                return _Reply(
+                    ok=False,
+                    error=(
+                        f"The class {target.name} has no files yet, so there is nothing to guide "
+                        "you through."
+                        if question
+                        else "Type a question to be guided through."
+                    ),
+                )
+
+            def report(stage: str, citations: int | None) -> None:
+                self._send(
+                    {
+                        "id": request.id,
+                        "type": "progress",
+                        "step": "ask",
+                        "stage": stage,
+                        "citations": citations,
+                    }
+                )
+
+            model = cli._Watched(self._generator())
+            step = guided_step(
+                library,
+                target.id,
+                question,
+                generator=model,
+                style=style,
+                move=move,
+                turns=turns,
+                on_stage=report,
+            )
+            result = step.result
+            if isinstance(result, Failed):
+                return _Reply(
+                    ok=False, error=model.failure and str(model.failure) or result.error.message
+                )
+            shown: Message = {
+                "class": target.name,
+                "notice": step.notice,
+                "answered_by": model.answered_by,
+                "gaps": [],
+                "unchecked_because": [],
+                "hint": None,
+                "citations": [],
+                "question": None,
+                "choices": [],
+            }
+            if isinstance(result, GuideHint):
+                sources = {
+                    c.label: SavedCitation(
+                        label=c.label,
+                        file=c.file,
+                        page_or_slide=c.page_or_slide,
+                        passage_id=c.chunk_id,
+                    )
+                    for c in result.citations
+                }
+                numbers = cli._numbers(result.hint, sources)
+                shown |= {
+                    "shown": "hint",
+                    "hint": cli._printable(result.hint, numbers),
+                    "citations": [
+                        {
+                            "number": number,
+                            "label": label,
+                            "passage_id": sources[label].passage_id,
+                            "file": sources[label].file,
+                            "unit": cli._unit(sources[label].file),
+                            "page_or_slide": sources[label].page_or_slide,
+                        }
+                        for label, number in numbers.items()
+                    ],
+                    "question": result.question,
+                    "choices": result.choices,
+                    "gaps": result.coverage.gaps,
+                }
+            elif isinstance(result, Refusal):
+                shown |= {"shown": "refusal", "gaps": result.coverage.gaps}
+            else:
+                shown |= {"shown": "unchecked", "unchecked_because": result.integrity.reasons}
+        return _Reply(result=shown)
 
     def _conversations(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")

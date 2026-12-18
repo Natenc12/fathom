@@ -60,7 +60,20 @@ function performOne(request: Request, reply: (message: Message) => void): void {
 			});
 			return;
 		case "ask":
-			askPaced(() => tutor.ask(request.className, request.question, request.conversation), reply, realTimers());
+			askPaced(
+				() => tutor.ask(request.className, request.question, request.conversation),
+				reply,
+				realTimers(),
+				(view) => ({ kind: "asked", view }),
+			);
+			return;
+		case "guide":
+			askPaced(
+				() => tutor.guide(request.className, request.question, request.style, request.move, request.turns),
+				reply,
+				realTimers(),
+				(view) => ({ kind: "guided", view }),
+			);
 			return;
 		case "openSource":
 			void tutor.openSource(request.className, request.passageId).then((view) => {

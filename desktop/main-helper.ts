@@ -14,6 +14,10 @@ import type {
 	ConversationsView,
 	ConversationSummary,
 	ConversationView,
+	GuideMove,
+	GuideStyle,
+	GuideTurn,
+	GuideView,
 	ImportedFile,
 	ImportStep,
 	ImportView,
@@ -278,6 +282,39 @@ function conversationsView(outcome: Outcome): ConversationsView {
 		: failed(outcome);
 }
 
+function guideView(outcome: Outcome): GuideView {
+	if ("stopped" in outcome || !outcome.reply.ok || !isRecord(outcome.reply.result)) {
+		return failed(outcome);
+	}
+	const result = outcome.reply.result;
+	const { class: className, notice, shown } = result;
+	if (!isText(className) || !isTextOrNull(notice)) {
+		return failed(outcome);
+	}
+	if (shown === "refusal") {
+		const gaps = texts(result["gaps"]);
+		return gaps === undefined ? failed(outcome) : { shown, className, notice, gaps };
+	}
+	if (shown === "unchecked") {
+		const reasons = texts(result["unchecked_because"]);
+		return reasons === undefined ? failed(outcome) : { shown, className, notice, reasons };
+	}
+	const { hint, question, answered_by: answeredBy } = result;
+	const citations = shownList(result["citations"], citation);
+	const choices = texts(result["choices"]);
+	if (
+		shown !== "hint" ||
+		!isText(hint) ||
+		!isText(question) ||
+		!isText(answeredBy) ||
+		citations === undefined ||
+		choices === undefined
+	) {
+		return failed(outcome);
+	}
+	return { shown, className, notice, hint, citations, question, choices, answeredBy };
+}
+
 function askView(outcome: Outcome): AskView {
 	if ("stopped" in outcome) {
 		return failed(outcome);
@@ -488,6 +525,25 @@ export class LibraryCalls {
 	): Promise<AskView> {
 		return askView(
 			await this.#helper.request({ op: "ask", class: className, question, conversation }, (progress) => {
+				const stage = askStage(progress);
+				if (stage !== undefined) {
+					onStage(stage);
+				}
+			}),
+		);
+	}
+
+	async guide(
+		className: string,
+		question: string,
+		style: GuideStyle,
+		move: GuideMove,
+		turns: GuideTurn[],
+		onStage: (stage: AskStage) => void = () => undefined,
+	): Promise<GuideView> {
+		const turnsAsked = turns.map(({ hint, question: asked, said }) => ({ hint, question: asked, said }));
+		return guideView(
+			await this.#helper.request({ op: "guide", class: className, question, style, move, turns: turnsAsked }, (progress) => {
 				const stage = askStage(progress);
 				if (stage !== undefined) {
 					onStage(stage);

@@ -1,7 +1,7 @@
-import type { Citation, ImportStep, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { askingIn, cannotAsk, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, paletteResults, peekKey, talkOf, unfinished, where } from "./workspace.ts";
+import type { Citation, GuideHint, ImportStep, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
+import { askingIn, cannotAsk, triedOnce, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, paletteResults, peekKey, talkOf, unfinished, where } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
-import type { Message, Said, Tab, Workspace } from "./workspace.ts";
+import type { Guided, Message, Mode, Said, Tab, Workspace } from "./workspace.ts";
 
 export interface Key {
 	message?: Message;
@@ -259,12 +259,12 @@ function paragraphsOf(text: string): string[] {
 	return text.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== "");
 }
 
-function linked(now: Workspace, className: string, paragraph: string, reply: SavedReply, index: number): Child[] {
+function linked(now: Workspace, className: string, paragraph: string, citations: Citation[], index: number): Child[] {
 	return paragraph.split(/\[(\d+)\]/).map((piece, at) => {
 		if (at % 2 === 0) {
 			return piece;
 		}
-		const citation = reply.citations.find((each) => String(each.number) === piece);
+		const citation = citations.find((each) => String(each.number) === piece);
 		return citation === undefined ? `[${piece}]` : citeButton(now, className, citation, index);
 	});
 }
@@ -274,7 +274,8 @@ function copyRow(now: Workspace, className: string, index: number, reply: SavedR
 		return false;
 	}
 	const done = now.copied?.className === className && now.copied.conversation === talkOf(now, className).conversation && now.copied.reply === index;
-	return h("div", { class: "acts", "aria-live": "polite" }, press(done ? "Copied" : "Copy", { kind: "copy", reply: index }, { "aria-label": "Copy answer" }, icon(done ? "check" : "copy", 13), done ? "Copied" : "Copy"));
+	const guide = press("Guide me through this", { kind: "guideStart", question: reply.understoodAs ?? reply.question }, { class: "guide-through", "aria-label": "Guide me through this question", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("guide", 13), "Guide me through this");
+	return h("div", { class: "acts", "aria-live": "polite" }, press(done ? "Copied" : "Copy", { kind: "copy", reply: index }, { "aria-label": "Copy answer" }, icon(done ? "check" : "copy", 13), done ? "Copied" : "Copy"), guide);
 }
 
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
@@ -286,7 +287,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	const found: Child[] = reply.nothingMatched
 		? [h("p", {}, "Nothing in your files for this class matched this question.")]
 		: [
-				...paragraphsOf(reply.answer).map((paragraph) => h("p", { class: "text" }, ...linked(now, className, paragraph, reply, index))),
+				...paragraphsOf(reply.answer).map((paragraph) => h("p", { class: "text" }, ...linked(now, className, paragraph, reply.citations, index))),
 				listed("Why it could not be checked:", reply.uncheckedBecause),
 				reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
 				listed("Not covered by your files:", reply.gaps),
@@ -308,22 +309,24 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	);
 }
 
-const modes: { name: string; line: string; icon: IconName; ready: boolean }[] = [
-	{ name: "Answer now", line: "A cited answer from your files", icon: "ask", ready: true },
-	{ name: "Guide me", line: "Hints first; you work it out", icon: "guide", ready: false },
-	{ name: "Worked example", line: "Step by step from a solved problem", icon: "example", ready: false },
-	{ name: "Quiz me", line: "Questions checked against your pages", icon: "quiz", ready: false },
+const modes: { mode: Mode | undefined; name: string; line: string; icon: IconName }[] = [
+	{ mode: "answer", name: "Answer now", line: "A cited answer from your files", icon: "ask" },
+	{ mode: "hints", name: "Guide me", line: "Hints first, full answer on request", icon: "guide" },
+	{ mode: "strict", name: "Guide me, strictly", line: "Only hints, never the answer", icon: "guide" },
+	{ mode: undefined, name: "Worked example", line: "Step by step from a solved problem", icon: "example" },
+	{ mode: undefined, name: "Quiz me", line: "Questions checked against your pages", icon: "quiz" },
 ];
 
 function composer(now: Workspace, className: string): Node {
-	const hints = hintsFor(now, className);
+	const trying = now.guides[className]?.step !== undefined;
+	const hints = trying ? [] : hintsFor(now, className);
 	const suggestion = hints.length === 0 ? undefined : hints[now.hint % hints.length];
 	const blocked = cannotAsk(now, className);
 	const field = withBehaviour(
 		h("textarea", {
 			name: "question",
 			rows: "1",
-			placeholder: suggestion ?? `Ask about ${className}`,
+			placeholder: trying ? "Type your try, or pick a choice above" : (suggestion ?? `Ask about ${className}`),
 			"aria-label": "Your question",
 			"data-grow": "true",
 		}),
@@ -336,21 +339,25 @@ function composer(now: Workspace, className: string): Node {
 			},
 		},
 	);
+	const current = modes.find((each) => each.mode === now.mode) ?? modes[0];
 	const mode = h(
 		"div",
 		{ class: "mode" },
-		press("Answer now", { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes) }, icon("ask", 14), h("span", {}, "Answer now"), icon("down", 14)),
+		press(current?.name ?? "Answer now", { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes) }, icon(current?.icon ?? "ask", 14), h("span", {}, current?.name ?? "Answer now"), icon("down", 14)),
 		now.modes &&
 			h(
 				"div",
 				{ class: "menu", role: "menu", "aria-label": "Mode", "data-enter": "menu" },
 				...modes.map((each) => {
 					const tile = h("span", { class: "tile" }, icon(each.icon, each.icon === "guide" ? 11 : 16));
-					const name = h("b", { class: "name" }, each.name, !each.ready && h("span", { class: "soon" }, "Soon"));
+					const name = h("b", { class: "name" }, each.name, each.mode === undefined && h("span", { class: "soon" }, "Soon"));
 					const body: Child[] = [tile, h("span", { class: "label" }, name, h("small", {}, each.line))];
-					return each.ready
-						? press(each.name, { kind: "modes", open: false }, { class: "menu-item", role: "menuitemradio", "aria-checked": "true" }, ...body, icon("check", 14, { class: "icon tick" }))
-						: h("button", { type: "button", class: "menu-item", role: "menuitemradio", "aria-checked": "false", disabled: "" }, ...body);
+					const { mode: chosenMode } = each;
+					if (chosenMode === undefined) {
+						return h("button", { type: "button", class: "menu-item", role: "menuitemradio", "aria-checked": "false", disabled: "" }, ...body);
+					}
+					const on = chosenMode === now.mode;
+					return press(each.name, { kind: "mode", mode: chosenMode }, { class: "menu-item", role: "menuitemradio", "aria-checked": String(on) }, ...body, on && icon("check", 14, { class: "icon tick" }));
 				}),
 			),
 	);
@@ -362,6 +369,47 @@ function composer(now: Workspace, className: string): Node {
 			h("div", { class: "box" }, field, suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")), h("div", { class: "box-row" }, mode, send)),
 		),
 		{ submit: (fields) => ({ kind: "ask", question: fields["question"] ?? "" }) },
+	);
+}
+
+function choiceButtons(now: Workspace, className: string, step: GuideHint): Node {
+	const blocked = cannotAsk(now, className);
+	return h("div", { class: "choices", role: "group", "aria-label": "Choices" }, ...step.choices.map((choice) => press(choice, { kind: "say", text: choice }, { class: "choice", ...(blocked ? { disabled: "" } : {}) })));
+}
+
+function guideCard(now: Workspace, className: string, guided: Guided): Node {
+	const { step } = guided;
+	const asking = now.asking?.className === className && now.asking.guide === true;
+	const strict = guided.style === "strict";
+	const earlier = guided.done.filter((turn) => turn.said !== null);
+	const actions: Child[] = [];
+	if (step !== undefined) {
+		actions.push(press(strict ? "Another hint" : "Give me a hint", { kind: "anotherHint" }, { class: "guide-act", ...(asking ? { disabled: "" } : {}) }));
+		if (!strict && triedOnce(guided)) {
+			actions.push(press("Explain it to me", { kind: "explain" }, { class: "guide-act primary", ...(asking ? { disabled: "" } : {}) }));
+		}
+	}
+	actions.push(press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet" }));
+	return h(
+		"li",
+		{ class: "reply guide", "data-reply": "guide" },
+		h("p", { class: "question" }, guided.question),
+		h(
+			"article",
+			{ class: "answer guide-card", "aria-label": strict ? "Guide me, strictly" : "Guide me", "data-enter": `guide-${className}-${String(guided.done.length)}-${guided.question}` },
+			h("p", { class: "heading guide-mode" }, strict ? "Guide me, strictly: hints only" : "Guide me: hints first"),
+			earlier.length > 0 && h("ol", { class: "tries" }, ...earlier.map((turn) => h("li", { class: "muted" }, `You tried: ${turn.said ?? ""}`))),
+			step !== undefined && h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -1)),
+			step !== undefined && h("p", { class: "guide-question" }, step.question),
+			step !== undefined && choiceButtons(now, className, step),
+			guided.ended?.shown === "refusal" && h("p", { class: "text" }, "Nothing in your files for this class covers this question, so there is nothing to guide you through."),
+			guided.ended?.shown === "refusal" && listed("Not covered by your files:", guided.ended.gaps),
+			guided.ended?.shown === "unchecked" && h("p", { class: "text" }, "This step could not be checked against your pages, so it is not shown."),
+			guided.ended?.shown === "unchecked" && listed("Why it could not be checked:", guided.ended.reasons),
+			guided.failed !== undefined && h("p", { class: "trouble failed", role: "alert" }, guided.failed),
+			asking && h("p", { class: "waiting", role: "status", "data-enter": `guide-waiting-${className}-${String(guided.done.length)}` }, waitingLine(now, className)),
+			h("div", { class: "acts" }, ...actions),
+		),
 	);
 }
 
@@ -382,7 +430,7 @@ function conversation(now: Workspace, className: string): Node {
 	const { replies, opening, failed: notOpened } = talkOf(now, className);
 	const asking = now.asking?.className === className ? now.asking : undefined;
 	const failed = now.failedAsk?.className === className ? now.failedAsk : undefined;
-	const empty = replies.length === 0 && !asking && !failed && opening === undefined && notOpened === undefined;
+	const empty = replies.length === 0 && !asking && now.guides[className] === undefined && !failed && opening === undefined && notOpened === undefined;
 	return h(
 		"section",
 		{ class: "chat", id: "conversation", "aria-label": "Conversation" },
@@ -397,7 +445,9 @@ function conversation(now: Workspace, className: string): Node {
 					"ol",
 					{ class: "replies" },
 					...replies.map((reply, index) => replyView(now, className, reply, index, index === replies.length - 1)),
+					now.guides[className] !== undefined && guideCard(now, className, now.guides[className]),
 					asking &&
+						asking.guide !== true &&
 						h(
 							"li",
 							{ class: "reply pending" },

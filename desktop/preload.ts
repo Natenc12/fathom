@@ -8,6 +8,7 @@ import type {
 	ClassesView,
 	ConversationsView,
 	ConversationView,
+	GuideView,
 	ImportProgress,
 	ImportView,
 	LookChoice,
@@ -32,6 +33,7 @@ const importProgress: Channels["importProgress"] = "tutor:import-progress";
 const askStage: Channels["askStage"] = "tutor:ask-stage";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
 const ask: Channels["ask"] = "tutor:ask";
+const guide: Channels["guide"] = "tutor:guide";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
 const openSource: Channels["openSource"] = "tutor:open-source";
 const helperStopped: Channels["helperStopped"] = "tutor:helper-stopped";
@@ -71,6 +73,8 @@ const bridge: TutorBridge = {
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
 	ask: (className, question, conversation) =>
 		ipcRenderer.invoke(ask, className, question, conversation) as Promise<AskView>,
+	guide: (className, question, style, move, turns) =>
+		ipcRenderer.invoke(guide, className, question, style, move, turns) as Promise<GuideView>,
 	showConversation: (className, conversation) =>
 		ipcRenderer.invoke(showConversation, className, conversation) as Promise<ConversationView>,
 	openSource: (className, passageId) =>

@@ -91,6 +91,33 @@ export type AskView =
 	  }
 	| Trouble;
 
+export type GuideStyle = "hints" | "strict";
+
+export type GuideMove = "next" | "hint";
+
+export interface GuideTurn {
+	hint: string;
+	question: string;
+	said: string | null;
+}
+
+export interface GuideHint {
+	shown: "hint";
+	className: string;
+	notice: string | null;
+	hint: string;
+	citations: Citation[];
+	question: string;
+	choices: string[];
+	answeredBy: string;
+}
+
+export type GuideView =
+	| GuideHint
+	| { shown: "refusal"; className: string; notice: string | null; gaps: string[] }
+	| { shown: "unchecked"; className: string; notice: string | null; reasons: string[] }
+	| Trouble;
+
 export type ConversationView =
 	| { shown: "conversation"; className: string; conversation: number; replies: SavedReply[] }
 	| Trouble;
@@ -164,6 +191,13 @@ export interface TutorBridge {
 	onAskStage: (listener: (stage: AskStage) => void) => void;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	ask: (className: string, question: string, conversation: number | null) => Promise<AskView>;
+	guide: (
+		className: string,
+		question: string,
+		style: GuideStyle,
+		move: GuideMove,
+		turns: GuideTurn[],
+	) => Promise<GuideView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;
 	openSource: (className: string, passageId: string) => Promise<SourceView>;
 	onHelperStopped: (listener: (message: string) => void) => void;
