@@ -1631,6 +1631,31 @@ test("map (goal): Guide me in the topic panel starts a guided session on that to
 	assert.equal(guideCard(guided.workspace).attrs["aria-label"], "Guide me");
 });
 
+test("map (your choice on a second Guide me press): Guide me on the same topic returns to the guided session under way, even while its next hint loads, while another topic or a stopped or refused session starts afresh", () => {
+	const chosen = chosenOnMap("Infiltration");
+	const hinted = run(chosen, clicked(button(topicActions(chosen), "Guide me")), { kind: "guided", view: baseFlowStep }).workspace;
+	const away = run(hinted, { kind: "mode", mode: "answer" }, { kind: "tab", tab: "map" }).workspace;
+	const back = run(away, clicked(button(topicActions(away), "Guide me")));
+	assert.deepEqual(back.requests, []);
+	assert.equal(back.workspace.tab, "ask");
+	assert.equal(back.workspace.mode, "guide");
+	assert.equal(back.workspace.guides[given.hydrology], hinted.guides[given.hydrology]);
+
+	const loading = run(hinted, clicked(choiceAt(hinted, 0)), { kind: "tab", tab: "map" }).workspace;
+	assert.deepEqual(actionStates(loading), ["Ask about it:primary-small:off", "Guide me:quiet-button:on", "Quiz me:quiet-button:on"]);
+	const returned = run(loading, clicked(button(topicActions(loading), "Guide me")));
+	assert.deepEqual(returned.requests, []);
+	assert.equal(returned.workspace.tab, "ask");
+
+	const afresh = [{ call: "guide", className: given.hydrology, question: "Explain \u201cInfiltration\u201d from watershed-notes.pdf.", move: "next", turns: [] }];
+	const other = run(away, clicked(topicRowNamed(away, "Runoff and hydrographs"))).workspace;
+	assert.deepEqual(run(other, clicked(button(topicActions(other), "Guide me"))).requests, [{ call: "guide", className: given.hydrology, question: "Explain \u201cRunoff and hydrographs\u201d from watershed-notes.pdf.", move: "next", turns: [] }]);
+	const stopped = run(away, { kind: "stopGuide" }).workspace;
+	assert.deepEqual(run(stopped, clicked(button(topicActions(stopped), "Guide me"))).requests, afresh);
+	const refused = run(chosen, clicked(button(topicActions(chosen), "Guide me")), { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["how fast water soaks into frozen ground"] } }, { kind: "tab", tab: "map" }).workspace;
+	assert.deepEqual(run(refused, clicked(button(topicActions(refused), "Guide me"))).requests, afresh);
+});
+
 test("map (goal): Quiz me in the topic panel quizzes in the chat on that topic's pages only, under a Quiz me on line, as the approved prototype shows, and Ask about it goes back to answers without dropping the quiz", () => {
 	const chosen = chosenOnMap("Infiltration");
 	const quiz = run(chosen, clicked(button(topicActions(chosen), "Quiz me")));

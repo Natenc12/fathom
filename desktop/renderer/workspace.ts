@@ -554,6 +554,11 @@ export function topicQuestion(placed: Placed): string {
 	return `Explain \u201c${placed.topic.title}\u201d from ${placed.file.filename}.`;
 }
 
+export function guidingOn(now: Workspace, className: string, placed: Placed): boolean {
+	const held = now.guides[className];
+	return held !== undefined && held.ended === undefined && held.question === topicQuestion(placed);
+}
+
 function quizTopic(placed: Placed): QuizTopic {
 	const { file, topic } = placed;
 	return { id: topic.id, title: topic.title, scope: { file: file.filename, firstPage: topic.firstPage, lastPage: topic.lastPage } };
@@ -1100,6 +1105,9 @@ function apply(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			if (message.mode === "guide") {
+				if (guidingOn(now, chosen, placed)) {
+					return { workspace: { ...now, mode: "guide", modes: false, tab: "ask" } };
+				}
 				return cannotAsk(now, chosen) ? { workspace: now } : apply({ ...now, mode: "guide" }, { kind: "guideStart", question: topicQuestion(placed) });
 			}
 			const held = now.review.session;

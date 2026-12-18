@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { askingIn, cannotAsk, chosenTopic, fileProgress, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, listeningNow, madeUp, paletteResults, peekKey, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, listeningNow, madeUp, paletteResults, peekKey, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { Guided, Message, Mode, Placed, Said, Tab, Workspace } from "./workspace.ts";
 
@@ -889,6 +889,7 @@ function topicDetail(now: Workspace, className: string): Child {
 	const more = topic.pages.length - shownThumbnails;
 	const count = topic.pages.length;
 	const asking = cannotAsk(now, className) ? { disabled: "" } : {};
+	const guiding = guidingOn(now, className, placed) ? {} : asking;
 	return h(
 		"aside",
 		{ class: "topic-panel", id: "topic", "aria-label": "Topic", "data-enter": `topic-panel-${className}` },
@@ -915,7 +916,7 @@ function topicDetail(now: Workspace, className: string): Child {
 				"div",
 				{ class: "topic-actions" },
 				press("Ask about it", { kind: "askIn", className, question: topicQuestion(placed) }, { class: "primary-small", ...asking }, "Ask about it"),
-				press("Guide me", { kind: "fromTopic", mode: "guide" }, { class: "quiet-button", ...asking }, "Guide me"),
+				press("Guide me", { kind: "fromTopic", mode: "guide" }, { class: "quiet-button", ...guiding }, "Guide me"),
 				press("Quiz me", { kind: "fromTopic", mode: "quiz" }, { class: "quiet-button", ...(busy(now.review.session) ? { disabled: "" } : {}) }, "Quiz me"),
 			),
 		),
