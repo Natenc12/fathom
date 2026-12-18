@@ -1,6 +1,6 @@
 import { view } from "./view.ts";
 import type { Key, Node } from "./view.ts";
-import { listeningNow, opening, update } from "./workspace.ts";
+import { listeningNow, opening, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -372,17 +372,21 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			spokenOver = spacedForSpeech(questionField()?.value ?? "");
 		}
 		if (message.kind === "heard" && message.heard.heard === "text") {
+			if (!wantsWords(now, message.heard)) {
+				return;
+			}
 			const field = questionField();
 			if (field !== null) {
 				field.value = spokenOver + message.heard.text;
 				field.setSelectionRange?.(field.value.length, field.value.length, "none");
 				grow(field);
 			}
-			return;
 		}
 		if (message.kind === "heard" && message.heard.heard === "level") {
 			now = update(now, message).workspace;
-			root.querySelector("[data-meter]")?.setAttribute("style", `--level: ${String(message.heard.level)}`);
+			for (const meter of root.querySelectorAll("[data-meter]")) {
+				meter.setAttribute("style", `--level: ${String(message.heard.level)}`);
+			}
 			return;
 		}
 		const step = update(now, message);

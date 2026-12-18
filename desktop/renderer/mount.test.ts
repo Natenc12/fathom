@@ -292,7 +292,7 @@ test("voice input (brief): heard words appear in the question box after what was
 
 	dispatch({ kind: "heard", heard: { heard: "stopped" } });
 	assert.equal(questionBox(root), "Explain What is base flow?");
-	assert.equal(root.querySelector(".listening"), null);
+	assert.equal(root.querySelector("[data-meter]"), null);
 });
 
 test("voice input (brief): words spoken into an empty box start at its beginning, and what is typed after a pause is kept by the next redraw", () => {
@@ -314,4 +314,48 @@ test("voice input (brief): level readings move the meter without redrawing the p
 
 	assert.equal(root.querySelector("[data-meter]"), meter);
 	assert.equal(meter.getAttribute("style"), "--level: 0.7");
+});
+
+function heardFinal(text: string): Message {
+	return { kind: "heard", heard: { heard: "text", text, final: true } };
+}
+
+test("voice input (review): the helper's last words arriving just after Return do not refill the box with the question that was sent", () => {
+	const { dispatch, root } = startedListening("");
+	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
+	dispatch({ kind: "ask", question: questionBox(root) });
+	assert.equal(questionBox(root), "");
+
+	dispatch(heardFinal("What is base flow?"));
+
+	assert.equal(questionBox(root), "");
+});
+
+test("voice input (review): words from a stopped session never reach another class's box, and a quick stop then start does not double them", () => {
+	const left = startedListening("");
+	left.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
+	left.dispatch({ kind: "home" });
+	left.dispatch({ kind: "pick", className: given.hydrology });
+	left.dispatch(heardFinal("What is base flow?"));
+	assert.equal(questionBox(left.root), "");
+
+	const quick = startedListening("");
+	quick.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
+	quick.dispatch({ kind: "unlisten" });
+	quick.dispatch({ kind: "listen" });
+	quick.dispatch(heardFinal("What is base flow?"));
+	assert.equal(questionBox(quick.root), "what is");
+});
+
+test("voice input (review): after Esc or a second press the session's last words are still typed once, and nothing after them", () => {
+	const { dispatch, root } = startedListening("Explain");
+	dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
+	dispatch({ kind: "unlisten" });
+	dispatch({ kind: "heard", heard: { heard: "text", text: "partial that is not last", final: false } });
+	assert.equal(questionBox(root), "Explain what is");
+
+	dispatch(heardFinal("What is base flow?"));
+	assert.equal(questionBox(root), "Explain What is base flow?");
+	dispatch(heardFinal("something stray"));
+	assert.equal(questionBox(root), "Explain What is base flow?");
 });

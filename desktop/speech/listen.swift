@@ -41,6 +41,8 @@ final class Listener {
 	let engine = AVAudioEngine()
 	var task: SFSpeechRecognitionTask?
 	var finished = false
+	var stopping = false
+	var heardWords = false
 
 	init(_ recognizer: SFSpeechRecognizer) { self.recognizer = recognizer }
 
@@ -56,10 +58,16 @@ final class Listener {
 	func follow(_ request: SFSpeechRecognitionRequest) {
 		task = recognizer.recognitionTask(with: request) { result, error in
 			if let result = result {
-				say(["event": "text", "text": result.bestTranscription.formattedString, "final": result.isFinal])
+				let text = result.bestTranscription.formattedString
+				if !text.isEmpty { self.heardWords = true }
+				say(["event": "text", "text": text, "final": result.isFinal])
 				if result.isFinal { self.finish() }
-			} else if error != nil {
-				self.finish()
+			} else if let error = error as NSError? {
+				// Code 1110 is "no speech detected": a quiet stop, not a failure to report.
+				if self.stopping || self.heardWords || error.code == 1110 { self.finish() }
+				unavailable(
+					"recognizer",
+					"Speech recognition stopped working. Check that Dictation is turned on in System Settings, Keyboard, Dictation, then try again.")
 			}
 		}
 	}
@@ -86,6 +94,7 @@ final class Listener {
 		follow(request)
 		DispatchQueue.global().async {
 			_ = readLine()
+			self.stopping = true
 			request.endAudio()
 			// Give the recognizer a moment to return its final words before ending.
 			DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.finish() }

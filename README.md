@@ -136,9 +136,16 @@ npm ci && npm run check           # the desktop code: tsc, eslint and the node t
 
 `npm run build-app` builds `dist/Fathom.app`, the desktop window as an app that needs
 no checkout, `uv` or terminal. It carries Electron, its own Python 3.14 with the packages `uv.lock`
-pins, the window and tutor code that git tracks, and the checked search model. Opened from Finder,
+pins, the window and tutor code that git tracks, the checked search model, and a small native
+speech helper for asking by voice. Opened from Finder,
 it uses `~/tutor.sqlite3` and answers from Claude on this Mac's login, as the `tutor` command does.
 It is built for the Mac that builds it, and it is not signed or notarized.
+
+The speech helper (`desktop/speech/listen.swift`) is compiled with `xcrun swiftc`, so building needs
+the Xcode Command Line Tools. It uses the Mac's on-device speech recognition and never falls back
+to a server. The build puts the microphone and speech recognition usage descriptions in the app's
+`Info.plist`, so the first press of the microphone button asks for both permissions. A development
+run (`npm run desktop`) compiles the helper into its sandbox folder on the first press.
 
 `npm run build-app -- --demo` builds `dist/Fathom Demo.app`, for showing the tutor
 with fictional course files. It shows "Demo · stand-in answers" in its window, answers only from

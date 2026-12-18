@@ -83,7 +83,15 @@ test("voice input (brief): the helper is started once, its words are passed on a
 });
 
 test("voice input (brief): starting again while one is listening ends the first before the second begins, so two helpers never listen at once", async (t) => {
-	const helper = standIn(t, listensUntilTold);
+	const folder = scratchFolder(t, "listen-order-");
+	const journal = path.join(folder, "journal");
+	writeFileSync(journal, "");
+	const helper = standIn(
+		t,
+		`appendFileSync(${JSON.stringify(journal)}, "start\\n");
+process.on("exit", () => appendFileSync(${JSON.stringify(journal)}, "exit\\n"));
+${listensUntilTold}`,
+	);
 	const heard: Heard[] = [];
 	const listening = new Listening(helper.how, (what) => heard.push(what));
 
@@ -91,10 +99,41 @@ test("voice input (brief): starting again while one is listening ends the first 
 	await until(() => heard.length === 3);
 	await listening.start();
 	await until(() => heard.filter((each) => each.heard === "listening").length === 2);
-
-	assert.equal(helper.starts(), 2);
 	await listening.stop();
+
+	assert.deepEqual(readFileSync(journal, "utf8").trim().split("\n"), ["start", "exit", "start", "exit"]);
 });
+
+for (const [when, wait] of [
+	["straight after pressing start", () => undefined],
+	["while the command is still being prepared", () => new Promise((resolve) => setImmediate(resolve))],
+] as const) {
+	test(`voice input (review): stopping ${when} means no helper ever starts`, async (t) => {
+		const helper = standIn(t, listensUntilTold);
+		const heard: Heard[] = [];
+		let release: () => void = () => undefined;
+		const slow = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const listening = new Listening(
+			async () => {
+				await slow;
+				return helper.how();
+			},
+			(what) => heard.push(what),
+		);
+
+		const starting = listening.start();
+		await wait();
+		await listening.stop();
+		release();
+		await starting;
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		assert.equal(helper.starts(), 0);
+		assert.deepEqual(heard, []);
+	});
+}
 
 test("voice input (brief): when on-device recognition is unavailable the helper's plain reason reaches the window and nothing else follows", async (t) => {
 	const reason = "This Mac cannot recognize speech without sending audio to Apple, so voice input is off.";

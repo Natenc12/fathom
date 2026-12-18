@@ -89,6 +89,7 @@ export class Listening {
 	readonly #how: () => Promise<ListenerCommand | undefined>;
 	readonly #send: (heard: Heard) => void;
 	#session: Session | undefined;
+	#wanted = 0;
 
 	constructor(how: () => Promise<ListenerCommand | undefined>, send: (heard: Heard) => void) {
 		this.#how = how;
@@ -96,8 +97,12 @@ export class Listening {
 	}
 
 	async start(): Promise<void> {
-		await this.stop();
+		const mine = ++this.#wanted;
+		await this.#end();
 		const how = await this.#how();
+		if (this.#wanted !== mine) {
+			return;
+		}
 		if (how === undefined) {
 			this.#send({ heard: "unavailable", message: listenerMissing });
 			return;
@@ -143,6 +148,11 @@ export class Listening {
 	}
 
 	async stop(): Promise<void> {
+		this.#wanted++;
+		await this.#end();
+	}
+
+	async #end(): Promise<void> {
 		const session = this.#session;
 		if (session === undefined) {
 			return;

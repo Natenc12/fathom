@@ -325,7 +325,7 @@ function composer(now: Workspace, className: string): Node {
 		h("textarea", {
 			name: "question",
 			rows: "1",
-			placeholder: suggestion ?? `Ask about ${className}`,
+			placeholder: listeningNow(now) ? "" : (suggestion ?? `Ask about ${className}`),
 			"aria-label": "Your question",
 			"data-grow": "true",
 		}),
@@ -370,27 +370,21 @@ function composer(now: Workspace, className: string): Node {
 		},
 		icon(listening ? "stop" : "mic", 16),
 	);
-	const heard =
-		voice?.phase === "unavailable"
-			? h("p", { class: "voice-note", role: "alert" }, icon("warning", 14), h("span", {}, voice.message))
-			: listening
-				? h(
-						"p",
-						{ class: "voice-note listening", role: "status", "data-enter": "listening" },
-						h(
-							"span",
-							{ class: "meter", "aria-hidden": "true", "data-meter": "", style: `--level: ${String(voice?.phase === "listening" ? voice.level : 0)}` },
-							...[0.5, 0.8, 1, 0.8, 0.5].map((weight) => h("i", { style: `--weight: ${String(weight)}` })),
-						),
-						h("span", {}, voice?.phase === "starting" ? "Starting the microphone…" : "Listening…"),
-					)
-				: undefined;
+	const heard = voice?.phase === "unavailable" ? h("p", { class: "voice-note", role: "alert" }, icon("warning", 14), h("span", {}, voice.message)) : undefined;
+	const level = voice?.phase === "listening" ? voice.level : 0;
+	const hearing = (attrs: Readonly<Record<string, string>>): Node =>
+		h(
+			"span",
+			{ ...attrs },
+			h("span", { class: "meter", "aria-hidden": "true", "data-meter": "", style: `--level: ${String(level)}` }, ...[0.5, 0.8, 1, 0.8, 0.5].map((weight) => h("i", { style: `--weight: ${String(weight)}` }))),
+			h("span", {}, voice?.phase === "starting" ? "Starting…" : "Listening…"),
+		);
 	const send = h("button", { type: "submit", class: "send", "aria-label": "Send", "data-tip": "Send  ↵", ...(blocked ? { disabled: "" } : {}) }, icon("send", 16));
 	return withBehaviour(
 		h(
 			"form",
 			{ class: "composer" },
-			h("div", { class: "box" }, field, suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")), heard, h("div", { class: "box-row" }, mode, h("div", { class: "actions" }, mic, send))),
+			h("div", { class: "box" }, field, listening && hearing({ class: "hear", role: "status", "data-enter": "listening" }), !listening && suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")), heard, h("div", { class: "box-row" }, mode, h("div", { class: "actions" }, listening && hearing({ class: "hear-inline", "aria-hidden": "true" }), mic, send))),
 		),
 		{ keys: listening ? { Escape: { message: { kind: "unlisten" } } } : {}, submit: (fields) => ({ kind: "ask", question: fields["question"] ?? "" }) },
 	);
