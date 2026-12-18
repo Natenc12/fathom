@@ -36,6 +36,17 @@ func levelOf(_ buffer: AVAudioPCMBuffer) -> Double {
 	return Double(min(1, rms * 8))
 }
 
+func wordsOf(_ text: String) -> [String] {
+	text.lowercased().split(separator: " ").map { $0.filter { $0.isLetter || $0.isNumber } }.filter { !$0.isEmpty }
+}
+
+func beginsLike(_ text: String, _ before: String) -> Bool {
+	let now = wordsOf(text)
+	let old = wordsOf(before)
+	let shared = min(2, now.count, old.count)
+	return shared > 0 && Array(now.prefix(shared)) == Array(old.prefix(shared))
+}
+
 final class Listener {
 	let recognizer: SFSpeechRecognizer
 	let engine = AVAudioEngine()
@@ -85,7 +96,9 @@ final class Listener {
 				let count = result.bestTranscription.segments.count
 				// After a pause the recognizer starts a new transcription that holds only the next
 				// sentence, so the words heard so far are kept and the new ones are added to them.
-				if self.lastCount - count >= 2 {
+				// A restart is a result that does not grow and does not begin like the one before it;
+				// a revision of the same sentence keeps its opening words, however many it drops.
+				if count <= self.lastCount && !beginsLike(current, self.lastText) {
 					self.spoken += self.lastText + " "
 				}
 				self.lastText = current
@@ -111,6 +124,7 @@ final class Listener {
 		let request = SFSpeechAudioBufferRecognitionRequest()
 		request.requiresOnDeviceRecognition = true
 		request.shouldReportPartialResults = true
+		request.addsPunctuation = true
 		let input = engine.inputNode
 		let format = input.outputFormat(forBus: 0)
 		guard format.sampleRate > 0 else {
@@ -148,6 +162,7 @@ final class Listener {
 		let request = SFSpeechAudioBufferRecognitionRequest()
 		request.requiresOnDeviceRecognition = true
 		request.shouldReportPartialResults = true
+		request.addsPunctuation = true
 		say(["event": "listening"])
 		let level = levelOf(buffer)
 		noteLevel(level)
