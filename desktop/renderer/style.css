@@ -1981,6 +1981,7 @@ button.page-tile:hover {
 }
 
 .link-row small {
+	white-space: normal;
 	overflow-wrap: anywhere;
 }
 
