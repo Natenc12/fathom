@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { chosenFiles, Helper, LibraryCalls, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
 import { notOurPage, pageCalls, type PageEvent } from "./main-page.ts";
-import { bridgeName, channels, type ImportProgress, type ImportStep, type SavedReply } from "./preload-bridge.ts";
+import { bridgeName, channels, type AskStage, type ImportProgress, type ImportStep, type SavedReply } from "./preload-bridge.ts";
 
 type Progress = Record<string, unknown>;
 
@@ -352,7 +352,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the twelve named calls, each on its own channel", async () => {
+test("the preload gives the page only the thirteen named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -384,6 +384,7 @@ test("the preload gives the page only the twelve named calls, each on its own ch
 		"importFiles",
 		"listClasses",
 		"listConversations",
+		"onAskStage",
 		"onCommand",
 		"onHelperStopped",
 		"onImportProgress",
@@ -413,17 +414,42 @@ test("the preload gives the page only the twelve named calls, each on its own ch
 	]);
 	const heard: unknown[] = [];
 	bridge["onImportProgress"]?.((progress: unknown) => heard.push(progress));
+	bridge["onAskStage"]?.((stage: unknown) => heard.push(stage));
 	bridge["onHelperStopped"]?.((message: unknown) => heard.push(message));
 	bridge["onCommand"]?.((name: unknown) => heard.push(name));
 	listened[channels.command]?.({ sender: "main" }, "new-chat");
 	listened[channels.command]?.({ sender: "main" }, 7);
 	listened[channels.importProgress]?.({ sender: "main" }, { step: "started", file: "/a.pdf", batch: 7 });
+	listened[channels.askStage]?.({ sender: "main" }, { stage: "writing" });
 	listened[channels.helperStopped]?.({ sender: "main" }, "The tutor lost touch with your library.");
 	assert.deepEqual(heard, [
 		"new-chat",
 		{ step: "started", file: "/a.pdf", batch: 7 },
+		{ stage: "writing" },
 		"The tutor lost touch with your library.",
 	]);
+});
+
+test("an ask passes on each stage the helper reports, the checking stage with its citation count, and ignores anything else", async () => {
+	const helper = new StandInHelper();
+	const stages: AskStage[] = [];
+
+	const asked = new LibraryCalls(helper).ask("Hydrology", "What is base flow?", null, (stage) => stages.push(stage));
+	await settled();
+	const [sent] = helper.sent;
+	assert.ok(sent);
+	const progress = { id: 1, type: "progress", step: "ask" };
+	sent.progress({ ...progress, stage: "reading", citations: null });
+	sent.progress({ ...progress, stage: "searching", citations: null });
+	sent.progress({ ...progress, stage: "writing", citations: null });
+	sent.progress({ ...progress, stage: "checking", citations: 2 });
+	sent.progress({ ...progress, stage: "checking", citations: "two" });
+	sent.progress({ ...progress, stage: "daydreaming", citations: null });
+	sent.progress({ id: 1, type: "progress", step: "started", file: "/a.pdf" });
+	helper.answer(0, false, {}, "ERROR: no answer.");
+	await asked;
+
+	assert.deepEqual(stages, [{ stage: "reading" }, { stage: "searching" }, { stage: "writing" }, { stage: "checking", citations: 2 }]);
 });
 
 test("an answered ask comes back with its class, conversation, notice and numbered citations with passage IDs", async () => {
@@ -616,7 +642,7 @@ test("every page call is refused from any other page or with malformed arguments
 		senderFrame: url === null ? null : { url },
 		sender: {
 			isDestroyed: () => false,
-			send: (channel: string, progress: ImportProgress) => {
+			send: (channel: string, progress: ImportProgress | AskStage) => {
 				toPage.push([channel, progress]);
 			},
 		},
@@ -674,5 +700,9 @@ test("every page call is refused from any other page or with malformed arguments
 		],
 	);
 	helper.sent[8]?.progress({ id: 8, type: "progress", step: "started", file: "/a.pdf" });
-	assert.deepEqual(toPage, [[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }]]);
+	helper.sent[4]?.progress({ id: 5, type: "progress", step: "ask", stage: "writing", citations: null });
+	assert.deepEqual(toPage, [
+		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],
+		[channels.askStage, { stage: "writing" }],
+	]);
 });

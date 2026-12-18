@@ -784,6 +784,25 @@ def test_every_ask_and_show_reply_names_its_class_and_gives_each_citation_number
     ]
 
 
+def test_an_ask_reports_searching_writing_and_checking_before_its_reply(
+    start, course: tuple[Path, Path]
+):
+    """Task intent: the window's waiting line names the real stage of the ask."""
+    pdf, pptx = course
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+    result(helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])[1])
+
+    progress, reply = helper.request("ask", **HYDROLOGY, question="What is base flow?")
+
+    assert reply["ok"] is True
+    assert [{k: v for k, v in each.items() if k != "id"} for each in progress] == [
+        {"type": "progress", "step": "ask", "stage": "searching", "citations": None},
+        {"type": "progress", "step": "ask", "stage": "writing", "citations": None},
+        {"type": "progress", "step": "ask", "stage": "checking", "citations": 1},
+    ]
+
+
 def test_two_citations_on_one_page_keep_their_own_passages(tmp_path: Path):
     """Search keeps one passage per page, so today two arrive only from a saved answer."""
     library, request = one_page_class(tmp_path, GAUGE_LOG)

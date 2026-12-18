@@ -365,18 +365,42 @@ test("one import at a time: while a file choice or import is unfinished, Add fil
 	assert.deepEqual(run(done, { kind: "add" }).requests, [{ call: "chooseFiles" }]);
 });
 
+test("ask: the waiting line names the stage the helper reports, counts its citations, says it is still working after a long wait, and ignores stages once nothing is waiting", () => {
+	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
+	const asking = ask(inHydrology, "What is base flow?").workspace;
+	assert.equal(waitingLine(asking), "Looking through your 2 files…");
+
+	assert.equal(waitingLine(run(asking, { kind: "stage", stage: { stage: "reading" } }).workspace), "Reading your follow-up…");
+	const writing = run(asking, { kind: "stage", stage: { stage: "writing" } }).workspace;
+	assert.equal(waitingLine(writing), "Writing the answer…");
+	const checking = run(writing, { kind: "stage", stage: { stage: "checking", citations: 2 } }).workspace;
+	assert.equal(waitingLine(checking), "Checking 2 citations…");
+	assert.equal(waitingLine(run(writing, { kind: "stage", stage: { stage: "checking", citations: 1 } }).workspace), "Checking 1 citation…");
+	assert.equal(waitingLine(run(writing, { kind: "stage", stage: { stage: "checking", citations: 0 } }).workspace), "Checking the answer…");
+	const retried = run(checking, { kind: "stage", stage: { stage: "writing" } }).workspace;
+	assert.equal(waitingLine(retried), "Writing the answer…");
+
+	const late = run(checking, { kind: "late" }).workspace;
+	assert.equal(waitingLine(late), "Still working…");
+	assert.equal(waitingLine(run(late, { kind: "stage", stage: { stage: "writing" } }).workspace), "Still working…");
+
+	const answered = run(checking, { kind: "asked", view: given.answered(given.grounded, 4) }).workspace;
+	assert.equal(run(answered, { kind: "stage", stage: { stage: "writing" } }).workspace, answered);
+	assert.equal(run(answered, { kind: "late" }).workspace, answered);
+});
+
 test("ask: the question shows at once with a waiting line, the class and conversation go with it, and only citation numbers the answer has become links", () => {
 	const asking = ask(inHydrology, "  What is base flow?  ");
 	assert.deepEqual(asking.requests, [{ call: "ask", className: "Hydrology", question: "What is base flow?", conversation: null }]);
 	const waiting = view(asking.workspace);
-	assert.match(texts(waiting), /What is base flow\?Looking through your materials…/);
+	assert.match(texts(waiting), /What is base flow\?Looking through your 2 files…/);
 	assert.equal(only(withClass(waiting, "waiting")).attrs["data-enter-delay"], "200");
 	assert.equal(sendButton(asking.workspace).attrs["disabled"], "");
 	assert.deepEqual(ask(inHydrology, "  ").requests, []);
 
 	const first = run(asking.workspace, { kind: "asked", view: given.answered(given.grounded, 4) });
 	const answeredView = view(first.workspace);
-	assert.doesNotMatch(texts(answeredView), /Looking through your materials/);
+	assert.doesNotMatch(texts(answeredView), /Looking through/);
 	assert.deepEqual(cites(answeredView).map((each) => each.attrs["aria-label"]), [
 		"Source 1: watershed-notes.pdf, page 3",
 		"Source 2: groundwater-week-5.pptx, slide 7",

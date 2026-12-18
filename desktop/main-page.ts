@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import type { LibraryCalls } from "./main-helper.ts";
-import { channels, type ImportProgress } from "./preload-bridge.ts";
+import { channels, type AskStage, type ImportProgress } from "./preload-bridge.ts";
 
 const desktopFolder = import.meta.dirname;
 
@@ -17,6 +17,7 @@ const pageFiles: Record<string, { file: string; type: string; typescript: boolea
 	"/mount.ts": { file: "renderer/mount.ts", type: "text/javascript", typescript: true },
 	"/workspace.ts": { file: "renderer/workspace.ts", type: "text/javascript", typescript: true },
 	"/view.ts": { file: "renderer/view.ts", type: "text/javascript", typescript: true },
+	"/pacing.ts": { file: "renderer/pacing.ts", type: "text/javascript", typescript: true },
 	"/palette.ts": { file: "renderer/palette.ts", type: "text/javascript", typescript: true },
 	"/suggest.ts": { file: "renderer/suggest.ts", type: "text/javascript", typescript: true },
 	"/style.css": { file: "renderer/style.css", type: "text/css", typescript: false },
@@ -62,7 +63,7 @@ export interface PageEvent {
 	readonly senderFrame: { readonly url: string } | null;
 	readonly sender: {
 		isDestroyed: () => boolean;
-		send: (channel: string, progress: ImportProgress) => void;
+		send: (channel: string, progress: ImportProgress | AskStage) => void;
 	};
 }
 
@@ -125,9 +126,13 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className)
 				? library.listConversations(className)
 				: refused("Listing conversations needs a class name."),
-		[channels.ask]: (_event, className, question, conversation) =>
+		[channels.ask]: (event, className, question, conversation) =>
 			isText(className) && isText(question) && (conversation === null || isConversation(conversation))
-				? library.ask(className, question, conversation)
+				? library.ask(className, question, conversation, (stage) => {
+						if (!event.sender.isDestroyed()) {
+							event.sender.send(channels.askStage, stage);
+						}
+					})
 				: refused("A question needs a class name, the question, and a conversation number or null."),
 		[channels.showConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)

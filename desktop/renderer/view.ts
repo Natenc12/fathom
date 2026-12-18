@@ -1,5 +1,6 @@
 import type { Citation, ImportStep, SavedReply, ShownFile, SourceView } from "./contract.ts";
-import { askingIn, cannotAsk, chatsOf, chatTitle, classNamed, filesOf, hintsFor, paletteResults, peekKey, talkOf, unfinished } from "./workspace.ts";
+import { askingIn, cannotAsk, waitingLine, chatsOf, chatTitle, classNamed, filesOf, hintsFor, paletteResults, peekKey, talkOf, unfinished } from "./workspace.ts";
+import { lineAppearsAfter } from "./pacing.ts";
 import type { Message, Said, Tab, Workspace } from "./workspace.ts";
 
 export interface Key {
@@ -395,7 +396,7 @@ function conversation(now: Workspace, className: string): Node {
 							"li",
 							{ class: "reply pending" },
 							h("p", { class: "question" }, asking.question),
-							h("p", { class: "waiting", role: "status", "data-enter": `waiting-${className}-${asking.question}`, "data-enter-delay": "200" }, "Looking through your materials…"),
+							h("p", { class: "waiting", role: "status", "data-enter": `waiting-${className}-${asking.question}`, "data-enter-delay": String(lineAppearsAfter) }, waitingLine(now, className)),
 						),
 					failed &&
 						h(

@@ -44,6 +44,12 @@ export type ConversationsView =
 	| { shown: "conversations"; className: string; conversations: ConversationSummary[] }
 	| Trouble;
 
+export type AskStage =
+	| { stage: "reading" }
+	| { stage: "searching" }
+	| { stage: "writing" }
+	| { stage: "checking"; citations: number | null };
+
 export type AnswerState = "GROUNDED" | "PARTIAL" | "REFUSAL" | "INTEGRITY_FLAGGED";
 
 export interface Citation {
@@ -129,6 +135,7 @@ export interface TutorBridge {
 	chooseFiles: () => Promise<string[]>;
 	importFiles: (className: string, paths: string[], batch: number) => Promise<ImportView>;
 	onImportProgress: (listener: (progress: ImportProgress) => void) => void;
+	onAskStage: (listener: (stage: AskStage) => void) => void;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	ask: (className: string, question: string, conversation: number | null) => Promise<AskView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;

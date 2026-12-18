@@ -794,3 +794,46 @@ class TestProviderErrors:
 
         with pytest.raises(ZeroDivisionError):
             answer("q", chunks(2), "owner-1", generator=scripted(GOOD_REPLY))
+
+
+class TestStages:
+    """Task intent: the window names what the helper is really doing (writing, then checking)."""
+
+    def test_a_good_reply_reports_writing_then_checking_with_its_distinct_citations(
+        self, chunks, scripted
+    ):
+        seen: list[tuple[str, int | None]] = []
+        repeating = "Steps [S1]. Rate [S2]. Steps again [S1].\nCOVERAGE: complete"
+
+        answer(
+            "q",
+            chunks(2),
+            "owner-1",
+            generator=scripted(repeating),
+            on_stage=lambda stage, count: seen.append((stage, count)),
+        )
+
+        assert seen == [("writing", None), ("checking", 2)]
+
+    def test_a_retry_reports_writing_and_checking_again(self, chunks, scripted):
+        seen: list[str] = []
+
+        answer(
+            "q",
+            chunks(2),
+            "owner-1",
+            generator=scripted("Claim [S5].\nCOVERAGE: complete", GOOD_REPLY),
+            on_stage=lambda stage, count: seen.append(stage),
+        )
+
+        assert seen == ["writing", "checking", "writing", "checking"]
+
+    def test_with_nothing_retrieved_no_stage_is_reported_and_nothing_is_written(
+        self, chunks, scripted
+    ):
+        seen: list[str] = []
+        generator = scripted(GOOD_REPLY)
+
+        answer("q", [], "owner-1", generator=generator, on_stage=lambda s, c: seen.append(s))
+
+        assert (seen, generator.call_count) == ([], 0)
