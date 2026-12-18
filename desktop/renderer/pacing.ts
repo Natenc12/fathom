@@ -1,4 +1,3 @@
-import type { AskView } from "./contract.ts";
 import type { Message } from "./workspace.ts";
 
 export const lineAppearsAfter = 200;
@@ -26,10 +25,11 @@ export function realTimers(): Timers {
 	};
 }
 
-export function askPaced(
-	call: () => Promise<AskView>,
+export function askPaced<View>(
+	call: () => Promise<View>,
 	reply: (message: Message) => void,
 	timers: Timers,
+	arrived: (view: View) => Message,
 ): void {
 	const started = timers.now();
 	const cancelLate = timers.after(stillWorkingAfter, () => {
@@ -38,7 +38,7 @@ export function askPaced(
 	void call().then((view) => {
 		cancelLate();
 		timers.after(holdBeforeShowing(timers.now() - started), () => {
-			reply({ kind: "asked", view });
+			reply(arrived(view));
 		});
 	});
 }

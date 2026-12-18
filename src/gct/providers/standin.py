@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from gct.providers.base import Message
+from gct.providers.base import GUIDE_PROMPT_START, Message
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _SOURCE_RE = re.compile(r"^\[S(?P<ordinal>\d+)\] \([^\n]*\)\n", re.M)
@@ -25,6 +25,9 @@ _FILLER = frozenset(
 _MIN_WORD_LETTERS = 4
 _MIN_SHARE_OF_QUESTION = 0.5
 _MAX_CITED_SOURCES = 2
+_SO_FAR_MARKER = "\n\nSO FAR\n"
+_MAX_HINT_WORDS = 3
+_MAX_CHOICE_CHARS = 80
 
 
 def _words(text: str) -> list[str]:
@@ -39,6 +42,8 @@ class StandInGeneration:
     model_id = "standin-quoted-sentence-v1"
 
     def generate(self, messages: Sequence[Message]) -> str:
+        if messages[0]["content"].startswith(GUIDE_PROMPT_START):
+            return self._guide(messages[-1]["content"])
         if messages[-1]["content"].startswith(_EARLIER_HEADING):
             return self._rewrite(messages[-1]["content"])
         context, _, question = messages[-1]["content"].rpartition(_QUESTION_MARKER)
@@ -62,6 +67,36 @@ class StandInGeneration:
         if not cited:
             return gaps
         return "\n".join([*cited, "COVERAGE: complete"])
+
+    def _guide(self, prompt: str) -> str:
+        head, _, question = prompt.rpartition(_QUESTION_MARKER)
+        context = head.partition(_SO_FAR_MARKER)[0]
+        asked = _content_words(question)
+        gaps = f"COVERAGE: gaps: {' '.join(question.split()) or 'the question'}"
+        ranked = sorted(
+            (
+                (len(asked & _content_words(text)) / len(asked), -ordinal, text)
+                for ordinal, text in self._sources(context)
+            )
+            if asked
+            else [],
+            reverse=True,
+        )
+        if not ranked or ranked[0][0] < _MIN_SHARE_OF_QUESTION:
+            return gaps
+        _, negative_ordinal, text = ranked[0]
+        topic = " ".join([w for w in _words(question) if w in asked][:_MAX_HINT_WORDS])
+        nearest = self._best_sentence(text, asked)[:_MAX_CHOICE_CHARS].rstrip()
+        return "\n".join(
+            [
+                f"HINT: Read the passage on {topic} again with the question in mind. "
+                f"[S{-negative_ordinal}]",
+                "QUESTION: Which idea in that passage fits the question?",
+                f"CHOICE: {nearest}",
+                "CHOICE: Something the passage does not say",
+                "COVERAGE: complete",
+            ]
+        )
 
     @staticmethod
     def _rewrite(prompt: str) -> str:

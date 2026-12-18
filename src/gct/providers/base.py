@@ -5,6 +5,8 @@ from typing import Protocol
 
 Message = dict[str, str]
 
+GUIDE_PROMPT_START = "You are a study guide."
+
 
 class TransientGenerationError(Exception):
     pass

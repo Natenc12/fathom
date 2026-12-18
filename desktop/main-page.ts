@@ -2,7 +2,15 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import type { LibraryCalls } from "./main-helper.ts";
-import { channels, type AskStage, type ImportProgress, type LookChoice, type LookView } from "./preload-bridge.ts";
+import {
+	channels,
+	type AskStage,
+	type GuideMove,
+	type GuideTurn,
+	type ImportProgress,
+	type LookChoice,
+	type LookView,
+} from "./preload-bridge.ts";
 
 const desktopFolder = import.meta.dirname;
 
@@ -77,6 +85,7 @@ type Library = Pick<
 	| "importFiles"
 	| "listConversations"
 	| "ask"
+	| "guide"
 	| "showConversation"
 	| "openSource"
 	| "courseMap"
@@ -104,6 +113,23 @@ function isText(value: unknown): value is string {
 
 function isTextList(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every(isText);
+}
+
+function isGuideMove(value: unknown): value is GuideMove {
+	return value === "next" || value === "hint";
+}
+
+function isGuideTurns(value: unknown): value is GuideTurn[] {
+	return (
+		Array.isArray(value) &&
+		value.every((each: unknown) => {
+			if (typeof each !== "object" || each === null) {
+				return false;
+			}
+			const { hint, question, said } = each as Record<string, unknown>;
+			return isText(hint) && isText(question) && (said === null || isText(said));
+		})
+	);
 }
 
 function isConversation(value: unknown): value is number {
@@ -157,6 +183,14 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						}
 					})
 				: refused("A question needs a class name, the question, and a conversation number or null."),
+		[channels.guide]: (event, className, question, move, turns) =>
+			isText(className) && isText(question) && isGuideMove(move) && isGuideTurns(turns)
+				? library.guide(className, question, move, turns, (stage) => {
+						if (!event.sender.isDestroyed()) {
+							event.sender.send(channels.askStage, stage);
+						}
+					})
+				: refused("Guide me needs a class name, the question, a move and the earlier steps."),
 		[channels.showConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)
 				? library.showConversation(className, conversation)

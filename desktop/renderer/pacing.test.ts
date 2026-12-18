@@ -54,6 +54,7 @@ function begin(): { clock: Clock; heard: Message[]; answer: () => Promise<void> 
 		() => new Promise<AskView>((done) => (resolve = done)),
 		(message) => heard.push(message),
 		clock,
+		(shown) => ({ kind: "asked", view: shown }),
 	);
 	return {
 		clock,

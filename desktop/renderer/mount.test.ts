@@ -259,6 +259,21 @@ test("search (goal): choosing the Ask row with nothing typed leaves the cursor i
 	assert.equal(focused(root)?.getAttribute("name"), "question");
 });
 
+test("question box (review): sending a question from the box empties it, in Answer now and in Guide me, so a second Enter cannot send it again", () => {
+	for (const mode of ["answer", "guide"] as const) {
+		const { dispatch, root, sent } = started();
+		dispatch({ kind: "mode", mode });
+		const box = root.querySelector('[name="question"]');
+		assert.ok(box, "the question box is missing");
+		box.value = "What is base flow?";
+
+		dispatch({ kind: "send", question: "What is base flow?" });
+
+		assert.deepEqual(sent.map((request) => request.call).filter((call) => call === "ask" || call === "guide"), [mode === "guide" ? "guide" : "ask"]);
+		assert.equal(root.querySelector('[name="question"]')?.value, "");
+	}
+});
+
 function startedListening(typed: string): { dispatch: (message: Message) => void; root: FakeElement; sent: string[] } {
 	const document = new FakeDocument();
 	const root = new FakeElement(document, "div");
@@ -320,15 +335,23 @@ function heardFinal(text: string): Message {
 	return { kind: "heard", heard: { heard: "text", text, final: true } };
 }
 
-test("voice input (review): the helper's last words arriving just after Return do not refill the box with the question that was sent", () => {
-	const { dispatch, root } = startedListening("");
-	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
-	dispatch({ kind: "ask", question: questionBox(root) });
-	assert.equal(questionBox(root), "");
+test("voice input (review): the helper's last words arriving just after Return, or after Esc then Return, do not refill the box with the question that was sent, in Answer now and in Guide me", () => {
+	for (const mode of ["answer", "guide"] as const) {
+		for (const stopFirst of [false, true]) {
+			const { dispatch, root } = startedListening("");
+			dispatch({ kind: "mode", mode });
+			dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
+			if (stopFirst) {
+				dispatch({ kind: "unlisten" });
+			}
+			dispatch({ kind: "send", question: questionBox(root) });
+			assert.equal(questionBox(root), "", `${mode}, stopped first: ${String(stopFirst)}`);
 
-	dispatch(heardFinal("What is base flow?"));
+			dispatch(heardFinal("What is base flow?"));
 
-	assert.equal(questionBox(root), "");
+			assert.equal(questionBox(root), "", `${mode}, stopped first: ${String(stopFirst)}`);
+		}
+	}
 });
 
 test("voice input (review): words from a stopped session never reach another class's box, and a quick stop then start does not double them", () => {

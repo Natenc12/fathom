@@ -104,7 +104,7 @@ function later(clock: Clock, ms: number, run: () => void): void {
 const svgTags = new Set(["svg", "path", "circle", "rect", "line"]);
 const svgSpace = "http://www.w3.org/2000/svg";
 
-const clearedOnSend: Partial<Record<Message["kind"], string>> = { ask: "question", make: "name" };
+const clearedOnSend: Partial<Record<Message["kind"], string>> = { send: "question", make: "name" };
 
 function typedFields(within: PageElement): [string, string][] {
 	return [...within.querySelectorAll("[name]")].flatMap((field): [string, string][] => {
