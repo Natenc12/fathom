@@ -14,10 +14,10 @@ import {
 	type Setup,
 } from "./install.ts";
 import { chosenFiles, Helper, LibraryCalls } from "./main-helper.ts";
-import { pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
+import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
 import { menuTemplate, contextTemplate } from "./menu.ts";
 import { channels } from "./preload-bridge.ts";
-import { fallback, readState, savedAfterStill, smallest, writeState, type WindowState } from "./window-state.ts";
+import { fallback, readLook, readState, savedAfterStill, smallest, writeLook, writeState, type WindowState } from "./window-state.ts";
 
 const repositoryRoot = path.dirname(import.meta.dirname);
 
@@ -40,6 +40,15 @@ const canvas = { light: "#f7f7f5", dark: "#1a1a19" } as const;
 function canvasColour(): string {
 	return nativeTheme.shouldUseDarkColors ? canvas.dark : canvas.light;
 }
+
+const appearance: Appearance = {
+	look: () => ({ choice: nativeTheme.themeSource, shown: nativeTheme.shouldUseDarkColors ? "dark" : "light" }),
+	set: (choice) => {
+		nativeTheme.themeSource = choice;
+		writeLook(app.getPath("userData"), choice === "system" ? undefined : choice);
+		return appearance.look();
+	},
+};
 
 function openWindow(preload: string, setup: Setup): BrowserWindow {
 	const folder = app.getPath("userData");
@@ -165,6 +174,7 @@ async function start(setup: Setup): Promise<void> {
 		}
 	}
 
+	nativeTheme.themeSource = readLook(app.getPath("userData")) ?? "system";
 	const window = openWindow(writePreload(), setup);
 
 	const helper = new Helper(setup.helper, (message) => {
@@ -175,6 +185,7 @@ async function start(setup: Setup): Promise<void> {
 
 	const calls = pageCalls(new LibraryCalls(helper, setup.isNewUser), () =>
 		chosenFiles((options) => dialog.showOpenDialog(window, options)),
+		appearance,
 	);
 	for (const [channel, call] of Object.entries(calls)) {
 		ipcMain.handle(channel, call);

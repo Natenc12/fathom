@@ -111,6 +111,15 @@ export type SourceView =
 	| { shown: "missing"; className: string; passageId: string; message: string }
 	| Trouble;
 
+export type Look = "light" | "dark";
+
+export type LookChoice = Look | "system";
+
+export interface LookView {
+	choice: LookChoice;
+	shown: Look;
+}
+
 export type StatusView = { shown: "ready" } | Trouble;
 
 export type Command =
@@ -130,6 +139,8 @@ export type Command =
 export interface TutorBridge {
 	status: () => Promise<StatusView>;
 	onCommand: (listener: (command: string) => void) => void;
+	look: () => Promise<LookView>;
+	setLook: (choice: LookChoice) => Promise<LookView>;
 	listClasses: () => Promise<ClassesView>;
 	addClass: (name: string) => Promise<AddClassView>;
 	chooseFiles: () => Promise<string[]>;

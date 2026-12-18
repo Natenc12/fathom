@@ -39,8 +39,8 @@ number opens its page or slide with the passage marked. Each class lists its sav
 sidebar, newest first, with + beside it for a new chat: opening one shows its saved replies again without asking
 anew, and a follow-up continues it. Each answer has a Copy button, which puts the answer and its
 sources on the clipboard. Cmd-K searches classes, chats and actions, asks a typed question in the
-class, opens a page the open chat cited, and switches between the light and dark look (the window
-follows the Mac until you choose). #216 lists the stages.
+class, opens a page the open chat cited, and switches the whole window between the light and dark look,
+remembered until you choose Follow the Mac again. #216 lists the stages.
 
 **Before the move: the hosted web app (history).** These slices were built for the hosted app.
 Stage 2 removed their web, queue and database code; the grounding core they proved (the Grounder,

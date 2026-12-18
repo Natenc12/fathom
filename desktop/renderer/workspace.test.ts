@@ -4,7 +4,7 @@ import type { ConversationSummary, ConversationsView, ImportProgress, SavedReply
 import * as given from "./fixtures/study.ts";
 import { view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { lookNow, opening, paletteResults, update } from "./workspace.ts";
+import { opening, paletteResults, update } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -998,20 +998,20 @@ test("search (goal): Open rows list the current chat's cited pages, newest answe
 	assert.equal(rows(run(inHydrology, { kind: "search", open: true }).workspace).some((label) => label.startsWith("Open ")), false);
 });
 
-test("search (goal): Switch to the dark look changes the look and then offers the light look, and with no choice the window follows the Mac", () => {
-	const wording = (now: Workspace): string[] => rows(run(now, { kind: "search", open: true }).workspace).filter((label) => label.startsWith("Switch to"));
+test("look (goal): choosing a look asks the whole window to change, and once one is chosen a row offers to follow the Mac again", () => {
+	const wording = (now: Workspace): string[] => rows(run(now, { kind: "search", open: true }).workspace).filter((label) => /^(Switch to|Follow)/.test(label));
 	assert.deepEqual(wording(inHydrology), ["Switch to the dark look"]);
-	const dark = chooseRow(run(inHydrology, { kind: "search", open: true }).workspace, "Switch to the dark look").workspace;
-	assert.equal(dark.look, "dark");
-	assert.deepEqual(wording(dark), ["Switch to the light look"]);
-	assert.equal(run(dark, { kind: "look", look: "light" }).workspace.look, "light");
+	assert.deepEqual(chooseRow(run(inHydrology, { kind: "search", open: true }).workspace, "Switch to the dark look").requests, [{ call: "setLook", choice: "dark" }]);
 
-	const macDark = run(inHydrology, { kind: "system", look: "dark" }).workspace;
-	assert.equal(macDark.look, undefined);
-	assert.equal(lookNow(macDark), "dark");
-	assert.deepEqual(wording(macDark), ["Switch to the light look"]);
-	assert.equal(run(macDark, { kind: "system", look: "dark" }).workspace, macDark);
-	assert.equal(lookNow(run(dark, { kind: "system", look: "light" }).workspace), "dark");
+	const dark = run(inHydrology, { kind: "looked", view: { choice: "dark", shown: "dark" } }).workspace;
+	assert.deepEqual(wording(dark), ["Switch to the light look", "Follow the Mac\u2019s look"]);
+	assert.deepEqual(chooseRow(run(dark, { kind: "search", open: true }).workspace, "Switch to the light look").requests, [{ call: "setLook", choice: "light" }]);
+	assert.deepEqual(chooseRow(run(dark, { kind: "search", open: true }).workspace, "Follow the Mac\u2019s look").requests, [{ call: "setLook", choice: "system" }]);
+
+	const following = run(dark, { kind: "looked", view: { choice: "system", shown: "dark" } }).workspace;
+	assert.deepEqual(wording(following), ["Switch to the light look"]);
+	assert.equal(run(following, { kind: "lookSeen", look: "light" }).workspace.shown, "light");
+	assert.equal(run(following, { kind: "lookSeen", look: "dark" }).workspace, following);
 });
 
 test("copy (review): a failed copy never hides a more serious warning, and the next copy that works clears its own warning", () => {

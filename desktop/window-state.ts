@@ -76,8 +76,45 @@ export function readState(folder: string, displays: readonly Rectangle[]): Windo
 }
 
 export function writeState(folder: string, state: WindowState): void {
+	const look = readLook(folder);
 	mkdirSync(folder, { recursive: true });
-	writeFileSync(stateFile(folder), JSON.stringify(state));
+	writeFileSync(stateFile(folder), JSON.stringify(look === undefined ? state : { ...state, look }));
+}
+
+export type Look = "light" | "dark";
+
+export function parsedLook(text: string): Look | undefined {
+	try {
+		const found: unknown = JSON.parse(text);
+		const look = isRecord(found) ? found["look"] : undefined;
+		return look === "light" || look === "dark" ? look : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+export function readLook(folder: string): Look | undefined {
+	try {
+		return parsedLook(readFileSync(stateFile(folder), "utf8"));
+	} catch {
+		return undefined;
+	}
+}
+
+function savedText(folder: string): Record<string, unknown> {
+	try {
+		const found: unknown = JSON.parse(readFileSync(stateFile(folder), "utf8"));
+		return isRecord(found) ? found : {};
+	} catch {
+		return {};
+	}
+}
+
+export function writeLook(folder: string, look: Look | undefined): void {
+	const rest: Record<string, unknown> = { ...savedText(folder) };
+	delete rest["look"];
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(stateFile(folder), JSON.stringify(look === undefined ? rest : { ...rest, look }));
 }
 
 export const saveDelay = 500;

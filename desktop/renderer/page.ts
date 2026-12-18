@@ -29,6 +29,16 @@ function performOne(request: Request, reply: (message: Message) => void): void {
 				},
 			);
 			return;
+		case "look":
+			void tutor.look().then((view) => {
+				reply({ kind: "looked", view });
+			});
+			return;
+		case "setLook":
+			void tutor.setLook(request.choice).then((view) => {
+				reply({ kind: "looked", view });
+			});
+			return;
 		case "listClasses":
 			void tutor.listClasses().then((view) => {
 				reply({ kind: "classes", view });

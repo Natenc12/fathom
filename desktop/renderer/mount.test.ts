@@ -40,10 +40,6 @@ class FakeElement {
 		this.attributes.set(name, value);
 	}
 
-	removeAttribute(name: string): void {
-		this.attributes.delete(name);
-	}
-
 	getAttribute(name: string): string | null {
 		return this.attributes.get(name) ?? null;
 	}
@@ -96,8 +92,8 @@ class FakeElement {
 class FakeDocument {
 	activeElement: FakeElement | null = null;
 	slides = 0;
-	readonly documentElement = new FakeElement(this, "html");
 	defaultView: { matchMedia: (query: string) => { matches: boolean; addEventListener: (type: string, listener: (event: { matches: boolean }) => void) => void } } | null = null;
+	macChanges: ((event: { matches: boolean }) => void)[] = [];
 	startViewTransition(change: () => void): void {
 		this.slides++;
 		change();
@@ -112,7 +108,7 @@ class FakeDocument {
 
 function started(macIsDark = false): { dispatch: (message: Message) => void; root: FakeElement; time: { now: number }; timers: { ms: number; run: () => void }[]; sent: Request[] } {
 	const document = new FakeDocument();
-	document.defaultView = { matchMedia: () => ({ matches: macIsDark, addEventListener: () => undefined }) };
+	document.defaultView = { matchMedia: () => ({ matches: macIsDark, addEventListener: (_type, listener) => document.macChanges.push(listener) }) };
 	const root = new FakeElement(document, "div");
 	const time = { now: 1_000_000 };
 	const timers: { ms: number; run: () => void }[] = [];
@@ -240,19 +236,20 @@ test("copy (goal): the Copy button keeps the cursor while it says Copied, and go
 	assert.equal(open.timers.length, 1);
 });
 
-test("search (goal): the chosen look is set on the page and nothing is set while the Mac's own look is followed, and a Mac in dark mode offers the light look", () => {
+test("look (goal): the window asks for its saved look at opening, and the look row follows what the window shows, including a change of the Mac's own look", () => {
 	const light = started();
-	const page = light.root.ownerDocument;
-	assert.equal(page.documentElement.getAttribute("data-look"), null);
-	light.dispatch({ kind: "look", look: "dark" });
-	assert.equal(page.documentElement.getAttribute("data-look"), "dark");
-	light.dispatch({ kind: "look", look: "light" });
-	assert.equal(page.documentElement.getAttribute("data-look"), "light");
+	assert.ok(light.sent.some((request) => request.call === "look"));
+	const wording = (open: ReturnType<typeof started>): string[] => open.root.querySelectorAll("li").map((each) => each.textContent).filter((text) => text.startsWith("Switch to"));
+	light.dispatch({ kind: "search", open: true });
+	assert.deepEqual(wording(light), ["Switch to the dark lookView"]);
 
 	const dark = started(true);
-	assert.equal(dark.root.ownerDocument.documentElement.getAttribute("data-look"), null);
 	dark.dispatch({ kind: "search", open: true });
-	assert.ok(dark.root.querySelectorAll("li").some((each) => each.textContent.startsWith("Switch to the light look")));
+	assert.deepEqual(wording(dark), ["Switch to the light lookView"]);
+	dark.root.ownerDocument.macChanges.forEach((listener) => {
+		listener({ matches: false });
+	});
+	assert.deepEqual(wording(dark), ["Switch to the dark lookView"]);
 });
 
 test("search (goal): choosing the Ask row with nothing typed leaves the cursor in the question box", () => {

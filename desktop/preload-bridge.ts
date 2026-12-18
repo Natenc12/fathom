@@ -12,6 +12,8 @@ export const channels = {
 	helperStopped: "tutor:helper-stopped",
 	status: "tutor:status",
 	command: "tutor:command",
+	look: "tutor:look",
+	setLook: "tutor:set-look",
 } as const;
 
 export type Channels = typeof channels;
@@ -32,6 +34,9 @@ export type {
 	ImportProgress,
 	ImportStep,
 	ImportView,
+	Look,
+	LookChoice,
+	LookView,
 	SavedReply,
 	ShownClass,
 	ShownFile,

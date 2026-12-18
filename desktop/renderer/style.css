@@ -37,14 +37,6 @@
 	--column: 36rem;
 }
 
-:root[data-look="dark"] {
-	color-scheme: dark;
-}
-
-:root[data-look="light"] {
-	color-scheme: light;
-}
-
 @media (prefers-reduced-motion: reduce) {
 	:root {
 		--rise: 0px;

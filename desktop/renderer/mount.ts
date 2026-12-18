@@ -39,7 +39,6 @@ interface PageElement {
 	readonly selectionDirection?: Direction | null;
 	setSelectionRange?: (start: number, end: number, direction: Direction) => void;
 	setAttribute: (name: string, value: string) => void;
-	removeAttribute: (name: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (type: "click" | "submit" | "keydown" | "input" | "pointerover" | "focusin", listener: (event: PageEvent) => void) => void;
 	closest?: (selector: string) => PageElement | null;
@@ -60,7 +59,6 @@ interface DarkQuery {
 
 interface PageDocument {
 	readonly activeElement: PageElement | null;
-	readonly documentElement?: PageElement;
 	readonly defaultView?: { matchMedia?: (query: string) => DarkQuery } | null;
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
@@ -278,11 +276,6 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	const held = mine ?? owed;
 	const caret = mine === undefined ? undefined : caretIn(active);
 	const cleared = message === undefined ? undefined : clearedOnSend[message.kind];
-	if (now.look === undefined) {
-		root.ownerDocument.documentElement?.removeAttribute("data-look");
-	} else {
-		root.ownerDocument.documentElement?.setAttribute("data-look", now.look);
-	}
 	root.replaceChildren(build(root.ownerDocument, view(now), dispatch, { submit: () => undefined }));
 	for (const [id, top] of scrolled) {
 		const found = root.querySelector(`[id="${id}"]`);
@@ -394,10 +387,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 	};
 	const dark = root.ownerDocument.defaultView?.matchMedia?.("(prefers-color-scheme: dark)");
 	if (dark !== undefined) {
-		const system = (matches: boolean): Message => ({ kind: "system", look: matches ? "dark" : "light" });
-		now = update(now, system(dark.matches)).workspace;
+		const shown = (matches: boolean): Message => ({ kind: "lookSeen", look: matches ? "dark" : "light" });
+		now = update(now, shown(dark.matches)).workspace;
 		dark.addEventListener("change", (event) => {
-			dispatch(system(event.matches));
+			dispatch(shown(event.matches));
 		});
 	}
 	owed = draw(root, now, dispatch, undefined, owed, seen, clock);
@@ -407,6 +400,6 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 	root.addEventListener("focusin", (event) => {
 		placePreview(event.target);
 	});
-	send([{ call: "listClasses" }, { call: "status" }], dispatch);
+	send([{ call: "listClasses" }, { call: "status" }, { call: "look" }], dispatch);
 	return dispatch;
 }
