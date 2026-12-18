@@ -108,7 +108,7 @@ npm run check                       # tsc, eslint and the node tests in checks/
 
 The template's reviewer, merge gate, risk labels, file pin, board settings, weakened-test check
 and self-hosted runners are gone. Branches cut before the removal still carry its `review` and
-`Risk gate` workflow files, whose jobs ask for self-hosted runners the repository no longer has.
+`Risk gate` workflow files.
 
 - If GitHub lists the `review` or `Risk gate` workflow again, disable it in the repository's
   Actions settings: the `review` workflow can merge or close a pull request by itself.
