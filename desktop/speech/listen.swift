@@ -36,17 +36,6 @@ func levelOf(_ buffer: AVAudioPCMBuffer) -> Double {
 	return Double(min(1, rms * 8))
 }
 
-func wordsOf(_ text: String) -> [String] {
-	text.lowercased().split(separator: " ").map { $0.filter { $0.isLetter || $0.isNumber } }.filter { !$0.isEmpty }
-}
-
-func beginsLike(_ text: String, _ before: String) -> Bool {
-	let now = wordsOf(text)
-	let old = wordsOf(before)
-	let shared = min(2, now.count, old.count)
-	return shared > 0 && Array(now.prefix(shared)) == Array(old.prefix(shared))
-}
-
 final class Listener {
 	let recognizer: SFSpeechRecognizer
 	let engine = AVAudioEngine()
@@ -58,7 +47,7 @@ final class Listener {
 	var peak = 0.0
 	var spoken = ""
 	var lastText = ""
-	var lastCount = 0
+	var utteranceEnded = false
 
 	func noteLevel(_ level: Double) {
 		lock.lock()
@@ -93,18 +82,17 @@ final class Listener {
 					return
 				}
 				let current = result.bestTranscription.formattedString
-				let count = result.bestTranscription.segments.count
-				// After a pause the recognizer starts a new transcription that holds only the next
-				// sentence, so the words heard so far are kept and the new ones are added to them.
-				// A restart is a result that does not grow and does not begin like the one before it;
-				// a revision of the same sentence keeps its opening words, however many it drops.
-				if count <= self.lastCount && !beginsLike(current, self.lastText) {
+				// The recognizer marks the end of each utterance with speech metadata; the next result
+				// then starts a new transcription holding only the next sentence, so the words heard
+				// so far are kept and the new ones are added to them.
+				if self.utteranceEnded {
 					self.spoken += self.lastText + " "
+					self.utteranceEnded = false
 				}
 				self.lastText = current
-				self.lastCount = count
 				let text = self.spoken + current
 				if !text.isEmpty { self.heardWords = true }
+				if result.speechRecognitionMetadata != nil { self.utteranceEnded = true }
 				say(["event": "text", "text": text, "final": result.isFinal])
 				if result.isFinal { self.finish() }
 			} else if let error = error as NSError? {
