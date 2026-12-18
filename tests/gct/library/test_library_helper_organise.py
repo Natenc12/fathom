@@ -1,4 +1,4 @@
-"""The helper's operations for organising a library, and stopping an import (schema version 6).
+"""The helper's operations for organising a library, and stopping an import (schema version 7).
 
 These run the helper in this process on a temporary library, with the free stand-in model for any
 answer and a fixed clock for saved questions.
@@ -15,12 +15,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import Box, PagePicture
-from gct.library import Library
+from gct.library import Library, importer, pictures
 from gct.library.helper import COVER_LENGTH, NOT_STARTED, OPERATIONS, STOPPED_READING, Helper
 from gct.library.store import Exchange, SavedCitation
 from gct.providers import active
@@ -642,3 +643,87 @@ def test_a_moved_chats_citation_keeps_the_marks_of_the_page_it_cites(
     assert isinstance(before["picture"], dict) and isinstance(after["picture"], dict)
     assert before["picture"]["marks"] == [[0.1, 0.2, 0.5, 0.6], [0.1, 0.62, 0.4, 0.7]]
     assert after["picture"]["marks"] == before["picture"]["marks"]
+
+
+def _written_pdf(file: Path, pages: int) -> Path:
+    pdf = canvas.Canvas(str(file), pagesize=(612, 792))
+    for number in range(pages):
+        pdf.drawString(72, 700, f"Page {number + 1} says base flow is fed by groundwater.")
+        pdf.showPage()
+    pdf.save()
+    return file
+
+
+def _stopped_after(
+    path: Path, file: Path, monkeypatch: pytest.MonkeyPatch, *, when_finished: bool
+) -> dict[str, object]:
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    written: list[str] = []
+    helper = Helper(cli._place(str(path)), StandInGeneration, written.append)
+    real = pictures.draw_step
+    prepared: list[str] = []
+
+    def drawing(library: Library, document_id: str, filename: str) -> bool:
+        more = real(library, document_id, filename)
+        if more != when_finished:
+            helper._stops.add("import-1")
+        return more
+
+    monkeypatch.setattr(pictures, "draw_step", drawing)
+    monkeypatch.setattr(
+        importer, "_prepare_for_search_by_meaning", lambda *_args: prepared.append("prepared")
+    )
+    helper.handle(_line("import-1", "import", **{"class": "Hydrology", "files": [str(file)]}))
+    replies = [json.loads(each) for each in written]
+    [reply] = [each for each in replies if each["type"] == "reply"]
+    assert prepared == []
+    assert reply["ok"] is True
+    result = reply["result"]
+    assert isinstance(result, dict)
+    return result
+
+
+def _nothing_kept(path: Path) -> None:
+    with Library(path) as library:
+        [hydrology] = library.list_classes()
+        assert library.list_documents(hydrology.id) == []
+    with sqlite3.connect(path) as connection:
+        for table in (
+            "documents",
+            "pages",
+            "passages",
+            "page_pictures",
+            "passage_marks",
+            "document_pictures",
+            "document_added",
+        ):
+            assert connection.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,), table
+
+
+def test_stopping_while_the_pictures_are_drawn_drops_the_saved_file(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    pages = pictures.PAGES_PER_STEP * 2 + 1
+    result = _stopped_after(
+        path, _written_pdf(tmp_path / "long.pdf", pages), monkeypatch, when_finished=False
+    )
+
+    assert result["stopped"] is True
+    [outcome] = result["files"]
+    assert outcome["imported"] is False
+    assert outcome["message"] == STOPPED_READING
+    _nothing_kept(path)
+
+
+def test_stopping_after_the_pictures_and_before_search_is_prepared_drops_the_saved_file(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    result = _stopped_after(
+        path, _written_pdf(tmp_path / "short.pdf", 2), monkeypatch, when_finished=True
+    )
+
+    assert result["stopped"] is True
+    [outcome] = result["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    _nothing_kept(path)

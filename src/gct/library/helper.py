@@ -597,16 +597,19 @@ class Helper:
         def report(step: str, **details: object) -> None:
             self._send({"id": request, "type": "progress", "step": step, "file": file, **details})
 
-        def read(number: int, total: int) -> None:
+        def check() -> None:
             if self._stop_requested(request):
                 raise _StoppedReading
+
+        def read(number: int, total: int) -> None:
+            check()
             report("read", unit=unit, number=number, of=total)
 
         report("started")
         length = None
         try:
             imported, message, length = cli._import_one(
-                library, target, path, read=read, missing=_no_chosen_file
+                library, target, path, read=read, missing=_no_chosen_file, stop=check
             )
         except _StoppedReading:
             imported, message = False, STOPPED_READING

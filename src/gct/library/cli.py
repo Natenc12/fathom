@@ -487,6 +487,7 @@ def _import_one(
     file: Path,
     read: Read | None = None,
     missing: Callable[[Path], str] = _no_typed_file,
+    stop: Callable[[], None] | None = None,
 ) -> tuple[bool, str, str | None]:
     if file.is_dir():
         return (
@@ -497,7 +498,7 @@ def _import_one(
         )
     if not file.exists():
         return False, missing(file), None
-    outcome = import_file(library, target.id, file, read=read)
+    outcome = import_file(library, target.id, file, read=read, stop=stop)
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document
