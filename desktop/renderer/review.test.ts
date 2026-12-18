@@ -112,7 +112,7 @@ function ticketOf(requests: Request[]): number {
 
 test("Review start screen (brief): shows today's due count in a ring, Start review, the week ahead as bars and strength by topic", () => {
 	const screen = only(withClass(view(onReview.workspace), "review-screen"));
-	assert.equal(texts(only(withClass(screen, "ring"))), "2due");
+	assert.equal(texts(only(withClass(screen, "rv-ring"))), "2due");
 	assert.equal(texts(only(withClass(screen, "rv-text"))), "Today’s review2 questions · about 2 minutesStart review");
 	assert.deepEqual(withClass(screen, "day").map(texts), ["2Today", "0Sat", "4Sun"]);
 	assert.equal(only(withClass(screen, "week")).attrs["aria-label"], "Questions due each day this week: Fri 2, Sat 0, Sun 4");

@@ -1193,6 +1193,13 @@ test("voice input (review): words are wanted only from the live session or the l
 	assert.equal(words(gone, true), false);
 });
 
+test("search (review): typing review finds the Review tab row in a class, and the row opens that tab", () => {
+	const now = afterAnswers(given.grounded);
+	const found = searching(now, "review");
+	assert.ok(rows(found).includes("Review"));
+	assert.equal(run(chooseRow(found, "Review").workspace, { kind: "search", open: false }).workspace.tab, "review");
+});
+
 const mapRequest = (ticket: number): Request => ({ call: "courseMap", className: given.hydrology, ticket });
 
 function onMap(): { workspace: Workspace; requests: Request[] } {

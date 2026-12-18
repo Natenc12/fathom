@@ -540,7 +540,8 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 			message: { kind: "chat", className: name, conversation: chat.number },
 		})),
 	);
-	return [...actions, ...opens, ...looks, ...classes, ...chats];
+	const review: Pick[] = here === undefined ? [] : [{ label: "Review", hint: "Tab", message: { kind: "tab", tab: "review" } }];
+	return [...actions, ...opens, ...looks, ...review, ...classes, ...chats];
 }
 
 const shownResults = 12;

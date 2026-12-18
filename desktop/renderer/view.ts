@@ -631,7 +631,7 @@ function reviewRing(outcomes: (ReviewOutcome | undefined)[], total: number, cent
 	);
 	return h(
 		"div",
-		{ class: "ring" },
+		{ class: "rv-ring" },
 		h("svg", { viewBox: `0 0 ${String(ringSize)} ${String(ringSize)}`, "aria-hidden": "true" }, h("g", { transform: "rotate(-90 36 36)", fill: "none", "stroke-width": "6" }, ...segments)),
 		...centre,
 	);
@@ -726,7 +726,7 @@ function topicRows(info: ReviewClass): Node | false {
 			h("h4", {}, "By topic"),
 			h(
 				"ul",
-				{ class: "topics" },
+				{ class: "rv-topics" },
 				...info.topics.map((topic) =>
 					h(
 						"li",
