@@ -29,6 +29,7 @@ def test_a_missing_library_is_made_empty_and_the_model_answers_with_384_numbers(
     status, reply = _prepared(path, capsys)
 
     assert (status, reply) == (0, {"ok": True, "classes": 0, "dimensions": 384})
+    assert path.is_file()
     with Library(path) as library:
         assert library.list_classes() == []
 

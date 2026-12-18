@@ -46,18 +46,21 @@ test("in a git worktree, the build refuses an unset GCT_MODEL_DIR and shows a pa
 	assert.ok(refusal?.includes(`export GCT_MODEL_DIR="${path.join(worktree, ".work", "models")}"`), refusal);
 });
 
-test("in a git worktree, a GCT_MODEL_DIR that is blank, relative or outside its .work folder is refused", (t) => {
+test("in a git worktree, a GCT_MODEL_DIR that is blank, relative or outside its .work folder is refused, saying which", (t) => {
 	const worktree = gitWorktree(t);
+	const outside = `is not inside ${path.join(worktree, ".work")}`;
 
-	for (const chosen of [
-		"   ",
-		path.join(".work", "models"),
-		ownModelFolder,
-		path.join(worktree, "models"),
-		path.join(worktree, ".work"),
-		path.join(worktree, ".work", "..", "models"),
-	]) {
-		assert.ok(modelFolderRefusal(worktree, { GCT_MODEL_DIR: chosen })?.includes("GCT_MODEL_DIR"), chosen);
+	const cases: [string, string][] = [
+		["   ", "GCT_MODEL_DIR is not set"],
+		[path.join(".work", "models"), "is not an absolute path"],
+		[ownModelFolder, outside],
+		[path.join(worktree, "models"), outside],
+		[path.join(worktree, ".work"), outside],
+		[path.join(worktree, ".work", "..", "models"), outside],
+	];
+	for (const [chosen, reason] of cases) {
+		const refusal = modelFolderRefusal(worktree, { GCT_MODEL_DIR: chosen });
+		assert.ok(refusal?.includes(reason), `${chosen}: ${String(refusal)}`);
 	}
 });
 

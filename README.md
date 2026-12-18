@@ -152,5 +152,6 @@ node checks/run-tests.ts desktop/packaging/clean-build.ts   # both, from a fresh
 - Each build checks the new app with `desktop/packaging/prove-app.ts`, without opening its window,
   before it replaces the app already in `dist/`. A build that fails its checks leaves that app as
   it was.
-- In a git worktree, the build refuses to start until `GCT_MODEL_DIR` names a folder inside the
-  worktree's `.work` folder, so it never reads or fills your own model folder.
+- In a git worktree, the build and the clean-build check refuse to start until `GCT_MODEL_DIR`
+  names a folder inside the worktree's `.work` folder, so they never read or fill your own model
+  folder.

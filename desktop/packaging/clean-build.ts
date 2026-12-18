@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { scratchFolder } from "../../checks/scratch.ts";
 import { appFolder, appNames, editionFile, type Edition } from "../install.ts";
 import { builtApp, repositoryRoot, runTests } from "./layout.ts";
+import { modelFolderRefusal } from "./model-folder.ts";
 
 const editions: Edition[] = ["app", "demo"];
 const longest = { timeout: 3_600_000 };
@@ -38,6 +39,8 @@ function shippedFiles(folderInApp: string): string[] {
 }
 
 test("a fresh clone builds both apps, which keep working once the clone moves", longest, async (t) => {
+	const refusal = modelFolderRefusal(repositoryRoot, process.env);
+	assert.equal(refusal, undefined, refusal);
 	const folder = scratchFolder(t, "clean-build-");
 	const firstPlace = path.join(folder, "checkout");
 	const movedPlace = path.join(folder, "moved checkout");
