@@ -318,14 +318,14 @@ const modes: { mode: Mode | undefined; name: string; line: string; icon: IconNam
 
 function composer(now: Workspace, className: string): Node {
 	const trying = now.guides[className]?.step !== undefined;
-	const hints = trying ? [] : hintsFor(now, className);
+	const hints = trying || now.mode === "guide" ? [] : hintsFor(now, className);
 	const suggestion = hints.length === 0 ? undefined : hints[now.hint % hints.length];
 	const blocked = cannotAsk(now, className);
 	const field = withBehaviour(
 		h("textarea", {
 			name: "question",
 			rows: "1",
-			placeholder: trying ? "Type your try, or pick a choice above" : (suggestion ?? `Ask about ${className}`),
+			placeholder: trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : (suggestion ?? `Ask about ${className}`),
 			"aria-label": "Your question",
 			"data-grow": "true",
 		}),
@@ -371,23 +371,23 @@ function composer(now: Workspace, className: string): Node {
 	);
 }
 
-function choiceButtons(now: Workspace, className: string, step: GuideHint): Node {
+function choiceButtons(now: Workspace, className: string, guided: Guided, step: GuideHint): Node {
 	const blocked = cannotAsk(now, className);
-	return h("div", { class: "choices", role: "group", "aria-label": "Choices" }, ...step.choices.map((choice) => press(choice, { kind: "say", text: choice }, { class: "choice", ...(blocked ? { disabled: "" } : {}) })));
+	const off = blocked ? { disabled: "" } : {};
+	return h(
+		"div",
+		{ class: "choices", role: "group", "aria-label": "Choices" },
+		...step.choices.map((choice) => press(choice, { kind: "say", text: choice }, { class: "choice", ...off })),
+		press("Give me a hint", { kind: "anotherHint" }, { class: "choice aside", ...off }),
+		triedOnce(guided) && press("Explain it to me", { kind: "explain" }, { class: "choice aside", ...off }),
+	);
 }
 
 function guideCard(now: Workspace, className: string, guided: Guided): Node {
 	const { step } = guided;
 	const asking = now.asking?.className === className && now.asking.guide === true;
 	const earlier = guided.done.filter((turn) => turn.said !== null);
-	const actions: Child[] = [];
-	if (step !== undefined) {
-		actions.push(press("Give me a hint", { kind: "anotherHint" }, { class: "guide-act", ...(asking ? { disabled: "" } : {}) }));
-		if (triedOnce(guided)) {
-			actions.push(press("Explain it to me", { kind: "explain" }, { class: "guide-act primary", ...(asking ? { disabled: "" } : {}) }));
-		}
-	}
-	actions.push(press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) }));
+	const stop = press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) });
 	return h(
 		"li",
 		{ class: "reply guide", "data-reply": "guide" },
@@ -395,18 +395,17 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 		h(
 			"article",
 			{ class: "answer guide-card", "aria-label": "Guide me", "data-enter": `guide-${className}-${String(guided.done.length)}-${guided.question}` },
-			h("p", { class: "heading guide-mode" }, "Guide me: hints first"),
 			earlier.length > 0 && h("ol", { class: "tries" }, ...earlier.map((turn) => h("li", { class: "muted" }, `You tried: ${turn.said ?? ""}`))),
 			step !== undefined && h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -1)),
 			step !== undefined && h("p", { class: "guide-question" }, step.question),
-			step !== undefined && choiceButtons(now, className, step),
+			step !== undefined && choiceButtons(now, className, guided, step),
 			guided.ended?.shown === "refusal" && h("p", { class: "text" }, "Nothing in your files for this class covers this question, so there is nothing to guide you through."),
 			guided.ended?.shown === "refusal" && listed("Not covered by your files:", guided.ended.gaps),
 			guided.ended?.shown === "unchecked" && h("p", { class: "text" }, "This step could not be checked against your pages, so it is not shown."),
 			guided.ended?.shown === "unchecked" && listed("Why it could not be checked:", guided.ended.reasons),
 			guided.failed !== undefined && h("p", { class: "trouble failed", role: "alert" }, guided.failed),
 			asking && h("p", { class: "waiting", role: "status", "data-enter": `guide-waiting-${className}-${String(guided.done.length)}` }, waitingLine(now, className)),
-			h("div", { class: "acts" }, ...actions),
+			h("div", { class: "acts" }, stop),
 		),
 	);
 }

@@ -1708,13 +1708,10 @@ mark {
 	color: var(--t3);
 }
 
-.guide-card .guide-mode {
-	color: var(--ac-text);
-}
-
 .guide-card .tries {
 	margin: 0 0 8px;
-	padding-left: 18px;
+	padding-left: 0;
+	list-style: none;
 }
 
 .guide-card .guide-question {
@@ -1725,8 +1722,8 @@ mark {
 
 .choices {
 	display: flex;
-	flex-direction: column;
-	align-items: stretch;
+	flex-wrap: wrap;
+	align-items: flex-start;
 	gap: 6px;
 	margin: 0 0 4px;
 }
@@ -1752,16 +1749,16 @@ mark {
 	background: var(--pz);
 }
 
+.choice.aside {
+	color: var(--t2);
+}
+
 .choice:disabled {
 	opacity: 0.6;
 }
 
 .guide-through {
 	font-size: 12px;
-}
-
-.acts .guide-act.primary {
-	color: var(--ac-text);
 }
 
 .acts .guide-act.quiet {

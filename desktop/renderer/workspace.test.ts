@@ -1095,7 +1095,7 @@ function choiceAt(now: Workspace, position: number): Node {
 }
 
 function guideButtons(now: Workspace): string[] {
-	return withClass(guideCard(now), "acts").flatMap((row) => row.children.map(texts));
+	return [...withClass(guideCard(now), "choice"), ...withClass(guideCard(now), "acts").flatMap((row) => row.children.filter((each): each is Node => typeof each !== "string"))].map(texts);
 }
 
 function started(): { workspace: Workspace; requests: Request[] } {
@@ -1112,7 +1112,7 @@ test("Guide me (plan question 1): with Guide me chosen in the mode menu, the que
 	const step = ask(chosen, "What is base flow?");
 
 	assert.deepEqual(step.requests, [{ call: "guide", className: given.hydrology, question: "What is base flow?", move: "next", turns: [] }]);
-	assert.match(texts(guideCard(step.workspace)), /Guide me: hints first/);
+	assert.equal(guideCard(step.workspace).attrs["aria-label"], "Guide me");
 	assert.equal(withClass(view(step.workspace), "pending").length, 0);
 });
 
@@ -1123,8 +1123,8 @@ test("Guide me: a hint is cited to its page with a hover preview, one short ques
 	assert.equal(texts(only(withClass(card, "hint"))), "Reread what the notes say about groundwater reaching the channel 1watershed-notes.pdf · page 3.");
 	assert.deepEqual(cites(card).map(texts), ["1"]);
 	assert.equal(texts(only(withClass(card, "guide-question"))), "Where does base flow come from?");
-	assert.deepEqual(withClass(card, "choice").map(texts), ["Groundwater seeping in", "Last night's rain"]);
-	assert.deepEqual(guideButtons(shown), ["Give me a hint", "Stop guiding"]);
+	assert.deepEqual(withClass(card, "choice").map(texts), ["Groundwater seeping in", "Last night's rain", "Give me a hint"]);
+	assert.deepEqual(guideButtons(shown), ["Groundwater seeping in", "Last night's rain", "Give me a hint", "Stop guiding"]);
 });
 
 test("Guide me: picking a choice sends it as the student's try with every earlier step, and after a try Explain it to me asks the ordinary cited answer to the first question and ends the session", () => {
@@ -1142,7 +1142,7 @@ test("Guide me: picking a choice sends it as the student's try with every earlie
 	]);
 
 	const tried = run(picked.workspace, { kind: "guided", view: nextStep }).workspace;
-	assert.deepEqual(guideButtons(tried), ["Give me a hint", "Explain it to me", "Stop guiding"]);
+	assert.deepEqual(guideButtons(tried), ["Base flow", "Quick flow", "Neither", "Give me a hint", "Explain it to me", "Stop guiding"]);
 	assert.match(texts(only(withClass(guideCard(tried), "tries"))), /You tried: Last night's rain/);
 
 	const explained = run(tried, clicked(button(guideCard(tried), "Explain it to me")));
@@ -1211,5 +1211,5 @@ test("Guide me: a question the files do not cover ends with their gaps and no ch
 	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const failed = run(shown, clicked(choiceAt(shown, 0)), { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
 	assert.match(texts(guideCard(failed)), /Claude is busy\./);
-	assert.equal(withClass(guideCard(failed), "choice").length, 2);
+	assert.equal(withClass(guideCard(failed), "choice").length, 3);
 });
