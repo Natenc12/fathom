@@ -21,6 +21,38 @@ WEAK_TITLES = frozenset(
         "conclusion",
         "contents",
         "objectives",
+        "learning objectives",
+        "learning outcomes",
+        "thank you",
+        "thanks",
+        "examples",
+        "example",
+        "homework",
+        "assignment",
+        "assignments",
+        "announcements",
+        "background",
+        "motivation",
+        "practice problems",
+        "key terms",
+        "key points",
+        "key takeaways",
+        "takeaways",
+        "recap",
+        "next time",
+        "next steps",
+        "discussion",
+        "discussion questions",
+        "further reading",
+        "readings",
+        "exercises",
+        "problems",
+        "bibliography",
+        "acknowledgements",
+        "acknowledgments",
+        "table of contents",
+        "lecture outline",
+        "today",
         OPENING.lower(),
     }
 )
@@ -121,47 +153,58 @@ def _linkable(title: str) -> str | None:
     return normal
 
 
+def natural_key(filename: str) -> list[tuple[int, int, str]]:
+    parts = re.split(r"(\d+)", filename.casefold())
+    return [(0, int(part), "") if part.isdigit() else (1, 0, part) for part in parts]
+
+
 def build(files: Sequence[MapFile], cited: Collection[tuple[str, int, int]]) -> CourseMap:
-    split = [(each.filename, _split(each.pages)) for each in files]
+    messages_by_file: dict[str, set[tuple[int, int]]] = {}
+    for name, page, message in cited:
+        messages_by_file.setdefault(name, set()).add((page, message))
     built: list[tuple[str, tuple[Topic, ...]]] = []
-    texts: dict[str, dict[int, str]] = {}
-    for file_index, (filename, topics) in enumerate(split):
+    page_texts: dict[str, dict[int, str]] = {}
+    for each in files:
+        touching = messages_by_file.get(each.filename, set())
         made: list[Topic] = []
-        for topic_index, (title, pages) in enumerate(topics):
+        for title, pages in _split(each.pages):
             numbers = {page.page for page in pages}
-            touching = {(page, message) for name, page, message in cited if name == filename}
-            hit = {page for page, _ in touching if page in numbers}
-            identifier = f"{file_index}-{topic_index}"
+            identifier = f"{each.filename}#{pages[0].page}"
             made.append(
                 Topic(
                     id=identifier,
                     title=title,
                     pages=tuple(TopicPage(page.page, page.passage) for page in pages),
-                    pages_cited=len(hit),
+                    pages_cited=len({page for page, _ in touching if page in numbers}),
                     questions=len({message for page, message in touching if page in numbers}),
                 )
             )
-            texts[identifier] = {page.page: _normal(page.text) for page in pages}
-        built.append((filename, tuple(made)))
+            page_texts[identifier] = {page.page: f" {_normal(page.text)} " for page in pages}
+        built.append((each.filename, tuple(made)))
+    phrases = {
+        topic.id: f" {needle} "
+        for _, topics in built
+        for topic in topics
+        if (needle := _linkable(topic.title)) is not None
+    }
     links: list[Link] = []
-    for file_index, (_, here) in enumerate(built):
+    for filename, here in built:
         for source in here:
-            for other_index, (_, others) in enumerate(built):
-                if other_index == file_index:
+            for other, others in built:
+                if other == filename:
                     continue
                 for target in others:
-                    needle = _linkable(target.title)
-                    if needle is None:
+                    phrase = phrases.get(target.id)
+                    if phrase is None:
                         continue
-                    phrase = f" {needle} "
-                    page = next(
+                    naming = next(
                         (
                             number
-                            for number, text in texts[source.id].items()
-                            if phrase in f" {text} "
+                            for number, text in page_texts[source.id].items()
+                            if phrase in text
                         ),
                         None,
                     )
-                    if page is not None:
-                        links.append(Link(source.id, target.id, page))
+                    if naming is not None:
+                        links.append(Link(source.id, target.id, naming))
     return CourseMap(tuple(built), tuple(links))

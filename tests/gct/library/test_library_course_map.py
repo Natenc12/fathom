@@ -7,6 +7,7 @@ import base64
 import io
 import itertools
 import json
+import sqlite3
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -69,8 +70,31 @@ def test_topics_follow_headings_in_page_order_and_repeated_headings_stay_one_top
         ("Soil water storage", 4, 5),
         ("Summary", 6, 6),
     ]
-    assert [each.id for each in built.files[0][1]] == ["0-0", "0-1", "0-2"]
-    assert [each.id for each in built.files[1][1]] == ["1-0", "1-1", "1-2"]
+    assert [each.id for each in built.files[0][1]] == [
+        "1-infiltration.pdf#1",
+        "1-infiltration.pdf#4",
+        "1-infiltration.pdf#6",
+    ]
+    assert [each.id for each in built.files[1][1]] == [
+        "2-runoff-and-hydrographs.pdf#1",
+        "2-runoff-and-hydrographs.pdf#2",
+        "2-runoff-and-hydrographs.pdf#3",
+    ]
+
+
+def test_topic_ids_do_not_move_when_a_file_that_sorts_earlier_is_added():
+    before = course_map.build(two_files(), set())
+    earlier = [MapFile("0-syllabus.pdf", pages("Course rules\nBody text here."))]
+    after = course_map.build([*earlier, *two_files()], set())
+
+    def ids(built: CourseMap, name: str) -> list[str]:
+        return [each.id for file, topics in built.files if file == name for each in topics]
+
+    assert ids(after, "1-infiltration.pdf") == ids(before, "1-infiltration.pdf")
+    assert ids(after, "2-runoff-and-hydrographs.pdf") == ids(before, "2-runoff-and-hydrographs.pdf")
+    assert [(each.source, each.target) for each in after.links] == [
+        (each.source, each.target) for each in before.links
+    ]
 
 
 def test_a_page_with_no_heading_belongs_to_the_topic_before_it_and_leading_ones_open_the_file():
@@ -121,7 +145,9 @@ def test_a_page_without_a_passage_keeps_a_null_passage():
 def test_a_link_goes_from_the_page_that_names_another_files_topic():
     built = course_map.build(two_files(), set())
 
-    assert [(each.source, each.target, each.page) for each in built.links] == [("1-1", "0-1", 2)]
+    assert [(each.source, each.target, each.page) for each in built.links] == [
+        ("2-runoff-and-hydrographs.pdf#2", "1-infiltration.pdf#4", 2)
+    ]
 
 
 def test_a_topic_named_inside_its_own_file_makes_no_link():
@@ -139,14 +165,33 @@ def test_a_topic_named_inside_its_own_file_makes_no_link():
     assert course_map.build(inside, set()).links == ()
 
 
-@pytest.mark.parametrize("weak", ["Summary", "Introduction", "Opening pages", "Soil", "Rain"])
+@pytest.mark.parametrize(
+    "weak",
+    [
+        "Summary",
+        "Introduction",
+        "Opening pages",
+        "Soil",
+        "Rain",
+        "Thank you",
+        "Learning objectives",
+        "Practice problems",
+        "Key terms",
+        "Examples",
+        "Homework",
+        "Announcements",
+        "Background",
+        "Motivation",
+    ],
+)
 def test_weak_titles_are_never_linked(weak: str):
     files = [
         MapFile(
             "a.pdf",
             pages(
                 "Lecture one\nThe lecture covers soil, rain, an introduction, opening pages, "
-                "a summary and more."
+                "a summary and more. Thank you for the learning objectives, practice problems, "
+                "key terms, examples, homework, announcements, background and motivation."
             ),
         ),
         MapFile("b.pdf", pages(f"{weak}\nBody text.")),
@@ -167,7 +212,7 @@ def test_a_long_single_word_and_a_whole_phrase_are_linked_but_part_of_a_word_is_
     ]
 
     [link] = course_map.build(files, set()).links
-    assert (link.source, link.target, link.page) == ("0-0", "1-0", 1)
+    assert (link.source, link.target, link.page) == ("a.pdf#1", "b.pdf#1", 1)
 
 
 def test_each_pair_of_topics_has_one_link_at_the_first_page_naming_it():
@@ -185,7 +230,7 @@ def test_each_pair_of_topics_has_one_link_at_the_first_page_naming_it():
 
     assert [
         (each.source, each.target, each.page) for each in course_map.build(files, set()).links
-    ] == [("0-0", "1-0", 2)]
+    ] == [("a.pdf#1", "b.pdf#1", 2)]
 
 
 def test_progress_counts_cited_pages_and_distinct_questions_per_topic():
@@ -292,26 +337,33 @@ def test_the_map_lists_files_in_course_order_with_topics_and_passages(
         for each in files
     ] == [
         [
-            ("0-0", "Infiltration basics", 1, 3),
-            ("0-1", "Soil water storage", 4, 5),
-            ("0-2", "Summary", 6, 6),
+            ("1-infiltration.pdf#1", "Infiltration basics", 1, 3),
+            ("1-infiltration.pdf#4", "Soil water storage", 4, 5),
+            ("1-infiltration.pdf#6", "Summary", 6, 6),
         ],
         [
-            ("1-0", "Opening pages", 1, 1),
-            ("1-1", "Runoff generation", 2, 2),
-            ("1-2", "Hydrographs", 3, 4),
+            ("2-runoff-and-hydrographs.pdf#1", "Opening pages", 1, 1),
+            ("2-runoff-and-hydrographs.pdf#2", "Runoff generation", 2, 2),
+            ("2-runoff-and-hydrographs.pdf#3", "Hydrographs", 3, 4),
         ],
     ]
-    with Library(hydrology) as opened:
-        [hydro] = opened.list_classes()
-        [infiltration, _] = opened.list_documents(hydro.id)
-        expected = opened.page_passages(hydro.id)[infiltration.id]
+    with sqlite3.connect(hydrology) as raw:
+        expected = dict(
+            raw.execute(
+                "SELECT p.page_or_slide, p.stable_id FROM passages p"
+                " JOIN documents d ON d.id = p.document_id"
+                " WHERE d.filename = ? AND p.ordinal = 0",
+                ("1-infiltration.pdf",),
+            )
+        )
     first_topic = files[0]["topics"][0]
     assert first_topic["pages"] == [
         {"page": number, "passage": expected[number]} for number in (1, 2, 3)
     ]
     assert found["class"] == "Hydrology"
-    assert found["links"] == [{"from": "1-1", "to": "0-1", "page": 2}]
+    assert found["links"] == [
+        {"from": "2-runoff-and-hydrographs.pdf#2", "to": "1-infiltration.pdf#4", "page": 2}
+    ]
 
 
 def test_the_map_counts_pages_and_questions_from_saved_answers(
@@ -414,3 +466,22 @@ def test_a_long_page_with_several_passages_maps_to_its_first_passage(
     files = found["files"]
     assert isinstance(files, list)
     assert files[0]["topics"][0]["pages"] == [{"page": 1, "passage": rows[0][0]}]
+
+
+def test_numbered_files_come_in_natural_order_not_text_order(
+    helper: Callable[..., Reply], tmp_path: Path
+):
+    assert helper("add-class", name="Hydrology")["ok"] is True
+    names = ["Lecture 10.pdf", "Lecture 2.pdf", "Lecture 1.pdf"]
+    files = [str(write_pdf(tmp_path / name, [f"{name[:-4]} topic\nBody text."])) for name in names]
+    assert helper("import", **{"class": "Hydrology"}, files=files)["ok"] is True
+
+    found = mapped(helper)
+
+    files_out = found["files"]
+    assert isinstance(files_out, list)
+    assert [each["filename"] for each in files_out] == [
+        "Lecture 1.pdf",
+        "Lecture 2.pdf",
+        "Lecture 10.pdf",
+    ]

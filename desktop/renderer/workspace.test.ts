@@ -1107,7 +1107,7 @@ test("map (goal): a topic's progress comes from the answers that cited its pages
 	const screen = view(onMap().workspace);
 	const rings = withClass(screen, "outline-head").map((each) => only(nodes(each, (item) => item.tag === "svg")).attrs["aria-label"]);
 	assert.deepEqual(rings, ["33% of topics asked about", "33% of topics asked about"]);
-	assert.deepEqual(withClass(screen, "topic-dot").map((each) => each.attrs["data-state"]), ["asked", "new", "new", "new", "asked", "new"]);
+	assert.deepEqual(withClass(screen, "topic-row").map((each) => only(withClass(each, "topic-dot")).attrs["data-state"]), ["asked", "new", "new", "new", "asked", "new"]);
 	const bars = withClass(screen, "topic-row").map((each) => only(withClass(each, "fill")).attrs["style"]);
 	assert.deepEqual(bars, ["width: 25%", "width: 0%", "width: 0%", "width: 0%", "width: 17%", "width: 0%"]);
 });
@@ -1144,25 +1144,25 @@ test("map (goal): choosing a topic shows its state, its pages as small pictures 
 test("map (goal): a topic lists the topics it names and the ones that name it, each with the citing page that opens its source", () => {
 	const base = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Base flow"))).workspace;
 	const named = only(withClass(view(base), "topic-panel"));
-	assert.deepEqual(withClass(named, "link-row").map(texts), ["Runoff and hydrographswatershed-notes.pdf"]);
+	assert.deepEqual(withClass(named, "link-row").map(texts), ["Runoff and hydrographswatershed-notes.pdf, page 10 names both"]);
 	assert.deepEqual(withClass(named, "citing-page").map(texts), ["page 10"]);
 	const open = run(base, clicked(only(withClass(named, "citing-page"))));
 	assert.deepEqual(open.requests, [{ call: "openSource", className: given.hydrology, passageId: "p-0-2-10" }]);
 
 	const there = run(base, clicked(only(withClass(named, "link-row")))).workspace;
-	assert.equal(texts(only(withClass(view(there), "topic-head"))), "watershed-notes.pdf · pages 9–12Runoff and hydrographs");
-	assert.deepEqual(withClass(only(withClass(view(there), "topic-panel")), "detail-block").map((each) => texts(only(nodes(each, (item) => item.tag === "h3")))), ["Where you are", "Pages", "Names"]);
+	assert.equal(texts(only(withClass(view(there), "topic-head"))), "Not asked about yetRunoff and hydrographswatershed-notes.pdf · pages 9–12");
+	assert.deepEqual(withClass(only(withClass(view(there), "topic-panel")), "detail-block").map((each) => texts(only(nodes(each, (item) => item.tag === "h3")))), ["On 4 pages", "Linked in your files"]);
 
 	const alone = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Infiltration"))).workspace;
-	assert.match(texts(only(withClass(view(alone), "topic-panel"))), /No other file names this topic, and it names none\./);
+	assert.equal(texts(only(withClass(view(alone), "topic-panel"))).includes("Linked in your files"), false);
 });
 
-test("map (goal): Ask asks about the topic in the Ask tab, while Guide me and Quiz me wait for their parts", () => {
+test("map (goal): Ask about it asks about the topic in the Ask tab, and Guide me and Quiz me stay out of the panel until their parts exist", () => {
 	const chosen = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Infiltration"))).workspace;
 	const panel = only(withClass(view(chosen), "topic-panel"));
 	const actions = only(withClass(panel, "topic-actions"));
-	assert.deepEqual(actions.children.map((each) => (typeof each === "string" ? each : `${texts(each)}:${each.attrs["disabled"] ?? "on"}`)), ["Ask:on", "Guide me:", "Quiz me:"]);
-	const asked = run(chosen, clicked(button(actions, "Ask")));
+	assert.deepEqual(actions.children.map((each) => (typeof each === "string" ? each : `${texts(each)}:${each.attrs["disabled"] ?? "on"}`)), ["Ask about it:on"]);
+	const asked = run(chosen, clicked(button(actions, "Ask about it")));
 	assert.equal(asked.workspace.tab, "ask");
 	assert.deepEqual(asked.requests, [{ call: "ask", className: given.hydrology, question: "Explain \u201cInfiltration\u201d from watershed-notes.pdf.", conversation: null }]);
 });
@@ -1176,7 +1176,7 @@ test("map (goal): an answer offers Where this sits once the map is known, and it
 	const there = run(mapped.workspace, clicked(sits));
 	assert.equal(there.workspace.tab, "map");
 	assert.equal(there.workspace.topics[given.hydrology], "0-0");
-	assert.equal(texts(only(withClass(view(there.workspace), "topic-head"))), "watershed-notes.pdf · pages 1–4Watershed basics");
+	assert.equal(texts(only(withClass(view(there.workspace), "topic-head"))), "Asked about in 2 answers · 1 of 4 pages citedWatershed basicswatershed-notes.pdf · pages 1–4");
 	assert.equal(withClass(view(there.workspace), "topic-row").filter((each) => each.attrs["aria-current"] === "true").length, 1);
 });
 
@@ -1194,4 +1194,19 @@ test("map (goal): a class with no files says so and offers Add files instead of 
 	const screen = view(run(empty, { kind: "tab", tab: "map" }).workspace);
 	assert.match(texts(screen), /Nothing to map yet/);
 	assert.equal(withClass(screen, "outline").length, 0);
+});
+
+test("map (goal): the Map opens on the first topic you have asked about, and a key explains the dots and the link mark", () => {
+	const screen = view(onMap().workspace);
+	assert.equal(texts(only(withClass(screen, "topic-head"))).includes("Watershed basics"), true);
+	assert.deepEqual(withClass(screen, "topic-row").filter((each) => each.attrs["aria-current"] === "true").map((each) => texts(only(withClass(each, "label")))), ["Watershed basics"]);
+	assert.equal(texts(only(withClass(screen, "legend"))), "Asked aboutNot asked yetLinked to another file");
+});
+
+test("map (review): a map that fails to load leaves the subtitle empty instead of saying the files are still being read", () => {
+	const waiting = view(run(inHydrology, { kind: "tab", tab: "map" }).workspace);
+	assert.match(texts(waiting), /Reading your files…/);
+	const broken = run(inHydrology, { kind: "tab", tab: "map" }).workspace;
+	const failed = run(broken, { kind: "mapped", className: given.hydrology, ticket: 1, view: { shown: "problem", message: "The map could not be read." } }).workspace;
+	assert.equal(texts(view(failed)).includes("Reading your files…"), false);
 });

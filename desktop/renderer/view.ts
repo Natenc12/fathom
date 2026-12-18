@@ -539,7 +539,7 @@ function hasLink(now: Workspace, className: string, id: string): boolean {
 }
 
 function topicRow(now: Workspace, className: string, file: MapFile, topic: MapTopic): Node {
-	const chosen = now.topics[className] === topic.id;
+	const chosen = chosenTopic(now, className)?.topic.id === topic.id;
 	const linkMark = hasLink(now, className, topic.id);
 	const done = topicProgress(topic);
 	return h(
@@ -575,26 +575,25 @@ function pageTile(now: Workspace, className: string, placed: Placed, page: { pag
 		: h("li", {}, press(label, { kind: "openPage", file: placed.file.filename, unit: placed.file.unit, page: page.page, passage: page.passage }, { class: "page-tile", "aria-label": `Open ${placed.file.filename}, ${label}` }, face, h("small", {}, label)));
 }
 
-function linkRows(heading: string, rows: { placed: Placed; page: number }[], here: Placed, outgoing: boolean): Child {
+function linkedRows(here: Placed, rows: { placed: Placed; page: number; outgoing: boolean }[]): Child {
 	return (
 		rows.length > 0 &&
 		h(
 			"div",
 			{ class: "detail-block" },
-			h("h3", {}, heading),
+			h("h3", {}, "Linked in your files"),
 			h(
 				"ul",
 				{ class: "link-list" },
 				...rows.map((row) => {
-					const citing = outgoing ? here : row.placed;
+					const citing = row.outgoing ? here : row.placed;
 					const passage = citing.topic.pages.find((each) => each.page === row.page)?.passage ?? null;
+					const where = `${citing.file.unit} ${String(row.page)}`;
 					return h(
 						"li",
 						{},
-						press(row.placed.topic.title, { kind: "topic", id: row.placed.topic.id }, { class: "link-row" }, icon("link", 14), h("span", { class: "label" }, h("b", {}, row.placed.topic.title), h("small", {}, row.placed.file.filename))),
-						passage === null
-							? h("small", { class: "citing" }, `${citing.file.unit} ${String(row.page)}`)
-							: press(`${citing.file.unit} ${String(row.page)}`, { kind: "openPage", file: citing.file.filename, unit: citing.file.unit, page: row.page, passage }, { class: "citing-page", "aria-label": `Open ${citing.file.filename}, ${citing.file.unit} ${String(row.page)}`, "data-tip": `Open ${citing.file.filename}` }, `${citing.file.unit} ${String(row.page)}`),
+						press(row.placed.topic.title, { kind: "topic", id: row.placed.topic.id }, { class: "link-row" }, icon("link", 14), h("span", { class: "label" }, h("b", {}, row.placed.topic.title), h("small", {}, `${citing.file.filename}, ${where} names both`))),
+						passage !== null && press(where, { kind: "openPage", file: citing.file.filename, unit: citing.file.unit, page: row.page, passage }, { class: "citing-page", "aria-label": `Open ${citing.file.filename}, ${where}`, "data-tip": `Open ${citing.file.filename}` }, where),
 					);
 				}),
 			),
@@ -605,38 +604,37 @@ function linkRows(heading: string, rows: { placed: Placed; page: number }[], her
 function topicDetail(now: Workspace, className: string): Node {
 	const placed = chosenTopic(now, className);
 	if (placed === undefined) {
-		return h("aside", { class: "topic-panel", id: "topic", "aria-label": "Topic" }, h("div", { class: "topic-empty" }, h("span", { class: "empty-mark", "aria-hidden": "true" }, icon("map", 20)), h("h2", {}, "Choose a topic"), h("p", {}, "See what you have asked about it, its pages, and where other files name it.")));
+		return h("aside", { class: "topic-panel", id: "topic", "aria-label": "Topic" }, h("div", { class: "topic-empty" }, h("span", { class: "empty-mark", "aria-hidden": "true" }, icon("map", 20)), h("h2", {}, "No topics yet"), h("p", {}, "Topics appear once a file has been read.")));
 	}
 	const { file, topic } = placed;
 	const { out, into } = linkedTopics(now, className, topic.id);
 	const more = topic.pages.length - shownThumbnails;
 	const question = `Explain \u201c${topic.title}\u201d from ${file.filename}.`;
+	const count = topic.pages.length;
 	return h(
 		"aside",
-		{ class: "topic-panel", id: "topic", "aria-label": "Topic", "data-enter": `topic-${className}-${topic.id}` },
-		h("div", { class: "topic-head" }, h("small", { class: "where" }, `${file.filename} \u00b7 ${pagesOf(file, topic)}`), h("h2", {}, topic.title)),
+		{ class: "topic-panel", id: "topic", "aria-label": "Topic", "data-enter": `topic-panel-${className}` },
+		h(
+			"div",
+			{ class: "topic-head" },
+			h("span", { class: "state", "data-state": topic.questions > 0 ? "asked" : "new" }, h("i", { class: "topic-dot", "data-state": topic.questions > 0 ? "asked" : "new", "aria-hidden": "true" }), stateLine(topic)),
+			h("h2", {}, topic.title),
+			h("small", { class: "where" }, `${file.filename} \u00b7 ${pagesOf(file, topic)}`),
+			h("span", { class: "mini-bar wide", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round(topicProgress(topic) * 100))}%` })),
+		),
 		h(
 			"div",
 			{ class: "topic-scroll" },
-			h("div", { class: "detail-block" }, h("h3", {}, "Where you are"), h("p", { class: "state", "data-state": topic.questions > 0 ? "asked" : "new" }, stateLine(topic)), h("span", { class: "mini-bar wide", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round(topicProgress(topic) * 100))}%` }))),
 			h(
 				"div",
 				{ class: "detail-block" },
-				h("h3", {}, "Pages"),
+				h("h3", {}, `On ${String(count)} ${count === 1 ? file.unit : `${file.unit}s`}`),
 				h("ul", { class: "page-tiles" }, ...topic.pages.slice(0, shownThumbnails).map((page) => pageTile(now, className, placed, page))),
 				more > 0 && h("p", { class: "muted" }, `and ${String(more)} more ${more === 1 ? file.unit : `${file.unit}s`}`),
 			),
-			linkRows("Names", out, placed, true),
-			linkRows("Named by", into, placed, false),
-			out.length === 0 && into.length === 0 && h("div", { class: "detail-block" }, h("h3", {}, "Links"), h("p", { class: "muted" }, "No other file names this topic, and it names none.")),
+			linkedRows(placed, [...out.map((row) => ({ ...row, outgoing: true })), ...into.map((row) => ({ ...row, outgoing: false }))]),
 		),
-		h(
-			"div",
-			{ class: "topic-actions" },
-			press("Ask", { kind: "askIn", className, question }, { class: "primary-small", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("ask", 14), "Ask"),
-			h("button", { type: "button", class: "quiet-button", disabled: "", "data-tip": "Coming soon" }, icon("guide", 12), "Guide me"),
-			h("button", { type: "button", class: "quiet-button", disabled: "", "data-tip": "Coming soon" }, icon("quiz", 14), "Quiz me"),
-		),
+		h("div", { class: "topic-actions" }, press("Ask about it", { kind: "askIn", className, question }, { class: "primary-small", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("ask", 14), "Ask about it")),
 	);
 }
 
@@ -654,7 +652,8 @@ function mapScreen(now: Workspace, className: string): Node {
 			h(
 				"div",
 				{ class: "column wide" },
-				h("div", { class: "files-head" }, h("div", {}, h("h2", {}, "Map"), h("p", { class: "muted" }, map === undefined ? "Reading your files\u2026" : `${String(topics.length)} ${topics.length === 1 ? "topic" : "topics"} in ${String(map.files.length)} ${map.files.length === 1 ? "file" : "files"}, in course order`))),
+				h("div", { class: "files-head" }, h("div", {}, h("h2", {}, "Map"), h("p", { class: "muted" }, map === undefined ? (view === undefined ? "Reading your files\u2026" : "") : `${String(topics.length)} ${topics.length === 1 ? "topic" : "topics"} in ${String(map.files.length)} ${map.files.length === 1 ? "file" : "files"}, in course order`))),
+				map !== undefined && h("p", { class: "legend", "aria-label": "Key" }, h("span", {}, h("i", { class: "topic-dot", "data-state": "asked", "aria-hidden": "true" }), "Asked about"), h("span", {}, h("i", { class: "topic-dot", "data-state": "new", "aria-hidden": "true" }), "Not asked yet"), h("span", {}, icon("link", 14), "Linked to another file")),
 				view === undefined && files.length > 0 && status("working", "Drawing the map\u2026"),
 				view !== undefined && view.shown !== "map" && status("trouble", view.message),
 				files.length === 0 && h("div", { class: "empty" }, h("span", { class: "empty-mark", "aria-hidden": "true" }, icon("map", 20)), h("h2", {}, "Nothing to map yet"), h("p", {}, "Add files and Fathom lays their topics out in course order."), press("Add files", { kind: "tab", tab: "files" }, { class: "quiet-button" }, icon("folder", 14), "Add files")),

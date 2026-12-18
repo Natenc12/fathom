@@ -1,0 +1,93 @@
+import type { TutorBridge } from "./contract.ts";
+import { askPaced, realTimers } from "./pacing.ts";
+import type { Timers } from "./pacing.ts";
+import type { Message, Request } from "./workspace.ts";
+
+export interface Clipboard {
+	writeText: (text: string) => Promise<void>;
+}
+
+export function performOne(request: Request, reply: (message: Message) => void, tutor: TutorBridge, clipboard: Clipboard, timers: Timers = realTimers()): void {
+	switch (request.call) {
+		case "status":
+			void tutor.status().then((view) => {
+				reply({ kind: "status", view });
+			});
+			return;
+		case "copy":
+			clipboard.writeText(request.text).then(
+				() => {
+					reply({ kind: "copied", reply: request.reply, ok: true });
+				},
+				() => {
+					reply({ kind: "copied", reply: request.reply, ok: false });
+				},
+			);
+			return;
+		case "look":
+			void tutor.look().then((view) => {
+				reply({ kind: "looked", view });
+			});
+			return;
+		case "setLook":
+			void tutor.setLook(request.choice).then((view) => {
+				reply({ kind: "looked", view });
+			});
+			return;
+		case "courseMap":
+			void tutor.courseMap(request.className).then((view) => {
+				reply({ kind: "mapped", className: request.className, ticket: request.ticket, view });
+			});
+			return;
+		case "thumbnails":
+			void tutor.thumbnails(request.className, request.file, request.pages).then((view) => {
+				reply({ kind: "thumbed", view });
+			});
+			return;
+		case "listClasses":
+			void tutor.listClasses().then((view) => {
+				reply({ kind: "classes", view });
+			});
+			return;
+		case "addClass":
+			void tutor.addClass(request.name).then((view) => {
+				reply({ kind: "made", view });
+			});
+			return;
+		case "chooseFiles":
+			void tutor.chooseFiles().then((paths) => {
+				reply({ kind: "chose", paths });
+			});
+			return;
+		case "importFiles":
+			void tutor.importFiles(request.className, request.paths, request.batch).then((view) => {
+				reply({ kind: "imported", view });
+			});
+			return;
+		case "ask":
+			askPaced(() => tutor.ask(request.className, request.question, request.conversation), reply, timers);
+			return;
+		case "openSource":
+			void tutor.openSource(request.className, request.passageId).then((view) => {
+				reply({ kind: "source", view });
+			});
+			return;
+		case "peekSource":
+			void tutor.openSource(request.className, request.passageId).then((view) => {
+				reply({ kind: "peeked", view });
+			});
+			return;
+		case "listConversations":
+			void tutor.listConversations(request.className).then((view) => {
+				reply({ kind: "listed", className: request.className, ticket: request.ticket, view });
+			});
+			return;
+		case "showConversation":
+			void tutor.showConversation(request.className, request.conversation).then((view) => {
+				reply({ kind: "shown", className: request.className, ticket: request.ticket, view });
+			});
+			return;
+		default:
+			request satisfies never;
+	}
+}

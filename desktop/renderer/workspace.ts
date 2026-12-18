@@ -377,7 +377,8 @@ export function topicAt(now: Workspace, className: string, file: string, page: n
 }
 
 export function chosenTopic(now: Workspace, className: string): Placed | undefined {
-	return topicNamed(now, className, now.topics[className]);
+	const all = topicsOf(now, className);
+	return topicNamed(now, className, now.topics[className]) ?? all.find((each) => each.topic.questions > 0) ?? all[0];
 }
 
 export function sitsAt(now: Workspace, className: string, reply: SavedReply): Placed | undefined {
