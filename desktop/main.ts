@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, screen } from "electron";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -15,7 +15,9 @@ import {
 } from "./install.ts";
 import { chosenFiles, Helper, LibraryCalls } from "./main-helper.ts";
 import { pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
+import { menuTemplate, contextTemplate } from "./menu.ts";
 import { channels } from "./preload-bridge.ts";
+import { fallback, readState, savedAfterStill, smallest, writeState, type WindowState } from "./window-state.ts";
 
 const repositoryRoot = path.dirname(import.meta.dirname);
 
@@ -33,10 +35,29 @@ function writePreload(): string {
 	return file;
 }
 
+const canvas = { light: "#f7f7f5", dark: "#1a1a19" } as const;
+
+function canvasColour(): string {
+	return nativeTheme.shouldUseDarkColors ? canvas.dark : canvas.light;
+}
+
 function openWindow(preload: string, setup: Setup): BrowserWindow {
+	const folder = app.getPath("userData");
+	const remembered = readState(
+		folder,
+		screen.getAllDisplays().map((each) => each.workArea),
+	);
+	const bounds = remembered?.bounds;
 	const window = new BrowserWindow({
-		width: 1100,
-		height: 760,
+		width: bounds?.width ?? fallback.width,
+		height: bounds?.height ?? fallback.height,
+		...(bounds === undefined ? {} : { x: bounds.x, y: bounds.y }),
+		minWidth: smallest.width,
+		minHeight: smallest.height,
+		show: false,
+		backgroundColor: canvasColour(),
+		titleBarStyle: "hidden",
+		trafficLightPosition: { x: 16, y: 18 },
 		title: setup.title,
 		webPreferences: {
 			preload,
@@ -45,6 +66,57 @@ function openWindow(preload: string, setup: Setup): BrowserWindow {
 			nodeIntegration: false,
 		},
 	});
+	if (remembered?.maximized === true) {
+		window.maximize();
+	}
+	if (remembered?.fullScreen === true) {
+		window.setFullScreen(true);
+	}
+	window.once("ready-to-show", () => {
+		window.show();
+	});
+	nativeTheme.on("updated", () => {
+		if (!window.isDestroyed()) {
+			window.setBackgroundColor(canvasColour());
+		}
+	});
+	const remember = savedAfterStill(() => {
+		if (window.isDestroyed()) {
+			return;
+		}
+		const state: WindowState = {
+			bounds: window.getNormalBounds(),
+			maximized: window.isMaximized(),
+			fullScreen: window.isFullScreen(),
+		};
+		writeState(folder, state);
+	});
+	window.on("resize", remember.changed);
+	window.on("move", remember.changed);
+	window.on("maximize", remember.changed);
+	window.on("unmaximize", remember.changed);
+	window.on("enter-full-screen", remember.changed);
+	window.on("leave-full-screen", remember.changed);
+	window.on("close", remember.now);
+	window.webContents.on("context-menu", (_event, params) => {
+		const items = contextTemplate(params);
+		if (items.length > 0) {
+			Menu.buildFromTemplate(items).popup({ window });
+		}
+	});
+	Menu.setApplicationMenu(
+		Menu.buildFromTemplate(
+			menuTemplate({
+				name: setup.name,
+				isPackaged: app.isPackaged,
+				send: (command) => {
+					if (!window.isDestroyed()) {
+						window.webContents.send(channels.command, command);
+					}
+				},
+			}),
+		),
+	);
 	if (setup.label !== undefined) {
 		window.on("page-title-updated", (event) => {
 			event.preventDefault();

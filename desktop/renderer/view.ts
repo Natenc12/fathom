@@ -1,0 +1,596 @@
+import type { Citation, ImportStep, SavedReply, ShownFile, SourceView } from "./contract.ts";
+import { askingIn, cannotAsk, chatsOf, chatTitle, classNamed, filesOf, hintsFor, paletteResults, peekKey, talkOf, unfinished } from "./workspace.ts";
+import type { Message, Said, Tab, Workspace } from "./workspace.ts";
+
+export interface Key {
+	message?: Message;
+	fill?: string;
+	whenEmpty?: boolean;
+	submit?: boolean;
+}
+
+export interface Node {
+	tag: string;
+	attrs: Readonly<Record<string, string>>;
+	children: (Node | string)[];
+	click?: Message;
+	submit?: (fields: Readonly<Record<string, string>>) => Message;
+	input?: (value: string) => Message;
+	keys?: Readonly<Record<string, Key>>;
+}
+
+type Child = Node | string | false | undefined;
+
+export function h(tag: string, attrs: Readonly<Record<string, string>>, ...children: Child[]): Node {
+	return { tag, attrs, children: children.filter((child) => child !== false && child !== undefined) };
+}
+
+function withBehaviour(node: Node, behaviour: Pick<Node, "click" | "submit" | "input" | "keys">): Node {
+	return { ...node, ...behaviour };
+}
+
+const icons = {
+	chevron: ["m9 18 6-6-6-6"],
+	down: ["m6 9 6 6 6-6"],
+	search: ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z", "m21 21-4.3-4.3"],
+	home: ["M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"],
+	plus: ["M12 5v14", "M5 12h14"],
+	chat: ["M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"],
+	compose: ["M12 20h9", "M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"],
+	files: ["M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z", "M14 3v5h5", "M9 13h6", "M9 17h6"],
+	ask: ["M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z", "M9 11h6", "M9 14h3"],
+	send: ["M12 19V5", "m5 12 7-7 7 7"],
+	check: ["M20 6 9 17l-5-5"],
+	close: ["M18 6 6 18", "m6 6 12 12"],
+	sidebar: ["M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z", "M9 4v16"],
+	book: ["M4 19.5A2.5 2.5 0 0 1 6.5 17H20", "M6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5v-13A2.5 2.5 0 0 1 6.5 3Z"],
+	warning: ["M12 9v4", "M12 17h.01", "M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"],
+} as const;
+
+type IconName = keyof typeof icons;
+
+function icon(name: IconName, size = 16): Node {
+	return h(
+		"svg",
+		{ viewBox: "0 0 24 24", width: String(size), height: String(size), fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" },
+		...icons[name].map((d) => h("path", { d })),
+	);
+}
+
+function press(label: string, click: Message, attrs: Readonly<Record<string, string>> = {}, ...children: Child[]): Node {
+	return withBehaviour(h("button", { type: "button", ...attrs }, ...(children.length === 0 ? [label] : children)), { click });
+}
+
+function iconButton(name: IconName, tip: string, click: Message, attrs: Readonly<Record<string, string>> = {}): Node {
+	return press(tip, click, { class: "icon-button", "aria-label": tip, "data-tip": tip, ...attrs }, icon(name));
+}
+
+function status(kind: "working" | "trouble" | "note", text: string, attrs: Readonly<Record<string, string>> = {}): Node {
+	return h("p", { class: kind, role: kind === "trouble" ? "alert" : "status", ...attrs }, text);
+}
+
+function where(citation: Citation): string {
+	return `${citation.unit} ${String(citation.pageOrSlide)}`;
+}
+
+function listed(heading: string, items: string[]): Child {
+	return items.length > 0 && h("div", { class: "listed" }, h("p", {}, heading), h("ul", {}, ...items.map((item) => h("li", {}, item))));
+}
+
+function swatch(name: string): Node {
+	const hue = Array.from(name).reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
+	return h("span", { class: "swatch", style: `--hue: ${String(hue)}`, "aria-hidden": "true" });
+}
+
+function classTree(now: Workspace, name: string): Node {
+	const open = now.expanded[name] === true;
+	const chats = chatsOf(now, name);
+	const opened = talkOf(now, name).conversation;
+	const view = now.lists[name]?.view;
+	const held = askingIn(now, name) ? { disabled: "" } : {};
+	const row = h(
+		"div",
+		{ class: "class-row" },
+		press(
+			name,
+			{ kind: "fold", className: name },
+			{ class: "class-toggle", "aria-expanded": String(open), ...(name === now.chosen ? { "data-chosen": "true" } : {}) },
+			icon("chevron", 14),
+			swatch(name),
+			h("span", { class: "label" }, name),
+		),
+		iconButton("compose", `New chat in ${name}`, { kind: "fresh", className: name }, { class: "icon-button small add", ...held }),
+	);
+	const chatRow = (chat: { number: number; firstQuestion: string }): Node =>
+		h(
+			"li",
+			{},
+			press(
+				chat.firstQuestion,
+				{ kind: "chat", className: name, conversation: chat.number },
+				{
+					class: "chat-row",
+					"aria-label": `Chat: ${chat.firstQuestion}`,
+					...(name === now.chosen && chat.number === opened && now.tab === "ask" && now.reading === undefined ? { "aria-current": "page" } : {}),
+					...held,
+				},
+				h("span", { class: "label" }, chat.firstQuestion),
+			),
+		);
+	return h(
+		"li",
+		{ class: "class", "data-open": String(open) },
+		row,
+		h(
+			"div",
+			{ class: "fold", "aria-hidden": String(!open) },
+			h(
+				"div",
+				{ class: "fold-inner" },
+				open && view?.shown === "conversations" && chats.length === 0 && h("p", { class: "quiet" }, "No chats yet"),
+				open && view !== undefined && view.shown !== "conversations" && status("trouble", view.message),
+				chats.length > 0 && h("ul", { class: "chats" }, ...chats.map(chatRow)),
+			),
+		),
+	);
+}
+
+function makeForm(now: Workspace): Node {
+	return withBehaviour(
+		h(
+			"form",
+			{ class: "make" },
+			withBehaviour(h("input", { name: "name", placeholder: "Class name, like Hydrology", "aria-label": "New class name", autocomplete: "off", "data-autofocus": "true" }), {
+				keys: { Escape: { message: { kind: "making", open: false } } },
+			}),
+			now.refusedName !== undefined && h("p", { class: "refused", role: "alert" }, now.refusedName),
+		),
+		{ submit: (fields) => ({ kind: "make", name: fields["name"] ?? "" }) },
+	);
+}
+
+function sidebar(now: Workspace): Node {
+	const { classes, chosen } = now;
+	const names = classNamed(now);
+	return h(
+		"aside",
+		{ class: "sidebar", id: "side", "aria-label": "Sidebar" },
+		h("div", { class: "titlebar" }),
+		press("Search", { kind: "search", open: true }, { class: "search", "aria-label": "Search", "data-tip": "Search  ⌘K" }, icon("search", 14), h("span", { class: "label" }, "Search"), h("kbd", {}, "⌘K")),
+		press("Home", { kind: "home" }, { class: "nav-row", ...(chosen === undefined ? { "aria-current": "page" } : {}) }, icon("home", 16), h("span", { class: "label" }, "Home")),
+		h("div", { class: "section-head" }, h("span", {}, "Classes"), iconButton("plus", "New class", { kind: "making", open: true }, { class: "icon-button small" })),
+		now.making && makeForm(now),
+		classes === undefined && status("working", "Opening your library…"),
+		h("nav", { class: "tree", "aria-label": "Classes" }, h("ul", {}, ...names.map((name) => classTree(now, name)))),
+	);
+}
+
+const tabs: { tab: Tab; label: string; shortcut: string; icon: IconName }[] = [
+	{ tab: "ask", label: "Ask", shortcut: "⌘1", icon: "ask" },
+	{ tab: "files", label: "Files", shortcut: "⌘2", icon: "files" },
+];
+
+function header(now: Workspace): Node {
+	const { chosen } = now;
+	const crumb =
+		chosen === undefined
+			? h("div", { class: "crumb" }, h("span", { class: "title" }, "Home"))
+			: h("div", { class: "crumb" }, h("span", { class: "class-name" }, chosen), h("span", { class: "chat-name" }, now.tab === "ask" ? chatTitle(now, chosen) : "Files"));
+	const tabBar =
+		chosen === undefined
+			? false
+			: h(
+					"div",
+					{ class: "tabs", role: "tablist", "aria-label": "Views" },
+					...tabs.map((each) =>
+						press(
+							each.label,
+							{ kind: "tab", tab: each.tab },
+							{
+								class: "tab",
+								role: "tab",
+								"aria-selected": String(each.tab === now.tab),
+								"aria-label": each.label,
+								"data-tip": `${each.label}  ${each.shortcut}`,
+							},
+							icon(each.icon, 16),
+							h("span", { class: "tab-name" }, each.label),
+						),
+					),
+				);
+	const actions = h(
+		"div",
+		{ class: "head-actions" },
+		chosen !== undefined && iconButton("compose", "New chat  ⌘N", { kind: "fresh" }, { "aria-label": "New chat", ...(askingIn(now, chosen) ? { disabled: "" } : {}) }),
+		iconButton("sidebar", "Show or hide sidebar", { kind: "sidebar" }, { "aria-pressed": String(now.sidebar) }),
+	);
+	return h("header", { class: "head" }, crumb, tabBar, actions);
+}
+
+function preview(now: Workspace, className: string, citation: Citation): Node {
+	const peek = now.peeks[peekKey(className, citation.passageId)];
+	const excerpt = peek?.shown === "source" ? peek.marked.replace(/\s+/g, " ").trim() : undefined;
+	return h(
+		"span",
+		{ class: "preview", role: "tooltip" },
+		h("span", { class: "preview-where" }, `${citation.file} · ${where(citation)}`),
+		excerpt !== undefined && excerpt !== "" && h("span", { class: "preview-text" }, excerpt),
+	);
+}
+
+function citeButton(now: Workspace, className: string, citation: Citation, reply: number): Node {
+	const at = (place: { reply: number; citation: Citation } | undefined): boolean => place?.reply === reply && place.citation.number === citation.number;
+	return h(
+		"span",
+		{ class: "cite-wrap" },
+		press(
+			String(citation.number),
+			{ kind: "open", reply, citation },
+			{
+				class: "cite",
+				"aria-label": `Source ${String(citation.number)}: ${citation.file}, ${where(citation)}`,
+				"aria-pressed": String(at(now.reading)),
+				...(at(now.returnTo) ? { "data-return": "true" } : {}),
+			},
+		),
+		preview(now, className, citation),
+	);
+}
+
+function paragraphsOf(text: string): string[] {
+	return text.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== "");
+}
+
+function linked(now: Workspace, className: string, paragraph: string, reply: SavedReply, index: number): Child[] {
+	return paragraph.split(/\[(\d+)\]/).map((piece, at) => {
+		if (at % 2 === 0) {
+			return piece;
+		}
+		const citation = reply.citations.find((each) => String(each.number) === piece);
+		return citation === undefined ? `[${piece}]` : citeButton(now, className, citation, index);
+	});
+}
+
+function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
+	const { reply, unsaved } = said;
+	const source = (citation: Citation): Node => {
+		const label = `${String(citation.number)}  ${citation.file}, ${where(citation)}`;
+		return h("li", {}, press(label, { kind: "open", reply: index, citation }, { class: "source-card" }, h("span", { class: "source-number" }, String(citation.number)), h("span", { class: "label" }, `${citation.file}, ${where(citation)}`)));
+	};
+	const found: Child[] = reply.nothingMatched
+		? [h("p", {}, "Nothing in your files for this class matched this question.")]
+		: [
+				...paragraphsOf(reply.answer).map((paragraph) => h("p", { class: "text" }, ...linked(now, className, paragraph, reply, index))),
+				listed("Why it could not be checked:", reply.uncheckedBecause),
+				reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
+				listed("Not covered by your files:", reply.gaps),
+				h("p", { class: "muted" }, `Answered by ${reply.answeredBy}.`),
+			];
+	return h(
+		"li",
+		{ class: "reply", "data-reply": String(index) },
+		h("p", { class: "question" }, reply.question),
+		h(
+			"article",
+			{ class: `answer state-${reply.state.toLowerCase()}`, ...(fresh ? { "data-enter": `answer-${className}-${String(index)}-${reply.question}` } : {}) },
+			reply.state !== "GROUNDED" && h("p", { class: "label" }, reply.heading),
+			reply.understoodAs !== null && h("p", { class: "muted" }, `Understood as: ${reply.understoodAs}`),
+			...found,
+			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
+		),
+	);
+}
+
+function composer(now: Workspace, className: string): Node {
+	const hints = hintsFor(now, className);
+	const suggestion = hints.length === 0 ? undefined : hints[now.hint % hints.length];
+	const blocked = cannotAsk(now, className);
+	const field = withBehaviour(
+		h("textarea", {
+			name: "question",
+			rows: "1",
+			placeholder: suggestion ?? `Ask about ${className}`,
+			"aria-label": "Your question",
+			"data-grow": "true",
+		}),
+		{
+			keys: {
+				Enter: { submit: true },
+				Tab: suggestion === undefined ? {} : { fill: suggestion, whenEmpty: true },
+				ArrowDown: { message: { kind: "hint", step: 1 }, whenEmpty: true },
+				ArrowUp: { message: { kind: "hint", step: -1 }, whenEmpty: true },
+			},
+		},
+	);
+	const mode = h(
+		"div",
+		{ class: "mode" },
+		press("Answer now", { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes) }, h("span", {}, "Answer now"), icon("down", 14)),
+		now.modes &&
+			h(
+				"div",
+				{ class: "menu", role: "menu", "aria-label": "Mode", "data-enter": "menu" },
+				press("Answer now", { kind: "modes", open: false }, { class: "menu-item", role: "menuitemradio", "aria-checked": "true" }, h("span", { class: "label" }, "Answer now"), icon("check", 14)),
+				h("button", { type: "button", class: "menu-item", role: "menuitemradio", "aria-checked": "false", disabled: "" }, h("span", { class: "label" }, "Guide me"), h("span", { class: "soon" }, "Soon")),
+				h("button", { type: "button", class: "menu-item", role: "menuitemradio", "aria-checked": "false", disabled: "" }, h("span", { class: "label" }, "Worked example"), h("span", { class: "soon" }, "Soon")),
+				h("button", { type: "button", class: "menu-item", role: "menuitemradio", "aria-checked": "false", disabled: "" }, h("span", { class: "label" }, "Quiz me"), h("span", { class: "soon" }, "Soon")),
+			),
+	);
+	const send = h("button", { type: "submit", class: "send", "aria-label": "Send", "data-tip": "Send  ↵", ...(blocked ? { disabled: "" } : {}) }, icon("send", 16));
+	return withBehaviour(
+		h(
+			"form",
+			{ class: "composer" },
+			h("div", { class: "box" }, field, suggestion !== undefined && h("kbd", { class: "tab-hint", "aria-hidden": "true" }, "Tab"), h("div", { class: "box-row" }, mode, send)),
+		),
+		{ submit: (fields) => ({ kind: "ask", question: fields["question"] ?? "" }) },
+	);
+}
+
+function conversation(now: Workspace, className: string): Node {
+	const { replies, opening, failed: notOpened } = talkOf(now, className);
+	const asking = now.asking?.className === className ? now.asking : undefined;
+	const failed = now.failedAsk?.className === className ? now.failedAsk : undefined;
+	const empty = replies.length === 0 && !asking && !failed && opening === undefined && notOpened === undefined;
+	return h(
+		"section",
+		{ class: "chat", id: "conversation", "aria-label": "Conversation" },
+		h(
+			"div",
+			{ class: "scroll", id: "scroll" },
+			h(
+				"div",
+				{ class: "column" },
+				empty && h("div", { class: "empty" }, h("span", { class: "empty-mark" }, icon("book", 20)), h("h2", {}, className), h("p", {}, "Ask a question and the answer points to the page it came from.")),
+				h(
+					"ol",
+					{ class: "replies" },
+					...replies.map((reply, index) => replyView(now, className, reply, index, index === replies.length - 1)),
+					asking &&
+						h(
+							"li",
+							{ class: "reply pending" },
+							h("p", { class: "question" }, asking.question),
+							h("p", { class: "waiting", role: "status", "data-enter": `waiting-${className}-${asking.question}`, "data-enter-delay": "200" }, "Looking through your materials…"),
+						),
+					failed &&
+						h(
+							"li",
+							{ class: "reply" },
+							h("p", { class: "question" }, failed.question),
+							h("article", { class: "answer state-error", "data-enter": `failed-${className}-${failed.question}` }, ...paragraphsOf(failed.message).map((paragraph) => h("p", { class: "text" }, paragraph))),
+						),
+				),
+				opening !== undefined && status("working", "Opening this chat…"),
+				notOpened !== undefined && notOpened !== now.trouble && h("p", { class: "trouble failed", role: "alert" }, notOpened),
+				now.note?.className === className && status("note", now.note.text),
+			),
+		),
+		composer(now, className),
+	);
+}
+
+function fileRow(kind: string, file: string, state: string, fraction?: number): Node {
+	const name = file.split("/").pop() ?? file;
+	const type = name.toLowerCase().endsWith(".pptx") ? "PPT" : "PDF";
+	return h(
+		"li",
+		{ class: `file ${kind}` },
+		h("span", { class: `cover ${type === "PPT" ? "slides" : "pages"}`, "aria-hidden": "true" }, type),
+		h("span", { class: "file-text" }, h("span", { class: "name" }, name), h("span", { class: "muted" }, state)),
+		fraction !== undefined && h("span", { class: "bar", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` })),
+	);
+}
+
+function finishedWithNothingAdded(step: ImportStep): boolean {
+	return step.step === "finished" && step.imported && step.length === null;
+}
+
+function importRow(step: ImportStep): Node {
+	switch (step.step) {
+		case "started":
+			return fileRow("importing", step.file, "Starting…", 0);
+		case "read":
+			return fileRow("importing", step.file, `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}`, step.number / step.of);
+		case "finished":
+			if (step.imported && step.length !== null) {
+				return fileRow("added", step.file, `Added · ${step.length}`);
+			}
+			return fileRow(step.imported ? "unchanged" : "failed", step.file, step.message);
+	}
+}
+
+function importSummary(now: Workspace): Child {
+	const result = now.importing?.result;
+	if (result === undefined) {
+		return false;
+	}
+	if (result.shown !== "done") {
+		return status("trouble", result.message);
+	}
+	const unchanged = (now.importing?.steps ?? []).filter(finishedWithNothingAdded).map((step) => step.file);
+	const added = result.files.filter((file) => file.imported && !unchanged.includes(file.file)).length;
+	const total = result.files.length;
+	return status("note", `${String(added)} of ${String(total)} ${total === 1 ? "file" : "files"} added.`);
+}
+
+function filesScreen(now: Workspace, className: string): Node {
+	const files: ShownFile[] = filesOf(now, className);
+	const importing = now.importing?.className === className ? now.importing : undefined;
+	const result = importing?.result;
+	const steps = importing?.steps.filter((step) => result === undefined || (step.step === "finished" && !step.imported) || finishedWithNothingAdded(step)) ?? [];
+	return h(
+		"section",
+		{ class: "files-screen", id: "files", "aria-label": "Files" },
+		h(
+			"div",
+			{ class: "scroll" },
+			h(
+				"div",
+				{ class: "column wide" },
+				h(
+					"div",
+					{ class: "files-head" },
+					h("div", {}, h("h2", {}, "Files"), h("p", { class: "muted" }, files.length === 0 ? "Nothing added yet" : `${String(files.length)} ${files.length === 1 ? "file" : "files"} in ${className}`)),
+					press("Add files", { kind: "add" }, { class: "primary", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files")),
+				),
+				importing?.steps.length === 0 && result === undefined && status("working", "Choose PDF or PowerPoint files to add…"),
+				importSummary(now),
+				h("ul", { class: "file-list", "aria-label": "Files in this class" }, ...files.map((file) => fileRow("ready", file.filename, file.length)), ...steps.map(importRow)),
+				files.length === 0 && steps.length === 0 && importing === undefined && h("div", { class: "empty" }, h("span", { class: "empty-mark" }, icon("files", 20)), h("h2", {}, "Add your first files"), h("p", {}, "PDF and PowerPoint files. Fathom reads them page by page.")),
+			),
+		),
+	);
+}
+
+function homeScreen(now: Workspace): Node {
+	const names = classNamed(now);
+	const none = now.classes?.shown === "classes" && names.length === 0;
+	const card = (name: string): Node => {
+		const count = filesOf(now, name).length;
+		return press(name, { kind: "pick", className: name }, { class: "class-card" }, swatch(name), h("span", { class: "card-name" }, name), h("span", { class: "muted" }, `${String(count)} ${count === 1 ? "file" : "files"}`));
+	};
+	return h(
+		"section",
+		{ class: "home", id: "home", "aria-label": "Home" },
+		h(
+			"div",
+			{ class: "scroll" },
+			h(
+				"div",
+				{ class: "column wide" },
+				h("h2", { class: "page-title" }, none ? "Make your first class" : "Your classes"),
+				now.classes === undefined && status("working", "Opening your library…"),
+				none && h("p", { class: "muted" }, "A class holds the course files you study from, like Hydrology."),
+				h("div", { class: "cards" }, ...names.map(card), press("New class", { kind: "making", open: true }, { class: "class-card new" }, icon("plus", 18), h("span", { class: "card-name" }, "New class"))),
+			),
+		),
+	);
+}
+
+function sourceRows(source: { before: string; marked: string; after: string }): { number: number; pieces: { text: string; marked: boolean }[] }[] {
+	const rows: { number: number; pieces: { text: string; marked: boolean }[] }[] = [{ number: 1, pieces: [] }];
+	for (const [text, marked] of [[source.before, false], [source.marked, true], [source.after, false]] as const) {
+		text.split("\n").forEach((part, at) => {
+			if (at > 0) {
+				rows.push({ number: rows.length + 1, pieces: [] });
+			}
+			if (part !== "") {
+				rows.at(-1)?.pieces.push({ text: part, marked });
+			}
+		});
+	}
+	return rows;
+}
+
+function sourceBody(className: string, citation: Citation, source: SourceView): Node {
+	if (source.shown === "missing") {
+		const cited = `Cited from ${citation.file}, ${where(citation)}.`;
+		return h("div", { class: "missing" }, h("p", {}, source.message), h("p", { class: "muted" }, cited));
+	}
+	if (source.shown !== "source") {
+		return status("trouble", source.message);
+	}
+	const rows = sourceRows(source);
+	const marked = rows.filter((row) => row.pieces.some((piece) => piece.marked)).map((row) => row.number);
+	const first = Math.min(...marked);
+	const last = Math.max(...marked);
+	const lines = first === last ? `line ${String(first)}` : `lines ${String(first)}–${String(last)}`;
+	const span = marked.length === 0 ? "" : ` · ${lines}`;
+	const page = `${source.unit} ${String(source.pageOrSlide)} of ${String(source.pageCount)}`;
+	return h(
+		"div",
+		{ class: "source-body", "data-enter": `source-${className}-${citation.passageId}` },
+		h("p", { class: "where" }, `${className} · ${page}${span}`),
+		h(
+			"div",
+			{ class: "page" },
+			...rows.map((row) =>
+				h(
+					"div",
+					{ class: row.number >= first && row.number <= last ? "row marked" : "row" },
+					h("span", { class: "n", "aria-hidden": "true" }, String(row.number)),
+					h("span", { class: "t" }, ...row.pieces.map((piece) => (piece.marked ? h("mark", {}, piece.text) : piece.text))),
+				),
+			),
+		),
+	);
+}
+
+function evidence(reading: NonNullable<Workspace["reading"]>): Node {
+	const { className, citation, source } = reading;
+	return withBehaviour(
+		h(
+			"aside",
+			{ class: "source-panel", id: "evidence", "aria-label": "Source" },
+			h(
+				"div",
+				{ class: "source-head" },
+				h("span", { class: "badge" }, String(citation.number)),
+				h("span", { class: "source-title" }, citation.file),
+				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "data-tip": "Close  Esc" }, icon("close", 16)),
+			),
+			h("div", { class: "source-scroll" }, source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(className, citation, source)),
+		),
+		{ keys: { Escape: { message: { kind: "back" } } } },
+	);
+}
+
+function searchPalette(now: Workspace): Node | false {
+	const { palette } = now;
+	if (palette === undefined) {
+		return false;
+	}
+	const results = paletteResults(now);
+	const field = withBehaviour(
+		h("input", { name: "query", placeholder: "Search classes, chats and actions", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results" }),
+		{
+			input: (query) => ({ kind: "typed", query }),
+			keys: {
+				ArrowDown: { message: { kind: "move", step: 1 } },
+				ArrowUp: { message: { kind: "move", step: -1 } },
+				Escape: { message: { kind: "search", open: false } },
+				Enter: { message: { kind: "choose" } },
+			},
+		},
+	);
+	return withBehaviour(
+		h(
+			"div",
+			{ class: "scrim", "data-self-click": "true" },
+			h(
+				"div",
+				{ class: "palette", role: "dialog", "aria-label": "Search" },
+				field,
+				h(
+					"ul",
+					{ id: "palette-results", role: "listbox" },
+					...results.slice(0, 12).map((result, at) =>
+						withBehaviour(h("li", { role: "option", "aria-selected": String(at === palette.selected) }, h("span", { class: "label" }, result.label), h("small", {}, result.hint)), { click: { kind: "choose", at } }),
+					),
+					results.length === 0 && h("li", { class: "none" }, "Nothing matches"),
+				),
+			),
+		),
+		{ click: { kind: "search", open: false } },
+	);
+}
+
+export function view(now: Workspace): Node {
+	const { chosen, reading, tab } = now;
+	const main =
+		chosen === undefined ? homeScreen(now) : tab === "files" ? filesScreen(now, chosen) : conversation(now, chosen);
+	return h(
+		"div",
+		{ class: "app", "data-sidebar": now.sidebar ? "open" : "closed", "data-panel": reading !== undefined && chosen !== undefined && tab === "ask" ? "open" : "closed" },
+		sidebar(now),
+		h(
+			"div",
+			{ class: "main" },
+			header(now),
+			now.trouble !== undefined && h("div", { class: "banner" }, icon("warning", 16), h("p", { role: "alert" }, now.trouble)),
+			h("div", { class: "content" }, main, reading !== undefined && tab === "ask" && chosen !== undefined && evidence(reading)),
+		),
+		searchPalette(now),
+	);
+}

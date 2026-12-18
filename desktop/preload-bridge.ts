@@ -9,6 +9,8 @@ export const channels = {
 	showConversation: "tutor:show-conversation",
 	openSource: "tutor:open-source",
 	helperStopped: "tutor:helper-stopped",
+	status: "tutor:status",
+	command: "tutor:command",
 } as const;
 
 export type Channels = typeof channels;
@@ -32,6 +34,7 @@ export type {
 	ShownClass,
 	ShownFile,
 	SourceView,
+	StatusView,
 	Trouble,
 	TutorBridge,
 	Unit,

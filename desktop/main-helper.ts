@@ -20,6 +20,7 @@ import type {
 	ShownClass,
 	ShownFile,
 	SourceView,
+	StatusView,
 	Trouble,
 	Unit,
 } from "./preload-bridge.ts";
@@ -385,6 +386,11 @@ export class LibraryCalls {
 	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary) {
 		this.#helper = helper;
 		this.#isNewUser = isNewUser;
+	}
+
+	async status(): Promise<StatusView> {
+		const listed = classesView(await this.#helper.request({ op: "list" }), this.#isNewUser);
+		return listed.shown === "classes" ? { shown: "ready" } : listed;
 	}
 
 	async listClasses(): Promise<ClassesView> {

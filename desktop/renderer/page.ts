@@ -1,6 +1,7 @@
 import type { TutorBridge } from "./contract.ts";
 import { mount } from "./mount.ts";
 import type { PageRoot, Send } from "./mount.ts";
+import type { Message, Request } from "./workspace.ts";
 
 declare const document: {
 	getElementById: (id: string) => PageRoot | null;
@@ -8,8 +9,13 @@ declare const document: {
 
 declare const tutor: TutorBridge;
 
-const perform: Send = (request, reply) => {
+function performOne(request: Request, reply: (message: Message) => void): void {
 	switch (request.call) {
+		case "status":
+			void tutor.status().then((view) => {
+				reply({ kind: "status", view });
+			});
+			return;
 		case "listClasses":
 			void tutor.listClasses().then((view) => {
 				reply({ kind: "classes", view });
@@ -40,6 +46,11 @@ const perform: Send = (request, reply) => {
 				reply({ kind: "source", view });
 			});
 			return;
+		case "peekSource":
+			void tutor.openSource(request.className, request.passageId).then((view) => {
+				reply({ kind: "peeked", view });
+			});
+			return;
 		case "listConversations":
 			void tutor.listConversations(request.className).then((view) => {
 				reply({ kind: "listed", className: request.className, ticket: request.ticket, view });
@@ -51,6 +62,12 @@ const perform: Send = (request, reply) => {
 			});
 			return;
 	}
+}
+
+const perform: Send = (requests, reply) => {
+	for (const request of requests) {
+		performOne(request, reply);
+	}
 };
 
 const root = document.getElementById("app");
@@ -59,6 +76,9 @@ if (root !== null) {
 	const dispatch = mount(root, perform);
 	tutor.onImportProgress((progress) => {
 		dispatch({ kind: "progress", progress });
+	});
+	tutor.onCommand((command) => {
+		dispatch({ kind: "command", command });
 	});
 	tutor.onHelperStopped((message) => {
 		dispatch({ kind: "stopped", message });

@@ -20,6 +20,10 @@ test("the page server answers the page, its script, the workspace mount and the 
 		"/page.ts": await served(`${pageOrigin}/page.ts`),
 		"/mount.ts": await served(`${pageOrigin}/mount.ts`),
 		"/workspace.ts": await served(`${pageOrigin}/workspace.ts`),
+		"/view.ts": await served(`${pageOrigin}/view.ts`),
+		"/palette.ts": await served(`${pageOrigin}/palette.ts`),
+		"/suggest.ts": await served(`${pageOrigin}/suggest.ts`),
+		"/style.css": await served(`${pageOrigin}/style.css`),
 	};
 	assert.deepEqual(
 		Object.entries(answers).map(([address, answer]) => [address, answer.status, answer.type]),
@@ -28,6 +32,10 @@ test("the page server answers the page, its script, the workspace mount and the 
 			["/page.ts", 200, "text/javascript; charset=utf-8"],
 			["/mount.ts", 200, "text/javascript; charset=utf-8"],
 			["/workspace.ts", 200, "text/javascript; charset=utf-8"],
+			["/view.ts", 200, "text/javascript; charset=utf-8"],
+			["/palette.ts", 200, "text/javascript; charset=utf-8"],
+			["/suggest.ts", 200, "text/javascript; charset=utf-8"],
+			["/style.css", 200, "text/css; charset=utf-8"],
 		],
 	);
 
@@ -63,11 +71,15 @@ test("every module the page loads at run time is served, and the contract is imp
 		loaded.push(address);
 		waiting.push(...imports(answer.text).map((imported) => new URL(imported, address).href));
 	}
-	assert.deepEqual(loaded, [`${pageOrigin}/page.ts`, `${pageOrigin}/mount.ts`, `${pageOrigin}/workspace.ts`]);
+	assert.deepEqual(
+		loaded.sort(),
+		["page.ts", "mount.ts", "view.ts", "workspace.ts", "palette.ts", "suggest.ts"].map((file) => `${pageOrigin}/${file}`).sort(),
+	);
 
 	const written = (file: string): string => readFileSync(path.join(import.meta.dirname, "renderer", file), "utf8");
 	assert.ok(imports(written("page.ts")).includes("./contract.ts"));
-	assert.deepEqual(imports(written("workspace.ts")), ["./contract.ts"]);
+	assert.deepEqual(imports(written("workspace.ts")), ["./contract.ts", "./palette.ts", "./suggest.ts"]);
+	assert.deepEqual([...new Set(imports(written("view.ts")))], ["./contract.ts", "./workspace.ts"]);
 });
 
 test("the demo's page shows its stand-in label before anything else in the page, and every other answer is unchanged", async () => {
@@ -79,7 +91,7 @@ test("the demo's page shows its stand-in label before anything else in the page,
 	assert.match(body, /^<p class="edition" role="note" style="position: fixed;[^"]*">Demo · stand-in answers<\/p>\n/);
 	assert.equal(demo.replace(/\n\t\t<p class="edition"[^\n]*<\/p>/, ""), usual.text);
 	assert.equal(usual.text.includes(label), false);
-	for (const file of ["/page.ts", "/mount.ts", "/workspace.ts"]) {
+	for (const file of ["/page.ts", "/mount.ts", "/workspace.ts", "/view.ts", "/style.css"]) {
 		assert.equal(await servePage(new Request(`${pageOrigin}${file}`), label).text(), (await served(`${pageOrigin}${file}`)).text, file);
 	}
 });
