@@ -180,7 +180,7 @@ test("an import passes on each step the helper reports, refusals in the helper's
 test("an import with a refused file comes back done with each file's outcome, not as a problem", async () => {
 	const helper = new StandInHelper();
 	const missing = "/Users/student/Desktop/missing.pdf";
-	const refusal = `There is no file at ${missing}. Check the file's name and folder, then try again; you can drag the file from Finder onto Terminal to type its path.`;
+	const refusal = `There is no file at ${missing}. It may have been moved, renamed or deleted since you chose it; add it again from where it is now.`;
 
 	const imported = new LibraryCalls(helper).importFiles(
 		"Hydrology",

@@ -206,7 +206,9 @@ class Helper:
             report("read", unit=unit, number=number, of=total)
 
         report("started")
-        imported, message, length = cli._import_one(library, target, path, read=read)
+        imported, message, length = cli._import_one(
+            library, target, path, read=read, missing=_no_chosen_file
+        )
         report("finished", imported=imported, message=message, length=length)
         return imported, message
 
@@ -311,6 +313,15 @@ class Helper:
             result={"problems": list(problems)},
             error=f"The library has problems:{listed}" if problems else None,
         )
+
+
+def _no_chosen_file(file: Path) -> str:
+    # The window's paths come from its file dialog, so the command line's advice to check a typed
+    # path or drag the file onto Terminal does not fit here.
+    return (
+        f"There is no file at {file}. It may have been moved, renamed or deleted since you chose "
+        "it; add it again from where it is now."
+    )
 
 
 def _parsed(line: bytes) -> _Request:
