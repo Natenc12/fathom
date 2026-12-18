@@ -10,10 +10,14 @@ import type {
 	AskStage,
 	AskView,
 	Citation,
+	CheckView,
 	ClassesView,
 	ConversationsView,
 	ConversationSummary,
 	ConversationView,
+	ExampleBody,
+	ExampleMode,
+	ExamplePart,
 	ImportedFile,
 	ImportStep,
 	ImportView,
@@ -178,6 +182,31 @@ function citation(found: unknown): Citation | undefined {
 		: undefined;
 }
 
+function examplePart(found: unknown): ExamplePart | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const citations = shownList(found["citations"], (each) => (isWholeNumber(each) ? each : undefined));
+	return isText(found["text"]) && citations !== undefined ? { text: found["text"], citations } : undefined;
+}
+
+function exampleBody(found: unknown): ExampleBody | null | undefined {
+	if (found === null || found === undefined) {
+		return null;
+	}
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { kind } = found;
+	const problem = examplePart(found["problem"]);
+	const answer = examplePart(found["answer"]);
+	const steps = shownList(found["steps"], examplePart);
+	if ((kind !== "example" && kind !== "practice") || problem === undefined || answer === undefined || steps === undefined) {
+		return undefined;
+	}
+	return { kind, problem, steps, answer };
+}
+
 function savedReply(found: unknown): SavedReply | undefined {
 	if (!isRecord(found)) {
 		return undefined;
@@ -195,7 +224,9 @@ function savedReply(found: unknown): SavedReply | undefined {
 	const citations = shownList(found["citations"], citation);
 	const gaps = texts(found["gaps"]);
 	const uncheckedBecause = texts(found["unchecked_because"]);
+	const example = exampleBody(found["example"]);
 	if (
+		example === undefined ||
 		!isText(question) ||
 		!isText(askedAt) ||
 		!isTextOrNull(understoodAs) ||
@@ -222,6 +253,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		gaps,
 		uncheckedBecause,
 		answeredBy,
+		example,
 	};
 }
 
@@ -560,6 +592,31 @@ export class LibraryCalls {
 				}
 			}),
 		);
+	}
+
+	async askExample(
+		className: string,
+		question: string,
+		conversation: number | null,
+		mode: ExampleMode,
+		onStage: (stage: AskStage) => void = () => undefined,
+	): Promise<AskView> {
+		return askView(
+			await this.#helper.request({ op: "ask", class: className, question, conversation, mode }, (progress) => {
+				const stage = askStage(progress);
+				if (stage !== undefined) {
+					onStage(stage);
+				}
+			}),
+		);
+	}
+
+	async checkAnswer(className: string, conversation: number, reply: number, answer: string): Promise<CheckView> {
+		const outcome = await this.#helper.request({ op: "check-answer", class: className, conversation, reply, answer });
+		const result = "reply" in outcome && outcome.reply.ok && isRecord(outcome.reply.result) ? outcome.reply.result : undefined;
+		const verdict = result?.["verdict"];
+		const feedback = result?.["feedback"];
+		return (verdict === "correct" || verdict === "not yet") && isText(feedback) ? { shown: "checked", verdict, feedback } : failed(outcome);
 	}
 
 	async showConversation(className: string, conversation: number): Promise<ConversationView> {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import re
@@ -13,7 +14,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn, TextIO, assert_never
 
-from gct.contracts import AskResult
+from gct.contracts import AskResult, ExampleAsked
 from gct.grounder.answer import (
     _LABEL_RE,
     _MAX_LABEL_DIGITS,
@@ -530,15 +531,13 @@ def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out
     return 0
 
 
-def _asked(
+def _earlier(
     library: Library,
     place: _Place,
     target: LibraryClass,
     question: str,
     conversation: int | None,
-    generator: Callable[[], Generation],
-    on_stage: ReportStage | None = None,
-) -> tuple[AskResult, _Watched]:
+) -> list[Exchange]:
     if not re.search(r"[^\W_]", question):
         raise _Stop(
             "Type a question after the class name, for example:\n"
@@ -549,10 +548,22 @@ def _asked(
             f"The class {target.name} has no files yet, so there is nothing to answer from. "
             f"Add one with:\n  {_command('import', place, target.name, 'FILE')}"
         )
-    earlier: list[Exchange] = []
-    if conversation is not None:
-        _refuse_unknown_conversation(library, place, target, conversation)
-        earlier = library.conversation(target.id, conversation)
+    if conversation is None:
+        return []
+    _refuse_unknown_conversation(library, place, target, conversation)
+    return library.conversation(target.id, conversation)
+
+
+def _asked(
+    library: Library,
+    place: _Place,
+    target: LibraryClass,
+    question: str,
+    conversation: int | None,
+    generator: Callable[[], Generation],
+    on_stage: ReportStage | None = None,
+) -> tuple[AskResult, _Watched]:
+    earlier = _earlier(library, place, target, question, conversation)
     model = _Watched(generator())
     return (
         ask(library, target.id, question, generator=model, earlier=earlier, on_stage=on_stage),
@@ -587,7 +598,9 @@ def _print_understood(understood_as: str | None, out: TextIO) -> None:
         print(f"Understood as: {understood_as}", file=out)
 
 
-def _print_failure(asked: AskResult, failed: Failed, model: _Watched, out: TextIO) -> None:
+def _print_failure(
+    asked: AskResult | ExampleAsked, failed: Failed, model: _Watched, out: TextIO
+) -> None:
     if asked.understood_as is not None:
         print("", file=out)
         _print_understood(asked.understood_as, out)
@@ -609,8 +622,15 @@ def _print_answer(saved: Exchange, notice: str | None, out: TextIO) -> None:
         print(f"\n{notice}", file=out)
 
 
+def _made_up(saved: Exchange) -> bool:
+    return saved.example is not None and json.loads(saved.example).get("kind") == "practice"
+
+
 def _print_exchange(saved: Exchange, out: TextIO) -> None:
-    print(f"\n{saved.state.value}: {state_heading(saved.state)}", file=out)
+    if _made_up(saved):
+        print("\nMADE UP: made up by Claude, not from your files.", file=out)
+    else:
+        print(f"\n{saved.state.value}: {state_heading(saved.state)}", file=out)
     if saved.nothing_matched:
         print("\nNothing in your files for this class matched this question.", file=out)
         return

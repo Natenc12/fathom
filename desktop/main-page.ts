@@ -77,6 +77,8 @@ type Library = Pick<
 	| "importFiles"
 	| "listConversations"
 	| "ask"
+	| "askExample"
+	| "checkAnswer"
 	| "showConversation"
 	| "openSource"
 	| "courseMap"
@@ -157,6 +159,18 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						}
 					})
 				: refused("A question needs a class name, the question, and a conversation number or null."),
+		[channels.askExample]: (event, className, question, conversation, mode) =>
+			isText(className) && isText(question) && (conversation === null || isConversation(conversation)) && (mode === "example" || mode === "practice")
+				? library.askExample(className, question, conversation, mode, (stage) => {
+						if (!event.sender.isDestroyed()) {
+							event.sender.send(channels.askStage, stage);
+						}
+					})
+				: refused("An example needs a class name, a topic, a conversation number or null, and the mode example or practice."),
+		[channels.checkAnswer]: (_event, className, conversation, reply, answer) =>
+			isText(className) && isConversation(conversation) && isConversation(reply) && isText(answer)
+				? library.checkAnswer(className, conversation, reply, answer)
+				: refused("Checking an answer needs a class name, a conversation, a reply number and the answer as text."),
 		[channels.showConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)
 				? library.showConversation(className, conversation)

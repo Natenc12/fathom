@@ -63,6 +63,7 @@ const savedReply = {
 	gaps: [],
 	uncheckedBecause: [],
 	answeredBy: "the free stand-in model (standin-1), which does not really read",
+	example: null,
 };
 
 export const grounded: SavedReply = {
@@ -315,42 +316,44 @@ export const noConversation: ConversationView = {
 	message: "There is no conversation 4 in Hydrology. See its conversations with:\n  uv run tutor conversations Hydrology",
 };
 
-const knownPassages: Record<string, string> = {
-	"watershed-notes.pdf:3": "p-7f3a91",
-	"watershed-notes.pdf:9": "p-0b9d12",
-	"groundwater-week-5.pptx:7": "p-c20e44",
-};
-
-function topic(file: string, id: string, title: string, first: number, last: number, cited: { pages: number; questions: number } = { pages: 0, questions: 0 }): MapTopic {
-	const pages = Array.from({ length: last - first + 1 }, (_each, at) => ({ page: first + at, passage: knownPassages[`${file}:${String(first + at)}`] ?? `p-${id}-${String(first + at)}` }));
-	return { id, title, firstPage: first, lastPage: last, pages, pagesCited: cited.pages, questions: cited.questions };
-}
-
-const notes: MapFile = {
-	filename: "watershed-notes.pdf",
+const sedimentPage2: Citation = {
+	number: 1,
+	passageId: "p-5a1e77",
+	file: "storage-lecture-4.pdf",
 	unit: "page",
-	pageCount: 12,
-	topics: [
-		topic("watershed-notes.pdf", "0-0", "Watershed basics", 1, 4, { pages: 1, questions: 2 }),
-		topic("watershed-notes.pdf", "0-1", "Infiltration", 5, 8),
-		topic("watershed-notes.pdf", "0-2", "Runoff and hydrographs", 9, 12),
-	],
+	pageOrSlide: 2,
 };
 
-const groundwater: MapFile = {
-	filename: "groundwater-week-5.pptx",
-	unit: "slide",
-	pageCount: 18,
-	topics: [
-		topic("groundwater-week-5.pptx", "1-0", "Aquifers", 1, 6),
-		topic("groundwater-week-5.pptx", "1-1", "Base flow", 7, 12, { pages: 1, questions: 2 }),
-		topic("groundwater-week-5.pptx", "1-2", "Pumping and drawdown", 13, 18),
-	],
+export const solvedExample: SavedReply = {
+	...savedReply,
+	question: "how much storage a reservoir loses to sediment",
+	state: "GROUNDED",
+	heading: "answered from your files.",
+	answer: "The Kell Reservoir holds 40 million cubic metres and loses 0.5 percent of its storage each year.",
+	citations: [sedimentPage2],
+	example: {
+		kind: "example",
+		problem: { text: "The Kell Reservoir holds 40 million cubic metres and loses 0.5 percent of its storage each year. How much is lost in one year?", citations: [1] },
+		steps: [
+			{ text: "Write the loss rate as a fraction: 0.5 percent is 0.005.", citations: [1] },
+			{ text: "Multiply the storage by the rate: 40 million times 0.005.", citations: [1] },
+			{ text: "The product is 0.2 million.", citations: [1] },
+		],
+		answer: { text: "The reservoir loses 0.2 million cubic metres each year.", citations: [1] },
+	},
 };
 
-export const hydrologyMap: MapView = {
-	shown: "map",
-	className: hydrology,
-	files: [notes, groundwater],
-	links: [{ from: "0-2", to: "1-1", page: 10 }],
+export const practiceProblem: SavedReply = {
+	...savedReply,
+	question: "how much storage a reservoir loses to sediment",
+	state: "GROUNDED",
+	heading: "Made up by Claude, not from your files",
+	answer: "A lake holds 60 million cubic metres and loses 0.5 percent of its storage each year. How much is lost?",
+	citations: [],
+	example: {
+		kind: "practice",
+		problem: { text: "A lake holds 60 million cubic metres and loses 0.5 percent of its storage each year. How much is lost?", citations: [] },
+		steps: [{ text: "Multiply 60 million by 0.005.", citations: [] }],
+		answer: { text: "0.3 million cubic metres each year.", citations: [] },
+	},
 };

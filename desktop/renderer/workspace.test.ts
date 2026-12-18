@@ -641,7 +641,7 @@ test("failed state: the tutor stopping, a status call that finds trouble, or the
 	assert.deepEqual(withClass(view(ready), "banner"), []);
 });
 
-test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar is remembered in the page, and the mode menu offers Answer now with the later modes, each with its line, shown as not ready", () => {
+test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar is remembered in the page, and the mode menu offers Answer now and Worked example as choices, with Guide me and Quiz me shown as not ready", () => {
 	const hidden = run(inHydrology, { kind: "sidebar" }).workspace;
 	assert.equal(view(hidden).attrs["data-sidebar"], "closed");
 	assert.equal(view(run(hidden, { kind: "sidebar" }).workspace).attrs["data-sidebar"], "open");
@@ -653,11 +653,11 @@ test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar
 		[
 			"Answer nowA cited answer from your files",
 			"Guide meSoonHints first; you work it out",
-			"Worked exampleSoonStep by step from a solved problem",
+			"Worked exampleStep by step from a solved problem in your files",
 			"Quiz meSoonQuestions checked against your pages",
 		],
 	);
-	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, "", "", ""]);
+	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, "", undefined, ""]);
 	assert.equal(items[0]?.attrs["aria-checked"], "true");
 	assert.deepEqual(withClass(view(run(menu, clicked(items[0])).workspace), "menu"), []);
 });
@@ -1074,265 +1074,73 @@ test("search (prototype): the sidebar button and the box say Search or ask, and 
 	assert.ok(labels.indexOf("Switch to the dark look") > labels.indexOf("Open groundwater-week-5.pptx, slide 7"));
 });
 
-function micButton(now: Workspace): Node {
-	return only(withClass(view(now), "mic"));
+function shownSteps(now: Workspace): string[] {
+	return withClass(view(now), "worked-step").map(texts);
 }
 
-function listening(start: Workspace = inHydrology): Workspace {
-	const pressed = run(start, clicked(micButton(start)));
-	return run(pressed.workspace, { kind: "heard", heard: { heard: "listening" } }).workspace;
-}
+test("worked example (brief): only the problem shows at first, each press shows one more step, and the answer comes after the last step", () => {
+	let now = afterAnswers(given.solvedExample);
+	assert.deepEqual(shownSteps(now), []);
+	assert.equal(withClass(view(now), "worked-answer").length, 0);
+	assert.equal(texts(only(withClass(view(now), "reveal"))), "Show step 1");
 
-test("voice input (brief): the question box has a microphone beside send, and pressing it starts the helper once and shows Listening with a level meter that follows the readings", () => {
-	const mic = micButton(inHydrology);
-	assert.equal(mic.attrs["aria-label"], "Ask by voice");
-	assert.deepEqual(withClass(only(withClass(view(inHydrology), "actions")), "send").length, 1);
-	assert.deepEqual(withClass(view(inHydrology), "hear"), []);
+	now = run(now, clicked(only(withClass(view(now), "reveal")))).workspace;
+	assert.equal(shownSteps(now).length, 1);
+	assert.match(shownSteps(now)[0] ?? "", /^1Write the loss rate as a fraction/);
 
-	const pressed = run(inHydrology, clicked(mic));
-	assert.deepEqual(pressed.requests, [{ call: "startListening" }]);
-	assert.equal(texts(only(withClass(view(pressed.workspace), "hear"))), "Starting…");
+	now = run(now, { kind: "reveal", reply: 0 }, { kind: "reveal", reply: 0 }).workspace;
+	assert.equal(shownSteps(now).length, 3);
+	assert.equal(withClass(view(now), "worked-answer").length, 0);
+	assert.equal(texts(only(withClass(view(now), "reveal"))), "Show the answer");
 
-	const live = run(pressed.workspace, { kind: "heard", heard: { heard: "listening" } }, { kind: "heard", heard: { heard: "level", level: 0.6 } });
-	assert.deepEqual(live.requests, []);
-	const note = only(withClass(view(live.workspace), "hear"));
-	assert.equal(texts(note), "Listening");
-	assert.equal(only(withClass(note, "meter")).attrs["style"], "--level: 0.6");
-	assert.equal(micButton(live.workspace).attrs["aria-pressed"], "true");
-	assert.equal(micButton(live.workspace).attrs["aria-label"], "Ask by voice");
-	const questionBox = (now: typeof live.workspace): Node => only(nodes(view(now), (each) => each.tag === "textarea"));
-	assert.equal(questionBox(live.workspace).attrs["class"], "hearing");
-	assert.equal(questionBox(inHydrology).attrs["class"], undefined);
-	assert.deepEqual(only(withClass(micButton(live.workspace), "icon")), only(withClass(micButton(inHydrology), "icon")));
+	now = run(now, { kind: "reveal", reply: 0 }).workspace;
+	assert.match(texts(only(withClass(view(now), "worked-answer"))), /0\.2 million cubic metres each year/);
+	assert.equal(withClass(view(now), "reveal").length, 0);
+	assert.ok(cites(only(withClass(view(now), "worked-answer"))).length > 0);
 });
 
-test("voice input (brief): pressing the microphone again, or Esc, stops listening, and Esc does nothing when not listening", () => {
-	const now = listening();
-	const again = run(now, clicked(micButton(now)));
-	assert.deepEqual(again.requests, [{ call: "stopListening" }]);
-	assert.deepEqual(withClass(view(again.workspace), "hear"), []);
-
-	const esc = only(withClass(view(now), "composer")).keys?.["Escape"]?.message;
-	assert.deepEqual(esc, { kind: "unlisten" });
-	assert.deepEqual(run(now, esc).requests, [{ call: "stopListening" }]);
-
-	assert.equal(only(withClass(view(inHydrology), "composer")).keys?.["Escape"], undefined);
-	assert.deepEqual(run(inHydrology, { kind: "unlisten" }).requests, []);
+test("worked example (brief): the mode menu choice sends the example mode with the question, and Answer now goes back to a plain ask", () => {
+	const chosen = run(inHydrology, { kind: "mode", mode: "example" }).workspace;
+	assert.deepEqual(ask(chosen, "sediment loss").requests, [{ call: "ask", className: "Hydrology", question: "sediment loss", conversation: null, mode: "example" }]);
+	const back = run(chosen, { kind: "mode", mode: "answer" }).workspace;
+	assert.deepEqual(ask(back, "sediment loss").requests, [{ call: "ask", className: "Hydrology", question: "sediment loss", conversation: null }]);
 });
 
-test("voice input (brief): the question is asked only when it is sent, which also stops the helper, and heard words alone ask nothing", () => {
-	const now = listening();
-	const heardWords = run(now, { kind: "heard", heard: { heard: "text", text: "what is base flow", final: true } });
-	assert.deepEqual(heardWords.requests, []);
-	assert.equal(heardWords.workspace.asking, undefined);
+test("worked example (brief): Check sends the typed answer with the reply's 1-based position, a blank answer sends nothing, and a second press while waiting sends nothing", () => {
+	const now = afterAnswers(given.solvedExample);
+	assert.deepEqual(run(now, { kind: "check", reply: 0, answer: "   " }).requests, []);
 
-	const sentNow = ask(now, "what is base flow");
-	assert.deepEqual(sentNow.requests, [
-		{ call: "stopListening" },
-		{ call: "ask", className: given.hydrology, question: "what is base flow", conversation: null },
-	]);
-	assert.deepEqual(withClass(view(sentNow.workspace), "hear"), []);
+	const first = run(now, sent(only(withClass(view(now), "try-form")), { answer: " 0.2 million " }));
+	assert.deepEqual(first.requests, [{ call: "checkAnswer", className: "Hydrology", conversation: 1, reply: 1, answer: "0.2 million" }].map((each) => ({ ...each, conversation: (first.requests[0] as { conversation: number }).conversation })));
+	assert.match(texts(view(first.workspace)), /Checking…/);
+	assert.equal(run(first.workspace, { kind: "check", reply: 0, answer: "again" }).requests.length, 0);
 });
 
-test("voice input (brief): when on-device recognition is unavailable the reason is shown in the box in plain words, the microphone stays, and pressing it tries again", () => {
-	const why = "This Mac cannot recognize speech without sending audio to Apple, so voice input is off.";
-	const pressed = run(inHydrology, clicked(micButton(inHydrology)));
-	const refused = run(pressed.workspace, { kind: "heard", heard: { heard: "unavailable", message: why } }).workspace;
+test("worked example (brief): a right answer, a not-yet with a nudge, and trouble each show in the try box", () => {
+	const now = afterAnswers(given.solvedExample);
+	const requested = run(now, { kind: "check", reply: 0, answer: "2 million" });
+	const [request] = requested.requests;
+	assert.ok(request?.call === "checkAnswer");
+	const answered = (verdict: Message): string => texts(only(withClass(view(run(requested.workspace, verdict).workspace), "try")));
+	const base = { kind: "checked", className: "Hydrology", conversation: request.conversation, reply: 0 } as const;
 
-	assert.equal(texts(only(withClass(view(refused), "voice-note"))), why);
-	assert.equal(only(withClass(view(refused), "voice-note")).attrs["role"], "alert");
-	assert.equal(micButton(refused).attrs["aria-label"], "Ask by voice");
-	assert.deepEqual(run(refused, clicked(micButton(refused))).requests, [{ call: "startListening" }]);
+	assert.match(answered({ ...base, view: { shown: "checked", verdict: "correct", feedback: "" } }), /That is right\./);
+	assert.match(answered({ ...base, view: { shown: "checked", verdict: "not yet", feedback: "Look at step 2 again." } }), /Not yet\. Look at step 2 again\./);
+	assert.match(answered({ ...base, view: { shown: "problem", message: "The tutor could not check that." } }), /The tutor could not check that\./);
+	assert.match(answered({ ...base, view: { shown: "checked", verdict: "correct", feedback: "" } }), /Your answer: 2 million/);
 });
 
-test("voice input (brief): leaving the question box for another tab, Home or Search stops listening, and a late meter reading from the old helper does not disturb a new one still starting", () => {
-	const now = listening(pick(loaded, given.hydrology).workspace);
-	for (const message of [{ kind: "tab", tab: "files" }, { kind: "home" }, { kind: "command", command: "search" }] as Message[]) {
-		const left = run(now, message);
-		assert.ok(left.requests.some((request) => request.call === "stopListening"), JSON.stringify(message));
-		assert.equal(left.workspace.voice, undefined);
-	}
+test("practice problem (brief): it is marked as made up by Claude, shows no citations or sources, and Practice problem asks for one from the same question", () => {
+	const plain = afterAnswers(given.solvedExample);
+	const asked = run(plain, { kind: "practice", reply: 0 });
+	assert.deepEqual(asked.requests.map((each) => ("mode" in each ? each.mode : undefined)), ["practice"]);
+	assert.equal(asked.workspace.asking?.mode, "practice");
 
-	const stopped = run(now, { kind: "unlisten" }).workspace;
-	const restarted = run(stopped, clicked(micButton(stopped))).workspace;
-	const late = run(restarted, { kind: "heard", heard: { heard: "level", level: 0.9 } }).workspace;
-	assert.deepEqual(late.voice, { phase: "starting" });
-});
-
-test("voice input (approved preview): while listening the suggested question and its Tab hint are not drawn, a Listening label is inside the box, and the placeholder is empty", () => {
-	const box = (now: Workspace): Node => only(withClass(view(now), "box"));
-	assert.equal(withClass(box(inHydrology), "ghost").length, 1);
-
-	const now = listening();
-	assert.deepEqual(withClass(box(now), "ghost"), []);
-	assert.equal(only(withClass(box(now), "hear")).tag, "span");
-	assert.equal(texts(only(withClass(box(now), "hear"))), "Listening");
-	assert.equal(only(nodes(box(now), (each) => each.tag === "textarea")).attrs["placeholder"], "");
-});
-
-test("voice input (review): words are wanted only from the live session or the last words after a stop, never after a send, a start in progress or leaving the box", () => {
-	const text = (final: boolean): Message => ({ kind: "heard", heard: { heard: "text", text: "what is base flow", final } });
-	const words = (now: Workspace, final: boolean): boolean => wantsWords(now, { heard: "text", text: "x", final });
-	const live = listening();
-	assert.equal(words(live, false), true);
-
-	const stopped = run(live, { kind: "unlisten" }).workspace;
-	assert.equal(words(stopped, false), false);
-	assert.equal(words(stopped, true), true);
-	assert.equal(run(stopped, text(true)).workspace.voice, undefined);
-
-	const restarted = run(stopped, clicked(micButton(stopped))).workspace;
-	assert.equal(words(restarted, true), false);
-
-	const sentAlready = ask(live, "what is base flow").workspace;
-	assert.equal(words(sentAlready, true), false);
-
-	const gone = run(stopped, { kind: "home" }).workspace;
-	assert.equal(words(gone, true), false);
-});
-
-const mapRequest = (ticket: number): Request => ({ call: "courseMap", className: given.hydrology, ticket });
-
-function onMap(): { workspace: Workspace; requests: Request[] } {
-	const opened = run(inHydrology, { kind: "tab", tab: "map" });
-	assert.deepEqual(opened.requests, [mapRequest(1)]);
-	const drawn = run(opened.workspace, { kind: "mapped", className: given.hydrology, ticket: 1, view: given.hydrologyMap });
-	return { workspace: drawn.workspace, requests: drawn.requests };
-}
-
-function topicRowNamed(now: Workspace, title: string): Node {
-	return only(withClass(view(now), "topic-row").filter((each) => texts(only(withClass(each, "label"))) === title));
-}
-
-test("map (goal): the Map tab lists each file in course order with a progress ring, and under it the file's topics in page order with the pages they cover", () => {
-	const waiting = run(inHydrology, { kind: "tab", tab: "map" }).workspace;
-	assert.match(texts(view(waiting)), /Drawing the map…/);
-
-	const screen = view(onMap().workspace);
-	const files = withClass(screen, "outline-file");
-	assert.deepEqual(files.map((each) => texts(only(withClass(each, "name")))), ["watershed-notes.pdf", "groundwater-week-5.pptx"]);
-	assert.deepEqual(files.map((each) => withClass(each, "label").map(texts)), [
-		["Watershed basics", "Infiltration", "Runoff and hydrographs"],
-		["Aquifers", "Base flow", "Pumping and drawdown"],
-	]);
-	assert.deepEqual(withClass(files[0] ?? screen, "span").map(texts), ["pages 1–4", "pages 5–8", "pages 9–12"]);
-	assert.deepEqual(withClass(files[1] ?? screen, "span").map(texts), ["slides 1–6", "slides 7–12", "slides 13–18"]);
-	assert.equal(texts(screen).includes("6 topics in 2 files, in course order"), true);
-});
-
-test("map (goal): a topic's progress comes from the answers that cited its pages, and a file's ring is the share of its topics asked about", () => {
-	const screen = view(onMap().workspace);
-	const rings = withClass(screen, "outline-head").map((each) => only(nodes(each, (item) => item.tag === "svg")).attrs["aria-label"]);
-	assert.deepEqual(rings, ["33% of topics asked about", "33% of topics asked about"]);
-	assert.deepEqual(withClass(screen, "topic-row").map((each) => only(withClass(each, "topic-dot")).attrs["data-state"]), ["asked", "new", "new", "new", "asked", "new"]);
-	const bars = withClass(screen, "topic-row").map((each) => only(withClass(each, "fill")).attrs["style"]);
-	assert.deepEqual(bars, ["width: 25%", "width: 0%", "width: 0%", "width: 0%", "width: 17%", "width: 0%"]);
-});
-
-test("map (goal): a link mark shows only on a topic that names, or is named by, a topic in another file", () => {
-	const screen = view(onMap().workspace);
-	const marked = withClass(screen, "topic-row").filter((each) => withClass(each, "link-mark").length > 0).map((each) => texts(only(withClass(each, "label"))));
-	assert.deepEqual(marked, ["Runoff and hydrographs", "Base flow"]);
-});
-
-test("map (goal): choosing a topic shows its state, its pages as small pictures that open the source panel, and asks for the pictures it lacks", () => {
-	const chosen = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Base flow")));
-	assert.deepEqual(chosen.requests, [{ call: "thumbnails", className: given.hydrology, file: "groundwater-week-5.pptx", pages: [7, 8, 9, 10, 11, 12] }]);
-	const detail = view(chosen.workspace);
-	const panel = only(withClass(detail, "topic-panel"));
-	assert.equal(texts(only(withClass(panel, "state"))), "Asked about in 2 answers · 1 of 6 pages cited");
-	assert.deepEqual(withClass(panel, "page-tile").map(texts), ["slide 7", "slide 8", "slide 9", "slide 10", "slide 11", "slide 12"]);
-
-	const arrived = run(chosen.workspace, { kind: "thumbed", view: { shown: "thumbnails", className: given.hydrology, file: "groundwater-week-5.pptx", thumbnails: [{ page: 7, src: "data:image/webp;base64,AAAA", width: 160, height: 120 }] } });
-	assert.equal(withClass(view(arrived.workspace), "thumb").filter((each) => each.tag === "img").length, 1);
-	assert.deepEqual(run(arrived.workspace, clicked(topicRowNamed(arrived.workspace, "Base flow"))).requests, [{ call: "thumbnails", className: given.hydrology, file: "groundwater-week-5.pptx", pages: [8, 9, 10, 11, 12] }]);
-
-	const tile = only(withClass(panel, "page-tile").filter((each) => texts(each) === "slide 7"));
-	const opened = run(chosen.workspace, clicked(tile));
-	assert.deepEqual(opened.requests, [{ call: "openSource", className: given.hydrology, passageId: "p-c20e44" }]);
-	assert.equal(opened.workspace.tab, "map");
-	assert.equal(withClass(view(opened.workspace), "topic-panel").length, 0);
-	assert.equal(only(withClass(view(opened.workspace), "source-panel")).attrs["aria-label"], "Source");
-	const back = run(opened.workspace, { kind: "back" }).workspace;
-	assert.equal(back.tab, "map");
-	assert.equal(withClass(view(back), "topic-panel").length, 1);
-});
-
-test("map (goal): a topic lists the topics it names and the ones that name it, each with the citing page that opens its source", () => {
-	const base = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Base flow"))).workspace;
-	const named = only(withClass(view(base), "topic-panel"));
-	assert.deepEqual(withClass(named, "link-row").map(texts), ["Runoff and hydrographswatershed-notes.pdf, page 10 names both"]);
-	assert.deepEqual(withClass(named, "citing-page").map(texts), ["page 10"]);
-	const open = run(base, clicked(only(withClass(named, "citing-page"))));
-	assert.deepEqual(open.requests, [{ call: "openSource", className: given.hydrology, passageId: "p-0-2-10" }]);
-
-	const there = run(base, clicked(only(withClass(named, "link-row")))).workspace;
-	assert.equal(texts(only(withClass(view(there), "topic-head"))), "Not asked about yetRunoff and hydrographswatershed-notes.pdf · pages 9–12");
-	assert.deepEqual(withClass(only(withClass(view(there), "topic-panel")), "detail-block").map((each) => texts(only(nodes(each, (item) => item.tag === "h3")))), ["On 4 pages", "Linked in your files"]);
-
-	const alone = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Infiltration"))).workspace;
-	assert.equal(texts(only(withClass(view(alone), "topic-panel"))).includes("Linked in your files"), false);
-});
-
-test("map (goal): Ask about it asks about the topic in the Ask tab, and Guide me and Quiz me stay out of the panel until their parts exist", () => {
-	const chosen = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Infiltration"))).workspace;
-	const panel = only(withClass(view(chosen), "topic-panel"));
-	const actions = only(withClass(panel, "topic-actions"));
-	assert.deepEqual(actions.children.map((each) => (typeof each === "string" ? each : `${texts(each)}:${each.attrs["disabled"] ?? "on"}`)), ["Ask about it:on"]);
-	const asked = run(chosen, clicked(button(actions, "Ask about it")));
-	assert.equal(asked.workspace.tab, "ask");
-	assert.deepEqual(asked.requests, [{ call: "ask", className: given.hydrology, question: "Explain \u201cInfiltration\u201d from watershed-notes.pdf.", conversation: null }]);
-});
-
-test("map (goal): an answer offers Where this sits once the map is known, and it opens the map on the topic its first cited page belongs to", () => {
-	const answeredOnce = run(inHydrology, { kind: "asked", view: given.answered(given.grounded) });
-	assert.equal(withClass(view(answeredOnce.workspace), "acts").filter((each) => texts(each).includes("Where this sits")).length, 0);
-	const mapped = run(answeredOnce.workspace, { kind: "mapped", className: given.hydrology, ticket: 1, view: given.hydrologyMap });
-	const sits = button(only(withClass(view(mapped.workspace), "reply")), "Where this sits");
-	assert.equal(sits.attrs["aria-label"], "Where this sits: Watershed basics");
-	const there = run(mapped.workspace, clicked(sits));
-	assert.equal(there.workspace.tab, "map");
-	assert.equal(there.workspace.topics[given.hydrology], "0-0");
-	assert.equal(texts(only(withClass(view(there.workspace), "topic-head"))), "Asked about in 2 answers · 1 of 4 pages citedWatershed basicswatershed-notes.pdf · pages 1–4");
-	assert.equal(withClass(view(there.workspace), "topic-row").filter((each) => each.attrs["aria-current"] === "true").length, 1);
-});
-
-test("map (review): a map that arrives for an older request is ignored, and a library that cannot draw it shows the helper's words", () => {
-	const first = run(inHydrology, { kind: "tab", tab: "map" }).workspace;
-	const second = run(first, { kind: "tab", tab: "ask" }, { kind: "tab", tab: "map" }).workspace;
-	const stale = run(second, { kind: "mapped", className: given.hydrology, ticket: 1, view: given.hydrologyMap }).workspace;
-	assert.match(texts(view(stale)), /Drawing the map…/);
-	const broken = run(second, { kind: "mapped", className: given.hydrology, ticket: 2, view: { shown: "problem", message: "The map could not be read." } }).workspace;
-	assert.deepEqual(withClass(view(broken), "trouble").map(texts), ["The map could not be read."]);
-});
-
-test("map (goal): a class with no files says so and offers Add files instead of an empty outline", () => {
-	const empty = pick(loaded, "Medieval Trade").workspace;
-	const screen = view(run(empty, { kind: "tab", tab: "map" }).workspace);
-	assert.match(texts(screen), /Nothing to map yet/);
-	assert.equal(withClass(screen, "outline").length, 0);
-});
-
-test("map (goal): the Map opens on the first topic you have asked about, and a key explains the dots and the link mark", () => {
-	const screen = view(onMap().workspace);
-	assert.equal(texts(only(withClass(screen, "topic-head"))).includes("Watershed basics"), true);
-	assert.deepEqual(withClass(screen, "topic-row").filter((each) => each.attrs["aria-current"] === "true").map((each) => texts(only(withClass(each, "label")))), ["Watershed basics"]);
-	assert.equal(texts(only(withClass(screen, "legend"))), "Asked aboutNot asked yetLinked to another file");
-});
-
-test("map (review): a map that fails to load leaves the subtitle empty instead of saying the files are still being read", () => {
-	const waiting = view(run(inHydrology, { kind: "tab", tab: "map" }).workspace);
-	assert.match(texts(waiting), /Reading your files…/);
-	const broken = run(inHydrology, { kind: "tab", tab: "map" }).workspace;
-	const failed = run(broken, { kind: "mapped", className: given.hydrology, ticket: 1, view: { shown: "problem", message: "The map could not be read." } }).workspace;
-	assert.equal(texts(view(failed)).includes("Reading your files…"), false);
-});
-
-test("map (review): the side panel stays out until the map has a topic, so it never says there are none while files are still being read or after a failure", () => {
-	const waiting = run(inHydrology, { kind: "tab", tab: "map" }).workspace;
-	assert.equal(withClass(view(waiting), "topic-panel").length, 0);
-	assert.equal(texts(view(waiting)).includes("No topics yet"), false);
-	const failed = run(waiting, { kind: "mapped", className: given.hydrology, ticket: 1, view: { shown: "problem", message: "The map could not be read." } }).workspace;
-	assert.equal(withClass(view(failed), "topic-panel").length, 0);
-	assert.equal(withClass(view(onMap().workspace), "topic-panel").length, 1);
+	const made = afterAnswers(given.practiceProblem);
+	const shown = view(made);
+	assert.match(texts(only(withClass(shown, "made-up-label"))), /Made up by Claude, not from your files/);
+	assert.equal(cites(shown).length, 0);
+	assert.equal(withClass(shown, "sources").length, 0);
+	assert.equal(withClass(shown, "practice-button").length, 0);
+	assert.equal(withClass(view(plain), "made-up-label").length, 0);
 });

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, assert_never, runtime_checkable
 
-from gct.contracts import AskResult, RetrievedChunk
+from gct.contracts import AskResult, ExampleAsked, RetrievedChunk
 from gct.eval.questions import EvalQuestion
 from gct.eval.scoring import (
     AnswerAttribution,
@@ -36,7 +36,7 @@ from gct.grounder.answer import (
 )
 from gct.ingest.parse import ParsedUnit
 from gct.library import Library
-from gct.library.ask import ask
+from gct.library.ask import ask, ask_example
 from gct.providers.base import Generation, Message
 from gct.providers.replay import ReplayMiss
 from gct.search import DEFAULT_K
@@ -271,6 +271,28 @@ def ask_all(
     if misses:
         raise ReplayMissed(misses)
     return answers
+
+
+def ask_examples(
+    course: Sequence[CourseFile],
+    questions: Sequence[EvalQuestion],
+    *,
+    generator: Generation,
+    practice: bool = False,
+    k: int = DEFAULT_K,
+) -> dict[str, ExampleAsked]:
+    with _course_library(course, questions) as (library, class_ids):
+        return {
+            question.id: ask_example(
+                library,
+                class_ids[question.class_slug],
+                question.question,
+                generator=generator,
+                practice=practice,
+                k=k,
+            )
+            for question in questions
+        }
 
 
 def run_suite(

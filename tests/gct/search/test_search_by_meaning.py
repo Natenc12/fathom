@@ -353,6 +353,7 @@ def test_needs_the_model_a_library_from_before_282_is_searchable_by_meaning_afte
                     *schema.CONVERSATIONS,
                     schema.UNDERSTOOD_AS,
                     *schema.PICTURES,
+                    schema.WORKED_EXAMPLES,
                 )
             ),
         )

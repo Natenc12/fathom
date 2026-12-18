@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from gct.grounder.answer import GrounderResult
+    from gct.grounder.example import ExampleResult
 
 
 @dataclass(frozen=True)
@@ -21,5 +22,13 @@ class AskResult:
     result: GrounderResult
     retrieved: list[RetrievedChunk]
     retrieval_ran: bool = True
+    notice: str | None = None
+    understood_as: str | None = None
+
+
+@dataclass(frozen=True)
+class ExampleAsked:
+    result: ExampleResult
+    retrieved: list[RetrievedChunk]
     notice: str | None = None
     understood_as: str | None = None

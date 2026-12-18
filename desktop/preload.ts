@@ -3,6 +3,7 @@ import type {
 	AddClassView,
 	AskStage,
 	AskView,
+	CheckView,
 	bridgeName as sharedBridgeName,
 	Channels,
 	ClassesView,
@@ -35,6 +36,8 @@ const importProgress: Channels["importProgress"] = "tutor:import-progress";
 const askStage: Channels["askStage"] = "tutor:ask-stage";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
 const ask: Channels["ask"] = "tutor:ask";
+const askExample: Channels["askExample"] = "tutor:ask-example";
+const checkAnswer: Channels["checkAnswer"] = "tutor:check-answer";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
 const openSource: Channels["openSource"] = "tutor:open-source";
 const courseMap: Channels["courseMap"] = "tutor:course-map";
@@ -79,6 +82,10 @@ const bridge: TutorBridge = {
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
 	ask: (className, question, conversation) =>
 		ipcRenderer.invoke(ask, className, question, conversation) as Promise<AskView>,
+	askExample: (className, question, conversation, mode) =>
+		ipcRenderer.invoke(askExample, className, question, conversation, mode) as Promise<AskView>,
+	checkAnswer: (className, conversation, reply, answer) =>
+		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
 	showConversation: (className, conversation) =>
 		ipcRenderer.invoke(showConversation, className, conversation) as Promise<ConversationView>,
 	openSource: (className, passageId) =>

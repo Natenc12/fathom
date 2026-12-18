@@ -144,6 +144,7 @@ class Exchange:
     citations: tuple[SavedCitation, ...]
     answered_by: str
     understood_as: str | None = None
+    example: str | None = None
 
 
 @dataclass(frozen=True)
@@ -165,6 +166,7 @@ _OWNED_TABLES = (
     "messages",
     "citations",
     "understood_as",
+    "worked_examples",
     "page_pictures",
     "passage_marks",
     "document_pictures",
@@ -856,6 +858,11 @@ class Library:
                     "INSERT INTO understood_as (message_id, question) VALUES (?, ?)",
                     (message_id, exchange.understood_as),
                 )
+            if exchange.example is not None:
+                self._connection.execute(
+                    "INSERT INTO worked_examples (message_id, payload) VALUES (?, ?)",
+                    (message_id, exchange.example),
+                )
         return int(number)
 
     def _conversation_id(self, class_id: str, number: int) -> int:
@@ -896,8 +903,10 @@ class Library:
             conversation_id = self._conversation_id(class_id, number)
             messages = self._connection.execute(
                 "SELECT messages.id, asked_at, messages.question, state, answer, nothing_matched, "
-                "gaps, unchecked_because, answered_by, understood_as.question FROM messages "
+                "gaps, unchecked_because, answered_by, understood_as.question, "
+                "worked_examples.payload FROM messages "
                 "LEFT JOIN understood_as ON understood_as.message_id = messages.id "
+                "LEFT JOIN worked_examples ON worked_examples.message_id = messages.id "
                 "WHERE conversation_id = ? ORDER BY position",
                 (conversation_id,),
             ).fetchall()
@@ -925,6 +934,7 @@ class Library:
                 citations=tuple(citations.get(message_id, [])),
                 answered_by=answered_by,
                 understood_as=understood_as,
+                example=example,
             )
             for (
                 message_id,
@@ -937,6 +947,7 @@ class Library:
                 unchecked_because,
                 answered_by,
                 understood_as,
+                example,
             ) in messages
         ]
 

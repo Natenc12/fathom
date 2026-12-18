@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from datetime import datetime
 from typing import assert_never
 
-from gct.contracts import AskResult
+from gct.contracts import AskResult, ExampleAsked, RetrievedChunk
 from gct.grounder.answer import (
     ERROR_KIND_PROVIDER_TERMINAL,
     ERROR_KIND_PROVIDER_TRANSIENT,
@@ -20,6 +21,13 @@ from gct.grounder.answer import (
     ReportStage,
     answer,
 )
+from gct.grounder.example import (
+    Part,
+    Practice,
+    Worked,
+    practice_problem,
+    worked_example,
+)
 from gct.library import (
     Exchange,
     Library,
@@ -31,7 +39,7 @@ from gct.library import (
 )
 from gct.providers.base import Generation, TransientGenerationError
 from gct.search import DEFAULT_K, meaning
-from gct.search.combined import find
+from gct.search.combined import Found, find
 from gct.search.meaning import ModelLoader
 
 ERROR_KIND_UNKNOWN_CLASS: ErrorKind = "unknown_class"
@@ -44,6 +52,7 @@ UNUSABLE_REWRITE = (
 )
 
 _OWNER = "library"
+_SOLVED_PROBLEM_WORDS = "worked example solved problem solution steps answer"
 
 
 def ask(
@@ -86,6 +95,61 @@ def ask(
         notice=found.notice,
         understood_as=understood_as,
     )
+
+
+def ask_example(
+    library: Library,
+    class_id: str,
+    topic: str,
+    *,
+    generator: Generation,
+    practice: bool = False,
+    earlier: Sequence[Exchange] = (),
+    k: int = DEFAULT_K,
+    load_model: ModelLoader = meaning.load_model,
+    on_stage: ReportStage | None = None,
+) -> ExampleAsked:
+    understood_as: str | None = None
+    if earlier and not practice:
+        if on_stage is not None:
+            on_stage("reading", None)
+        rewritten = _rewrite(topic, earlier, generator)
+        if isinstance(rewritten, Failed):
+            return ExampleAsked(result=rewritten, retrieved=[])
+        understood_as = rewritten
+    searched = understood_as or topic
+    if on_stage is not None:
+        on_stage("searching", None)
+    try:
+        solved = find(
+            library,
+            class_id,
+            f"{searched} {_SOLVED_PROBLEM_WORDS}",
+            k=k,
+            load_model=load_model,
+        )
+        on_topic = find(library, class_id, searched, k=k, load_model=load_model)
+    except LibraryError as exc:
+        failed = Failed(GrounderError(_search_failure(exc), str(exc)))
+        return ExampleAsked(result=failed, retrieved=[], understood_as=understood_as)
+    passages = _merged(solved, on_topic)
+    make = practice_problem if practice else worked_example
+    return ExampleAsked(
+        result=make(searched, passages, generator=generator, on_stage=on_stage),
+        retrieved=passages,
+        notice=solved.notice,
+        understood_as=understood_as,
+    )
+
+
+def _merged(first: Found, second: Found) -> list[RetrievedChunk]:
+    seen: set[str] = set()
+    merged: list[RetrievedChunk] = []
+    for chunk in (*first.passages, *second.passages):
+        if chunk.chunk_id not in seen:
+            seen.add(chunk.chunk_id)
+            merged.append(chunk)
+    return merged
 
 
 def _rewrite(
@@ -156,6 +220,59 @@ def exchange(asked: AskResult, question: str, answered_by: str, asked_at: dateti
         answered_by=answered_by,
         understood_as=asked.understood_as,
     )
+
+
+def example_exchange(
+    asked: ExampleAsked, question: str, answered_by: str, asked_at: datetime
+) -> Exchange:
+    result = asked.result
+    match result:
+        case Worked() | Practice():
+            return Exchange(
+                asked_at=asked_at,
+                question=question,
+                state=result.state,
+                answer=result.problem.text,
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=tuple(
+                    SavedCitation(
+                        label=citation.label,
+                        file=citation.file,
+                        page_or_slide=citation.page_or_slide,
+                        passage_id=citation.chunk_id,
+                    )
+                    for citation in result.citations
+                ),
+                answered_by=answered_by,
+                understood_as=asked.understood_as,
+                example=json.dumps(_payload(result)),
+            )
+        case Refusal() | IntegrityFlagged():
+            plain = AskResult(
+                result=result,
+                retrieved=asked.retrieved,
+                notice=asked.notice,
+                understood_as=asked.understood_as,
+            )
+            return exchange(plain, question, answered_by, asked_at)
+        case Failed():
+            raise ValueError("A failed request has nothing to save")
+        case _:
+            assert_never(result)
+
+
+def _payload(result: Worked | Practice) -> dict[str, object]:
+    def part(each: Part) -> dict[str, object]:
+        return {"text": each.text, "labels": [c.label for c in each.citations]}
+
+    return {
+        "kind": result.kind,
+        "problem": part(result.problem),
+        "steps": [part(each) for each in result.steps],
+        "answer": part(result.answer),
+    }
 
 
 def _search_failure(exc: LibraryError) -> ErrorKind:

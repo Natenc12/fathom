@@ -60,6 +60,20 @@ export interface Citation {
 	pageOrSlide: number;
 }
 
+export interface ExamplePart {
+	text: string;
+	citations: number[];
+}
+
+export interface ExampleBody {
+	kind: "example" | "practice";
+	problem: ExamplePart;
+	steps: ExamplePart[];
+	answer: ExamplePart;
+}
+
+export type ExampleMode = "example" | "practice";
+
 export interface SavedReply {
 	question: string;
 	askedAt: string;
@@ -72,6 +86,7 @@ export interface SavedReply {
 	gaps: string[];
 	uncheckedBecause: string[];
 	answeredBy: string;
+	example: ExampleBody | null;
 }
 
 export type AskView =
@@ -89,6 +104,10 @@ export type AskView =
 			reply: SavedReply;
 			message: string;
 	  }
+	| Trouble;
+
+export type CheckView =
+	| { shown: "checked"; verdict: "correct" | "not yet"; feedback: string }
 	| Trouble;
 
 export type ConversationView =
@@ -210,6 +229,8 @@ export interface TutorBridge {
 	onAskStage: (listener: (stage: AskStage) => void) => void;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	ask: (className: string, question: string, conversation: number | null) => Promise<AskView>;
+	askExample: (className: string, question: string, conversation: number | null, mode: ExampleMode) => Promise<AskView>;
+	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;
 	openSource: (className: string, passageId: string) => Promise<SourceView>;
 	courseMap: (className: string) => Promise<MapView>;
