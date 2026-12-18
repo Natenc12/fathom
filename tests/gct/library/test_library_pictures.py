@@ -22,6 +22,8 @@ from pathlib import Path
 import pytest
 from PIL import Image
 from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
 from pptx.util import Inches
 from reportlab.pdfgen import canvas
 
@@ -224,6 +226,68 @@ def test_a_slide_picture_shows_the_slides_words(course, tmp_path: Path):
 
     assert text_band.getextrema()[0] < 100
     assert margin.getextrema() == (255, 255)
+
+
+def drawn_slide(path: Path) -> Image.Image:
+    drawn = drawing.draw_pages(path.read_bytes(), ".pptx", [1])
+    return decoded(drawn.pictures[0].image).convert("RGB")
+
+
+def near(found: tuple[int, int, int], wanted: tuple[int, int, int]) -> bool:
+    return max(abs(a - b) for a, b in zip(found, wanted, strict=True)) <= 8
+
+
+def at_inches(slide: Image.Image, x: float, y: float) -> tuple[int, int, int]:
+    scale = slide.width / 10
+    return slide.getpixel((round(x * scale), round(y * scale)))
+
+
+def test_a_slide_draws_its_shapes_as_they_are_and_leaves_out_ones_it_cannot_draw(tmp_path: Path):
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    oval = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(1), Inches(1), Inches(3), Inches(2))
+    arrow = slide.shapes.add_shape(
+        MSO_SHAPE.RIGHT_ARROW, Inches(5), Inches(1), Inches(4), Inches(2)
+    )
+    for shape in (oval, arrow):
+        shape.fill.solid()
+        shape.fill.fore_color.rgb = RGBColor(200, 30, 30)
+    deck.save(tmp_path / "shapes.pptx")
+
+    picture = drawn_slide(tmp_path / "shapes.pptx")
+
+    assert near(at_inches(picture, 2.5, 2.0), (200, 30, 30))
+    assert near(at_inches(picture, 1.05, 1.05), (255, 255, 255))
+    assert near(at_inches(picture, 7.0, 2.0), (255, 255, 255))
+
+
+def test_a_slide_takes_its_background_from_the_template_it_uses(tmp_path: Path):
+    deck = Presentation()
+    layout = deck.slide_layouts[6]
+    layout.background.fill.solid()
+    layout.background.fill.fore_color.rgb = RGBColor(18, 52, 86)
+    deck.slides.add_slide(layout)
+    deck.save(tmp_path / "template.pptx")
+
+    assert near(at_inches(drawn_slide(tmp_path / "template.pptx"), 5.0, 3.5), (18, 52, 86))
+
+
+def test_a_slide_draws_bullets_and_bold_words_for_a_body(tmp_path: Path):
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[1])
+    body = slide.placeholders[1]
+    body.text_frame.text = "Peak flow"
+    deck.save(tmp_path / "bullets.pptx")
+    plain = drawn_slide(tmp_path / "bullets.pptx")
+
+    slide.placeholders[1].text_frame.paragraphs[0].runs[0].font.bold = True
+    deck.save(tmp_path / "bold.pptx")
+    bold = drawn_slide(tmp_path / "bold.pptx")
+
+    left = body.left / 914_400
+    margin = plain.crop((round((left + 0.05) * 100), 150, round((left + 0.35) * 100), 200))
+    assert margin.convert("L").getextrema()[0] < 100
+    assert sum(bold.convert("L").histogram()[:128]) > sum(plain.convert("L").histogram()[:128])
 
 
 def test_the_source_reply_carries_the_picture_and_the_marks(tmp_path: Path):

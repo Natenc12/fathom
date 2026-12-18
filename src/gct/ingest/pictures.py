@@ -3,17 +3,21 @@ from __future__ import annotations
 import ctypes
 import io
 import unicodedata
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
 
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_raw
+from lxml import etree
 from PIL import Image, ImageDraw, ImageFont
 from pptx import Presentation
-from pptx.enum.shapes import MSO_SHAPE_TYPE, PP_PLACEHOLDER
+from pptx.enum.dml import MSO_COLOR_TYPE, MSO_FILL
+from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE, PP_PLACEHOLDER
 from pptx.enum.text import PP_ALIGN
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
+from pptx.oxml import parse_xml
 from pptx.shapes.graphfrm import GraphicFrame
 
 PICTURE_WIDTH = 1000
@@ -29,6 +33,39 @@ _FONT_FILES = (
     "/System/Library/Fonts/Helvetica.ttc",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
 )
+_BOLD_FONT_FILES = (
+    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+)
+_THEME_SLOTS = {"bg1": "lt1", "tx1": "dk1", "bg2": "lt2", "tx2": "dk2"}
+_THEME_NAMES = {
+    "background1": "bg1",
+    "background2": "bg2",
+    "text1": "tx1",
+    "text2": "tx2",
+    "dark1": "dk1",
+    "dark2": "dk2",
+    "light1": "lt1",
+    "light2": "lt2",
+    "hyperlink": "hlink",
+    "followedhyperlink": "folHlink",
+}
+_GEOMETRIES = {
+    MSO_SHAPE.OVAL: "ellipse",
+    MSO_SHAPE.FLOWCHART_CONNECTOR: "ellipse",
+    MSO_SHAPE.ROUNDED_RECTANGLE: "rounded",
+    MSO_SHAPE.FLOWCHART_ALTERNATE_PROCESS: "rounded",
+    MSO_SHAPE.RECTANGLE: "rectangle",
+    MSO_SHAPE.FLOWCHART_PROCESS: "rectangle",
+    MSO_SHAPE.ISOSCELES_TRIANGLE: "triangle",
+    MSO_SHAPE.DIAMOND: "diamond",
+    MSO_SHAPE.FLOWCHART_DECISION: "diamond",
+}
+_ALIGNMENTS = {"ctr": PP_ALIGN.CENTER, "r": PP_ALIGN.RIGHT, "l": PP_ALIGN.LEFT}
+_ROUNDING = 0.17
+_LEVEL_INDENT = 1.6
+_BULLET_INDENT = 0.9
+_BULLET_GAP = 0.9
 _LINE_GAP_MAX_FRACTION = 0.5
 _COLUMN_GAP_HEIGHTS = 3.0
 
@@ -242,14 +279,15 @@ def _same_line(line: Sequence[float], x0: float, y0: float, x1: float, y1: float
 
 
 @cache
-def _font_file() -> str | None:
-    return next((file for file in _FONT_FILES if Path(file).is_file()), None)
+def _font_file(bold: bool) -> str | None:
+    files = _BOLD_FONT_FILES if bold else _FONT_FILES
+    return next((file for file in files if Path(file).is_file()), None)
 
 
 @cache
-def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     size = max(6, size)
-    file = _font_file()
+    file = _font_file(bold) or _font_file(False)
     if file is not None:
         try:
             return ImageFont.truetype(file, size)
@@ -264,6 +302,7 @@ class _Frame:
     dy: float
     sx: float
     sy: float
+    palette: Mapping[str, tuple[int, int, int]] = field(default_factory=dict)
 
     def box(
         self, left: int, top: int, width: int, height: int
@@ -271,6 +310,77 @@ class _Frame:
         x0 = self.dx + left * self.sx
         y0 = self.dy + top * self.sy
         return x0, y0, x0 + width * self.sx, y0 + height * self.sy
+
+    def point(self, x: int, y: int) -> tuple[float, float]:
+        return self.dx + x * self.sx, self.dy + y * self.sy
+
+
+def _theme_palette(master) -> dict[str, tuple[int, int, int]]:
+    try:
+        theme = master.part.part_related_by(RT.THEME)
+        slots = parse_xml(theme.blob).xpath(".//a:clrScheme/*")
+        palette = {}
+        for slot in slots:
+            inner = slot[0]
+            value = inner.get("lastClr") or inner.get("val")
+            palette[etree.QName(slot).localname] = _hex(value)
+        return palette
+    except Exception:
+        return {}
+
+
+def _hex(value: str | None) -> tuple[int, int, int]:
+    if value is None or len(value) != 6:
+        raise ValueError(value)
+    return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
+
+
+def _slot(name: str) -> str:
+    return _THEME_SLOTS.get(name, name)
+
+
+def _shade(colour: tuple[int, int, int], brightness: float) -> tuple[int, int, int]:
+    target = 255 if brightness > 0 else 0
+    amount = min(1.0, abs(brightness))
+    red, green, blue = (round(part + (target - part) * amount) for part in colour)
+    return red, green, blue
+
+
+def _colour(color, palette: Mapping[str, tuple[int, int, int]]) -> tuple[int, int, int] | None:
+    try:
+        if color.type == MSO_COLOR_TYPE.RGB:
+            return tuple(color.rgb)
+        if color.type == MSO_COLOR_TYPE.SCHEME:
+            name = color.theme_color.name.lower().replace("_", "")
+            resolved = palette.get(_slot(_THEME_NAMES.get(name, name)))
+            if resolved is not None and color.brightness:
+                return _shade(resolved, color.brightness)
+            return resolved
+    except AttributeError, TypeError, ValueError:
+        return None
+    return None
+
+
+def _fill_colour(fill, palette: Mapping[str, tuple[int, int, int]]):
+    try:
+        return _colour(fill.fore_color, palette) if fill.type == MSO_FILL.SOLID else None
+    except AttributeError, TypeError, ValueError:
+        return None
+
+
+def _background(part, palette: Mapping[str, tuple[int, int, int]]):
+    element = part._element.cSld.bg
+    if element is None:
+        return None
+    for name in element.xpath("./p:bgRef/*/@val"):
+        resolved = palette.get(_slot(name))
+        if resolved is not None:
+            return resolved
+        try:
+            return _hex(name)
+        except ValueError:
+            continue
+    return _fill_colour(part.background.fill, palette)
 
 
 def _draw_slides(original: bytes, pages: Sequence[int]) -> list[PagePicture]:
@@ -292,11 +402,26 @@ def _draw_slides(original: bytes, pages: Sequence[int]) -> list[PagePicture]:
 
 
 def _paint_slide(image: Image.Image, slide, frame: _Frame) -> None:
+    layout = slide.slide_layout
+    master = layout.slide_master
+    frame = replace(frame, palette=_theme_palette(master))
     draw = ImageDraw.Draw(image)
-    colour = _fill_colour(slide.background.fill) if slide.background is not None else None
-    if colour is not None:
-        draw.rectangle((0, 0, image.width, image.height), fill=colour)
+    for part in (slide, layout, master):
+        colour = _background(part, frame.palette)
+        if colour is not None:
+            draw.rectangle((0, 0, image.width, image.height), fill=colour)
+            break
+    shows_template = slide._element.get("showMasterSp") != "0"
+    shows_master = shows_template and layout._element.get("showMasterSp") != "0"
+    if shows_master:
+        _paint_shapes(image, draw, _decorations(master), frame)
+    if shows_template:
+        _paint_shapes(image, draw, _decorations(layout), frame)
     _paint_shapes(image, draw, slide.shapes, frame)
+
+
+def _decorations(part) -> list:
+    return [shape for shape in part.shapes if not shape.is_placeholder]
 
 
 def _paint_shapes(image: Image.Image, draw: ImageDraw.ImageDraw, shapes, frame: _Frame) -> None:
@@ -311,11 +436,15 @@ def _paint_shape(image: Image.Image, draw: ImageDraw.ImageDraw, shape, frame: _F
     if shape.left is None or shape.top is None or shape.width is None or shape.height is None:
         return
     x0, y0, x1, y1 = frame.box(shape.left, shape.top, shape.width, shape.height)
-    if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+    kind = shape.shape_type
+    if kind == MSO_SHAPE_TYPE.GROUP:
         _paint_group(image, draw, shape, frame)
         return
-    if shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
+    if kind == MSO_SHAPE_TYPE.PICTURE:
         _paste_picture(image, shape, (x0, y0, x1, y1))
+        return
+    if kind == MSO_SHAPE_TYPE.LINE:
+        _paint_connector(draw, shape, frame)
         return
     if getattr(shape, "has_table", False):
         _paint_table(draw, shape, (x0, y0, x1, y1), frame)
@@ -326,12 +455,68 @@ def _paint_shape(image: Image.Image, draw: ImageDraw.ImageDraw, shape, frame: _F
     if isinstance(shape, GraphicFrame):
         _paint_placeholder(draw, (x0, y0, x1, y1), "Diagram")
         return
-    colour = _fill_colour(shape.fill) if hasattr(shape, "fill") else None
-    outline = _line_colour(shape)
-    if colour is not None or outline is not None:
-        draw.rectangle((x0, y0, x1, y1), fill=colour, outline=outline)
+    _paint_geometry(draw, shape, (x0, y0, x1, y1), frame)
     if shape.has_text_frame:
         _paint_text(draw, shape, (x0, y0, x1, y1), frame)
+
+
+def _geometry(shape) -> str | None:
+    try:
+        return _GEOMETRIES.get(shape.auto_shape_type)
+    except AttributeError, KeyError, ValueError:
+        return "rectangle"
+
+
+def _paint_geometry(
+    draw: ImageDraw.ImageDraw, shape, box: tuple[float, float, float, float], frame: _Frame
+) -> None:
+    kind = _geometry(shape)
+    if kind is None or not hasattr(shape, "fill"):
+        return
+    fill = _fill_colour(shape.fill, frame.palette)
+    outline = _line_colour(shape, frame)
+    if fill is None and outline is None:
+        return
+    width = _line_width(shape, frame) if outline is not None else 0
+    x0, y0, x1, y1 = box
+    if kind == "ellipse":
+        draw.ellipse(box, fill=fill, outline=outline, width=width)
+    elif kind == "rounded":
+        draw.rounded_rectangle(
+            box, radius=min(x1 - x0, y1 - y0) * _ROUNDING, fill=fill, outline=outline, width=width
+        )
+    elif kind == "triangle":
+        draw.polygon(
+            [((x0 + x1) / 2, y0), (x1, y1), (x0, y1)], fill=fill, outline=outline, width=width
+        )
+    elif kind == "diamond":
+        middle = ((x0 + x1) / 2, (y0 + y1) / 2)
+        draw.polygon(
+            [(middle[0], y0), (x1, middle[1]), (middle[0], y1), (x0, middle[1])],
+            fill=fill,
+            outline=outline,
+            width=width,
+        )
+    else:
+        draw.rectangle(box, fill=fill, outline=outline, width=width)
+
+
+def _paint_connector(draw: ImageDraw.ImageDraw, shape, frame: _Frame) -> None:
+    colour = _line_colour(shape, frame)
+    if colour is None:
+        return
+    draw.line(
+        [frame.point(shape.begin_x, shape.begin_y), frame.point(shape.end_x, shape.end_y)],
+        fill=colour,
+        width=_line_width(shape, frame),
+    )
+
+
+def _line_width(shape, frame: _Frame) -> int:
+    try:
+        return max(1, round(shape.line.width * frame.sx))
+    except AttributeError, TypeError:
+        return 1
 
 
 def _paint_group(image: Image.Image, draw: ImageDraw.ImageDraw, group, frame: _Frame) -> None:
@@ -344,7 +529,9 @@ def _paint_group(image: Image.Image, draw: ImageDraw.ImageDraw, group, frame: _F
     x0, y0, x1, y1 = frame.box(group.left, group.top, group.width, group.height)
     sx = (x1 - x0) / child_width
     sy = (y1 - y0) / child_height
-    inner = _Frame(x0 - properties.chOff.x * sx, y0 - properties.chOff.y * sy, sx, sy)
+    inner = _Frame(
+        x0 - properties.chOff.x * sx, y0 - properties.chOff.y * sy, sx, sy, frame.palette
+    )
     _paint_shapes(image, draw, group.shapes, inner)
 
 
@@ -389,18 +576,59 @@ def _paint_table(
             if cell.is_spanned:
                 continue
             cell_box = (column_edges[at], y, column_edges[at + 1], row_bottom)
-            colour = _fill_colour(cell.fill)
-            draw.rectangle(cell_box, fill=colour, outline=_LINE_COLOUR)
+            draw.rectangle(
+                cell_box, fill=_fill_colour(cell.fill, frame.palette), outline=_LINE_COLOUR
+            )
             _paint_frame_text(draw, cell.text_frame, cell_box, frame, 12, inset=4)
         y = row_bottom
+
+
+def _lineage(shape) -> Iterator:
+    while shape is not None:
+        yield shape
+        shape = getattr(shape, "_base_placeholder", None)
+
+
+def _inherited(shape, path: str) -> str | None:
+    for each in _lineage(shape):
+        found = each._element.xpath(path)
+        if found:
+            return str(found[0])
+    return None
 
 
 def _paint_text(
     draw: ImageDraw.ImageDraw, shape, box: tuple[float, float, float, float], frame: _Frame
 ) -> None:
-    placeholder = shape.is_placeholder and shape.placeholder_format.type
-    default = 32 if placeholder in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE) else 18
-    _paint_frame_text(draw, shape.text_frame, box, frame, default, inset=7)
+    placeholder = shape.placeholder_format.type if shape.is_placeholder else None
+    title = placeholder in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
+    drawn_shape = placeholder is None and shape.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE
+    _paint_frame_text(
+        draw,
+        shape.text_frame,
+        box,
+        frame,
+        32 if title else 18,
+        inset=7,
+        shape=shape,
+        bulleted=placeholder in (PP_PLACEHOLDER.BODY, PP_PLACEHOLDER.OBJECT),
+        centred=drawn_shape
+        or placeholder in (PP_PLACEHOLDER.CENTER_TITLE, PP_PLACEHOLDER.SUBTITLE),
+        middle=drawn_shape,
+    )
+
+
+@dataclass(frozen=True)
+class _Line:
+    text: str
+    top: float
+    height: float
+    size: int
+    bold: bool
+    colour: tuple[int, int, int]
+    alignment: object
+    indent: float
+    bullet: str | None
 
 
 def _paint_frame_text(
@@ -411,6 +639,10 @@ def _paint_frame_text(
     default_points: float,
     *,
     inset: float,
+    shape=None,
+    bulleted: bool = False,
+    centred: bool = False,
+    middle: bool = False,
 ) -> None:
     paragraphs = [(each, "".join(run.text for run in each.runs)) for each in text_frame.paragraphs]
     if not any(text for _, text in paragraphs):
@@ -419,38 +651,121 @@ def _paint_frame_text(
     available = box[3] - box[1] - 2 * inset
     shrink = 1.0
     while True:
-        laid = _layout(paragraphs, width, frame.sx * _EMU_PER_POINT * shrink, default_points)
-        used = laid[-1][1] + laid[-1][2] if laid else 0
+        laid = _layout(
+            paragraphs,
+            width,
+            frame.sx * _EMU_PER_POINT * shrink,
+            default_points,
+            frame.palette,
+            shape,
+            bulleted,
+            centred,
+        )
+        used = laid[-1].top + laid[-1].height if laid else 0
         if used <= available or shrink < 0.3:
             break
         shrink *= 0.9
-    for text, top, _, size, colour, alignment in laid:
-        line_width = draw.textlength(text, font=_font(size))
-        left = box[0] + inset
-        if alignment == PP_ALIGN.CENTER:
-            left += (width - line_width) / 2
-        elif alignment == PP_ALIGN.RIGHT:
-            left += width - line_width
-        draw.text((left, box[1] + inset + top), text, fill=colour, font=_font(size))
+    anchor = _inherited(shape, "./p:txBody/a:bodyPr/@anchor") if shape is not None else None
+    drop = {"ctr": (available - used) / 2, "b": available - used}.get(
+        anchor or ("ctr" if middle else "t"), 0.0
+    )
+    for line in laid:
+        font = _font(line.size, line.bold)
+        left = box[0] + inset + line.indent
+        room = width - line.indent
+        line_width = draw.textlength(line.text, font=font)
+        if line.alignment == PP_ALIGN.CENTER:
+            left += (room - line_width) / 2
+        elif line.alignment == PP_ALIGN.RIGHT:
+            left += room - line_width
+        top = box[1] + inset + max(0.0, drop) + line.top
+        draw.text((left, top), line.text, fill=line.colour, font=font)
+        if line.bullet is not None:
+            draw.text(
+                (box[0] + inset + line.indent - line.size * _BULLET_GAP, top),
+                line.bullet,
+                fill=line.colour,
+                font=font,
+            )
 
 
-def _layout(paragraphs, width: float, pixels_per_point: float, default_points: float):
-    lines = []
+def _alignment(paragraph, shape, level: int, centred: bool):
+    if paragraph.alignment is not None:
+        return paragraph.alignment
+    if shape is not None:
+        inherited = _inherited(shape, f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr/@algn")
+        if inherited is not None:
+            return _ALIGNMENTS.get(inherited)
+    return PP_ALIGN.CENTER if centred else None
+
+
+def _bullet(paragraph, shape, level: int, bulleted: bool) -> str | None:
+    properties = paragraph._p.pPr
+    if properties is not None:
+        if properties.xpath("./a:buNone"):
+            return None
+        marks = properties.xpath("./a:buChar/@char")
+        if marks:
+            return str(marks[0])
+        if properties.xpath("./a:buAutoNum"):
+            return "•"
+    if shape is not None:
+        steps = f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr"
+        if _inherited(shape, f"{steps}/a:buNone") is not None:
+            return None
+        mark = _inherited(shape, f"{steps}/a:buChar/@char")
+        if mark is not None:
+            return mark
+    return "•" if bulleted else None
+
+
+def _layout(
+    paragraphs,
+    width: float,
+    pixels_per_point: float,
+    default_points: float,
+    palette: Mapping[str, tuple[int, int, int]],
+    shape,
+    bulleted: bool,
+    centred: bool,
+) -> list[_Line]:
+    lines: list[_Line] = []
     top = 0.0
     for paragraph, text in paragraphs:
         run = paragraph.runs[0] if paragraph.runs else None
-        points = (
-            run.font.size.pt if run is not None and run.font.size is not None else default_points
-        )
+        level = min(paragraph.level, 8)
+        points = default_points
+        if run is not None and run.font.size is not None:
+            points = run.font.size.pt
+        elif shape is not None:
+            inherited = _inherited(shape, f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr/a:defRPr/@sz")
+            if inherited is not None:
+                points = int(inherited) / 100
         size = max(6, round(points * pixels_per_point))
-        colour = _run_colour(run)
-        font = _font(size)
+        bold = bool(run is not None and run.font.bold)
+        colour = _run_colour(run, palette)
+        font = _font(size, bold)
         line_height = size * 1.25
         if not text:
             top += line_height
             continue
-        for wrapped in _wrap(text, font, width):
-            lines.append((wrapped, top, line_height, size, colour, paragraph.alignment))
+        bullet = _bullet(paragraph, shape, level, bulleted)
+        indent = level * size * _LEVEL_INDENT + (size * _BULLET_INDENT if bullet else 0.0)
+        alignment = _alignment(paragraph, shape, level, centred)
+        for number, wrapped in enumerate(_wrap(text, font, width - indent)):
+            lines.append(
+                _Line(
+                    wrapped,
+                    top,
+                    line_height,
+                    size,
+                    bold,
+                    colour,
+                    alignment,
+                    indent,
+                    bullet if number == 0 else None,
+                )
+            )
             top += line_height
     return lines
 
@@ -468,25 +783,17 @@ def _wrap(text: str, font, width: float) -> Iterator[str]:
         yield line
 
 
-def _run_colour(run) -> tuple[int, int, int]:
-    try:
-        if run is not None and run.font.color.type is not None:
-            return tuple(run.font.color.rgb)
-    except AttributeError, ValueError:
-        pass
+def _run_colour(run, palette: Mapping[str, tuple[int, int, int]]) -> tuple[int, int, int]:
+    if run is not None:
+        found = _colour(run.font.color, palette)
+        if found is not None:
+            return found
     return _TEXT_COLOUR
 
 
-def _fill_colour(fill) -> tuple[int, int, int] | None:
-    try:
-        return tuple(fill.fore_color.rgb) if fill.type == 1 else None
-    except AttributeError, TypeError, ValueError:
-        return None
-
-
-def _line_colour(shape) -> tuple[int, int, int] | None:
+def _line_colour(shape, frame: _Frame) -> tuple[int, int, int] | None:
     try:
         line = shape.line
-        return tuple(line.color.rgb) if line.fill.type == 1 else None
+        return _colour(line.color, frame.palette) if line.fill.type == MSO_FILL.SOLID else None
     except AttributeError, TypeError, ValueError:
         return None
