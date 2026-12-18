@@ -370,6 +370,7 @@ test("ask: the waiting line names the stage the helper reports, counts its citat
 	const asking = ask(inHydrology, "What is base flow?").workspace;
 	assert.equal(waitingLine(asking), "Looking through your 2 files…");
 
+	assert.equal(waitingLine(run(asking, { kind: "stage", stage: { stage: "reading" } }).workspace), "Reading your follow-up…");
 	const writing = run(asking, { kind: "stage", stage: { stage: "writing" } }).workspace;
 	assert.equal(waitingLine(writing), "Writing the answer…");
 	const checking = run(writing, { kind: "stage", stage: { stage: "checking", citations: 2 } }).workspace;

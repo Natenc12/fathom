@@ -439,6 +439,7 @@ test("an ask passes on each stage the helper reports, the checking stage with it
 	const [sent] = helper.sent;
 	assert.ok(sent);
 	const progress = { id: 1, type: "progress", step: "ask" };
+	sent.progress({ ...progress, stage: "reading", citations: null });
 	sent.progress({ ...progress, stage: "searching", citations: null });
 	sent.progress({ ...progress, stage: "writing", citations: null });
 	sent.progress({ ...progress, stage: "checking", citations: 2 });
@@ -448,7 +449,7 @@ test("an ask passes on each stage the helper reports, the checking stage with it
 	helper.answer(0, false, {}, "ERROR: no answer.");
 	await asked;
 
-	assert.deepEqual(stages, [{ stage: "searching" }, { stage: "writing" }, { stage: "checking", citations: 2 }]);
+	assert.deepEqual(stages, [{ stage: "reading" }, { stage: "searching" }, { stage: "writing" }, { stage: "checking", citations: 2 }]);
 });
 
 test("an answered ask comes back with its class, conversation, notice and numbered citations with passage IDs", async () => {

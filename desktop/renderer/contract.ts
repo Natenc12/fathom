@@ -45,6 +45,7 @@ export type ConversationsView =
 	| Trouble;
 
 export type AskStage =
+	| { stage: "reading" }
 	| { stage: "searching" }
 	| { stage: "writing" }
 	| { stage: "checking"; citations: number | null };

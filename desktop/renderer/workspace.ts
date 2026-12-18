@@ -197,6 +197,8 @@ export function waitingLine(now: Workspace, className: string): string {
 		return "Still working…";
 	}
 	switch (asking.stage.stage) {
+		case "reading":
+			return "Reading your follow-up…";
 		case "searching": {
 			const files = filesOf(now, className).length;
 			return files === 0 ? "Looking through your files…" : `Looking through your ${counted(files, "file")}…`;

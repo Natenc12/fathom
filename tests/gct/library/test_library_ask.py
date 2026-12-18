@@ -338,6 +338,41 @@ def test_a_follow_up_is_searched_and_answered_as_rewritten_and_the_answer_step_s
     assert [(c.file, c.page_or_slide) for c in asked.result.citations] == [("lecture-03.pdf", 2)]
 
 
+def test_a_follow_up_reports_reading_before_the_rewrite_and_searching_after_it(
+    library: Library, classes: tuple[str, str]
+):
+    """Task intent (captain's choice): the line must not say searching while Claude rewrites."""
+    hydrology, _ = classes
+    generator = Rewriting("Where is groundwater recharge slow?")
+    seen: list[tuple[str, int]] = []
+
+    ask(
+        library,
+        hydrology,
+        "Where is that slow?",
+        generator=generator,
+        earlier=[_earlier("What is groundwater recharge?")],
+        on_stage=lambda stage, count: seen.append((stage, len(generator.sent))),
+    )
+
+    assert seen == [("reading", 0), ("searching", 1), ("writing", 1), ("checking", 2)]
+
+
+def test_a_first_question_never_reports_reading(library: Library, classes: tuple[str, str]):
+    hydrology, _ = classes
+    seen: list[str] = []
+
+    ask(
+        library,
+        hydrology,
+        "What is base flow?",
+        generator=Rewriting("unused"),
+        on_stage=lambda stage, count: seen.append(stage),
+    )
+
+    assert seen[:2] == ["searching", "writing"]
+
+
 def test_no_earlier_questions_means_no_rewrite_and_one_call(
     library: Library, classes: tuple[str, str]
 ):

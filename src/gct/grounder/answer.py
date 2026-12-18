@@ -11,7 +11,7 @@ from gct.providers.base import Generation, Message, TransientGenerationError
 
 MAX_GENERATION_ATTEMPTS = 2
 
-type Stage = Literal["searching", "writing", "checking"]
+type Stage = Literal["reading", "searching", "writing", "checking"]
 type ReportStage = Callable[[Stage, int | None], None]
 
 type ErrorKind = Literal[

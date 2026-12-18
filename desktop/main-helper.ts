@@ -356,7 +356,7 @@ function askStage(progress: Progress): AskStage | undefined {
 	if (step !== "ask") {
 		return undefined;
 	}
-	if (stage === "searching" || stage === "writing") {
+	if (stage === "reading" || stage === "searching" || stage === "writing") {
 		return { stage };
 	}
 	if (stage === "checking" && (citations === null || isWholeNumber(citations))) {

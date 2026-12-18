@@ -58,15 +58,17 @@ def ask(
     load_model: ModelLoader = meaning.load_model,
     on_stage: ReportStage | None = None,
 ) -> AskResult:
-    if on_stage is not None:
-        on_stage("searching", None)
     understood_as: str | None = None
     if earlier:
+        if on_stage is not None:
+            on_stage("reading", None)
         rewritten = _rewrite(question, earlier, generator)
         if isinstance(rewritten, Failed):
             return AskResult(result=rewritten, retrieved=[], retrieval_ran=False)
         understood_as = rewritten
     searched = understood_as or question
+    if on_stage is not None:
+        on_stage("searching", None)
     try:
         found = find(
             library, class_id, searched, k=k, document_id=document_id, load_model=load_model
