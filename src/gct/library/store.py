@@ -594,6 +594,33 @@ class Library:
             raise UnknownDocumentError("That document is not in this class; refresh the list.")
         return [Page(*row) for row in rows]
 
+    def page_passages(self, class_id: str) -> dict[str, dict[int, str]]:
+        with self._reading("The pages could not be read"):
+            rows = self._connection.execute(
+                "SELECT passages.document_id, passages.page_or_slide, passages.stable_id, "
+                "min(passages.ordinal) FROM passages JOIN documents "
+                "ON documents.id = passages.document_id WHERE documents.class_id = ? "
+                "GROUP BY passages.document_id, passages.page_or_slide",
+                (class_id,),
+            ).fetchall()
+        found: dict[str, dict[int, str]] = {}
+        for document_id, page, stable_id, _ in rows:
+            found.setdefault(document_id, {})[page] = stable_id
+        return found
+
+    def cited_pages(self, class_id: str) -> list[tuple[str, int, int]]:
+        with self._reading("The citations could not be read"):
+            self._refuse_unknown_class(class_id)
+            rows = self._connection.execute(
+                "SELECT DISTINCT citations.file, citations.page_or_slide, messages.id "
+                "FROM citations JOIN messages ON messages.id = citations.message_id "
+                "JOIN conversations ON conversations.id = messages.conversation_id "
+                "WHERE conversations.class_id = ? ORDER BY messages.id, citations.file, "
+                "citations.page_or_slide",
+                (class_id,),
+            ).fetchall()
+        return [(file, page, message) for file, page, message in rows]
+
     def delete_document(self, class_id: str, document_id: str) -> None:
         with self._transaction("The document was not deleted"):
             cursor = self._connection.execute(

@@ -14,14 +14,21 @@ import type {
 	Look,
 	LookChoice,
 	LookView,
+	MapFile,
+	MapLink,
+	MapTopic,
+	MapView,
 	SavedReply,
 	SourceView,
 	StatusView,
+	Thumbnail,
+	ThumbnailsView,
+	Unit,
 } from "./contract.ts";
 import { rank } from "./palette.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
 
-export type Tab = "ask" | "files";
+export type Tab = "ask" | "files" | "map";
 
 export type Request =
 	| { call: "listClasses" }
@@ -34,6 +41,8 @@ export type Request =
 	| { call: "ask"; className: string; question: string; conversation: number | null }
 	| { call: "openSource"; className: string; passageId: string }
 	| { call: "peekSource"; className: string; passageId: string }
+	| { call: "courseMap"; className: string; ticket: number }
+	| { call: "thumbnails"; className: string; file: string; pages: number[] }
 	| { call: "copy"; text: string; reply: number }
 	| { call: "look" }
 	| { call: "setLook"; choice: LookChoice }
@@ -82,6 +91,11 @@ export type Message =
 	| { kind: "peeked"; view: SourceView }
 	| { kind: "listed"; className: string; ticket: number; view: ConversationsView }
 	| { kind: "shown"; className: string; ticket: number; view: ConversationView }
+	| { kind: "mapped"; className: string; ticket: number; view: MapView }
+	| { kind: "thumbed"; view: ThumbnailsView }
+	| { kind: "topic"; id: string }
+	| { kind: "sits"; reply: number }
+	| { kind: "openPage"; file: string; unit: Unit; page: number; passage: string }
 	| { kind: "stopped"; message: string }
 	| { kind: "listen" }
 	| { kind: "unlisten" }
@@ -117,6 +131,11 @@ export interface Place {
 	citation: Citation;
 }
 
+export interface Mapping {
+	newest: number;
+	view: MapView | undefined;
+}
+
 export interface Palette {
 	query: string;
 	selected: number;
@@ -142,6 +161,9 @@ export interface Workspace {
 	peeks: Readonly<Record<string, SourceView>>;
 	talks: Readonly<Record<string, Talk>>;
 	lists: Readonly<Record<string, Listing>>;
+	maps: Readonly<Record<string, Mapping>>;
+	topics: Readonly<Record<string, string>>;
+	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
 	asking: { className: string; question: string; stage: AskStage; late: boolean } | undefined;
 	failedAsk: { className: string; question: string; message: string } | undefined;
@@ -176,6 +198,9 @@ export const opening: Workspace = {
 	peeks: {},
 	talks: {},
 	lists: {},
+	maps: {},
+	topics: {},
+	thumbs: {},
 	ticket: 0,
 	asking: undefined,
 	failedAsk: undefined,
@@ -317,7 +342,8 @@ function answered(now: Workspace, view: AskView): Step {
 	}
 	const said = { reply: view.reply, unsaved: null };
 	const step = listing({ ...withReply(now, view.className, view.conversation, said), asking: undefined, note }, view.className);
-	return { workspace: step.workspace, requests: [...(step.requests ?? []), ...peeksFor(now, view.className, [view.reply])] };
+	const withMap = together(step, mapping(step.workspace, view.className));
+	return { workspace: withMap.workspace, requests: [...(withMap.requests ?? []), ...peeksFor(now, view.className, [view.reply])] };
 }
 
 function shown(now: Workspace, className: string, ticket: number, view: ConversationView): Step {
@@ -331,7 +357,9 @@ function shown(now: Workspace, className: string, ticket: number, view: Conversa
 			: { ...talk, opening: undefined, failed: view.message };
 	const trouble = view.shown === "stopped" ? view.message : now.trouble;
 	const replies = view.shown === "conversation" ? view.replies : [];
-	return { workspace: { ...now, trouble, talks: { ...now.talks, [className]: opened } }, requests: peeksFor(now, className, replies) };
+	const cites = replies.some((reply) => reply.citations.length > 0);
+	const step: Step = { workspace: { ...now, trouble, talks: { ...now.talks, [className]: opened } }, requests: peeksFor(now, className, replies) };
+	return cites && now.maps[className] === undefined ? together(step, mapping(step.workspace, className)) : step;
 }
 
 function opened(now: Workspace, view: SourceView): Workspace {
@@ -349,6 +377,78 @@ export function classNamed(now: Workspace): string[] {
 
 export function filesOf(now: Workspace, className: string): { filename: string; length: string }[] {
 	return now.classes?.shown === "classes" ? (now.classes.classes.find((each) => each.name === className)?.files ?? []) : [];
+}
+
+export function mapOf(now: Workspace, className: string): { files: MapFile[]; links: MapLink[] } | undefined {
+	const view = now.maps[className]?.view;
+	return view?.shown === "map" ? { files: view.files, links: view.links } : undefined;
+}
+
+export interface Placed {
+	file: MapFile;
+	topic: MapTopic;
+}
+
+export function topicsOf(now: Workspace, className: string): Placed[] {
+	return (mapOf(now, className)?.files ?? []).flatMap((file) => file.topics.map((topic) => ({ file, topic })));
+}
+
+export function topicNamed(now: Workspace, className: string, id: string | undefined): Placed | undefined {
+	return id === undefined ? undefined : topicsOf(now, className).find((each) => each.topic.id === id);
+}
+
+export function topicAt(now: Workspace, className: string, file: string, page: number): Placed | undefined {
+	return topicsOf(now, className).find((each) => each.file.filename === file && each.topic.pages.some((one) => one.page === page));
+}
+
+export function chosenTopic(now: Workspace, className: string): Placed | undefined {
+	const all = topicsOf(now, className);
+	return topicNamed(now, className, now.topics[className]) ?? all.find((each) => each.topic.questions > 0) ?? all[0];
+}
+
+export function sitsAt(now: Workspace, className: string, reply: SavedReply): Placed | undefined {
+	for (const citation of reply.citations) {
+		const found = topicAt(now, className, citation.file, citation.pageOrSlide);
+		if (found !== undefined) {
+			return found;
+		}
+	}
+	return undefined;
+}
+
+export function topicProgress(topic: MapTopic): number {
+	return topic.pages.length === 0 ? 0 : topic.pagesCited / topic.pages.length;
+}
+
+export function fileProgress(file: MapFile): number {
+	return file.topics.length === 0 ? 0 : file.topics.filter((topic) => topic.questions > 0).length / file.topics.length;
+}
+
+export function thumbKey(className: string, file: string, page: number): string {
+	return `${className}\u0000${file}\u0000${String(page)}`;
+}
+
+export const shownThumbnails = 12;
+
+function wantedThumbnails(now: Workspace, className: string, placed: Placed | undefined): Request[] {
+	if (placed === undefined) {
+		return [];
+	}
+	const pages = placed.topic.pages
+		.slice(0, shownThumbnails)
+		.map((each) => each.page)
+		.filter((page) => now.thumbs[thumbKey(className, placed.file.filename, page)] === undefined);
+	return pages.length === 0 ? [] : [{ call: "thumbnails", className, file: placed.file.filename, pages }];
+}
+
+function mapping(now: Workspace, className: string): Step {
+	const ticket = (now.maps[className]?.newest ?? 0) + 1;
+	const maps = { ...now.maps, [className]: { newest: ticket, view: now.maps[className]?.view } };
+	return { workspace: { ...now, maps }, requests: [{ call: "courseMap", className, ticket }] };
+}
+
+function together(first: Step, then: Step): Step {
+	return { workspace: then.workspace, requests: [...(first.requests ?? []), ...(then.requests ?? [])] };
 }
 
 export function chatsOf(now: Workspace, className: string): { number: number; firstQuestion: string; questions: number }[] {
@@ -406,6 +506,7 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 					{ label: "Add files", hint: here, message: { kind: "add" } satisfies Message },
 					{ label: "Ask", hint: "Tab", message: { kind: "tab", tab: "ask" } satisfies Message },
 					{ label: "Files", hint: "Tab", message: { kind: "tab", tab: "files" } satisfies Message },
+					{ label: "Map", hint: "Tab", message: { kind: "tab", tab: "map" } satisfies Message },
 				]),
 		{ label: "Show or hide sidebar", hint: "View", message: { kind: "sidebar" } },
 	];
@@ -464,7 +565,7 @@ const commandMessages: Record<Command, Message | undefined> = {
 	"tab-ask": { kind: "tab", tab: "ask" },
 	"tab-files": { kind: "tab", tab: "files" },
 	"tab-review": undefined,
-	"tab-map": undefined,
+	"tab-map": { kind: "tab", tab: "map" },
 	"focus-question": { kind: "tab", tab: "ask" },
 	"toggle-sidebar": { kind: "sidebar" },
 	back: { kind: "back" },
@@ -541,8 +642,17 @@ function updated(now: Workspace, message: Message): Step {
 			const into = { ...now, chosen: message.className, tab: "ask" as const, palette: undefined, modes: false, making: false, expanded: { ...now.expanded, [message.className]: true } };
 			return update(into, { kind: "resume", conversation: message.conversation });
 		}
-		case "tab":
-			return chosen === undefined ? { workspace: now } : { workspace: { ...now, tab: message.tab, palette: undefined, modes: false } };
+		case "tab": {
+			if (chosen === undefined) {
+				return { workspace: now };
+			}
+			const moved = { ...now, tab: message.tab, palette: undefined, modes: false };
+			if (message.tab !== "map") {
+				return { workspace: moved };
+			}
+			const reloaded = mapping(moved, chosen);
+			return { workspace: reloaded.workspace, requests: [...(reloaded.requests ?? []), ...wantedThumbnails(moved, chosen, chosenTopic(moved, chosen))] };
+		}
 		case "sidebar":
 			return { workspace: { ...now, sidebar: !now.sidebar } };
 		case "making":
@@ -610,7 +720,7 @@ function updated(now: Workspace, message: Message): Step {
 			const source = cached?.shown === "source" || cached?.shown === "missing" ? cached : undefined;
 			const reading = { className: chosen, conversation: talkOf(now, chosen).conversation, reply, citation, source };
 			return {
-				workspace: { ...now, reading, returnTo: undefined, tab: "ask" },
+				workspace: { ...now, reading, returnTo: undefined, tab: now.tab === "map" ? "map" : "ask" },
 				requests: source === undefined ? [{ call: "openSource", className: chosen, passageId: citation.passageId }] : [],
 			};
 		}
@@ -721,7 +831,8 @@ function updated(now: Workspace, message: Message): Step {
 			if (importing === undefined) {
 				return { workspace: now };
 			}
-			return { workspace: { ...now, importing: { ...importing, result: message.view } }, requests: [{ call: "listClasses" }] };
+			const listed: Step = { workspace: { ...now, importing: { ...importing, result: message.view } }, requests: [{ call: "listClasses" }] };
+			return now.maps[importing.className] === undefined ? listed : together(listed, mapping(listed.workspace, importing.className));
 		}
 		case "stage":
 			return now.asking === undefined ? { workspace: now } : { workspace: { ...now, asking: { ...now.asking, stage: message.stage } } };
@@ -748,6 +859,45 @@ function updated(now: Workspace, message: Message): Step {
 		}
 		case "shown":
 			return shown(now, message.className, message.ticket, message.view);
+		case "mapped": {
+			const { className, ticket, view } = message;
+			if (now.maps[className]?.newest !== ticket) {
+				return { workspace: now };
+			}
+			const loaded = { ...now, maps: { ...now.maps, [className]: { newest: ticket, view } } };
+			return { workspace: loaded, requests: loaded.tab === "map" && loaded.chosen === className ? wantedThumbnails(loaded, className, chosenTopic(loaded, className)) : [] };
+		}
+		case "thumbed": {
+			const { view } = message;
+			if (view.shown !== "thumbnails") {
+				return { workspace: now };
+			}
+			const thumbs = { ...now.thumbs };
+			for (const each of view.thumbnails) {
+				thumbs[thumbKey(view.className, view.file, each.page)] = each;
+			}
+			return { workspace: { ...now, thumbs } };
+		}
+		case "topic": {
+			if (chosen === undefined) {
+				return { workspace: now };
+			}
+			const moved = { ...now, topics: { ...now.topics, [chosen]: message.id }, reading: undefined, returnTo: undefined };
+			return { workspace: moved, requests: wantedThumbnails(moved, chosen, chosenTopic(moved, chosen)) };
+		}
+		case "sits": {
+			const reply = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply;
+			const placed = chosen === undefined || reply === undefined ? undefined : sitsAt(now, chosen, reply);
+			if (chosen === undefined || placed === undefined) {
+				return { workspace: now };
+			}
+			const moved: Workspace = { ...now, tab: "map", topics: { ...now.topics, [chosen]: placed.topic.id }, reading: undefined, returnTo: undefined, palette: undefined, modes: false };
+			return { workspace: moved, requests: wantedThumbnails(moved, chosen, placed) };
+		}
+		case "openPage": {
+			const { file, unit, page, passage } = message;
+			return update(now, { kind: "open", reply: -1, citation: { number: 0, passageId: passage, file, unit, pageOrSlide: page } });
+		}
 		case "stopped":
 			return { workspace: { ...now, trouble: message.message } };
 		case "listen":
