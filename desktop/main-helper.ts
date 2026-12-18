@@ -219,12 +219,12 @@ export function isNewUserWithNoLibrary(): boolean {
 	return chosen === "" && !existsSync(path.join(homedir(), "tutor.sqlite3"));
 }
 
-export function classesView(outcome: Outcome): ClassesView {
+export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUserWithNoLibrary): ClassesView {
 	if ("stopped" in outcome) {
 		return { shown: "stopped", message: outcome.stopped };
 	}
 	const { reply } = outcome;
-	if (!reply.ok && isNewUserWithNoLibrary()) {
+	if (!reply.ok && isNewUser()) {
 		return { shown: "classes", classes: [] };
 	}
 	const classes = reply.ok ? shownClasses(reply.result) : undefined;
@@ -251,9 +251,9 @@ function answered(outcome: Outcome): Record<string, unknown> | undefined {
 		: undefined;
 }
 
-function addClassView(made: Outcome, listed: Outcome): AddClassView {
+function addClassView(made: Outcome, listed: Outcome, isNewUser: () => boolean): AddClassView {
 	const name = answered(made)?.["class"];
-	return isText(name) ? { shown: "made", name, classes: classesView(listed) } : failed(made);
+	return isText(name) ? { shown: "made", name, classes: classesView(listed, isNewUser) } : failed(made);
 }
 
 function importView(outcome: Outcome): ImportView {
@@ -379,20 +379,22 @@ export async function chosenFiles(show: (options: OpenDialogOptions) => Picked):
 
 export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
+	readonly #isNewUser: () => boolean;
 	#lastImport: Promise<unknown> = Promise.resolve();
 
-	constructor(helper: Pick<Helper, "request">) {
+	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary) {
 		this.#helper = helper;
+		this.#isNewUser = isNewUser;
 	}
 
 	async listClasses(): Promise<ClassesView> {
-		return classesView(await this.#helper.request({ op: "list" }));
+		return classesView(await this.#helper.request({ op: "list" }), this.#isNewUser);
 	}
 
 	async addClass(name: string): Promise<AddClassView> {
 		const made = this.#helper.request({ op: "add-class", name });
 		const listed = this.#helper.request({ op: "list" });
-		return addClassView(await made, await listed);
+		return addClassView(await made, await listed, this.#isNewUser);
 	}
 
 	importFiles(
@@ -435,6 +437,7 @@ export interface HelperCommand {
 	command: string;
 	args: string[];
 	cwd: string;
+	env: Readonly<Record<string, string | undefined>>;
 }
 
 export class Helper {
@@ -450,7 +453,7 @@ export class Helper {
 	constructor(how: HelperCommand, onStopped: (message: string) => void) {
 		this.#child = spawn(how.command, how.args, {
 			cwd: how.cwd,
-			env: process.env,
+			env: how.env,
 			stdio: ["pipe", "pipe", "pipe"],
 		});
 		this.#child.stderr.pipe(process.stderr);

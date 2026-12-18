@@ -8,10 +8,11 @@
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",
-		"lint": "eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config",
+		"lint": "eslint . --max-warnings 0 --ignore-pattern dist/ --flag unstable_native_nodejs_ts_config",
 		"test": "node checks/run-tests.ts",
 		"check": "npm run typecheck && npm run lint && npm test",
-		"desktop": "electron desktop/main.ts"
+		"desktop": "electron desktop/main.ts",
+		"build-app": "node desktop/packaging/build-app.ts"
 	},
 	"devDependencies": {
 		"@eslint/js": "10.0.1",

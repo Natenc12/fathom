@@ -127,3 +127,32 @@ uv run python tools/drive.py      # the whole tutor on the stand-in model and a 
 uv run pytest -m "not live"       # `live` tests call Claude on your login; run them only by hand
 npm ci && npm run check           # the desktop code: tsc, eslint and the node tests in checks/
 ```
+
+## Build the Mac app
+
+`npm run build-app` builds `dist/Grounded Class Tutor.app`, the desktop window as an app that needs
+no checkout, `uv` or terminal. It carries Electron, its own Python 3.14 with the packages `uv.lock`
+pins, the window and tutor code that git tracks, and the checked search model. Opened from Finder,
+it uses `~/tutor.sqlite3` and answers from Claude on this Mac's login, as the `tutor` command does.
+It is built for the Mac that builds it, and it is not signed or notarized.
+
+`npm run build-app -- --demo` builds `dist/Grounded Class Tutor Demo.app`, for showing the tutor
+with fictional course files. It shows "Demo · stand-in answers" in its window, answers only from
+the free stand-in model, carries no Claude Agent SDK and ignores the shell's settings. Each copy
+keeps its library and window data in a `Grounded Class Tutor Demo data` folder beside it, so two
+copies in two folders share nothing. Delete that folder to start that copy afresh.
+
+```sh
+npm run build-app                              # dist/Grounded Class Tutor.app
+npm run build-app -- --demo                    # dist/Grounded Class Tutor Demo.app
+node checks/run-tests.ts desktop/packaging/clean-build.ts   # both, from a fresh clone, then moved
+```
+
+- The first build needs a network: it fetches Electron, Python, the locked packages and the
+  search model. Later builds reuse uv's and npm's caches.
+- Each build checks the new app with `desktop/packaging/prove-app.ts`, without opening its window,
+  before it replaces the app already in `dist/`. A build that fails its checks leaves that app as
+  it was.
+- In a git worktree, the build and the clean-build check refuse to start until `GCT_MODEL_DIR`
+  names a folder inside the worktree's `.work` folder, so they never read or fill your own model
+  folder.

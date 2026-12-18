@@ -61,8 +61,8 @@ request, or a line in the vision.
   on the owner's login even with no `claude` on `PATH`, because the Claude Agent SDK bundles its
   own copy. Test those cases through the provider selection function, the command overview or
   `--help`, never through `ask`.
-- Do not open the desktop window (`npm run desktop`) from an automated run: it opens on the
-  owner's screen. Test desktop code without a window.
+- Do not open the desktop window (`npm run desktop`, or an app that `npm run build-app` built)
+  from an automated run: it opens on the owner's screen. Test desktop code without a window.
 
 ## Files that never go in git
 

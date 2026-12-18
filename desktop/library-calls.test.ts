@@ -125,6 +125,18 @@ test("making a class writes it and a fresh list to the helper together, and answ
 	assert.deepEqual(await listing, shownClasses);
 });
 
+test("a list the helper cannot give is an empty list for a new user, and the helper's own words for the demo", async () => {
+	const missing =
+		"There is no library at /Users/someone/Grounded Class Tutor Demo data/library.sqlite3. Check the path, or make a new library with:\n  tutor add-class --library '/Users/someone/Grounded Class Tutor Demo data/library.sqlite3' CLASS";
+	const refused: Outcome = { reply: { ok: false, result: null, error: missing } };
+
+	const forNewUser = await new LibraryCalls(new StandInHelper(refused), () => true).listClasses();
+	const forDemo = await new LibraryCalls(new StandInHelper(refused), () => false).listClasses();
+
+	assert.deepEqual(forNewUser, { shown: "classes", classes: [] });
+	assert.deepEqual(forDemo, { shown: "problem", message: missing });
+});
+
 test("a class the library refuses comes back with the helper's own words", async () => {
 	const helper = new StandInHelper();
 	const refusal =
@@ -263,7 +275,10 @@ test("the helper process's progress lines reach the request they belong to, befo
 			say({ type: "reply", ok: true, result: { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page)." }] }, error: null });
 		});
 	`;
-	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname }, () => undefined);
+	const helper = new Helper(
+		{ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname, env: process.env },
+		() => undefined,
+	);
 	const steps: ImportStep[] = [];
 	try {
 		const imported = await new LibraryCalls(helper).importFiles("Hydrology", ["/a.pdf"], (step) => {
@@ -278,6 +293,26 @@ test("the helper process's progress lines reach the request they belong to, befo
 			{ step: "started", file: "/a.pdf" },
 			{ step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf (1 page).", length: "1 page" },
 		]);
+	} finally {
+		await helper.stop();
+	}
+});
+
+test("the helper process gets exactly the settings it is given, none of the window's own", async () => {
+	const standInProcess = `
+		const lines = require("node:readline").createInterface({ input: process.stdin });
+		lines.on("line", (line) => {
+			const { id } = JSON.parse(line);
+			process.stdout.write(JSON.stringify({ id, type: "reply", ok: true, result: process.env, error: null }) + "\\n");
+		});
+	`;
+	const given = { GCT_PROVIDERS: "standin", GCT_LIBRARY: "/Users/someone/Grounded Class Tutor Demo data/library.sqlite3" };
+	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname, env: given }, () => undefined);
+	try {
+		const answer = await helper.request({ op: "list" });
+		const seen = "reply" in answer ? Object.entries(answer.reply.result as Record<string, string>) : [];
+
+		assert.deepEqual(Object.fromEntries(seen.filter(([name]) => name !== "__CF_USER_TEXT_ENCODING")), given);
 	} finally {
 		await helper.stop();
 	}
