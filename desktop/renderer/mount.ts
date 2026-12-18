@@ -152,8 +152,12 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "source":
 			root.querySelector(".row.marked")?.scrollIntoView({ block: "center" });
 			return stillOwed;
+		case "fresh":
+			root.querySelector('[name="question"]')?.focus({ preventScroll: true });
+			return undefined;
 		case "ask":
 		case "asked":
+		case "shown":
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "nearest" });
 			return stillOwed;
 		case "back": {

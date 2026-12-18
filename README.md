@@ -35,8 +35,9 @@ Search combines keyword search with search by meaning, which runs on a free loca
 started: `npm run desktop` opens an Electron window that starts the tutor in the background and
 shows the study workspace. In it you make a class, add PDF and PowerPoint files and watch each
 one being read, and ask questions. A follow-up joins the same saved conversation, and a citation
-number opens its page or slide with the passage marked. The window does not list past
-conversations yet; `uv run tutor conversations` does. #216 lists the stages.
+number opens its page or slide with the passage marked. Each class lists its saved conversations,
+newest first, under New conversation: opening one shows its saved replies again without asking
+anew, and a follow-up continues it. #216 lists the stages.
 
 **Before the move: the hosted web app (history).** These slices were built for the hosted app.
 Stage 2 removed their web, queue and database code; the grounding core they proved (the Grounder,

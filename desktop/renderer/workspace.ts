@@ -3,6 +3,9 @@ import type {
 	AskView,
 	Citation,
 	ClassesView,
+	ConversationSummary,
+	ConversationsView,
+	ConversationView,
 	ImportProgress,
 	ImportStep,
 	ImportView,
@@ -25,7 +28,9 @@ export type Request =
 	| { call: "chooseFiles" }
 	| { call: "importFiles"; className: string; paths: string[]; batch: number }
 	| { call: "ask"; className: string; question: string; conversation: number | null }
-	| { call: "openSource"; className: string; passageId: string };
+	| { call: "openSource"; className: string; passageId: string }
+	| { call: "listConversations"; className: string; ticket: number }
+	| { call: "showConversation"; className: string; conversation: number; ticket: number };
 
 export type Message =
 	| { kind: "pick"; className: string }
@@ -33,6 +38,8 @@ export type Message =
 	| { kind: "add" }
 	| { kind: "chose"; paths: string[] }
 	| { kind: "ask"; question: string }
+	| { kind: "fresh" }
+	| { kind: "resume"; conversation: number }
 	| { kind: "open"; reply: number; citation: Citation }
 	| { kind: "back" }
 	| { kind: "classes"; view: ClassesView }
@@ -41,11 +48,25 @@ export type Message =
 	| { kind: "imported"; view: ImportView }
 	| { kind: "asked"; view: AskView }
 	| { kind: "source"; view: SourceView }
+	| { kind: "listed"; className: string; ticket: number; view: ConversationsView }
+	| { kind: "shown"; className: string; ticket: number; view: ConversationView }
 	| { kind: "stopped"; message: string };
+
+interface Said {
+	reply: SavedReply;
+	unsaved: string | null;
+}
 
 interface Talk {
 	conversation: number | null;
-	replies: SavedReply[];
+	replies: Said[];
+	opening: number | undefined;
+	failed: string | undefined;
+}
+
+interface Listing {
+	newest: number;
+	view: ConversationsView | undefined;
 }
 
 interface Place {
@@ -59,6 +80,8 @@ export interface Workspace {
 	classes: ClassesView | undefined;
 	chosen: string | undefined;
 	talks: Readonly<Record<string, Talk>>;
+	lists: Readonly<Record<string, Listing>>;
+	ticket: number;
 	asking: { className: string; question: string } | undefined;
 	failedAsk: { className: string; question: string; message: string } | undefined;
 	note: { className: string; text: string } | undefined;
@@ -79,6 +102,8 @@ export const opening: Workspace = {
 	classes: undefined,
 	chosen: undefined,
 	talks: {},
+	lists: {},
+	ticket: 0,
 	asking: undefined,
 	failedAsk: undefined,
 	note: undefined,
@@ -90,14 +115,37 @@ export const opening: Workspace = {
 	trouble: undefined,
 };
 
+const newConversation: Talk = { conversation: null, replies: [], opening: undefined, failed: undefined };
+
 function talkOf(now: Workspace, className: string): Talk {
-	return now.talks[className] ?? { conversation: null, replies: [] };
+	return now.talks[className] ?? newConversation;
 }
 
-function withReply(now: Workspace, className: string, conversation: number | null, reply: SavedReply): Workspace {
+function withReply(now: Workspace, className: string, conversation: number | null, said: Said): Workspace {
 	const talk = talkOf(now, className);
-	const replies = [...talk.replies, reply];
-	return { ...now, talks: { ...now.talks, [className]: { conversation: conversation ?? talk.conversation, replies } } };
+	const replies = [...talk.replies, said];
+	return { ...now, talks: { ...now.talks, [className]: { ...talk, conversation: conversation ?? talk.conversation, replies } } };
+}
+
+function listing(now: Workspace, className: string): Step {
+	const ticket = now.ticket + 1;
+	const lists = { ...now.lists, [className]: { newest: ticket, view: now.lists[className]?.view } };
+	return { workspace: { ...now, ticket, lists }, request: { call: "listConversations", className, ticket } };
+}
+
+function closedFor(now: Workspace, className: string): Workspace {
+	const failedAsk = now.failedAsk?.className === className ? undefined : now.failedAsk;
+	const note = now.note?.className === className ? undefined : now.note;
+	return { ...now, reading: undefined, returnTo: undefined, failedAsk, note };
+}
+
+function askingIn(now: Workspace, className: string): boolean {
+	return now.asking?.className === className;
+}
+
+function cannotAsk(now: Workspace, className: string): boolean {
+	const talk = talkOf(now, className);
+	return now.asking !== undefined || talk.opening !== undefined || talk.failed !== undefined;
 }
 
 function withProgress(steps: ImportStep[], progress: ImportStep): ImportStep[] {
@@ -109,17 +157,33 @@ function unfinished(now: Workspace): boolean {
 	return now.importing !== undefined && now.importing.result === undefined;
 }
 
-function answered(now: Workspace, view: AskView): Workspace {
+function answered(now: Workspace, view: AskView): Step {
 	if (view.shown === "problem" || view.shown === "stopped") {
 		if (now.asking !== undefined) {
-			return { ...now, asking: undefined, failedAsk: { ...now.asking, message: view.message } };
+			return { workspace: { ...now, asking: undefined, failedAsk: { ...now.asking, message: view.message } } };
 		}
-		return view.shown === "stopped" ? { ...now, trouble: view.message } : now;
+		return { workspace: view.shown === "stopped" ? { ...now, trouble: view.message } : now };
 	}
-	const conversation = view.shown === "answered" ? view.conversation : null;
-	const text = [view.notice, view.shown === "unsaved" ? view.message : null].filter((each) => each !== null).join(" ");
-	const note = text === "" ? undefined : { className: view.className, text };
-	return { ...withReply(now, view.className, conversation, view.reply), asking: undefined, note };
+	const note = view.notice === null ? undefined : { className: view.className, text: view.notice };
+	if (view.shown === "unsaved") {
+		const said = { reply: view.reply, unsaved: view.message };
+		return { workspace: { ...withReply(now, view.className, null, said), asking: undefined, note } };
+	}
+	const said = { reply: view.reply, unsaved: null };
+	return listing({ ...withReply(now, view.className, view.conversation, said), asking: undefined, note }, view.className);
+}
+
+function shown(now: Workspace, className: string, ticket: number, view: ConversationView): Workspace {
+	const talk = now.talks[className];
+	if (talk?.opening !== ticket) {
+		return now;
+	}
+	const opened: Talk =
+		view.shown === "conversation"
+			? { ...newConversation, conversation: view.conversation, replies: view.replies.map((reply) => ({ reply, unsaved: null })) }
+			: { ...talk, opening: undefined, failed: view.message };
+	const trouble = view.shown === "stopped" ? view.message : now.trouble;
+	return { ...now, trouble, talks: { ...now.talks, [className]: opened } };
 }
 
 function opened(now: Workspace, view: SourceView): Workspace {
@@ -135,7 +199,7 @@ export function update(now: Workspace, message: Message): Step {
 	const { chosen } = now;
 	switch (message.kind) {
 		case "pick":
-			return { workspace: { ...now, chosen: message.className, reading: undefined, returnTo: undefined, refusedName: undefined } };
+			return listing({ ...now, chosen: message.className, reading: undefined, returnTo: undefined, refusedName: undefined }, message.className);
 		case "make": {
 			const name = message.name.trim();
 			const cleared = { ...now, refusedName: undefined };
@@ -161,7 +225,7 @@ export function update(now: Workspace, message: Message): Step {
 		}
 		case "ask": {
 			const question = message.question.trim();
-			if (chosen === undefined || question === "" || now.asking !== undefined) {
+			if (chosen === undefined || question === "" || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
 			const { conversation } = talkOf(now, chosen);
@@ -169,6 +233,24 @@ export function update(now: Workspace, message: Message): Step {
 			return {
 				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined },
 				request: { call: "ask", className: chosen, question, conversation },
+			};
+		}
+		case "fresh": {
+			if (chosen === undefined || askingIn(now, chosen)) {
+				return { workspace: now };
+			}
+			return { workspace: { ...closedFor(now, chosen), talks: { ...now.talks, [chosen]: newConversation } } };
+		}
+		case "resume": {
+			if (chosen === undefined || askingIn(now, chosen)) {
+				return { workspace: now };
+			}
+			const { conversation } = message;
+			const ticket = now.ticket + 1;
+			const talk = { ...newConversation, conversation, opening: ticket };
+			return {
+				workspace: { ...closedFor(now, chosen), ticket, talks: { ...now.talks, [chosen]: talk } },
+				request: { call: "showConversation", className: chosen, conversation, ticket },
 			};
 		}
 		case "open": {
@@ -201,7 +283,7 @@ export function update(now: Workspace, message: Message): Step {
 			if (view.shown === "stopped") {
 				return { workspace: { ...now, trouble: view.message } };
 			}
-			return { workspace: { ...now, classes: view.classes, chosen: view.name, reading: undefined, returnTo: undefined } };
+			return listing({ ...now, classes: view.classes, chosen: view.name, reading: undefined, returnTo: undefined }, view.name);
 		}
 		case "progress": {
 			const { importing } = now;
@@ -218,9 +300,18 @@ export function update(now: Workspace, message: Message): Step {
 			return { workspace: { ...now, importing: { ...importing, result: message.view } }, request: { call: "listClasses" } };
 		}
 		case "asked":
-			return { workspace: answered(now, message.view) };
+			return answered(now, message.view);
 		case "source":
 			return { workspace: opened(now, message.view) };
+		case "listed": {
+			const { className, ticket, view } = message;
+			if (now.lists[className]?.newest !== ticket) {
+				return { workspace: now };
+			}
+			return { workspace: { ...now, lists: { ...now.lists, [className]: { newest: ticket, view } } } };
+		}
+		case "shown":
+			return { workspace: shown(now, message.className, message.ticket, message.view) };
 		case "stopped":
 			return { workspace: { ...now, trouble: message.message } };
 	}
@@ -271,6 +362,39 @@ function classesNav(now: Workspace): Node {
 		classes !== undefined && classes.shown !== "classes" && status("trouble", classes.message),
 		h("ul", {}, ...shown.map((each) => pick(each.name))),
 		make,
+	);
+}
+
+function questionsIn(summary: ConversationSummary): string {
+	return `${String(summary.questions)} ${summary.questions === 1 ? "question" : "questions"}`;
+}
+
+function historyNav(now: Workspace, className: string): Node {
+	const view = now.lists[className]?.view;
+	const open = talkOf(now, className).conversation;
+	const held = askingIn(now, className) ? { disabled: "" } : {};
+	const saved = view?.shown === "conversations" ? [...view.conversations].sort((a, b) => b.number - a.number) : [];
+	const item = (summary: ConversationSummary): Node =>
+		h("li", {}, {
+			tag: "button",
+			attrs: {
+				type: "button",
+				"aria-label": `Conversation ${String(summary.number)}: ${summary.firstQuestion}`,
+				...(summary.number === open ? { "aria-current": "true" } : {}),
+				...held,
+			},
+			children: [h("span", { class: "first" }, summary.firstQuestion), h("span", { class: "muted" }, questionsIn(summary))],
+			click: { kind: "resume", conversation: summary.number },
+		});
+	return h(
+		"nav",
+		{ class: "history", "aria-label": `Conversations in ${className}` },
+		h("h2", {}, "Conversations"),
+		button("New conversation", { kind: "fresh" }, { class: "fresh", ...held }),
+		view === undefined && status("working", "Opening saved conversations…"),
+		view !== undefined && view.shown !== "conversations" && status("trouble", view.message),
+		view?.shown === "conversations" && saved.length === 0 && h("p", { class: "empty" }, "No saved conversations yet."),
+		saved.length > 0 && h("ol", { class: "past" }, ...saved.map(item)),
 	);
 }
 
@@ -349,7 +473,8 @@ function linked(now: Workspace, paragraph: string, reply: SavedReply, index: num
 	});
 }
 
-function replyView(now: Workspace, reply: SavedReply, index: number): Node {
+function replyView(now: Workspace, said: Said, index: number): Node {
+	const { reply, unsaved } = said;
 	const source = (citation: Citation): Node => {
 		const label = `${String(citation.number)}  ${citation.file}, ${where(citation)}`;
 		return h("li", {}, button(label, { kind: "open", reply: index, citation }, { class: "source" }));
@@ -373,13 +498,14 @@ function replyView(now: Workspace, reply: SavedReply, index: number): Node {
 			h("p", { class: "label" }, reply.heading),
 			reply.understoodAs !== null && h("p", { class: "muted" }, `Understood as: ${reply.understoodAs}`),
 			...found,
+			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
 		),
 	);
 }
 
 function conversation(now: Workspace, className: string): Child[] {
 	const files = now.classes?.shown === "classes" ? (now.classes.classes.find((each) => each.name === className)?.files ?? []) : [];
-	const { replies } = talkOf(now, className);
+	const { replies, opening, failed: notOpened } = talkOf(now, className);
 	const asking = now.asking?.className === className ? now.asking : undefined;
 	const failed = now.failedAsk?.className === className ? now.failedAsk : undefined;
 	const ask: Node = {
@@ -387,7 +513,7 @@ function conversation(now: Workspace, className: string): Child[] {
 		attrs: { class: "ask" },
 		children: [
 			h("textarea", { name: "question", rows: "2", placeholder: `Ask about ${className}…`, "aria-label": "Your question" }),
-			h("button", { type: "submit", class: "primary", ...(now.asking === undefined ? {} : { disabled: "" }) }, "Ask"),
+			h("button", { type: "submit", class: "primary", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, "Ask"),
 		],
 		submit: (fields) => ({ kind: "ask", question: fields["question"] ?? "" }),
 	};
@@ -408,9 +534,13 @@ function conversation(now: Workspace, className: string): Child[] {
 					h("article", { class: "answer state-error" }, ...paragraphsOf(failed.message).map((paragraph) => h("p", { class: "text" }, paragraph))),
 				),
 		),
+		opening !== undefined && status("working", "Opening this conversation…"),
+		notOpened !== undefined && notOpened !== now.trouble && h("p", { class: "trouble failed", role: "alert" }, notOpened),
 		replies.length === 0 &&
 			!asking &&
 			!failed &&
+			opening === undefined &&
+			notOpened === undefined &&
 			h("p", { class: "empty" }, "Ask anything about your materials. Each answer points to the page or slide it came from."),
 		now.note?.className === className && status("note", now.note.text),
 		ask,
@@ -502,7 +632,7 @@ export function view(now: Workspace): Node {
 	return h(
 		"div",
 		{ class: reading === undefined ? "workspace" : "workspace reading" },
-		classesNav(now),
+		h("div", { class: "side" }, classesNav(now), chosen !== undefined && historyNav(now, chosen)),
 		h(
 			"main",
 			{ class: "conversation", id: "conversation" },

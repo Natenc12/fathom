@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
-import type { ImportProgress, SavedReply } from "./contract.ts";
+import type { ConversationSummary, ConversationsView, ImportProgress, SavedReply } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { opening, update, view } from "./workspace.ts";
 import type * as Served from "./workspace.ts";
@@ -394,4 +394,261 @@ test("served module path: workspace.ts loads on its own once its types are strip
 	const source = readFileSync(path.join(import.meta.dirname, "workspace.ts"), "utf8");
 	const served = (await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(source))}`)) as typeof Served;
 	assert.match(texts(served.view(served.opening)), /Opening your library…/);
+});
+
+function history(node: Node): Node {
+	return only(withClass(node, "history"));
+}
+
+function past(node: Node, number: number): Node {
+	return only(nodes(history(node), (each) => each.tag === "button" && (each.attrs["aria-label"] ?? "").startsWith(`Conversation ${String(number)}: `)));
+}
+
+function questions(node: Node): string[] {
+	return withClass(only(withClass(node, "replies")), "question").map(texts);
+}
+
+function listed(start: Workspace, className: string, ticket: number, shown: ConversationsView): Workspace {
+	return run(start, { kind: "listed", className, ticket, view: shown }).workspace;
+}
+
+function reopen(start: Workspace, number: number): { workspace: Workspace; requests: Request[] } {
+	return run(start, clicked(past(view(start), number)));
+}
+
+function summaries(shown: ConversationsView): ConversationSummary[] {
+	assert.ok(shown.shown === "conversations", "the fixture is not a list of conversations");
+	return shown.conversations;
+}
+
+function lastTicket(requests: Request[]): number {
+	const last = requests.at(-1);
+	assert.ok(last && "ticket" in last, "the step asked for nothing with a ticket");
+	return last.ticket;
+}
+
+const listedHydrology = listed(inHydrology, given.hydrology, 1, given.hydrologyConversations);
+
+function inConversation1(): Workspace {
+	const opening = reopen(listedHydrology, 1);
+	return run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: given.hydrologyConversation1 }).workspace;
+}
+
+test("history (vision 6, #347): picking a class asks for that class's conversations and lists them newest first, each by its first question, under New conversation", () => {
+	assert.deepEqual(run(loaded, clicked(button(view(loaded), given.hydrology))).requests, [
+		{ call: "listConversations", className: given.hydrology, ticket: 1 },
+	]);
+	assert.match(texts(history(view(inHydrology))), /Opening saved conversations…/);
+
+	const shown = history(view(listedHydrology));
+	assert.equal(shown.attrs["aria-label"], "Conversations in Hydrology");
+	const buttons = nodes(shown, (each) => each.tag === "button");
+	assert.deepEqual(buttons.map((each) => each.attrs["aria-label"] ?? texts(each)), [
+		"New conversation",
+		"Conversation 3: What is a losing stream?",
+		"Conversation 2: How is base flow different from quick flow?",
+		"Conversation 1: What is base flow?",
+	]);
+	assert.deepEqual(withClass(shown, "first").map(texts), [given.flagged.question, given.twoParagraphs.question, given.grounded.question]);
+	assert.deepEqual(buttons.slice(1).map((each) => texts(only(withClass(each, "muted")))), ["1 question", "1 question", "3 questions"]);
+	assert.deepEqual(buttons.map((each) => each.attrs["aria-current"]), [undefined, undefined, undefined, undefined]);
+});
+
+test("history (vision 6): a class with no saved conversations says so and still offers New conversation, and a list the library cannot give shows its words", () => {
+	const empty = listed(inHydrology, given.hydrology, 1, { shown: "conversations", className: given.hydrology, conversations: [] });
+	assert.match(texts(history(view(empty))), /No saved conversations yet\./);
+	button(history(view(empty)), "New conversation");
+
+	const message = "The conversations could not be listed: the library file is locked by another program.";
+	const refused = listed(inHydrology, given.hydrology, 1, { shown: "problem", message });
+	assert.equal(texts(only(withClass(history(view(refused)), "trouble"))), message);
+});
+
+test("reopen (vision 6): choosing a saved conversation opens it by class and number, then shows its replies in saved order with their rewrites, refusals, attribution and citations, and asks nothing again", () => {
+	const opening = reopen(listedHydrology, 1);
+	assert.deepEqual(opening.requests, [{ call: "showConversation", className: given.hydrology, conversation: 1, ticket: 2 }]);
+	const waiting = view(opening.workspace);
+	assert.equal(past(waiting, 1).attrs["aria-current"], "true");
+	assert.match(texts(only(withClass(waiting, "conversation"))), /Opening this conversation…/);
+	assert.equal(button(waiting, "Ask").attrs["disabled"], "");
+	assert.deepEqual(run(opening.workspace, sent(only(withClass(waiting, "ask")), { question: "Where is the gauge?" })).requests, []);
+
+	const shown = run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: 2, view: given.hydrologyConversation1 });
+	assert.deepEqual(shown.requests, []);
+	const thread = view(shown.workspace);
+	assert.deepEqual(questions(thread), [given.grounded.question, given.partial.question, given.refusal.question]);
+	const [first, second, third] = nodes(thread, (each) => each.tag === "article");
+	assert.ok(first && second && third);
+	assert.equal(texts(only(withClass(first, "label"))), given.grounded.heading);
+	assert.ok(texts(second).includes(`Understood as: ${given.partial.understoodAs ?? ""}`), texts(second));
+	assert.equal(texts(only(withClass(third, "label"))), given.refusal.heading);
+	assert.deepEqual(cites(third), []);
+	assert.deepEqual(
+		[first, second].map((each) => texts(withClass(each, "muted").at(-1) ?? each)),
+		[`Answered by ${given.grounded.answeredBy}.`, `Answered by ${given.partial.answeredBy}.`],
+	);
+	assert.deepEqual(cites(first).map((each) => each.attrs["aria-label"]), ["Source 1: watershed-notes.pdf, page 3", "Source 2: groundwater-week-5.pptx, slide 7"]);
+	assert.doesNotMatch(texts(thread), /Opening this conversation…/);
+	assert.equal(button(thread, "Ask").attrs["disabled"], undefined);
+	assert.deepEqual(run(shown.workspace, clicked(only(cites(second)))).requests, [
+		{ call: "openSource", className: given.hydrology, passageId: given.notesPage9.passageId },
+	]);
+});
+
+test("continue (vision 6): a follow-up in a reopened conversation goes to that conversation and joins it, and the list is asked for again once the answer is saved", () => {
+	const opened = inConversation1();
+	const followUp = run(opened, sent(only(withClass(view(opened), "ask")), { question: "Where is the gauge?" }));
+	assert.deepEqual(followUp.requests, [{ call: "ask", className: given.hydrology, question: "Where is the gauge?", conversation: 1 }]);
+
+	const reply = { ...given.grounded, question: "Where is the gauge?" };
+	const saved = run(followUp.workspace, { kind: "asked", view: given.answered(reply, 1) });
+	assert.deepEqual(saved.requests, [{ call: "listConversations", className: given.hydrology, ticket: 3 }]);
+	assert.deepEqual(questions(view(saved.workspace)), [given.grounded.question, given.partial.question, given.refusal.question, "Where is the gauge?"]);
+
+	const counted = { shown: "conversations" as const, className: given.hydrology, conversations: summaries(given.hydrologyConversations).map((each) => (each.number === 1 ? { ...each, questions: 4 } : each)) };
+	const refreshed = view(listed(saved.workspace, given.hydrology, 3, counted));
+	assert.equal(texts(only(withClass(past(refreshed, 1), "muted"))), "4 questions");
+	assert.equal(past(refreshed, 1).attrs["aria-current"], "true");
+});
+
+test("new conversation (vision 6): New conversation starts an empty thread apart from the open one, its first question goes with no number, and its saved number becomes the open one", () => {
+	const opened = inConversation1();
+	const fresh = run(opened, clicked(button(history(view(opened)), "New conversation")));
+	assert.deepEqual(fresh.requests, []);
+	const empty = view(fresh.workspace);
+	assert.deepEqual(questions(empty), []);
+	assert.match(texts(empty), /Ask anything about your materials/);
+	assert.equal(past(empty, 1).attrs["aria-current"], undefined);
+
+	const asked = run(fresh.workspace, sent(only(withClass(empty, "ask")), { question: "What is quick flow?" }));
+	assert.deepEqual(asked.requests, [{ call: "ask", className: given.hydrology, question: "What is quick flow?", conversation: null }]);
+	const reply = { ...given.twoParagraphs, question: "What is quick flow?" };
+	const saved = run(asked.workspace, { kind: "asked", view: given.answered(reply, 4) });
+	assert.deepEqual(questions(view(saved.workspace)), ["What is quick flow?"]);
+	const withFour = {
+		shown: "conversations" as const,
+		className: given.hydrology,
+		conversations: [...summaries(given.hydrologyConversations), { number: 4, startedAt: "2026-12-17T20:02:00+00:00", questions: 1, firstQuestion: "What is quick flow?" }],
+	};
+	const shown = view(listed(saved.workspace, given.hydrology, lastTicket(saved.requests), withFour));
+	assert.equal(past(shown, 4).attrs["aria-current"], "true");
+	assert.equal(past(shown, 1).attrs["aria-current"], undefined);
+	assert.deepEqual(withClass(history(shown), "first").map(texts)[0], "What is quick flow?");
+
+	const followUp = run(saved.workspace, sent(only(withClass(shown, "ask")), { question: "And base flow?" }));
+	assert.deepEqual(followUp.requests, [{ call: "ask", className: given.hydrology, question: "And base flow?", conversation: 4 }]);
+});
+
+test("stale replies (plan for vision 6): a conversation or a list that arrives after a newer one was asked for is not shown", () => {
+	const two = reopen(listedHydrology, 2);
+	const one = reopen(two.workspace, 1);
+	const late = run(one.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(two.requests), view: given.hydrologyConversation2 }).workspace;
+	assert.match(texts(view(late)), /Opening this conversation…/);
+	assert.deepEqual(questions(view(late)), []);
+	assert.equal(past(view(late), 1).attrs["aria-current"], "true");
+	const settled = run(late, { kind: "shown", className: given.hydrology, ticket: lastTicket(one.requests), view: given.hydrologyConversation1 }).workspace;
+	assert.deepEqual(questions(view(settled)), [given.grounded.question, given.partial.question, given.refusal.question]);
+	const lateAgain = run(settled, { kind: "shown", className: given.hydrology, ticket: lastTicket(two.requests), view: given.hydrologyConversation2 }).workspace;
+	assert.deepEqual(questions(view(lateAgain)), [given.grounded.question, given.partial.question, given.refusal.question]);
+
+	const again = run(listedHydrology, clicked(button(view(listedHydrology), given.hydrology)));
+	const newer = { shown: "conversations" as const, className: given.hydrology, conversations: summaries(given.hydrologyConversations).slice(0, 2) };
+	const fresh = listed(again.workspace, given.hydrology, lastTicket(again.requests), newer);
+	const older = listed(fresh, given.hydrology, 1, given.hydrologyConversations);
+	assert.deepEqual(withClass(history(view(older)), "first").map(texts), [given.twoParagraphs.question, given.grounded.question]);
+});
+
+test("class identity (plan for vision 6): two classes with the same conversation number each open their own, even when one arrives after the switch, and each keeps its thread", () => {
+	const hydrologyOne = reopen(listedHydrology, 1);
+	const cell = run(hydrologyOne.workspace, clicked(button(view(hydrologyOne.workspace), given.cellBiology)));
+	const cellListed = listed(cell.workspace, given.cellBiology, lastTicket(cell.requests), given.cellBiologyConversations);
+	assert.deepEqual(withClass(history(view(cellListed)), "first").map(texts), [given.membrane.question]);
+	const cellOne = reopen(cellListed, 1);
+	assert.deepEqual(cellOne.requests, [{ call: "showConversation", className: given.cellBiology, conversation: 1, ticket: lastTicket(cellOne.requests) }]);
+
+	const hydrologyArrives = run(cellOne.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(hydrologyOne.requests), view: given.hydrologyConversation1 }).workspace;
+	assert.match(texts(view(hydrologyArrives)), /Opening this conversation…/);
+	assert.deepEqual(questions(view(hydrologyArrives)), []);
+	const cellArrives = run(hydrologyArrives, { kind: "shown", className: given.cellBiology, ticket: lastTicket(cellOne.requests), view: given.cellBiologyConversation1 }).workspace;
+	assert.deepEqual(questions(view(cellArrives)), [given.membrane.question]);
+	assert.deepEqual(run(cellArrives, sent(only(withClass(view(cellArrives), "ask")), { question: "And the nucleus?" })).requests, [
+		{ call: "ask", className: given.cellBiology, question: "And the nucleus?", conversation: 1 },
+	]);
+
+	const back = run(cellArrives, clicked(button(view(cellArrives), given.hydrology))).workspace;
+	assert.deepEqual(questions(view(back)), [given.grounded.question, given.partial.question, given.refusal.question]);
+	assert.equal(past(view(back), 1).attrs["aria-current"], "true");
+	assert.deepEqual(run(back, sent(only(withClass(view(back), "ask")), { question: "Where is the gauge?" })).requests, [
+		{ call: "ask", className: given.hydrology, question: "Where is the gauge?", conversation: 1 },
+	]);
+});
+
+test("asking holds its thread (plan for vision 6): while a question waits, its class's conversations and New conversation are disabled and do nothing, so the answer joins the thread it was asked in", () => {
+	const opened = inConversation1();
+	const asking = run(opened, sent(only(withClass(view(opened), "ask")), { question: "Where is the gauge?" })).workspace;
+	const waiting = history(view(asking));
+	assert.deepEqual(nodes(waiting, (each) => each.tag === "button").map((each) => each.attrs["disabled"]), ["", "", "", ""]);
+	assert.deepEqual(run(asking, { kind: "fresh" }, { kind: "resume", conversation: 2 }).requests, []);
+
+	const reply = { ...given.grounded, question: "Where is the gauge?" };
+	const answeredLate = run(asking, { kind: "fresh" }, { kind: "resume", conversation: 2 }, { kind: "asked", view: given.answered(reply, 1) }).workspace;
+	assert.deepEqual(questions(view(answeredLate)), [given.grounded.question, given.partial.question, given.refusal.question, "Where is the gauge?"]);
+
+	const elsewhere = run(asking, clicked(button(view(asking), given.cellBiology)));
+	const cellListed = listed(elsewhere.workspace, given.cellBiology, lastTicket(elsewhere.requests), given.cellBiologyConversations);
+	assert.equal(past(view(cellListed), 1).attrs["disabled"], undefined);
+});
+
+test("open failure (plan for vision 6): a conversation the library cannot open shows the helper's words once and cannot be continued, and New conversation still starts one", () => {
+	const opening = reopen(listedHydrology, 1);
+	const failed = run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: given.noConversation }).workspace;
+	const shown = view(failed);
+	assert.ok(given.noConversation.shown === "problem");
+	assert.equal(texts(only(withClass(shown, "failed"))), given.noConversation.message);
+	assert.doesNotMatch(texts(shown), /Opening this conversation…|Ask anything about your materials/);
+	assert.equal(button(shown, "Ask").attrs["disabled"], "");
+	assert.deepEqual(run(failed, sent(only(withClass(shown, "ask")), { question: "Where is the gauge?" })).requests, []);
+
+	const lost = "The tutor lost touch with your library. Quit the app and open it again.";
+	const stopped = view(run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "stopped", message: lost } }).workspace);
+	assert.deepEqual(withClass(stopped, "trouble").map(texts), [lost]);
+	assert.doesNotMatch(texts(stopped), /Opening this conversation…|Ask anything about your materials/);
+	assert.equal(button(stopped, "Ask").attrs["disabled"], "");
+
+	const fresh = run(failed, clicked(button(history(shown), "New conversation"))).workspace;
+	assert.deepEqual(withClass(view(fresh), "failed"), []);
+	assert.deepEqual(run(fresh, sent(only(withClass(view(fresh), "ask")), { question: "Where is the gauge?" })).requests, [
+		{ call: "ask", className: given.hydrology, question: "Where is the gauge?", conversation: null },
+	]);
+});
+
+test("unsaved answers (plan for vision 6): an answer the library could not save keeps the helper's not-saved words on it after the next question, and the list is not asked for again", () => {
+	const unsaved = run(listedHydrology, { kind: "asked", view: given.notSaved });
+	assert.deepEqual(unsaved.requests, []);
+	assert.ok(given.notSaved.shown === "unsaved");
+	const { message } = given.notSaved;
+	assert.deepEqual(withClass(view(unsaved.workspace), "unsaved").map(texts), [message]);
+
+	const next = run(unsaved.workspace, sent(only(withClass(view(unsaved.workspace), "ask")), { question: "How is it measured?" }));
+	assert.deepEqual(next.requests, [{ call: "ask", className: given.hydrology, question: "How is it measured?", conversation: null }]);
+	const saved = run(next.workspace, { kind: "asked", view: given.answered(given.partial, 4) }).workspace;
+	const replies = nodes(view(saved), (each) => each.attrs["data-reply"] !== undefined);
+	assert.deepEqual(replies.map((each) => withClass(each, "unsaved").map(texts)), [[message], []]);
+});
+
+test("source and back in a reopened conversation (vision 4 and 6): Back returns to the citation, and choosing another conversation closes the source and ignores its late page", () => {
+	const opened = inConversation1();
+	const [first] = nodes(view(opened), (each) => each.tag === "article");
+	assert.ok(first);
+	const [cite] = cites(first);
+	assert.ok(cite);
+	const reading = run(opened, clicked(cite)).workspace;
+	const back = run(reading, { kind: "source", view: given.page3 }, clicked(button(view(reading), "Back to conversation"))).workspace;
+	assert.deepEqual(cites(view(back)).map((each) => each.attrs["data-return"]), ["true", undefined, undefined]);
+
+	const switched = run(reading, clicked(past(view(reading), 2))).workspace;
+	assert.deepEqual(withClass(view(switched), "evidence"), []);
+	const lateSource = run(switched, { kind: "source", view: given.page3 }).workspace;
+	assert.deepEqual(withClass(view(lateSource), "evidence"), []);
+	assert.doesNotMatch(view(lateSource).attrs["class"] ?? "", /\breading\b/);
 });

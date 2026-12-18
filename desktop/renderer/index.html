@@ -25,9 +25,17 @@
 			.workspace button:disabled { opacity: 0.55; cursor: default; }
 			.workspace :focus-visible { outline: 2px solid #2f6f68; outline-offset: 2px; }
 			.workspace input, .workspace textarea { font: inherit; flex: 1; min-width: 0; border: 1px solid #d9cfbf; border-radius: 8px; padding: 0.4rem 0.6rem; background: #fff; }
-			.workspace .classes { background: #efe8dc; border-right: 1px solid #e2d9ca; padding: 1.25rem 1rem; overflow-y: auto; }
-			.workspace .classes li button { width: 100%; text-align: left; border-color: transparent; background: none; margin-bottom: 0.15rem; }
-			.workspace .classes li button[aria-current] { background: #fff; border-color: #e2d9ca; font-weight: 600; }
+			.workspace .side { background: #efe8dc; border-right: 1px solid #e2d9ca; padding: 1.25rem 1rem; overflow-y: auto; }
+			.workspace .classes li button, .workspace .past button { width: 100%; text-align: left; border-color: transparent; background: none; margin-bottom: 0.15rem; }
+			.workspace .classes li button[aria-current], .workspace .past button[aria-current] { background: #fff; border-color: #e2d9ca; font-weight: 600; }
+			.workspace .history { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e2d9ca; }
+			.workspace .history h2 { font-size: 1.05rem; margin: 0 0 0.75rem; }
+			.workspace .history .fresh { width: 100%; margin-bottom: 0.75rem; text-align: left; }
+			.workspace .history .fresh::before { content: "+ "; }
+			.workspace .past button { display: flex; flex-direction: column; gap: 0.1rem; }
+			.workspace .past .first { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+			.workspace .past .muted { font-size: 0.85em; font-weight: 400; }
+			.workspace .history .working, .workspace .history .trouble { font-size: 0.9em; }
 			.workspace .make { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 1rem; }
 			.workspace .make input { flex-basis: 100%; }
 			.workspace .refused { flex-basis: 100%; margin: 0; color: #9b2c1f; font-size: 0.9em; }
@@ -80,13 +88,14 @@
 			.workspace .t { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 0.75rem; }
 			.workspace mark { background: #fde68a; color: inherit; border-radius: 2px; }
 			.workspace .missing { background: #fff5e1; border-radius: 10px; padding: 0.5rem 1rem; margin-top: 1rem; }
+			.workspace .answer .unsaved { color: #8a5a00; background: #fff5e1; border-radius: 6px; padding: 0.3rem 0.6rem; white-space: pre-line; overflow-wrap: anywhere; }
 			@media (max-width: 1000px) {
 				.workspace.reading { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-				.workspace.reading .classes { display: none; }
+				.workspace.reading .side { display: none; }
 			}
 			@media (max-width: 760px) {
 				.workspace, .workspace.reading { display: block; height: auto; }
-				.workspace .classes { border-right: 0; border-bottom: 1px solid #e2d9ca; padding: 0.75rem 1rem; }
+				.workspace .side { border-right: 0; border-bottom: 1px solid #e2d9ca; padding: 0.75rem 1rem; }
 				.workspace .classes ul { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 				.workspace .classes li button { width: auto; border-color: #e2d9ca; }
 				.workspace .conversation, .workspace .evidence { padding: 1rem; border-left: 0; overflow-y: visible; }
