@@ -34,6 +34,10 @@ data/dogfood/**
 # Staged uploads (ADR 0010, `gct.staging`) — bytes a student sent; never committed.
 data/staging/
 
+# --- Scratch folder at the checkout root: practice libraries, the downloaded search model and the desktop window's own data ---
+# Anchored to the root so only this checkout's .work folder is covered, not one nested elsewhere.
+/.work/
+
 # --- Tutor libraries: one SQLite file holds a person's classes, files and conversations ---
 # checks/repository.test.ts also fails if one is ever tracked; these rules keep it from being staged.
 *.sqlite
