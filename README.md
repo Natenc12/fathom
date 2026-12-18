@@ -105,7 +105,8 @@ npm run desktop
 - `uv run python -m gct.search.model` fetches the free local search model (MiniLM, about 91 MB)
   that search by meaning needs, in one pinned version, and checks it before keeping it. It is
   kept in `~/Library/Application Support/Fathom/models`, or in `GCT_MODEL_DIR` if
-  set. Running it again with the model already there downloads nothing.
+  set. A model already in the old `Grounded Class Tutor/models` folder stays in use until a
+  `Fathom/models` folder exists, so keep that folder. Running it again with the model already there downloads nothing.
 - Search combines keyword search with search by meaning. With the model there, `tutor import`
   prepares each file for search by meaning and `tutor ask` searches both ways. Without it (or when
   it fails its check or does not run), `tutor ask` uses keyword search alone and prints one line
