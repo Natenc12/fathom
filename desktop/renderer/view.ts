@@ -259,7 +259,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	const { reply, unsaved } = said;
 	const source = (citation: Citation): Node => {
 		const label = `${String(citation.number)}  ${citation.file}, ${where(citation)}`;
-		return h("li", {}, press(label, { kind: "open", reply: index, citation }, { class: "source-card" }, h("span", { class: `cover-thumb ${citation.unit === "slide" ? "slides" : ""}`.trim() }, String(citation.number)), h("span", { class: "label" }, h("b", {}, citation.file), h("span", { class: "place" }, ` · ${where(citation)}`))));
+		return h("li", {}, press(label, { kind: "open", reply: index, citation }, { class: "source-card", "aria-pressed": String(now.reading?.reply === index && now.reading.citation.number === citation.number) }, h("span", { class: `cover-thumb ${citation.unit === "slide" ? "slides" : ""}`.trim() }, String(citation.number)), h("span", { class: "label" }, h("b", {}, citation.file), h("span", { class: "place" }, ` · ${where(citation)}`))));
 	};
 	const found: Child[] = reply.nothingMatched
 		? [h("p", {}, "Nothing in your files for this class matched this question.")]

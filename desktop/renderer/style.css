@@ -869,6 +869,10 @@ kbd {
 	box-shadow: 0 4px 12px -6px rgba(20, 20, 15, 0.25);
 }
 
+.source-card[aria-pressed="true"] {
+	border-color: var(--ac);
+}
+
 .source-card .label b {
 	font-weight: 500;
 	color: var(--t1);
