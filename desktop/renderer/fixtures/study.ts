@@ -2,6 +2,8 @@ import type {
 	AskView,
 	Citation,
 	ClassesView,
+	ConversationsView,
+	ConversationView,
 	ImportProgress,
 	ImportView,
 	SavedReply,
@@ -225,4 +227,65 @@ export const mixedImportDone: ImportView = {
 			message: "field-photos.pptx has no text the tutor can search; it is probably a scan or made only of pictures.",
 		},
 	],
+};
+
+export const hydrologyConversations: ConversationsView = {
+	shown: "conversations",
+	className: hydrology,
+	conversations: [
+		{ number: 1, startedAt: "2026-12-14T19:05:00+00:00", questions: 3, firstQuestion: grounded.question },
+		{ number: 2, startedAt: "2026-12-15T14:30:00+00:00", questions: 1, firstQuestion: twoParagraphs.question },
+		{ number: 3, startedAt: "2026-12-16T09:12:00+00:00", questions: 1, firstQuestion: flagged.question },
+	],
+};
+
+export const hydrologyConversation1: ConversationView = {
+	shown: "conversation",
+	className: hydrology,
+	conversation: 1,
+	replies: [grounded, partial, refusal],
+};
+
+export const hydrologyConversation2: ConversationView = {
+	shown: "conversation",
+	className: hydrology,
+	conversation: 2,
+	replies: [twoParagraphs],
+};
+
+export const cellBiology = "Cell Biology";
+
+const membranePage4: Citation = {
+	number: 1,
+	passageId: "p-3d18a0",
+	file: "cell-structure.pdf",
+	unit: "page",
+	pageOrSlide: 4,
+};
+
+export const membrane: SavedReply = {
+	...savedReply,
+	question: "What does the cell membrane do?",
+	state: "GROUNDED",
+	heading: "answered from your files.",
+	answer: "The cell membrane controls what enters and leaves the cell [1].",
+	citations: [membranePage4],
+};
+
+export const cellBiologyConversations: ConversationsView = {
+	shown: "conversations",
+	className: cellBiology,
+	conversations: [{ number: 1, startedAt: "2026-12-15T16:40:00+00:00", questions: 1, firstQuestion: membrane.question }],
+};
+
+export const cellBiologyConversation1: ConversationView = {
+	shown: "conversation",
+	className: cellBiology,
+	conversation: 1,
+	replies: [membrane],
+};
+
+export const noConversation: ConversationView = {
+	shown: "problem",
+	message: "There is no conversation 4 in Hydrology. See its conversations with:\n  uv run tutor conversations Hydrology",
 };

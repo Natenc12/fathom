@@ -40,6 +40,16 @@ const perform: Send = (request, reply) => {
 				reply({ kind: "source", view });
 			});
 			return;
+		case "listConversations":
+			void tutor.listConversations(request.className).then((view) => {
+				reply({ kind: "listed", className: request.className, ticket: request.ticket, view });
+			});
+			return;
+		case "showConversation":
+			void tutor.showConversation(request.className, request.conversation).then((view) => {
+				reply({ kind: "shown", className: request.className, ticket: request.ticket, view });
+			});
+			return;
 	}
 };
 
