@@ -25,15 +25,25 @@ test("a follow-up is picked from the heading beside the cited passage, not from 
 test("headings on both sides are offered nearest first, and a heading the cited text already holds is left out", () => {
 	const source = {
 		file: "notes.pdf",
-		before: "Aquifers\nRecharge and discharge\n",
+		before: "Aquifers\n\nRecharge and discharge\n",
 		marked: "Recharge and discharge move water through the aquifer.",
-		after: "\nBase flow\nSpecific yield\n12",
+		after: "\n\nBase flow\n\nSpecific yield\n\n12",
 	};
 	assert.deepEqual(suggestFromSource(source, []), [
 		"What does the material say about base flow?",
-		"How is aquifers related to what you just read?",
+		"What should I know about aquifers?",
 		"Can you explain specific yield in simpler words?",
 	]);
+});
+
+test("lines of an ordinary wrapped paragraph are never taken for headings", () => {
+	const source = {
+		file: "notes.pdf",
+		before: "Streams carry water downhill and\nthe channel is shaped by flow\n",
+		marked: "Base flow is the slow part.",
+		after: "\nwhich is why rivers keep running in dry weeks\nand rain or snowmelt\n",
+	};
+	assert.deepEqual(suggestFromSource(source, []), []);
 });
 
 test("a slide with no neighbours or only bullets and page numbers suggests nothing", () => {

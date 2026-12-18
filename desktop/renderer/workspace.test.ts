@@ -4,7 +4,7 @@ import type { ConversationSummary, ConversationsView, ImportProgress, SavedReply
 import * as given from "./fixtures/study.ts";
 import { view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { opening, update } from "./workspace.ts";
+import { opening, paletteResults, update } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -252,12 +252,31 @@ test("search (brief): Cmd-K lists actions, classes and chats, typing narrows the
 	assert.equal(hidden.workspace.sidebar, false);
 
 	const chat = run(listedHydrology, { kind: "search", open: true }, { kind: "typed", query: "losing" }, { kind: "choose" });
-	assert.deepEqual(chat.requests, [{ call: "showConversation", className: given.hydrology, conversation: 3, ticket: 2 }]);
+	assert.deepEqual(chat.requests, [
+		{ call: "listConversations", className: "Medieval Trade", ticket: 2 },
+		{ call: "listConversations", className: given.cellBiology, ticket: 3 },
+		{ call: "showConversation", className: given.hydrology, conversation: 3, ticket: 4 },
+	]);
+	const searched = run(loaded, { kind: "search", open: true });
+	assert.deepEqual(
+		searched.requests.map((request) => request.call === "listConversations" && request.className),
+		[given.hydrology, "Medieval Trade", given.cellBiology],
+	);
 
 	assert.equal(run(open, { kind: "search", open: false }).workspace.palette, undefined);
 	const none = run(open, { kind: "typed", query: "zzzzqq" }).workspace;
 	assert.match(texts(view(none)), /Nothing matches/);
 	assert.equal(run(none, { kind: "choose" }).workspace.palette, undefined);
+});
+
+test("search (review): drawing, moving and choosing share one list of twelve, so Up from the top lands on a row that is shown", () => {
+	const open = run(listedHydrology, { kind: "search", open: true }).workspace;
+	assert.equal(paletteResults(open).length, 12);
+	const up = run(open, { kind: "move", step: -1 }).workspace;
+	assert.equal(up.palette?.selected, 11);
+	const rows = withClass(view(up), "palette").flatMap((each) => nodes(each, (item) => item.attrs["role"] === "option"));
+	assert.equal(rows.length, 12);
+	assert.equal(rows[11]?.attrs["aria-selected"], "true");
 });
 
 test("files tab (brief): Add files imports into the chosen class, cancelling the choice ends the wait, each file shows its reading progress, and a mixed import says which failed and why", () => {
@@ -496,8 +515,22 @@ test("suggested next question (brief): the empty box shows a grey suggestion fro
 test("suggested next question (brief): after an answer the suggestions come from topics next to the cited page and skip what was already asked", () => {
 	const answered = run(afterAnswers(given.grounded), { kind: "peeked", view: given.page3 }).workspace;
 	const placeholder = only(nodes(view(answered), (each) => each.tag === "textarea")).attrs["placeholder"];
-	assert.match(placeholder ?? "", /Stream flow and its parts|stream flow and its parts|hydrograph/i);
-	assert.notEqual(placeholder, given.grounded.question);
+	assert.equal(placeholder, "What does the material say about stream flow and its parts?");
+	const repeated = run(afterAnswers(given.grounded, { ...given.grounded, question: placeholder }), { kind: "peeked", view: given.page3 }).workspace;
+	const next = only(nodes(view(repeated), (each) => each.tag === "textarea")).attrs["placeholder"];
+	assert.equal(next, "What are the main ideas in watershed notes?");
+});
+
+test("files tab (old intents): a class lists only its own files, and a class with none says what to do", () => {
+	const onFiles = run(inHydrology, { kind: "tab", tab: "files" }).workspace;
+	const material = texts(only(withClass(view(onFiles), "file-list")));
+	assert.match(material, /watershed-notes\.pdf/);
+	assert.match(material, /groundwater-week-5\.pptx/);
+	assert.doesNotMatch(material, /cell-structure/);
+
+	const bare = run(loaded, { kind: "classes", view: { shown: "classes", classes: [{ name: "Soil Science", files: [] }] } }).workspace;
+	const emptyFiles = run(run(bare, { kind: "pick", className: "Soil Science" }).workspace, { kind: "tab", tab: "files" }).workspace;
+	assert.match(texts(view(emptyFiles)), /Add your first files/);
 });
 
 test("return to the conversation: going back closes the source and keeps the class, conversation and the citation to return to", () => {

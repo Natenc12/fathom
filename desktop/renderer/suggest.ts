@@ -57,13 +57,18 @@ function topicOf(line: string): string | undefined {
 	return isTitle ? text : undefined;
 }
 
-function linesOf(text: string): string[] {
-	return text.split("\n").map(clean).filter((line) => line !== "");
+const numbered = /^\d+(\.\d+)*[.)]?\s+\S/;
+
+function headingLines(text: string): string[] {
+	return text
+		.split(/\n[ \t]*\n/)
+		.map((block) => block.split("\n").map(clean).filter((line) => line !== ""))
+		.flatMap((lines) => (lines.length === 1 ? lines : lines.filter((line) => numbered.test(line))));
 }
 
 function nearby(source: CitedText): string[] {
-	const before = linesOf(source.before).reverse();
-	const after = linesOf(source.after);
+	const before = headingLines(source.before).reverse();
+	const after = headingLines(source.after);
 	const topics: string[] = [];
 	for (let distance = 0; distance < Math.max(before.length, after.length); distance++) {
 		for (const line of [before[distance], after[distance]]) {
@@ -78,7 +83,7 @@ function nearby(source: CitedText): string[] {
 
 const phrasings = [
 	(topic: string): string => `What does the material say about ${topic}?`,
-	(topic: string): string => `How is ${topic} related to what you just read?`,
+	(topic: string): string => `What should I know about ${topic}?`,
 	(topic: string): string => `Can you explain ${topic} in simpler words?`,
 ];
 

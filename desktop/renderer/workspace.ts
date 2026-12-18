@@ -307,8 +307,10 @@ export function paletteItems(now: Workspace): Pick[] {
 	return [...actions, ...classes, ...chats];
 }
 
+const shownResults = 12;
+
 export function paletteResults(now: Workspace): Pick[] {
-	return now.palette === undefined ? [] : rank(paletteItems(now), now.palette.query);
+	return now.palette === undefined ? [] : rank(paletteItems(now), now.palette.query).slice(0, shownResults);
 }
 
 const commandMessages: Record<Command, Message | undefined> = {
@@ -475,7 +477,16 @@ export function update(now: Workspace, message: Message): Step {
 		}
 		case "search":
 			if (message.open) {
-				return { workspace: { ...now, palette: { query: "", selected: 0 }, modes: false, making: false } };
+				const base: Workspace = { ...now, palette: { query: "", selected: 0 }, modes: false, making: false };
+				return classNamed(base)
+					.filter((name) => base.lists[name] === undefined)
+					.reduce<Step>(
+						(step, name) => {
+							const more = listing(step.workspace, name);
+							return { workspace: more.workspace, requests: [...(step.requests ?? []), ...(more.requests ?? [])] };
+						},
+						{ workspace: base },
+					);
 			}
 			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: undefined } };
 		case "typed":

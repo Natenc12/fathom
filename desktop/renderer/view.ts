@@ -49,10 +49,10 @@ const icons = {
 
 type IconName = keyof typeof icons;
 
-function icon(name: IconName, size = 16): Node {
+function icon(name: IconName, size = 16, attrs: Readonly<Record<string, string>> = {}): Node {
 	return h(
 		"svg",
-		{ viewBox: "0 0 24 24", width: String(size), height: String(size), fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" },
+		{ ...attrs, viewBox: "0 0 24 24", width: String(size), height: String(size), fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" },
 		...icons[name].map((d) => h("path", { d })),
 	);
 }
@@ -95,7 +95,7 @@ function classTree(now: Workspace, name: string): Node {
 			name,
 			{ kind: "fold", className: name },
 			{ class: "class-toggle", "aria-expanded": String(open), ...(name === now.chosen ? { "data-chosen": "true" } : {}) },
-			icon("chevron", 14),
+			icon("chevron", 14, open ? { "data-enter": `chevron-${name}` } : {}),
 			swatch(name),
 			h("span", { class: "label" }, name),
 		),
@@ -123,7 +123,7 @@ function classTree(now: Workspace, name: string): Node {
 		row,
 		h(
 			"div",
-			{ class: "fold", "aria-hidden": String(!open) },
+			{ class: "fold", "aria-hidden": String(!open), ...(open ? { "data-enter": `fold-${name}` } : {}) },
 			h(
 				"div",
 				{ class: "fold-inner" },
@@ -194,7 +194,7 @@ function header(now: Workspace): Node {
 								"data-tip": `${each.label}  ${each.shortcut}`,
 							},
 							icon(each.icon, 16),
-							h("span", { class: "tab-name" }, each.label),
+							h("span", { class: "tab-name", ...(each.tab === now.tab ? { "data-enter": `tab-name-${each.tab}` } : {}) }, each.label),
 						),
 					),
 				);
@@ -273,7 +273,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 		h(
 			"article",
 			{ class: `answer state-${reply.state.toLowerCase()}`, ...(fresh ? { "data-enter": `answer-${className}-${String(index)}-${reply.question}` } : {}) },
-			reply.state !== "GROUNDED" && h("p", { class: "label" }, reply.heading),
+			reply.state !== "GROUNDED" && h("p", { class: "heading" }, reply.heading),
 			reply.understoodAs !== null && h("p", { class: "muted" }, `Understood as: ${reply.understoodAs}`),
 			...found,
 			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
@@ -565,7 +565,7 @@ function searchPalette(now: Workspace): Node | false {
 				h(
 					"ul",
 					{ id: "palette-results", role: "listbox" },
-					...results.slice(0, 12).map((result, at) =>
+					...results.map((result, at) =>
 						withBehaviour(h("li", { role: "option", "aria-selected": String(at === palette.selected) }, h("span", { class: "label" }, result.label), h("small", {}, result.hint)), { click: { kind: "choose", at } }),
 					),
 					results.length === 0 && h("li", { class: "none" }, "Nothing matches"),

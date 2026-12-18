@@ -71,7 +71,6 @@ interface Caret {
 
 export interface Clock {
 	now: () => number;
-	reducedMotion: () => boolean;
 }
 
 const svgTags = new Set(["svg", "path", "circle", "rect", "line"]);
@@ -87,6 +86,7 @@ function typedFields(within: PageElement): [string, string][] {
 }
 
 const controls = "button, input, textarea";
+const settled = 60_000;
 
 function controlOf(element: PageElement): string {
 	return `${element.tagName} ${element.getAttribute("name") ?? element.getAttribute("aria-label") ?? element.textContent ?? ""}`;
@@ -195,14 +195,14 @@ function build(page: PageDocument, node: Node, dispatch: Dispatch, form: { submi
 	return made;
 }
 
-function continueEntrances(root: PageRoot, seen: Map<string, number>, clock: Clock): void {
+function continueEntrances(root: PageRoot, seen: Map<string, number>, clock: Clock, quiet: boolean): void {
 	const now = clock.now();
 	const live = new Set<string>();
 	for (const each of root.querySelectorAll("[data-enter]")) {
 		const key = each.getAttribute("data-enter") ?? "";
 		live.add(key);
 		if (!seen.has(key)) {
-			seen.set(key, now);
+			seen.set(key, quiet ? now - settled : now);
 		}
 		const since = seen.get(key) ?? now;
 		const delay = Number(each.getAttribute("data-enter-delay") ?? "0");
@@ -239,7 +239,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			grow(found);
 		}
 	}
-	continueEntrances(root, seen, clock);
+	continueEntrances(root, seen, clock, message?.kind === "command");
 	const regained = held === undefined ? undefined : sameControls(root, held.control)[held.at];
 	regained?.focus({ preventScroll: true });
 	if (regained !== undefined && caret !== undefined) {
@@ -249,6 +249,14 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	const stillOwed = regained !== undefined && regained.getAttribute("disabled") !== null ? held : undefined;
 	const focusQuestion = (): void => {
 		root.querySelector('[name="question"]')?.focus({ preventScroll: true });
+	};
+	const focusWhatOpened = (): void => {
+		const target = root.querySelector("[data-autofocus]") ?? root.querySelector("[data-return]");
+		if (target === null) {
+			focusQuestion();
+		} else {
+			target.focus({ preventScroll: true });
+		}
 	};
 	switch (message?.kind) {
 		case "open":
@@ -262,11 +270,14 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "making":
 			root.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
 			return undefined;
+		case "command":
+		case "choose":
+			focusWhatOpened();
+			return undefined;
 		case "fresh":
 		case "pick":
 		case "chat":
 		case "tab":
-		case "command":
 			focusQuestion();
 			return undefined;
 		case "ask":
@@ -285,7 +296,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	}
 }
 
-export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Date.now(), reducedMotion: () => false }): Dispatch {
+export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Date.now() }): Dispatch {
 	let now = opening;
 	let owed: Held | undefined;
 	const seen = new Map<string, number>();
@@ -300,7 +311,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			const redraw = (): void => {
 				owed = draw(root, now, dispatch, message, owed, seen, clock);
 			};
-			if (slides && page.startViewTransition !== undefined && !clock.reducedMotion()) {
+			if (slides && page.startViewTransition !== undefined) {
 				page.startViewTransition(redraw);
 			} else {
 				redraw();
