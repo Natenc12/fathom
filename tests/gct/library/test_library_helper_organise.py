@@ -19,6 +19,7 @@ import pytest
 import gct.library.cli as cli
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
+from gct.ingest.pictures import Box, PagePicture
 from gct.library import Library
 from gct.library.helper import COVER_LENGTH, NOT_STARTED, OPERATIONS, STOPPED_READING, Helper
 from gct.library.store import Exchange, SavedCitation
@@ -595,3 +596,49 @@ def test_a_page_is_one_read_not_the_whole_file(
 
     assert page["text"] == PAGES[1]
     assert page["page_count"] == 2
+
+
+def test_a_moved_chats_citation_keeps_the_marks_of_the_page_it_cites(
+    request_: Callable[..., Reply], path: Path
+):
+    with Library(path) as library:
+        hydrology = library.create_class("Hydrology")
+        library.create_class("Geology")
+        notes = library.save_document(
+            hydrology.id, "notes.pdf", b"%PDF-1.7 notes", 2, _units("notes.pdf", PAGES)
+        ).document
+        [wanted] = library.passages_to_place(notes.id, [2])
+        library.save_pictures(
+            notes.id,
+            [PagePicture(1, 20, 30, b"one"), PagePicture(2, 20, 30, b"two")],
+            {wanted.id: [Box(0.1, 0.2, 0.5, 0.6), Box(0.1, 0.62, 0.4, 0.7)]},
+            state="drawn",
+        )
+    with sqlite3.connect(path) as connection:
+        [stable] = connection.execute(
+            "SELECT stable_id FROM passages WHERE page_or_slide = 2"
+        ).fetchone()
+    with Library(path) as library:
+        library.save_exchange(
+            hydrology.id,
+            Exchange(
+                asked_at=ASKED,
+                question="What is base flow?",
+                state=GrounderState.GROUNDED,
+                answer="Fed by groundwater. [S1]",
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(SavedCitation("S1", "notes.pdf", 2, stable),),
+                answered_by="a test model",
+            ),
+            conversation=None,
+        )
+    before = _ok(request_("source", **{"class": "Hydrology", "passage": stable}))
+
+    _ok(request_("move-conversation", **{"class": "Hydrology", "number": 1, "to": "Geology"}))
+    after = _ok(request_("source", **{"class": "Geology", "passage": stable}))
+
+    assert isinstance(before["picture"], dict) and isinstance(after["picture"], dict)
+    assert before["picture"]["marks"] == [[0.1, 0.2, 0.5, 0.6], [0.1, 0.62, 0.4, 0.7]]
+    assert after["picture"]["marks"] == before["picture"]["marks"]

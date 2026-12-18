@@ -946,6 +946,17 @@ class Library:
             ).fetchone()
         return None if row is None else PagePicture(page_or_slide, row[0], row[1], bytes(row[2]))
 
+    def marks_in_document(self, document_id: str, passage_id: str) -> list[Box]:
+        with self._reading("The passage's place could not be read"):
+            rows = self._connection.execute(
+                "SELECT passage_marks.x0, passage_marks.y0, passage_marks.x1, passage_marks.y1 "
+                "FROM passage_marks JOIN passages ON passages.id = passage_marks.passage_id "
+                "WHERE passages.stable_id = ? AND passages.document_id = ? "
+                "ORDER BY passage_marks.position",
+                (passage_id, document_id),
+            ).fetchall()
+        return [Box(*row) for row in rows]
+
     def passage_marks(self, class_id: str, passage_id: str) -> list[Box]:
         with self._reading("The passage's place could not be read"):
             rows = self._connection.execute(

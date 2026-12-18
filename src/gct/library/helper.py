@@ -965,7 +965,7 @@ class Helper:
                 picture = pictures.ensure_page(
                     library, passage.document_id, passage.filename, passage.page_or_slide
                 )
-                marks = library.passage_marks(target.id, passage_id)
+                marks = library.marks_in_document(passage.document_id, passage_id)
             except Exception:
                 picture, marks = None, []
         start, end = _marked(page.text, passage)
