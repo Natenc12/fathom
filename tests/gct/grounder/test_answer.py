@@ -803,12 +803,13 @@ class TestStages:
         self, chunks, scripted
     ):
         seen: list[tuple[str, int | None]] = []
+        repeating = "Steps [S1]. Rate [S2]. Steps again [S1].\nCOVERAGE: complete"
 
         answer(
             "q",
             chunks(2),
             "owner-1",
-            generator=scripted(GOOD_REPLY),
+            generator=scripted(repeating),
             on_stage=lambda stage, count: seen.append((stage, count)),
         )
 

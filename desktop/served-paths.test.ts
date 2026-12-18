@@ -81,7 +81,7 @@ test("every module the page loads at run time is served, and the contract is imp
 	const written = (file: string): string => readFileSync(path.join(import.meta.dirname, "renderer", file), "utf8");
 	assert.ok(imports(written("page.ts")).includes("./contract.ts"));
 	assert.deepEqual(imports(written("workspace.ts")), ["./contract.ts", "./palette.ts", "./suggest.ts"]);
-	assert.deepEqual([...new Set(imports(written("view.ts")))], ["./contract.ts", "./workspace.ts"]);
+	assert.deepEqual([...new Set(imports(written("view.ts")))], ["./contract.ts", "./workspace.ts", "./pacing.ts"]);
 });
 
 test("the demo's page shows its stand-in label before anything else in the page, and every other answer is unchanged", async () => {
