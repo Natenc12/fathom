@@ -32,6 +32,8 @@
 	--rise: 6px;
 	--slide: 16px;
 	--lift: -2px;
+	--lift-small: -1px;
+	--pop: 4px;
 	--column: 36rem;
 }
 
@@ -64,6 +66,8 @@
 		--rise: 0px;
 		--slide: 0px;
 		--lift: 0px;
+		--lift-small: 0px;
+		--pop: 0px;
 	}
 	.fold[data-enter],
 	.class-toggle .icon[data-enter],
@@ -820,14 +824,14 @@ kbd {
 	pointer-events: none;
 	opacity: 0;
 	visibility: hidden;
-	transform: translate(calc(-50% + var(--nudge, 0px)), 4px);
+	transform: translate(calc(-50% + var(--nudge, 0px)), var(--pop));
 	transition: opacity var(--fast) var(--eo), transform var(--fast) var(--eo), visibility 0s var(--fast);
 }
 
 .preview[data-side="above"] {
 	top: auto;
 	bottom: calc(100% + 8px);
-	transform: translate(calc(-50% + var(--nudge, 0px)), -4px);
+	transform: translate(calc(-50% + var(--nudge, 0px)), calc(0px - var(--pop)));
 }
 
 .cite-wrap:hover .preview,
@@ -883,7 +887,7 @@ kbd {
 
 .source-card:hover {
 	border-color: color-mix(in srgb, var(--ac) 40%, var(--ln));
-	transform: translateY(-1px);
+	transform: translateY(var(--lift-small));
 	box-shadow: 0 4px 12px -6px rgba(20, 20, 15, 0.25);
 }
 

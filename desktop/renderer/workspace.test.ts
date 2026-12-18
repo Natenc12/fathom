@@ -725,6 +725,14 @@ test("new chat (vision 6, approved preview): a new chat starts an empty thread a
 	assert.deepEqual(followUp.requests, [{ call: "ask", className: given.hydrology, question: "And base flow?", conversation: 4 }]);
 });
 
+test("class summary (approved preview): a file of a thousand pages or more, which the helper writes as 1,200 pages, counts in full, and the total is written the same way on a new chat and on the Files tab", () => {
+	const textbook = { shown: "classes" as const, classes: [{ name: given.hydrology, files: [{ filename: "watershed-notes.pdf", length: "12 pages" }, { filename: "hydrology-textbook.pdf", length: "1,200 pages" }] }] };
+	const opened = pick(run(opening, { kind: "classes", view: textbook }).workspace, given.hydrology).workspace;
+	assert.equal(texts(only(withClass(view(opened), "empty"))), "Hydrology2 files · 1,212 pages");
+	const onFiles = run(opened, { kind: "tab", tab: "files" }).workspace;
+	assert.equal(texts(only(withClass(only(withClass(view(onFiles), "files-head")), "muted"))), "2 files · 1,212 pages");
+});
+
 test("stale replies (plan for vision 6): a conversation or a list that arrives after a newer one was asked for is not shown", () => {
 	const two = reopen(listedHydrology, 2);
 	const one = reopen(two.workspace, 1);

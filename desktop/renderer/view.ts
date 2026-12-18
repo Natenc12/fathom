@@ -345,13 +345,17 @@ function composer(now: Workspace, className: string): Node {
 	);
 }
 
+function counted(total: number, unit: string): string {
+	return `${total.toLocaleString("en-US")} ${unit}${total === 1 ? "" : "s"}`;
+}
+
 function holding(files: ShownFile[]): string {
 	if (files.length === 0) {
 		return "No files yet";
 	}
-	const count = (unit: string): number => files.filter((file) => file.length.endsWith(unit) || file.length.endsWith(`${unit}s`)).reduce((sum, file) => sum + Number.parseInt(file.length, 10), 0);
+	const count = (unit: string): number => files.filter((file) => file.length.endsWith(unit) || file.length.endsWith(`${unit}s`)).reduce((sum, file) => sum + Number.parseInt(file.length.replaceAll(",", ""), 10), 0);
 	const parts = (["page", "slide"] as const).map((unit): [string, number] => [unit, count(unit)]).filter(([, total]) => total > 0);
-	return [`${String(files.length)} ${files.length === 1 ? "file" : "files"}`, ...parts.map(([unit, total]) => `${String(total)} ${unit}${total === 1 ? "" : "s"}`)].join(" · ");
+	return [counted(files.length, "file"), ...parts.map(([unit, total]) => counted(total, unit))].join(" · ");
 }
 
 function conversation(now: Workspace, className: string): Node {
