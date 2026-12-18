@@ -1,11 +1,3 @@
-"""The guide questions: Guide me's own measure against the grounder (the plan's question 1).
-
-Each question is guided in both styles, first from a fresh start and then, for a question the
-files cover, once more after the student asks for another hint. A step passes when it is cited to
-the page the files answer from and its hint never contains the answer; a question the files do not
-cover passes when every style refuses.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence

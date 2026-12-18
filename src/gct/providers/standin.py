@@ -3,8 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from gct.grounder.guide import GUIDE_PROMPT_START
-from gct.providers.base import Message
+from gct.providers.base import GUIDE_PROMPT_START, Message
 
 _WORD_RE = re.compile(r"[a-z0-9]+")
 _SOURCE_RE = re.compile(r"^\[S(?P<ordinal>\d+)\] \([^\n]*\)\n", re.M)

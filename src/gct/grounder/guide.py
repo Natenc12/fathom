@@ -1,10 +1,3 @@
-"""Guide me: one short, cited step at a time instead of the answer.
-
-A guided step is a hint cited to a page, one short question about it, and two or three choices.
-The full cited answer is not made here: it comes from `answer`, only when the student asks for it
-in the hints-first style. The strict Socratic style never reaches it.
-"""
-
 from __future__ import annotations
 
 import re
@@ -31,7 +24,7 @@ from gct.grounder.answer import (
     _parse_coverage,
     _resolve,
 )
-from gct.providers.base import Generation, Message, TransientGenerationError
+from gct.providers.base import GUIDE_PROMPT_START, Generation, Message, TransientGenerationError
 
 type Style = Literal["hints", "strict"]
 type Move = Literal["next", "hint"]
@@ -45,9 +38,7 @@ MAX_QUESTION_CHARS = 160
 MAX_CHOICE_CHARS = 80
 MAX_REPLY_CHARS = 500
 
-GUIDE_PROMPT_START = "You are a study guide."
-
-_SHARED_RULES = """You are a study guide. You help a student work out an answer from ONLY the \
+_SHARED_RULES = f"""{GUIDE_PROMPT_START} You help a student work out an answer from ONLY the \
 numbered course-material sources provided in this message. You have no other knowledge.
 
 You never write the answer itself. Each turn you write one short hint that points at what to \
