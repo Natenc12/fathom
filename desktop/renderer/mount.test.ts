@@ -258,3 +258,18 @@ test("search (goal): choosing the Ask row with nothing typed leaves the cursor i
 	dispatch({ kind: "choose", at: 0 });
 	assert.equal(focused(root)?.getAttribute("name"), "question");
 });
+
+test("question box (review): sending a question from the box empties it, in Answer now and in Guide me, so a second Enter cannot send it again", () => {
+	for (const mode of ["answer", "guide"] as const) {
+		const { dispatch, root, sent } = started();
+		dispatch({ kind: "mode", mode });
+		const box = root.querySelector('[name="question"]');
+		assert.ok(box, "the question box is missing");
+		box.value = "What is base flow?";
+
+		dispatch({ kind: "send", question: "What is base flow?" });
+
+		assert.deepEqual(sent.map((request) => request.call).filter((call) => call === "ask" || call === "guide"), [mode === "guide" ? "guide" : "ask"]);
+		assert.equal(root.querySelector('[name="question"]')?.value, "");
+	}
+});
