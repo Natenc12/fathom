@@ -17,9 +17,11 @@ import type {
 	ImportedFile,
 	ImportStep,
 	ImportView,
+	PictureMark,
 	SavedReply,
 	ShownClass,
 	ShownFile,
+	SourcePicture,
 	SourceView,
 	StatusView,
 	Trouble,
@@ -318,6 +320,34 @@ function missingSource(outcome: Outcome): SourceView | undefined {
 		: undefined;
 }
 
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+function isFraction(value: unknown): value is number {
+	return typeof value === "number" && value >= 0 && value <= 1;
+}
+
+function pictureMark(found: unknown): PictureMark | undefined {
+	if (!Array.isArray(found) || found.length !== 4) {
+		return undefined;
+	}
+	const listed: unknown[] = found;
+	const [left, top, right, bottom] = listed;
+	return isFraction(left) && isFraction(top) && isFraction(right) && isFraction(bottom) && left < right && top < bottom
+		? { left, top, right, bottom }
+		: undefined;
+}
+
+function sourcePicture(found: unknown): SourcePicture | null {
+	if (!isRecord(found) || found["mime"] !== "image/webp") {
+		return null;
+	}
+	const { data, width, height, marks } = found;
+	const shown = shownList(marks, pictureMark);
+	return isText(data) && BASE64.test(data) && isWholeNumber(width) && isWholeNumber(height) && shown !== undefined
+		? { src: `data:image/webp;base64,${data}`, width, height, marks: shown }
+		: null;
+}
+
 function sourceView(outcome: Outcome): SourceView {
 	const missing = missingSource(outcome);
 	if (missing !== undefined) {
@@ -337,6 +367,7 @@ function sourceView(outcome: Outcome): SourceView {
 		before,
 		marked,
 		after,
+		picture,
 	} = result;
 	return isText(className) &&
 		isText(passageId) &&
@@ -347,7 +378,7 @@ function sourceView(outcome: Outcome): SourceView {
 		isText(before) &&
 		isText(marked) &&
 		isText(after)
-		? { shown: "source", className, passageId, file, unit, pageOrSlide, pageCount, before, marked, after }
+		? { shown: "source", className, passageId, file, unit, pageOrSlide, pageCount, before, marked, after, picture: sourcePicture(picture) }
 		: failed(outcome);
 }
 
@@ -392,6 +423,11 @@ export async function chosenFiles(show: (options: OpenDialogOptions) => Picked):
 	});
 	return chosen.canceled ? [] : chosen.filePaths;
 }
+
+const pauseForOthers = (): Promise<void> =>
+	new Promise((resolve) => {
+		setTimeout(resolve, 50);
+	});
 
 export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
@@ -464,6 +500,19 @@ export class LibraryCalls {
 		return conversationView(
 			await this.#helper.request({ op: "show", class: className, number: conversation }),
 		);
+	}
+
+	async fillPictures(pause: () => Promise<void> = pauseForOthers): Promise<void> {
+		for (;;) {
+			const outcome = await this.#helper.request({ op: "pictures" });
+			if ("stopped" in outcome || !outcome.reply.ok || !isRecord(outcome.reply.result)) {
+				return;
+			}
+			if (outcome.reply.result["remaining"] === 0) {
+				return;
+			}
+			await pause();
+		}
 	}
 
 	async openSource(className: string, passageId: string): Promise<SourceView> {

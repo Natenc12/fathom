@@ -16,6 +16,7 @@ from pypdf import PdfReader
 from pypdf.errors import DependencyError
 
 from gct.ingest.parse import ParsedUnit, ParseError, Read, parse_file
+from gct.library import pictures
 from gct.library.store import (
     Document,
     DocumentContentError,
@@ -178,7 +179,16 @@ def _import(library: Library, class_id: str, path: Path, read: Read | None) -> I
         ) from exc
     except LibraryError as exc:
         raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
+    if not saved.already_in_class:
+        _draw_pictures(library, saved.document)
     return Imported(saved.document, saved.already_in_class)
+
+
+def _draw_pictures(library: Library, document: Document) -> None:
+    try:
+        pictures.draw_document(library, document.id, document.filename)
+    except Exception:
+        pass
 
 
 def _read(path: Path) -> bytes:

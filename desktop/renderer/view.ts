@@ -1,4 +1,4 @@
-import type { Citation, ImportStep, SavedReply, ShownFile, SourceView } from "./contract.ts";
+import type { Citation, ImportStep, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { askingIn, cannotAsk, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, paletteResults, peekKey, talkOf, unfinished, where } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { Message, Said, Tab, Workspace } from "./workspace.ts";
@@ -551,6 +551,18 @@ function placeOf(className: string, citation: Citation, source: SourceView | und
 	return `${className} · ${source.unit} ${String(source.pageOrSlide)} of ${String(source.pageCount)}${span}`;
 }
 
+function pagePicture(picture: SourcePicture, citation: Citation, unit: Unit): Node {
+	const percent = (fraction: number): string => `${(fraction * 100).toFixed(2)}%`;
+	return h(
+		"figure",
+		{ class: "page-picture", style: `aspect-ratio: ${String(picture.width)} / ${String(picture.height)}` },
+		h("img", { src: picture.src, width: String(picture.width), height: String(picture.height), alt: `The ${unit} that ${citation.file} cites, ${where(citation)}`, decoding: "sync" }),
+		...picture.marks.map((mark) =>
+			h("span", { class: "passage-mark", style: `left: ${percent(mark.left)}; top: ${percent(mark.top)}; width: ${percent(mark.right - mark.left)}; height: ${percent(mark.bottom - mark.top)}`, "aria-hidden": "true" }),
+		),
+	);
+}
+
 function sourceBody(className: string, citation: Citation, source: SourceView): Node {
 	if (source.shown === "missing") {
 		const cited = `Cited from ${citation.file}, ${where(citation)}.`;
@@ -563,6 +575,7 @@ function sourceBody(className: string, citation: Citation, source: SourceView): 
 	return h(
 		"div",
 		{ class: "source-body", "data-enter": `source-${className}-${citation.passageId}` },
+		source.picture !== null && pagePicture(source.picture, citation, source.unit),
 		h(
 			"div",
 			{ class: "page" },

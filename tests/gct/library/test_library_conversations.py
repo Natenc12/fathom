@@ -520,7 +520,7 @@ def test_the_overview_names_the_conversation_commands():
 def _version_3_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with monkeypatch.context() as before_310:
         before_310.setattr(schema, "VERSION", 3)
-        later = (*schema.CONVERSATIONS, schema.UNDERSTOOD_AS)
+        later = (*schema.CONVERSATIONS, schema.UNDERSTOOD_AS, *schema.PICTURES)
         version_3 = tuple(s for s in schema.STATEMENTS if s not in later)
         before_310.setattr(schema, "STATEMENTS", version_3)
         before_310.setattr(schema, "UPGRADES", {})
@@ -568,14 +568,14 @@ def test_a_version_3_library_is_upgraded_in_place_with_a_copy_and_keeps_every_cl
 
     with Library(path) as upgraded:
         assert upgraded.upgraded is not None
-        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (3, 5)
+        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (3, schema.VERSION)
         copy = upgraded.upgraded.copy
         assert upgraded.check() == []
 
-    assert copy == folder / "tutor.before-upgrade-to-v5.sqlite3"
+    assert copy == folder / f"tutor.before-upgrade-to-v{schema.VERSION}.sqlite3"
     assert copy.read_bytes() == before
     assert sorted(p.name for p in folder.iterdir()) == sorted([path.name, copy.name])
-    assert rows(path, "PRAGMA user_version") == [(5,)]
+    assert rows(path, "PRAGMA user_version") == [(schema.VERSION,)]
     assert _everything(path) == kept
 
 
@@ -737,7 +737,9 @@ def test_a_follow_up_whose_rewrite_fails_gets_no_answer_and_is_not_saved(
 def _version_4_library(path: Path, monkeypatch: pytest.MonkeyPatch, search_model) -> None:
     with monkeypatch.context() as before_311:
         before_311.setattr(schema, "VERSION", 4)
-        version_4 = tuple(s for s in schema.STATEMENTS if s != schema.UNDERSTOOD_AS)
+        version_4 = tuple(
+            s for s in schema.STATEMENTS if s != schema.UNDERSTOOD_AS and s not in schema.PICTURES
+        )
         before_311.setattr(schema, "STATEMENTS", version_4)
         before_311.setattr(schema, "UPGRADES", {})
         out = io.StringIO()
@@ -774,7 +776,7 @@ def test_a_version_4_library_keeps_its_conversations_and_takes_follow_ups(
     assert code == 0, out.getvalue()
     assert "Your library was upgraded to work with this version of the tutor." in out.getvalue()
     assert f"\nUnderstood as: {LEANING_REWRITTEN}\n" in out.getvalue()
-    assert rows(path, "PRAGMA user_version") == [(5,)]
+    assert rows(path, "PRAGMA user_version") == [(schema.VERSION,)]
     assert rows(path, "SELECT * FROM messages")[:1] == kept
     with Library(path) as upgraded:
         assert upgraded.check() == []

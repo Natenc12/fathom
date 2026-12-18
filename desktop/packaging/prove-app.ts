@@ -36,7 +36,7 @@ const slow = { timeout: 600_000 };
 const className = "Hydrology 101";
 const question = "What is base flow?";
 const standInModel = "standin-quoted-sentence-v1";
-const runtimePackages = ["numpy", "onnxruntime", "pypdf", "python-pptx", "tokenizers"];
+const runtimePackages = ["numpy", "onnxruntime", "pillow", "pypdf", "pypdfium2", "python-pptx", "tokenizers"];
 const developmentPackages = ["pytest", "ruff", "mypy", "reportlab", "coverage"];
 
 const noteLines = [
