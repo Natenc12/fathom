@@ -12,8 +12,10 @@ import type {
 	ImportView,
 	LookChoice,
 	LookView,
+	MapView,
 	SourceView,
 	StatusView,
+	ThumbnailsView,
 	TutorBridge,
 } from "./preload-bridge.ts";
 
@@ -34,6 +36,8 @@ const listConversations: Channels["listConversations"] = "tutor:list-conversatio
 const ask: Channels["ask"] = "tutor:ask";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
 const openSource: Channels["openSource"] = "tutor:open-source";
+const courseMap: Channels["courseMap"] = "tutor:course-map";
+const thumbnails: Channels["thumbnails"] = "tutor:thumbnails";
 const helperStopped: Channels["helperStopped"] = "tutor:helper-stopped";
 const status: Channels["status"] = "tutor:status";
 const command: Channels["command"] = "tutor:command";
@@ -75,6 +79,9 @@ const bridge: TutorBridge = {
 		ipcRenderer.invoke(showConversation, className, conversation) as Promise<ConversationView>,
 	openSource: (className, passageId) =>
 		ipcRenderer.invoke(openSource, className, passageId) as Promise<SourceView>,
+	courseMap: (className) => ipcRenderer.invoke(courseMap, className) as Promise<MapView>,
+	thumbnails: (className, file, pages) =>
+		ipcRenderer.invoke(thumbnails, className, file, pages) as Promise<ThumbnailsView>,
 	onHelperStopped: (listener) => {
 		ipcRenderer.on(helperStopped, (_event, message: unknown) => {
 			if (typeof message === "string") {

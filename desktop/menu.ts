@@ -7,7 +7,7 @@ export interface MenuSetup {
 	send: (command: Command) => void;
 }
 
-const tabsNotBuilt = true;
+const reviewNotBuilt = true;
 
 export function menuTemplate({ name, isPackaged, send }: MenuSetup): MenuItemConstructorOptions[] {
 	const go = (command: Command) => (): void => {
@@ -59,8 +59,8 @@ export function menuTemplate({ name, isPackaged, send }: MenuSetup): MenuItemCon
 				{ type: "separator" },
 				{ label: "Ask", accelerator: "CmdOrCtrl+1", click: go("tab-ask") },
 				{ label: "Files", accelerator: "CmdOrCtrl+2", click: go("tab-files") },
-				{ label: "Review", accelerator: "CmdOrCtrl+3", enabled: !tabsNotBuilt, click: go("tab-review") },
-				{ label: "Map", accelerator: "CmdOrCtrl+4", enabled: !tabsNotBuilt, click: go("tab-map") },
+				{ label: "Review", accelerator: "CmdOrCtrl+3", enabled: !reviewNotBuilt, click: go("tab-review") },
+				{ label: "Map", accelerator: "CmdOrCtrl+4", click: go("tab-map") },
 				{ type: "separator" },
 				...development,
 				{ role: "resetZoom" },

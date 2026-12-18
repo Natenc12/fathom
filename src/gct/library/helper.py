@@ -12,9 +12,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
 
+from PIL import Image
+
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
-from gct.library import cli, pictures
+from gct.library import cli, course_map, pictures
 from gct.library.ask import exchange
 from gct.library.store import (
     Exchange,
@@ -44,7 +46,11 @@ OPERATIONS = (
     "check",
     "status",
     "pictures",
+    "map",
+    "thumbnails",
 )
+MOST_THUMBNAILS = 24
+THUMBNAIL_WIDTH = 240
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 
 
@@ -79,6 +85,19 @@ class _Request:
         ):
             raise _BadRequest(f"This request needs {name!r} as a list of one or more paths.")
         return [str(each) for each in value]
+
+    def numbers(self, name: str, *, most: int) -> list[int]:
+        value = self.fields.get(name)
+        if (
+            not isinstance(value, list)
+            or not all(isinstance(each, int) and not isinstance(each, bool) for each in value)
+            or any(each < 1 for each in value)
+            or len(value) > most
+        ):
+            raise _BadRequest(
+                f"This request needs {name!r} as a list of at most {most} whole numbers from 1 up."
+            )
+        return [int(each) for each in value]
 
     def number_or_none(self, name: str) -> int | None:
         return None if self.fields.get(name) is None else self.number(name)
@@ -153,6 +172,8 @@ class Helper:
             "check": self._check,
             "status": self._status,
             "pictures": self._pictures,
+            "map": self._map,
+            "thumbnails": self._thumbnails,
         }
 
     def _existing(self, notices: io.StringIO) -> AbstractContextManager[Library]:
@@ -347,6 +368,83 @@ class Helper:
             }
         )
 
+    def _map(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            documents = library.list_documents(target.id)
+            passages = library.page_passages(target.id)
+            files = [
+                course_map.MapFile(
+                    document.filename,
+                    [
+                        course_map.MapPage(
+                            page.page_or_slide,
+                            page.text,
+                            passages.get(document.id, {}).get(page.page_or_slide),
+                        )
+                        for page in library.document_pages(target.id, document.id)
+                    ],
+                )
+                for document in documents
+            ]
+            cited = library.cited_pages(target.id)
+        built = course_map.build(files, cited)
+        return _Reply(
+            result={
+                "class": target.name,
+                "files": [
+                    {
+                        "filename": document.filename,
+                        "unit": cli._unit(document.filename),
+                        "page_count": document.page_count,
+                        "topics": [
+                            {
+                                "id": topic.id,
+                                "title": topic.title,
+                                "first_page": topic.first_page,
+                                "last_page": topic.last_page,
+                                "pages": [
+                                    {"page": each.page, "passage": each.passage}
+                                    for each in topic.pages
+                                ],
+                                "pages_cited": topic.pages_cited,
+                                "questions": topic.questions,
+                            }
+                            for topic in topics
+                        ],
+                    }
+                    for document, (_, topics) in zip(documents, built.files, strict=True)
+                ],
+                "links": [
+                    {"from": link.source, "to": link.target, "page": link.page}
+                    for link in built.links
+                ],
+            }
+        )
+
+    def _thumbnails(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        file = request.text("file")
+        wanted = request.numbers("pages", most=MOST_THUMBNAILS)
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            documents = [
+                each for each in library.list_documents(target.id) if each.filename == file
+            ]
+            if not documents:
+                raise UnknownDocumentError("That file is not in this class; refresh the list.")
+            drawn: list[Message] = []
+            for page in dict.fromkeys(wanted):
+                try:
+                    picture = pictures.ensure_page(library, documents[0].id, file, page)
+                    small = None if picture is None else _thumbnail(picture.image)
+                except Exception:
+                    small = None
+                if small is not None:
+                    drawn.append({"page": page, **small})
+        return _Reply(result={"thumbnails": drawn})
+
     def _pictures(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             remaining = pictures.fill_some(library)
@@ -364,6 +462,20 @@ class Helper:
             result={"problems": list(problems)},
             error=f"The library has problems:{listed}" if problems else None,
         )
+
+
+def _thumbnail(image: bytes) -> Message:
+    with Image.open(io.BytesIO(image)) as full:
+        width = min(full.width, THUMBNAIL_WIDTH)
+        height = max(1, round(full.height * width / full.width))
+        small = full.convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
+    out = io.BytesIO()
+    small.save(out, format="WEBP", quality=70)
+    return {
+        "width": width,
+        "height": height,
+        "data": base64.b64encode(out.getvalue()).decode("ascii"),
+    }
 
 
 def _no_chosen_file(file: Path) -> str:

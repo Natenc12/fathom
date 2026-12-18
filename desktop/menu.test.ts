@@ -14,7 +14,7 @@ function titled(template: MenuItemConstructorOptions[], label: string): MenuItem
 	return found;
 }
 
-test("each shortcut the vision's menus teach sends its page command, and Review and Map stay off until those screens exist", () => {
+test("each shortcut the vision's menus teach sends its page command, and Review stays off until its screen exists", () => {
 	const sent: Command[] = [];
 	const template = menuTemplate({ name: "Fathom", isPackaged: true, send: (command) => sent.push(command) });
 	const shortcuts: [string, string, Command][] = [
@@ -24,6 +24,7 @@ test("each shortcut the vision's menus teach sends its page command, and Review 
 		["Search", "CmdOrCtrl+K", "search"],
 		["Ask", "CmdOrCtrl+1", "tab-ask"],
 		["Files", "CmdOrCtrl+2", "tab-files"],
+		["Map", "CmdOrCtrl+4", "tab-map"],
 		["Home", "Shift+CmdOrCtrl+H", "home"],
 		["Back", "CmdOrCtrl+[", "back"],
 		["Focus the question box", "CmdOrCtrl+L", "focus-question"],
@@ -37,8 +38,6 @@ test("each shortcut the vision's menus teach sends its page command, and Review 
 	}
 	assert.equal(titled(template, "Review").accelerator, "CmdOrCtrl+3");
 	assert.equal(titled(template, "Review").enabled, false);
-	assert.equal(titled(template, "Map").accelerator, "CmdOrCtrl+4");
-	assert.equal(titled(template, "Map").enabled, false);
 });
 
 test("reload and developer tools exist only in a run from the repository, never in the packaged app", () => {

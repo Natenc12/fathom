@@ -1,0 +1,416 @@
+"""The course map: files in course order, topics from headings in page order, progress from
+questions asked, and a link only where one file names another file's topic."""
+
+from __future__ import annotations
+
+import base64
+import io
+import itertools
+import json
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from reportlab.pdfgen import canvas
+
+from gct.grounder.answer import GrounderState
+from gct.library import cli, course_map
+from gct.library.course_map import CourseMap, MapFile, MapPage
+from gct.library.helper import Helper
+from gct.library.store import Exchange, Library, SavedCitation
+from gct.providers import active
+from gct.providers.standin import StandInGeneration
+
+Reply = dict[str, object]
+
+INFILTRATION = [
+    "Infiltration basics\nWater enters the soil surface through pores. Rates fall as soil wets.",
+    "Infiltration basics (cont.)\nThe Horton curve shows capacity decaying toward a constant rate.",
+    "INFILTRATION BASICS (Continued)\nGreen-Ampt assumes a sharp wetting front.",
+    "Soil water storage\nField capacity is the water held after free drainage.",
+    "A sketch of the profile with no heading, just a figure caption that runs on and on and on.",
+    "Summary\nInfiltration is controlled by soil, cover and rainfall intensity.",
+]
+RUNOFF = [
+    "Opening remarks that end in a full stop.\nWelcome to the course.",
+    "Runoff generation\nRunoff happens when rainfall exceeds infiltration capacity. "
+    "See Soil water storage for the antecedent state.",
+    "Hydrographs\nA hydrograph plots discharge against time at one gauge.",
+    "Hydrographs (cont.)\nThe unit hydrograph is the response to one unit of rain.",
+]
+
+
+def pages(*texts: str) -> list[MapPage]:
+    return [MapPage(number, text, f"p{number}") for number, text in enumerate(texts, start=1)]
+
+
+def two_files() -> list[MapFile]:
+    return [
+        MapFile("1-infiltration.pdf", pages(*INFILTRATION)),
+        MapFile("2-runoff-and-hydrographs.pdf", pages(*RUNOFF)),
+    ]
+
+
+def titles(built: CourseMap, file: int) -> list[tuple[str, int, int]]:
+    return [(each.title, each.first_page, each.last_page) for each in built.files[file][1]]
+
+
+def test_topics_follow_headings_in_page_order_and_repeated_headings_stay_one_topic():
+    built = course_map.build(two_files(), set())
+
+    assert [name for name, _ in built.files] == [
+        "1-infiltration.pdf",
+        "2-runoff-and-hydrographs.pdf",
+    ]
+    assert titles(built, 0) == [
+        ("Infiltration basics", 1, 3),
+        ("Soil water storage", 4, 5),
+        ("Summary", 6, 6),
+    ]
+    assert [each.id for each in built.files[0][1]] == ["0-0", "0-1", "0-2"]
+    assert [each.id for each in built.files[1][1]] == ["1-0", "1-1", "1-2"]
+
+
+def test_a_page_with_no_heading_belongs_to_the_topic_before_it_and_leading_ones_open_the_file():
+    built = course_map.build(two_files(), set())
+
+    assert titles(built, 1) == [
+        ("Opening pages", 1, 1),
+        ("Runoff generation", 2, 2),
+        ("Hydrographs", 3, 4),
+    ]
+    [_, soil, _] = built.files[0][1]
+    assert [(each.page, each.passage) for each in soil.pages] == [(4, "p4"), (5, "p5")]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "ab",
+        "x" * 71,
+        "one two three four five six seven eight nine ten",
+        "12345",
+        "Page 4",
+        "4 of 20",
+        "Ends with a stop.",
+        "Ends with a colon:",
+        "Ends with a comma,",
+        "-- 42 --",
+    ],
+)
+def test_a_first_line_that_cannot_be_a_heading_is_not_one(line: str):
+    assert course_map.heading(f"{line}\nBody text follows here.") is None
+
+
+def test_a_first_non_empty_line_is_the_heading_and_continued_marks_are_dropped():
+    assert course_map.heading("\n  \n  Unit hydrograph (CONT.)  \nBody") == "Unit hydrograph"
+    assert course_map.heading("Nine words are allowed in a heading here ok") == (
+        "Nine words are allowed in a heading here ok"
+    )
+
+
+def test_a_page_without_a_passage_keeps_a_null_passage():
+    built = course_map.build([MapFile("a.pdf", [MapPage(1, "Heading one\nText", None)])], set())
+
+    [topic] = built.files[0][1]
+    assert [(each.page, each.passage) for each in topic.pages] == [(1, None)]
+
+
+def test_a_link_goes_from_the_page_that_names_another_files_topic():
+    built = course_map.build(two_files(), set())
+
+    assert [(each.source, each.target, each.page) for each in built.links] == [("1-1", "0-1", 2)]
+
+
+def test_a_topic_named_inside_its_own_file_makes_no_link():
+    inside = [
+        MapFile(
+            "all.pdf",
+            pages(
+                "Soil water storage\nField capacity.",
+                "Runoff generation\nSee Soil water storage again.",
+            ),
+        ),
+        MapFile("other.pdf", pages("Channel routing\nNothing relevant here.")),
+    ]
+
+    assert course_map.build(inside, set()).links == ()
+
+
+@pytest.mark.parametrize("weak", ["Summary", "Introduction", "Opening pages", "Soil", "Rain"])
+def test_weak_titles_are_never_linked(weak: str):
+    files = [
+        MapFile(
+            "a.pdf",
+            pages(
+                "Lecture one\nThe lecture covers soil, rain, an introduction, opening pages, "
+                "a summary and more."
+            ),
+        ),
+        MapFile("b.pdf", pages(f"{weak}\nBody text.")),
+    ]
+
+    assert course_map.build(files, set()).links == ()
+
+
+def test_a_long_single_word_and_a_whole_phrase_are_linked_but_part_of_a_word_is_not():
+    files = [
+        MapFile(
+            "a.pdf", pages("Lecture one\nThe unit hydrographs differ; evapotranspiration matters.")
+        ),
+        MapFile(
+            "b.pdf",
+            pages("Evapotranspiration\nBody.", "Unit hydrograph\nBody."),
+        ),
+    ]
+
+    [link] = course_map.build(files, set()).links
+    assert (link.source, link.target, link.page) == ("0-0", "1-0", 1)
+
+
+def test_each_pair_of_topics_has_one_link_at_the_first_page_naming_it():
+    files = [
+        MapFile(
+            "a.pdf",
+            pages(
+                "Lecture one\nIntro.",
+                "Lecture one (cont.)\nSoil water storage.",
+                "x\nSoil water storage",
+            ),
+        ),
+        MapFile("b.pdf", pages("Soil water storage\nBody.")),
+    ]
+
+    assert [
+        (each.source, each.target, each.page) for each in course_map.build(files, set()).links
+    ] == [("0-0", "1-0", 2)]
+
+
+def test_progress_counts_cited_pages_and_distinct_questions_per_topic():
+    cited = {
+        ("1-infiltration.pdf", 1, 10),
+        ("1-infiltration.pdf", 2, 10),
+        ("1-infiltration.pdf", 2, 11),
+        ("1-infiltration.pdf", 6, 12),
+        ("2-runoff-and-hydrographs.pdf", 1, 10),
+        ("elsewhere.pdf", 1, 13),
+    }
+    built = course_map.build(two_files(), cited)
+
+    counts = [[(each.pages_cited, each.questions) for each in topics] for _, topics in built.files]
+    assert counts == [[(2, 2), (0, 0), (1, 1)], [(1, 1), (0, 0), (0, 0)]]
+
+
+# The same map through the helper, on a real library with real saved answers.
+
+
+def write_pdf(path: Path, pages_text: Sequence[str]) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(612, 792))
+    for text in pages_text:
+        for row, line in enumerate(text.splitlines()):
+            pdf.drawString(72, 720 - 16 * row, line)
+        pdf.showPage()
+    pdf.save()
+    return path
+
+
+@pytest.fixture
+def helper(tmp_path: Path, monkeypatch) -> Callable[..., Reply]:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv(cli.LIBRARY_ENV, raising=False)
+    monkeypatch.setenv(active.PROVIDERS_ENV, active.STANDIN)
+    written: list[str] = []
+    running = Helper(cli._place(str(tmp_path / "map.sqlite3")), StandInGeneration, written.append)
+    numbers = itertools.count(1)
+
+    def request(op: str, **fields: object) -> Reply:
+        running.handle(json.dumps({"id": next(numbers), "op": op, **fields}).encode())
+        return json.loads(written[-1])
+
+    return request
+
+
+@pytest.fixture
+def hydrology(helper: Callable[..., Reply], tmp_path: Path) -> Path:
+    first = write_pdf(tmp_path / "1-infiltration.pdf", INFILTRATION)
+    second = write_pdf(tmp_path / "2-runoff-and-hydrographs.pdf", RUNOFF)
+    assert helper("add-class", name="Hydrology")["ok"] is True
+    assert helper("import", **{"class": "Hydrology"}, files=[str(second), str(first)])["ok"]
+    return tmp_path / "map.sqlite3"
+
+
+def ask(library: Path, citations: list[tuple[str, int]], question: str) -> None:
+    with Library(library) as opened:
+        [found] = opened.list_classes()
+        passages = {}
+        for document in opened.list_documents(found.id):
+            for page, stable in opened.page_passages(found.id)[document.id].items():
+                passages[(document.filename, page)] = stable
+        opened.save_exchange(
+            found.id,
+            Exchange(
+                asked_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+                question=question,
+                state=GrounderState.GROUNDED,
+                answer="An answer. " + " ".join(f"[S{n}]" for n in range(1, len(citations) + 1)),
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=tuple(
+                    SavedCitation(f"S{n}", file, page, passages[(file, page)])
+                    for n, (file, page) in enumerate(citations, start=1)
+                ),
+                answered_by=StandInGeneration.model_id,
+            ),
+            conversation=None,
+        )
+
+
+def mapped(helper: Callable[..., Reply]) -> dict[str, object]:
+    reply = helper("map", **{"class": "Hydrology"})
+    assert reply["ok"] is True, reply["error"]
+    found = reply["result"]
+    assert isinstance(found, dict)
+    return found
+
+
+def test_the_map_lists_files_in_course_order_with_topics_and_passages(
+    helper: Callable[..., Reply], hydrology: Path
+):
+    found = mapped(helper)
+
+    files = found["files"]
+    assert isinstance(files, list)
+    assert [(each["filename"], each["unit"], each["page_count"]) for each in files] == [
+        ("1-infiltration.pdf", "page", 6),
+        ("2-runoff-and-hydrographs.pdf", "page", 4),
+    ]
+    assert [
+        [(t["id"], t["title"], t["first_page"], t["last_page"]) for t in each["topics"]]
+        for each in files
+    ] == [
+        [
+            ("0-0", "Infiltration basics", 1, 3),
+            ("0-1", "Soil water storage", 4, 5),
+            ("0-2", "Summary", 6, 6),
+        ],
+        [
+            ("1-0", "Opening pages", 1, 1),
+            ("1-1", "Runoff generation", 2, 2),
+            ("1-2", "Hydrographs", 3, 4),
+        ],
+    ]
+    with Library(hydrology) as opened:
+        [hydro] = opened.list_classes()
+        [infiltration, _] = opened.list_documents(hydro.id)
+        expected = opened.page_passages(hydro.id)[infiltration.id]
+    first_topic = files[0]["topics"][0]
+    assert first_topic["pages"] == [
+        {"page": number, "passage": expected[number]} for number in (1, 2, 3)
+    ]
+    assert found["class"] == "Hydrology"
+    assert found["links"] == [{"from": "1-1", "to": "0-1", "page": 2}]
+
+
+def test_the_map_counts_pages_and_questions_from_saved_answers(
+    helper: Callable[..., Reply], hydrology: Path
+):
+    before = mapped(helper)
+    ask(hydrology, [("1-infiltration.pdf", 1), ("1-infiltration.pdf", 3)], "What is infiltration?")
+    ask(hydrology, [("1-infiltration.pdf", 2)], "What is the Horton curve?")
+    ask(hydrology, [("2-runoff-and-hydrographs.pdf", 3)], "What is a hydrograph?")
+
+    found = mapped(helper)
+
+    def progress(result: dict[str, object]) -> list[list[tuple[int, int]]]:
+        files = result["files"]
+        assert isinstance(files, list)
+        return [[(t["pages_cited"], t["questions"]) for t in each["topics"]] for each in files]
+
+    assert progress(before) == [[(0, 0)] * 3, [(0, 0)] * 3]
+    assert progress(found) == [[(3, 2), (0, 0), (0, 0)], [(0, 0), (0, 0), (1, 1)]]
+
+
+def test_a_class_with_no_files_has_an_empty_map_and_an_unknown_class_is_refused(
+    helper: Callable[..., Reply],
+):
+    assert helper("add-class", name="Hydrology")["ok"] is True
+    assert mapped(helper) == {"class": "Hydrology", "files": [], "links": []}
+    refused = helper("map", **{"class": "Botany"})
+    assert refused["ok"] is False
+    assert "Botany" in str(refused["error"])
+
+
+def thumbnails(helper: Callable[..., Reply], **fields: object) -> Reply:
+    return helper("thumbnails", **{"class": "Hydrology"}, **fields)
+
+
+def test_thumbnails_are_small_webp_pictures_of_the_asked_pages(
+    helper: Callable[..., Reply], hydrology: Path
+):
+    reply = thumbnails(helper, file="1-infiltration.pdf", pages=[2, 1])
+
+    assert reply["ok"] is True, reply["error"]
+    result = reply["result"]
+    assert isinstance(result, dict)
+    drawn = result["thumbnails"]
+    assert isinstance(drawn, list)
+    assert [each["page"] for each in drawn] == [2, 1]
+    for each in drawn:
+        picture = Image.open(io.BytesIO(base64.b64decode(each["data"])))
+        assert picture.format == "WEBP"
+        assert (picture.width, picture.height) == (each["width"], each["height"])
+        assert each["width"] == 240
+        assert each["height"] == 311  # a Letter page, 612 by 792 points
+
+
+def test_a_page_that_cannot_be_drawn_is_left_out_and_the_rest_still_come(
+    helper: Callable[..., Reply], hydrology: Path
+):
+    reply = thumbnails(helper, file="1-infiltration.pdf", pages=[1, 99])
+
+    assert reply["ok"] is True
+    result = reply["result"]
+    assert isinstance(result, dict)
+    assert [each["page"] for each in result["thumbnails"]] == [1]
+
+
+def test_thumbnails_refuse_too_many_pages_and_an_unknown_file(
+    helper: Callable[..., Reply], hydrology: Path
+):
+    too_many = thumbnails(helper, file="1-infiltration.pdf", pages=list(range(1, 26)))
+    unknown = thumbnails(helper, file="nothing.pdf", pages=[1])
+    most = thumbnails(helper, file="1-infiltration.pdf", pages=list(range(1, 7)) * 4)
+
+    assert too_many["ok"] is False
+    assert unknown["ok"] is False
+    assert "not in this class" in str(unknown["error"])
+    assert most["ok"] is True
+
+
+def test_a_long_page_with_several_passages_maps_to_its_first_passage(
+    helper: Callable[..., Reply], tmp_path: Path
+):
+    lines = [
+        f"Gauge {n} on the Tamar read {n % 5 + 1}.{n % 10} metres at dawn." for n in range(1, 51)
+    ]
+    write_pdf(tmp_path / "gauges.pdf", ["Gauge readings\n" + "\n".join(lines)])
+    assert helper("add-class", name="Hydrology")["ok"] is True
+    assert helper("import", **{"class": "Hydrology"}, files=[str(tmp_path / "gauges.pdf")])["ok"]
+
+    found = mapped(helper)
+
+    with Library(tmp_path / "map.sqlite3") as opened:
+        [hydro] = opened.list_classes()
+        [document] = opened.list_documents(hydro.id)
+        with opened._connection as connection:
+            rows = connection.execute(
+                "SELECT stable_id FROM passages WHERE document_id = ? ORDER BY ordinal",
+                (document.id,),
+            ).fetchall()
+    assert len(rows) > 1
+    files = found["files"]
+    assert isinstance(files, list)
+    assert files[0]["topics"][0]["pages"] == [{"page": 1, "passage": rows[0][0]}]
