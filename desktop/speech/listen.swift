@@ -85,12 +85,13 @@ final class Listener {
 				// The recognizer marks the end of each utterance with speech metadata; the next result
 				// then starts a new transcription holding only the next sentence, so the words heard
 				// so far are kept and the new ones are added to them.
+				// A pause before the stop can end an utterance and then repeat it in the final result.
 				if self.utteranceEnded {
-					self.spoken += self.lastText + " "
+					if current != self.lastText { self.spoken += self.lastText + " " }
 					self.utteranceEnded = false
 				}
 				self.lastText = current
-				let text = self.spoken + current
+				let text = (self.spoken + current).trimmingCharacters(in: .whitespaces)
 				if !text.isEmpty { self.heardWords = true }
 				if result.speechRecognitionMetadata != nil { self.utteranceEnded = true }
 				say(["event": "text", "text": text, "final": result.isFinal])
