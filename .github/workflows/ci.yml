@@ -21,9 +21,10 @@ jobs:
   check:
     name: check
     # A standard GitHub-hosted Mac: Apple silicon, a fresh machine for each job, no charge for a
-    # public repository, and never the owner's Mac. The major version is named, not macos-latest,
-    # so the image moves only by a reviewed edit. tests/github/test_runner_pools.py holds every job
-    # to this runner.
+    # public repository, and never the owner's Mac. The macOS major version is named, not
+    # macos-latest, so it changes only by a reviewed edit; GitHub still updates the image's tools
+    # and point releases on its own schedule. tests/github/test_runner_pools.py holds every job to
+    # this runner.
     runs-on: macos-26
     # State our own floor rather than inheriting the repo default, which is a setting someone can
     # flip elsewhere: this job only ever reads code, so a write-scoped GITHUB_TOKEN here would be
