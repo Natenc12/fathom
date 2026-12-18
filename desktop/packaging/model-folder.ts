@@ -1,23 +1,6 @@
-import { lstatSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import path from "node:path";
-import { isInside, modelFolderVariable, type Environment } from "../install.ts";
-
-export function worktreeOf(checkout: string): string | undefined {
-	for (let folder = path.resolve(checkout); ; folder = path.dirname(folder)) {
-		let marker;
-		try {
-			marker = lstatSync(path.join(folder, ".git"));
-		} catch {
-			marker = undefined;
-		}
-		if (marker !== undefined) {
-			return marker.isFile() ? folder : undefined;
-		}
-		if (path.dirname(folder) === folder) {
-			return undefined;
-		}
-	}
-}
+import { isInside, modelFolderVariable, type Environment, worktreeOf } from "../install.ts";
 
 function throughLinks(target: string): string {
 	let existing = target;

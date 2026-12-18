@@ -21,6 +21,7 @@ const repositoryRoot = path.dirname(import.meta.dirname);
 
 const sandboxFolder = app.isPackaged ? undefined : sandboxUserData(repositoryRoot);
 if (sandboxFolder !== undefined) {
+	mkdirSync(sandboxFolder, { recursive: true });
 	app.setPath("userData", sandboxFolder);
 }
 

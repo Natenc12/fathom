@@ -76,25 +76,28 @@ function kindOf(target: string): "file" | "folder" | "link" | "other" | undefine
 	return found.isFile() ? "file" : "other";
 }
 
-export const sandboxElectronFolder = path.join(".work", "electron");
-
-export function sandboxUserData(codeFolder: string): string | undefined {
-	let folder = realOrNothing(codeFolder);
-	while (folder !== undefined) {
-		const marker = kindOf(path.join(folder, ".git"));
-		if (marker === "file") {
-			return path.join(folder, sandboxElectronFolder);
+export function worktreeOf(checkout: string): string | undefined {
+	for (let folder = path.resolve(checkout); ; folder = path.dirname(folder)) {
+		let marker;
+		try {
+			marker = lstatSync(path.join(folder, ".git"));
+		} catch {
+			marker = undefined;
 		}
 		if (marker !== undefined) {
+			return marker.isFile() ? folder : undefined;
+		}
+		if (path.dirname(folder) === folder) {
 			return undefined;
 		}
-		const parent = path.dirname(folder);
-		if (parent === folder) {
-			return undefined;
-		}
-		folder = parent;
 	}
-	return undefined;
+}
+
+const sandboxElectronFolder = path.join(".work", "electron");
+
+export function sandboxUserData(codeFolder: string): string | undefined {
+	const worktree = worktreeOf(codeFolder);
+	return worktree === undefined ? undefined : path.join(worktree, sandboxElectronFolder);
 }
 
 export function developmentSetup(repositoryRoot: string, environment: Environment): Setup {
