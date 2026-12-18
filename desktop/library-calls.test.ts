@@ -697,11 +697,13 @@ test("every page call is refused from any other page or with malformed arguments
 		}
 	}
 	assert.deepEqual(helper.ops(), []);
+	assert.deepEqual(looks, []);
 
 	for (const [channel, call] of Object.entries(calls)) {
 		void call(from("tutor://app/"), ...(wellFormed[channel] ?? []));
 	}
 	await settled();
+	assert.deepEqual(looks, ["light"]);
 	assert.deepEqual(
 		helper.sent.map((each) => each.fields),
 		[
