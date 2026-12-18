@@ -142,8 +142,8 @@ final class Listener {
 		say(["event": "level", "level": level])
 		follow(request)
 		request.append(buffer)
-		// A live stop leaves silence after the last word; a file ends on it, which clips the word.
-		let tail = AVAudioFrameCount(file.processingFormat.sampleRate * 1.5)
+		// A quick live stop leaves about this much quiet after the last word; a file ends right on the word, which clips it.
+		let tail = AVAudioFrameCount(file.processingFormat.sampleRate * 0.3)
 		if let quiet = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: tail) {
 			quiet.frameLength = tail
 			for channel in 0..<Int(file.processingFormat.channelCount) {
