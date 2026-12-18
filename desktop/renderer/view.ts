@@ -383,11 +383,11 @@ function choiceButtons(now: Workspace, className: string, guided: Guided, step: 
 	);
 }
 
-function earlierStep(now: Workspace, className: string, past: Guided["shown"][number]): Node {
+function earlierStep(now: Workspace, className: string, past: Guided["shown"][number], at: number): Node {
 	return h(
 		"div",
 		{ class: "guide-past" },
-		h("p", { class: "text hint" }, ...linked(now, className, past.step.hint, past.step.citations, -1)),
+		h("p", { class: "text hint" }, ...linked(now, className, past.step.hint, past.step.citations, at)),
 		h("p", { class: "guide-question" }, past.step.question),
 		h("div", { class: "choices", role: "group", "aria-label": "Earlier choices" }, ...past.step.choices.map((choice) => h("span", { class: choice === past.said ? "choice picked" : "choice", ...(choice === past.said ? { "aria-current": "true" } : {}) }, choice))),
 	);
@@ -404,10 +404,10 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 		h(
 			"article",
 			{ class: "answer guide-card", "aria-label": "Guide me", "data-enter": `guide-${className}-${String(guided.done.length)}-${guided.question}` },
-			step !== undefined && h("div", { class: "pips", role: "img", "aria-label": `Step ${String(guided.shown.length + 1)}` }, ...[...guided.shown, undefined].map((each) => h("i", { class: each === undefined ? "on" : "" }))),
 			h("div", { class: "guide-thread" },
-			...guided.shown.map((past) => earlierStep(now, className, past)),
-			step !== undefined && h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -1)),
+			step !== undefined && h("div", { class: "pips", role: "img", "aria-label": `Step ${String(guided.shown.length + 1)}` }, ...[...guided.shown, undefined].map((each) => h("i", { class: each === undefined ? "on" : "" }))),
+			...guided.shown.map((past, at) => earlierStep(now, className, past, -(at + 1))),
+			step !== undefined && h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -(guided.shown.length + 1))),
 			step !== undefined && h("p", { class: "guide-question" }, step.question),
 			step !== undefined && choiceButtons(now, className, guided, step),
 			guided.ended?.shown === "refusal" && h("p", { class: "text" }, "Nothing in your files for this class covers this question, so there is nothing to guide you through."),

@@ -1715,13 +1715,13 @@ mark {
 
 .guide-card .pips {
 	display: flex;
-	gap: 2px;
+	gap: 4px;
 	margin: 0 0 10px;
 }
 
 .guide-card .pips i {
-	width: 9px;
-	height: 4px;
+	width: 18px;
+	height: 3px;
 	border-radius: 2px;
 	background: var(--ln);
 }

@@ -1216,3 +1216,21 @@ test("Guide me: a question the files do not cover ends with their gaps and no ch
 	assert.match(texts(guideCard(failed)), /Claude is busy\./);
 	assert.equal(withClass(guideCard(failed), "choice").length, 3);
 });
+
+test("Guide me: opening source 1 in the current step does not mark source 1 of an earlier step as open", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const tried = run(shown, clicked(choiceAt(shown, 0)), { kind: "guided", view: nextStep }).workspace;
+	const before = guideCard(tried);
+	const past = cites(only(withClass(before, "guide-past")));
+	const current = cites(before).filter((each) => !past.includes(each));
+	assert.equal(past.length, 1);
+	assert.equal(current.length, 1);
+
+	const currentChip = current[0];
+	assert.ok(currentChip);
+	const opened = run(tried, clicked(currentChip)).workspace;
+
+	const card = guideCard(opened);
+	assert.deepEqual(cites(only(withClass(card, "guide-past"))).map((each) => each.attrs["aria-pressed"]), ["false"]);
+	assert.equal(cites(card).filter((each) => each.attrs["aria-pressed"] === "true").length, 1);
+});
