@@ -1,11 +1,11 @@
-"""Code from a pull request runs only on the runner pool that holds no secrets.
+"""Code from a pull request runs on GitHub's own machines, never on the owner's Mac.
 
-The owner's Mac runs two pools of self-hosted runners, each under its own macOS user. Runners keep
-their files between jobs, so a job that installs or tests a pull request's code could leave files
-behind for the next job on the same user. `factory-mac-pr` runs pull-request code and holds no
-secrets. `factory-mac`, the other pool, ran only main's code, for the retired template's reviewer
-and merge gate. Every job in ci.yml runs a pull request's code, so every one runs on
-`factory-mac-pr`.
+Every job in ci.yml checks out and runs a pull request's code. A self-hosted runner would run that
+code on the owner's Mac, which keeps files between jobs, so every job names the standard
+GitHub-hosted runner `macos-26` instead: a fresh Apple silicon Mac for each job. A Mac, not Linux,
+because tests/gct/library/test_library_open.py checks two macOS ways of writing the owner's home
+folder, other capitals and the firmlink, and skips each one the disk does not have. `check` and
+`desktop` are the check names main's branch rule requires, so both jobs have to stay.
 """
 
 from __future__ import annotations
@@ -15,7 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
-PULL_REQUEST_POOL = "[self-hosted, factory-mac-pr]"
+HOSTED_MAC = "macos-26"
+REQUIRED_CHECKS = {"check", "desktop"}
 
 
 def runs_on(workflow: str) -> dict[str, str]:
@@ -30,7 +31,7 @@ def runs_on(workflow: str) -> dict[str, str]:
     return found
 
 
-def test_ci_runs_the_pull_requests_code_on_the_pull_request_pool():
+def test_ci_runs_every_job_on_a_github_hosted_mac():
     jobs = runs_on("ci.yml")
-    assert jobs
-    assert jobs == {name: PULL_REQUEST_POOL for name in jobs}
+    assert REQUIRED_CHECKS <= jobs.keys()
+    assert jobs == {name: HOSTED_MAC for name in jobs}
