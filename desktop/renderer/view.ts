@@ -77,9 +77,12 @@ function listed(heading: string, items: string[]): Child {
 	return items.length > 0 && h("div", { class: "listed" }, h("p", {}, heading), h("ul", {}, ...items.map((item) => h("li", {}, item))));
 }
 
+function hueOf(name: string): number {
+	return Array.from(name).reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
+}
+
 function swatch(name: string): Node {
-	const hue = Array.from(name).reduce((sum, letter) => (sum * 31 + letter.charCodeAt(0)) % 360, 7);
-	return h("span", { class: "swatch", style: `--hue: ${String(hue)}`, "aria-hidden": "true" });
+	return h("span", { class: "swatch", style: `--hue: ${String(hueOf(name))}`, "aria-hidden": "true" });
 }
 
 function classTree(now: Workspace, name: string): Node {
@@ -99,7 +102,8 @@ function classTree(now: Workspace, name: string): Node {
 			swatch(name),
 			h("span", { class: "label" }, name),
 		),
-		iconButton("compose", `New chat in ${name}`, { kind: "fresh", className: name }, { class: "icon-button small add", ...held }),
+		chats.length > 0 && h("small", { class: "count", "aria-hidden": "true" }, String(chats.length)),
+		iconButton("plus", `New chat in ${name}`, { kind: "fresh", className: name }, { class: "icon-button small add", ...held }),
 	);
 	const chatRow = (chat: { number: number; firstQuestion: string }): Node =>
 		h(
@@ -255,7 +259,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	const { reply, unsaved } = said;
 	const source = (citation: Citation): Node => {
 		const label = `${String(citation.number)}  ${citation.file}, ${where(citation)}`;
-		return h("li", {}, press(label, { kind: "open", reply: index, citation }, { class: "source-card" }, h("span", { class: "source-number" }, String(citation.number)), h("span", { class: "label" }, `${citation.file}, ${where(citation)}`)));
+		return h("li", {}, press(label, { kind: "open", reply: index, citation }, { class: "source-card" }, h("span", { class: `cover-thumb ${citation.unit === "slide" ? "slides" : ""}`.trim() }, String(citation.number)), h("span", { class: "label" }, h("b", {}, citation.file), h("span", { class: "place" }, ` · ${where(citation)}`))));
 	};
 	const found: Child[] = reply.nothingMatched
 		? [h("p", {}, "Nothing in your files for this class matched this question.")]
@@ -305,7 +309,7 @@ function composer(now: Workspace, className: string): Node {
 	const mode = h(
 		"div",
 		{ class: "mode" },
-		press("Answer now", { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes) }, h("span", {}, "Answer now"), icon("down", 14)),
+		press("Answer now", { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes) }, icon("chat", 14), h("span", {}, "Answer now"), icon("down", 14)),
 		now.modes &&
 			h(
 				"div",
@@ -341,7 +345,7 @@ function conversation(now: Workspace, className: string): Node {
 			h(
 				"div",
 				{ class: "column" },
-				empty && h("div", { class: "empty" }, h("span", { class: "empty-mark" }, icon("book", 20)), h("h2", {}, className), h("p", {}, "Ask a question and the answer points to the page it came from.")),
+				empty && h("div", { class: "empty" }, h("span", { class: "empty-mark classed", style: `--hue: ${String(hueOf(className))}` }, icon("book", 18)), h("h2", {}, className), h("p", {}, "Ask a question and the answer points to the page it came from.")),
 				h(
 					"ol",
 					{ class: "replies" },
