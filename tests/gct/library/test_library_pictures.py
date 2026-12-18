@@ -261,6 +261,21 @@ def test_a_slide_draws_its_shapes_as_they_are_and_leaves_out_ones_it_cannot_draw
     assert near(at_inches(picture, 7.0, 2.0), (255, 255, 255))
 
 
+def test_a_slide_leaves_out_a_freeform_shape_instead_of_boxing_it(tmp_path: Path):
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    wave = slide.shapes.build_freeform(Inches(1), Inches(1))
+    wave.add_line_segments([(Inches(5), Inches(1)), (Inches(1), Inches(4))])
+    shape = wave.convert_to_shape()
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = RGBColor(20, 90, 160)
+    deck.save(tmp_path / "freeform.pptx")
+
+    picture = drawn_slide(tmp_path / "freeform.pptx")
+
+    assert near(at_inches(picture, 4.5, 3.5), (255, 255, 255))
+
+
 def test_a_slide_takes_its_background_from_the_template_it_uses(tmp_path: Path):
     deck = Presentation()
     layout = deck.slide_layouts[6]
@@ -618,6 +633,20 @@ def test_a_fill_that_cannot_save_moves_past_the_pages_instead_of_failing_every_s
             assert steps < 5
         [document] = library.list_documents(library.list_classes()[0].id)
         assert library.pages_without_pictures(document.id) == []
+
+
+def test_a_fill_that_cannot_save_anything_stops_instead_of_redrawing_forever(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    older_library(path, monkeypatch, [write_pdf(tmp_path / "gauge-log.pdf", pages=2)])
+
+    def refuse_everything(self, document_id, pictures_, marks, *, state, skipped=()):
+        raise LibraryError("The page pictures were not saved: the library is read-only.")
+
+    monkeypatch.setattr(Library, "save_pictures", refuse_everything)
+    with Library(path) as library, pytest.raises(LibraryError):
+        pictures.fill_some(library)
 
 
 def test_a_new_file_is_drawn_and_saved_a_few_pages_at_a_time(

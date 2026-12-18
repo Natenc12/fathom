@@ -461,6 +461,8 @@ def _paint_shape(image: Image.Image, draw: ImageDraw.ImageDraw, shape, frame: _F
 
 
 def _geometry(shape) -> str | None:
+    if shape.shape_type == MSO_SHAPE_TYPE.FREEFORM:
+        return None
     try:
         return _GEOMETRIES.get(shape.auto_shape_type)
     except AttributeError, KeyError, ValueError:

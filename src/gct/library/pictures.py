@@ -36,10 +36,7 @@ def _step(library: Library, document_id: str, filename: str, pages: list[int]) -
             library.save_pictures(document_id, [], {}, state="drawn")
         return True
     except LibraryError:
-        try:
-            library.save_pictures(document_id, [], {}, state="drawing", skipped=pages)
-        except LibraryError:
-            pass
+        library.save_pictures(document_id, [], {}, state="drawing", skipped=pages)
         return False
 
 
