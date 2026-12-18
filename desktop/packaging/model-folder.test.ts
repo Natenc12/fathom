@@ -4,7 +4,8 @@ import { cpSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../../checks/scratch.ts";
-import { modelFolderRefusal, worktreeOf } from "./model-folder.ts";
+import { worktreeOf } from "../install.ts";
+import { modelFolderRefusal } from "./model-folder.ts";
 
 const desktopFolder = path.resolve(import.meta.dirname, "..");
 const ownModelFolder = path.join("/", "Users", "someone", "Library", "Application Support", "Grounded Class Tutor", "models");
