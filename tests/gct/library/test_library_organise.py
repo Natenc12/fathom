@@ -1,5 +1,5 @@
 """Organising a class library for the window: when files were added, deleting and moving chats,
-naming chats, the pages answers cited, and a file's first page (schema version 6).
+naming chats, the pages answers cited, and a file's first page (schema version 7).
 
 Everything is generated here; no model is called.
 """
@@ -14,6 +14,7 @@ import pytest
 
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
+from gct.ingest.pictures import Box, PagePicture
 from gct.library import (
     Library,
     LibraryError,
@@ -109,7 +110,7 @@ def _version_5_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]
     """A library with a class, an old file, a chat and a citation, made as version 5 was."""
     with monkeypatch.context() as before_6:
         before_6.setattr(schema, "VERSION", 5)
-        later = (schema.DOCUMENT_ADDED, schema.CONVERSATION_TITLES)
+        later = (*schema.PICTURES, schema.DOCUMENT_ADDED, schema.CONVERSATION_TITLES)
         before_6.setattr(
             schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later)
         )
@@ -150,11 +151,12 @@ def test_a_version_5_library_is_upgraded_in_place_with_a_copy_and_old_files_have
     [hydrology_id] = _version_5_library(path, monkeypatch)
     assert _rows(path, "PRAGMA user_version") == [(5,)]
     assert _rows(path, "SELECT name FROM sqlite_schema WHERE name = 'document_added'") == []
+    assert _rows(path, "SELECT name FROM sqlite_schema WHERE name = 'page_pictures'") == []
     before = path.read_bytes()
 
     with Library(path) as upgraded:
         assert upgraded.upgraded is not None
-        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (5, 6)
+        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (5, schema.VERSION)
         copy = upgraded.upgraded.copy
         assert upgraded.check() == []
         assert [c.name for c in upgraded.list_classes()] == ["Geology", "Hydrology"]
@@ -164,10 +166,93 @@ def test_a_version_5_library_is_upgraded_in_place_with_a_copy_and_old_files_have
         [summary] = upgraded.list_conversations(hydrology_id)
         assert (summary.first_question, summary.title) == ("What is hydrology?", None)
         assert upgraded.cited_pages(hydrology_id) == {("lecture-01.pdf", 1)}
+        assert upgraded.documents_to_draw() == 1
+        assert upgraded.picture_state("old-file") is None
 
-    assert copy == folder / "tutor.before-upgrade-to-v6.sqlite3"
+    assert schema.VERSION == 7
+    assert copy == folder / "tutor.before-upgrade-to-v7.sqlite3"
     assert copy.read_bytes() == before
+    assert _rows(path, "PRAGMA user_version") == [(7,)]
+    assert _rows(path, "SELECT name FROM sqlite_schema WHERE name = 'page_pictures'") == [
+        ("page_pictures",)
+    ]
+
+
+def _version_6_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
+    """A library as version 6 made it: pictures and marks kept, but no dates or chat names."""
+    with monkeypatch.context() as before_7:
+        before_7.setattr(schema, "VERSION", 6)
+        later = (schema.CONVERSATION_TITLES,)
+        before_7.setattr(
+            schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later)
+        )
+        before_7.setattr(schema, "UPGRADES", {})
+        with Library(path) as old:
+            hydrology = old.create_class("Hydrology")
+            document = _save(old, hydrology.id, "lecture-01.pdf", NOTES)
+            [wanted, *_] = old.passages_to_place(document.id, [1])
+            old.save_pictures(
+                document.id,
+                [PagePicture(1, 20, 30, b"first-page-picture")],
+                {wanted.id: [Box(0.1, 0.2, 0.5, 0.6)]},
+                state="drawn",
+                skipped=[3],
+            )
+            old.save_exchange(
+                hydrology.id,
+                _asked("What is hydrology?", cites=(("lecture-01.pdf", 1),)),
+                conversation=None,
+            )
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("DROP TABLE document_added")
+        connection.commit()
+    finally:
+        connection.close()
+    return hydrology.id, document.id
+
+
+def test_a_version_6_library_is_upgraded_in_place_and_keeps_its_pictures_and_marks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    folder = tmp_path / "library"
+    folder.mkdir()
+    path = folder / "tutor.sqlite3"
+    hydrology_id, document_id = _version_6_library(path, monkeypatch)
     assert _rows(path, "PRAGMA user_version") == [(6,)]
+    assert _rows(path, "SELECT name FROM sqlite_schema WHERE name = 'conversation_titles'") == []
+    before = path.read_bytes()
+
+    with Library(path) as upgraded:
+        assert upgraded.upgraded is not None
+        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (6, 7)
+        copy = upgraded.upgraded.copy
+        assert upgraded.check() == []
+        [document] = upgraded.list_documents(hydrology_id)
+        assert document.id == document_id
+        picture = upgraded.page_picture(document_id, 1)
+        assert picture == PagePicture(1, 20, 30, b"first-page-picture")
+        assert upgraded.picture_state(document_id) == "drawn"
+        assert upgraded.pages_without_pictures(document_id) == [2]
+        [passage] = [
+            found
+            for found in (
+                upgraded.passage(hydrology_id, pid)
+                for (pid,) in sqlite3.connect(path).execute("SELECT stable_id FROM passages")
+            )
+            if found.page_or_slide == 1
+        ]
+        assert upgraded.passage_marks(hydrology_id, passage.id) == [Box(0.1, 0.2, 0.5, 0.6)]
+        assert upgraded.document_added(hydrology_id) == {}
+        [summary] = upgraded.list_conversations(hydrology_id)
+        assert (summary.first_question, summary.title) == ("What is hydrology?", None)
+        assert upgraded.cited_pages(hydrology_id) == {("lecture-01.pdf", 1)}
+        upgraded.rename_conversation(hydrology_id, 1, "Water")
+        assert upgraded.list_conversations(hydrology_id)[0].title == "Water"
+
+    assert copy == folder / "tutor.before-upgrade-to-v7.sqlite3"
+    assert copy.read_bytes() == before
+    assert _rows(path, "PRAGMA user_version") == [(7,)]
 
 
 def test_the_first_page_is_read_whole_and_an_unknown_file_is_refused(library: Library):

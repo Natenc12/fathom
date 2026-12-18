@@ -14,6 +14,7 @@ import io
 import itertools
 import json
 import socket
+import sqlite3
 import statistics
 import time
 from collections.abc import Callable
@@ -409,23 +410,34 @@ def test_a_page_whose_passages_cannot_be_placed_keeps_its_picture_without_a_mark
     )
 
 
-def older_library(path: Path, monkeypatch: pytest.MonkeyPatch, files: list[Path]) -> None:
+def older_library(
+    path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    files: list[Path],
+    also: Callable[[Library, str], None] | None = None,
+) -> None:
     with monkeypatch.context() as before:
         before.setattr(schema, "VERSION", 5)
-        before.setattr(
-            schema,
-            "STATEMENTS",
-            tuple(
-                s
-                for s in schema.STATEMENTS
-                if s not in (*schema.PICTURES, *schema.REVIEW, schema.WORKED_EXAMPLES)
-            ),
+        later = (
+            *schema.PICTURES,
+            *schema.REVIEW,
+            schema.WORKED_EXAMPLES,
+            schema.CONVERSATION_TITLES,
         )
+        before.setattr(schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later))
         before.setattr(schema, "UPGRADES", {})
         with Library(path) as old:
             hydrology = old.create_class("Hydrology")
             for file in files:
                 assert isinstance(import_into(old, hydrology.id, file), importer.Imported)
+            if also is not None:
+                also(old, hydrology.id)
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("DROP TABLE document_added")
+        connection.commit()
+    finally:
+        connection.close()
 
 
 def test_a_library_from_before_pictures_is_filled_in_and_filling_again_does_nothing(
@@ -489,30 +501,17 @@ def test_a_file_that_cannot_be_drawn_is_set_aside_and_the_rest_are_filled(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     path = tmp_path / "lib.sqlite3"
-    older_library(path, monkeypatch, [write_deck(tmp_path / "d.pptx")])
-    with monkeypatch.context() as before:
-        before.setattr(schema, "VERSION", 5)
-        before.setattr(
-            schema,
-            "STATEMENTS",
-            tuple(
-                s
-                for s in schema.STATEMENTS
-                if s not in (*schema.PICTURES, *schema.REVIEW, schema.WORKED_EXAMPLES)
-            ),
+
+    def damaged(old: Library, class_id: str) -> None:
+        old.save_document(
+            class_id,
+            "damaged.pdf",
+            b"%PDF-1.7 not really a pdf",
+            1,
+            [drawing_unit("damaged.pdf")],
         )
-        before.setattr(schema, "UPGRADES", {})
-        with Library(path) as old:
-            [hydrology] = old.list_classes()
-            damaged = tmp_path / "damaged.pdf"
-            write_pdf(damaged)
-            old.save_document(
-                hydrology.id,
-                "damaged.pdf",
-                b"%PDF-1.7 not really a pdf",
-                1,
-                [drawing_unit("damaged.pdf")],
-            )
+
+    older_library(path, monkeypatch, [write_deck(tmp_path / "d.pptx")], also=damaged)
 
     with Library(path) as library:
         while pictures.fill_some(library):
