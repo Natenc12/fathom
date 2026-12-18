@@ -85,9 +85,10 @@ final class Listener {
 				// The recognizer marks the end of each utterance with speech metadata; the next result
 				// then starts a new transcription holding only the next sentence, so the words heard
 				// so far are kept and the new ones are added to them.
-				// A pause before the stop can end an utterance and then repeat it in the final result.
-				if self.utteranceEnded {
-					if current != self.lastText { self.spoken += self.lastText + " " }
+				// A result that only repeats the finished sentence leaves the mark set, so that sentence
+				// is saved once, when the next one starts.
+				if self.utteranceEnded && current != self.lastText {
+					self.spoken += self.lastText + " "
 					self.utteranceEnded = false
 				}
 				self.lastText = current
