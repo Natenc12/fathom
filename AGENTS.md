@@ -16,10 +16,10 @@ That page belongs to the owner, and every change must fit its principles.
 - The repository is public: anyone can read what is pushed, its history included. Do not change
   its visibility, and do not copy its code, course files or recorded replies anywhere else. Before
   a push, make sure the branch holds nothing from "Files that never go in git" below.
-- CI runs on standard GitHub-hosted macOS runners, not on the owner's Mac. Keep the Actions
-  setting that makes a pull request from any outside contributor wait for the owner's approval
-  before its workflows run (Settings → Actions → General, "Require approval for all external
-  contributors").
+- CI runs on standard GitHub-hosted runners, Linux for `check` and macOS for `desktop`, not on
+  the owner's Mac. Keep the Actions setting that makes a pull request from any outside
+  contributor wait for the owner's approval before its workflows run (Settings → Actions →
+  General, "Require approval for all external contributors").
 - Commit messages and pull request text carry no AI attribution: no `Co-Authored-By` line for a
   model or a tool, and no "generated with" note.
 
@@ -74,9 +74,10 @@ stay on the owner's Mac.
 
 ## Checks before a pull request
 
-CI (`.github/workflows/ci.yml`) runs two jobs: `check`, the Python checks, and `desktop`, the
-TypeScript checks. Run both sets below first. None of them calls Claude. A ruleset on `main` can
-require these checks by their job names.
+CI (`.github/workflows/ci.yml`) runs two jobs: `check`, the Python checks, on Linux, and
+`desktop`, the TypeScript checks and the Python tests that only run on a Mac, on macOS. Run both
+sets below first. None of them calls Claude. A ruleset on `main` can require these checks by
+their job names.
 Read the checks it requires from GitHub (Settings → Rules → Rulesets) rather than from any copy
 in this repository, and rename or remove a job only together with that rule: a required name no
 job reports holds every pull request.

@@ -1,9 +1,11 @@
 """Code from a pull request runs on GitHub's own machines, never on the owner's Mac.
 
 Every job in ci.yml checks out and runs a pull request's code. A self-hosted runner would run that
-code on the owner's Mac, which keeps files between jobs, so every job names the standard
-GitHub-hosted runner `macos-26` instead: a fresh Apple silicon Mac for each job. A Mac, not Linux,
-because tests/gct/library/test_library_open.py checks two macOS ways of writing the owner's home
+code on the owner's Mac, which keeps files between jobs, so each job names a standard GitHub-hosted
+runner instead, a fresh machine for each job. `check` runs on Linux, `ubuntu-26.04`, because
+GitHub's Apple silicon Macs ran short and the job waited for one until GitHub dropped it.
+`desktop` runs on an Apple silicon Mac, `macos-26`, and so do the Python tests that only run on a
+Mac: tests/gct/library/test_library_open.py checks two macOS ways of writing the owner's home
 folder, other capitals and the firmlink, and skips each one the disk does not have. `check` and
 `desktop` are the check names main's branch rule requires, so both jobs have to stay.
 """
@@ -15,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
-HOSTED_MAC = "macos-26"
+HOSTED_RUNNERS = {"check": "ubuntu-26.04", "desktop": "macos-26"}
 REQUIRED_CHECKS = {"check", "desktop"}
 
 
@@ -39,7 +41,7 @@ def jobs_in(workflow: str) -> dict[str, tuple[str, str]]:
     return found
 
 
-def test_ci_runs_every_job_on_a_github_hosted_mac():
+def test_ci_runs_every_job_on_its_github_hosted_runner():
     jobs = jobs_in("ci.yml")
     assert REQUIRED_CHECKS <= {check for check, _ in jobs.values()}
-    assert {key: runner for key, (_, runner) in jobs.items()} == {key: HOSTED_MAC for key in jobs}
+    assert {key: runner for key, (_, runner) in jobs.items()} == HOSTED_RUNNERS
