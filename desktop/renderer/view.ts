@@ -101,8 +101,8 @@ function classTree(now: Workspace, name: string): Node {
 			icon("chevron", 14, open ? { "data-enter": `chevron-${name}` } : {}),
 			swatch(name),
 			h("span", { class: "label" }, name),
+			chats.length > 0 && h("small", { class: "count", "aria-hidden": "true" }, String(chats.length)),
 		),
-		chats.length > 0 && h("small", { class: "count", "aria-hidden": "true" }, String(chats.length)),
 		iconButton("plus", `New chat in ${name}`, { kind: "fresh", className: name }, { class: "icon-button small add", ...held }),
 	);
 	const chatRow = (chat: { number: number; firstQuestion: string }): Node =>
@@ -115,7 +115,7 @@ function classTree(now: Workspace, name: string): Node {
 				{
 					class: "chat-row",
 					"aria-label": `Chat: ${chat.firstQuestion}`,
-					...(name === now.chosen && chat.number === opened && now.tab === "ask" && now.reading === undefined ? { "aria-current": "page" } : {}),
+					...(name === now.chosen && chat.number === opened && now.tab === "ask" ? { "aria-current": "page" } : {}),
 					...held,
 				},
 				h("span", { class: "label" }, chat.firstQuestion),

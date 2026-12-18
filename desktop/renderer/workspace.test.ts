@@ -65,7 +65,7 @@ function cites(node: Node): Node[] {
 }
 
 function classRow(node: Node, name: string): Node {
-	return only(withClass(node, "class-toggle").filter((each) => texts(each) === name));
+	return only(withClass(node, "class-toggle").filter((each) => texts(only(withClass(each, "label"))) === name));
 }
 
 function pick(now: Workspace, name: string): { workspace: Workspace; requests: Request[] } {
@@ -663,6 +663,18 @@ test("reopen (vision 6): choosing a saved chat opens it by class and number, the
 	assert.deepEqual(run(shown.workspace, clicked(only(cites(second)))).requests, [
 		{ call: "openSource", className: given.hydrology, passageId: given.notesPage9.passageId },
 	]);
+});
+
+test("sidebar (approved preview): a class shows how many chats it holds outside its spoken name, and the open chat stays highlighted while its source is open", () => {
+	const opened = inConversation1();
+	const row = classRow(view(opened), given.hydrology);
+	assert.equal(texts(only(withClass(row, "count"))), "3");
+	assert.equal(only(withClass(row, "count")).attrs["aria-hidden"], "true");
+	const [first] = cites(view(opened));
+	assert.ok(first);
+	const reading = run(opened, clicked(first)).workspace;
+	assert.equal(view(reading).attrs["data-panel"], "open");
+	assert.equal(past(view(reading), 1).attrs["aria-current"], "page");
 });
 
 test("continue (vision 6): a follow-up in a reopened chat goes to that chat and joins it, and the list is asked for again once the answer is saved", () => {
