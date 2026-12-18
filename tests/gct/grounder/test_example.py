@@ -220,6 +220,41 @@ def test_feedback_that_gives_the_answer_away_is_replaced(scripted):
     assert "0.2" not in judged.feedback
 
 
+def test_a_nudge_that_states_the_result_is_replaced_even_when_the_answer_is_a_whole_sentence(
+    scripted,
+):
+    sentence = "The Kell Reservoir loses 0.2 million cubic metres of storage each year."
+    model = scripted("VERDICT: not yet\nFEEDBACK: You should get 0.2 million.")
+
+    judged = check_answer("p", sentence, "2 million", generator=model)
+
+    assert not isinstance(judged, Failed)
+    assert judged.verdict == "not yet"
+    assert "0.2" not in judged.feedback
+
+
+def test_a_nudge_that_names_only_a_step_number_is_kept_when_the_answer_has_other_numbers(scripted):
+    model = scripted("VERDICT: not yet\nFEEDBACK: Check your arithmetic in step 3.")
+
+    judged = check_answer("p", "0.2 million", "2 million", generator=model)
+
+    assert not isinstance(judged, Failed)
+    assert judged.feedback == "Check your arithmetic in step 3."
+
+
+def test_bold_part_headers_are_read_with_the_colon_inside_or_outside_the_bold(chunks, scripted):
+    bold = (
+        "**PROBLEM:** A reservoir loses 0.5 percent a year. [S1]\n"
+        "**STEP 1**: Write 0.5 percent as 0.005. [S1]\n"
+        "**ANSWER**: 0.2 million. [S1]"
+    )
+
+    found = worked_example("sediment", chunks(1), generator=scripted(bold))
+
+    assert isinstance(found, Worked)
+    assert [step.text for step in found.steps] == ["Write 0.5 percent as 0.005."]
+
+
 def test_a_judge_that_will_not_follow_the_format_is_a_failure_not_a_verdict(scripted):
     model = scripted("Looks fine to me!", "I think so")
 

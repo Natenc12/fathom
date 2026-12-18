@@ -22,7 +22,7 @@ import gct.library.cli as cli
 from gct.grounder.example import MADE_UP
 from gct.library import Library, schema
 from gct.library.helper import Helper
-from gct.providers.base import Message
+from gct.providers.base import Message, TransientGenerationError
 from gct.providers.standin import StandInGeneration
 
 LECTURE = [
@@ -174,14 +174,24 @@ def test_a_right_answer_is_correct_and_a_wrong_one_is_not_yet_and_never_gives_th
     assert "0.2" not in str(wrong["feedback"])
 
 
-def test_an_empty_answer_and_a_reply_that_is_not_an_example_are_not_checked(call):
+def test_an_empty_answer_to_a_real_example_is_not_checked(call):
+    asked = result(call("ask", **HYDROLOGY, question="sediment loss", mode="example")[1])
+    where = {**HYDROLOGY, "conversation": asked["conversation"], "reply": 1}
+
+    nothing = call("check-answer", **where, answer="   ")[1]
+
+    assert nothing["ok"] is False
+    assert "Type your answer" in str(nothing["error"])
+
+
+def test_a_reply_that_is_not_an_example_is_not_checked(call):
     plain = result(call("ask", **HYDROLOGY, question="What is a spillway?")[1])
     where = {**HYDROLOGY, "conversation": plain["conversation"], "reply": 1}
 
-    nothing = call("check-answer", **where, answer="   ")[1]
     not_a_problem = call("check-answer", **where, answer="a dam")[1]
 
-    assert nothing["ok"] is False and not_a_problem["ok"] is False
+    assert not_a_problem["ok"] is False
+    assert "not a worked example" in str(not_a_problem["error"])
 
 
 def test_an_unknown_mode_is_refused_not_treated_as_a_plain_answer(call):
@@ -234,3 +244,48 @@ def test_a_failed_check_of_an_answer_says_so_in_words_not_as_a_wrong_answer(
 
     assert reply["ok"] is False
     assert "could not be checked" in str(reply["error"])
+
+
+class Failing:
+    model_id = "failing"
+
+    def __init__(self, failure: Exception) -> None:
+        self.failure = failure
+
+    def generate(self, messages: list[Message]) -> str:
+        raise self.failure
+
+
+@pytest.mark.parametrize(
+    ("failure", "words"),
+    [
+        (TransientGenerationError("The model is busy. Try again in a minute."), "busy"),
+        (RuntimeError("Claude is not signed in on this Mac."), "not signed in"),
+    ],
+)
+def test_a_check_the_provider_stops_shows_the_providers_own_words_and_no_exception_name(
+    call, library_path: Path, failure: Exception, words: str
+):
+    asked = result(call("ask", **HYDROLOGY, question="sediment loss", mode="example")[1])
+    stopped = Calls(cli._place(str(library_path)))
+    stopped.helper = Helper(
+        cli._place(str(library_path)), lambda: Failing(failure), stopped.written.append
+    )
+
+    reply = stopped(
+        "check-answer", **HYDROLOGY, conversation=asked["conversation"], reply=1, answer="3"
+    )[1]
+
+    assert reply["ok"] is False
+    assert words in str(reply["error"])
+    assert "Error" not in str(reply["error"])
+
+
+def test_a_reply_number_past_the_end_of_the_chat_is_not_a_reply_to_check(call):
+    asked = result(call("ask", **HYDROLOGY, question="sediment loss", mode="example")[1])
+    where = {**HYDROLOGY, "conversation": asked["conversation"], "reply": 2}
+
+    reply = call("check-answer", **where, answer="3")[1]
+
+    assert reply["ok"] is False
+    assert "not a worked example" in str(reply["error"])

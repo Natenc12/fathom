@@ -2,6 +2,7 @@
 
     uv run scripts/record_replies.py             # Claude on this Mac's login; uses the plan
     uv run scripts/record_replies.py --stand-in  # the free stand-in model
+    add --suite examples to record the worked-example eval instead of the practice exam
     add --again to start a fresh recording when a finished one exists
 
 It saves to a draft after every question, so Ctrl-C loses nothing and running the same command
@@ -21,6 +22,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SYNTHETIC = ROOT / "eval" / "synthetic"
 REPLIES = SYNTHETIC / "replies"
+EXAMPLES = ROOT / "eval" / "examples"
+EXAMPLES_REPLIES = EXAMPLES / "replies"
+SUITES = ("synthetic", "examples")
 CI_VARIABLES = ("CI", "GITHUB_ACTIONS")
 LOGIN_CHECK_SECONDS = 60
 SECONDS_PER_QUESTION = 6
@@ -38,17 +42,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--stand-in", action="store_true", help="record the free stand-in model")
     parser.add_argument("--again", action="store_true", help="start afresh over a finished one")
+    parser.add_argument("--suite", choices=SUITES, default="synthetic", help="what to record")
     args = parser.parse_args(argv)
     try:
-        return record(stand_in=args.stand_in, again=args.again)
+        return record(stand_in=args.stand_in, again=args.again, suite=args.suite)
     except Stop as stop:
         print(f"\n{stop}", file=sys.stderr)
         return 1
 
 
-def record(*, stand_in: bool, again: bool) -> int:
+def record(*, stand_in: bool, again: bool, suite: str = "synthetic") -> int:
     from gct.eval.questions import load_questions
-    from gct.eval.runner import ask_all, ask_each, load_course
+    from gct.eval.runner import ask_all, ask_each, ask_examples, ask_examples_each, load_course
     from gct.providers.active import CLAUDE, PROVIDERS_ENV
     from gct.providers.replay import Recorder, Replayer, setup_of
     from gct.sandbox import claude_unrequested
@@ -77,9 +82,20 @@ def record(*, stand_in: bool, again: bool) -> int:
             f"be loaded: {error} Nothing was asked."
         ) from error
 
-    course = load_course(SYNTHETIC / "course")
-    questions = load_questions(SYNTHETIC / "questions.jsonl")
-    final = REPLIES / ("standin.json" if stand_in else "claude.json")
+    if suite == "examples":
+        course = load_course(EXAMPLES / "course")
+        questions = load_questions(EXAMPLES / "questions.jsonl", suite="examples")
+        folder, each, replay, what = (
+            EXAMPLES_REPLIES,
+            ask_examples_each,
+            ask_examples,
+            "worked examples",
+        )
+    else:
+        course = load_course(SYNTHETIC / "course")
+        questions = load_questions(SYNTHETIC / "questions.jsonl")
+        folder, each, replay, what = REPLIES, ask_each, ask_all, "practice exam"
+    final = folder / ("standin.json" if stand_in else "claude.json")
     draft = final.with_name(final.name + ".draft")
     shown, shown_draft = final.relative_to(ROOT), draft.relative_to(ROOT)
 
@@ -91,12 +107,12 @@ def record(*, stand_in: bool, again: bool) -> int:
         )
 
     model = _stand_in() if stand_in else _claude()
-    resume = _usable_draft(draft, course, questions, setup_of(model))
+    resume = _usable_draft(draft, course, questions, setup_of(model), replay)
     _check_writable(draft)
     recorder = Recorder(model, resume=resume)
     to_ask = [q.id for q in questions if not recorder.already(q.id)]
 
-    print(f"Recording {model.model_id}'s replies to the practice exam.")
+    print(f"Recording {model.model_id}'s replies to the {what}.")
     print(f"  Questions: {len(questions)}, of which {len(to_ask)} are still to record", end="")
     print(f" ({len(questions) - len(to_ask)} kept from an unfinished run)." if resume else ".")
     if stand_in:
@@ -117,7 +133,7 @@ def record(*, stand_in: bool, again: bool) -> int:
     saved = len(recorder.recording.questions)
     asked = 0
     try:
-        for result in ask_each(course, questions, generator=recorder):
+        for result in each(course, questions, generator=recorder):
             question_id = result.question.id
             if result.replay_misses:
                 raise Stop(
@@ -144,7 +160,7 @@ def record(*, stand_in: bool, again: bool) -> int:
         return 130
 
     recording = recorder.recording
-    ask_all(course, questions, generator=Replayer(recording, recording.setup))
+    replay(course, questions, generator=Replayer(recording, recording.setup))
     _save(recorder, draft, shown_draft, saved)
     try:
         os.replace(draft, final)
@@ -158,12 +174,12 @@ def record(*, stand_in: bool, again: bool) -> int:
     print("Checked: it replays with no model and no misses.")
     print("To commit it:")
     print(f"  git add {shown}")
-    print(f'  git commit -m "Record {model.model_id} replies to the practice exam (#198)"')
+    print(f'  git commit -m "Record {model.model_id} replies to the {what} (#198)"')
     return 0
 
 
-def _usable_draft(draft: Path, course, questions, setup):
-    from gct.eval.runner import ReplayMissed, ask_all
+def _usable_draft(draft: Path, course, questions, setup, replay):
+    from gct.eval.runner import ReplayMissed
     from gct.providers.replay import Recording, RecordingFileError, Replayer
 
     if not draft.exists():
@@ -174,7 +190,7 @@ def _usable_draft(draft: Path, course, questions, setup):
         if not set(unfinished.questions) <= known:
             raise ReplayMissed(sorted(set(unfinished.questions) - known))
         kept = [q for q in questions if q.id in unfinished.questions]
-        ask_all(course, kept, generator=Replayer(unfinished, setup))
+        replay(course, kept, generator=Replayer(unfinished, setup))
     except (RecordingFileError, ReplayMissed) as err:
         reason = err.misses[0] if isinstance(err, ReplayMissed) else "it could not be read"
         draft.unlink()

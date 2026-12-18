@@ -40,7 +40,7 @@ export type Request =
 	| { call: "chooseFiles" }
 	| { call: "importFiles"; className: string; paths: string[]; batch: number }
 	| { call: "ask"; className: string; question: string; conversation: number | null; mode?: ExampleMode }
-	| { call: "checkAnswer"; className: string; conversation: number; reply: number; answer: string }
+	| { call: "checkAnswer"; className: string; conversation: number; reply: number; at: number; answer: string }
 	| { call: "openSource"; className: string; passageId: string }
 	| { call: "peekSource"; className: string; passageId: string }
 	| { call: "courseMap"; className: string; ticket: number }
@@ -332,13 +332,12 @@ export function waitingLine(now: Workspace, className: string): string {
 	}
 }
 
-export function workedKey(className: string, conversation: number | null, reply: number): string | undefined {
-	return conversation === null ? undefined : `${className}\u0000${String(conversation)}\u0000${String(reply)}`;
+export function workedKey(className: string, conversation: number | null, reply: number): string {
+	return `${className}\u0000${conversation === null ? "unsaved" : String(conversation)}\u0000${String(reply)}`;
 }
 
 export function workedOf(now: Workspace, className: string, reply: number): Worked {
-	const key = workedKey(className, talkOf(now, className).conversation, reply);
-	return (key === undefined ? undefined : now.worked[key]) ?? { revealed: 0, attempt: undefined };
+	return now.worked[workedKey(className, talkOf(now, className).conversation, reply)] ?? { revealed: 0, attempt: undefined };
 }
 
 export const modeNames: Record<AskMode, string> = { answer: "Answer now", example: "Worked example" };
@@ -642,6 +641,7 @@ function fresh(now: Workspace, className: string): Step {
 		making: false,
 		expanded: { ...now.expanded, [className]: true },
 		talks: { ...now.talks, [className]: newConversation },
+		worked: Object.fromEntries(Object.entries(now.worked).filter(([key]) => !key.startsWith(`${className}\u0000unsaved\u0000`))),
 	};
 	return known ? { workspace: base } : listing(base, className);
 }
@@ -736,21 +736,23 @@ function updated(now: Workspace, message: Message): Step {
 			return { workspace: { ...now, mode: message.mode, modes: false } };
 		case "reveal": {
 			const found = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply.example;
-			const key = chosen === undefined ? undefined : workedKey(chosen, talkOf(now, chosen).conversation, message.reply);
-			if (chosen === undefined || key === undefined || found === null || found === undefined) {
+			if (chosen === undefined || found === null || found === undefined) {
 				return { workspace: now };
 			}
+			const key = workedKey(chosen, talkOf(now, chosen).conversation, message.reply);
 			const here = workedOf(now, chosen, message.reply);
 			const revealed = Math.min(here.revealed + 1, found.steps.length + 1);
 			return { workspace: { ...now, worked: { ...now.worked, [key]: { ...here, revealed } } } };
 		}
 		case "check": {
 			const given = message.answer.trim();
-			const { conversation } = chosen === undefined ? { conversation: null } : talkOf(now, chosen);
-			const key = chosen === undefined ? undefined : workedKey(chosen, conversation, message.reply);
-			if (chosen === undefined || conversation === null || key === undefined || given === "") {
+			const { conversation, replies } = chosen === undefined ? { conversation: null, replies: [] } : talkOf(now, chosen);
+			const said = replies[message.reply];
+			if (chosen === undefined || conversation === null || said?.unsaved !== null || given === "") {
 				return { workspace: now };
 			}
+			const key = workedKey(chosen, conversation, message.reply);
+			const position = replies.slice(0, message.reply).filter((each) => each.unsaved === null).length + 1;
 			const here = workedOf(now, chosen, message.reply);
 			if (here.attempt !== undefined && here.attempt.view === undefined) {
 				return { workspace: now };
@@ -758,16 +760,19 @@ function updated(now: Workspace, message: Message): Step {
 			const worked = { ...now.worked, [key]: { ...here, attempt: { given, view: undefined } } };
 			return {
 				workspace: { ...now, worked },
-				requests: [{ call: "checkAnswer", className: chosen, conversation, reply: message.reply + 1, answer: given }],
+				requests: [{ call: "checkAnswer", className: chosen, conversation, reply: position, at: message.reply, answer: given }],
 			};
 		}
 		case "checked": {
 			const key = workedKey(message.className, message.conversation, message.reply);
-			const here = key === undefined ? undefined : now.worked[key];
-			if (key === undefined || here?.attempt === undefined) {
+			const here = now.worked[key];
+			if (here?.attempt === undefined) {
 				return { workspace: now };
 			}
-			return { workspace: { ...now, worked: { ...now.worked, [key]: { ...here, attempt: { ...here.attempt, view: message.view } } } } };
+			const solved = message.view.shown === "checked" && message.view.verdict === "correct";
+			const steps = talkOf(now, message.className).replies[message.reply]?.reply.example?.steps.length ?? 0;
+			const revealed = solved ? steps + 1 : here.revealed;
+			return { workspace: { ...now, worked: { ...now.worked, [key]: { revealed, attempt: { ...here.attempt, view: message.view } } } } };
 		}
 		case "practice": {
 			const { conversation, replies } = chosen === undefined ? { conversation: null, replies: [] } : talkOf(now, chosen);
@@ -775,10 +780,11 @@ function updated(now: Workspace, message: Message): Step {
 			if (chosen === undefined || conversation === null || question === undefined || question.example === null || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			const asking = { className: chosen, question: question.question, stage: { stage: "searching" } as const, late: false, mode: "practice" as const };
+			const topic = question.understoodAs ?? question.question;
+			const asking = { className: chosen, question: topic, stage: { stage: "searching" } as const, late: false, mode: "practice" as const };
 			return {
 				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false },
-				requests: [{ call: "ask", className: chosen, question: question.question, conversation, mode: "practice" }],
+				requests: [{ call: "ask", className: chosen, question: topic, conversation, mode: "practice" }],
 			};
 		}
 		case "fresh": {

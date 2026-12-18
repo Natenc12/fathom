@@ -583,26 +583,10 @@ export class LibraryCalls {
 		question: string,
 		conversation: number | null,
 		onStage: (stage: AskStage) => void = () => undefined,
+		mode?: ExampleMode,
 	): Promise<AskView> {
 		return askView(
-			await this.#helper.request({ op: "ask", class: className, question, conversation }, (progress) => {
-				const stage = askStage(progress);
-				if (stage !== undefined) {
-					onStage(stage);
-				}
-			}),
-		);
-	}
-
-	async askExample(
-		className: string,
-		question: string,
-		conversation: number | null,
-		mode: ExampleMode,
-		onStage: (stage: AskStage) => void = () => undefined,
-	): Promise<AskView> {
-		return askView(
-			await this.#helper.request({ op: "ask", class: className, question, conversation, mode }, (progress) => {
+			await this.#helper.request({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }) }, (progress) => {
 				const stage = askStage(progress);
 				if (stage !== undefined) {
 					onStage(stage);

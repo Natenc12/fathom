@@ -60,14 +60,14 @@ function performOne(request: Request, reply: (message: Message) => void): void {
 			return;
 		case "ask":
 			askPaced(
-				() => (request.mode === undefined ? tutor.ask(request.className, request.question, request.conversation) : tutor.askExample(request.className, request.question, request.conversation, request.mode)),
+				() => tutor.ask(request.className, request.question, request.conversation, request.mode),
 				reply,
 				realTimers(),
 			);
 			return;
 		case "checkAnswer":
 			void tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer).then((view) => {
-				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.reply - 1, view });
+				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.at, view });
 			});
 			return;
 		case "openSource":

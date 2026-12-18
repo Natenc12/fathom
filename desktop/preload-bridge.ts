@@ -7,7 +7,6 @@ export const channels = {
 	askStage: "tutor:ask-stage",
 	listConversations: "tutor:list-conversations",
 	ask: "tutor:ask",
-	askExample: "tutor:ask-example",
 	checkAnswer: "tutor:check-answer",
 	showConversation: "tutor:show-conversation",
 	openSource: "tutor:open-source",

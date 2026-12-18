@@ -388,3 +388,28 @@ def test_from_a_sandbox_the_stand_in_still_records(replies, fake_sandbox, monkey
 
     assert command.main(["--stand-in"]) == 0
     assert (replies / "standin.json").read_bytes() == COMMITTED.read_bytes()
+
+
+@pytest.fixture
+def example_replies(replies, tmp_path, monkeypatch):
+    monkeypatch.setattr(command, "EXAMPLES_REPLIES", tmp_path / "example-replies")
+    return tmp_path / "example-replies"
+
+
+def test_the_examples_suite_records_into_its_own_folder_and_never_touches_the_practice_exam(
+    replies, example_replies, capsys
+):
+    assert command.main(["--stand-in", "--suite", "examples"]) == 0
+
+    recording = Recording.read(example_replies / "standin.json")
+    assert sorted(recording.questions) == ["e001", "e002", "e003", "e004", "e005"]
+    assert not replies.exists()
+    assert "worked examples" in capsys.readouterr().out
+
+
+def test_an_unknown_suite_is_refused_before_anything_is_asked(replies, example_replies):
+    with pytest.raises(SystemExit) as refused:
+        command.main(["--stand-in", "--suite", "guide"])
+
+    assert refused.value.code == 2
+    assert not example_replies.exists()

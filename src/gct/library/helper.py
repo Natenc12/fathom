@@ -254,19 +254,14 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
 
-            def report(stage: str, citations: int | None) -> None:
-                self._send(
-                    {
-                        "id": request.id,
-                        "type": "progress",
-                        "step": "ask",
-                        "stage": stage,
-                        "citations": citations,
-                    }
-                )
-
             asked, model = cli._asked(
-                library, self._place, target, question, conversation, self._generator, report
+                library,
+                self._place,
+                target,
+                question,
+                conversation,
+                self._generator,
+                self._stages(request),
             )
             result = asked.result
             match result:
@@ -340,14 +335,14 @@ class Helper:
         position = request.number("reply")
         given = request.text("answer").strip()
         if not given:
-            raise _BadRequest("Type your answer before checking it.")
+            raise cli._Stop("Type your answer before checking it.")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             cli._refuse_unknown_conversation(library, self._place, target, number)
             exchanges = library.conversation(target.id, number)
         saved = exchanges[position - 1] if position <= len(exchanges) else None
         if saved is None or saved.example is None:
-            raise _BadRequest("That reply is not a worked example or a practice problem.")
+            raise cli._Stop("That reply is not a worked example or a practice problem.")
         payload = json.loads(saved.example)
         model = cli._Watched(self._generator())
         judged = check_answer(
@@ -357,7 +352,7 @@ class Helper:
             generator=model,
         )
         if isinstance(judged, Failed):
-            return _Reply(ok=False, error=judged.error.message)
+            return _Reply(ok=False, error=str(model.failure or judged.error.message))
         return _Reply(result={"verdict": judged.verdict, "feedback": judged.feedback})
 
     def _conversations(self, request: _Request, notices: io.StringIO) -> _Reply:

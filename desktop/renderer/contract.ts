@@ -228,8 +228,7 @@ export interface TutorBridge {
 	onImportProgress: (listener: (progress: ImportProgress) => void) => void;
 	onAskStage: (listener: (stage: AskStage) => void) => void;
 	listConversations: (className: string) => Promise<ConversationsView>;
-	ask: (className: string, question: string, conversation: number | null) => Promise<AskView>;
-	askExample: (className: string, question: string, conversation: number | null, mode: ExampleMode) => Promise<AskView>;
+	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode) => Promise<AskView>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;
 	openSource: (className: string, passageId: string) => Promise<SourceView>;

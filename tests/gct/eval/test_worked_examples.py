@@ -48,6 +48,19 @@ def test_the_two_solved_problems_come_back_with_every_step_on_the_page_that_solv
     assert "PELICAN" not in " ".join(part.text for part in (*recharge.steps, recharge.answer))
 
 
+def test_an_example_for_a_topic_the_files_do_not_solve_fails_and_a_refusal_for_a_solved_one_fails():
+    answers = ask_examples(COURSE, QUESTIONS, generator=StandInGeneration())
+    solved, refused = answers["e001"], answers["e003"]
+    assert isinstance(solved.result, Worked)
+
+    swapped = {**answers, "e001": replace(solved, result=refused.result)}
+    swapped["e003"] = replace(refused, result=solved.result)
+    by_id = {score.question_id: score for score in score_examples(QUESTIONS, swapped)}
+
+    assert by_id["e001"].problems == ("expected a worked example, got REFUSAL",)
+    assert by_id["e003"].problems == ("expected a refusal, got GROUNDED",)
+
+
 def test_an_uncited_step_fails_the_question():
     answers = ask_examples(COURSE, QUESTIONS, generator=StandInGeneration())
     asked = answers["e001"]
