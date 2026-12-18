@@ -18,6 +18,7 @@ const pageFiles: Record<string, { file: string; type: string; typescript: boolea
 	"/workspace.ts": { file: "renderer/workspace.ts", type: "text/javascript", typescript: true },
 	"/view.ts": { file: "renderer/view.ts", type: "text/javascript", typescript: true },
 	"/perform.ts": { file: "renderer/perform.ts", type: "text/javascript", typescript: true },
+	"/review.ts": { file: "renderer/review.ts", type: "text/javascript", typescript: true },
 	"/pacing.ts": { file: "renderer/pacing.ts", type: "text/javascript", typescript: true },
 	"/palette.ts": { file: "renderer/palette.ts", type: "text/javascript", typescript: true },
 	"/suggest.ts": { file: "renderer/suggest.ts", type: "text/javascript", typescript: true },
@@ -82,6 +83,10 @@ type Library = Pick<
 	| "courseMap"
 	| "thumbnails"
 	| "status"
+	| "reviewOverview"
+	| "startReview"
+	| "checkReview"
+	| "addReview"
 >;
 
 export interface Appearance {
@@ -171,6 +176,17 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isText(file) && isWholeNumberList(pages)
 				? library.thumbnails(className, file, pages)
 				: refused("Showing page pictures needs a class name, a file name and page numbers."),
+		[channels.reviewOverview]: () => library.reviewOverview(),
+		[channels.startReview]: (_event, className) =>
+			isText(className) ? library.startReview(className) : refused("A review needs a class name."),
+		[channels.checkReview]: (_event, className, question, answer) =>
+			isText(className) && isConversation(question) && (answer === null || isText(answer))
+				? library.checkReview(className, question, answer)
+				: refused("Checking an answer needs a class name, a question number and the answer or null."),
+		[channels.addReview]: (_event, className, passageId) =>
+			isText(className) && isText(passageId)
+				? library.addReview(className, passageId)
+				: refused("Adding a question needs a class name and a passage ID."),
 		[channels.status]: () => library.status(),
 		[channels.look]: () => Promise.resolve(appearance.look()),
 		[channels.setLook]: (_event, choice) =>

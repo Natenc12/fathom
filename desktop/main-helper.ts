@@ -23,6 +23,14 @@ import type {
 	MapTopic,
 	MapView,
 	PictureMark,
+	ReviewAddView,
+	ReviewCard,
+	ReviewClass,
+	ReviewDay,
+	ReviewOverviewView,
+	ReviewResultView,
+	ReviewStartView,
+	ReviewTopic,
 	SavedReply,
 	ShownClass,
 	ShownFile,
@@ -448,6 +456,97 @@ function thumbnailsView(outcome: Outcome, className: string, file: string): Thum
 	return thumbnails !== undefined ? { shown: "thumbnails", className, file, thumbnails } : failed(outcome);
 }
 
+function reviewDay(found: unknown): ReviewDay | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { date, label, count } = found;
+	return isText(date) && isText(label) && isWholeNumber(count) ? { date, label, count } : undefined;
+}
+
+function reviewTopic(found: unknown): ReviewTopic | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { file, questions, strength } = found;
+	return isText(file) && isWholeNumber(questions) && isWholeNumber(strength) ? { file, questions, strength } : undefined;
+}
+
+function reviewNext(found: unknown): ReviewClass["next"] | undefined {
+	if (found === null) {
+		return null;
+	}
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { label, count } = found;
+	return isText(label) && isWholeNumber(count) ? { label, count } : undefined;
+}
+
+function reviewClass(found: unknown): ReviewClass | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { name, due, minutes, daily } = found;
+	const week = shownList(found["week"], reviewDay);
+	const topics = shownList(found["topics"], reviewTopic);
+	const next = reviewNext(found["next"]);
+	return isText(name) && isWholeNumber(due) && isWholeNumber(minutes) && isWholeNumber(daily) && week !== undefined && topics !== undefined && next !== undefined
+		? { name, due, minutes, daily, week, next, topics }
+		: undefined;
+}
+
+function reviewCard(found: unknown): ReviewCard | undefined {
+	if (!isRecord(found)) {
+		return undefined;
+	}
+	const { id, question, file, unit, page_or_slide: pageOrSlide, passage_id: passageId } = found;
+	return isWholeNumber(id) && isText(question) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isText(passageId)
+		? { id, question, file, unit, pageOrSlide, passageId }
+		: undefined;
+}
+
+function reviewOverviewView(outcome: Outcome): ReviewOverviewView {
+	const classes = shownList(answered(outcome)?.["classes"], reviewClass);
+	return classes === undefined ? failed(outcome) : { shown: "overview", classes };
+}
+
+function reviewStartView(outcome: Outcome): ReviewStartView {
+	const result = answered(outcome);
+	const className = result?.["class"];
+	const cards = shownList(result?.["questions"], reviewCard);
+	const trouble = result?.["trouble"];
+	return isText(className) && cards !== undefined && isTextOrNull(trouble)
+		? { shown: "started", className, cards, trouble }
+		: failed(outcome);
+}
+
+function reviewResultView(outcome: Outcome): ReviewResultView {
+	const result = answered(outcome);
+	if (result === undefined) {
+		return failed(outcome);
+	}
+	const { class: className, question, outcome: verdict, quote, file, unit, page_or_slide: pageOrSlide, passage_id: passageId, days } = result;
+	return isText(className) &&
+		isWholeNumber(question) &&
+		(verdict === "remembered" || verdict === "missed") &&
+		isText(quote) &&
+		isText(file) &&
+		isUnit(unit) &&
+		isWholeNumber(pageOrSlide) &&
+		isText(passageId) &&
+		isWholeNumber(days)
+		? { shown: "result", className, question, outcome: verdict, quote, file, unit, pageOrSlide, passageId, days }
+		: failed(outcome);
+}
+
+function reviewAddView(outcome: Outcome): ReviewAddView {
+	const result = answered(outcome);
+	const className = result?.["class"];
+	const added = result?.["added"];
+	return isText(className) && typeof added === "boolean" ? { shown: "added", className, added } : failed(outcome);
+}
+
 function askStage(progress: Progress): AskStage | undefined {
 	const { step, stage, citations } = progress;
 	if (step !== "ask") {
@@ -574,6 +673,22 @@ export class LibraryCalls {
 
 	async thumbnails(className: string, file: string, pages: number[]): Promise<ThumbnailsView> {
 		return thumbnailsView(await this.#helper.request({ op: "thumbnails", class: className, file, pages }), className, file);
+	}
+
+	async reviewOverview(): Promise<ReviewOverviewView> {
+		return reviewOverviewView(await this.#helper.request({ op: "review" }));
+	}
+
+	async startReview(className: string): Promise<ReviewStartView> {
+		return reviewStartView(await this.#helper.request({ op: "review-start", class: className }));
+	}
+
+	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {
+		return reviewResultView(await this.#helper.request({ op: "review-check", class: className, question, answer }));
+	}
+
+	async addReview(className: string, passageId: string): Promise<ReviewAddView> {
+		return reviewAddView(await this.#helper.request({ op: "review-add", class: className, passage: passageId }));
 	}
 
 	async fillPictures(pause: () => Promise<void> = pauseForOthers): Promise<void> {

@@ -9,6 +9,7 @@ import traceback
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
 
@@ -24,10 +25,14 @@ from gct.library.store import (
     LibraryClass,
     LibraryError,
     Passage,
+    ReviewQuestion,
     UnknownDocumentError,
     UnknownPassageError,
 )
 from gct.providers.base import Generation
+from gct.review import session
+from gct.review.check import Unchecked
+from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
 from gct.search import model
 
 Message = dict[str, object]
@@ -48,6 +53,10 @@ OPERATIONS = (
     "pictures",
     "map",
     "thumbnails",
+    "review",
+    "review-start",
+    "review-check",
+    "review-add",
 )
 MOST_THUMBNAILS = 24
 THUMBNAIL_WIDTH = 240
@@ -111,11 +120,16 @@ class _Request:
 
 class Helper:
     def __init__(
-        self, place: cli._Place, generator: Callable[[], Generation], send: Callable[[str], None]
+        self,
+        place: cli._Place,
+        generator: Callable[[], Generation],
+        send: Callable[[str], None],
+        clock: Callable[[], datetime] = cli.now,
     ) -> None:
         self._place = place
         self._generator = generator
         self._write = send
+        self._clock = clock
 
     def serve(self, lines: BinaryIO) -> None:
         for line in lines:
@@ -174,7 +188,141 @@ class Helper:
             "pictures": self._pictures,
             "map": self._map,
             "thumbnails": self._thumbnails,
+            "review": self._review,
+            "review-start": self._review_start,
+            "review-check": self._review_check,
+            "review-add": self._review_add,
         }
+
+    def _today(self) -> date:
+        return self._clock().astimezone().date()
+
+    def _review(self, request: _Request, notices: io.StringIO) -> _Reply:
+        today = self._today()
+        with self._existing(notices) as library:
+            overviews = library.review_overviews(today)
+        return _Reply(
+            result={
+                "classes": [
+                    {
+                        "name": each.class_name,
+                        "due": each.due,
+                        "minutes": estimated_minutes(min(each.due, DAILY_QUESTIONS)),
+                        "daily": DAILY_QUESTIONS,
+                        "week": [
+                            {"date": day.isoformat(), "label": day.strftime("%a"), "count": count}
+                            for day, count in each.week
+                        ],
+                        "next": None
+                        if each.next_on is None
+                        else {
+                            "label": each.next_on.strftime("%A"),
+                            "count": each.next_count,
+                        },
+                        "topics": [
+                            {
+                                "file": topic.file,
+                                "questions": topic.questions,
+                                "strength": topic.strength,
+                            }
+                            for topic in each.topics
+                        ],
+                    }
+                    for each in overviews
+                ]
+            }
+        )
+
+    def _watched(self) -> cli._Watched:
+        return cli._Watched(self._generator())
+
+    def _review_start(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        model = self._watched()
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            try:
+                started = session.start(library, target.id, model, model.answered_by, self._today())
+            except Exception:
+                if model.failure is None:
+                    raise
+                return _Reply(ok=False, error=str(model.failure))
+        return _Reply(
+            result={
+                "class": target.name,
+                "questions": [_card(each) for each in started.questions],
+                "written": started.written,
+                "trouble": started.trouble,
+            }
+        )
+
+    def _review_check(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        number = request.number("question")
+        given = request.fields.get("answer")
+        if given is not None and not isinstance(given, str):
+            raise _BadRequest("This request needs 'answer' as text, or nothing.")
+        model = self._watched()
+        now = self._clock()
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            try:
+                result = session.answer(library, target.id, number, given or "", model, now)
+            except LibraryError:
+                raise
+            except Exception:
+                if model.failure is None:
+                    raise
+                return _Reply(ok=False, error=str(model.failure))
+            asked = library.review_question(target.id, number)
+        if isinstance(result, Unchecked):
+            return _Reply(
+                ok=False,
+                error=f"Your answer could not be checked ({result.reason}). Nothing was saved; "
+                "try Check again.",
+            )
+        return _Reply(
+            result={
+                "class": target.name,
+                "question": number,
+                "outcome": result.outcome,
+                "quote": result.quote,
+                "file": asked.file,
+                "unit": cli._unit(asked.file),
+                "page_or_slide": asked.page_or_slide,
+                "passage_id": asked.passage_id,
+                "days": (result.due_on - now.astimezone().date()).days,
+            }
+        )
+
+    def _review_add(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        passage_id = request.text("passage")
+        model = self._watched()
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            try:
+                added = session.add(
+                    library,
+                    target.id,
+                    passage_id,
+                    model,
+                    model.answered_by,
+                    "answer",
+                    self._today(),
+                )
+            except LibraryError:
+                raise
+            except Exception:
+                if model.failure is None:
+                    raise
+                return _Reply(ok=False, error=str(model.failure))
+        if added.trouble is not None:
+            return _Reply(
+                ok=False,
+                error=f"A question could not be written from that page ({added.trouble}).",
+            )
+        return _Reply(result={"class": target.name, "added": added.created})
 
     def _existing(self, notices: io.StringIO) -> AbstractContextManager[Library]:
         return cli._existing(self._place, notices)
@@ -478,6 +626,17 @@ def _thumbnail(image: bytes) -> Message:
         "width": width,
         "height": height,
         "data": base64.b64encode(out.getvalue()).decode("ascii"),
+    }
+
+
+def _card(each: ReviewQuestion) -> Message:
+    return {
+        "id": each.id,
+        "question": each.question,
+        "file": each.file,
+        "unit": cli._unit(each.file),
+        "page_or_slide": each.page_or_slide,
+        "passage_id": each.passage_id,
     }
 
 

@@ -7,6 +7,8 @@ interface PageEvent {
 	readonly target?: unknown;
 	readonly key?: string;
 	readonly shiftKey?: boolean;
+	readonly metaKey?: boolean;
+	readonly ctrlKey?: boolean;
 	readonly isComposing?: boolean;
 	preventDefault: () => void;
 }
@@ -101,10 +103,19 @@ function later(clock: Clock, ms: number, run: () => void): void {
 	}
 }
 
-const svgTags = new Set(["svg", "path", "circle", "rect", "line"]);
+const svgTags = new Set(["svg", "g", "path", "circle", "rect", "line"]);
 const svgSpace = "http://www.w3.org/2000/svg";
 
 const clearedOnSend: Partial<Record<Message["kind"], string>> = { ask: "question", make: "name" };
+
+const reviewStarts = new Set(["begin", "next", "end"]);
+
+function clearedBy(message: Message): string | undefined {
+	if (message.kind === "review") {
+		return reviewStarts.has(message.message.kind) ? "answer" : undefined;
+	}
+	return clearedOnSend[message.kind];
+}
 
 function typedFields(within: PageElement): [string, string][] {
 	return [...within.querySelectorAll("[name]")].flatMap((field): [string, string][] => {
@@ -179,6 +190,9 @@ export function placePreview(target: unknown): void {
 export function keyName(event: PageEvent): string | undefined {
 	if (event.key === undefined || event.isComposing === true) {
 		return undefined;
+	}
+	if (event.key === "Enter" && (event.metaKey === true || event.ctrlKey === true)) {
+		return "Meta+Enter";
 	}
 	return event.key === "Enter" && event.shiftKey === true ? undefined : event.key;
 }
@@ -279,7 +293,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	const mine = heldBy(root, active);
 	const held = mine ?? owed;
 	const caret = mine === undefined ? undefined : caretIn(active);
-	const cleared = message === undefined ? undefined : clearedOnSend[message.kind];
+	const cleared = message === undefined ? undefined : clearedBy(message);
 	root.replaceChildren(build(root.ownerDocument, view(now), dispatch, { submit: () => undefined }));
 	for (const [id, top] of scrolled) {
 		const found = root.querySelector(`[id="${id}"]`);
@@ -345,6 +359,12 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "tab":
 			focusQuestion();
 			return undefined;
+		case "review": {
+			if (["started", "graded", "next", "begin"].includes(message.message.kind)) {
+				root.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
+			}
+			return undefined;
+		}
 		case "ask":
 		case "asked":
 		case "shown":

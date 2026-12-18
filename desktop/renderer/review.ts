@@ -1,0 +1,209 @@
+import type {
+	ReviewAddView,
+	ReviewCard,
+	ReviewClass,
+	ReviewOutcome,
+	ReviewOverviewView,
+	ReviewResultView,
+	ReviewStartView,
+} from "./contract.ts";
+
+export type Graded = Extract<ReviewResultView, { shown: "result" }>;
+
+export type ReviewPhase = "starting" | "asking" | "checking" | "graded" | "done" | "failed";
+
+export interface ReviewSession {
+	where: "tab" | "chat";
+	className: string;
+	ticket: number;
+	cards: ReviewCard[];
+	at: number;
+	phase: ReviewPhase;
+	results: ReviewOutcome[];
+	graded: Graded | undefined;
+	message: string | undefined;
+}
+
+export interface ReviewState {
+	overviews: Readonly<Record<string, ReviewClass>>;
+	overviewProblem: string | undefined;
+	session: ReviewSession | undefined;
+	ticket: number;
+	adds: Readonly<Record<string, string>>;
+}
+
+export const noReview: ReviewState = {
+	overviews: {},
+	overviewProblem: undefined,
+	session: undefined,
+	ticket: 0,
+	adds: {},
+};
+
+export type ReviewMessage =
+	| { kind: "overview"; view: ReviewOverviewView }
+	| { kind: "begin"; className: string; where: "tab" | "chat" }
+	| { kind: "started"; ticket: number; view: ReviewStartView }
+	| { kind: "answer"; answer: string | null }
+	| { kind: "graded"; ticket: number; view: ReviewResultView }
+	| { kind: "next" }
+	| { kind: "end" }
+	| { kind: "add"; className: string; passageId: string }
+	| { kind: "added"; passageId: string; view: ReviewAddView };
+
+export type ReviewRequest =
+	| { call: "reviewOverview" }
+	| { call: "startReview"; className: string; ticket: number }
+	| { call: "checkReview"; className: string; question: number; answer: string | null; ticket: number }
+	| { call: "addReview"; className: string; passageId: string };
+
+export interface ReviewStep {
+	review: ReviewState;
+	requests: ReviewRequest[];
+}
+
+export const addingLine = "Adding to Review…";
+export const addedLine = "Added to Review";
+export const alreadyLine = "Already in Review";
+
+export function dueIn(review: ReviewState, className: string): number {
+	return review.overviews[className]?.due ?? 0;
+}
+
+export function totalDue(review: ReviewState): number {
+	return Object.values(review.overviews).reduce((sum, each) => sum + each.due, 0);
+}
+
+export function busy(session: ReviewSession | undefined): boolean {
+	return session?.phase === "starting" || session?.phase === "checking";
+}
+
+export function cardOf(session: ReviewSession): ReviewCard | undefined {
+	return session.cards[session.at];
+}
+
+export function remembered(session: ReviewSession): number {
+	return session.results.filter((each) => each === "remembered").length;
+}
+
+export function dayWords(days: number): string {
+	return days === 1 ? "tomorrow" : `in ${String(days)} days`;
+}
+
+function inSession(session: ReviewSession | undefined, ticket: number): session is ReviewSession {
+	return session?.ticket === ticket;
+}
+
+const refreshed: ReviewRequest = { call: "reviewOverview" };
+
+export function updateReview(now: ReviewState, message: ReviewMessage): ReviewStep {
+	const { session } = now;
+	switch (message.kind) {
+		case "overview":
+			return message.view.shown === "overview"
+				? {
+						review: {
+							...now,
+							overviews: Object.fromEntries(message.view.classes.map((each) => [each.name, each])),
+							overviewProblem: undefined,
+						},
+						requests: [],
+					}
+				: { review: { ...now, overviewProblem: message.view.message }, requests: [] };
+		case "begin": {
+			if (busy(session)) {
+				return { review: now, requests: [] };
+			}
+			const ticket = now.ticket + 1;
+			const started: ReviewSession = {
+				where: message.where,
+				className: message.className,
+				ticket,
+				cards: [],
+				at: 0,
+				phase: "starting",
+				results: [],
+				graded: undefined,
+				message: undefined,
+			};
+			return {
+				review: { ...now, ticket, session: started },
+				requests: [{ call: "startReview", className: message.className, ticket }],
+			};
+		}
+		case "started": {
+			if (!inSession(session, message.ticket) || session.phase !== "starting") {
+				return { review: now, requests: [] };
+			}
+			const { view } = message;
+			if (view.shown === "problem" || view.shown === "stopped") {
+				return { review: { ...now, session: { ...session, phase: "failed", message: view.message } }, requests: [] };
+			}
+			if (view.cards.length === 0) {
+				return {
+					review: { ...now, session: { ...session, phase: "done", message: view.trouble ?? undefined } },
+					requests: [refreshed],
+				};
+			}
+			return { review: { ...now, session: { ...session, cards: view.cards, phase: "asking", message: undefined } }, requests: [] };
+		}
+		case "answer": {
+			const card = session === undefined ? undefined : cardOf(session);
+			if (session === undefined || card === undefined || session.phase !== "asking") {
+				return { review: now, requests: [] };
+			}
+			const answer = message.answer === null || message.answer.trim() === "" ? null : message.answer;
+			if (answer === null && message.answer !== null) {
+				return { review: now, requests: [] };
+			}
+			return {
+				review: { ...now, session: { ...session, phase: "checking", message: undefined } },
+				requests: [{ call: "checkReview", className: session.className, question: card.id, answer, ticket: session.ticket }],
+			};
+		}
+		case "graded": {
+			if (!inSession(session, message.ticket) || session.phase !== "checking") {
+				return { review: now, requests: [] };
+			}
+			const { view } = message;
+			if (view.shown === "problem" || view.shown === "stopped") {
+				return { review: { ...now, session: { ...session, phase: "asking", message: view.message } }, requests: [] };
+			}
+			return {
+				review: {
+					...now,
+					session: { ...session, phase: "graded", graded: view, results: [...session.results, view.outcome], message: undefined },
+				},
+				requests: [],
+			};
+		}
+		case "next": {
+			if (session?.phase !== "graded") {
+				return { review: now, requests: [] };
+			}
+			if (session.at + 1 < session.cards.length) {
+				return { review: { ...now, session: { ...session, at: session.at + 1, phase: "asking", graded: undefined } }, requests: [] };
+			}
+			return { review: { ...now, session: { ...session, phase: "done", graded: undefined } }, requests: [refreshed] };
+		}
+		case "end":
+			return session === undefined ? { review: now, requests: [] } : { review: { ...now, session: undefined }, requests: [refreshed] };
+		case "add": {
+			if (message.passageId in now.adds && now.adds[message.passageId] === addingLine) {
+				return { review: now, requests: [] };
+			}
+			return {
+				review: { ...now, adds: { ...now.adds, [message.passageId]: addingLine } },
+				requests: [{ call: "addReview", className: message.className, passageId: message.passageId }],
+			};
+		}
+		case "added": {
+			const { view } = message;
+			const line = view.shown === "added" ? (view.added ? addedLine : alreadyLine) : view.message;
+			return {
+				review: { ...now, adds: { ...now.adds, [message.passageId]: line } },
+				requests: view.shown === "added" ? [refreshed] : [],
+			};
+		}
+	}
+}

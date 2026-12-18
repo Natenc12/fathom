@@ -26,9 +26,13 @@ import type {
 	Unit,
 } from "./contract.ts";
 import { rank } from "./palette.ts";
+import { noReview, updateReview } from "./review.ts";
+import type { ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
 
-export type Tab = "ask" | "files" | "map";
+export type Tab = "ask" | "files" | "review" | "map";
+
+export type Mode = "answer" | "quiz";
 
 export type Request =
 	| { call: "listClasses" }
@@ -47,7 +51,8 @@ export type Request =
 	| { call: "look" }
 	| { call: "setLook"; choice: LookChoice }
 	| { call: "listConversations"; className: string; ticket: number }
-	| { call: "showConversation"; className: string; conversation: number; ticket: number };
+	| { call: "showConversation"; className: string; conversation: number; ticket: number }
+	| ReviewRequest;
 
 export type Message =
 	| { kind: "pick"; className: string }
@@ -66,6 +71,10 @@ export type Message =
 	| { kind: "open"; reply: number; citation: Citation }
 	| { kind: "back" }
 	| { kind: "modes"; open: boolean }
+	| { kind: "mode"; mode: Mode }
+	| { kind: "review"; message: ReviewMessage }
+	| { kind: "reviewTab"; className: string }
+	| { kind: "showPage"; citation: Citation }
 	| { kind: "hint"; step: 1 | -1 }
 	| { kind: "search"; open: boolean }
 	| { kind: "typed"; query: string }
@@ -157,6 +166,8 @@ export interface Workspace {
 	palette: Palette | undefined;
 	modes: boolean;
 	voice: Voice | undefined;
+	mode: Mode;
+	review: ReviewState;
 	hint: number;
 	peeks: Readonly<Record<string, SourceView>>;
 	talks: Readonly<Record<string, Talk>>;
@@ -194,6 +205,8 @@ export const opening: Workspace = {
 	palette: undefined,
 	modes: false,
 	voice: undefined,
+	mode: "answer",
+	review: noReview,
 	hint: 0,
 	peeks: {},
 	talks: {},
@@ -564,7 +577,7 @@ const commandMessages: Record<Command, Message | undefined> = {
 	"add-files": { kind: "add" },
 	"tab-ask": { kind: "tab", tab: "ask" },
 	"tab-files": { kind: "tab", tab: "files" },
-	"tab-review": undefined,
+	"tab-review": { kind: "tab", tab: "review" },
 	"tab-map": { kind: "tab", tab: "map" },
 	"focus-question": { kind: "tab", tab: "ask" },
 	"toggle-sidebar": { kind: "sidebar" },
@@ -622,7 +635,22 @@ function heard(now: Workspace, what: Heard): Workspace {
 	}
 }
 
-function updated(now: Workspace, message: Message): Step {
+function withReview(now: Workspace, message: ReviewMessage): Step {
+	const step = updateReview(now.review, message);
+	return { workspace: step.review === now.review ? now : { ...now, review: step.review }, requests: step.requests };
+}
+
+function reader(now: Workspace, className: string, reply: number, citation: Citation, tab: Tab): Step {
+	const cached = now.peeks[peekKey(className, citation.passageId)];
+	const source = cached?.shown === "source" || cached?.shown === "missing" ? cached : undefined;
+	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source };
+	return {
+		workspace: { ...now, reading, returnTo: undefined, tab },
+		requests: source === undefined ? [{ call: "openSource", className, passageId: citation.passageId }] : [],
+	};
+}
+
+function apply(now: Workspace, message: Message): Step {
 	const { chosen } = now;
 	switch (message.kind) {
 		case "pick":
@@ -647,12 +675,33 @@ function updated(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const moved = { ...now, tab: message.tab, palette: undefined, modes: false };
+			if (message.tab === "review") {
+				return { workspace: moved, requests: [{ call: "reviewOverview" }] };
+			}
 			if (message.tab !== "map") {
 				return { workspace: moved };
 			}
 			const reloaded = mapping(moved, chosen);
 			return { workspace: reloaded.workspace, requests: [...(reloaded.requests ?? []), ...wantedThumbnails(moved, chosen, chosenTopic(moved, chosen))] };
 		}
+		case "reviewTab": {
+			const into = picked(now, message.className);
+			return { workspace: { ...into.workspace, tab: "review" }, requests: [...(into.requests ?? []), { call: "reviewOverview" }] };
+		}
+		case "review":
+			return withReview(now, message.message);
+		case "mode": {
+			if (chosen === undefined) {
+				return { workspace: now };
+			}
+			const closed = { ...now, mode: message.mode, modes: false, tab: "ask" as const };
+			if (message.mode === "quiz" && closed.review.session === undefined) {
+				return withReview(closed, { kind: "begin", className: chosen, where: "chat" });
+			}
+			return { workspace: closed };
+		}
+		case "showPage":
+			return chosen === undefined ? { workspace: now } : reader(now, chosen, -1, message.citation, now.tab);
 		case "sidebar":
 			return { workspace: { ...now, sidebar: !now.sidebar } };
 		case "making":
@@ -688,7 +737,7 @@ function updated(now: Workspace, message: Message): Step {
 			const { conversation } = talkOf(now, chosen);
 			const asking = { className: chosen, question, stage: { stage: "searching" } as const, late: false };
 			return {
-				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, voice: undefined },
+				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, voice: undefined, mode: "answer" },
 				requests: [...(listeningNow(now) ? [{ call: "stopListening" } as const] : []), { call: "ask", className: chosen, question, conversation }],
 			};
 		}
@@ -715,14 +764,7 @@ function updated(now: Workspace, message: Message): Step {
 			if (chosen === undefined) {
 				return { workspace: now };
 			}
-			const { reply, citation } = message;
-			const cached = now.peeks[peekKey(chosen, citation.passageId)];
-			const source = cached?.shown === "source" || cached?.shown === "missing" ? cached : undefined;
-			const reading = { className: chosen, conversation: talkOf(now, chosen).conversation, reply, citation, source };
-			return {
-				workspace: { ...now, reading, returnTo: undefined, tab: now.tab === "map" ? "map" : "ask" },
-				requests: source === undefined ? [{ call: "openSource", className: chosen, passageId: citation.passageId }] : [],
-			};
+			return reader(now, chosen, message.reply, message.citation, now.tab === "map" ? "map" : "ask");
 		}
 		case "back": {
 			const { reading } = now;
@@ -808,7 +850,7 @@ function updated(now: Workspace, message: Message): Step {
 		case "status":
 			return message.view.shown === "ready" ? { workspace: now } : { workspace: { ...now, trouble: message.view.message } };
 		case "classes":
-			return { workspace: { ...now, classes: message.view } };
+			return { workspace: { ...now, classes: message.view }, requests: message.view.shown === "classes" ? [{ call: "reviewOverview" }] : [] };
 		case "made": {
 			const { view } = message;
 			if (view.shown === "problem") {
@@ -915,7 +957,11 @@ function updated(now: Workspace, message: Message): Step {
 }
 
 export function update(now: Workspace, message: Message): Step {
-	const step = updated(now, message);
+	const applied = apply(now, message);
+	const step =
+		applied.workspace.chosen === now.chosen || applied.workspace.mode === "answer"
+			? applied
+			: { ...applied, workspace: { ...applied.workspace, mode: "answer" as const } };
 	const left =
 		(listeningNow(step.workspace) || step.workspace.voice?.phase === "finishing") &&
 		(step.workspace.chosen !== now.chosen ||

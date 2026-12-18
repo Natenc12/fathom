@@ -164,6 +164,61 @@ export interface Thumbnail {
 }
 
 export type ThumbnailsView = { shown: "thumbnails"; className: string; file: string; thumbnails: Thumbnail[] } | Trouble;
+export interface ReviewDay {
+	date: string;
+	label: string;
+	count: number;
+}
+
+export interface ReviewTopic {
+	file: string;
+	questions: number;
+	strength: number;
+}
+
+export interface ReviewClass {
+	name: string;
+	due: number;
+	minutes: number;
+	daily: number;
+	week: ReviewDay[];
+	next: { label: string; count: number } | null;
+	topics: ReviewTopic[];
+}
+
+export type ReviewOverviewView = { shown: "overview"; classes: ReviewClass[] } | Trouble;
+
+export interface ReviewCard {
+	id: number;
+	question: string;
+	file: string;
+	unit: Unit;
+	pageOrSlide: number;
+	passageId: string;
+}
+
+export type ReviewStartView =
+	| { shown: "started"; className: string; cards: ReviewCard[]; trouble: string | null }
+	| Trouble;
+
+export type ReviewOutcome = "remembered" | "missed";
+
+export type ReviewResultView =
+	| {
+			shown: "result";
+			className: string;
+			question: number;
+			outcome: ReviewOutcome;
+			quote: string;
+			file: string;
+			unit: Unit;
+			pageOrSlide: number;
+			passageId: string;
+			days: number;
+	  }
+	| Trouble;
+
+export type ReviewAddView = { shown: "added"; className: string; added: boolean } | Trouble;
 
 export type Look = "light" | "dark";
 
@@ -214,6 +269,10 @@ export interface TutorBridge {
 	openSource: (className: string, passageId: string) => Promise<SourceView>;
 	courseMap: (className: string) => Promise<MapView>;
 	thumbnails: (className: string, file: string, pages: number[]) => Promise<ThumbnailsView>;
+	reviewOverview: () => Promise<ReviewOverviewView>;
+	startReview: (className: string) => Promise<ReviewStartView>;
+	checkReview: (className: string, question: number, answer: string | null) => Promise<ReviewResultView>;
+	addReview: (className: string, passageId: string) => Promise<ReviewAddView>;
 	onHelperStopped: (listener: (message: string) => void) => void;
 	startListening: () => Promise<void>;
 	stopListening: () => Promise<void>;

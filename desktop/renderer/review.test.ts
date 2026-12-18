@@ -1,0 +1,239 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ReviewCard, ReviewClass, ReviewResultView } from "./contract.ts";
+import * as given from "./fixtures/study.ts";
+import { view } from "./view.ts";
+import type { Node } from "./view.ts";
+import { opening, update } from "./workspace.ts";
+import type { Message, Request, Workspace } from "./workspace.ts";
+
+type Child = Node | string;
+
+function texts(node: Child): string {
+	return typeof node === "string" ? node : node.children.map(texts).join("");
+}
+
+function nodes(node: Child, wanted: (each: Node) => boolean): Node[] {
+	if (typeof node === "string") {
+		return [];
+	}
+	return [...(wanted(node) ? [node] : []), ...node.children.flatMap((child) => nodes(child, wanted))];
+}
+
+function withClass(node: Node, name: string): Node[] {
+	return nodes(node, (each) => (each.attrs["class"] ?? "").split(" ").includes(name));
+}
+
+function only(found: Node[]): Node {
+	assert.equal(found.length, 1, `expected one node, found ${String(found.length)}`);
+	const [first] = found;
+	assert.ok(first);
+	return first;
+}
+
+function button(node: Node, words: string): Node {
+	return only(nodes(node, (each) => each.tag === "button" && texts(each).startsWith(words)));
+}
+
+function clicked(node: Node): Message {
+	assert.ok(node.click, `${texts(node)} does nothing when clicked`);
+	return node.click;
+}
+
+function run(start: Workspace, ...messages: Message[]): { workspace: Workspace; requests: Request[] } {
+	let workspace = start;
+	const requests: Request[] = [];
+	for (const message of messages) {
+		const step = update(workspace, message);
+		workspace = step.workspace;
+		requests.push(...(step.requests ?? []));
+	}
+	return { workspace, requests };
+}
+
+const hydrology: ReviewClass = {
+	name: given.hydrology,
+	due: 2,
+	minutes: 2,
+	daily: 6,
+	week: [
+		{ date: "2026-12-18", label: "Fri", count: 2 },
+		{ date: "2026-12-19", label: "Sat", count: 0 },
+		{ date: "2026-12-20", label: "Sun", count: 4 },
+	],
+	next: { label: "Sunday", count: 4 },
+	topics: [{ file: "watershed-notes.pdf", questions: 3, strength: 2 }],
+};
+
+const first: ReviewCard = {
+	id: 11,
+	question: "Fill in the missing word: Base flow is the part of stream flow that comes from _____ seeping into the channel.",
+	file: "watershed-notes.pdf",
+	unit: "page",
+	pageOrSlide: 3,
+	passageId: given.notesPage3.passageId,
+};
+const second: ReviewCard = { ...first, id: 12, question: "Fill in the missing word: Quick flow is the _____ response to a storm.", pageOrSlide: 4 };
+
+function result(card: ReviewCard, outcome: "remembered" | "missed", days: number): ReviewResultView {
+	return {
+		shown: "result",
+		className: given.hydrology,
+		question: card.id,
+		outcome,
+		quote: "Base flow is the part of stream flow that comes from groundwater seeping into the channel.",
+		file: card.file,
+		unit: card.unit,
+		pageOrSlide: card.pageOrSlide,
+		passageId: card.passageId,
+		days,
+	};
+}
+
+const loaded = run(opening, { kind: "classes", view: given.library }).workspace;
+const withOverview = run(loaded, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [hydrology] } } }).workspace;
+const onReview = run(withOverview, { kind: "reviewTab", className: given.hydrology });
+
+function started(from: Workspace, where: "tab" | "chat"): Workspace {
+	const begun = run(from, { kind: "review", message: { kind: "begin", className: given.hydrology, where } });
+	const ticket = begun.requests.flatMap((each) => (each.call === "startReview" ? [each.ticket] : []))[0];
+	assert.ok(ticket !== undefined, "beginning asked the helper for no questions");
+	return run(begun.workspace, {
+		kind: "review",
+		message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards: [first, second], trouble: null } },
+	}).workspace;
+}
+
+function ticketOf(requests: Request[]): number {
+	const found = requests.flatMap((each) => (each.call === "checkReview" ? [each.ticket] : []))[0];
+	assert.ok(found !== undefined);
+	return found;
+}
+
+test("Review start screen (brief): shows today's due count in a ring, Start review, the week ahead as bars and strength by topic", () => {
+	const screen = only(withClass(view(onReview.workspace), "review-screen"));
+	assert.equal(texts(only(withClass(screen, "ring"))), "2due");
+	assert.equal(texts(only(withClass(screen, "rv-text"))), "Today’s review2 questions · about 2 minutesStart review");
+	assert.deepEqual(withClass(screen, "day").map(texts), ["2Today", "0Sat", "4Sun"]);
+	assert.equal(only(withClass(screen, "week")).attrs["aria-label"], "Questions due each day this week: Fri 2, Sat 0, Sun 4");
+	assert.equal(texts(only(withClass(screen, "topic"))), "watershed-notes.pdf3 questions");
+	assert.equal(only(withClass(screen, "topic")).children.length, 3);
+	assert.equal(withClass(screen, "pips")[0]?.attrs["aria-label"], "Strength 2 of 5");
+	assert.ok(onReview.requests.some((each) => each.call === "reviewOverview"));
+});
+
+test("Review session (brief): one question at a time with progress, Check with the answer, feedback quoting the page, then Next and a done screen with results", () => {
+	const asking = started(onReview.workspace, "tab");
+	const session = only(withClass(view(asking), "review-session"));
+	assert.equal(texts(only(withClass(session, "r-count"))), "1 of 2");
+	assert.equal(texts(only(withClass(session, "q-card").flatMap((card) => withClass(card, "q-source")))), "From watershed-notes.pdf, page 3");
+	assert.equal(texts(only(nodes(session, (each) => each.tag === "h3"))), first.question);
+	assert.deepEqual(
+		nodes(session, (each) => each.tag === "button").map(texts).filter((words) => words !== ""),
+		["Check⌘↵", "Show the page", "I don’t know"],
+	);
+
+	const form = only(withClass(session, "q-card"));
+	assert.ok(form.submit);
+	const checking = run(asking, form.submit({ answer: "groundwater" }));
+	assert.deepEqual(checking.requests, [{ call: "checkReview", className: given.hydrology, question: 11, answer: "groundwater", ticket: ticketOf(checking.requests) }]);
+	assert.equal(texts(only(nodes(view(checking.workspace), (each) => each.tag === "button" && each.attrs["type"] === "submit"))), "Checking…");
+
+	const graded = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(first, "remembered", 3) } });
+	const feedback = only(withClass(view(graded.workspace), "feedback"));
+	assert.deepEqual(withClass(feedback, "quote").map(texts), ["Base flow is the part of stream flow that comes from groundwater seeping into the channel."]);
+	assert.match(texts(feedback), /^Remembered · back in 3 days/);
+	assert.match(texts(feedback), /watershed-notes\.pdf · page 3$/);
+	assert.equal(only(withClass(feedback, "source-card")).click?.kind, "showPage");
+
+	const next = run(graded.workspace, clicked(button(view(graded.workspace), "Next")));
+	assert.equal(texts(only(withClass(view(next.workspace), "r-count"))), "2 of 2");
+	const second2 = run(next.workspace, { kind: "review", message: { kind: "answer", answer: null } });
+	const missed = run(second2.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(second2.requests), view: result(second, "missed", 1) } });
+	assert.deepEqual(second2.requests, [{ call: "checkReview", className: given.hydrology, question: 12, answer: null, ticket: ticketOf(second2.requests) }]);
+	assert.match(texts(only(withClass(view(missed.workspace), "feedback"))), /^Not yet · back tomorrow/);
+	assert.equal(texts(button(view(missed.workspace), "See how it went")), "See how it went↵");
+
+	const done = run(missed.workspace, clicked(button(view(missed.workspace), "See how it went")));
+	assert.equal(texts(only(withClass(view(done.workspace), "done"))).startsWith("Done for today1 remembered, 1 back tomorrow."), true);
+	assert.deepEqual(withClass(view(done.workspace), "seg").map((each) => each.attrs["class"]), ["seg ok", "seg no"]);
+	assert.deepEqual(done.requests, [{ call: "reviewOverview" }]);
+
+	const back = run(done.workspace, { kind: "review", message: { kind: "end" } });
+	assert.equal(back.workspace.review.session, undefined);
+	assert.equal(withClass(view(back.workspace), "review-screen").length, 1);
+});
+
+test("an empty answer cannot be sent, and a check that fails keeps the question open with the helper's words", () => {
+	const asking = started(onReview.workspace, "tab");
+	assert.deepEqual(run(asking, { kind: "review", message: { kind: "answer", answer: "  " } }).requests, []);
+	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
+	const broken = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: { shown: "problem", message: "The tutor could not check this answer." } } });
+	assert.equal(texts(only(withClass(view(broken.workspace), "trouble"))), "The tutor could not check this answer.");
+	assert.equal(broken.workspace.review.session?.phase, "asking");
+});
+
+test("Show the page (brief): opens the cited page in the reading panel and keeps the question", () => {
+	const asking = started(onReview.workspace, "tab");
+	const shown = run(asking, clicked(button(view(asking), "Show the page")));
+	assert.equal(shown.workspace.tab, "review");
+	assert.equal(shown.workspace.review.session?.phase, "asking");
+	assert.equal(view(shown.workspace).attrs["data-panel"], "open");
+	assert.deepEqual(shown.requests, [{ call: "openSource", className: given.hydrology, passageId: first.passageId }]);
+});
+
+test("Quiz me (brief): the Ask mode menu puts the same question card in the chat and Done returns to the chat", () => {
+	const inAsk = run(loaded, { kind: "pick", className: given.hydrology }).workspace;
+	const menu = run(inAsk, { kind: "modes", open: true }).workspace;
+	const item = button(view(menu), "Quiz me");
+	assert.equal(item.attrs["aria-checked"], "false");
+	const quiz = run(menu, clicked(item));
+	assert.equal(quiz.workspace.mode, "quiz");
+	assert.equal(quiz.workspace.tab, "ask");
+	assert.deepEqual(quiz.requests, [{ call: "startReview", className: given.hydrology, ticket: 1 }]);
+	const asking = run(quiz.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [first], trouble: null } } }).workspace;
+	assert.equal(only(withClass(view(asking), "quiz")).children.length, 1);
+	assert.equal(texts(only(nodes(only(withClass(view(asking), "quiz")), (each) => each.tag === "h3"))), first.question);
+	assert.equal(withClass(view(asking), "composer").length, 1);
+
+	const ended = run(asking, { kind: "review", message: { kind: "end" } }).workspace;
+	assert.deepEqual(withClass(view(ended), "quiz"), []);
+});
+
+test("Home (brief): shows the due count and a chip per class that opens its Review", () => {
+	const home = view(withOverview);
+	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due for review todayHydrology2");
+	const chip = only(withClass(home, "due-chip"));
+	assert.equal(chip.attrs["aria-label"], "Review Hydrology: 2 questions due");
+	const opened = run(withOverview, clicked(chip));
+	assert.equal(opened.workspace.tab, "review");
+	assert.equal(opened.workspace.chosen, given.hydrology);
+	assert.match(texts(only(withClass(home, "class-card").filter((each) => texts(each).startsWith("Hydrology")))), /2 due/);
+
+	const none = run(withOverview, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 0 }] } } }).workspace;
+	assert.deepEqual(withClass(view(none), "due-today"), []);
+});
+
+test("an answer adds a question to Review: the button asks once, then says added or already there", () => {
+	const answered = run(run(loaded, { kind: "pick", className: given.hydrology }).workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	const add = button(view(answered), "Add to Review");
+	const adding = run(answered, clicked(add));
+	assert.deepEqual(adding.requests, [{ call: "addReview", className: given.hydrology, passageId: given.notesPage3.passageId }]);
+	assert.equal(texts(button(view(adding.workspace), "Adding to Review")), "Adding to Review…");
+	assert.deepEqual(run(adding.workspace, clicked(button(view(adding.workspace), "Adding to Review"))).requests, []);
+	const added = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: true } } });
+	assert.equal(texts(button(view(added.workspace), "Added to Review")), "Added to Review");
+	assert.deepEqual(added.requests, [{ call: "reviewOverview" }]);
+	const already = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: false } } });
+	assert.equal(texts(button(view(already.workspace), "Already in Review")), "Already in Review");
+});
+
+test("a class with no questions yet explains Review and starts one; a failed start offers Try again", () => {
+	const fresh = run(withOverview, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 0, topics: [], week: [], next: null }] } } }).workspace;
+	const screen = only(withClass(view(run(fresh, { kind: "reviewTab", className: given.hydrology }).workspace), "review-screen"));
+	assert.match(texts(only(withClass(screen, "rv-text"))), /^ReviewFathom writes questions from your pages.*Start review$/);
+	const begun = run(fresh, { kind: "reviewTab", className: given.hydrology }, { kind: "review", message: { kind: "begin", className: given.hydrology, where: "tab" } });
+	const failed = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "problem", message: "The tutor could not write questions." } } }).workspace;
+	assert.equal(texts(only(withClass(view(failed), "trouble"))), "The tutor could not write questions.");
+	button(view(failed), "Try again");
+});

@@ -415,7 +415,7 @@ def older_library(path: Path, monkeypatch: pytest.MonkeyPatch, files: list[Path]
         before.setattr(
             schema,
             "STATEMENTS",
-            tuple(s for s in schema.STATEMENTS if s not in schema.PICTURES),
+            tuple(s for s in schema.STATEMENTS if s not in (*schema.PICTURES, *schema.REVIEW)),
         )
         before.setattr(schema, "UPGRADES", {})
         with Library(path) as old:
@@ -489,7 +489,9 @@ def test_a_file_that_cannot_be_drawn_is_set_aside_and_the_rest_are_filled(
     with monkeypatch.context() as before:
         before.setattr(schema, "VERSION", 5)
         before.setattr(
-            schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in schema.PICTURES)
+            schema,
+            "STATEMENTS",
+            tuple(s for s in schema.STATEMENTS if s not in (*schema.PICTURES, *schema.REVIEW)),
         )
         before.setattr(schema, "UPGRADES", {})
         with Library(path) as old:

@@ -1,0 +1,173 @@
+from __future__ import annotations
+
+import itertools
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+import gct.library.cli as cli
+from gct.library import Library
+from gct.library.helper import Helper
+from gct.providers.base import Generation, Message
+from gct.providers.claude import NOT_SIGNED_IN, ClaudeNotSignedInError
+from gct.providers.standin import StandInGeneration
+
+Reply = dict[str, object]
+Request = Callable[..., Reply]
+START = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
+HYDROLOGY = {"class": "Hydrology"}
+
+
+class SignedOut:
+    model_id = "signed-out"
+
+    def generate(self, messages: list[Message]) -> str:
+        raise ClaudeNotSignedInError(NOT_SIGNED_IN)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = START
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def start_helper(hydrology_path: Path, clock: Clock) -> Callable[..., Request]:
+    def started(generator: Callable[[], Generation] = StandInGeneration) -> Request:
+        written: list[str] = []
+        helper = Helper(cli._place(str(hydrology_path)), generator, written.append, clock)
+        numbers = itertools.count(1)
+
+        def request(op: str, **fields: object) -> Reply:
+            helper.handle(json.dumps({"id": next(numbers), "op": op, **fields}).encode())
+            return json.loads(written[-1])
+
+        return request
+
+    return started
+
+
+def result(reply: Reply) -> dict[str, object]:
+    assert reply["ok"] is True, reply
+    found = reply["result"]
+    assert isinstance(found, dict)
+    return found
+
+
+def overview(request: Request, name: str) -> dict[str, object]:
+    [found] = [each for each in result(request("review"))["classes"] if each["name"] == name]  # type: ignore[attr-defined, union-attr]
+    return found
+
+
+def hidden_word(path: Path, question: int) -> str:
+    with Library(path) as library:
+        [found] = [each for each in library.list_classes() if each.name == "Hydrology"]
+        asked = library.review_question(found.id, question)
+    shown = set(asked.question.lower().replace(".", " ").split())
+    [word] = [w for w in asked.reference.rstrip(".").split() if w.lower() not in shown]
+    return word
+
+
+def test_a_library_with_no_questions_shows_nothing_due_and_each_file_as_an_empty_topic(
+    start_helper,
+):
+    found = overview(start_helper(), "Hydrology")
+
+    assert (found["due"], found["daily"], found["minutes"], found["next"]) == (0, 6, 0, None)
+    assert found["topics"] == [
+        {"file": "HYD210 Syllabus.pdf", "questions": 0, "strength": 0},
+        {"file": "Lecture 07 Groundwater.pdf", "questions": 0, "strength": 0},
+    ]
+    assert [day["label"] for day in found["week"]] == [  # type: ignore[attr-defined, union-attr]
+        "Fri",
+        "Sat",
+        "Sun",
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+    ]
+    assert overview(start_helper(), "Geology")["topics"] == []
+
+
+def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_helper, clock):
+    request = start_helper()
+
+    cards = result(request("review-start", **HYDROLOGY))["questions"]
+
+    assert len(cards) == 6  # type: ignore[arg-type]
+    first, second = cards[0], cards[1]  # type: ignore[index]
+    assert first["unit"] == "page"
+    assert overview(request, "Hydrology")["due"] == 6
+    assert overview(request, "Hydrology")["minutes"] == 5
+
+    missed = result(request("review-check", **HYDROLOGY, question=first["id"], answer=None))
+    also = result(request("review-check", **HYDROLOGY, question=second["id"], answer="nonsense"))
+
+    assert (missed["outcome"], missed["days"], also["outcome"]) == ("missed", 1, "missed")
+    assert missed["quote"].startswith(("Lecture 7: ", "HYD 210 Syllabus: "))  # type: ignore[attr-defined]
+    assert (missed["file"], missed["page_or_slide"]) == (first["file"], first["page_or_slide"])
+    assert missed["passage_id"] == first["passage_id"]
+    found = overview(request, "Hydrology")
+    assert (found["due"], found["next"]) == (4, {"label": "Saturday", "count": 2})
+
+    clock.now = START + timedelta(days=1)
+    assert overview(request, "Hydrology")["due"] == 6
+
+
+def test_an_answer_that_gets_the_point_is_remembered_and_returns_in_three_days(
+    start_helper, hydrology_path
+):
+    request = start_helper()
+    [card] = result(request("review-start", **HYDROLOGY))["questions"][:1]  # type: ignore[index]
+
+    right = result(
+        request(
+            "review-check",
+            **HYDROLOGY,
+            question=card["id"],
+            answer=hidden_word(hydrology_path, card["id"]),
+        )
+    )
+
+    assert (right["outcome"], right["days"]) == ("remembered", 3)
+
+
+def test_a_review_without_a_signed_in_model_says_so_and_saves_nothing(start_helper):
+    request = start_helper(SignedOut)
+
+    failed = request("review-start", **HYDROLOGY)
+
+    assert (failed["ok"], failed["error"]) == (False, NOT_SIGNED_IN)
+    assert overview(request, "Hydrology")["topics"][0]["questions"] == 0  # type: ignore[index]
+
+
+def test_a_question_can_be_added_from_a_page_an_answer_cited(start_helper):
+    request = start_helper()
+    asked = result(
+        request("ask", **HYDROLOGY, question="How much is the Tamsk Aquifer recharged each year?")
+    )
+    passage = asked["citations"][0]["passage_id"]  # type: ignore[index]
+
+    added = result(request("review-add", **HYDROLOGY, passage=passage))
+    again = result(request("review-add", **HYDROLOGY, passage=passage))
+
+    assert (added["added"], again["added"]) == (True, False)
+    assert overview(request, "Hydrology")["due"] == 1
+
+
+def test_checking_a_question_that_is_not_in_the_class_is_refused(start_helper):
+    refused = start_helper()("review-check", **HYDROLOGY, question=99, answer="x")
+
+    assert refused["ok"] is False
+    assert "not in this class" in str(refused["error"])

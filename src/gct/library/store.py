@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from pathlib import Path
 
@@ -154,6 +154,42 @@ class ConversationSummary:
     questions: int
 
 
+@dataclass(frozen=True)
+class ReviewQuestion:
+    id: int
+    class_id: str
+    passage_id: str
+    file: str
+    page_or_slide: int
+    question: str
+    reference: str
+    written_by: str
+    source: str
+    due_on: date
+    streak: int
+
+
+@dataclass(frozen=True)
+class ReviewTopic:
+    file: str
+    questions: int
+    strength: int
+
+
+@dataclass(frozen=True)
+class ReviewOverview:
+    class_name: str
+    due: int
+    week: tuple[tuple[date, int], ...]
+    next_on: date | None
+    next_count: int
+    topics: tuple[ReviewTopic, ...]
+
+
+class UnknownReviewQuestionError(LibraryError):
+    pass
+
+
 _OWNED_TABLES = (
     "classes",
     "documents",
@@ -168,6 +204,8 @@ _OWNED_TABLES = (
     "page_pictures",
     "passage_marks",
     "document_pictures",
+    "review_questions",
+    "review_attempts",
 )
 
 Shape = tuple[object, ...]
@@ -309,6 +347,13 @@ def _page_texts(page_count: int, units: Sequence[ParsedUnit]) -> list[str]:
 def _stable_id(class_id: str, sha256: str, page: int, ordinal: int, text: str) -> str:
     identity = json.dumps([class_id, sha256, page, ordinal, text], ensure_ascii=True)
     return hashlib.sha256(identity.encode("ascii")).hexdigest()
+
+
+def _week(due_days: Sequence[date], today: date) -> Iterator[tuple[date, int]]:
+    yield today, sum(1 for day in due_days if day <= today)
+    for offset in range(1, 7):
+        day = today + timedelta(days=offset)
+        yield day, sum(1 for each in due_days if each == day)
 
 
 class Library:
@@ -939,6 +984,178 @@ class Library:
                 understood_as,
             ) in messages
         ]
+
+    def add_review_question(
+        self,
+        class_id: str,
+        passage_id: str,
+        *,
+        question: str,
+        reference: str,
+        written_by: str,
+        source: str,
+        today: date,
+    ) -> tuple[ReviewQuestion, bool]:
+        with self._transaction("The review question was not saved"):
+            self._refuse_unknown_class(class_id)
+            passage = self.passage(class_id, passage_id)
+            row = self._connection.execute(
+                "SELECT id FROM passages WHERE stable_id = ?", (passage.id,)
+            ).fetchone()
+            cursor = self._connection.execute(
+                "INSERT OR IGNORE INTO review_questions (class_id, passage_id, question, "
+                "reference, written_by, source, created_on, due_on, streak) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                (
+                    class_id,
+                    row[0],
+                    question,
+                    reference,
+                    written_by,
+                    source,
+                    today.isoformat(),
+                    today.isoformat(),
+                ),
+            )
+            created = cursor.rowcount == 1
+            found = self._review_where(
+                "review_questions.class_id = ? AND passages.stable_id = ?", (class_id, passage_id)
+            )
+        return found[0], created
+
+    def review_question(self, class_id: str, question_id: int) -> ReviewQuestion:
+        with self._reading("The review question could not be read"):
+            found = self._review_where(
+                "review_questions.class_id = ? AND review_questions.id = ?",
+                (class_id, question_id),
+            )
+        if not found:
+            raise UnknownReviewQuestionError(
+                "That review question is not in this class; it may have been deleted."
+            )
+        return found[0]
+
+    def _review_where(self, where: str, values: Sequence[object]) -> list[ReviewQuestion]:
+        rows = self._connection.execute(
+            "SELECT review_questions.id, review_questions.class_id, passages.stable_id, "
+            "documents.filename, passages.page_or_slide, review_questions.question, "
+            "review_questions.reference, review_questions.written_by, review_questions.source, "
+            "review_questions.due_on, review_questions.streak FROM review_questions "
+            "JOIN passages ON passages.id = review_questions.passage_id "
+            "JOIN documents ON documents.id = passages.document_id "
+            f"WHERE {where} ORDER BY review_questions.due_on, review_questions.id",
+            tuple(values),
+        ).fetchall()
+        return [
+            ReviewQuestion(
+                id=row[0],
+                class_id=row[1],
+                passage_id=row[2],
+                file=row[3],
+                page_or_slide=row[4],
+                question=row[5],
+                reference=row[6],
+                written_by=row[7],
+                source=row[8],
+                due_on=date.fromisoformat(row[9]),
+                streak=row[10],
+            )
+            for row in rows
+        ]
+
+    def due_review_questions(self, class_id: str, today: date, limit: int) -> list[ReviewQuestion]:
+        with self._reading("The review questions could not be read"):
+            self._refuse_unknown_class(class_id)
+            return self._review_where(
+                "review_questions.class_id = ? AND review_questions.due_on <= ?",
+                (class_id, today.isoformat()),
+            )[:limit]
+
+    def passages_to_ask_about(self, class_id: str, limit: int) -> list[Passage]:
+        with self._reading("The passages could not be read"):
+            self._refuse_unknown_class(class_id)
+            rows = self._connection.execute(
+                "SELECT stable_id, document_id, filename, page_or_slide, text, ordinal FROM ("
+                "SELECT passages.stable_id, documents.id AS document_id, documents.filename, "
+                "passages.page_or_slide, passages.text, passages.ordinal, "
+                "row_number() OVER (PARTITION BY documents.id ORDER BY "
+                "passages.page_or_slide, passages.ordinal) AS place FROM passages "
+                "JOIN documents ON documents.id = passages.document_id "
+                "WHERE documents.class_id = ? AND length(passages.text) >= 80 AND "
+                "passages.id NOT IN (SELECT passage_id FROM review_questions "
+                "WHERE class_id = ?)) ORDER BY place, filename LIMIT ?",
+                (class_id, class_id, limit),
+            ).fetchall()
+        return [Passage(*row) for row in rows]
+
+    def record_review(
+        self,
+        class_id: str,
+        question_id: int,
+        *,
+        outcome: str,
+        given: str,
+        answered_at: datetime,
+        streak: int,
+        due_on: date,
+    ) -> None:
+        with self._transaction("The result was not saved"):
+            cursor = self._connection.execute(
+                "UPDATE review_questions SET streak = ?, due_on = ? WHERE id = ? AND class_id = ?",
+                (streak, due_on.isoformat(), question_id, class_id),
+            )
+            if cursor.rowcount == 0:
+                raise UnknownReviewQuestionError(
+                    "That review question is not in this class; it may have been deleted."
+                )
+            self._connection.execute(
+                "INSERT INTO review_attempts (question_id, answered_at, outcome, given) "
+                "VALUES (?, ?, ?, ?)",
+                (
+                    question_id,
+                    answered_at.astimezone(UTC).isoformat(timespec="seconds"),
+                    outcome,
+                    given,
+                ),
+            )
+
+    def review_overviews(self, today: date) -> list[ReviewOverview]:
+        with self._reading("The review could not be read"):
+            overviews = []
+            for found in self.list_classes():
+                due_days = [
+                    date.fromisoformat(row[0])
+                    for row in self._connection.execute(
+                        "SELECT due_on FROM review_questions WHERE class_id = ?", (found.id,)
+                    )
+                ]
+                week = tuple(_week(due_days, today))
+                later = sorted(day for day in due_days if day > today + timedelta(days=6))
+                coming = [day for day, count in week[1:] if count]
+                next_on = coming[0] if coming else (later[0] if later else None)
+                topics = tuple(
+                    ReviewTopic(file, questions, round(strength or 0))
+                    for file, questions, strength in self._connection.execute(
+                        "SELECT documents.filename, count(review_questions.id), "
+                        "avg(min(review_questions.streak, 5)) FROM documents "
+                        "LEFT JOIN passages ON passages.document_id = documents.id "
+                        "LEFT JOIN review_questions ON review_questions.passage_id = passages.id "
+                        "WHERE documents.class_id = ? GROUP BY documents.id "
+                        "ORDER BY documents.filename",
+                        (found.id,),
+                    )
+                )
+                overviews.append(
+                    ReviewOverview(
+                        class_name=found.name,
+                        due=week[0][1],
+                        week=week,
+                        next_on=next_on,
+                        next_count=0 if next_on is None else due_days.count(next_on),
+                        topics=topics,
+                    )
+                )
+        return overviews
 
     def check(self) -> list[str]:
         try:
