@@ -38,6 +38,13 @@ function performOne(request: Request, reply: (message: Message) => void): void {
 			void tutor.setLook(request.choice).then((view) => {
 				reply({ kind: "looked", view });
 			});
+		case "startListening":
+			void tutor.startListening().catch(() => {
+				reply({ kind: "heard", heard: { heard: "unavailable", message: "Voice input could not start. Try again, or type your question." } });
+			});
+			return;
+		case "stopListening":
+			void tutor.stopListening();
 			return;
 		case "listClasses":
 			void tutor.listClasses().then((view) => {
@@ -103,6 +110,9 @@ if (root !== null) {
 	});
 	tutor.onCommand((command) => {
 		dispatch({ kind: "command", command });
+	});
+	tutor.onHeard((heard) => {
+		dispatch({ kind: "heard", heard });
 	});
 	tutor.onHelperStopped((message) => {
 		dispatch({ kind: "stopped", message });

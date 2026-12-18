@@ -14,6 +14,7 @@ import {
 	type Setup,
 } from "./install.ts";
 import { chosenFiles, Helper, LibraryCalls } from "./main-helper.ts";
+import { Listening, listenerCommand } from "./main-listen.ts";
 import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
 import { menuTemplate, contextTemplate } from "./menu.ts";
 import { channels } from "./preload-bridge.ts";
@@ -184,9 +185,18 @@ async function start(setup: Setup): Promise<void> {
 	});
 
 	const libraryCalls = new LibraryCalls(helper, setup.isNewUser);
+	const listening = new Listening(
+		() => listenerCommand(setup.listener(app.getPath("userData"))),
+		(heard) => {
+			if (!window.isDestroyed()) {
+				window.webContents.send(channels.heard, heard);
+			}
+		},
+	);
 	const calls = pageCalls(libraryCalls, () =>
 		chosenFiles((options) => dialog.showOpenDialog(window, options)),
 		appearance,
+		listening,
 	);
 	for (const [channel, call] of Object.entries(calls)) {
 		ipcMain.handle(channel, call);
@@ -200,7 +210,7 @@ async function start(setup: Setup): Promise<void> {
 			return;
 		}
 		event.preventDefault();
-		void helper.stop().then(() => {
+		void Promise.all([helper.stop(), listening.stop()]).then(() => {
 			helperEnded = true;
 			app.quit();
 		});

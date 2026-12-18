@@ -14,6 +14,9 @@ export const channels = {
 	command: "tutor:command",
 	look: "tutor:look",
 	setLook: "tutor:set-look",
+	startListening: "tutor:start-listening",
+	stopListening: "tutor:stop-listening",
+	heard: "tutor:heard",
 } as const;
 
 export type Channels = typeof channels;
@@ -30,6 +33,7 @@ export type {
 	ConversationsView,
 	ConversationSummary,
 	ConversationView,
+	Heard,
 	ImportedFile,
 	ImportProgress,
 	ImportStep,

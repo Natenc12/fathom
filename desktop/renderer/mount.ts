@@ -1,6 +1,6 @@
 import { view } from "./view.ts";
 import type { Key, Node } from "./view.ts";
-import { opening, update } from "./workspace.ts";
+import { listeningNow, opening, update } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -151,6 +151,10 @@ function grow(field: PageElement): void {
 		field.style.height = "auto";
 		field.style.height = `${String(Math.min(field.scrollHeight, 160))}px`;
 	}
+}
+
+function spacedForSpeech(typed: string): string {
+	return typed === "" || /\s$/.test(typed) ? typed : `${typed} `;
 }
 
 const previewGap = 8;
@@ -333,6 +337,8 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "choose":
 			focusWhatOpened(false);
 			return undefined;
+		case "listen":
+		case "unlisten":
 		case "fresh":
 		case "pick":
 		case "chat":
@@ -359,7 +365,26 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 	let now = opening;
 	let owed: Held | undefined;
 	const seen = new Map<string, number>();
+	let spokenOver = "";
+	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
 	const dispatch: Dispatch = (message) => {
+		if (message.kind === "listen" && !listeningNow(now)) {
+			spokenOver = spacedForSpeech(questionField()?.value ?? "");
+		}
+		if (message.kind === "heard" && message.heard.heard === "text") {
+			const field = questionField();
+			if (field !== null) {
+				field.value = spokenOver + message.heard.text;
+				field.setSelectionRange?.(field.value.length, field.value.length, "none");
+				grow(field);
+			}
+			return;
+		}
+		if (message.kind === "heard" && message.heard.heard === "level") {
+			now = update(now, message).workspace;
+			root.querySelector("[data-meter]")?.setAttribute("style", `--level: ${String(message.heard.level)}`);
+			return;
+		}
 		const step = update(now, message);
 		const requests = step.requests ?? [];
 		if (step.workspace !== now) {

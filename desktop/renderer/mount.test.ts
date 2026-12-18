@@ -258,3 +258,60 @@ test("search (goal): choosing the Ask row with nothing typed leaves the cursor i
 	dispatch({ kind: "choose", at: 0 });
 	assert.equal(focused(root)?.getAttribute("name"), "question");
 });
+
+function startedListening(typed: string): { dispatch: (message: Message) => void; root: FakeElement; sent: string[] } {
+	const document = new FakeDocument();
+	const root = new FakeElement(document, "div");
+	const sent: string[] = [];
+	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests.map((request) => request.call)), { now: () => 1_000_000 });
+	dispatch({ kind: "classes", view: given.library });
+	dispatch({ kind: "pick", className: given.hydrology });
+	const box = root.querySelector('[name="question"]');
+	assert.ok(box);
+	box.value = typed;
+	dispatch({ kind: "listen" });
+	dispatch({ kind: "heard", heard: { heard: "listening" } });
+	return { dispatch, root, sent };
+}
+
+function questionBox(root: FakeElement): string {
+	return root.querySelector('[name="question"]')?.value ?? "";
+}
+
+test("voice input (brief): heard words appear in the question box after what was already typed, each partial result replacing the last, and nothing is asked", () => {
+	const { dispatch, root, sent } = startedListening("Explain");
+	sent.length = 0;
+
+	dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
+	assert.equal(questionBox(root), "Explain what is");
+	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
+	assert.equal(questionBox(root), "Explain what is base flow");
+	dispatch({ kind: "heard", heard: { heard: "text", text: "What is base flow?", final: true } });
+	assert.equal(questionBox(root), "Explain What is base flow?");
+	assert.deepEqual(sent, []);
+
+	dispatch({ kind: "heard", heard: { heard: "stopped" } });
+	assert.equal(questionBox(root), "Explain What is base flow?");
+	assert.equal(root.querySelector(".listening"), null);
+});
+
+test("voice input (brief): words spoken into an empty box start at its beginning, and what is typed after a pause is kept by the next redraw", () => {
+	const { dispatch, root } = startedListening("");
+	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
+	assert.equal(questionBox(root), "what is base flow");
+	dispatch({ kind: "heard", heard: { heard: "level", level: 0.5 } });
+	dispatch({ kind: "modes", open: true });
+	assert.equal(questionBox(root), "what is base flow");
+});
+
+test("voice input (brief): level readings move the meter without redrawing the page", () => {
+	const { dispatch, root } = startedListening("");
+	const meter = root.querySelector("[data-meter]");
+	assert.ok(meter);
+	assert.equal(meter.getAttribute("style"), "--level: 0");
+
+	dispatch({ kind: "heard", heard: { heard: "level", level: 0.7 } });
+
+	assert.equal(root.querySelector("[data-meter]"), meter);
+	assert.equal(meter.getAttribute("style"), "--level: 0.7");
+});

@@ -7,6 +7,7 @@ import type {
 	Command,
 	ConversationsView,
 	ConversationView,
+	Heard,
 	ImportProgress,
 	ImportStep,
 	ImportView,
@@ -25,6 +26,8 @@ export type Tab = "ask" | "files";
 export type Request =
 	| { call: "listClasses" }
 	| { call: "status" }
+	| { call: "startListening" }
+	| { call: "stopListening" }
 	| { call: "addClass"; name: string }
 	| { call: "chooseFiles" }
 	| { call: "importFiles"; className: string; paths: string[]; batch: number }
@@ -79,7 +82,15 @@ export type Message =
 	| { kind: "peeked"; view: SourceView }
 	| { kind: "listed"; className: string; ticket: number; view: ConversationsView }
 	| { kind: "shown"; className: string; ticket: number; view: ConversationView }
-	| { kind: "stopped"; message: string };
+	| { kind: "stopped"; message: string }
+	| { kind: "listen" }
+	| { kind: "unlisten" }
+	| { kind: "heard"; heard: Heard };
+
+export type Voice =
+	| { phase: "starting" }
+	| { phase: "listening"; level: number }
+	| { phase: "unavailable"; message: string };
 
 export interface Said {
 	reply: SavedReply;
@@ -125,6 +136,7 @@ export interface Workspace {
 	making: boolean;
 	palette: Palette | undefined;
 	modes: boolean;
+	voice: Voice | undefined;
 	hint: number;
 	peeks: Readonly<Record<string, SourceView>>;
 	talks: Readonly<Record<string, Talk>>;
@@ -158,6 +170,7 @@ export const opening: Workspace = {
 	making: false,
 	palette: undefined,
 	modes: false,
+	voice: undefined,
 	hint: 0,
 	peeks: {},
 	talks: {},
@@ -252,6 +265,10 @@ export function waitingLine(now: Workspace, className: string): string {
 		case "checking":
 			return asking.stage.citations === null || asking.stage.citations === 0 ? "Checking the answer…" : `Checking ${counted(asking.stage.citations, "citation")}…`;
 	}
+}
+
+export function listeningNow(now: Workspace): boolean {
+	return now.voice?.phase === "starting" || now.voice?.phase === "listening";
 }
 
 export function cannotAsk(now: Workspace, className: string): boolean {
@@ -481,7 +498,22 @@ function fresh(now: Workspace, className: string): Step {
 	return known ? { workspace: base } : listing(base, className);
 }
 
-export function update(now: Workspace, message: Message): Step {
+function heard(now: Workspace, what: Heard): Workspace {
+	switch (what.heard) {
+		case "listening":
+			return now.voice?.phase === "starting" ? { ...now, voice: { phase: "listening", level: 0 } } : now;
+		case "level":
+			return now.voice?.phase === "listening" ? { ...now, voice: { phase: "listening", level: what.level } } : now;
+		case "unavailable":
+			return listeningNow(now) ? { ...now, voice: { phase: "unavailable", message: what.message } } : now;
+		case "stopped":
+			return listeningNow(now) ? { ...now, voice: undefined } : now;
+		case "text":
+			return now;
+	}
+}
+
+function updated(now: Workspace, message: Message): Step {
 	const { chosen } = now;
 	switch (message.kind) {
 		case "pick":
@@ -538,8 +570,8 @@ export function update(now: Workspace, message: Message): Step {
 			const { conversation } = talkOf(now, chosen);
 			const asking = { className: chosen, question, stage: { stage: "searching" } as const, late: false };
 			return {
-				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false },
-				requests: [{ call: "ask", className: chosen, question, conversation }],
+				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, voice: undefined },
+				requests: [...(listeningNow(now) ? [{ call: "stopListening" } as const] : []), { call: "ask", className: chosen, question, conversation }],
 			};
 		}
 		case "fresh": {
@@ -710,5 +742,31 @@ export function update(now: Workspace, message: Message): Step {
 			return shown(now, message.className, message.ticket, message.view);
 		case "stopped":
 			return { workspace: { ...now, trouble: message.message } };
+		case "listen":
+			if (chosen === undefined || (cannotAsk(now, chosen) && !listeningNow(now))) {
+				return { workspace: now };
+			}
+			return listeningNow(now)
+				? { workspace: { ...now, voice: undefined }, requests: [{ call: "stopListening" }] }
+				: { workspace: { ...now, voice: { phase: "starting" }, modes: false }, requests: [{ call: "startListening" }] };
+		case "unlisten":
+			return listeningNow(now) ? { workspace: { ...now, voice: undefined }, requests: [{ call: "stopListening" }] } : { workspace: now };
+		case "heard":
+			return { workspace: heard(now, message.heard) };
 	}
+}
+
+export function update(now: Workspace, message: Message): Step {
+	const step = updated(now, message);
+	const left =
+		listeningNow(step.workspace) &&
+		(step.workspace.chosen !== now.chosen ||
+			step.workspace.tab !== now.tab ||
+			(step.workspace.reading !== undefined && now.reading === undefined) ||
+			(step.workspace.palette !== undefined && now.palette === undefined) ||
+			(step.workspace.making && !now.making));
+	if (!left) {
+		return step;
+	}
+	return { workspace: { ...step.workspace, voice: undefined }, requests: [...(step.requests ?? []), { call: "stopListening" }] };
 }

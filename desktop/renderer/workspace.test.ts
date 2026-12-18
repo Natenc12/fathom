@@ -1069,3 +1069,84 @@ test("search (prototype): the sidebar button and the box say Search or ask, and 
 	const labels = rows(open);
 	assert.ok(labels.indexOf("Switch to the dark look") > labels.indexOf("Open groundwater-week-5.pptx, slide 7"));
 });
+
+function micButton(now: Workspace): Node {
+	return only(withClass(view(now), "mic"));
+}
+
+function listening(start: Workspace = inHydrology): Workspace {
+	const pressed = run(start, clicked(micButton(start)));
+	return run(pressed.workspace, { kind: "heard", heard: { heard: "listening" } }).workspace;
+}
+
+test("voice input (brief): the question box has a microphone beside send, and pressing it starts the helper once and shows Listening with a level meter that follows the readings", () => {
+	const mic = micButton(inHydrology);
+	assert.equal(mic.attrs["aria-label"], "Speak your question");
+	assert.deepEqual(withClass(only(withClass(view(inHydrology), "actions")), "send").length, 1);
+	assert.deepEqual(withClass(view(inHydrology), "listening"), []);
+
+	const pressed = run(inHydrology, clicked(mic));
+	assert.deepEqual(pressed.requests, [{ call: "startListening" }]);
+	assert.equal(texts(only(withClass(view(pressed.workspace), "listening"))), "Starting the microphone…");
+
+	const live = run(pressed.workspace, { kind: "heard", heard: { heard: "listening" } }, { kind: "heard", heard: { heard: "level", level: 0.6 } });
+	assert.deepEqual(live.requests, []);
+	const note = only(withClass(view(live.workspace), "listening"));
+	assert.equal(texts(note), "Listening…");
+	assert.equal(only(withClass(note, "meter")).attrs["style"], "--level: 0.6");
+	assert.equal(micButton(live.workspace).attrs["aria-pressed"], "true");
+	assert.equal(micButton(live.workspace).attrs["aria-label"], "Stop listening");
+});
+
+test("voice input (brief): pressing the microphone again, or Esc, stops listening, and Esc does nothing when not listening", () => {
+	const now = listening();
+	const again = run(now, clicked(micButton(now)));
+	assert.deepEqual(again.requests, [{ call: "stopListening" }]);
+	assert.deepEqual(withClass(view(again.workspace), "listening"), []);
+
+	const esc = only(withClass(view(now), "composer")).keys?.["Escape"]?.message;
+	assert.deepEqual(esc, { kind: "unlisten" });
+	assert.deepEqual(run(now, esc).requests, [{ call: "stopListening" }]);
+
+	assert.equal(only(withClass(view(inHydrology), "composer")).keys?.["Escape"], undefined);
+	assert.deepEqual(run(inHydrology, { kind: "unlisten" }).requests, []);
+});
+
+test("voice input (brief): the question is asked only when it is sent, which also stops the helper, and heard words alone ask nothing", () => {
+	const now = listening();
+	const heardWords = run(now, { kind: "heard", heard: { heard: "text", text: "what is base flow", final: true } });
+	assert.deepEqual(heardWords.requests, []);
+	assert.equal(heardWords.workspace.asking, undefined);
+
+	const sentNow = ask(now, "what is base flow");
+	assert.deepEqual(sentNow.requests, [
+		{ call: "stopListening" },
+		{ call: "ask", className: given.hydrology, question: "what is base flow", conversation: null },
+	]);
+	assert.deepEqual(withClass(view(sentNow.workspace), "listening"), []);
+});
+
+test("voice input (brief): when on-device recognition is unavailable the reason is shown in the box in plain words, the microphone stays, and pressing it tries again", () => {
+	const why = "This Mac cannot recognize speech without sending audio to Apple, so voice input is off.";
+	const pressed = run(inHydrology, clicked(micButton(inHydrology)));
+	const refused = run(pressed.workspace, { kind: "heard", heard: { heard: "unavailable", message: why } }).workspace;
+
+	assert.equal(texts(only(withClass(view(refused), "voice-note"))), why);
+	assert.equal(only(withClass(view(refused), "voice-note")).attrs["role"], "alert");
+	assert.equal(micButton(refused).attrs["aria-label"], "Speak your question");
+	assert.deepEqual(run(refused, clicked(micButton(refused))).requests, [{ call: "startListening" }]);
+});
+
+test("voice input (brief): leaving the question box for another tab, Home or Search stops listening, and a late meter reading from the old helper does not disturb a new one still starting", () => {
+	const now = listening(pick(loaded, given.hydrology).workspace);
+	for (const message of [{ kind: "tab", tab: "files" }, { kind: "home" }, { kind: "command", command: "search" }] as Message[]) {
+		const left = run(now, message);
+		assert.ok(left.requests.some((request) => request.call === "stopListening"), JSON.stringify(message));
+		assert.equal(left.workspace.voice, undefined);
+	}
+
+	const stopped = run(now, { kind: "unlisten" }).workspace;
+	const restarted = run(stopped, clicked(micButton(stopped))).workspace;
+	const late = run(restarted, { kind: "heard", heard: { heard: "level", level: 0.9 } }).workspace;
+	assert.deepEqual(late.voice, { phase: "starting" });
+});

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key>
+	<string>com.natenc12.fathom.listen</string>
+	<key>CFBundleName</key>
+	<string>Fathom voice input</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Fathom listens to your voice so you can speak a question instead of typing it. Your voice is turned into text on this Mac, and the audio is never sent anywhere.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Fathom uses your Mac's speech recognition to turn what you say into text. Recognition runs on this Mac and the audio is never sent to Apple or anyone else.</string>
+</dict>
+</plist>

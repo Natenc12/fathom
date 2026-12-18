@@ -1,0 +1,163 @@
+// Fathom's speech helper. It turns speech into text with the Mac's own on-device
+// recognizer and prints one JSON object per line on stdout.
+//
+// Audio never leaves the computer: every request sets requiresOnDeviceRecognition,
+// and when the Mac cannot recognize on the device this program says so and stops. It
+// never falls back to Apple's server recognition.
+//
+// Events: listening, level (0 to 1), text (partial or final), unavailable, stopped.
+// Stop it by writing a line to stdin, closing stdin, or sending SIGTERM.
+// With --file <audio> it reads that file instead of the microphone, so the recognizer can
+// be exercised without one.
+import AVFoundation
+import Foundation
+import Speech
+
+setvbuf(stdout, nil, _IOLBF, 0)
+
+func say(_ event: [String: Any]) {
+	guard let data = try? JSONSerialization.data(withJSONObject: event, options: [.sortedKeys]),
+		let line = String(data: data, encoding: .utf8)
+	else { return }
+	print(line)
+}
+
+func unavailable(_ why: String, _ message: String) -> Never {
+	say(["event": "unavailable", "why": why, "message": message])
+	exit(0)
+}
+
+func levelOf(_ buffer: AVAudioPCMBuffer) -> Double {
+	guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+	var sum: Float = 0
+	for index in 0..<Int(buffer.frameLength) { sum += samples[index] * samples[index] }
+	let rms = (sum / Float(buffer.frameLength)).squareRoot()
+	// Speech sits well below full scale; this maps quiet to loud onto 0...1.
+	return Double(min(1, rms * 8))
+}
+
+final class Listener {
+	let recognizer: SFSpeechRecognizer
+	let engine = AVAudioEngine()
+	var task: SFSpeechRecognitionTask?
+	var finished = false
+
+	init(_ recognizer: SFSpeechRecognizer) { self.recognizer = recognizer }
+
+	func finish() {
+		if finished { return }
+		finished = true
+		engine.stop()
+		engine.inputNode.removeTap(onBus: 0)
+		say(["event": "stopped"])
+		exit(0)
+	}
+
+	func follow(_ request: SFSpeechRecognitionRequest) {
+		task = recognizer.recognitionTask(with: request) { result, error in
+			if let result = result {
+				say(["event": "text", "text": result.bestTranscription.formattedString, "final": result.isFinal])
+				if result.isFinal { self.finish() }
+			} else if error != nil {
+				self.finish()
+			}
+		}
+	}
+
+	func fromMicrophone() {
+		let request = SFSpeechAudioBufferRecognitionRequest()
+		request.requiresOnDeviceRecognition = true
+		request.shouldReportPartialResults = true
+		let input = engine.inputNode
+		let format = input.outputFormat(forBus: 0)
+		guard format.sampleRate > 0 else {
+			unavailable("no-microphone", "No microphone was found. Connect one, then try again.")
+		}
+		input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+			request.append(buffer)
+			say(["event": "level", "level": levelOf(buffer)])
+		}
+		do {
+			try engine.start()
+		} catch {
+			unavailable("no-microphone", "The microphone could not be opened. Close other apps that are recording, then try again.")
+		}
+		say(["event": "listening"])
+		follow(request)
+		DispatchQueue.global().async {
+			_ = readLine()
+			request.endAudio()
+			// Give the recognizer a moment to return its final words before ending.
+			DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.finish() }
+		}
+	}
+
+	func fromFile(_ path: String) {
+		let request = SFSpeechURLRecognitionRequest(url: URL(fileURLWithPath: path))
+		request.requiresOnDeviceRecognition = true
+		request.shouldReportPartialResults = true
+		say(["event": "listening"])
+		if let file = try? AVAudioFile(forReading: URL(fileURLWithPath: path)),
+			let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+			(try? file.read(into: buffer)) != nil
+		{
+			say(["event": "level", "level": levelOf(buffer)])
+		}
+		follow(request)
+	}
+}
+
+signal(SIGTERM, SIG_IGN)
+let terminate = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+terminate.setEventHandler {
+	say(["event": "stopped"])
+	exit(0)
+}
+terminate.resume()
+
+let arguments = CommandLine.arguments
+let filePath = arguments.firstIndex(of: "--file").flatMap { index in
+	index + 1 < arguments.count ? arguments[index + 1] : nil
+}
+
+SFSpeechRecognizer.requestAuthorization { status in
+	DispatchQueue.main.async {
+		switch status {
+		case .authorized: break
+		case .denied:
+			unavailable("denied", "Speech recognition is turned off for Fathom. Turn it on in System Settings, Privacy & Security, Speech Recognition.")
+		case .restricted:
+			unavailable("restricted", "Speech recognition is not allowed on this Mac.")
+		default:
+			unavailable("denied", "Speech recognition was not allowed. Turn it on in System Settings, Privacy & Security, Speech Recognition.")
+		}
+		guard let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(),
+			recognizer.isAvailable
+		else {
+			unavailable("recognizer", "Speech recognition is not available right now.")
+		}
+		guard recognizer.supportsOnDeviceRecognition else {
+			unavailable(
+				"on-device",
+				"This Mac cannot recognize speech without sending audio to Apple, so voice input is off. Fathom never sends your audio away.")
+		}
+		let listener = Listener(recognizer)
+		keep = listener
+		if let filePath = filePath {
+			listener.fromFile(filePath)
+		} else {
+			AVCaptureDevice.requestAccess(for: .audio) { allowed in
+				DispatchQueue.main.async {
+					if allowed {
+						listener.fromMicrophone()
+					} else {
+						unavailable("microphone-denied", "Microphone access is turned off for Fathom. Turn it on in System Settings, Privacy & Security, Microphone.")
+					}
+				}
+			}
+		}
+	}
+}
+
+var keep: Listener?
+RunLoop.main.run()

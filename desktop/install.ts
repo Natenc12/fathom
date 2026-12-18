@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isNewUserWithNoLibrary, type HelperCommand } from "./main-helper.ts";
+import { listenerFile, speechFolder, type ListenerSource } from "./main-listen.ts";
 
 export const helperModule = "gct.library.helper";
 export const prepareModule = "gct.library.prepare";
@@ -39,6 +40,7 @@ export interface Setup {
 	readonly helper: HelperCommand;
 	readonly demo: DemoCopy | undefined;
 	readonly isNewUser: () => boolean;
+	readonly listener: (userData: string) => ListenerSource;
 }
 
 const rebuild = "Build it again with npm run build-app.";
@@ -107,6 +109,12 @@ export function developmentSetup(repositoryRoot: string, environment: Environmen
 		label: undefined,
 		demo: undefined,
 		isNewUser: isNewUserWithNoLibrary,
+		listener: (userData) => ({
+			kind: "source",
+			swift: path.join(repositoryRoot, "desktop", speechFolder, "listen.swift"),
+			plist: path.join(repositoryRoot, "desktop", speechFolder, "Info.plist"),
+			into: path.join(userData, speechFolder, listenerFile),
+		}),
 		helper: {
 			command: "uv",
 			args: ["run", "--project", repositoryRoot, "python", "-m", helperModule],
@@ -188,6 +196,10 @@ export function demoEnvironment(copy: DemoCopy, models: string): Environment {
 	};
 }
 
+export function builtListener(resources: string): ListenerSource {
+	return { kind: "built", file: path.join(resources, speechFolder, listenerFile) };
+}
+
 export function packagedSetup(resources: string, environment: Environment, home: string): Setup {
 	const edition = editionOf(resources);
 	const python = carried(resources, bundledPython, "file");
@@ -199,6 +211,7 @@ export function packagedSetup(resources: string, environment: Environment, home:
 			label: undefined,
 			demo: undefined,
 			isNewUser: isNewUserWithNoLibrary,
+			listener: () => builtListener(resources),
 			helper: {
 				command: python,
 				args: ["-I", "-B", "-m", helperModule],
@@ -214,6 +227,7 @@ export function packagedSetup(resources: string, environment: Environment, home:
 		label: demoLabel,
 		demo,
 		isNewUser: () => false,
+		listener: () => builtListener(resources),
 		helper: {
 			command: python,
 			args: ["-I", "-B", "-m", helperModule, "--library", demo.library],

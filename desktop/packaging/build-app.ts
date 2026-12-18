@@ -14,6 +14,7 @@ import path from "node:path";
 import { appFolder, appNames, bundledModels, bundledPython, editionFile, type Edition } from "../install.ts";
 import { bundleIds, builtApp, editionFromArguments, putInPlace, repositoryRoot, runTests, trackedFiles, windowCode } from "./layout.ts";
 import { modelFolderRefusal } from "./model-folder.ts";
+import { addListener, setUsageDescriptions, speechSources } from "./speech-build.ts";
 
 const placeholderPrefix = "/install";
 
@@ -80,6 +81,10 @@ function makeWindowApp(edition: Edition, stagedApp: string): void {
 		run("plutil", ["-remove", "ElectronAsarIntegrity", plist]);
 	}
 	rmSync(path.join(resources, "default_app.asar"), { force: true });
+
+	step("Add the speech helper and the microphone and speech usage descriptions");
+	setUsageDescriptions(plist, speechSources(repositoryRoot).plist);
+	addListener(repositoryRoot, resources);
 
 	step("Copy the window's code that git tracks");
 	const appCode = path.join(resources, appFolder);

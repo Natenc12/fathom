@@ -26,7 +26,7 @@ export function trackedFiles(checkout: string, folder: string): string[] {
 
 export function isRuntimeWindowFile(file: string): boolean {
 	const parts = file.split("/");
-	return !/\.(test|spec)\.ts$/.test(file) && parts[0] !== "packaging" && !parts.includes("fixtures");
+	return !/\.(test|spec)\.ts$/.test(file) && parts[0] !== "packaging" && parts[0] !== "speech" && !parts.includes("fixtures");
 }
 
 export function windowCode(checkout: string): string[] {
