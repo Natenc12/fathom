@@ -16,6 +16,10 @@ const pageFiles: Record<string, { file: string; type: string; typescript: boolea
 	"/page.ts": { file: "renderer/page.ts", type: "text/javascript", typescript: true },
 	"/mount.ts": { file: "renderer/mount.ts", type: "text/javascript", typescript: true },
 	"/workspace.ts": { file: "renderer/workspace.ts", type: "text/javascript", typescript: true },
+	"/view.ts": { file: "renderer/view.ts", type: "text/javascript", typescript: true },
+	"/palette.ts": { file: "renderer/palette.ts", type: "text/javascript", typescript: true },
+	"/suggest.ts": { file: "renderer/suggest.ts", type: "text/javascript", typescript: true },
+	"/style.css": { file: "renderer/style.css", type: "text/css", typescript: false },
 };
 
 export function source(file: string, typescript: boolean): string {
@@ -73,6 +77,7 @@ type Library = Pick<
 	| "ask"
 	| "showConversation"
 	| "openSource"
+	| "status"
 >;
 
 function fromOurPage(event: PageEvent): boolean {
@@ -132,6 +137,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isText(passageId)
 				? library.openSource(className, passageId)
 				: refused("Opening a source needs a class name and a passage ID."),
+		[channels.status]: () => library.status(),
 	};
 	return Object.fromEntries(Object.entries(calls).map(([channel, call]) => [channel, guarded(call)]));
 }

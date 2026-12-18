@@ -1,7 +1,13 @@
-import { opening, update, view } from "./workspace.ts";
-import type { Message, Node, Request, Workspace } from "./workspace.ts";
+import { view } from "./view.ts";
+import type { Key, Node } from "./view.ts";
+import { opening, update } from "./workspace.ts";
+import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface PageEvent {
+	readonly target?: unknown;
+	readonly key?: string;
+	readonly shiftKey?: boolean;
+	readonly isComposing?: boolean;
 	preventDefault: () => void;
 }
 
@@ -11,38 +17,54 @@ interface PageText {
 
 type Direction = "forward" | "backward" | "none";
 
+export interface Rect {
+	readonly left: number;
+	readonly right: number;
+	readonly top: number;
+	readonly bottom: number;
+	readonly width: number;
+	readonly height: number;
+}
+
 interface PageElement {
 	readonly id: string;
 	readonly tagName: string;
 	readonly textContent: string | null;
 	scrollTop: number;
+	scrollHeight?: number;
 	value?: string;
+	style?: { animationDelay: string; height: string };
 	readonly selectionStart?: number | null;
 	readonly selectionEnd?: number | null;
 	readonly selectionDirection?: Direction | null;
 	setSelectionRange?: (start: number, end: number, direction: Direction) => void;
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
-	addEventListener: (type: "click" | "submit", listener: (event: PageEvent) => void) => void;
+	addEventListener: (type: "click" | "submit" | "keydown" | "input" | "pointerover" | "focusin", listener: (event: PageEvent) => void) => void;
+	closest?: (selector: string) => PageElement | null;
+	getBoundingClientRect?: () => Rect;
 	append: (...children: (PageElement | PageText)[]) => void;
 	replaceChildren: (...children: PageElement[]) => void;
 	querySelector: (selector: string) => PageElement | null;
 	querySelectorAll: (selector: string) => Iterable<PageElement>;
 	focus: (options: { preventScroll: boolean }) => void;
 	scrollIntoView: (options: { block: "nearest" | "center" }) => void;
+	requestSubmit?: () => void;
 }
 
 interface PageDocument {
 	readonly activeElement: PageElement | null;
 	createElement: (tag: string) => PageElement;
+	createElementNS?: (space: string, tag: string) => PageElement;
 	createTextNode: (text: string) => PageText;
+	startViewTransition?: (change: () => void) => unknown;
 }
 
 export interface PageRoot extends PageElement {
 	readonly ownerDocument: PageDocument;
 }
 
-export type Send = (request: Request, reply: (message: Message) => void) => void;
+export type Send = (requests: Request[], reply: (message: Message) => void) => void;
 
 type Dispatch = (message: Message) => void;
 
@@ -58,6 +80,13 @@ interface Caret {
 	top: number;
 }
 
+export interface Clock {
+	now: () => number;
+}
+
+const svgTags = new Set(["svg", "path", "circle", "rect", "line"]);
+const svgSpace = "http://www.w3.org/2000/svg";
+
 const clearedOnSend: Partial<Record<Message["kind"], string>> = { ask: "question", make: "name" };
 
 function typedFields(within: PageElement): [string, string][] {
@@ -68,6 +97,7 @@ function typedFields(within: PageElement): [string, string][] {
 }
 
 const controls = "button, input, textarea";
+const settled = 60_000;
 
 function controlOf(element: PageElement): string {
 	return `${element.tagName} ${element.getAttribute("name") ?? element.getAttribute("aria-label") ?? element.textContent ?? ""}`;
@@ -95,15 +125,79 @@ function caretIn(element: PageElement | null): Caret | undefined {
 	return { start, end, direction: element.selectionDirection ?? "none", top: element.scrollTop };
 }
 
-function build(page: PageDocument, node: Node, dispatch: Dispatch): PageElement {
-	const made = page.createElement(node.tag);
+function grow(field: PageElement): void {
+	if (field.style !== undefined && field.value === "") {
+		field.style.height = "";
+		return;
+	}
+	if (field.style !== undefined && field.scrollHeight !== undefined) {
+		field.style.height = "auto";
+		field.style.height = `${String(Math.min(field.scrollHeight, 160))}px`;
+	}
+}
+
+const previewGap = 8;
+
+export function placePreview(target: unknown): void {
+	const wrap = (target as Partial<PageElement> | null)?.closest?.(".cite-wrap") ?? null;
+	const preview = wrap?.querySelector(".preview") ?? null;
+	const frame = wrap?.closest?.(".scroll") ?? null;
+	const chip = wrap?.getBoundingClientRect?.();
+	const room = frame?.getBoundingClientRect?.();
+	const size = preview?.getBoundingClientRect?.();
+	if (preview === null || chip === undefined || room === undefined || size === undefined) {
+		return;
+	}
+	const centred = chip.left + chip.width / 2 - size.width / 2;
+	const left = Math.max(room.left + previewGap, Math.min(centred, room.right - previewGap - size.width));
+	const fitsBelow = chip.bottom + previewGap + size.height <= room.bottom;
+	preview.setAttribute("style", `--nudge: ${String(Math.round(left - centred))}px`);
+	preview.setAttribute("data-side", fitsBelow ? "below" : "above");
+}
+
+export function keyName(event: PageEvent): string | undefined {
+	if (event.key === undefined || event.isComposing === true) {
+		return undefined;
+	}
+	return event.key === "Enter" && event.shiftKey === true ? undefined : event.key;
+}
+
+function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispatch, submitForm: () => void): void {
+	const typed = made.value ?? "";
+	if (key.whenEmpty === true && typed !== "") {
+		return;
+	}
+	if (key.fill !== undefined) {
+		event.preventDefault();
+		made.value = key.fill;
+		made.setSelectionRange?.(key.fill.length, key.fill.length, "none");
+		grow(made);
+		return;
+	}
+	if (key.submit === true) {
+		event.preventDefault();
+		submitForm();
+		return;
+	}
+	if (key.message !== undefined) {
+		event.preventDefault();
+		dispatch(key.message);
+	}
+}
+
+function build(page: PageDocument, node: Node, dispatch: Dispatch, form: { submit: () => void }): PageElement {
+	const made = svgTags.has(node.tag) && page.createElementNS !== undefined ? page.createElementNS(svgSpace, node.tag) : page.createElement(node.tag);
 	for (const [name, value] of Object.entries(node.attrs)) {
 		made.setAttribute(name, value);
 	}
-	const { click, submit } = node;
+	const { click, submit, input, keys } = node;
+	const ownForm = submit === undefined ? form : { submit: () => made.requestSubmit?.() };
 	if (click !== undefined) {
-		made.addEventListener("click", () => {
-			dispatch(click);
+		const onlySelf = node.attrs["data-self-click"] === "true";
+		made.addEventListener("click", (event) => {
+			if (!onlySelf || event.target === made) {
+				dispatch(click);
+			}
 		});
 	}
 	if (submit !== undefined) {
@@ -112,11 +206,52 @@ function build(page: PageDocument, node: Node, dispatch: Dispatch): PageElement 
 			dispatch(submit(Object.fromEntries(typedFields(made))));
 		});
 	}
-	made.append(...node.children.map((child) => (typeof child === "string" ? page.createTextNode(child) : build(page, child, dispatch))));
+	if (input !== undefined) {
+		made.addEventListener("input", () => {
+			dispatch(input(made.value ?? ""));
+		});
+	}
+	if (node.attrs["data-grow"] === "true") {
+		made.addEventListener("input", () => {
+			grow(made);
+		});
+	}
+	if (keys !== undefined) {
+		made.addEventListener("keydown", (event) => {
+			const name = keyName(event);
+			const key = name === undefined ? undefined : keys[name];
+			if (key !== undefined) {
+				pressed(made, key, event, dispatch, ownForm.submit);
+			}
+		});
+	}
+	made.append(...node.children.map((child) => (typeof child === "string" ? page.createTextNode(child) : build(page, child, dispatch, ownForm))));
 	return made;
 }
 
-function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, owed: Held | undefined): Held | undefined {
+function continueEntrances(root: PageRoot, seen: Map<string, number>, clock: Clock, quiet: boolean): void {
+	const now = clock.now();
+	const live = new Set<string>();
+	for (const each of root.querySelectorAll("[data-enter]")) {
+		const key = each.getAttribute("data-enter") ?? "";
+		live.add(key);
+		if (!seen.has(key)) {
+			seen.set(key, quiet ? now - settled : now);
+		}
+		const since = seen.get(key) ?? now;
+		const delay = Number(each.getAttribute("data-enter-delay") ?? "0");
+		if (each.style !== undefined) {
+			each.style.animationDelay = `${String(delay - (now - since))}ms`;
+		}
+	}
+	for (const key of [...seen.keys()]) {
+		if (!live.has(key)) {
+			seen.delete(key);
+		}
+	}
+}
+
+function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, owed: Held | undefined, seen: Map<string, number>, clock: Clock): Held | undefined {
 	const scrolled = [...root.querySelectorAll("[id]")].map((each): [string, number] => [each.id, each.scrollTop]);
 	const typed = typedFields(root);
 	const active = root.ownerDocument.activeElement;
@@ -124,7 +259,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	const held = mine ?? owed;
 	const caret = mine === undefined ? undefined : caretIn(active);
 	const cleared = message === undefined ? undefined : clearedOnSend[message.kind];
-	root.replaceChildren(build(root.ownerDocument, view(now), dispatch));
+	root.replaceChildren(build(root.ownerDocument, view(now), dispatch, { submit: () => undefined }));
 	for (const [id, top] of scrolled) {
 		const found = root.querySelector(`[id="${id}"]`);
 		if (found !== null) {
@@ -135,8 +270,10 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		const found = root.querySelector(`[name="${name}"]`);
 		if (found !== null && name !== cleared) {
 			found.value = value;
+			grow(found);
 		}
 	}
+	continueEntrances(root, seen, clock, message?.kind === "command");
 	const regained = held === undefined ? undefined : sameControls(root, held.control)[held.at];
 	regained?.focus({ preventScroll: true });
 	if (regained !== undefined && caret !== undefined) {
@@ -144,6 +281,17 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		regained.scrollTop = caret.top;
 	}
 	const stillOwed = regained !== undefined && regained.getAttribute("disabled") !== null ? held : undefined;
+	const focusQuestion = (): void => {
+		root.querySelector('[name="question"]')?.focus({ preventScroll: true });
+	};
+	const focusWhatOpened = (returning: boolean): void => {
+		const target = root.querySelector("[data-autofocus]") ?? (returning ? root.querySelector("[data-return]") : null);
+		if (target === null) {
+			focusQuestion();
+		} else {
+			target.focus({ preventScroll: true });
+		}
+	};
 	switch (message?.kind) {
 		case "open":
 			root.querySelector('.cite[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
@@ -152,8 +300,27 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "source":
 			root.querySelector(".row.marked")?.scrollIntoView({ block: "center" });
 			return stillOwed;
+		case "search":
+		case "making":
+			root.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
+			return undefined;
+		case "command": {
+			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
+			if (opens) {
+				focusWhatOpened(message.command === "back");
+			} else {
+				focusQuestion();
+			}
+			return undefined;
+		}
+		case "choose":
+			focusWhatOpened(false);
+			return undefined;
 		case "fresh":
-			root.querySelector('[name="question"]')?.focus({ preventScroll: true });
+		case "pick":
+		case "chat":
+		case "tab":
+			focusQuestion();
 			return undefined;
 		case "ask":
 		case "asked":
@@ -171,18 +338,38 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	}
 }
 
-export function mount(root: PageRoot, send: Send): Dispatch {
+export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Date.now() }): Dispatch {
 	let now = opening;
 	let owed: Held | undefined;
+	const seen = new Map<string, number>();
 	const dispatch: Dispatch = (message) => {
 		const step = update(now, message);
-		now = step.workspace;
-		owed = draw(root, now, dispatch, message, owed);
-		if (step.request !== undefined) {
-			send(step.request, dispatch);
+		const requests = step.requests ?? [];
+		if (step.workspace !== now) {
+			const before = now;
+			now = step.workspace;
+			const slides = message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
+			const page = root.ownerDocument;
+			const redraw = (): void => {
+				owed = draw(root, now, dispatch, message, owed, seen, clock);
+			};
+			if (slides && page.startViewTransition !== undefined) {
+				page.startViewTransition(redraw);
+			} else {
+				redraw();
+			}
+		}
+		if (requests.length > 0) {
+			send(requests, dispatch);
 		}
 	};
-	owed = draw(root, now, dispatch, undefined, owed);
-	send({ call: "listClasses" }, dispatch);
+	owed = draw(root, now, dispatch, undefined, owed, seen, clock);
+	root.addEventListener("pointerover", (event) => {
+		placePreview(event.target);
+	});
+	root.addEventListener("focusin", (event) => {
+		placePreview(event.target);
+	});
+	send([{ call: "listClasses" }, { call: "status" }], dispatch);
 	return dispatch;
 }

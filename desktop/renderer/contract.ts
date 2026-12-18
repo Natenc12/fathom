@@ -105,7 +105,25 @@ export type SourceView =
 	| { shown: "missing"; className: string; passageId: string; message: string }
 	| Trouble;
 
+export type StatusView = { shown: "ready" } | Trouble;
+
+export type Command =
+	| "home"
+	| "search"
+	| "new-chat"
+	| "new-class"
+	| "add-files"
+	| "tab-ask"
+	| "tab-files"
+	| "tab-review"
+	| "tab-map"
+	| "focus-question"
+	| "toggle-sidebar"
+	| "back";
+
 export interface TutorBridge {
+	status: () => Promise<StatusView>;
+	onCommand: (listener: (command: string) => void) => void;
 	listClasses: () => Promise<ClassesView>;
 	addClass: (name: string) => Promise<AddClassView>;
 	chooseFiles: () => Promise<string[]>;

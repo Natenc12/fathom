@@ -495,6 +495,23 @@ def test_a_line_the_helper_cannot_read_gets_the_unfinished_reply_and_the_next_is
     assert made["class"] == "Hydrology"
 
 
+def test_the_status_operation_says_nothing_is_wrong_when_the_search_model_is_installed(
+    start, search_model
+):
+    found = result(start().request("status")[1])
+
+    assert found == {"search_problem": None}
+
+
+def test_the_status_operation_says_what_is_wrong_when_the_search_model_is_missing(
+    start, no_search_model
+):
+    problem = result(start().request("status")[1])["search_problem"]
+
+    assert isinstance(problem, str)
+    assert "search model is missing or damaged" in problem
+
+
 def test_a_request_for_no_such_operation_gets_the_unfinished_reply_and_the_next_is_answered(
     start,
 ):

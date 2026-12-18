@@ -10,6 +10,7 @@ import type {
 	ImportProgress,
 	ImportView,
 	SourceView,
+	StatusView,
 	TutorBridge,
 } from "./preload-bridge.ts";
 
@@ -30,9 +31,19 @@ const ask: Channels["ask"] = "tutor:ask";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
 const openSource: Channels["openSource"] = "tutor:open-source";
 const helperStopped: Channels["helperStopped"] = "tutor:helper-stopped";
+const status: Channels["status"] = "tutor:status";
+const command: Channels["command"] = "tutor:command";
 const bridgeName: typeof sharedBridgeName = "tutor";
 
 const bridge: TutorBridge = {
+	status: () => ipcRenderer.invoke(status) as Promise<StatusView>,
+	onCommand: (listener) => {
+		ipcRenderer.on(command, (_event, name: unknown) => {
+			if (typeof name === "string") {
+				listener(name);
+			}
+		});
+	},
 	listClasses: () => ipcRenderer.invoke(listClasses) as Promise<ClassesView>,
 	addClass: (name) => ipcRenderer.invoke(addClass, name) as Promise<AddClassView>,
 	chooseFiles: () => ipcRenderer.invoke(chooseFiles) as Promise<string[]>,

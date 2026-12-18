@@ -137,6 +137,22 @@ test("a list the helper cannot give is an empty list for a new user, and the hel
 	assert.deepEqual(forDemo, { shown: "problem", message: missing });
 });
 
+test("the status call asks the helper about search alone, says ready when nothing is wrong, and shows the helper's words when search is not ready or the helper stopped", async () => {
+	const ready = new StandInHelper();
+	const check = new LibraryCalls(ready, () => false).status();
+	ready.answer(0, true, { search_problem: null });
+	assert.deepEqual(await check, { shown: "ready" });
+	assert.deepEqual(ready.sent.map((each) => each.fields), [{ op: "status" }]);
+
+	const noSearch = "Fathom cannot search your files by meaning yet, because its search model is missing or damaged. Questions may miss pages until it is installed again.";
+	const notReady: Outcome = { reply: { ok: true, result: { search_problem: noSearch }, error: null } };
+	assert.deepEqual(await new LibraryCalls(new StandInHelper(notReady)).status(), { shown: "problem", message: noSearch });
+
+	const refused: Outcome = { reply: { ok: false, result: null, error: "The helper could not check." } };
+	assert.deepEqual(await new LibraryCalls(new StandInHelper(refused)).status(), { shown: "problem", message: "The helper could not check." });
+	assert.deepEqual(await new LibraryCalls(new StandInHelper({ stopped: stoppedWorking })).status(), { shown: "stopped", message: stoppedWorking });
+});
+
 test("a class the library refuses comes back with the helper's own words", async () => {
 	const helper = new StandInHelper();
 	const refusal =
@@ -336,7 +352,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the ten named calls, each on its own channel", async () => {
+test("the preload gives the page only the twelve named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -368,10 +384,12 @@ test("the preload gives the page only the ten named calls, each on its own chann
 		"importFiles",
 		"listClasses",
 		"listConversations",
+		"onCommand",
 		"onHelperStopped",
 		"onImportProgress",
 		"openSource",
 		"showConversation",
+		"status",
 	]);
 	assert.equal(await bridge["listClasses"]?.(), "answered");
 	await bridge["addClass"]?.("Hydrology");
@@ -381,6 +399,7 @@ test("the preload gives the page only the ten named calls, each on its own chann
 	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
+	await bridge["status"]?.();
 	assert.deepEqual(invoked, [
 		["tutor:list-classes"],
 		["tutor:add-class", "Hydrology"],
@@ -390,13 +409,18 @@ test("the preload gives the page only the ten named calls, each on its own chann
 		["tutor:ask", "Hydrology", "What is base flow?", null],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
+		["tutor:status"],
 	]);
 	const heard: unknown[] = [];
 	bridge["onImportProgress"]?.((progress: unknown) => heard.push(progress));
 	bridge["onHelperStopped"]?.((message: unknown) => heard.push(message));
+	bridge["onCommand"]?.((name: unknown) => heard.push(name));
+	listened[channels.command]?.({ sender: "main" }, "new-chat");
+	listened[channels.command]?.({ sender: "main" }, 7);
 	listened[channels.importProgress]?.({ sender: "main" }, { step: "started", file: "/a.pdf", batch: 7 });
 	listened[channels.helperStopped]?.({ sender: "main" }, "The tutor lost touch with your library.");
 	assert.deepEqual(heard, [
+		"new-chat",
 		{ step: "started", file: "/a.pdf", batch: 7 },
 		"The tutor lost touch with your library.",
 	]);
@@ -607,6 +631,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.ask]: ["Hydrology", "What is base flow?", null],
 		[channels.showConversation]: ["Hydrology", 1],
 		[channels.openSource]: ["Hydrology", baseFlowPassage],
+		[channels.status]: [],
 	};
 	const malformed: Record<string, unknown[]> = {
 		[channels.addClass]: [7],
@@ -644,9 +669,10 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
 			{ op: "show", class: "Hydrology", number: 1 },
 			{ op: "source", class: "Hydrology", passage: baseFlowPassage },
+			{ op: "status" },
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[7]?.progress({ id: 8, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[8]?.progress({ id: 8, type: "progress", step: "started", file: "/a.pdf" });
 	assert.deepEqual(toPage, [[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }]]);
 });

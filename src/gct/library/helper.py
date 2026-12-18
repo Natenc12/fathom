@@ -25,13 +25,24 @@ from gct.library.store import (
     UnknownPassageError,
 )
 from gct.providers.base import Generation
+from gct.search import model
 
 Message = dict[str, object]
 UNFINISHED = (
     "Something went wrong in the tutor and this request was not finished. Try again, and if it "
     "keeps happening, quit and open the app again."
 )
-OPERATIONS = ("add-class", "list", "import", "ask", "conversations", "show", "source", "check")
+OPERATIONS = (
+    "add-class",
+    "list",
+    "import",
+    "ask",
+    "conversations",
+    "show",
+    "source",
+    "check",
+    "status",
+)
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 
 
@@ -138,6 +149,7 @@ class Helper:
             "show": self._show,
             "source": self._source,
             "check": self._check,
+            "status": self._status,
         }
 
     def _existing(self, notices: io.StringIO) -> AbstractContextManager[Library]:
@@ -303,6 +315,9 @@ class Helper:
                 "after": page.text[end:],
             }
         )
+
+    def _status(self, request: _Request, notices: io.StringIO) -> _Reply:
+        return _Reply(result={"search_problem": model.problem()})
 
     def _check(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
