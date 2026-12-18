@@ -137,17 +137,19 @@ test("a list the helper cannot give is an empty list for a new user, and the hel
 	assert.deepEqual(forDemo, { shown: "problem", message: missing });
 });
 
-test("the status call says ready when the library lists, and says what is wrong when it cannot", async () => {
+test("the status call asks the helper about search alone, says ready when nothing is wrong, and shows the helper's words when search is not ready or the helper stopped", async () => {
 	const ready = new StandInHelper();
 	const check = new LibraryCalls(ready, () => false).status();
-	ready.answer(0, true, listed);
+	ready.answer(0, true, { search_problem: null });
 	assert.deepEqual(await check, { shown: "ready" });
-	assert.deepEqual(ready.sent.map((each) => each.fields), [{ op: "list" }]);
+	assert.deepEqual(ready.sent.map((each) => each.fields), [{ op: "status" }]);
 
-	const missing = "There is no library at /Users/someone/Fathom Demo data/library.sqlite3.";
-	const broken: Outcome = { reply: { ok: false, result: null, error: missing } };
-	assert.deepEqual(await new LibraryCalls(new StandInHelper(broken), () => false).status(), { shown: "problem", message: missing });
-	assert.deepEqual(await new LibraryCalls(new StandInHelper(broken), () => true).status(), { shown: "ready" });
+	const noSearch = "Fathom cannot search your files by meaning yet, because its search model is missing or damaged. Questions may miss pages until it is installed again.";
+	const notReady: Outcome = { reply: { ok: true, result: { search_problem: noSearch }, error: null } };
+	assert.deepEqual(await new LibraryCalls(new StandInHelper(notReady)).status(), { shown: "problem", message: noSearch });
+
+	const refused: Outcome = { reply: { ok: false, result: null, error: "The helper could not check." } };
+	assert.deepEqual(await new LibraryCalls(new StandInHelper(refused)).status(), { shown: "problem", message: "The helper could not check." });
 	assert.deepEqual(await new LibraryCalls(new StandInHelper({ stopped: stoppedWorking })).status(), { shown: "stopped", message: stoppedWorking });
 });
 
@@ -667,7 +669,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
 			{ op: "show", class: "Hydrology", number: 1 },
 			{ op: "source", class: "Hydrology", passage: baseFlowPassage },
-			{ op: "list" },
+			{ op: "status" },
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);

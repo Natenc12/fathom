@@ -389,8 +389,13 @@ export class LibraryCalls {
 	}
 
 	async status(): Promise<StatusView> {
-		const listed = classesView(await this.#helper.request({ op: "list" }), this.#isNewUser);
-		return listed.shown === "classes" ? { shown: "ready" } : listed;
+		const outcome = await this.#helper.request({ op: "status" });
+		if ("stopped" in outcome || !outcome.reply.ok) {
+			return failed(outcome);
+		}
+		const { result } = outcome.reply;
+		const problem = isRecord(result) ? result["search_problem"] : undefined;
+		return isText(problem) ? { shown: "problem", message: problem } : { shown: "ready" };
 	}
 
 	async listClasses(): Promise<ClassesView> {

@@ -121,6 +121,19 @@ def _is_checked(pinned: PinnedFile, folder: Path) -> bool:
     return True
 
 
+def problem(root: Path | None = None) -> str | None:
+    folder = model_dir(root)
+    try:
+        for pinned in PINNED:
+            _read_checked(pinned, folder)
+    except ModelError:
+        return (
+            "Fathom cannot search your files by meaning yet, because its search model is missing "
+            "or damaged. Questions may miss pages until it is installed again."
+        )
+    return None
+
+
 def _download(pinned: PinnedFile, opener: Opener) -> bytes:
     with opener(url(pinned)) as response:
         return response.read(pinned.size + 1)
