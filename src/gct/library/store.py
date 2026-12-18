@@ -672,14 +672,14 @@ class Library:
         return bytes(row[0])
 
     def passages_to_place(self, document_id: str, pages: Sequence[int]) -> list[WantedPassage]:
-        wanted = set(pages)
         with self._reading("The passages could not be read"):
             rows = self._connection.execute(
                 "SELECT id, page_or_slide, ordinal, text FROM passages WHERE document_id = ? "
+                "AND page_or_slide IN (SELECT value FROM json_each(?)) "
                 "ORDER BY page_or_slide, ordinal",
-                (document_id,),
+                (document_id, json.dumps(list(pages))),
             ).fetchall()
-        return [WantedPassage(*row) for row in rows if row[1] in wanted]
+        return [WantedPassage(*row) for row in rows]
 
     def save_pictures(
         self,

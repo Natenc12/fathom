@@ -576,6 +576,7 @@ function sourceBody(className: string, citation: Citation, source: SourceView): 
 		"div",
 		{ class: "source-body", "data-enter": `source-${className}-${citation.passageId}` },
 		source.picture !== null && pagePicture(source.picture, citation, source.unit),
+		source.picture !== null && source.unit === "slide" && h("p", { class: "picture-note" }, "A slide is one passage, so its picture carries no mark."),
 		h(
 			"div",
 			{ class: "page" },

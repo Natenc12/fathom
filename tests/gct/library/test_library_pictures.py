@@ -1,10 +1,10 @@
 """A picture of every page and slide, kept with each passage's place on its page (vision line 4).
 
-The intent is the owner's: "render a picture of every PDF page and PowerPoint slide at import,
-keep each passage's position on its page, and show the page picture in the source sheet with the
-cited passage marked, opening in under 150 ms. Fill pictures in for libraries imported before
-this change." The files are made here with reportlab and python-pptx, drawn by the real PDFium
-and Pillow, and read back through the real helper.
+Clicking a citation shows the page or slide it came from. The picture of a PDF page also has the
+cited passage marked on it; a slide is one whole passage, so its picture has no mark. Pictures are
+drawn at import, older libraries are filled in later, and opening a source takes under 150 ms.
+The files are made here with reportlab and python-pptx, drawn by the real PDFium and Pillow, and
+read back through the real helper.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from reportlab.pdfgen import canvas
 
 from gct.ingest import pictures as drawing
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
-from gct.library import Library, cli, importer, pictures, schema
+from gct.library import Library, LibraryError, cli, importer, pictures, schema
 from gct.library.helper import Helper
 from gct.providers.standin import StandInGeneration
 from gct.search.model import ModelError
@@ -491,3 +491,84 @@ def test_drawing_and_reading_pictures_uses_no_network(
         cited = passages_of(library, hydrology.id, "gauge-log.pdf")[0]
 
     assert asker(path)("source", **{"class": "Hydrology"}, passage=cited)["ok"]
+
+
+def test_a_line_placed_off_the_page_gets_no_box_and_costs_the_page_nothing(course, tmp_path: Path):
+    library, hydrology = course
+    pdf = canvas.Canvas(str(tmp_path / "overflow.pdf"), pagesize=(PAGE_WIDTH_POINTS, 792))
+    pdf.setFont("Helvetica", 8)
+    pdf.drawString(72, 700, "Base flow is groundwater feeding a river")
+    pdf.drawString(PAGE_WIDTH_POINTS, 680, "edge words start exactly on the page edge")
+    pdf.drawString(PAGE_WIDTH_POINTS + 300, 660, "beyond words sit wholly outside the page")
+    pdf.showPage()
+    pdf.save()
+
+    import_into(library, hydrology.id, tmp_path / "overflow.pdf")
+    [document] = library.list_documents(hydrology.id)
+    [passage] = passages_of(library, hydrology.id, "overflow.pdf")
+
+    assert library.page_picture(document.id, 1) is not None
+    assert library.picture_state(document.id) == "drawn"
+    boxes = library.passage_marks(hydrology.id, passage)
+    assert len(boxes) == 1
+    assert boxes[0].y0 == pytest.approx((792 - 700 - 6) / 792, abs=0.005)
+
+
+def test_a_source_still_opens_as_text_when_its_picture_cannot_be_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    older_library(path, monkeypatch, [write_pdf(tmp_path / "gauge-log.pdf")])
+    with Library(path) as library:
+        [hydrology] = library.list_classes()
+        [first, *_] = passages_of(library, hydrology.id, "gauge-log.pdf")
+
+    def disk_full(*_: object, **__: object):
+        raise LibraryError("The page pictures were not saved: the disk is full.")
+
+    monkeypatch.setattr(Library, "save_pictures", disk_full)
+    reply = asker(path)("source", **{"class": "Hydrology"}, passage=first)
+
+    assert reply["ok"]
+    assert reply["result"]["picture"] is None
+    assert reply["result"]["marked"].startswith("line0word0")
+
+
+def test_a_fill_that_cannot_save_moves_past_the_pages_instead_of_failing_every_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    older_library(path, monkeypatch, [write_pdf(tmp_path / "gauge-log.pdf", pages=2)])
+    real = Library.save_pictures
+
+    def refuse_pictures(self, document_id, pictures_, marks, *, state, skipped=()):
+        if pictures_:
+            raise LibraryError("The page pictures were not saved: the disk is busy.")
+        return real(self, document_id, pictures_, marks, state=state, skipped=skipped)
+
+    monkeypatch.setattr(Library, "save_pictures", refuse_pictures)
+    with Library(path) as library:
+        steps = 0
+        while pictures.fill_some(library):
+            steps += 1
+            assert steps < 5
+        [document] = library.list_documents(library.list_classes()[0].id)
+        assert library.pages_without_pictures(document.id) == []
+
+
+def test_a_new_file_is_drawn_and_saved_a_few_pages_at_a_time(
+    course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    library, hydrology = course
+    saved: list[int] = []
+    real = Library.save_pictures
+
+    def counting(self, document_id, pictures_, marks, *, state, skipped=()):
+        saved.append(len(pictures_))
+        return real(self, document_id, pictures_, marks, state=state, skipped=skipped)
+
+    monkeypatch.setattr(Library, "save_pictures", counting)
+    pages = 2 * pictures.PAGES_PER_STEP + 3
+    import_into(library, hydrology.id, write_pdf(tmp_path / "long.pdf", pages=pages, lines=2))
+
+    assert [count for count in saved if count] == [pictures.PAGES_PER_STEP] * 2 + [3]

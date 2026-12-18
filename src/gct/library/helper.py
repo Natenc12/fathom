@@ -309,16 +309,19 @@ class Helper:
             try:
                 passage = library.passage(target.id, passage_id)
                 pages = library.document_pages(target.id, passage.document_id)
-                picture = pictures.ensure_page(
-                    library, passage.document_id, passage.filename, passage.page_or_slide
-                )
-                marks = library.passage_marks(target.id, passage_id)
             except (UnknownPassageError, UnknownDocumentError) as exc:
                 return _Reply(
                     ok=False,
                     result={"class": target.name, "passage": passage_id, "missing": True},
                     error=str(exc),
                 )
+            try:
+                picture = pictures.ensure_page(
+                    library, passage.document_id, passage.filename, passage.page_or_slide
+                )
+                marks = library.passage_marks(target.id, passage_id)
+            except Exception:
+                picture, marks = None, []
         [page] = [each for each in pages if each.page_or_slide == passage.page_or_slide]
         start, end = _marked(page.text, passage)
         return _Reply(

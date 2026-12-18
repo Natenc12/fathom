@@ -64,14 +64,13 @@ class Drawn:
 
 
 def draw_pages(
-    path: str | Path, pages: Sequence[int], passages: Sequence[WantedPassage] = ()
+    original: bytes, suffix: str, pages: Sequence[int], passages: Sequence[WantedPassage] = ()
 ) -> Drawn:
-    path = Path(path)
-    suffix = path.suffix.lower()
+    suffix = suffix.lower()
     if suffix == ".pdf":
-        return _draw_pdf(path, pages, passages)
+        return _draw_pdf(original, pages, passages)
     if suffix == ".pptx":
-        return Drawn(_draw_slides(path, pages), {})
+        return Drawn(_draw_slides(original, pages), {})
     raise ValueError(f"cannot draw a {suffix or 'file without an ending'}")
 
 
@@ -85,9 +84,9 @@ def _picture(number: int, image: Image.Image) -> PagePicture:
     return PagePicture(number, image.width, image.height, _webp(image))
 
 
-def _draw_pdf(path: Path, pages: Sequence[int], passages: Sequence[WantedPassage]) -> Drawn:
+def _draw_pdf(original: bytes, pages: Sequence[int], passages: Sequence[WantedPassage]) -> Drawn:
     drawn = Drawn([], {})
-    document = pdfium.PdfDocument(path)
+    document = pdfium.PdfDocument(original)
     try:
         on_page: dict[int, list[WantedPassage]] = {}
         for passage in passages:
@@ -222,7 +221,7 @@ def _boxes(
             line[2], line[3] = max(line[2], x1), max(line[3], y1)
         else:
             lines.append([x0, y0, x1, y1])
-    return [
+    clamped = [
         Box(
             max(0.0, x0 / width),
             max(0.0, y0 / height),
@@ -230,8 +229,8 @@ def _boxes(
             min(1.0, y1 / height),
         )
         for x0, y0, x1, y1 in lines
-        if x1 > x0 and y1 > y0
     ]
+    return [box for box in clamped if box.x1 > box.x0 and box.y1 > box.y0]
 
 
 def _same_line(line: Sequence[float], x0: float, y0: float, x1: float, y1: float) -> bool:
@@ -274,8 +273,8 @@ class _Frame:
         return x0, y0, x0 + width * self.sx, y0 + height * self.sy
 
 
-def _draw_slides(path: Path, pages: Sequence[int]) -> list[PagePicture]:
-    presentation = Presentation(str(path))
+def _draw_slides(original: bytes, pages: Sequence[int]) -> list[PagePicture]:
+    presentation = Presentation(io.BytesIO(original))
     slides = list(presentation.slides)
     slide_width = int(presentation.slide_width or 9_144_000)
     slide_height = int(presentation.slide_height or 5_143_500)

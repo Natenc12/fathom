@@ -527,6 +527,8 @@ test("page picture (vision line 4): a PDF page's picture carries one mark per li
 	const slide = open(given.slide7Pictured, "2");
 	assert.equal(withClass(slide, "page-picture").length, 1);
 	assert.equal(withClass(slide, "passage-mark").length, 0);
+	assert.equal(texts(only(withClass(slide, "picture-note"))), "A slide is one passage, so its picture carries no mark.");
+	assert.equal(withClass(pdf, "picture-note").length, 0);
 
 	assert.equal(withClass(open(given.page3), "page-picture").length, 0);
 });
