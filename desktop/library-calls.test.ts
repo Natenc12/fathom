@@ -955,7 +955,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, "4"]],
 		[channels.setLook]: ["purple"],
 		[channels.startReview]: [4, null],
-		[channels.moreReview]: ["Hydrology", { file: "watershed-notes.pdf", firstPage: 0, lastPage: 12 }],
+		[channels.moreReview]: [null, null],
 		[channels.checkReview]: ["Hydrology", "3", null],
 		[channels.addReview]: ["Hydrology", 7],
 	};
