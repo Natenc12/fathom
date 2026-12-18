@@ -106,11 +106,9 @@ npm run check                       # tsc, eslint and the node tests in checks/
 
 ## What is left of the nstack template
 
-The template's reviewer, merge gate, risk label, file pin, board settings and weakened-test check
-are gone.
-[`docs/nstack-retirement.md`](docs/nstack-retirement.md) lists the steps left on GitHub, each of
-which needs the owner's yes.
+The template's reviewer, merge gate, risk labels, file pin, board settings, weakened-test check
+and self-hosted runners are gone. Branches cut before the removal still carry its `review` and
+`Risk gate` workflow files, whose jobs ask for self-hosted runners the repository no longer has.
 
-- Leave the `review` and `Risk gate` workflows disabled in the repository's Actions settings, even
-  now that their files are gone from `main`: branches cut before then still carry them, and the
-  `review` workflow can merge or close a pull request by itself.
+- If GitHub lists the `review` or `Risk gate` workflow again, disable it in the repository's
+  Actions settings: the `review` workflow can merge or close a pull request by itself.

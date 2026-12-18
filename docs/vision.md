@@ -23,8 +23,6 @@ The app is finished when every line below is true on the owner's Mac, with his o
 - **Finish rather than add.** When there is a choice between adding something and finishing, finish. When all eight lines are true, the app is finished, and after that only fixes.
 - **Work moves a line forward or keeps what exists working.** Work that moves one of the eight lines forward is in scope, and its ticket says which line. Bugs, safety updates, tests and upkeep are in scope too. Anything else needs the owner's say-so before it becomes a ticket, including anything under Out, however small.
 - **Every change has its own ticket, one reviewed pull request and a green merge check.** This is the quality bar set in #216, and it stays.
-- **Inner workings are the builder's call.** Names, file layout and anything else a person using the app cannot notice, and that does not change what Claude is told or allowed to do, need no ruling. Anything else needs a line on this page or the owner's word.
-- **What was promised gets fixed.** Putting right something this page or a signed-off ticket already says should work needs no new ruling.
 
 ## Later
 
