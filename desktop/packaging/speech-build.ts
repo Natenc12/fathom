@@ -14,9 +14,13 @@ function plistValue(plist: string, key: string): string {
 	return execFileSync("plutil", ["-extract", key, "raw", "-o", "-", plist], { encoding: "utf8" }).trim();
 }
 
+export function setInfo(plist: string, key: string, value: string): void {
+	execFileSync("plutil", ["-replace", key, "-string", value, plist]);
+}
+
 export function setUsageDescriptions(appPlist: string, listenerPlist: string): void {
 	for (const key of usageKeys) {
-		execFileSync("plutil", ["-replace", key, "-string", plistValue(listenerPlist, key), appPlist]);
+		setInfo(appPlist, key, plistValue(listenerPlist, key));
 	}
 }
 

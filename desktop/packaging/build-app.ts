@@ -14,7 +14,7 @@ import path from "node:path";
 import { appFolder, appNames, bundledModels, bundledPython, editionFile, type Edition } from "../install.ts";
 import { bundleIds, builtApp, editionFromArguments, putInPlace, repositoryRoot, runTests, trackedFiles, windowCode } from "./layout.ts";
 import { modelFolderRefusal } from "./model-folder.ts";
-import { addListener, setUsageDescriptions, speechSources } from "./speech-build.ts";
+import { addListener, setInfo, setUsageDescriptions, speechSources } from "./speech-build.ts";
 
 const placeholderPrefix = "/install";
 
@@ -55,10 +55,6 @@ function electronApp(): string {
 		run(process.execPath, [path.join(electronPackage, "install.js")]);
 	}
 	return electron;
-}
-
-function setInfo(plist: string, key: string, value: string): void {
-	run("plutil", ["-replace", key, "-string", value, plist]);
 }
 
 function makeWindowApp(edition: Edition, stagedApp: string): void {
