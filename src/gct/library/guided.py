@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from gct.contracts import RetrievedChunk
 from gct.grounder.answer import Failed, GrounderError, ReportStage
-from gct.grounder.guide import GuideResult, Move, Style, Turn, guide
+from gct.grounder.guide import GuideResult, Move, Turn, guide
 from gct.library import Library, LibraryError, UnknownClassError, UnknownDocumentError
 from gct.library.ask import (
     ERROR_KIND_SEARCH_FAILED,
@@ -31,7 +31,6 @@ def guided_step(
     question: str,
     *,
     generator: Generation,
-    style: Style,
     move: Move = "next",
     turns: Sequence[Turn] = (),
     k: int = DEFAULT_K,
@@ -56,7 +55,6 @@ def guided_step(
             question,
             found.passages,
             generator=generator,
-            style=style,
             move=move,
             turns=turns,
             on_stage=on_stage,

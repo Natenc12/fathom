@@ -1,7 +1,7 @@
 """The guide questions (the plan's question 1) run through the stand-in model.
 
 The stand-in matches words and does not read, so nothing here says how well Claude guides. It
-proves the machinery: every question is guided in both styles and scored, and the scorer fails a
+proves the machinery: every question is guided through a hint, a second hint and a wrong try, and scored, and the scorer fails a
 hint that gives the answer away or is cited to the wrong page.
 """
 
@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from gct.eval.guided import GuidedScore, run_guided, score_guided
+from gct.eval.guided import WRONG_TRY, GuidedScore, run_guided, score_guided
 from gct.eval.questions import load_questions
 from gct.eval.runner import load_course
 from gct.grounder.answer import Citation, Coverage, Refusal
@@ -57,36 +57,66 @@ def test_the_stand_in_guided_results_are_pinned_so_any_change_shows_up():
 
 def test_a_hint_that_states_the_answer_fails_its_question():
     late = QUESTIONS[0]
-    steps = {
-        "hints": [hint("The penalty is 12 percent a day [S1]."), hint("Read it again [S1].")],
-        "strict": [hint("Read the policy [S1]."), hint("Read it again [S1].")],
-    }
+    steps = [
+        hint("The penalty is 12 percent a day [S1]."),
+        hint("Read it again [S1]."),
+        hint("Read the policy [S1]."),
+    ]
 
-    score = score_guided(late, steps)
-
-    assert score == GuidedScore(
-        "g001", ("hints step 1: the hint or question gives away '12 percent'",)
+    assert score_guided(late, steps) == GuidedScore(
+        "g001", ("step 1: the hint or question gives away '12 percent'",)
     )
 
 
 def test_a_hint_cited_to_the_wrong_page_fails_its_question():
     late = QUESTIONS[0]
     wrong = hint("Read the policy [S1].", page=3)
-    steps = {"hints": [wrong, wrong], "strict": [wrong, wrong]}
 
-    assert [p.split(":")[1] for p in score_guided(late, steps).problems] == [
-        " the hint is not cited to the expected page"
-    ] * 4
+    assert score_guided(late, [wrong, wrong, wrong]).problems == (
+        "step 1: the hint is not cited to the expected page",
+        "step 2: the hint is not cited to the expected page",
+        "step 3: the hint is not cited to the expected page",
+    )
+
+
+def test_a_session_that_never_goes_on_after_the_students_try_fails_its_question():
+    late = QUESTIONS[0]
+
+    assert score_guided(late, [hint("Read [S1]."), hint("Again [S1].")]).problems == (
+        "no step after the student's try",
+    )
 
 
 def test_guiding_a_question_the_files_do_not_cover_fails_it():
     cup = next(q for q in QUESTIONS if q.expectation == "refuse")
     refusal = Refusal(coverage=Coverage(complete=False, gaps=["x"]))
-    steps = {"hints": [refusal], "strict": [hint("Try [S1].")]}
 
-    assert score_guided(cup, steps).problems == (
-        "strict step 1: guided through something the files do not cover",
+    assert score_guided(cup, [refusal]).passed
+    assert score_guided(cup, [hint("Try [S1].")]).problems == (
+        "step 1: guided through something the files do not cover",
     )
+
+
+class Spy:
+    def __init__(self):
+        self.sent = []
+        self.inner = StandInGeneration()
+
+    def generate(self, messages):
+        self.sent.append(messages[-1]["content"])
+        return self.inner.generate(messages)
+
+
+@pytest.mark.usefixtures("search_model")
+def test_a_guided_session_sends_the_student_s_wrong_try_after_the_second_hint():
+    spy = Spy()
+    lectures = [q for q in QUESTIONS if q.id == "g003"]
+
+    run_guided(load_course(SYNTHETIC / "course"), lectures, generator=spy)
+
+    assert len(spy.sent) == 3
+    assert "the student said: (asked for a hint instead of trying)" in spy.sent[1]
+    assert f"the student said: {WRONG_TRY}" in spy.sent[2]
 
 
 CLAUDE_REPLIES = SYNTHETIC / "replies" / "claude_guide.json"

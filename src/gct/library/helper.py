@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
 
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
-from gct.grounder.guide import MOVES, STYLES, GuideHint, Move, Style, Turn
+from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.library import cli, pictures
 from gct.library.ask import exchange
@@ -299,7 +299,6 @@ class Helper:
     def _guide(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         question = request.text("question").strip()
-        style: Style = "hints" if request.choice("style", STYLES) == "hints" else "strict"
         move: Move = "next" if request.choice("move", MOVES) == "next" else "hint"
         turns = request.turns("turns")
         with self._existing(notices) as library:
@@ -332,7 +331,6 @@ class Helper:
                 target.id,
                 question,
                 generator=model,
-                style=style,
                 move=move,
                 turns=turns,
                 on_stage=report,

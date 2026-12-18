@@ -69,7 +69,7 @@ function performOne(request: Request, reply: (message: Message) => void): void {
 			return;
 		case "guide":
 			askPaced(
-				() => tutor.guide(request.className, request.question, request.style, request.move, request.turns),
+				() => tutor.guide(request.className, request.question, request.move, request.turns),
 				reply,
 				realTimers(),
 				(view) => ({ kind: "guided", view }),

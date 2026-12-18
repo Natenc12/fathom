@@ -15,7 +15,6 @@ import type {
 	ConversationSummary,
 	ConversationView,
 	GuideMove,
-	GuideStyle,
 	GuideTurn,
 	GuideView,
 	ImportedFile,
@@ -536,14 +535,13 @@ export class LibraryCalls {
 	async guide(
 		className: string,
 		question: string,
-		style: GuideStyle,
 		move: GuideMove,
 		turns: GuideTurn[],
 		onStage: (stage: AskStage) => void = () => undefined,
 	): Promise<GuideView> {
 		const turnsAsked = turns.map(({ hint, question: asked, said }) => ({ hint, question: asked, said }));
 		return guideView(
-			await this.#helper.request({ op: "guide", class: className, question, style, move, turns: turnsAsked }, (progress) => {
+			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked }, (progress) => {
 				const stage = askStage(progress);
 				if (stage !== undefined) {
 					onStage(stage);

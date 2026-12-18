@@ -6,7 +6,6 @@ import {
 	channels,
 	type AskStage,
 	type GuideMove,
-	type GuideStyle,
 	type GuideTurn,
 	type ImportProgress,
 	type LookChoice,
@@ -113,10 +112,6 @@ function isTextList(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every(isText);
 }
 
-function isGuideStyle(value: unknown): value is GuideStyle {
-	return value === "hints" || value === "strict";
-}
-
 function isGuideMove(value: unknown): value is GuideMove {
 	return value === "next" || value === "hint";
 }
@@ -174,14 +169,14 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						}
 					})
 				: refused("A question needs a class name, the question, and a conversation number or null."),
-		[channels.guide]: (event, className, question, style, move, turns) =>
-			isText(className) && isText(question) && isGuideStyle(style) && isGuideMove(move) && isGuideTurns(turns)
-				? library.guide(className, question, style, move, turns, (stage) => {
+		[channels.guide]: (event, className, question, move, turns) =>
+			isText(className) && isText(question) && isGuideMove(move) && isGuideTurns(turns)
+				? library.guide(className, question, move, turns, (stage) => {
 						if (!event.sender.isDestroyed()) {
 							event.sender.send(channels.askStage, stage);
 						}
 					})
-				: refused("Guide me needs a class name, the question, a style, a move and the earlier steps."),
+				: refused("Guide me needs a class name, the question, a move and the earlier steps."),
 		[channels.showConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)
 				? library.showConversation(className, conversation)

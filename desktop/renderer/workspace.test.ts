@@ -638,7 +638,7 @@ test("failed state: the tutor stopping, a status call that finds trouble, or the
 	assert.deepEqual(withClass(view(ready), "banner"), []);
 });
 
-test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar is remembered in the page, and the mode menu offers Answer now and both ways of Guide me with their lines, the later modes shown as not ready", () => {
+test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar is remembered in the page, and the mode menu offers Answer now and Guide me with their lines, the later modes shown as not ready", () => {
 	const hidden = run(inHydrology, { kind: "sidebar" }).workspace;
 	assert.equal(view(hidden).attrs["data-sidebar"], "closed");
 	assert.equal(view(run(hidden, { kind: "sidebar" }).workspace).attrs["data-sidebar"], "open");
@@ -650,12 +650,11 @@ test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar
 		[
 			"Answer nowA cited answer from your files",
 			"Guide meHints first, full answer on request",
-			"Guide me, strictlyOnly hints, never the answer",
 			"Worked exampleSoonStep by step from a solved problem",
 			"Quiz meSoonQuestions checked against your pages",
 		],
 	);
-	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, undefined, undefined, "", ""]);
+	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, undefined, "", ""]);
 	assert.equal(items[0]?.attrs["aria-checked"], "true");
 	assert.deepEqual(withClass(view(run(menu, clicked(items[0])).workspace), "menu"), []);
 });
@@ -1083,9 +1082,7 @@ const baseFlowStep: GuideHint = {
 };
 const nextStep: GuideHint = { ...baseFlowStep, hint: "Now compare it with quick flow [1].", question: "Which one lasts through a dry week?", choices: ["Base flow", "Quick flow", "Neither"] };
 
-function inMode(mode: "hints" | "strict"): Workspace {
-	return run(inHydrology, { kind: "mode", mode }).workspace;
-}
+const inGuideMode = run(inHydrology, { kind: "mode", mode: "guide" }).workspace;
 
 function guideCard(now: Workspace): Node {
 	return only(withClass(view(now), "guide-card"));
@@ -1101,8 +1098,8 @@ function guideButtons(now: Workspace): string[] {
 	return withClass(guideCard(now), "acts").flatMap((row) => row.children.map(texts));
 }
 
-function started(mode: "hints" | "strict"): { workspace: Workspace; requests: Request[] } {
-	return ask(inMode(mode), "What is base flow?");
+function started(): { workspace: Workspace; requests: Request[] } {
+	return ask(inGuideMode, "What is base flow?");
 }
 
 test("Guide me (plan question 1): with Guide me chosen in the mode menu, the question box starts a guided session instead of an answer, and the card waits for the first hint", () => {
@@ -1114,13 +1111,13 @@ test("Guide me (plan question 1): with Guide me chosen in the mode menu, the que
 
 	const step = ask(chosen, "What is base flow?");
 
-	assert.deepEqual(step.requests, [{ call: "guide", className: given.hydrology, question: "What is base flow?", style: "hints", move: "next", turns: [] }]);
+	assert.deepEqual(step.requests, [{ call: "guide", className: given.hydrology, question: "What is base flow?", move: "next", turns: [] }]);
 	assert.match(texts(guideCard(step.workspace)), /Guide me: hints first/);
 	assert.equal(withClass(view(step.workspace), "pending").length, 0);
 });
 
 test("Guide me: a hint is cited to its page with a hover preview, one short question, and the choices as buttons, and Explain it to me waits until the student has tried", () => {
-	const shown = run(started("hints").workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const card = guideCard(shown);
 
 	assert.equal(texts(only(withClass(card, "hint"))), "Reread what the notes say about groundwater reaching the channel 1watershed-notes.pdf · page 3.");
@@ -1131,7 +1128,7 @@ test("Guide me: a hint is cited to its page with a hover preview, one short ques
 });
 
 test("Guide me: picking a choice sends it as the student's try with every earlier step, and after a try Explain it to me asks the ordinary cited answer to the first question and ends the session", () => {
-	const shown = run(started("hints").workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const picked = run(shown, clicked(choiceAt(shown, 1)));
 
 	assert.deepEqual(picked.requests, [
@@ -1139,7 +1136,6 @@ test("Guide me: picking a choice sends it as the student's try with every earlie
 			call: "guide",
 			className: given.hydrology,
 			question: "What is base flow?",
-			style: "hints",
 			move: "next",
 			turns: [{ hint: baseFlowStep.hint, question: baseFlowStep.question, said: "Last night's rain" }],
 		},
@@ -1155,41 +1151,64 @@ test("Guide me: picking a choice sends it as the student's try with every earlie
 });
 
 test("Guide me: free text typed while a hint waits is the student's try, not a new question", () => {
-	const shown = run(started("hints").workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 
 	const typed = ask(shown, "Is it water from underground?");
 
 	assert.deepEqual(typed.requests.map((request) => (request.call === "guide" ? [request.move, request.turns.at(-1)?.said] : request.call)), [["next", "Is it water from underground?"]]);
 });
 
-test("Strict Socratic: the card offers Another hint and never the answer, even after the student has tried, and a hint request goes with the unanswered step", () => {
-	const shown = run(started("strict").workspace, { kind: "guided", view: baseFlowStep }).workspace;
-	const tried = run(shown, clicked(choiceAt(shown, 0)), { kind: "guided", view: nextStep }).workspace;
-
-	assert.deepEqual(guideButtons(tried), ["Another hint", "Stop guiding"]);
-	assert.match(texts(guideCard(tried)), /Guide me, strictly: hints only/);
-	assert.deepEqual(run(tried, { kind: "explain" }).requests, []);
-
-	const another = run(tried, clicked(button(guideCard(tried), "Another hint")));
-	assert.deepEqual(another.requests.map((request) => (request.call === "guide" ? [request.style, request.move, request.turns.at(-1)?.said] : request.call)), [["strict", "hint", null]]);
-});
-
-test("Guide me through this: under every answer it starts a guided session on that answer's question, hints first unless strict is chosen", () => {
+test("Guide me through this: under every answer it starts a guided session on that answer's question", () => {
 	const answered = afterAnswers(given.grounded);
 	const guideButton = labelled(view(answered), "Guide me through this question");
 
-	assert.deepEqual(run(answered, clicked(guideButton)).requests, [{ call: "guide", className: given.hydrology, question: "What is base flow?", style: "hints", move: "next", turns: [] }]);
-	const strict = run(answered, { kind: "mode", mode: "strict" }).workspace;
-	const strictRequest = run(strict, clicked(labelled(view(strict), "Guide me through this question"))).requests[0];
-	assert.equal(strictRequest?.call === "guide" ? strictRequest.style : undefined, "strict");
+	assert.deepEqual(run(answered, clicked(guideButton)).requests, [{ call: "guide", className: given.hydrology, question: "What is base flow?", move: "next", turns: [] }]);
+});
+
+test("Guide me through this: once the student has tried, Explain it to me ends the session and leaves the answer already shown, with no second ask", () => {
+	const answered = afterAnswers(given.grounded);
+	const begun = run(answered, clicked(labelled(view(answered), "Guide me through this question")), { kind: "guided", view: baseFlowStep }).workspace;
+	const tried = run(begun, clicked(choiceAt(begun, 0)), { kind: "guided", view: nextStep }).workspace;
+
+	const explained = run(tried, clicked(button(guideCard(tried), "Explain it to me")));
+
+	assert.deepEqual(explained.requests, []);
+	assert.equal(withClass(view(explained.workspace), "guide-card").length, 0);
+	assert.equal(withClass(view(explained.workspace), "answer").length, withClass(view(answered), "answer").length);
+});
+
+test("Guide me: Stop guiding is not offered while a step is loading, and a stop that arrives then changes nothing", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const loading = run(shown, clicked(choiceAt(shown, 0))).workspace;
+
+	assert.equal(button(guideCard(loading), "Stop guiding").attrs["disabled"], "");
+	assert.equal(run(loading, { kind: "stopGuide" }).workspace, loading);
+	const arrived = run(loading, { kind: "guided", view: nextStep }).workspace;
+	assert.equal(withClass(view(arrived), "guide-card").length, 1);
+});
+
+test("Guide me: the waiting line says a hint is being written or checked, not an answer", () => {
+	const writing = run(started().workspace, { kind: "stage", stage: { stage: "writing" } }).workspace;
+	assert.match(texts(guideCard(writing)), /Writing a hint…/);
+	const checking = run(started().workspace, { kind: "stage", stage: { stage: "checking", citations: 1 } }).workspace;
+	assert.match(texts(guideCard(checking)), /Checking the hint…/);
+});
+
+test("Guide me: a question put to the palette is an ordinary ask that ends the class's guide, while the composer keeps sending tries", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+
+	const palette = run(shown, { kind: "askIn", className: given.hydrology, question: "What is a watershed?" });
+
+	assert.deepEqual(palette.requests, [{ call: "ask", className: given.hydrology, question: "What is a watershed?", conversation: null }]);
+	assert.equal(withClass(view(palette.workspace), "guide-card").length, 0);
 });
 
 test("Guide me: a question the files do not cover ends with their gaps and no choices, and a failed step keeps the last hint with the reason", () => {
-	const refused = run(started("hints").workspace, { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["volcanoes"] } }).workspace;
+	const refused = run(started().workspace, { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["volcanoes"] } }).workspace;
 	assert.match(texts(guideCard(refused)), /nothing to guide you through/);
 	assert.equal(withClass(guideCard(refused), "choice").length, 0);
 
-	const shown = run(started("hints").workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const failed = run(shown, clicked(choiceAt(shown, 0)), { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
 	assert.match(texts(guideCard(failed)), /Claude is busy\./);
 	assert.equal(withClass(guideCard(failed), "choice").length, 2);

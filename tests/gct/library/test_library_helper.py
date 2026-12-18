@@ -957,7 +957,7 @@ def test_a_guide_step_is_a_cited_hint_with_one_question_and_choices_and_saves_no
     result(helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])[1])
 
     progress, reply = helper.request(
-        "guide", **HYDROLOGY, question="What is base flow?", style="hints", move="next", turns=[]
+        "guide", **HYDROLOGY, question="What is base flow?", move="next", turns=[]
     )
 
     step = result(reply)
@@ -989,9 +989,7 @@ def test_a_guide_step_for_something_the_files_do_not_cover_is_a_refusal_with_its
     result(helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])[1])
 
     step = result(
-        helper.request(
-            "guide", **HYDROLOGY, question="Who won the cup?", style="strict", move="next", turns=[]
-        )[1]
+        helper.request("guide", **HYDROLOGY, question="Who won the cup?", move="next", turns=[])[1]
     )
 
     assert step["shown"] == "refusal"
@@ -1002,12 +1000,11 @@ def test_a_guide_step_for_something_the_files_do_not_cover_is_a_refusal_with_its
 @pytest.mark.parametrize(
     "fields",
     [
-        {"style": "gentle", "move": "next", "turns": []},
-        {"style": "hints", "move": "skip", "turns": []},
-        {"style": "hints", "move": "next", "turns": [{"hint": "h"}]},
+        {"move": "skip", "turns": []},
+        {"move": "next", "turns": [{"hint": "h"}]},
     ],
 )
-def test_a_guide_request_with_an_unknown_style_move_or_unfinished_step_is_refused(start, fields):
+def test_a_guide_request_with_an_unknown_move_or_unfinished_step_is_refused(start, fields):
     helper = start()
     result(helper.request("add-class", name="Hydrology")[1])
 

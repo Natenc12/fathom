@@ -35,7 +35,10 @@ SETUPS = {
     "standin": setup_of(StandInGeneration()),
     "claude": setup_of(ClaudeGeneration(model=DEFAULT_MODEL)),
 }
-RECORDINGS = sorted(p for p in REPLIES.glob("*.json") if not p.stem.endswith("_guide"))
+SETUPS["standin_guide"] = SETUPS["standin"]
+SETUPS["claude_guide"] = SETUPS["claude"]
+RECORDINGS = sorted(REPLIES.glob("*.json"))
+EXAM_RECORDINGS = [path for path in RECORDINGS if not path.stem.endswith("_guide")]
 pytestmark = pytest.mark.usefixtures("search_model")
 
 RE_RECORD = (
@@ -68,7 +71,7 @@ def test_every_recording_file_is_one_the_merge_check_knows_how_to_replay():
     assert {path.stem for path in RECORDINGS} <= set(SETUPS)
 
 
-@pytest.mark.parametrize("path", RECORDINGS, ids=[path.stem for path in RECORDINGS])
+@pytest.mark.parametrize("path", EXAM_RECORDINGS, ids=[path.stem for path in EXAM_RECORDINGS])
 def test_the_committed_recording_replays_every_question_with_no_model(path):
     recording = Recording.read(path)
 

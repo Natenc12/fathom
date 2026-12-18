@@ -274,7 +274,7 @@ function copyRow(now: Workspace, className: string, index: number, reply: SavedR
 		return false;
 	}
 	const done = now.copied?.className === className && now.copied.conversation === talkOf(now, className).conversation && now.copied.reply === index;
-	const guide = press("Guide me through this", { kind: "guideStart", question: reply.understoodAs ?? reply.question }, { class: "guide-through", "aria-label": "Guide me through this question", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("guide", 13), "Guide me through this");
+	const guide = press("Guide me through this", { kind: "guideStart", question: reply.understoodAs ?? reply.question, fromAnswer: true }, { class: "guide-through", "aria-label": "Guide me through this question", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("guide", 13), "Guide me through this");
 	return h("div", { class: "acts", "aria-live": "polite" }, press(done ? "Copied" : "Copy", { kind: "copy", reply: index }, { "aria-label": "Copy answer" }, icon(done ? "check" : "copy", 13), done ? "Copied" : "Copy"), guide);
 }
 
@@ -311,8 +311,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 
 const modes: { mode: Mode | undefined; name: string; line: string; icon: IconName }[] = [
 	{ mode: "answer", name: "Answer now", line: "A cited answer from your files", icon: "ask" },
-	{ mode: "hints", name: "Guide me", line: "Hints first, full answer on request", icon: "guide" },
-	{ mode: "strict", name: "Guide me, strictly", line: "Only hints, never the answer", icon: "guide" },
+	{ mode: "guide", name: "Guide me", line: "Hints first, full answer on request", icon: "guide" },
 	{ mode: undefined, name: "Worked example", line: "Step by step from a solved problem", icon: "example" },
 	{ mode: undefined, name: "Quiz me", line: "Questions checked against your pages", icon: "quiz" },
 ];
@@ -368,7 +367,7 @@ function composer(now: Workspace, className: string): Node {
 			{ class: "composer" },
 			h("div", { class: "box" }, field, suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")), h("div", { class: "box-row" }, mode, send)),
 		),
-		{ submit: (fields) => ({ kind: "ask", question: fields["question"] ?? "" }) },
+		{ submit: (fields) => ({ kind: "send", question: fields["question"] ?? "" }) },
 	);
 }
 
@@ -380,24 +379,23 @@ function choiceButtons(now: Workspace, className: string, step: GuideHint): Node
 function guideCard(now: Workspace, className: string, guided: Guided): Node {
 	const { step } = guided;
 	const asking = now.asking?.className === className && now.asking.guide === true;
-	const strict = guided.style === "strict";
 	const earlier = guided.done.filter((turn) => turn.said !== null);
 	const actions: Child[] = [];
 	if (step !== undefined) {
-		actions.push(press(strict ? "Another hint" : "Give me a hint", { kind: "anotherHint" }, { class: "guide-act", ...(asking ? { disabled: "" } : {}) }));
-		if (!strict && triedOnce(guided)) {
+		actions.push(press("Give me a hint", { kind: "anotherHint" }, { class: "guide-act", ...(asking ? { disabled: "" } : {}) }));
+		if (triedOnce(guided)) {
 			actions.push(press("Explain it to me", { kind: "explain" }, { class: "guide-act primary", ...(asking ? { disabled: "" } : {}) }));
 		}
 	}
-	actions.push(press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet" }));
+	actions.push(press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) }));
 	return h(
 		"li",
 		{ class: "reply guide", "data-reply": "guide" },
 		h("p", { class: "question" }, guided.question),
 		h(
 			"article",
-			{ class: "answer guide-card", "aria-label": strict ? "Guide me, strictly" : "Guide me", "data-enter": `guide-${className}-${String(guided.done.length)}-${guided.question}` },
-			h("p", { class: "heading guide-mode" }, strict ? "Guide me, strictly: hints only" : "Guide me: hints first"),
+			{ class: "answer guide-card", "aria-label": "Guide me", "data-enter": `guide-${className}-${String(guided.done.length)}-${guided.question}` },
+			h("p", { class: "heading guide-mode" }, "Guide me: hints first"),
 			earlier.length > 0 && h("ol", { class: "tries" }, ...earlier.map((turn) => h("li", { class: "muted" }, `You tried: ${turn.said ?? ""}`))),
 			step !== undefined && h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -1)),
 			step !== undefined && h("p", { class: "guide-question" }, step.question),

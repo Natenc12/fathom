@@ -91,7 +91,6 @@ export type AskView =
 	  }
 	| Trouble;
 
-export type GuideStyle = "hints" | "strict";
 
 export type GuideMove = "next" | "hint";
 
@@ -194,7 +193,6 @@ export interface TutorBridge {
 	guide: (
 		className: string,
 		question: string,
-		style: GuideStyle,
 		move: GuideMove,
 		turns: GuideTurn[],
 	) => Promise<GuideView>;

@@ -73,8 +73,8 @@ const bridge: TutorBridge = {
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
 	ask: (className, question, conversation) =>
 		ipcRenderer.invoke(ask, className, question, conversation) as Promise<AskView>,
-	guide: (className, question, style, move, turns) =>
-		ipcRenderer.invoke(guide, className, question, style, move, turns) as Promise<GuideView>,
+	guide: (className, question, move, turns) =>
+		ipcRenderer.invoke(guide, className, question, move, turns) as Promise<GuideView>,
 	showConversation: (className, conversation) =>
 		ipcRenderer.invoke(showConversation, className, conversation) as Promise<ConversationView>,
 	openSource: (className, passageId) =>

@@ -112,7 +112,7 @@ def record(*, stand_in: bool, again: bool, guide: bool = False) -> int:
         print("  Model:     the free stand-in, which matches words and costs nothing.")
     else:
         print("  Model:     Claude, on this Mac's Claude login. This uses your Claude plan:")
-        minutes = max(1, round(len(to_ask) * SECONDS_PER_QUESTION * (4 if guide else 1) / 60))
+        minutes = max(1, round(len(to_ask) * SECONDS_PER_QUESTION * (3 if guide else 1) / 60))
         print(f"             about {minutes} minutes for these questions.")
     print(f"  Saves to:  {shown_draft}, after every question.")
     print(f"             {shown} is written only once all {len(questions)} are recorded.")

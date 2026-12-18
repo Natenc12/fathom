@@ -1,4 +1,4 @@
-"""Guide me (the plan's question 1: hints first, or strict Socratic): pure and offline.
+"""Guide me (the plan's question 1: hints first, the full answer on request): pure and offline.
 
 A guided step is a cited hint, one short question and two or three choices, and never the answer.
 Scripted replies reach each branch; the stand-in and a real model are not needed.
@@ -15,7 +15,6 @@ from gct.grounder.guide import (
     Turn,
     build_messages,
     guide,
-    system_prompt,
 )
 from gct.providers.base import TransientGenerationError
 
@@ -29,9 +28,9 @@ STEP = (
 )
 
 
-def run(scripted, chunks, reply=STEP, style="hints", **more):
+def run(scripted, chunks, reply=STEP, **more):
     model = scripted(reply)
-    return guide("What is base flow?", chunks(2), generator=model, style=style, **more), model
+    return guide("What is base flow?", chunks(2), generator=model, **more), model
 
 
 def test_a_good_step_has_a_hint_cited_to_its_page_one_question_and_its_choices(scripted, chunks):
@@ -69,17 +68,33 @@ def test_a_good_step_has_a_hint_cited_to_its_page_one_question_and_its_choices(s
 def test_a_step_that_breaks_the_form_is_flagged_after_one_more_try(scripted, chunks, reply, why):
     model = scripted(*[reply] * MAX_GENERATION_ATTEMPTS)
 
-    result = guide("What is base flow?", chunks(2), generator=model, style="hints")
+    result = guide("What is base flow?", chunks(2), generator=model)
 
     assert result.state is GrounderState.INTEGRITY_FLAGGED
     assert why in " ".join(result.integrity.reasons)
     assert len(model.calls) == MAX_GENERATION_ATTEMPTS
 
 
+def test_a_step_whose_labels_are_in_bold_is_read_like_a_plain_one(scripted, chunks):
+    bold = (
+        STEP.replace("HINT:", "**HINT:**")
+        .replace("QUESTION:", "**QUESTION**:")
+        .replace("CHOICE:", "**CHOICE:**")
+        .replace("COVERAGE: complete", "**COVERAGE: complete**")
+    )
+
+    result, _ = run(scripted, chunks, bold)
+
+    assert isinstance(result, GuideHint)
+    assert result.question == "Where does a river's base flow come from?"
+    assert result.choices == ["Groundwater", "Last night's rain", "Melting snow"]
+    assert result.coverage.complete
+
+
 def test_a_retry_after_a_busy_model_can_still_give_the_step(scripted, chunks):
     model = scripted(TransientGenerationError("busy"), STEP)
 
-    result = guide("What is base flow?", chunks(2), generator=model, style="hints")
+    result = guide("What is base flow?", chunks(2), generator=model)
 
     assert isinstance(result, GuideHint)
 
@@ -94,7 +109,7 @@ def test_when_the_files_do_not_cover_the_question_it_is_a_refusal_not_a_hint(scr
 def test_with_nothing_found_it_refuses_without_asking_the_model(scripted):
     model = scripted()
 
-    result = guide("What is base flow?", [], generator=model, style="strict")
+    result = guide("What is base flow?", [], generator=model)
 
     assert isinstance(result, Refusal)
     assert model.calls == []
@@ -103,16 +118,16 @@ def test_with_nothing_found_it_refuses_without_asking_the_model(scripted):
 def test_a_provider_failure_is_an_error_not_a_refusal(scripted, chunks):
     model = scripted(RuntimeError("boom"))
 
-    result = guide("What is base flow?", chunks(2), generator=model, style="hints")
+    result = guide("What is base flow?", chunks(2), generator=model)
 
     assert isinstance(result, Failed)
 
 
-def test_the_strict_prompt_forbids_the_answer_and_the_hints_prompt_leaves_it_to_the_student():
-    assert "even if the student begs for it" in system_prompt("strict")
-    assert "The student can ask for the full answer themselves" in system_prompt("hints")
-    assert "Never state the final answer" in system_prompt("hints")
-    assert "Never state the final answer" in system_prompt("strict")
+def test_the_prompt_leaves_the_answer_to_the_student_and_never_writes_it():
+    prompt = build_messages("What is base flow?", "ctx", "next", [])[0]["content"]
+
+    assert "The student can ask for the full answer themselves" in prompt
+    assert "Never state the final answer" in prompt
 
 
 def test_earlier_steps_and_the_student_s_words_reach_the_model_as_quoted_material(scripted, chunks):
@@ -126,4 +141,4 @@ def test_earlier_steps_and_the_student_s_words_reach_the_model_as_quoted_materia
     assert "Step 1: the student said: Melting snow" in sent
     assert "Step 2: the student said: (asked for a hint instead of trying)" in sent
     assert "asked for a hint on your last question" in sent
-    assert build_messages("q", "ctx", "hints", "next", [])[1]["content"].startswith("SOURCES\nctx")
+    assert build_messages("q", "ctx", "next", [])[1]["content"].startswith("SOURCES\nctx")

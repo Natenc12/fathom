@@ -33,7 +33,6 @@ export type {
 	ConversationView,
 	GuideHint,
 	GuideMove,
-	GuideStyle,
 	GuideTurn,
 	GuideView,
 	ImportedFile,

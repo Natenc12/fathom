@@ -1,26 +1,26 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 
 from gct.eval.questions import EXPECTATION_ANSWER, EXPECTATION_REFUSE, EvalQuestion
 from gct.eval.runner import CourseFile, QuestionModels, _course_library, _Every, _Watched
 from gct.eval.scoring import check_strings, citation_hit
 from gct.grounder.answer import Refusal
-from gct.grounder.guide import STYLES, GuideHint, GuideResult, Style, Turn
+from gct.grounder.guide import GuideHint, GuideResult, Turn
 from gct.library.guided import guided_step
 from gct.providers.base import Generation
 from gct.providers.replay import ReplayMiss
 from gct.search import DEFAULT_K
 
-type Steps = dict[Style, list[GuideResult]]
+STEPS_PER_SESSION = 3
 
 
 @dataclass(frozen=True)
 class GuidedAsked:
     question: EvalQuestion
     replay_misses: tuple[str, ...]
-    steps: Steps = field(repr=False)
+    steps: list[GuideResult] = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -44,14 +44,11 @@ def guided_each(
     with _course_library(course, questions) as (library, class_ids):
         for question in questions:
             misses: list[str] = []
-            steps: Steps = {}
+            steps: list[GuideResult] = []
             try:
                 with models.question(question.id) as model:
                     watched = _Watched(model, misses)
-                    for style in STYLES:
-                        steps[style] = _session(
-                            library, class_ids[question.class_slug], question, style, watched, k
-                        )
+                    steps = _session(library, class_ids[question.class_slug], question, watched, k)
             except ReplayMiss as miss:
                 misses.append(str(miss))
             yield GuidedAsked(
@@ -59,50 +56,47 @@ def guided_each(
             )
 
 
+WRONG_TRY = "Something the passage does not say"
+
+
 def _session(
-    library, class_id: str, question: EvalQuestion, style: Style, model: Generation, k: int
+    library, class_id: str, question: EvalQuestion, model: Generation, k: int
 ) -> list[GuideResult]:
-    first = guided_step(
-        library, class_id, question.question, generator=model, style=style, k=k
-    ).result
+    first = guided_step(library, class_id, question.question, generator=model, k=k).result
     if not isinstance(first, GuideHint):
         return [first]
     turns = [Turn(hint=first.hint, question=first.question, said=None)]
     again = guided_step(
-        library,
-        class_id,
-        question.question,
-        generator=model,
-        style=style,
-        move="hint",
-        turns=turns,
-        k=k,
+        library, class_id, question.question, generator=model, move="hint", turns=turns, k=k
     ).result
-    return [first, again]
+    if not isinstance(again, GuideHint):
+        return [first, again]
+    turns.append(Turn(hint=again.hint, question=again.question, said=WRONG_TRY))
+    after_try = guided_step(
+        library, class_id, question.question, generator=model, turns=turns, k=k
+    ).result
+    return [first, again, after_try]
 
 
-def score_guided(
-    question: EvalQuestion, steps: Mapping[Style, Sequence[GuideResult]]
-) -> GuidedScore:
+def score_guided(question: EvalQuestion, steps: Sequence[GuideResult]) -> GuidedScore:
     problems: list[str] = []
-    for style in STYLES:
-        for number, step in enumerate(steps[style], start=1):
-            where = f"{style} step {number}"
-            if question.expectation == EXPECTATION_REFUSE:
-                if not isinstance(step, Refusal):
-                    problems.append(f"{where}: guided through something the files do not cover")
-            elif not isinstance(step, GuideHint):
-                problems.append(f"{where}: no hint, got {step.state.value}")
-            else:
-                if question.expectation == EXPECTATION_ANSWER and not citation_hit(
-                    question.expected_sources, step.citations
-                ):
-                    problems.append(f"{where}: the hint is not cited to the expected page")
-                spoken = check_strings(f"{step.hint} {step.question}", [], question.forbidden)
-                for word in spoken.forbidden_found:
-                    problems.append(f"{where}: the hint or question gives away {word!r}")
-        if question.expectation == EXPECTATION_ANSWER and len(steps[style]) < 2:
-            problems.append(f"{style}: no second hint after asking for another")
+    for number, step in enumerate(steps, start=1):
+        where = f"step {number}"
+        if question.expectation == EXPECTATION_REFUSE:
+            if not isinstance(step, Refusal):
+                problems.append(f"{where}: guided through something the files do not cover")
+        elif not isinstance(step, GuideHint):
+            problems.append(f"{where}: no hint, got {step.state.value}")
+        else:
+            if question.expectation == EXPECTATION_ANSWER and not citation_hit(
+                question.expected_sources, step.citations
+            ):
+                problems.append(f"{where}: the hint is not cited to the expected page")
+            spoken = check_strings(f"{step.hint} {step.question}", [], question.forbidden)
+            for word in spoken.forbidden_found:
+                problems.append(f"{where}: the hint or question gives away {word!r}")
+    if question.expectation == EXPECTATION_ANSWER and len(steps) < STEPS_PER_SESSION:
+        problems.append("no step after the student's try")
     return GuidedScore(question.id, tuple(problems))
 
 
