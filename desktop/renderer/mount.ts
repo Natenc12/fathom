@@ -250,8 +250,8 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	const focusQuestion = (): void => {
 		root.querySelector('[name="question"]')?.focus({ preventScroll: true });
 	};
-	const focusWhatOpened = (): void => {
-		const target = root.querySelector("[data-autofocus]") ?? root.querySelector("[data-return]");
+	const focusWhatOpened = (returning: boolean): void => {
+		const target = root.querySelector("[data-autofocus]") ?? (returning ? root.querySelector("[data-return]") : null);
 		if (target === null) {
 			focusQuestion();
 		} else {
@@ -270,9 +270,17 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "making":
 			root.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
 			return undefined;
-		case "command":
+		case "command": {
+			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
+			if (opens) {
+				focusWhatOpened(message.command === "back");
+			} else {
+				focusQuestion();
+			}
+			return undefined;
+		}
 		case "choose":
-			focusWhatOpened();
+			focusWhatOpened(false);
 			return undefined;
 		case "fresh":
 		case "pick":
@@ -306,7 +314,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 		if (step.workspace !== now) {
 			const before = now;
 			now = step.workspace;
-			const slides = (before.reading !== undefined) !== (now.reading !== undefined);
+			const slides = message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
 			const page = root.ownerDocument;
 			const redraw = (): void => {
 				owed = draw(root, now, dispatch, message, owed, seen, clock);

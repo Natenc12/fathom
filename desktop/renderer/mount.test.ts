@@ -91,6 +91,11 @@ class FakeElement {
 
 class FakeDocument {
 	activeElement: FakeElement | null = null;
+	slides = 0;
+	startViewTransition(change: () => void): void {
+		this.slides++;
+		change();
+	}
 	createElement(tag: string): FakeElement {
 		return new FakeElement(this, tag);
 	}
@@ -141,4 +146,40 @@ test("motion (brief): a tab label opened by a click animates from its start, and
 	const keyboard = started();
 	keyboard.dispatch({ kind: "command", command: "tab-files" });
 	assert.ok(delay(keyboard.root) <= -60_000 + 1);
+});
+
+function readingSource(): ReturnType<typeof started> {
+	const open = started();
+	open.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	const cite = open.root.querySelectorAll("button").find((each) => each.getAttribute("class")?.split(" ").includes("cite") === true);
+	assert.ok(cite);
+	open.dispatch({ kind: "open", reply: 0, citation: given.notesPage3 });
+	open.dispatch({ kind: "source", view: given.page3 });
+	return open;
+}
+
+test("menu commands (review): Focus the question box goes to the question box after coming back from a source and while the class name field is open", () => {
+	const open = readingSource();
+	open.dispatch({ kind: "back" });
+	open.dispatch({ kind: "command", command: "focus-question" });
+	assert.equal(focused(open.root)?.getAttribute("name"), "question");
+
+	open.dispatch({ kind: "command", command: "new-class" });
+	assert.equal(focused(open.root)?.getAttribute("name"), "name");
+	open.dispatch({ kind: "command", command: "focus-question" });
+	assert.equal(focused(open.root)?.getAttribute("name"), "question");
+});
+
+test("motion (brief): closing the source panel slides on a click and does not on a menu shortcut", () => {
+	const clicked = readingSource();
+	const page = clicked.root.ownerDocument;
+	const opened = page.slides;
+	assert.equal(opened, 1);
+	clicked.dispatch({ kind: "back" });
+	assert.equal(page.slides, 2);
+
+	const keyboard = readingSource();
+	const before = keyboard.root.ownerDocument.slides;
+	keyboard.dispatch({ kind: "command", command: "back" });
+	assert.equal(keyboard.root.ownerDocument.slides, before);
 });
