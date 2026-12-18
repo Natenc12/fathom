@@ -988,6 +988,11 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 		talks: rekey(now.talks),
 		lists: Object.fromEntries(Object.entries(now.lists).filter(([key]) => key !== from)),
 		peeks,
+		maps: rekey(now.maps),
+		topics: rekey(now.topics),
+		thumbs: Object.fromEntries(
+			Object.entries(now.thumbs).map(([key, value]) => [key.startsWith(`${from}\u0000`) ? `${to}${key.slice(from.length)}` : key, value]),
+		),
 		importing: place(now.importing),
 		asking: place(now.asking),
 		failedAsk: place(now.failedAsk),
@@ -1689,7 +1694,8 @@ function apply(now: Workspace, message: Message): Step {
 			const renamed = remapped({ ...now, renaming: undefined }, from, view.name);
 			const classes = renamed.classes?.shown === "classes" ? { ...renamed.classes, classes: renamed.classes.classes.map((each) => (each.name === from ? { ...each, name: view.name } : each)) } : renamed.classes;
 			const step = listMissing({ ...renamed, classes });
-			return { workspace: step.workspace, requests: [...(step.requests ?? []), { call: "listClasses" }] };
+			const mapped = renamed.tab === "map" && renamed.chosen === view.name ? mapping(step.workspace, view.name) : { workspace: step.workspace };
+			return { workspace: mapped.workspace, requests: [...(step.requests ?? []), ...(mapped.requests ?? []), { call: "listClasses" }] };
 		}
 		case "renamed-chat": {
 			const { view, className } = message;

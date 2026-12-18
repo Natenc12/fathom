@@ -1932,3 +1932,23 @@ test("file covers (approved preview): a PDF is a portrait sheet and a slide file
 	assert.deepEqual(withClass(tree, "cover-text").map(texts), ["Rain that does not soak in runs over the surface to a stream."]);
 	assert.deepEqual(withClass(tree, "cover-page").map((each) => each.attrs["class"]), ["cover-page pages", "cover-page slides"]);
 });
+
+test("map (review): renaming the class on the Map tab keeps its map, its chosen topic and its pictures under the new name and asks for the map again", () => {
+	const onTopic = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Infiltration"))).workspace;
+	const chosenId = onTopic.topics[given.hydrology];
+	assert.ok(chosenId);
+	const withPicture = run(onTopic, { kind: "thumbed", view: { shown: "thumbnails", className: given.hydrology, file: "watershed-notes.pdf", thumbnails: [{ page: 1, width: 4, height: 3, src: "data:image/webp;base64,AAAA" }] } }).workspace;
+
+	const renaming = run(withPicture, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
+	const done = run(renaming.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } });
+
+	assert.equal(done.workspace.chosen, "Rivers");
+	assert.equal(done.workspace.tab, "map");
+	assert.equal(done.workspace.topics["Rivers"], chosenId);
+	assert.equal(done.workspace.topics[given.hydrology], undefined);
+	assert.equal(done.workspace.maps[given.hydrology], undefined);
+	assert.notEqual(done.workspace.maps["Rivers"]?.view, undefined);
+	assert.ok(Object.keys(done.workspace.thumbs).every((key) => key.startsWith("Rivers\u0000")) && Object.keys(done.workspace.thumbs).length > 0);
+	assert.deepEqual(done.requests.filter((each) => each.call === "courseMap"), [{ call: "courseMap", className: "Rivers", ticket: 2 }]);
+	assert.equal(withClass(view(done.workspace), "topic-row").length > 0, true);
+});
