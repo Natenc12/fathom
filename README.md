@@ -25,14 +25,14 @@ In the app you can:
 
 - make a class, add PDF and PowerPoint files, and watch each one being read;
 - ask a question about a class. A follow-up joins the same saved conversation.
-- start on Home, which lists the review questions due today across your classes;
+- start on Home, which shows how many review questions are due today across your classes, with a Review button to open them;
 - keep each class's files on its Files screen;
 - answer the questions due today on the Review tab, and see how each class is doing;
 - open the Map tab for the course map: the topics of your files, in course order, with the pages that cover each;
 - under each answer, press Add to Review to add a question about it to Review, or Where this sits to see its topic on the map;
 - under each answer, press Guide me through this for hints first and the full answer on request;
-- ask in one of three modes: Guide me (hints first, full answer on request), Worked example (a step-by-step solved problem from your files), or Quiz me (questions checked against your pages);
-- press Practice problem under an answer for a problem Claude makes up. It is always labelled "Made up by Claude, not from your files".
+- ask in one of four modes: Answer now (the default, a cited answer from your files), Guide me (hints first, full answer on request), Worked example (a step-by-step solved problem from your files), or Quiz me (questions checked against your pages);
+- under a worked example, press Practice problem for a problem Claude makes up. It is always labelled "Made up by Claude, not from your files".
 - open the page or slide a citation number points to, with the passage marked;
 - see each class's saved chats in the sidebar, newest first, and start a new one with + beside the class;
 - copy an answer with its sources, using the Copy button;
@@ -100,6 +100,11 @@ uv run python tools/type_escapes.py --base "$(git merge-base origin/main HEAD)"
 uv run python tools/drive.py      # the whole tutor on the stand-in model and a throwaway library
 uv run pytest -m "not live"       # `live` tests call Claude on your login; run them only by hand
 npm ci && npm run check           # the desktop code: tsc, eslint and the node tests in checks/
+```
+
+The clean-build check is not one of the checks CI runs. It builds the whole app twice, so it needs a Mac and a network connection, and you run it by hand:
+
+```sh
 node checks/run-tests.ts desktop/packaging/clean-build.ts   # builds both app copies from a fresh clone, then moves them
 ```
 
