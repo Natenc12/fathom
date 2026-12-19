@@ -13,6 +13,7 @@ export const browserRequired = process.env["FATHOM_REQUIRE_BROWSER"] === "1";
 
 const rendererFolder = path.resolve(import.meta.dirname, "../../desktop/renderer");
 const bridgeFile = path.join(import.meta.dirname, "bridge.ts");
+const commandTimeoutMs = 15_000;
 const pageScript = '<script type="module" src="page.ts"></script>';
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
@@ -143,6 +144,12 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 		served.close();
 	};
 	let socket: WebSocket | undefined;
+	const pendingReplies = new Map<number, (message: Reply) => void>();
+	const settle = (message: Reply): void => {
+		const pending = pendingReplies.get(message.id ?? -1);
+		pendingReplies.delete(message.id ?? -1);
+		pending?.(message);
+	};
 	try {
 		const portFile = path.join(profile, "DevToolsActivePort");
 		for (let i = 0; i < 200 && !existsSync(portFile); i++) await wait(50);
@@ -154,25 +161,37 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 		}
 		const connected = new WebSocket(target.webSocketDebuggerUrl);
 		socket = connected;
-		await new Promise((done) => {
+		await new Promise((done, fail) => {
+			const timer = setTimeout(() => {
+				fail(new Error("Chrome did not accept the debugging connection within 15 seconds"));
+			}, commandTimeoutMs);
 			connected.addEventListener("open", () => {
+				clearTimeout(timer);
 				done(undefined);
 			});
+			connected.addEventListener("error", () => {
+				clearTimeout(timer);
+				fail(new Error("the debugging connection to Chrome failed"));
+			});
 		});
-
-		let nextId = 0;
-		const pending = new Map<number, (message: Reply) => void>();
 		connected.addEventListener("message", (event) => {
 			const message = JSON.parse(String(event.data)) as Reply;
-			if (message.id !== undefined) {
-				pending.get(message.id)?.(message);
-				pending.delete(message.id);
+			settle(message);
+		});
+		connected.addEventListener("close", () => {
+			for (const [id] of pendingReplies) {
+				settle({ id, error: { message: "Chrome closed the debugging connection" } });
 			}
 		});
+		let nextId = 0;
 		const send: Send = (method, params = {}) =>
 			new Promise((done, fail) => {
 				const id = ++nextId;
-				pending.set(id, (message) => {
+				const timer = setTimeout(() => {
+					settle({ id, error: { message: `no answer within ${String(commandTimeoutMs / 1000)} seconds` } });
+				}, commandTimeoutMs);
+				pendingReplies.set(id, (message) => {
+					clearTimeout(timer);
 					if (message.error !== undefined) {
 						fail(new Error(`${method}: ${message.error.message}`));
 						return;

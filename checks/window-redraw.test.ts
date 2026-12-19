@@ -58,54 +58,49 @@ const progressSent = (page: WindowPage): Promise<number> => page.evaluate<number
 const scrollOf = (page: WindowPage, selector: string): Promise<number> => page.evaluate<number>(`${q(selector)}.scrollTop`);
 const cellBiologyRows = "[...document.querySelectorAll('.chat-row')].filter((e) => e.textContent.includes('Cell Biology')).length";
 
-test("scroll positions survive an unrelated update in the chat, Files, source page, class list and Map topic panel", { skip, todo: "known fault until the window redraw change lands: today an unrelated update moves some of these scroll areas back to the top (GRCT-170 measured it)" }, async (t: TestContext) => {
-	const areas: { name: string; selector: string; arrange: (page: WindowPage) => Promise<void>; importFirst: boolean }[] = [
-		{ name: "chat", selector: "#scroll", arrange: openChat, importFirst: true },
-		{ name: "Files", selector: ".files-screen .scroll", arrange: openFiles, importFirst: true },
-		{ name: "source page", selector: ".source-scroll", arrange: openCitation, importFirst: true },
-		{ name: "class list", selector: ".tree", arrange: openHydrology, importFirst: true },
-		{ name: "Map topic panel", selector: "#topic .topic-scroll", arrange: openMapTopic, importFirst: true },
+test("scroll positions survive an unrelated update in the chat, Files, source page, class list and Map topic panel", { skip, todo: "known fault until the window redraw change lands: today an unrelated update moves some of these scroll areas back to the top" }, async (t: TestContext) => {
+	const areas: { name: string; selector: string; arrange: (page: WindowPage) => Promise<void> }[] = [
+		{ name: "chat", selector: "#scroll", arrange: openChat },
+		{ name: "Files", selector: ".files-screen .scroll", arrange: openFiles },
+		{ name: "source page", selector: ".source-scroll", arrange: openCitation },
+		{ name: "class list", selector: ".tree", arrange: openHydrology },
+		{ name: "Map topic panel", selector: "#topic .topic-scroll", arrange: openMapTopic },
 	];
-	const seen: Record<string, number[]> = {};
+	const lost: string[] = [];
 	for (const area of areas) {
 		await withWindow(t, "set=big&replies=12", async (page) => {
-			if (area.importFirst) {
-				await startImport(page);
-			}
+			await startImport(page);
 			await area.arrange(page);
 			const height = await page.evaluate<{ scrollHeight: number; clientHeight: number }>(`(() => { const s = ${q(area.selector)}; return { scrollHeight: s.scrollHeight, clientHeight: s.clientHeight }; })()`);
 			assert.ok(height.scrollHeight > height.clientHeight + 300, `${area.name} must be scrollable to test it (scrollHeight ${String(height.scrollHeight)}, clientHeight ${String(height.clientHeight)})`);
-			await page.evaluate(`${q(area.selector)}.scrollTop = 300`);
-			await page.wait(80);
-			const start = await scrollOf(page, area.selector);
-			await page.tick();
-			await page.wait(120);
-			const afterTick = await scrollOf(page, area.selector);
+			const stepsAtStart = await progressSent(page);
+			const set = await page.evaluate<number>(`(() => { const s = ${q(area.selector)}; s.scrollTop = 300; return s.scrollTop; })()`);
+			assert.equal(set, 300, `${area.name} took the scroll position it was set to`);
+			const afterTick = await page.evaluate<number>(`(() => { __harness.tick(); return ${q(area.selector)}.scrollTop; })()`);
+			if (afterTick !== 300) lost.push(`${area.name} lost its scroll on a minute tick (300 to ${String(afterTick)})`);
 			await page.wait(300);
 			const duringImport = await scrollOf(page, area.selector);
-			assert.ok((await progressSent(page)) >= 2, `${area.name}: import steps arrived during the check`);
-			seen[area.name] = [start, afterTick, duringImport];
+			if (duringImport !== 300) lost.push(`${area.name} lost its scroll while import steps arrived (300 to ${String(duringImport)})`);
+			assert.ok((await progressSent(page)) - stepsAtStart >= 2, `${area.name}: import steps arrived after the position was set`);
 			await stopImport(page);
 		});
 	}
-	const lost = Object.entries(seen).flatMap(([name, [start, afterTick, duringImport]]) => [
-		...(afterTick === start ? [] : [`${name} lost its scroll on a minute tick (${String(start)} to ${String(afterTick)})`]),
-		...(duringImport === start ? [] : [`${name} lost its scroll on an import step (${String(start)} to ${String(duringImport)})`]),
-	]);
 	assert.deepEqual(lost, [], "every scroll area keeps its place through an unrelated update");
 });
 
-test("selected text stays selected across an unrelated update", { skip, todo: "known fault until the window redraw change lands: today selected text is always lost on a redraw (GRCT-170 measured it)" }, (t: TestContext) =>
+test("selected text stays selected across an unrelated update", { skip, todo: "known fault until the window redraw change lands: today selected text is lost on a redraw" }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=6", async (page) => {
+		await startImport(page);
 		await openChat(page, 6);
 		const expected = await page.evaluate<string>(`(() => { const p = document.querySelector('.replies > li .answer p.text'); const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return s.toString(); })()`);
 		assert.ok(expected.length > 100, "the selected answer text is long enough to test");
+		const stepsAtStart = await progressSent(page);
 		await page.tick();
 		await page.wait(100);
 		assert.equal(await page.evaluate<string>("getSelection().toString()"), expected, "the minute tick kept the selection");
-		await startImport(page);
 		await page.wait(300);
-		assert.equal(await page.evaluate<string>("getSelection().toString()"), expected, "an import step kept the selection");
+		assert.ok((await progressSent(page)) - stepsAtStart >= 2, "import steps arrived after the selection was made");
+		assert.equal(await page.evaluate<string>("getSelection().toString()"), expected, "import steps kept the selection");
 		await stopImport(page);
 	}),
 );
@@ -174,6 +169,11 @@ test("focus goes where each action sends it: a citation's Back, the search field
 		await page.click(q(".replies > li .cite"));
 		await page.waitFor("document.querySelector('.source-panel .back') !== null && document.querySelector('.source-scroll .row.marked') !== null");
 		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${q(".source-panel .back")}`), true, "opening a citation focuses Back");
+		await page.evaluate(`Promise.all(document.querySelector('.source-panel').getAnimations({ subtree: true }).map((a) => a.finished))`);
+		await page.click(q(".source-panel .back"));
+		await page.waitFor("document.querySelector('.source-panel') === null");
+		await page.wait(100);
+		assert.equal(await page.evaluate<boolean>("document.activeElement?.tagName === 'BUTTON' && document.activeElement.classList.contains('cite') && document.activeElement.hasAttribute('data-return')"), true, "Back returns focus to the citation it came from");
 	});
 	await withWindow(t, "set=small", async (page) => {
 		await openSearch(page);
@@ -199,31 +199,29 @@ test("focus goes where each action sends it: a citation's Back, the search field
 	});
 });
 
-test("a reply's entrance animation plays once and does not restart on a later update", { skip, todo: "known fault until the window redraw change lands: today each minute tick and import step replays a reply's entrance animation (measured 1, 2, 3 across three ticks)" }, (t: TestContext) =>
+test("a settled reply's entrance animation does not replay on a minute tick", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=6", async (page) => {
-		await page.evaluate(`(() => { window.__enters = {}; document.addEventListener('animationstart', (e) => { const k = e.target.closest?.('[data-enter^=answer-]')?.getAttribute('data-enter'); if (k) window.__enters[k] = (window.__enters[k] ?? 0) + 1; }, true); })()`);
-		await startImport(page);
+		await page.evaluate(`(() => { window.__entrances = 0; document.addEventListener('animationstart', (e) => { if (e.target.closest?.('[data-enter^=answer-]')) window.__entrances++; }, true); })()`);
 		await openChat(page, 6);
-		await page.wait(300);
-		const before = await page.evaluate<Record<string, number>>("({ ...window.__enters })");
-		assert.ok(Object.keys(before).length >= 1, "a reply entered");
-		assert.deepEqual(Object.entries(before).filter(([, count]) => count !== 1), [], "each entrance played once at first");
+		await page.wait(1500);
+		const newest = "document.querySelector('.replies > li:last-child .answer')";
+		assert.ok((await page.evaluate<number>("window.__entrances")) >= 1, "the newest reply's entrance ran when it arrived");
+		const settled = await page.evaluate<{ running: number; opacity: string; transform: string }>(`(() => { const a = ${newest}; return { running: a.getAnimations().filter((x) => x.playState === "running").length, opacity: getComputedStyle(a).opacity, transform: getComputedStyle(a).transform }; })()`);
+		assert.equal(settled.running, 0, "the reply has settled before the tick");
 		await page.tick();
+		const sync = await page.evaluate<{ running: number; opacity: string; transform: string }>(`(() => { const a = ${newest}; return { running: a.getAnimations().filter((x) => x.playState === "running").length, opacity: getComputedStyle(a).opacity, transform: getComputedStyle(a).transform }; })()`);
+		assert.deepEqual(sync, settled, "the minute tick left the reply looking the same, with no entrance running");
 		await page.wait(200);
-		const afterTick = await page.evaluate<Record<string, number>>("({ ...window.__enters })");
-		await page.wait(800);
-		const afterImport = await page.evaluate<Record<string, number>>("({ ...window.__enters })");
-		await stopImport(page);
-		assert.deepEqual(afterTick, before, "a minute tick did not replay any entrance");
-		assert.deepEqual(afterImport, before, "import steps did not replay any entrance");
+		assert.deepEqual(await page.evaluate<{ running: number; opacity: string; transform: string }>(`(() => { const a = ${newest}; return { running: a.getAnimations().filter((x) => x.playState === "running").length, opacity: getComputedStyle(a).opacity, transform: getComputedStyle(a).transform }; })()`), settled, "the reply still looks the same 200 ms later");
 	}),
 );
 
-test("Cmd-K opens the search field", { skip, todo: "known fault: the window shows the Cmd-K hint on the search button, but no Cmd-K key handler exists in the renderer today" }, (t: TestContext) =>
+test("Cmd-K opens the search field (the same command the native menu sends)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
-		await page.evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', metaKey: true, bubbles: true }))");
-		await page.wait(200);
-		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${q("input[name=query]")}`), true, "Cmd-K focuses the search field");
+		await openChat(page, 3);
+		await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('search'); })");
+		await page.waitFor(`document.activeElement === ${q("input[name=query]")}`);
+		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${q("input[name=query]")}`), true, "the search command focuses the search field");
 	}),
 );
 

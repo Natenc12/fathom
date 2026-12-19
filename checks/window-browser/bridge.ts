@@ -28,7 +28,9 @@ const replyCount = Number(params.get("replies") ?? "4");
 const harness = {
 	calls: [] as Call[],
 	listeners: { progress: [] as Listener[], stage: [] as Listener[], command: [] as Listener[], heard: [] as Listener[], stopped: [] as Listener[] },
-	tick: (): void => undefined,
+	tick: (): void => {
+		throw new Error("the window's minute clock was not captured: the stand-in only runs ticks the window sets on a 60-second timer");
+	},
 	askDelay: Number(params.get("askDelay") ?? "300"),
 	importPageMs: 120,
 	stopRequested: false,
