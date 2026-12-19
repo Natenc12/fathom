@@ -189,7 +189,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 				return { review: now, requests: [] };
 			}
 			return {
-				review: { ...now, session: { ...session, phase: "checking", message: undefined, typed: message.answer ?? session.typed } },
+				review: { ...now, session: { ...session, phase: "checking", message: undefined } },
 				requests: [{ call: "checkReview", className: session.className, question: card.id, answer, ticket: session.ticket }],
 			};
 		}

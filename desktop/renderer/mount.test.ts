@@ -681,7 +681,7 @@ test("quiz answer box (goal): an answer typed in a Review question or a chat qui
 	}
 });
 
-test("quiz answer box (goal): the next question, one still being written when Next is pressed, and a new review each open with an empty box", () => {
+test("quiz answer box (goal): the next question, one still being written when Next is pressed, and a chat quiz started while a Review question holds a typed answer each open with an empty box", () => {
 	const ready = quizAsking("tab", [baseFlowQuestion, quickFlowQuestion]);
 	typeAnswer(ready.root, "groundwater");
 	checkAndGrade(ready);
@@ -700,12 +700,13 @@ test("quiz answer box (goal): the next question, one still being written when Ne
 	assert.equal(writing.root.querySelector("h3")?.textContent, quickFlowQuestion.question);
 	assert.equal(answerBox(writing.root)?.value, "");
 
-	const again = quizAsking("chat", [baseFlowQuestion]);
-	typeAnswer(again.root, "groundwater");
-	again.dispatch({ kind: "review", message: { kind: "end" } });
-	again.dispatch({ kind: "mode", mode: "quiz" });
-	again.dispatch({ kind: "review", message: { kind: "started", ticket: ticketOf(again.sent, "startReview"), view: { shown: "started", className: given.hydrology, cards: [baseFlowQuestion], total: 1, trouble: null } } });
-	assert.equal(answerBox(again.root)?.value, "");
+	const held = quizAsking("tab", [baseFlowQuestion]);
+	typeAnswer(held.root, "groundwater");
+	held.dispatch({ kind: "tab", tab: "ask" });
+	held.dispatch({ kind: "mode", mode: "quiz" });
+	held.dispatch({ kind: "review", message: { kind: "started", ticket: ticketOf(held.sent, "startReview"), view: { shown: "started", className: given.hydrology, cards: [quickFlowQuestion], total: 1, trouble: null } } });
+	assert.equal(held.root.querySelector("h3")?.textContent, quickFlowQuestion.question);
+	assert.equal(answerBox(held.root)?.value, "");
 });
 
 test("quiz answer box (goal): keeping a typed answer does not redraw the page on each key, so the box being typed in is never swapped for a new one", () => {
