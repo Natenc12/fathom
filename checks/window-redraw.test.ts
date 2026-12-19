@@ -133,6 +133,7 @@ test("typed text, caret and focus stay in the question box while import steps ar
 
 async function pressWhileUpdating(page: WindowPage, selector: string, between: () => Promise<void>): Promise<string> {
 	await page.evaluate(`(${selector}).scrollIntoView({ block: "center" })`);
+	await page.waitFor(`(() => { const t = ${selector}; if (!t) return false; const r = t.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!hit || !t.contains(hit)) return false; return document.getAnimations().every((a) => { const target = a.effect?.target; return !(target instanceof Element) || !(t.contains(target) || target.contains(t)) || a.playState === "finished"; }); })()`);
 	const at = await page.centreOf(selector);
 	const under = await page.evaluate<string>(`(() => { const e = document.elementFromPoint(${String(at.x)}, ${String(at.y)}); const b = e?.closest('button'); return b ? b.className + ' | ' + (b.getAttribute('aria-label') ?? b.textContent.trim()) : 'no button'; })()`);
 	await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
