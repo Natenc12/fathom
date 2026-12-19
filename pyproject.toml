@@ -26,9 +26,6 @@ dev = [
     # `uv lock --upgrade` from reddening that gate with no repo change.
     "ruff~=0.15.20",
     "reportlab>=5.0.0",
-    # The planted-bug audit (tools/audit.py, #202) picks the tests that run a bugged line from
-    # per-test coverage.
-    "coverage>=7.10",
     # Bounded for the same reason as ruff: CI gates zero mypy errors (#192), and a minor release
     # can add checks that report new errors, so an upgrade should be a deliberate edit here.
     "mypy~=2.4.1",

@@ -46,7 +46,7 @@ data/staging/
 *.sqlite3
 *.sqlite3-journal
 
-# --- Planted-bug audit results (tools/audit.py); the committed baseline is in tools/ ---
+# --- Results of the removed planted-bug audit; ignored so any old local output stays untracked ---
 .audit/
 
 # --- OS / editor noise ---
