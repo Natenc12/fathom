@@ -69,7 +69,7 @@ named here stay in the project's history after removal.
 | data-model.md:3-10 | The schema's reference is the schema code; a passage's position is one page or slide, never a range. | [library](components/library.md) |
 | data-model.md:51-52 | Kept: a document's passages are written together, so a partial import never shows up in search. Not kept: the ready status and the terminal-versus-transient failure split. | [library](components/library.md); [import](components/import.md) |
 | data-model.md:68, 114 | Kept: two models are never mixed in one ranking. Not kept: a mismatch fails loudly; the app re-makes the vector instead. | [search](components/search.md) |
-| data-model.md:75-78 | Kept: each passage carries its file name, so citations need no join. Not kept: the worker is the only writer; there is no worker. | [library](components/library.md) |
+| data-model.md:75-78 | Kept: the name travels with each search result and each saved citation, so a citation needs no join at display time. Not kept: stored passages carry no file name (it is read from the document), and the worker is the only writer; there is no worker. | [library](components/library.md) |
 | data-model.md:109-110 | The page or slide position stays a single value everywhere. | [library](components/library.md); [import](components/import.md) |
 
 ## First proposal and pre-mortem

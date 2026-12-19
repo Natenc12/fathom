@@ -30,7 +30,7 @@ shape.
   expected shape, so a reformatted definition still opens while a changed one does not.
 - **Each passage has one page or slide.** A passage's position is a single page or slide, never a
   range, so a citation always names one place.
-- **Each passage carries its file name.** Citations render without a join, so a citation needs no lookup.
+- **The file name is stored once, on the document.** Stored passages carry no file name; search reads it from the document. The name travels with each search result and with each saved citation, so a citation shown on screen needs no extra lookup.
 - **A document is either fully there or not there.** Its record, pages and passages are written in one
   transaction, so a partial import never shows up in search.
 - **Versions 2 to 8 upgrade; version 1 is refused.** The upgrade chain is listed in one place, and
