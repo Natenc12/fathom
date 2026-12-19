@@ -74,9 +74,6 @@ class ModelFolderRefusedError(ModelError):
 
 
 def default_root() -> Path:
-    # A ticket's worktree must never reach the owner's own model folder: with no folder chosen
-    # the default lies in the home folder, and a chosen one there but outside the worktree is the
-    # same write.
     where = sandbox()
     chosen = os.environ.get(MODEL_DIR_ENV)
     if chosen:
