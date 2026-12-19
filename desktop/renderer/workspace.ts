@@ -929,7 +929,27 @@ function forgotten(now: Workspace, className: string): Workspace {
 	const talks = Object.fromEntries(Object.entries(now.talks).filter(([key]) => key !== className));
 	const expanded = Object.fromEntries(Object.entries(now.expanded).filter(([key]) => key !== className));
 	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([key]) => !key.startsWith(`${className}\u0000`)));
-	return { ...now, lists, talks, expanded, peeks };
+	const named = <Value,>(record: Readonly<Record<string, Value>>): Record<string, Value> =>
+		Object.fromEntries(Object.entries(record).filter(([key]) => key !== className));
+	const thumbs = Object.fromEntries(Object.entries(now.thumbs).filter(([key]) => !key.startsWith(`${className}\u0000`)));
+	const { review } = now;
+	return {
+		...now,
+		lists,
+		talks,
+		expanded,
+		peeks,
+		maps: named(now.maps),
+		topics: named(now.topics),
+		thumbs,
+		guides: named(now.guides),
+		review: {
+			...review,
+			overviews: named(review.overviews),
+			adds: named(review.adds),
+			session: review.session?.className === className ? undefined : review.session,
+		},
+	};
 }
 
 function without(now: Workspace, target: Target): Workspace {
@@ -993,6 +1013,13 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 		thumbs: Object.fromEntries(
 			Object.entries(now.thumbs).map(([key, value]) => [key.startsWith(`${from}\u0000`) ? `${to}${key.slice(from.length)}` : key, value]),
 		),
+		guides: rekey(now.guides),
+		review: {
+			...now.review,
+			overviews: rekey(now.review.overviews),
+			adds: rekey(now.review.adds),
+			session: now.review.session?.className === from ? { ...now.review.session, className: to } : now.review.session,
+		},
 		importing: place(now.importing),
 		asking: place(now.asking),
 		failedAsk: place(now.failedAsk),

@@ -1952,3 +1952,23 @@ test("map (review): renaming the class on the Map tab keeps its map, its chosen 
 	assert.deepEqual(done.requests.filter((each) => each.call === "courseMap"), [{ call: "courseMap", className: "Rivers", ticket: 2 }]);
 	assert.equal(withClass(view(done.workspace), "topic-row").length > 0, true);
 });
+
+test("a class renamed with a Guide me session open keeps the session under the new name, and a class deleted takes it, its Map and its Review state with it (brief: rename and remove classes)", () => {
+	const guided = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	assert.ok(guided.guides[given.hydrology]);
+
+	const renamed = run(
+		guided,
+		{ kind: "rename-start", target: { kind: "class", name: given.hydrology } },
+		{ kind: "rename", name: "Rivers" },
+		{ kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } },
+	).workspace;
+	assert.deepEqual(Object.keys(renamed.guides), ["Rivers"]);
+	assert.equal(renamed.guides["Rivers"], guided.guides[given.hydrology]);
+
+	const removed = run(guided, { kind: "remove", target: { kind: "class", name: given.hydrology } });
+	const id = removed.workspace.ticket;
+	const gone = run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
+	assert.deepEqual(gone.guides, {});
+	assert.deepEqual(gone.maps, {});
+});
