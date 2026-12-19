@@ -19,7 +19,7 @@ from gct.eval.questions import EvalQuestion, load_questions
 from gct.eval.runner import Search, load_course, search_all
 from gct.eval.scoring import expected_placement, retrieval_hit
 from gct.library import Library
-from gct.search.combined import search as combined_search
+from gct.search.combined import find
 from gct.search.keyword import _expression
 from gct.search.keyword import search as keyword_search
 
@@ -33,6 +33,10 @@ PINNED = (
     "Keyword search's result on these questions changed. If search changed on purpose, update "
     "the pin and eval/FINDINGS.md in the same pull request and say why."
 )
+
+
+def combined_search(library: Library, class_id: str, question: str, *, k: int) -> list[RetrievedChunk]:
+    return find(library, class_id, question, k=k).passages
 
 
 def found(questions: list[EvalQuestion], search: Search = keyword_search) -> set[str]:

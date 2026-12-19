@@ -501,7 +501,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	);
 }
 
-const modes: { mode: Mode | undefined; name: string; line: string; icon: IconName }[] = [
+const modes: { mode: Mode; name: string; line: string; icon: IconName }[] = [
 	{ mode: "answer", name: "Answer now", line: "A cited answer from your files", icon: "ask" },
 	{ mode: "guide", name: "Guide me", line: "Hints first, full answer on request", icon: "guide" },
 	{ mode: "example", name: "Worked example", line: "Step by step from a solved problem in your files", icon: "example" },
@@ -547,12 +547,9 @@ function composer(now: Workspace, className: string): Node {
 				{ class: "menu", role: "menu", "aria-label": "Mode", "data-enter": "menu" },
 				...modes.map((each) => {
 					const tile = h("span", { class: "tile" }, icon(each.icon, each.icon === "guide" ? 11 : 16));
-					const name = h("b", { class: "name" }, each.name, each.mode === undefined && h("span", { class: "soon" }, "Soon"));
+					const name = h("b", { class: "name" }, each.name);
 					const body: Child[] = [tile, h("span", { class: "label" }, name, h("small", {}, each.line))];
 					const { mode: chosenMode } = each;
-					if (chosenMode === undefined) {
-						return h("button", { type: "button", class: "menu-item", role: "menuitemradio", "aria-checked": "false", disabled: "" }, ...body);
-					}
 					const on = chosenMode === now.mode;
 					return press(each.name, { kind: "mode", mode: chosenMode }, { class: "menu-item", role: "menuitemradio", "aria-checked": String(on) }, ...body, on && icon("check", 14, { class: "icon tick" }));
 				}),

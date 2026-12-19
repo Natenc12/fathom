@@ -45,7 +45,7 @@ def library_refusal(path: Path) -> str | None:
     target = path.resolve()
     if _within(target, real_home()) and not _within(target, where):
         return (
-            f"{path} was not opened: this tutor runs from the ticket sandbox {where}, and that "
+            f"{path} was not opened: this tutor runs from the git worktree {where}, and that "
             f"library is in your home folder outside it. Use a library in {where / '.work'} "
             "instead."
         )

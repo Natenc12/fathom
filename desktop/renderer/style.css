@@ -1239,20 +1239,6 @@ kbd {
 	opacity: 1;
 }
 
-.menu-item:disabled .name {
-	color: var(--t2);
-}
-
-.soon {
-	margin-left: 6px;
-	padding: 1px 5px;
-	border-radius: 4px;
-	background: var(--s2);
-	font-size: 10.5px;
-	font-weight: 500;
-	color: var(--t3);
-}
-
 .actions {
 	display: flex;
 	align-items: center;
@@ -2757,8 +2743,7 @@ button.page-tile:hover {
 	overflow-wrap: anywhere;
 }
 
-.link-row small,
-.citing {
+.link-row small {
 	font-size: 11px;
 	color: var(--t3);
 }
@@ -3286,10 +3271,6 @@ button.page-tile:hover {
 	margin: 0;
 	font-size: 13px;
 	color: var(--t2);
-}
-
-.add-review {
-	font-size: 12px;
 }
 
 .worked {

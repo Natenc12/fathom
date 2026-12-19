@@ -153,7 +153,7 @@ def provider() -> str:
     unrequested = claude_unrequested() if choice == CLAUDE else None
     if unrequested is not None:
         raise _Stop(
-            f"This tutor runs from the ticket sandbox {unrequested}, so it calls Claude only when "
+            f"This tutor runs from the git worktree {unrequested}, so it calls Claude only when "
             f"asked by name; nothing was asked. Set {PROVIDERS_ENV}={STANDIN} to use the free "
             f"stand-in model, or {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's login on "
             "purpose."

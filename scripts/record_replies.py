@@ -72,7 +72,7 @@ def record(*, stand_in: bool, again: bool, suite: str = "synthetic", guide: bool
     sandbox = None if stand_in else claude_unrequested()
     if sandbox is not None:
         raise Stop(
-            f"This recorder runs from the ticket sandbox {sandbox}, so it calls Claude only when "
+            f"This recorder runs from the git worktree {sandbox}, so it calls Claude only when "
             f"asked by name; nothing was asked. Add --stand-in to record the free stand-in "
             f"model, or set {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's login on purpose."
         )

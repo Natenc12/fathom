@@ -654,7 +654,7 @@ def test_from_a_sandbox_the_helper_asks_no_claude_that_was_not_chosen(
     assert stopped["ok"] is False
     assert stopped["error"] == err.strip()
     assert str(stopped["error"]).startswith(
-        f"This tutor runs from the ticket sandbox {fake_sandbox}"
+        f"This tutor runs from the git worktree {fake_sandbox}"
     )
     assert result(request("conversations", **HYDROLOGY))["conversations"] == []
 

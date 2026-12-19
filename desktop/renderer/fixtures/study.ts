@@ -129,26 +129,6 @@ export const partial: SavedReply = {
 	gaps: ["Which instruments are used to measure base flow in the field."],
 };
 
-export const lecture12: Citation = {
-	number: 1,
-	passageId: "p-5e81c7",
-	file: "Lecture_12_Groundwater_Recharge_and_Baseflow_Analysis.pdf",
-	unit: "page",
-	pageOrSlide: 4,
-};
-
-export const longNames: SavedReply = {
-	...savedReply,
-	question: "Summarize Lecture_12_Groundwater_Recharge_and_Baseflow_Analysis.pdf",
-	understoodAs: "What does Lecture_12_Groundwater_Recharge_and_Baseflow_Analysis.pdf say about groundwater recharge and base flow?",
-	state: "PARTIAL",
-	heading: "partly answered from your files; some of the question is not covered.",
-	answer:
-		"Recharge is estimated from how far the water table rises after rain, times the aquifer's specific yield [1]. Base flow is then read from the stream hydrograph between storms [1].",
-	citations: [lecture12],
-	gaps: ["The recharge rates in the table on page 6 of Lecture_12_Groundwater_Recharge_and_Baseflow_Analysis.pdf."],
-};
-
 export const refusal: SavedReply = {
 	...savedReply,
 	question: "Who first described the water cycle?",

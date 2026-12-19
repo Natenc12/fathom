@@ -375,7 +375,7 @@ def test_from_a_sandbox_it_stops_before_the_login_check_unless_claude_is_named(
     assert command.main([]) == 1
 
     assert capsys.readouterr().err == (
-        f"\nThis recorder runs from the ticket sandbox {fake_sandbox}, so it calls Claude only "
+        f"\nThis recorder runs from the git worktree {fake_sandbox}, so it calls Claude only "
         "when asked by name; nothing was asked. Add --stand-in to record the free stand-in "
         "model, or set GCT_PROVIDERS=claude to use Claude on this Mac's login on purpose.\n"
     )

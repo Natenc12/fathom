@@ -96,17 +96,3 @@ def _one_per_page(
             pages.add(passages[index].page)
             chosen.append(passages[index].chunk(score))
     return chosen
-
-
-def search(
-    library: Library,
-    class_id: str,
-    question: str,
-    *,
-    k: int = DEFAULT_K,
-    document_id: str | None = None,
-    load_model: ModelLoader = meaning.load_model,
-) -> list[RetrievedChunk]:
-    return find(
-        library, class_id, question, k=k, document_id=document_id, load_model=load_model
-    ).passages
