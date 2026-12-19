@@ -3,8 +3,8 @@
 - **Date:** 2026-07-04
 - **Status:** **Partly superseded by #216 (desktop move)** (2026-11-22): the partial-support policy
   and the seam still hold: the Grounder decides answer, flag or refuse, and it receives a score for
-  every passage without gating on it. What no longer holds: the scores are keyword-search (`bm25`)
-  scores, not similarity scores, and the calibrated V3 relevance filter is not in #216's plan.
+  every passage without gating on it. What no longer holds: the scores are no longer similarity scores
+  but fused keyword and meaning rankings, with keyword ranking alone as the fallback, and the calibrated V3 relevance filter is not in #216's plan.
   Before this: accepted
 
 ## Context
