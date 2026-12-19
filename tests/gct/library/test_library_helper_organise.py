@@ -1,4 +1,4 @@
-"""The helper's operations for organising a library, and stopping an import (schema version 8).
+"""The helper's operations for organising a library, and stopping an import (schema version 9).
 
 These run the helper in this process on a temporary library, with the free stand-in model for any
 answer and a fixed clock for saved questions.

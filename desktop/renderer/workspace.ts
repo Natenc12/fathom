@@ -903,7 +903,16 @@ function targetLabel(now: Workspace, target: Target): string {
 }
 
 function busyWith(now: Workspace, className: string): boolean {
-	return askingIn(now, className) || (unfinished(now) && now.importing?.className === className);
+	const checking = Object.entries(now.worked).some(([key, each]) => key.startsWith(`${className}\u0000`) && each.attempt !== undefined && each.attempt.view === undefined);
+	return askingIn(now, className) || checking || (unfinished(now) && now.importing?.className === className);
+}
+
+function workedKept(worked: Workspace["worked"], drop: (key: string) => boolean): Workspace["worked"] {
+	return Object.fromEntries(Object.entries(worked).filter(([key]) => !drop(key)));
+}
+
+function workedMoved(worked: Workspace["worked"], from: string, to: string): Workspace["worked"] {
+	return Object.fromEntries(Object.entries(worked).map(([key, value]) => [key.startsWith(from) ? `${to}${key.slice(from.length)}` : key, value]));
 }
 
 function commitRequest(held: Pending): Request {
@@ -942,6 +951,7 @@ function forgotten(now: Workspace, className: string): Workspace {
 		maps: named(now.maps),
 		topics: named(now.topics),
 		thumbs,
+		worked: workedKept(now.worked, (key) => key.startsWith(`${className}\u0000`)),
 		guides: named(now.guides),
 		review: {
 			...review,
@@ -970,13 +980,15 @@ function without(now: Workspace, target: Target): Workspace {
 					: classes,
 		};
 	}
+	const lost = `${target.className}\u0000${String(target.conversation)}\u0000`;
+	const forgetting = { ...now, worked: workedKept(now.worked, (key) => key.startsWith(lost)) };
 	const listed = now.lists[target.className];
 	const view = listed?.view;
 	if (listed === undefined || view?.shown !== "conversations") {
-		return now;
+		return forgetting;
 	}
 	const kept = { ...view, conversations: view.conversations.filter((each) => each.number !== target.conversation) };
-	return { ...now, lists: { ...now.lists, [target.className]: { ...listed, view: kept } } };
+	return { ...forgetting, lists: { ...now.lists, [target.className]: { ...listed, view: kept } } };
 }
 
 function retargeted(target: Target, from: string, to: string): Target {
@@ -1013,6 +1025,7 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 			Object.entries(now.thumbs).map(([key, value]) => [key.startsWith(`${from}\u0000`) ? `${to}${key.slice(from.length)}` : key, value]),
 		),
 		guides: rekey(now.guides),
+		worked: workedMoved(now.worked, `${from}\u0000`, `${to}\u0000`),
 		review: {
 			...now.review,
 			overviews: rekey(now.review.overviews),
@@ -1095,7 +1108,12 @@ function moved(now: Workspace, message: Extract<Message, { kind: "moved" }>): St
 	const to = view.className;
 	let step = listing(now, from);
 	step = joined(step, listing(step.workspace, to));
-	let next = { ...step.workspace, expanded: { ...step.workspace.expanded, [to]: true } };
+	const carried = workedMoved(
+		workedKept(step.workspace.worked, (key) => key.startsWith(`${to}\u0000${String(view.conversation)}\u0000`)),
+		`${from}\u0000${String(number)}\u0000`,
+		`${to}\u0000${String(view.conversation)}\u0000`,
+	);
+	let next = { ...step.workspace, worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
 	if (now.chosen === from && talkOf(now, from).conversation === number) {
 		next = { ...closedFor(next, from), chosen: to, talks: { ...next.talks, [from]: newConversation } };
 		step = joined(step, update(next, { kind: "resume", conversation: view.conversation }));

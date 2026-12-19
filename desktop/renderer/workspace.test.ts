@@ -1987,3 +1987,51 @@ test("a class deleted from the Map tab takes its map, its chosen topic and its p
 	assert.deepEqual(gone.topics, {});
 	assert.deepEqual(gone.thumbs, {});
 });
+
+function revealedExample(): { now: Workspace; conversation: number } {
+	const asked = afterAnswers(given.solvedExample);
+	const conversation = asked.talks[given.hydrology]?.conversation;
+	assert.ok(conversation !== null && conversation !== undefined);
+	const now = run(asked, { kind: "reveal", reply: 0 }).workspace;
+	assert.deepEqual(Object.keys(now.worked), [`${given.hydrology}\u0000${String(conversation)}\u00000`]);
+	return { now, conversation };
+}
+
+test("a worked example's revealed steps leave with its chat, so a new chat given the same number opens unsolved (review: worked-example-state-outlives-chat)", () => {
+	const { now, conversation } = revealedExample();
+	const target = { kind: "chat" as const, className: given.hydrology, conversation };
+	const removed = run(now, { kind: "remove", target });
+	const id = removed.workspace.ticket;
+	const gone = run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
+	assert.deepEqual(gone.worked, {});
+});
+
+test("a chat moved to another class carries its revealed steps to its new class and number, and Undo carries them back (review: worked-example-state-outlives-chat)", () => {
+	const { now, conversation } = revealedExample();
+	const there = run(now, { kind: "moved", from: given.hydrology, number: conversation, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 9 } }).workspace;
+	assert.deepEqual(Object.keys(there.worked), [`${given.cellBiology}\u00009\u00000`]);
+	const back = run(there, { kind: "moved", from: given.cellBiology, number: 9, undoing: true, view: { shown: "moved", className: given.hydrology, conversation } }).workspace;
+	assert.deepEqual(Object.keys(back.worked), Object.keys(now.worked));
+});
+
+test("a class renamed keeps its chats' revealed steps under the new name, and a class deleted drops them (review: worked-example-state-outlives-chat)", () => {
+	const { now, conversation } = revealedExample();
+	const renamed = run(
+		now,
+		{ kind: "rename-start", target: { kind: "class", name: given.hydrology } },
+		{ kind: "rename", name: "Rivers" },
+		{ kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } },
+	).workspace;
+	assert.deepEqual(Object.keys(renamed.worked), [`Rivers\u0000${String(conversation)}\u00000`]);
+	const removed = run(now, { kind: "remove", target: { kind: "class", name: given.hydrology } });
+	const id = removed.workspace.ticket;
+	const gone = run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
+	assert.deepEqual(gone.worked, {});
+});
+
+test("a class cannot be renamed or deleted while an example's answer is being checked (review: worked-example-state-outlives-chat)", () => {
+	const { now } = revealedExample();
+	const checking = run(now, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+	const refused = run(checking, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
+	assert.deepEqual(refused.pending, []);
+});
