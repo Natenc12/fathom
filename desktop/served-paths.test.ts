@@ -77,13 +77,13 @@ test("every module the page loads at run time is served, and the contract is imp
 	}
 	assert.deepEqual(
 		loaded.sort(),
-		["page.ts", "mount.ts", "view.ts", "workspace.ts", "perform.ts", "pacing.ts", "palette.ts", "suggest.ts"].map((file) => `${pageOrigin}/${file}`).sort(),
+		["page.ts", "mount.ts", "view.ts", "workspace.ts", "perform.ts", "review.ts", "pacing.ts", "palette.ts", "suggest.ts"].map((file) => `${pageOrigin}/${file}`).sort(),
 	);
 
 	const written = (file: string): string => readFileSync(path.join(import.meta.dirname, "renderer", file), "utf8");
 	assert.ok(imports(written("page.ts")).includes("./contract.ts"));
-	assert.deepEqual(imports(written("workspace.ts")), ["./contract.ts", "./palette.ts", "./suggest.ts"]);
-	assert.deepEqual([...new Set(imports(written("view.ts")))], ["./contract.ts", "./workspace.ts", "./pacing.ts"]);
+	assert.deepEqual([...new Set(imports(written("workspace.ts")))], ["./contract.ts", "./palette.ts", "./review.ts", "./suggest.ts"]);
+	assert.deepEqual([...new Set(imports(written("view.ts")))], ["./contract.ts", "./review.ts", "./workspace.ts", "./pacing.ts"]);
 });
 
 test("the demo's page shows its stand-in label before anything else in the page, and every other answer is unchanged", async () => {

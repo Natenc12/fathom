@@ -524,6 +524,7 @@ def _version_3_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             *schema.CONVERSATIONS,
             schema.UNDERSTOOD_AS,
             *schema.PICTURES,
+            *schema.REVIEW,
             schema.WORKED_EXAMPLES,
         )
         version_3 = tuple(s for s in schema.STATEMENTS if s not in later)
@@ -745,7 +746,8 @@ def _version_4_library(path: Path, monkeypatch: pytest.MonkeyPatch, search_model
         version_4 = tuple(
             s
             for s in schema.STATEMENTS
-            if s != schema.UNDERSTOOD_AS and s not in (*schema.PICTURES, schema.WORKED_EXAMPLES)
+            if s != schema.UNDERSTOOD_AS
+            and s not in (*schema.PICTURES, *schema.REVIEW, schema.WORKED_EXAMPLES)
         )
         before_311.setattr(schema, "STATEMENTS", version_4)
         before_311.setattr(schema, "UPGRADES", {})

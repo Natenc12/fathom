@@ -2,7 +2,15 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import type { LibraryCalls } from "./main-helper.ts";
-import { channels, type AskStage, type ImportProgress, type LookChoice, type LookView } from "./preload-bridge.ts";
+import {
+	channels,
+	type AskStage,
+	type GuideMove,
+	type GuideTurn,
+	type ImportProgress,
+	type LookChoice,
+	type LookView,
+} from "./preload-bridge.ts";
 
 const desktopFolder = import.meta.dirname;
 
@@ -18,6 +26,7 @@ const pageFiles: Record<string, { file: string; type: string; typescript: boolea
 	"/workspace.ts": { file: "renderer/workspace.ts", type: "text/javascript", typescript: true },
 	"/view.ts": { file: "renderer/view.ts", type: "text/javascript", typescript: true },
 	"/perform.ts": { file: "renderer/perform.ts", type: "text/javascript", typescript: true },
+	"/review.ts": { file: "renderer/review.ts", type: "text/javascript", typescript: true },
 	"/pacing.ts": { file: "renderer/pacing.ts", type: "text/javascript", typescript: true },
 	"/palette.ts": { file: "renderer/palette.ts", type: "text/javascript", typescript: true },
 	"/suggest.ts": { file: "renderer/suggest.ts", type: "text/javascript", typescript: true },
@@ -78,11 +87,17 @@ type Library = Pick<
 	| "listConversations"
 	| "ask"
 	| "checkAnswer"
+	| "guide"
 	| "showConversation"
 	| "openSource"
 	| "courseMap"
 	| "thumbnails"
 	| "status"
+	| "reviewOverview"
+	| "startReview"
+	| "moreReview"
+	| "checkReview"
+	| "addReview"
 >;
 
 export interface Appearance {
@@ -105,6 +120,23 @@ function isText(value: unknown): value is string {
 
 function isTextList(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every(isText);
+}
+
+function isGuideMove(value: unknown): value is GuideMove {
+	return value === "next" || value === "hint";
+}
+
+function isGuideTurns(value: unknown): value is GuideTurn[] {
+	return (
+		Array.isArray(value) &&
+		value.every((each: unknown) => {
+			if (typeof each !== "object" || each === null) {
+				return false;
+			}
+			const { hint, question, said } = each as Record<string, unknown>;
+			return isText(hint) && isText(question) && (said === null || isText(said));
+		})
+	);
 }
 
 function isConversation(value: unknown): value is number {
@@ -168,6 +200,14 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isConversation(conversation) && isConversation(reply) && isText(answer)
 				? library.checkAnswer(className, conversation, reply, answer)
 				: refused("Checking an answer needs a class name, a conversation, a reply number and the answer as text."),
+		[channels.guide]: (event, className, question, move, turns) =>
+			isText(className) && isText(question) && isGuideMove(move) && isGuideTurns(turns)
+				? library.guide(className, question, move, turns, (stage) => {
+						if (!event.sender.isDestroyed()) {
+							event.sender.send(channels.askStage, stage);
+						}
+					})
+				: refused("Guide me needs a class name, the question, a move and the earlier steps."),
 		[channels.showConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)
 				? library.showConversation(className, conversation)
@@ -182,6 +222,19 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isText(file) && isWholeNumberList(pages)
 				? library.thumbnails(className, file, pages)
 				: refused("Showing page pictures needs a class name, a file name and page numbers."),
+		[channels.reviewOverview]: () => library.reviewOverview(),
+		[channels.startReview]: (_event, className) =>
+			isText(className) ? library.startReview(className) : refused("A review needs a class name."),
+		[channels.moreReview]: (_event, className) =>
+			isText(className) ? library.moreReview(className) : refused("A review needs a class name."),
+		[channels.checkReview]: (_event, className, question, answer) =>
+			isText(className) && isConversation(question) && (answer === null || isText(answer))
+				? library.checkReview(className, question, answer)
+				: refused("Checking an answer needs a class name, a question number and the answer or null."),
+		[channels.addReview]: (_event, className, passageId) =>
+			isText(className) && isText(passageId)
+				? library.addReview(className, passageId)
+				: refused("Adding a question needs a class name and a passage ID."),
 		[channels.status]: () => library.status(),
 		[channels.look]: () => Promise.resolve(appearance.look()),
 		[channels.setLook]: (_event, choice) =>

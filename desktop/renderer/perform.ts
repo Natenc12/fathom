@@ -73,12 +73,15 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "ask":
-			askPaced(() => tutor.ask(request.className, request.question, request.conversation, request.mode), reply, timers);
+			askPaced(() => tutor.ask(request.className, request.question, request.conversation, request.mode), reply, timers, (view) => ({ kind: "asked", view }));
 			return;
 		case "checkAnswer":
 			void tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer).then((view) => {
 				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.at, view });
 			});
+			return;
+		case "guide":
+			askPaced(() => tutor.guide(request.className, request.question, request.move, request.turns), reply, timers, (view) => ({ kind: "guided", view }));
 			return;
 		case "openSource":
 			void tutor.openSource(request.className, request.passageId).then((view) => {
@@ -88,6 +91,31 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "peekSource":
 			void tutor.openSource(request.className, request.passageId).then((view) => {
 				reply({ kind: "peeked", view });
+			});
+			return;
+		case "reviewOverview":
+			void tutor.reviewOverview().then((view) => {
+				reply({ kind: "review", message: { kind: "overview", view } });
+			});
+			return;
+		case "startReview":
+			void tutor.startReview(request.className).then((view) => {
+				reply({ kind: "review", message: { kind: "started", ticket: request.ticket, view } });
+			});
+			return;
+		case "checkReview":
+			void tutor.checkReview(request.className, request.question, request.answer).then((view) => {
+				reply({ kind: "review", message: { kind: "graded", ticket: request.ticket, view } });
+			});
+			return;
+		case "moreReview":
+			void tutor.moreReview(request.className).then((view) => {
+				reply({ kind: "review", message: { kind: "more", ticket: request.ticket, view } });
+			});
+			return;
+		case "addReview":
+			void tutor.addReview(request.className, request.passageId).then((view) => {
+				reply({ kind: "review", message: { kind: "added", passageId: request.passageId, view } });
 			});
 			return;
 		case "listConversations":

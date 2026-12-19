@@ -9,6 +9,7 @@ import traceback
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
+from datetime import date, datetime
 from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
 
@@ -16,19 +17,26 @@ from PIL import Image
 
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
 from gct.grounder.example import MADE_UP, check_answer
+from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.library import cli, course_map, pictures
 from gct.library.ask import ask_example, example_exchange, exchange
+from gct.library.guided import guided_step
 from gct.library.store import (
     Exchange,
     Library,
     LibraryClass,
     LibraryError,
     Passage,
+    ReviewQuestion,
+    SavedCitation,
     UnknownDocumentError,
     UnknownPassageError,
 )
 from gct.providers.base import Generation
+from gct.review import session
+from gct.review.check import Unchecked
+from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
 from gct.search import model
 
 Message = dict[str, object]
@@ -41,6 +49,7 @@ OPERATIONS = (
     "list",
     "import",
     "ask",
+    "guide",
     "conversations",
     "show",
     "source",
@@ -50,6 +59,11 @@ OPERATIONS = (
     "pictures",
     "map",
     "thumbnails",
+    "review",
+    "review-start",
+    "review-more",
+    "review-check",
+    "review-add",
 )
 MOST_THUMBNAILS = 24
 THUMBNAIL_WIDTH = 240
@@ -94,6 +108,31 @@ class _Request:
             raise _BadRequest("This request needs 'mode' to be answer, example or practice.")
         return str(value)
 
+    def choice(self, name: str, allowed: tuple[str, ...]) -> str:
+        value = self.fields.get(name)
+        if not isinstance(value, str) or value not in allowed:
+            raise _BadRequest(f"This request needs {name!r} to be one of {', '.join(allowed)}.")
+        return value
+
+    def turns(self, name: str) -> list[Turn]:
+        value = self.fields.get(name)
+        if not isinstance(value, list):
+            raise _BadRequest(f"This request needs {name!r} as a list of earlier steps.")
+        found: list[Turn] = []
+        for each in value:
+            said = each.get("said") if isinstance(each, dict) else None
+            if not (
+                isinstance(each, dict)
+                and isinstance(each.get("hint"), str)
+                and isinstance(each.get("question"), str)
+                and (said is None or isinstance(said, str))
+            ):
+                raise _BadRequest(
+                    f"Each of the {name!r} needs a hint, a question and what was said."
+                )
+            found.append(Turn(hint=each["hint"], question=each["question"], said=said))
+        return found
+
     def numbers(self, name: str, *, most: int) -> list[int]:
         value = self.fields.get(name)
         if (
@@ -117,13 +156,30 @@ class _Request:
         return value
 
 
+def _next_label(day: date, today: date) -> str:
+    ahead = (day - today).days
+    if ahead <= 0:
+        return "today"
+    if ahead == 1:
+        return "tomorrow"
+    if ahead <= 6:
+        return day.strftime("%A")
+    return f"in {ahead} days"
+
+
 class Helper:
     def __init__(
-        self, place: cli._Place, generator: Callable[[], Generation], send: Callable[[str], None]
+        self,
+        place: cli._Place,
+        generator: Callable[[], Generation],
+        send: Callable[[str], None],
+        clock: Callable[[], datetime] = cli.now,
     ) -> None:
         self._place = place
         self._generator = generator
         self._write = send
+        self._clock = clock
+        self._declined: set[str] = set()
 
     def serve(self, lines: BinaryIO) -> None:
         for line in lines:
@@ -174,6 +230,7 @@ class Helper:
             "list": self._list,
             "import": self._import,
             "ask": self._ask,
+            "guide": self._guide,
             "conversations": self._conversations,
             "show": self._show,
             "source": self._source,
@@ -183,7 +240,169 @@ class Helper:
             "pictures": self._pictures,
             "map": self._map,
             "thumbnails": self._thumbnails,
+            "review": self._review,
+            "review-start": self._review_start,
+            "review-more": self._review_more,
+            "review-check": self._review_check,
+            "review-add": self._review_add,
         }
+
+    def _today(self) -> date:
+        return self._clock().astimezone().date()
+
+    def _review(self, request: _Request, notices: io.StringIO) -> _Reply:
+        today = self._today()
+        with self._existing(notices) as library:
+            overviews = library.review_overviews(today)
+        return _Reply(
+            result={
+                "classes": [
+                    {
+                        "name": each.class_name,
+                        "due": each.due,
+                        "minutes": estimated_minutes(min(each.due, DAILY_QUESTIONS)),
+                        "daily": DAILY_QUESTIONS,
+                        "week": [
+                            {"date": day.isoformat(), "label": day.strftime("%a"), "count": count}
+                            for day, count in each.week
+                        ],
+                        "next": None
+                        if each.next_on is None
+                        else {
+                            "label": _next_label(each.next_on, today),
+                            "count": each.next_count,
+                        },
+                        "topics": [
+                            {
+                                "file": topic.file,
+                                "questions": topic.questions,
+                                "strength": topic.strength,
+                            }
+                            for topic in each.topics
+                        ],
+                    }
+                    for each in overviews
+                ]
+            }
+        )
+
+    def _watched(self) -> cli._Watched:
+        return cli._Watched(self._generator())
+
+    def _review_start(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        model = self._watched()
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            try:
+                started = session.start(
+                    library, target.id, model, model.answered_by, self._today(), self._declined
+                )
+            except LibraryError:
+                raise
+            except Exception:
+                if model.failure is None:
+                    raise
+                return _Reply(ok=False, error=str(model.failure))
+        return _Reply(
+            result={
+                "class": target.name,
+                "questions": [_card(each) for each in started.questions],
+                "total": started.total,
+                "trouble": started.trouble,
+            }
+        )
+
+    def _review_more(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        model = self._watched()
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            try:
+                found = session.more(
+                    library, target.id, model, model.answered_by, self._today(), self._declined
+                )
+            except LibraryError:
+                raise
+            except Exception:
+                if model.failure is None:
+                    raise
+                return _Reply(ok=False, error=str(model.failure))
+        return _Reply(
+            result={
+                "class": target.name,
+                "question": None if found.question is None else _card(found.question),
+                "trouble": found.trouble,
+            }
+        )
+
+    def _review_check(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        number = request.number("question")
+        given = request.fields.get("answer")
+        if given is not None and not isinstance(given, str):
+            raise _BadRequest("This request needs 'answer' as text, or nothing.")
+        model = self._watched()
+        now = self._clock()
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            try:
+                result = session.answer(library, target.id, number, given or "", model, now)
+            except LibraryError:
+                raise
+            except Exception:
+                if model.failure is None:
+                    raise
+                return _Reply(ok=False, error=str(model.failure))
+            asked = library.review_question(target.id, number)
+        if isinstance(result, Unchecked):
+            return _Reply(
+                ok=False,
+                error=f"Your answer could not be checked ({result.reason}). Nothing was saved; "
+                "try Check again.",
+            )
+        return _Reply(
+            result={
+                "class": target.name,
+                "question": number,
+                "outcome": result.outcome,
+                "quote": result.quote,
+                "file": asked.file,
+                "unit": cli._unit(asked.file),
+                "page_or_slide": asked.page_or_slide,
+                "passage_id": asked.passage_id,
+                "days": (result.due_on - now.astimezone().date()).days,
+            }
+        )
+
+    def _review_add(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        passage_id = request.text("passage")
+        model = self._watched()
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            try:
+                added = session.add(
+                    library,
+                    target.id,
+                    passage_id,
+                    model,
+                    model.answered_by,
+                    "answer",
+                    self._today(),
+                )
+            except LibraryError:
+                raise
+            except Exception:
+                if model.failure is None:
+                    raise
+                return _Reply(ok=False, error=str(model.failure))
+        if added.trouble is not None:
+            return _Reply(
+                ok=False,
+                error=f"A question could not be written from that page ({added.trouble}).",
+            )
+        return _Reply(result={"class": target.name, "added": added.created})
 
     def _existing(self, notices: io.StringIO) -> AbstractContextManager[Library]:
         return cli._existing(self._place, notices)
@@ -367,6 +586,96 @@ class Helper:
         if isinstance(judged, Failed):
             return _Reply(ok=False, error=str(model.failure or judged.error.message))
         return _Reply(result={"verdict": judged.verdict, "feedback": judged.feedback})
+
+    def _guide(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        question = request.text("question").strip()
+        move: Move = "next" if request.choice("move", MOVES) == "next" else "hint"
+        turns = request.turns("turns")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            if not question or not library.list_documents(target.id):
+                return _Reply(
+                    ok=False,
+                    error=(
+                        f"The class {target.name} has no files yet, so there is nothing to guide "
+                        "you through."
+                        if question
+                        else "Type a question to be guided through."
+                    ),
+                )
+
+            def report(stage: str, citations: int | None) -> None:
+                self._send(
+                    {
+                        "id": request.id,
+                        "type": "progress",
+                        "step": "ask",
+                        "stage": stage,
+                        "citations": citations,
+                    }
+                )
+
+            model = cli._Watched(self._generator())
+            step = guided_step(
+                library,
+                target.id,
+                question,
+                generator=model,
+                move=move,
+                turns=turns,
+                on_stage=report,
+            )
+            result = step.result
+            if isinstance(result, Failed):
+                return _Reply(
+                    ok=False, error=model.failure and str(model.failure) or result.error.message
+                )
+            shown: Message = {
+                "class": target.name,
+                "notice": step.notice,
+                "answered_by": model.answered_by,
+                "gaps": [],
+                "unchecked_because": [],
+                "hint": None,
+                "citations": [],
+                "question": None,
+                "choices": [],
+            }
+            if isinstance(result, GuideHint):
+                sources = {
+                    c.label: SavedCitation(
+                        label=c.label,
+                        file=c.file,
+                        page_or_slide=c.page_or_slide,
+                        passage_id=c.chunk_id,
+                    )
+                    for c in result.citations
+                }
+                numbers = cli._numbers(result.hint, sources)
+                shown |= {
+                    "shown": "hint",
+                    "hint": cli._printable(result.hint, numbers),
+                    "citations": [
+                        {
+                            "number": number,
+                            "label": label,
+                            "passage_id": sources[label].passage_id,
+                            "file": sources[label].file,
+                            "unit": cli._unit(sources[label].file),
+                            "page_or_slide": sources[label].page_or_slide,
+                        }
+                        for label, number in numbers.items()
+                    ],
+                    "question": result.question,
+                    "choices": result.choices,
+                    "gaps": result.coverage.gaps,
+                }
+            elif isinstance(result, Refusal):
+                shown |= {"shown": "refusal", "gaps": result.coverage.gaps}
+            else:
+                shown |= {"shown": "unchecked", "unchecked_because": result.integrity.reasons}
+        return _Reply(result=shown)
 
     def _conversations(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
@@ -559,6 +868,17 @@ def _thumbnail(image: bytes) -> Message:
         "width": width,
         "height": height,
         "data": base64.b64encode(out.getvalue()).decode("ascii"),
+    }
+
+
+def _card(each: ReviewQuestion) -> Message:
+    return {
+        "id": each.id,
+        "question": each.question,
+        "file": each.file,
+        "unit": cli._unit(each.file),
+        "page_or_slide": each.page_or_slide,
+        "passage_id": each.passage_id,
     }
 
 

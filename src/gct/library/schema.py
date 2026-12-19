@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 7
+VERSION = 8
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (
@@ -97,6 +97,36 @@ PICTURES = (
     """,
 )
 
+REVIEW = (
+    """
+    CREATE TABLE review_questions (
+        id INTEGER PRIMARY KEY,
+        class_id TEXT NOT NULL REFERENCES classes (id) ON DELETE CASCADE,
+        passage_id INTEGER NOT NULL REFERENCES passages (id) ON DELETE CASCADE,
+        question TEXT NOT NULL CHECK (trim(question) <> ''),
+        reference TEXT NOT NULL CHECK (trim(reference) <> ''),
+        written_by TEXT NOT NULL CHECK (trim(written_by) <> ''),
+        source TEXT NOT NULL CHECK (source IN ('pages', 'answer', 'guide')),
+        created_on TEXT NOT NULL
+            CHECK (created_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        due_on TEXT NOT NULL CHECK (due_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+        streak INTEGER NOT NULL CHECK (streak >= 0),
+        UNIQUE (class_id, passage_id)
+    ) STRICT
+    """,
+    """
+    CREATE TABLE review_attempts (
+        id INTEGER PRIMARY KEY,
+        question_id INTEGER NOT NULL REFERENCES review_questions (id) ON DELETE CASCADE,
+        answered_at TEXT NOT NULL CHECK (
+            answered_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:*'
+        ),
+        outcome TEXT NOT NULL CHECK (outcome IN ('remembered', 'missed')),
+        given TEXT NOT NULL
+    ) STRICT
+    """,
+)
+
 WORKED_EXAMPLES = """
     CREATE TABLE worked_examples (
         message_id INTEGER PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
@@ -109,7 +139,8 @@ UPGRADES: Mapping[int, tuple[str, ...]] = {
     3: CONVERSATIONS,
     4: (UNDERSTOOD_AS,),
     5: PICTURES,
-    6: (WORKED_EXAMPLES,),
+    6: REVIEW,
+    7: (WORKED_EXAMPLES,),
 }
 
 STATEMENTS = (
@@ -191,5 +222,6 @@ STATEMENTS = (
     *CONVERSATIONS,
     UNDERSTOOD_AS,
     *PICTURES,
+    *REVIEW,
     WORKED_EXAMPLES,
 )

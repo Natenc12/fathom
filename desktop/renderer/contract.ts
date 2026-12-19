@@ -110,6 +110,31 @@ export type CheckView =
 	| { shown: "checked"; verdict: "correct" | "not yet"; feedback: string }
 	| Trouble;
 
+export type GuideMove = "next" | "hint";
+
+export interface GuideTurn {
+	hint: string;
+	question: string;
+	said: string | null;
+}
+
+export interface GuideHint {
+	shown: "hint";
+	className: string;
+	notice: string | null;
+	hint: string;
+	citations: Citation[];
+	question: string;
+	choices: string[];
+	answeredBy: string;
+}
+
+export type GuideView =
+	| GuideHint
+	| { shown: "refusal"; className: string; notice: string | null; gaps: string[] }
+	| { shown: "unchecked"; className: string; notice: string | null; reasons: string[] }
+	| Trouble;
+
 export type ConversationView =
 	| { shown: "conversation"; className: string; conversation: number; replies: SavedReply[] }
 	| Trouble;
@@ -183,6 +208,65 @@ export interface Thumbnail {
 }
 
 export type ThumbnailsView = { shown: "thumbnails"; className: string; file: string; thumbnails: Thumbnail[] } | Trouble;
+export interface ReviewDay {
+	date: string;
+	label: string;
+	count: number;
+}
+
+export interface ReviewTopic {
+	file: string;
+	questions: number;
+	strength: number;
+}
+
+export interface ReviewClass {
+	name: string;
+	due: number;
+	minutes: number;
+	daily: number;
+	week: ReviewDay[];
+	next: { label: string; count: number } | null;
+	topics: ReviewTopic[];
+}
+
+export type ReviewOverviewView = { shown: "overview"; classes: ReviewClass[] } | Trouble;
+
+export interface ReviewCard {
+	id: number;
+	question: string;
+	file: string;
+	unit: Unit;
+	pageOrSlide: number;
+	passageId: string;
+}
+
+export type ReviewStartView =
+	| { shown: "started"; className: string; cards: ReviewCard[]; total: number; trouble: string | null }
+	| Trouble;
+
+export type ReviewMoreView =
+	| { shown: "more"; className: string; card: ReviewCard | null; trouble: string | null }
+	| Trouble;
+
+export type ReviewOutcome = "remembered" | "missed";
+
+export type ReviewResultView =
+	| {
+			shown: "result";
+			className: string;
+			question: number;
+			outcome: ReviewOutcome;
+			quote: string;
+			file: string;
+			unit: Unit;
+			pageOrSlide: number;
+			passageId: string;
+			days: number;
+	  }
+	| Trouble;
+
+export type ReviewAddView = { shown: "added"; className: string; added: boolean } | Trouble;
 
 export type Look = "light" | "dark";
 
@@ -230,10 +314,21 @@ export interface TutorBridge {
 	listConversations: (className: string) => Promise<ConversationsView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode) => Promise<AskView>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
+	guide: (
+		className: string,
+		question: string,
+		move: GuideMove,
+		turns: GuideTurn[],
+	) => Promise<GuideView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;
 	openSource: (className: string, passageId: string) => Promise<SourceView>;
 	courseMap: (className: string) => Promise<MapView>;
 	thumbnails: (className: string, file: string, pages: number[]) => Promise<ThumbnailsView>;
+	reviewOverview: () => Promise<ReviewOverviewView>;
+	startReview: (className: string) => Promise<ReviewStartView>;
+	moreReview: (className: string) => Promise<ReviewMoreView>;
+	checkReview: (className: string, question: number, answer: string | null) => Promise<ReviewResultView>;
+	addReview: (className: string, passageId: string) => Promise<ReviewAddView>;
 	onHelperStopped: (listener: (message: string) => void) => void;
 	startListening: () => Promise<void>;
 	stopListening: () => Promise<void>;

@@ -44,10 +44,20 @@ class FakeElement {
 		return this.attributes.get(name) ?? null;
 	}
 
-	listeners = new Map<string, ((event: { preventDefault: () => void }) => void)[]>();
+	readonly listeners: { type: string; run: (event: never) => void }[] = [];
 
-	addEventListener(type: string, listener: (event: { preventDefault: () => void }) => void): void {
-		this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+	addEventListener(type: string, run: (event: never) => void): void {
+		this.listeners.push({ type, run });
+	}
+
+	fire(type: string, event: object = {}): void {
+		for (const each of this.listeners.filter((listener) => listener.type === type)) {
+			each.run({ preventDefault: () => undefined, ...event } as never);
+		}
+	}
+
+	requestSubmit(): void {
+		this.fire("submit");
 	}
 
 	append(...children: Child[]): void {
@@ -278,10 +288,23 @@ test("worked example (review): with an example and a practice problem on screen,
 
 	const forms = open.root.querySelectorAll("form").filter((each) => each.getAttribute("class")?.split(" ").includes("try-form") === true);
 	assert.equal(forms.length, 2);
-	for (const listener of forms[1]?.listeners.get("submit") ?? []) {
-		listener({ preventDefault: () => undefined });
-	}
+	forms[1]?.fire("submit");
 	assert.deepEqual(open.sent.filter((each) => each.call === "checkAnswer"), [{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, at: 1, answer: "0.3 million" }]);
+});
+
+test("question box (review): sending a question from the box empties it, in Answer now and in Guide me, so a second Enter cannot send it again", () => {
+	for (const mode of ["answer", "guide"] as const) {
+		const { dispatch, root, sent } = started();
+		dispatch({ kind: "mode", mode });
+		const box = root.querySelector('[name="question"]');
+		assert.ok(box, "the question box is missing");
+		box.value = "What is base flow?";
+
+		dispatch({ kind: "send", question: "What is base flow?" });
+
+		assert.deepEqual(sent.map((request) => request.call).filter((call) => call === "ask" || call === "guide"), [mode === "guide" ? "guide" : "ask"]);
+		assert.equal(root.querySelector('[name="question"]')?.value, "");
+	}
 });
 
 function startedListening(typed: string): { dispatch: (message: Message) => void; root: FakeElement; sent: string[] } {
@@ -345,15 +368,23 @@ function heardFinal(text: string): Message {
 	return { kind: "heard", heard: { heard: "text", text, final: true } };
 }
 
-test("voice input (review): the helper's last words arriving just after Return do not refill the box with the question that was sent", () => {
-	const { dispatch, root } = startedListening("");
-	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
-	dispatch({ kind: "ask", question: questionBox(root) });
-	assert.equal(questionBox(root), "");
+test("voice input (review): the helper's last words arriving just after Return, or after Esc then Return, do not refill the box with the question that was sent, in Answer now and in Guide me", () => {
+	for (const mode of ["answer", "guide"] as const) {
+		for (const stopFirst of [false, true]) {
+			const { dispatch, root } = startedListening("");
+			dispatch({ kind: "mode", mode });
+			dispatch({ kind: "heard", heard: { heard: "text", text: "what is base flow", final: false } });
+			if (stopFirst) {
+				dispatch({ kind: "unlisten" });
+			}
+			dispatch({ kind: "send", question: questionBox(root) });
+			assert.equal(questionBox(root), "", `${mode}, stopped first: ${String(stopFirst)}`);
 
-	dispatch(heardFinal("What is base flow?"));
+			dispatch(heardFinal("What is base flow?"));
 
-	assert.equal(questionBox(root), "");
+			assert.equal(questionBox(root), "", `${mode}, stopped first: ${String(stopFirst)}`);
+		}
+	}
 });
 
 test("voice input (review): words from a stopped session never reach another class's box, and a quick stop then start does not double them", () => {
@@ -383,4 +414,34 @@ test("voice input (review): after Esc or a second press the session's last words
 	assert.equal(questionBox(root), "Explain What is base flow?");
 	dispatch(heardFinal("something stray"));
 	assert.equal(questionBox(root), "Explain What is base flow?");
+});
+
+test("keys (review fix): Cmd-Enter still sends a question from the Ask box and the review answer box", () => {
+	const { dispatch, root, sent } = started();
+	const question = root.querySelector('[name="question"]');
+	assert.ok(question);
+	question.value = "What is base flow?";
+	question.fire("keydown", { key: "Enter", metaKey: true });
+	assert.deepEqual(
+		sent.flatMap((each) => (each.call === "ask" ? [each.question] : [])),
+		["What is base flow?"],
+	);
+
+	dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, where: "tab" } });
+	const ticket = sent.flatMap((each) => (each.call === "startReview" ? [each.ticket] : []))[0];
+	assert.ok(ticket !== undefined);
+	dispatch({ kind: "tab", tab: "review" });
+	dispatch({
+		kind: "review",
+		message: {
+			kind: "started",
+			ticket,
+			view: { shown: "started", className: given.hydrology, trouble: null, total: 1, cards: [{ id: 5, question: "Q?", file: "a.pdf", unit: "page", pageOrSlide: 1, passageId: "p-1" }] },
+		},
+	});
+	const answer = root.querySelector('[name="answer"]');
+	assert.ok(answer);
+	answer.value = "groundwater";
+	answer.fire("keydown", { key: "Enter", metaKey: true });
+	assert.deepEqual(sent.filter((each) => each.call === "checkReview"), [{ call: "checkReview", className: given.hydrology, question: 5, answer: "groundwater", ticket }]);
 });

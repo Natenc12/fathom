@@ -3,6 +3,7 @@
     uv run scripts/record_replies.py             # Claude on this Mac's login; uses the plan
     uv run scripts/record_replies.py --stand-in  # the free stand-in model
     add --suite examples to record the worked-example eval instead of the practice exam
+    uv run scripts/record_replies.py --guide     # Guide me's questions instead of the exam
     add --again to start a fresh recording when a finished one exists
 
 It saves to a draft after every question, so Ctrl-C loses nothing and running the same command
@@ -41,17 +42,19 @@ class Stop(Exception):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--stand-in", action="store_true", help="record the free stand-in model")
+    parser.add_argument("--guide", action="store_true", help="record the Guide me questions")
     parser.add_argument("--again", action="store_true", help="start afresh over a finished one")
     parser.add_argument("--suite", choices=SUITES, default="synthetic", help="what to record")
     args = parser.parse_args(argv)
     try:
-        return record(stand_in=args.stand_in, again=args.again, suite=args.suite)
+        return record(stand_in=args.stand_in, again=args.again, suite=args.suite, guide=args.guide)
     except Stop as stop:
         print(f"\n{stop}", file=sys.stderr)
         return 1
 
 
-def record(*, stand_in: bool, again: bool, suite: str = "synthetic") -> int:
+def record(*, stand_in: bool, again: bool, suite: str = "synthetic", guide: bool = False) -> int:
+    from gct.eval.guided import guided_each, run_guided
     from gct.eval.questions import load_questions
     from gct.eval.runner import ask_all, ask_each, ask_examples, ask_examples_each, load_course
     from gct.providers.active import CLAUDE, PROVIDERS_ENV
@@ -82,6 +85,8 @@ def record(*, stand_in: bool, again: bool, suite: str = "synthetic") -> int:
             f"be loaded: {error} Nothing was asked."
         ) from error
 
+    if guide and suite != "synthetic":
+        raise Stop("Choose either --guide or --suite examples, not both.")
     if suite == "examples":
         course = load_course(EXAMPLES / "course")
         questions = load_questions(EXAMPLES / "questions.jsonl", suite="examples")
@@ -91,11 +96,18 @@ def record(*, stand_in: bool, again: bool, suite: str = "synthetic") -> int:
             ask_examples,
             "worked examples",
         )
+        stem = "standin" if stand_in else "claude"
+    elif guide:
+        course = load_course(SYNTHETIC / "course")
+        questions = load_questions(SYNTHETIC / "guide_questions.jsonl")
+        folder, each, replay, what = REPLIES, guided_each, run_guided, "Guide me questions"
+        stem = ("standin" if stand_in else "claude") + "_guide"
     else:
         course = load_course(SYNTHETIC / "course")
         questions = load_questions(SYNTHETIC / "questions.jsonl")
         folder, each, replay, what = REPLIES, ask_each, ask_all, "practice exam"
-    final = folder / ("standin.json" if stand_in else "claude.json")
+        stem = "standin" if stand_in else "claude"
+    final = folder / f"{stem}.json"
     draft = final.with_name(final.name + ".draft")
     shown, shown_draft = final.relative_to(ROOT), draft.relative_to(ROOT)
 
@@ -119,7 +131,7 @@ def record(*, stand_in: bool, again: bool, suite: str = "synthetic") -> int:
         print("  Model:     the free stand-in, which matches words and costs nothing.")
     else:
         print("  Model:     Claude, on this Mac's Claude login. This uses your Claude plan:")
-        minutes = max(1, round(len(to_ask) * SECONDS_PER_QUESTION / 60))
+        minutes = max(1, round(len(to_ask) * SECONDS_PER_QUESTION * (3 if guide else 1) / 60))
         print(f"             about {minutes} minutes for these questions.")
     print(f"  Saves to:  {shown_draft}, after every question.")
     print(f"             {shown} is written only once all {len(questions)} are recorded.")
@@ -146,10 +158,14 @@ def record(*, stand_in: bool, again: bool, suite: str = "synthetic") -> int:
                 asked += 1
                 _save(recorder, draft, shown_draft, saved)
                 saved += 1
-                state = result.answer.result.state
+                state = "guided" if guide else result.answer.result.state
                 calls = recorder.recording.questions[question_id]
-                note = {0: "no passages found, nothing to ask", 1: "1 reply"}.get(
-                    len(calls), f"{len(calls)} calls, after a retry"
+                note = (
+                    f"{len(calls)} replies"
+                    if guide
+                    else {0: "no passages found, nothing to ask", 1: "1 reply"}.get(
+                        len(calls), f"{len(calls)} calls, after a retry"
+                    )
                 )
                 print(f"[{asked:>3}/{len(to_ask)}] {question_id}  {state}  ({note})", flush=True)
     except KeyboardInterrupt:
@@ -174,7 +190,7 @@ def record(*, stand_in: bool, again: bool, suite: str = "synthetic") -> int:
     print("Checked: it replays with no model and no misses.")
     print("To commit it:")
     print(f"  git add {shown}")
-    print(f'  git commit -m "Record {model.model_id} replies to the {what} (#198)"')
+    print(f'  git commit -m "Record {model.model_id} replies to the {what}"')
     return 0
 
 
