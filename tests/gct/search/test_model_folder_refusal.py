@@ -1,8 +1,8 @@
 """The search model download refuses to reach the owner's own folder from a git worktree.
 
-Source: AGENTS.md ("Never open `~/tutor.sqlite3`, the owner's real library", and the rule that
-the tutor's scratch folders stay inside the worktree) and the owner's choice to build the
-model-folder rule into the app. The worktree and the home folder are real folders under tmp_path,
+Source: AGENTS.md ("From a git worktree, the model fetch, the test run and search by meaning
+refuse to start without `GCT_MODEL_DIR`") and the owner's choice to build the model-folder rule
+into the app. The worktree and the home folder are real folders under tmp_path,
 the worktree inside the home folder as real ones are; only the place `gct.sandbox` thinks the code
 lives and the home it reads are pointed at them.
 """
