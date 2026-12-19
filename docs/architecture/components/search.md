@@ -1,0 +1,51 @@
+# Component: search
+
+Layer 2 design doc. Part of the [overview](../overview.md).
+
+## What it does
+
+Given a question and a class, finds the passages most likely to answer it. It ranks the class's
+passages two ways, by the words in the question and by meaning, then combines the two rankings and
+keeps the best few, at most one per page. It always searches one class only.
+
+## How it connects
+
+- The `ask` operation in the library calls the combined search. The eval calls it too.
+- Keyword search reads the class's passages from the library and ranks them with the SQLite full
+  text index.
+- Meaning search loads the pinned search model and reads each passage's stored vector. The model is
+  downloaded into its own folder and checked against fixed checksums before use.
+- The result is a list of passages, each with a score. The score is the combined score: higher means
+  a better match. The Grounder receives the passages in rank order and does not read the score.
+
+## Key decisions and why
+
+- **Two rankings, combined.** Keyword search finds exact terms; meaning search finds passages that
+  say the same thing in other words. Each contributes by rank, not by raw score, so neither dominates
+  because of its scale.
+- **One passage per page.** Only the best passage from each page is kept, so one dense page cannot
+  fill every slot.
+- **Missing model means keyword only, with a notice.** If the model is missing or fails its check,
+  the answer still comes, using keyword search alone, and the window shows a notice with the command
+  to fetch the model. The notice is never hidden.
+- **Retrieval is always scoped to one class.** A search never sees another class's passages.
+- **The model is pinned and checked.** A fixed revision and checksums mean the model that searched a
+  class is the one that was checked. A damaged file is refused, not used.
+- **Two models are never mixed in one ranking.** Each stored vector records the model that made it. A
+  vector from another model is made again with the current model and overwrites the old one. Decision
+  0018 asked for a loud failure instead; the app re-makes the vector, and the rule against mixing
+  models still holds.
+- **The score stays at the boundary.** A score is converted into "higher is better" where it is
+  made, so every later step can rely on that. (Decisions 0017 and 0024.)
+
+## Code files
+
+- `src/gct/search/combined.py`: combines the two rankings and applies the one-per-page rule.
+- `src/gct/search/keyword.py`: keyword ranking with the SQLite full text index.
+- `src/gct/search/meaning.py`: meaning ranking and preparing a class's passages.
+- `src/gct/search/model.py`: the pinned model, its folder, its checks and its download command.
+- `src/gct/search/passages.py`: reads a class's passages from the library.
+- Tests: `tests/gct/search/test_keyword_search.py`, `tests/gct/search/test_keyword_search_unicode_forms.py`,
+  `tests/gct/search/test_model_root.py`, `tests/gct/search/test_one_page_one_place.py`,
+  `tests/gct/search/test_search_by_meaning.py`, `tests/gct/search/test_search_model.py`,
+  fixture `tests/gct/search/minilm_fixed_sentence.json`.

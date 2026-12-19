@@ -1,0 +1,48 @@
+# Component: review and map
+
+Layer 2 design doc. Part of the [overview](../overview.md).
+
+## What it does
+
+Two study aids built from one class's files.
+
+- **Review** writes short questions from a passage, checks the person's typed answer against the
+  passage, and schedules each question to come back later. A question the person gets right moves
+  to a longer gap; one they miss comes back sooner.
+- **Course map** groups a class's pages and slides under headings and links each to its source
+  pages, so the person can find where a topic is covered.
+
+## How it connects
+
+- The helper's review operations start a session, add or check questions, and report what is due.
+  They call the review session.
+- The review session picks passages, asks the write and check steps to make questions and verdicts
+  through the Claude link, and saves the schedule in the library.
+- The course map is built by the helper's map operation from the library's passages and headings.
+- The window shows the review screen and the map panel.
+- The guided study step (in the grounder's area) is separate from review and the map.
+
+## Key decisions and why
+
+- **Fixed review gaps.** A question comes back after 3, 7, 14, 30 and 60 days. The gap after a
+  right answer moves one step along; a miss brings the question back the next day, and the gaps start
+  again from the first step. The daily goal is six questions, about five minutes in total.
+- **Spare passages.** The session keeps a few spare passages, in case a chosen one cannot make a
+  question.
+- **Strict reply formats.** The model must reply in the fixed shape (a verdict and a quote, or a
+  question and an answer). A reply in the wrong shape gets one retry (two attempts in all), then is refused, so a broken reply
+  never reaches the person as a question.
+- **Short references.** A question's reference passage is capped at 45 words.
+- **Map headings are kept only when they are real.** Short or generic titles are weak and are not
+  used as links, and "(cont.)" suffixes are stripped, so one topic is not split across two headings.
+- **Review is scoped to one class.** Its passages and questions never come from another class.
+
+## Code files
+
+- `src/gct/review/session.py`: starts a review, adds questions, records answers, and picks passages.
+- `src/gct/review/write.py`: writes a review question from a passage.
+- `src/gct/review/check.py`: judges a typed answer against its passage.
+- `src/gct/review/schedule.py`: the review gaps and the daily goal.
+- `src/gct/library/course_map.py`: builds the course map from headings and passages.
+- Tests: `tests/gct/review/test_review.py`, `tests/gct/review/test_helper_review.py`,
+  `tests/gct/library/test_library_course_map.py`, `tests/gct/eval/test_review_eval.py`.

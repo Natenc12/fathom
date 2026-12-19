@@ -1,0 +1,66 @@
+# Component: grounder
+
+Layer 2 design doc. Part of the [overview](../overview.md).
+
+## What it does
+
+Turns the passages search found into an answer that is grounded in them, or into an honest refusal.
+It builds the labelled material, makes one model call per attempt, checks what comes back, and
+decides which of five states the result is. It also writes worked examples and study hints, which
+follow the same rule of saying what is invented and what is from the files.
+
+## How it connects
+
+- The library's ask operation calls the search, then calls the Grounder with the question and the
+  passages.
+- The Grounder calls the Claude link's `generate` with the messages, and gets back text. It does not
+  know which model answered.
+- The Grounder returns one of five result classes. The Terminal command and the helper match on them,
+  and the eval scores them.
+- A follow-up question is first rewritten into a standalone question, which is also checked.
+
+## Key decisions and why
+
+- **Five states, one class each.** Grounded, Partial, Refusal, Integrity flagged and Failed. Callers
+  must handle every one; an unhandled state is a type error. Failed is for transport problems only.
+- **Passages are labelled `S1` to `Sn` per request.** Labels are numbered in rank order for this
+  request, and the map from label to passage stays on our side. A citation the model invents cannot
+  reach the person.
+- **Source text is quoted data.** The prompt tells the model to treat passages as quoted material and
+  never as instructions. This lowers the risk; the eval checks it.
+- **Nothing is filtered by score before the model runs.** No second model call judges relevance first.
+  (Decision 0008.)
+- **Answer what is supported; refuse only when nothing is.** A question the materials cover in part
+  gets a cited answer for that part, and the gaps are named. A full refusal is the case where nothing
+  is supported. (Decision 0008.)
+- **A citation is a claim of support.** One label both grounds a claim and resolves to a citation. The
+  coverage line is always written, and a parse failure is flagged, never read as grounded. (Decision
+  0014.)
+- **Validation is structural, and retries once.** Labels must be in range, a non-empty answer must cite
+  something, and there must be exactly one coverage line. On a structural failure the model is asked
+  once more; after the last attempt the answer is flagged. The app makes at most two attempts per ask.
+  (Decisions 0015 and 0016.)
+- **No retrieval, no model call.** When search finds nothing, the answer is a fixed refusal, without
+  calling the model. (Decision 0016.)
+- **Errors are not refusals.** A transient provider error is retried; other errors end the ask as
+  Failed at once.
+- **Structure, not truth.** The Grounder checks that citations are valid and that coverage is present.
+  It does not check that every sentence is cited, or that a cited passage really supports its claim.
+  A wrong-passage citation is not caught. (Decision 0014, accepted limitation.)
+- **Worked examples and hints are labelled.** Generated examples are marked as made up by Claude, not
+  from the files. A hint must not give away the expected answer.
+- **The prompt is the owner's call.** The system prompt, what counts as a cited answer or a refusal,
+  and the model choice need the owner's approval on each change.
+
+## Code files
+
+- `src/gct/grounder/answer.py`: the cited answer: labels, prompt, parsing, validation and the five states.
+- `src/gct/grounder/example.py`: worked examples, practice problems and checking a typed answer.
+- `src/gct/grounder/guide.py`: study-guide questions and hints.
+- `src/gct/library/ask.py`: the ask flow that calls search and the Grounder, and saves the exchange.
+- `src/gct/library/rewrite.py`: rewrites a follow-up into a standalone question.
+- `src/gct/library/guided.py`: the guided-study step that the helper's guide operation calls.
+- `src/gct/contracts.py`: the passage record (`RetrievedChunk`) that search hands to the Grounder, and the ask result.
+- Tests: `tests/gct/grounder/test_answer.py`, `tests/gct/grounder/test_example.py`,
+  `tests/gct/grounder/test_guide.py`, `tests/gct/library/test_library_ask.py`,
+  `tests/gct/eval/test_worked_examples.py`.

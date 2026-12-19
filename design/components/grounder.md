@@ -1,7 +1,8 @@
 # Component Spec — Grounder
 
-**Phase:** 3 — Component Design  **Rigor:** Deep (ADR 0001)  **Criticality:** make-or-break (specced first)
-**Checked against the code:** 2026-11-22, after the hosted web app was removed (#246). The code is
+**Phase:** 3 — Component Design  **Rigor:** Deep  **Criticality:** make-or-break (specced first)
+**Checked against the code:** 2026-11-22, after the hosted web app was removed (#246); the search lines
+were checked on 2026-12-19 against `src/gct/search/combined.py`. The code is
 `src/gct/grounder/answer.py`.
 
 > Convention (Phase-4): names the shape + contract; where a choice is locked it **points to an ADR**
@@ -11,16 +12,19 @@
 
 ## Responsibility
 Turn the passages that search found in one class into an answer that is grounded in them or
-honestly declines — the product's core trust promise (requirements F6 to F8). It builds the labeled
+honestly declines — the product's core trust promise (the trust rules in
+[docs/architecture/overview.md](../../docs/architecture/overview.md)). It builds the labeled
 context, calls the model, and owns the **answer / cite / partial-flag / refuse** decision plus all
 validation of what the model returned. Grounding logic lives here, **above** the provider layer, so
 swapping providers never changes product behavior.
 
 ## Position & dependencies
-- **Upstream, keyword search:** `gct.library.ask` calls `gct.search.keyword.search`, which hands in
-  up to `k` ranked passages (5 for the `tutor` command; the eval runner passes its own `k`, 5 by
-  default), each with a **score** (the negated SQLite `bm25` value, so higher is a better match).
-  The Grounder receives the score but **never reads it** (ADR 0008), and its result does not carry
+- **Upstream, search:** `gct.library.ask` calls `gct.search.combined.find`, which ranks the class's
+  passages by the question's words and by meaning, fuses the two rankings, and hands in up to `k`
+  ranked passages, at most one per page (5 for the `tutor` command; the eval runner passes its own
+  `k`, 5 by default). Each carries a **score**: the fused score, where higher is a better match; the
+  keyword score, from the app's own keyword ranking, when the search model is missing. The Grounder
+  receives the score but **never reads it** (ADR 0008), and its result does not carry
   it: callers read the passages and their scores from `AskResult.retrieved`, which
   `gct.library.ask` fills from the search results.
 - **Down — Model provider layer:** calls `Generation.generate(messages) → text` (text-parsed, no
@@ -65,7 +69,8 @@ REFUSAL (ADR 0016).
 
 ## Internal approach (pipeline)
 1. **Empty-retrieval short-circuit** — `retrieved == []` → **REFUSAL**, canned, *no* generation call
-   (ADR 0016). Today this means no passage in the class matched the question's words. (The `tutor`
+   (ADR 0016). Today this means the question had no words to search for, the class has no passages, or, with the search model missing, no passage shares a word with the question.
+   (The `tutor`
    command refuses to ask a class with no files before the Grounder runs.)
 2. **② Build labeled context** — render each chunk as a block; labels are **per-request ordinals**
    `S1…Sn` in rank order; each block carries `(file, page_or_slide)`. The `S#→chunk_id` map is kept
