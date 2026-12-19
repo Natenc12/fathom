@@ -42,8 +42,9 @@ request, or a line in the vision.
 - Never open `~/tutor.sqlite3`, the owner's real library. Never print or read `.env`; the tutor
   reads its settings only from the shell.
 - Before any `tutor` command, search model fetch, test run or drive, export these, each as its own
-  command, with your own scratch folder. Without `GCT_MODEL_DIR`, the model fetch writes into the
-  owner's own app folder:
+  command, with your own scratch folder. From a git worktree, the model fetch, the test run and
+  search by meaning refuse to start without `GCT_MODEL_DIR`, so they never touch the owner's own
+  app folder:
 
   ```sh
   export GCT_PROVIDERS=standin
