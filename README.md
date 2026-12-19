@@ -37,7 +37,7 @@ In the app you can:
 - see each class's saved chats in the sidebar, newest first, and start a new one with + beside the class;
 - copy an answer with its sources, using the Copy button;
 - press Cmd-K to search classes, chats and actions, or to ask a typed question;
-- switch between the light and dark look, or follow the Mac's setting;
+- switch between the light and dark look from Cmd-K, or follow the Mac's setting;
 - ask by voice with the microphone button. Voice works only in the built app, and the first press asks for microphone and speech recognition permission. Recognition runs on the Mac and never falls back to a server.
 
 The built app keeps its library in `~/tutor.sqlite3`, a single file that holds your classes and their files. Answers search that library, then come from Claude on this Mac's login. Each question uses your Claude plan's limits. If the login is missing or has expired, the app says how to sign in.
