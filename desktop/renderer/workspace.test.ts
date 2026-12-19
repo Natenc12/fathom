@@ -1953,7 +1953,7 @@ test("map (review): renaming the class on the Map tab keeps its map, its chosen 
 	assert.equal(withClass(view(done.workspace), "topic-row").length > 0, true);
 });
 
-test("a class renamed with a Guide me session open keeps the session under the new name, and a class deleted takes it, its Map and its Review state with it (brief: rename and remove classes)", () => {
+test("a class renamed with a Guide me session open keeps the session under the new name, and a class deleted takes it with it (brief: rename and remove classes)", () => {
 	const guided = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	assert.ok(guided.guides[given.hydrology]);
 
@@ -1970,5 +1970,20 @@ test("a class renamed with a Guide me session open keeps the session under the n
 	const id = removed.workspace.ticket;
 	const gone = run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
 	assert.deepEqual(gone.guides, {});
+});
+
+test("a class deleted from the Map tab takes its map, its chosen topic and its page pictures with it, so a new class of the same name starts clean (brief: remove classes)", () => {
+	const onTopic = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Infiltration"))).workspace;
+	const withPicture = run(onTopic, { kind: "thumbed", view: { shown: "thumbnails", className: given.hydrology, file: "watershed-notes.pdf", thumbnails: [{ page: 1, width: 4, height: 3, src: "data:image/webp;base64,AAAA" }] } }).workspace;
+	assert.notEqual(withPicture.maps[given.hydrology], undefined);
+	assert.notEqual(withPicture.topics[given.hydrology], undefined);
+	assert.ok(Object.keys(withPicture.thumbs).length > 0);
+
+	const removed = run(withPicture, { kind: "remove", target: { kind: "class", name: given.hydrology } });
+	const id = removed.workspace.ticket;
+	const gone = run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
+
 	assert.deepEqual(gone.maps, {});
+	assert.deepEqual(gone.topics, {});
+	assert.deepEqual(gone.thumbs, {});
 });

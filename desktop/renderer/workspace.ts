@@ -946,7 +946,6 @@ function forgotten(now: Workspace, className: string): Workspace {
 		review: {
 			...review,
 			overviews: named(review.overviews),
-			adds: named(review.adds),
 			session: review.session?.className === className ? undefined : review.session,
 		},
 	};
@@ -1017,7 +1016,6 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 		review: {
 			...now.review,
 			overviews: rekey(now.review.overviews),
-			adds: rekey(now.review.adds),
 			session: now.review.session?.className === from ? { ...now.review.session, className: to } : now.review.session,
 		},
 		importing: place(now.importing),
