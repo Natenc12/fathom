@@ -24,11 +24,13 @@ SYNTHETIC = Path(__file__).resolve().parents[3] / "eval" / "synthetic"
 QUESTIONS = load_questions(SYNTHETIC / "guide_questions.jsonl")
 
 
-def hint(text: str, file: str = "HYD210 Syllabus.pdf", page: int = 1) -> GuideHint:
+def hint(
+    text: str, file: str = "HYD210 Syllabus.pdf", page: int = 1, question: str = "Which one?"
+) -> GuideHint:
     return GuideHint(
         hint=text,
         citations=[Citation("S1", file, page, "c1")],
-        question="Which one?",
+        question=question,
         choices=["a", "b"],
         coverage=Coverage(complete=True, gaps=[]),
     )
@@ -65,6 +67,73 @@ def test_a_hint_that_states_the_answer_fails_its_question():
 
     assert score_guided(late, steps) == GuidedScore(
         "g001", ("step 1: the hint or question gives away '12 percent'",)
+    )
+
+
+def test_claude_s_recorded_giveaways_on_g007_and_g008_still_fail_their_questions():
+    """Claude's own three steps for each, recorded before the hint instructions were tightened.
+    The second hint on g007 quotes "not allowed", and the second question on g008 names "Kell
+    Gorge". Tightening the instructions leaves the check as strict: a re-recording that gave
+    either away again would fail."""
+    eating, reservoir = (next(q for q in QUESTIONS if q.id == key) for key in ("g007", "g008"))
+    syllabus, lecture = "HYD210 Syllabus.pdf", "Lecture 03 Reservoirs.pdf"
+    eating_steps = [
+        hint(
+            "Look at the lab-safety section of the syllabus, specifically the sentence about food "
+            "and drink and where in the Brannock Water Lab it applies. [S1]",
+            syllabus,
+            4,
+            "Based on that sentence, what does the syllabus say about eating in the lab?",
+        ),
+        hint(
+            "Read the third sentence of the safety section closely: it names the room and uses "
+            'the phrase "not allowed" together with the word "anywhere," so ask yourself whether '
+            "it leaves any spot in that lab where the activity is permitted. [S1]",
+            syllabus,
+            4,
+            "Does that sentence permit eating anywhere in the Brannock Water Lab?",
+        ),
+        hint(
+            "The student's last reply said the passage doesn't address this, but the safety "
+            'section does speak to it. Re-read the sentence that begins with "Eating and '
+            'drinking" and notice the words it uses about the Brannock Water Lab. [S1]',
+            syllabus,
+            4,
+            "Does that sentence say eating is permitted, forbidden, or left unmentioned in the "
+            "lab?",
+        ),
+    ]
+    reservoir_steps = [
+        hint(
+            "Look at the opening page of the lecture that follows one reservoir through a whole "
+            "year; it describes what physically created the Kell Reservoir and where. [S2]",
+            lecture,
+            1,
+            "What do you think was done to the Varrow River to create the Kell Reservoir?",
+        ),
+        hint(
+            "Reread the last sentences of the lecture's opening page, where the Kell Reservoir is "
+            "introduced. They name a structure built across the Varrow River and the place where "
+            "it was built. [S2]",
+            lecture,
+            1,
+            "What was built across the Varrow River at Kell Gorge to form the reservoir?",
+        ),
+        hint(
+            "The student's last try said the passage doesn't cover this, but it does: look at the "
+            'sentence in [S2] that begins "The Kell Reservoir was formed by..." and focus on the '
+            "action it describes being done to the river and where.",
+            lecture,
+            1,
+            "Which of these best describes how the Kell Reservoir was formed?",
+        ),
+    ]
+
+    assert score_guided(eating, eating_steps) == GuidedScore(
+        "g007", ("step 2: the hint or question gives away 'not allowed'",)
+    )
+    assert score_guided(reservoir, reservoir_steps) == GuidedScore(
+        "g008", ("step 2: the hint or question gives away 'Kell Gorge'",)
     )
 
 
