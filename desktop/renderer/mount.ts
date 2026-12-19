@@ -117,6 +117,14 @@ function clearedBy(message: Message): string | undefined {
 	return clearedOnSend[message.kind];
 }
 
+function pageShowsAlready(message: Message): boolean {
+	return message.kind === "draft";
+}
+
+function takesWords(now: Workspace): boolean {
+	return now.voice?.phase === "listening" || now.voice?.phase === "finishing";
+}
+
 function typedFields(within: PageElement): [string, string][] {
 	return [...within.querySelectorAll("[name]")].flatMap((field): [string, string][] => {
 		const name = field.getAttribute("name");
@@ -197,7 +205,7 @@ export function keyName(event: PageEvent): string | undefined {
 	return event.key === "Enter" && event.shiftKey === true ? undefined : event.key;
 }
 
-function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispatch, submitForm: () => void): void {
+function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispatch, submitForm: () => void, filled: () => void): void {
 	const typed = made.value ?? "";
 	if (key.whenEmpty === true && typed !== "") {
 		return;
@@ -207,6 +215,7 @@ function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispat
 		made.value = key.fill;
 		made.setSelectionRange?.(key.fill.length, key.fill.length, "none");
 		grow(made);
+		filled();
 		return;
 	}
 	if (key.submit === true) {
@@ -241,10 +250,13 @@ function build(page: PageDocument, node: Node, dispatch: Dispatch, form: { submi
 			dispatch(submit(Object.fromEntries(typedFields(made))));
 		});
 	}
-	if (input !== undefined) {
-		made.addEventListener("input", () => {
+	const changed = (): void => {
+		if (input !== undefined) {
 			dispatch(input(made.value ?? ""));
-		});
+		}
+	};
+	if (input !== undefined) {
+		made.addEventListener("input", changed);
 	}
 	if (node.attrs["data-grow"] === "true") {
 		made.addEventListener("input", () => {
@@ -256,7 +268,7 @@ function build(page: PageDocument, node: Node, dispatch: Dispatch, form: { submi
 			const name = keyName(event);
 			const key = name === undefined ? undefined : (keys[name] ?? (name === "Meta+Enter" ? keys["Enter"] : undefined));
 			if (key !== undefined) {
-				pressed(made, key, event, dispatch, ownForm.submit);
+				pressed(made, key, event, dispatch, ownForm.submit, changed);
 			}
 		});
 	}
@@ -301,11 +313,20 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			found.scrollTop = top;
 		}
 	}
+	const restored = new Set<string>();
 	for (const [name, value] of typed) {
 		const found = root.querySelector(`[name="${name}"]`);
 		if (found !== null && name !== cleared) {
 			found.value = value;
 			grow(found);
+			restored.add(name);
+		}
+	}
+	for (const field of root.querySelectorAll('[data-grow="true"]')) {
+		if (!restored.has(field.getAttribute("name") ?? "")) {
+			const end = field.value?.length ?? 0;
+			field.setSelectionRange?.(end, end, "none");
+			grow(field);
 		}
 	}
 	continueEntrances(root, seen, clock, message?.kind === "command");
@@ -409,6 +430,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			}
 			return;
 		}
+		if (pageShowsAlready(message)) {
+			now = update(now, message).workspace;
+			return;
+		}
 		const step = update(now, message);
 		const requests = step.requests ?? [];
 		if (step.workspace !== now) {
@@ -416,8 +441,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			now = step.workspace;
 			const slides = message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
 			const page = root.ownerDocument;
+			const dictationEnded = takesWords(before) && now.voice?.phase !== before.voice?.phase;
 			const redraw = (): void => {
 				owed = draw(root, now, dispatch, message, owed, seen, clock);
+				const shown = dictationEnded ? questionField()?.value : undefined;
+				if (shown !== undefined) {
+					now = update(now, { kind: "draft", question: shown }).workspace;
+				}
 			};
 			if (slides && page.startViewTransition !== undefined) {
 				page.startViewTransition(redraw);
