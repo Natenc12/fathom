@@ -1,15 +1,15 @@
 """The search model download, run through a real shell from a copy of a git worktree.
 
-Source: the owner's choice to build the model-folder rule into the app and retire
-tools/hooks/model_dir_guard.py once tests cover each of its 21 cases (tests/tools/
-test_model_dir_guard.py). Each test below names the hook case(s) it matches. Nothing is
+Source: the owner's choice to build the model-folder rule into the app and retire the Claude Code
+hook that did this job (tools/hooks/model_dir_guard.py, removed with its 21 tests; see git
+history). Each test below names the hook case(s) it replaces. Nothing is
 downloaded: an allowed folder shows up as the fetch failing at a dead proxy, a refused one as the
 app's refusal. The shell gets a scratch HOME; the cases that depend on the account's real home
 folder (the owner's app folder, a folder in home) are in test_model_folder_refusal.py, which
 points the app at a fake home.
 
 Hook cases with no test here, because the app never sees the command text (the hook's own
-scope): the three commands that do not mention the model, and the non-Bash tool.
+scope, retired with it): the three commands that do not mention the model, and the non-Bash tool.
 Two differences from the hook stay, each pinned below: a folder outside the home folder (such as
 /tmp) is allowed, and a relative folder is judged by where the shell's folder puts it.
 """
