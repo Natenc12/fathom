@@ -2034,4 +2034,8 @@ test("a class cannot be renamed or deleted while an example's answer is being ch
 	const checking = run(now, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
 	const refused = run(checking, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
 	assert.deepEqual(refused.pending, []);
+	const notRenamed = run(checking, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }).workspace;
+	assert.equal(notRenamed.renaming, undefined);
+	const idle = run(now, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }).workspace;
+	assert.notEqual(idle.renaming, undefined);
 });
