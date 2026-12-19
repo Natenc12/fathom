@@ -35,7 +35,9 @@ PINNED = (
 )
 
 
-def combined_search(library: Library, class_id: str, question: str, *, k: int) -> list[RetrievedChunk]:
+def combined_search(
+    library: Library, class_id: str, question: str, *, k: int
+) -> list[RetrievedChunk]:
     return find(library, class_id, question, k=k).passages
 
 
