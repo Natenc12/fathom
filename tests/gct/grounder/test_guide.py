@@ -130,6 +130,29 @@ def test_the_prompt_leaves_the_answer_to_the_student_and_never_writes_it():
     assert "Never state the final answer" in prompt
 
 
+@pytest.mark.parametrize(
+    ("move", "turns"),
+    [
+        ("next", []),
+        ("hint", [Turn(hint="Look at the passage [S1].", question="Which one?", said=None)]),
+        ("next", [Turn(hint="Look at the passage [S1].", question="Which one?", said="Snow")]),
+    ],
+    ids=["first step", "asked for a hint", "after a wrong try"],
+)
+def test_every_move_tells_the_model_no_part_of_the_answer_goes_in_the_hint_or_question(
+    scripted, chunks, move, turns
+):
+    """Claude's recorded hints gave answers away: g007 quoted "not allowed" from the page, and
+    g008's question named "Kell Gorge". A hint never states any part of the answer, on any move."""
+    _, model = run(scripted, chunks, move=move, turns=turns)
+
+    system, user = (message["content"] for message in model.calls[0])
+    assert "The answer may appear only in CHOICE lines." in system
+    assert "Never quote the sources' words for the answer" in system
+    assert "The question must not hand the student part of the answer as given" in system
+    assert "with no part of the answer in the hint or the question." in user
+
+
 def test_earlier_steps_and_the_student_s_words_reach_the_model_as_quoted_material(scripted, chunks):
     turns = [
         Turn(hint="Check [S1].", question="Which one?", said="Melting snow"),
