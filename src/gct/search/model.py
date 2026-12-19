@@ -14,6 +14,8 @@ import numpy as np
 import numpy.typing as npt
 from tokenizers import Tokenizer
 
+from gct.sandbox import library_refusal, sandbox
+
 if TYPE_CHECKING:
     import onnxruntime
 
@@ -67,10 +69,36 @@ class ModelRunError(ModelError):
     pass
 
 
+class ModelFolderRefusedError(ModelError):
+    pass
+
+
+def _outside_work(where: Path, root: Path) -> bool:
+    work = (where / ".work").resolve()
+    target = root.resolve()
+    return target.is_relative_to(where.resolve()) and not (
+        target != work and target.is_relative_to(work)
+    )
+
+
 def default_root() -> Path:
+    where = sandbox()
     chosen = os.environ.get(MODEL_DIR_ENV)
     if chosen:
-        return Path(chosen).expanduser()
+        root = Path(chosen).expanduser()
+        if where is not None and (library_refusal(root) is not None or _outside_work(where, root)):
+            raise ModelFolderRefusedError(
+                f"{MODEL_DIR_ENV} is {root}, which is not a folder inside the .work folder of "
+                f"the git worktree {where}, and not outside your home folder. Set it to a folder "
+                f"in {where / '.work'} instead."
+            )
+        return root
+    if where is not None:
+        raise ModelFolderRefusedError(
+            f"{MODEL_DIR_ENV} is not set, and this runs from the git worktree {where}: the search "
+            f"model would go into your own app folder. Set {MODEL_DIR_ENV} to a folder in "
+            f"{where / '.work'}, for example {where / '.work' / 'models'}."
+        )
     if sys.platform == "darwin":
         base = Path.home() / "Library" / "Application Support"
         if (
@@ -122,8 +150,8 @@ def _is_checked(pinned: PinnedFile, folder: Path) -> bool:
 
 
 def problem(root: Path | None = None) -> str | None:
-    folder = model_dir(root)
     try:
+        folder = model_dir(root)
         for pinned in PINNED:
             _read_checked(pinned, folder)
     except ModelError:
@@ -232,9 +260,9 @@ def load(root: Path | None = None) -> Embedder:
 
 
 def main() -> int:
-    folder = model_dir()
     try:
-        fetched = fetch()
+        folder = model_dir()
+        fetched = fetch(folder.parent)
     except (ModelError, OSError) as error:
         print(f"Could not fetch the search model: {error}", file=sys.stderr)
         return 1

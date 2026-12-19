@@ -166,4 +166,5 @@ node checks/run-tests.ts desktop/packaging/clean-build.ts   # both, from a fresh
   it was.
 - In a git worktree, the build and the clean-build check refuse to start until `GCT_MODEL_DIR`
   names a folder inside the worktree's `.work` folder, so they never read or fill your own model
-  folder.
+  folder. The search model download, the test run and search by meaning refuse the same way, with
+  a folder outside your home folder also allowed.
