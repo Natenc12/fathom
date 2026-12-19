@@ -19,7 +19,9 @@ class FakeElement {
 	readonly attributes = new Map<string, string>();
 	children: Child[] = [];
 	scrollTop = 0;
-	value = "";
+	#value: string | undefined;
+	selectionStart = 0;
+	selectionEnd = 0;
 	style = { animationDelay: "", height: "" };
 	ownerDocument: FakeDocument;
 
@@ -34,6 +36,20 @@ class FakeElement {
 
 	get textContent(): string {
 		return this.children.map((child) => (child instanceof FakeText ? child.data : child.textContent)).join("");
+	}
+
+	get value(): string {
+		return this.#value ?? (this.tagName === "TEXTAREA" ? this.textContent : "");
+	}
+
+	set value(text: string) {
+		this.#value = text;
+		this.setSelectionRange(text.length, text.length);
+	}
+
+	setSelectionRange(start: number, end: number): void {
+		this.selectionStart = start;
+		this.selectionEnd = end;
 	}
 
 	setAttribute(name: string, value: string): void {
@@ -444,4 +460,108 @@ test("keys (review fix): Cmd-Enter still sends a question from the Ask box and t
 	answer.value = "groundwater";
 	answer.fire("keydown", { key: "Enter", metaKey: true });
 	assert.deepEqual(sent.filter((each) => each.call === "checkReview"), [{ call: "checkReview", className: given.hydrology, question: 5, answer: "groundwater", ticket }]);
+});
+
+function questionField(root: FakeElement): FakeElement | null {
+	return root.querySelector('[name="question"]');
+}
+
+function typeQuestion(root: FakeElement, text: string): FakeElement {
+	const box = questionField(root);
+	assert.ok(box, "no question box is drawn");
+	box.value = text;
+	box.fire("input");
+	return box;
+}
+
+function askCalls(sent: Request[]): string[] {
+	return sent.flatMap((each) => (each.call === "ask" || each.call === "guide" ? [each.question] : []));
+}
+
+function awayAndBack(open: { dispatch: (message: Message) => void; root: FakeElement }, away: "map" | "files" | "review"): void {
+	open.dispatch({ kind: "tab", tab: away });
+	assert.equal(questionField(open.root), null, `the question box is still drawn on the ${away} tab`);
+	open.dispatch({ kind: "tab", tab: "ask" });
+}
+
+test("question box (goal): a question typed in the Ask box is still there, with the cursor after it, after the Map, Files or Review tab and back, and Enter then sends it once", () => {
+	const open = started();
+	typeQuestion(open.root, "What is base flow?");
+
+	for (const away of ["map", "files", "review"] as const) {
+		awayAndBack(open, away);
+		const box = questionField(open.root);
+		assert.ok(box, away);
+		assert.equal(box.value, "What is base flow?", away);
+		assert.equal(focused(open.root), box, away);
+		assert.equal(box.selectionStart, "What is base flow?".length, away);
+	}
+	assert.deepEqual(askCalls(open.sent), []);
+
+	questionField(open.root)?.fire("keydown", { key: "Enter" });
+	assert.deepEqual(askCalls(open.sent), ["What is base flow?"]);
+	assert.equal(questionField(open.root)?.value, "");
+});
+
+test("question box (goal): a question sent from the box does not come back after another tab and back, in Answer now and in Guide me", () => {
+	for (const mode of ["answer", "guide"] as const) {
+		const open = started();
+		open.dispatch({ kind: "mode", mode });
+		typeQuestion(open.root, "What is base flow?");
+		questionField(open.root)?.fire("keydown", { key: "Enter" });
+		assert.equal(questionField(open.root)?.value, "", mode);
+
+		awayAndBack(open, "map");
+
+		assert.equal(questionField(open.root)?.value, "", mode);
+		assert.deepEqual(askCalls(open.sent), ["What is base flow?"], mode);
+	}
+});
+
+test("question box (goal): typing records the text without redrawing the page, and a suggestion filled with Tab is kept like typed text", () => {
+	const typing = started();
+	const box = questionField(typing.root);
+	assert.ok(box);
+	box.focus();
+	typeQuestion(typing.root, "What is ba");
+	assert.equal(questionField(typing.root), box);
+	assert.equal(focused(typing.root), box);
+
+	const filling = started();
+	const suggestion = filling.root.querySelectorAll("span").find((each) => each.getAttribute("class") === "ghost-text")?.textContent;
+	assert.ok(suggestion, "no suggestion is shown in an empty box");
+	questionField(filling.root)?.fire("keydown", { key: "Tab" });
+	assert.equal(questionField(filling.root)?.value, suggestion);
+	awayAndBack(filling, "map");
+	assert.equal(questionField(filling.root)?.value, suggestion);
+});
+
+test("question box (goal): a typed question is still in the box after going Home and opening the class again", () => {
+	const open = started();
+	typeQuestion(open.root, "What is base flow?");
+	open.dispatch({ kind: "home" });
+	assert.equal(questionField(open.root), null);
+	open.dispatch({ kind: "pick", className: given.hydrology });
+	assert.equal(questionField(open.root)?.value, "What is base flow?");
+});
+
+test("voice input (goal): a finished dictation stays in the box after another tab and back, and leaving mid-dictation keeps only what was typed before it", () => {
+	const finished = started();
+	typeQuestion(finished.root, "Explain");
+	finished.dispatch({ kind: "listen" });
+	finished.dispatch({ kind: "heard", heard: { heard: "listening" } });
+	finished.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
+	finished.dispatch(heardFinal("What is base flow?"));
+	finished.dispatch({ kind: "heard", heard: { heard: "stopped" } });
+	awayAndBack(finished, "map");
+	assert.equal(questionField(finished.root)?.value, "Explain What is base flow?");
+
+	const interrupted = started();
+	typeQuestion(interrupted.root, "Explain");
+	interrupted.dispatch({ kind: "listen" });
+	interrupted.dispatch({ kind: "heard", heard: { heard: "listening" } });
+	interrupted.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
+	awayAndBack(interrupted, "map");
+	interrupted.dispatch(heardFinal("What is base flow?"));
+	assert.equal(questionField(interrupted.root)?.value, "Explain");
 });

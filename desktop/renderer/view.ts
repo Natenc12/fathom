@@ -446,15 +446,20 @@ function composer(now: Workspace, className: string): Node {
 	const suggestion = hints.length === 0 ? undefined : hints[now.hint % hints.length];
 	const blocked = cannotAsk(now, className);
 	const field = withBehaviour(
-		h("textarea", {
-			name: "question",
-			rows: "1",
-			...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
-			placeholder: listeningNow(now) ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${className}`),
-			"aria-label": "Your question",
-			"data-grow": "true",
-		}),
+		h(
+			"textarea",
+			{
+				name: "question",
+				rows: "1",
+				...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
+				placeholder: listeningNow(now) ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${className}`),
+				"aria-label": "Your question",
+				"data-grow": "true",
+			},
+			now.draft,
+		),
 		{
+			input: (question) => ({ kind: "draft", question }),
 			keys: {
 				Enter: { submit: true },
 				Tab: suggestion === undefined ? {} : { fill: suggestion, whenEmpty: true },

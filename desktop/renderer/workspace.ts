@@ -79,6 +79,7 @@ export type Message =
 	| { kind: "practice"; reply: number }
 	| { kind: "guideStart"; question: string; fromAnswer?: true }
 	| { kind: "send"; question: string }
+	| { kind: "draft"; question: string }
 	| { kind: "say"; text: string }
 	| { kind: "anotherHint" }
 	| { kind: "explain" }
@@ -211,6 +212,7 @@ export interface Workspace {
 	voice: Voice | undefined;
 	review: ReviewState;
 	hint: number;
+	draft: string;
 	peeks: Readonly<Record<string, SourceView>>;
 	talks: Readonly<Record<string, Talk>>;
 	lists: Readonly<Record<string, Listing>>;
@@ -252,6 +254,7 @@ export const opening: Workspace = {
 	voice: undefined,
 	review: noReview,
 	hint: 0,
+	draft: "",
 	peeks: {},
 	talks: {},
 	lists: {},
@@ -1006,14 +1009,11 @@ function apply(now: Workspace, message: Message): Step {
 			if (chosen === undefined || question === "" || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			if (now.guides[chosen]?.step !== undefined) {
-				return apply(now, { kind: "say", text: question });
-			}
-			if (now.mode === "guide") {
-				return apply(now, { kind: "guideStart", question });
-			}
-			return plainAsk(now, chosen, question);
+			const sent = now.guides[chosen]?.step !== undefined ? apply(now, { kind: "say", text: question }) : now.mode === "guide" ? apply(now, { kind: "guideStart", question }) : plainAsk(now, chosen, question);
+			return sent.workspace === now ? sent : { ...sent, workspace: { ...sent.workspace, draft: "" } };
 		}
+		case "draft":
+			return { workspace: message.question === now.draft ? now : { ...now, draft: message.question } };
 		case "fresh": {
 			const className = message.className ?? chosen;
 			if (className === undefined || askingIn(now, className)) {
