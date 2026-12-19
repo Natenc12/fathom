@@ -5,8 +5,10 @@ import base64
 import io
 import json
 import sys
+import threading
 import traceback
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -65,13 +67,29 @@ OPERATIONS = (
     "review-more",
     "review-check",
     "review-add",
+    "rename-class",
+    "delete-class",
+    "delete-file",
+    "delete-conversation",
+    "rename-conversation",
+    "move-conversation",
+    "page",
+    "rename-file",
+    "stop-import",
 )
 MOST_THUMBNAILS = 24
 THUMBNAIL_WIDTH = 240
+COVER_LENGTH = 240
+NOT_STARTED = "Not added: stopped before this file."
+STOPPED_READING = "Not added: stopped while reading this file."
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 
 
 class _BadRequest(Exception):
+    pass
+
+
+class _StoppedReading(Exception):
     pass
 
 
@@ -201,11 +219,46 @@ class Helper:
         self._write = send
         self._clock = clock
         self._declined: set[str] = set()
+        self._writing = threading.Lock()
+        self._stopping = threading.Lock()
+        self._pending: set[str | int] = set()
+        self._stops: set[str | int] = set()
 
     def serve(self, lines: BinaryIO) -> None:
-        for line in lines:
-            if line.strip():
-                self.handle(line)
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            for line in lines:
+                if not line.strip():
+                    continue
+                try:
+                    parsed: _Request | None = _parsed(line)
+                except Exception:
+                    parsed = None
+                if parsed is not None and parsed.fields.get("op") == "stop-import":
+                    self._stop_import(parsed)
+                    continue
+                if parsed is not None:
+                    with self._stopping:
+                        self._pending.add(parsed.id)
+                worker.submit(self.handle, line)
+
+    def _stop_import(self, request: _Request) -> None:
+        reply = _Reply()
+        try:
+            target = request.fields.get("target")
+            if isinstance(target, bool) or not isinstance(target, str | int):
+                raise _BadRequest("This request needs 'target' as the id of the import to stop.")
+            with self._stopping:
+                running = target in self._pending
+                if running:
+                    self._stops.add(target)
+            reply = _Reply(result={"target": target, "stopping": running})
+        except _BadRequest as exc:
+            reply = _Reply(ok=False, error=str(exc))
+        self._reply_to(request.id, reply, io.StringIO())
+
+    def _stop_requested(self, request: str | int) -> bool:
+        with self._stopping:
+            return request in self._stops
 
     def handle(self, line: bytes) -> None:
         notices = io.StringIO()
@@ -217,6 +270,13 @@ class Helper:
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
+        if request is not None:
+            with self._stopping:
+                self._pending.discard(request)
+                self._stops.discard(request)
+        self._reply_to(request, reply, notices)
+
+    def _reply_to(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
         self._send(
             {
                 "id": request,
@@ -229,7 +289,8 @@ class Helper:
         )
 
     def _send(self, message: Message) -> None:
-        self._write(json.dumps(message) + "\n")
+        with self._writing:
+            self._write(json.dumps(message) + "\n")
 
     def _reply(self, request: _Request, notices: io.StringIO) -> _Reply:
         operation = request.fields.get("op")
@@ -266,6 +327,15 @@ class Helper:
             "review-more": self._review_more,
             "review-check": self._review_check,
             "review-add": self._review_add,
+            "rename-class": self._rename_class,
+            "delete-class": self._delete_class,
+            "delete-file": self._delete_file,
+            "delete-conversation": self._delete_conversation,
+            "rename-conversation": self._rename_conversation,
+            "move-conversation": self._move_conversation,
+            "page": self._page,
+            "rename-file": self._rename_file,
+            "stop-import": self._stop_import_here,
         }
 
     def _today(self) -> date:
@@ -452,15 +522,32 @@ class Helper:
     def _list(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             classes = [
-                (found, library.list_documents(found.id)) for found in library.list_classes()
+                (
+                    found,
+                    library.list_documents(found.id),
+                    library.document_added(found.id),
+                    len(library.pages_cited_once(found.id)),
+                )
+                for found in library.list_classes()
             ]
+            covers = {
+                document.id: library.first_page_text(found.id, document.id)
+                for found, documents, _, _ in classes
+                for document in documents
+            }
         return _Reply(
             result={
                 "classes": [
                     {
                         "name": found.name,
+                        "pages_cited": cited,
                         "files": [
                             {
+                                "id": document.id,
+                                "added_at": (
+                                    added[document.id].isoformat() if document.id in added else None
+                                ),
+                                "first_page": " ".join(covers[document.id].split())[:COVER_LENGTH],
                                 "filename": document.filename,
                                 "page_count": document.page_count,
                                 "unit": cli._unit(document.filename),
@@ -469,7 +556,7 @@ class Helper:
                             for document in documents
                         ],
                     }
-                    for found, documents in classes
+                    for found, documents, added, cited in classes
                 ]
             }
         )
@@ -479,18 +566,27 @@ class Helper:
         files = request.texts("files")
         outcomes: list[Message] = []
         refused: list[str] = []
+        stopped = False
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
-            for file in files:
+            for at, file in enumerate(files):
+                if self._stop_requested(request.id):
+                    stopped = True
+                    outcomes += [
+                        {"file": left, "imported": False, "message": NOT_STARTED}
+                        for left in files[at:]
+                    ]
+                    break
                 imported, message = self._import_file(library, target, request.id, file)
                 outcomes.append({"file": file, "imported": imported, "message": message})
-                if not imported:
+                if message == STOPPED_READING:
+                    stopped = True
+                elif not imported:
                     refused.append(message)
-        return _Reply(
-            ok=not refused,
-            result={"class": target.name, "files": outcomes},
-            error="\n".join(refused) or None,
-        )
+        result: Message = {"class": target.name, "files": outcomes}
+        if stopped:
+            result["stopped"] = True
+        return _Reply(ok=not refused, result=result, error="\n".join(refused) or None)
 
     def _import_file(
         self, library: Library, target: LibraryClass, request: str | int, file: str
@@ -501,13 +597,22 @@ class Helper:
         def report(step: str, **details: object) -> None:
             self._send({"id": request, "type": "progress", "step": step, "file": file, **details})
 
+        def check() -> None:
+            if self._stop_requested(request):
+                raise _StoppedReading
+
         def read(number: int, total: int) -> None:
+            check()
             report("read", unit=unit, number=number, of=total)
 
         report("started")
-        imported, message, length = cli._import_one(
-            library, target, path, read=read, missing=_no_chosen_file
-        )
+        length = None
+        try:
+            imported, message, length = cli._import_one(
+                library, target, path, read=read, missing=_no_chosen_file, stop=check
+            )
+        except _StoppedReading:
+            imported, message = False, STOPPED_READING
         report("finished", imported=imported, message=message, length=length)
         return imported, message
 
@@ -726,11 +831,112 @@ class Helper:
                         "started_at": each.started_at.isoformat(),
                         "questions": each.questions,
                         "first_question": each.first_question,
+                        "last_asked_at": each.last_asked_at.isoformat(),
+                        "title": each.title,
                     }
                     for each in found
                 ],
             }
         )
+
+    def _stop_import_here(self, request: _Request, notices: io.StringIO) -> _Reply:
+        raise _BadRequest("Stopping an import is handled as the request arrives.")
+
+    def _rename_class(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        name = request.text("name")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            others = [each for each in library.list_classes() if each.id != target.id]
+            cli._refuse_capitals_clash(others, name.strip())
+            renamed = library.rename_class(target.id, name)
+        return _Reply(result={"class": renamed.name})
+
+    def _delete_class(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            library.delete_class(target.id)
+        return _Reply(result={"class": target.name})
+
+    def _delete_file(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        file = request.text("file")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            library.delete_document(target.id, file)
+        return _Reply(result={"class": target.name, "file": file})
+
+    def _delete_conversation(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        number = request.number("number")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            library.delete_conversation(target.id, number)
+        return _Reply(result={"class": target.name, "conversation": number})
+
+    def _rename_conversation(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        number = request.number("number")
+        name = request.text("name")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            title = library.rename_conversation(target.id, number, name)
+        return _Reply(result={"class": target.name, "conversation": number, "name": title})
+
+    def _move_conversation(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        number = request.number("number")
+        to_name = request.text("to")
+        want = request.number_or_none("want")
+        with self._existing(notices) as library:
+            source = cli._class(library, self._place, class_name)
+            target = cli._class(library, self._place, to_name)
+            moved = library.move_conversation(source.id, number, target.id, want)
+        return _Reply(
+            result={
+                "class": target.name,
+                "from": source.name,
+                "conversation": moved,
+                "number": number,
+            }
+        )
+
+    def _page(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        file = request.text("file")
+        number = request.number("number")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            read = library.read_page(target.id, file, number)
+        document = read.document
+        unit = cli._unit(document.filename)
+        if read.page is None:
+            count = document.page_count
+            raise cli._Stop(
+                f"{document.filename} has no {unit} {number}; it has {count} "
+                f"{unit}{'' if count == 1 else 's'}."
+            )
+        return _Reply(
+            result={
+                "class": target.name,
+                "file": document.filename,
+                "id": document.id,
+                "unit": unit,
+                "page_or_slide": number,
+                "page_count": document.page_count,
+                "text": read.page.text,
+            }
+        )
+
+    def _rename_file(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        file = request.text("file")
+        name = request.text("name")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            renamed = library.rename_document(target.id, file, name)
+        return _Reply(result={"class": target.name, "file": renamed.id, "name": renamed.filename})
 
     def _show(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
@@ -753,8 +959,7 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
-                passage = library.passage(target.id, passage_id)
-                pages = library.document_pages(target.id, passage.document_id)
+                passage, page, page_count = library.passage_page(target.id, passage_id)
             except (UnknownPassageError, UnknownDocumentError) as exc:
                 return _Reply(
                     ok=False,
@@ -765,10 +970,9 @@ class Helper:
                 picture = pictures.ensure_page(
                     library, passage.document_id, passage.filename, passage.page_or_slide
                 )
-                marks = library.passage_marks(target.id, passage_id)
+                marks = library.marks_in_document(passage.document_id, passage_id)
             except Exception:
                 picture, marks = None, []
-        [page] = [each for each in pages if each.page_or_slide == passage.page_or_slide]
         start, end = _marked(page.text, passage)
         return _Reply(
             result={
@@ -777,7 +981,7 @@ class Helper:
                 "file": passage.filename,
                 "unit": cli._unit(passage.filename),
                 "page_or_slide": passage.page_or_slide,
-                "page_count": len(pages),
+                "page_count": page_count,
                 "before": page.text[:start],
                 "marked": page.text[start:end],
                 "after": page.text[end:],

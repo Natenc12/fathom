@@ -65,12 +65,23 @@ class UnknownPassageError(LibraryError):
     pass
 
 
+class DocumentNameError(LibraryError):
+    pass
+
+
 class DocumentContentError(LibraryError):
     pass
 
 
 class UnknownConversationError(LibraryError):
     pass
+
+
+class ConversationTitleError(LibraryError):
+    pass
+
+
+TITLE_LIMIT = 120
 
 
 @dataclass(frozen=True)
@@ -115,6 +126,12 @@ class Page:
 
 
 @dataclass(frozen=True)
+class DocumentPage:
+    document: Document
+    page: Page | None
+
+
+@dataclass(frozen=True)
 class Passage:
     id: str
     document_id: str
@@ -153,6 +170,8 @@ class ConversationSummary:
     started_at: datetime
     first_question: str
     questions: int
+    last_asked_at: datetime
+    title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -215,6 +234,8 @@ _OWNED_TABLES = (
     "document_pictures",
     "review_questions",
     "review_attempts",
+    "document_added",
+    "conversation_titles",
 )
 
 Shape = tuple[object, ...]
@@ -617,6 +638,10 @@ class Library:
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (saved.id, class_id, filename, sha256, page_count, original),
             )
+            self._connection.execute(
+                "INSERT INTO document_added (document_id, added_at) VALUES (?, ?)",
+                (saved.id, datetime.now(UTC).isoformat(timespec="seconds")),
+            )
             self._connection.executemany(
                 "INSERT INTO pages (document_id, page_count, page_or_slide, text) "
                 "VALUES (?, ?, ?, ?)",
@@ -643,6 +668,99 @@ class Library:
         if not rows:
             raise UnknownClassError("That class is not in this library; refresh the list.")
         return [Document(*row) for row in rows if row[0] is not None]
+
+    def document_added(self, class_id: str) -> dict[str, datetime]:
+        with self._reading("The dates the documents were added could not be read"):
+            self._refuse_unknown_class(class_id)
+            rows = self._connection.execute(
+                "SELECT document_added.document_id, document_added.added_at "
+                "FROM document_added JOIN documents ON documents.id = document_added.document_id "
+                "WHERE documents.class_id = ?",
+                (class_id,),
+            ).fetchall()
+        return {row[0]: datetime.fromisoformat(row[1]) for row in rows}
+
+    def first_page_text(self, class_id: str, document_id: str) -> str:
+        with self._reading("The first page could not be read"):
+            row = self._connection.execute(
+                "SELECT pages.text FROM documents JOIN pages ON pages.document_id = documents.id "
+                "WHERE documents.id = ? AND documents.class_id = ? AND pages.page_or_slide = 1",
+                (document_id, class_id),
+            ).fetchone()
+        if row is None:
+            raise UnknownDocumentError("That document is not in this class; refresh the list.")
+        return str(row[0])
+
+    def pages_cited_once(self, class_id: str) -> set[tuple[str, int]]:
+        with self._reading("The cited pages could not be read"):
+            self._refuse_unknown_class(class_id)
+            rows = self._connection.execute(
+                "SELECT DISTINCT coalesce(cited.filename, citations.file), "
+                "citations.page_or_slide "
+                "FROM citations JOIN messages ON messages.id = citations.message_id "
+                "JOIN conversations ON conversations.id = messages.conversation_id "
+                "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
+                "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
+                "AND cited.class_id = :class "
+                "WHERE conversations.class_id = :class AND EXISTS ("
+                "SELECT 1 FROM documents WHERE documents.class_id = :class "
+                "AND documents.filename = coalesce(cited.filename, citations.file) "
+                "AND documents.page_count >= citations.page_or_slide)",
+                {"class": class_id},
+            ).fetchall()
+        return {(row[0], row[1]) for row in rows}
+
+    def read_page(self, class_id: str, document_id: str, number: int) -> DocumentPage:
+        with self._reading("The page could not be read"):
+            row = self._connection.execute(
+                "SELECT documents.id, documents.class_id, documents.filename, documents.sha256, "
+                "documents.page_count, pages.text FROM documents "
+                "LEFT JOIN pages ON pages.document_id = documents.id "
+                "AND pages.page_or_slide = ? "
+                "WHERE documents.id = ? AND documents.class_id = ?",
+                (number, document_id, class_id),
+            ).fetchone()
+        if row is None:
+            raise UnknownDocumentError("That document is not in this class; refresh the list.")
+        page = None if row[5] is None else Page(number, row[5])
+        return DocumentPage(Document(*row[:5]), page)
+
+    def rename_document(self, class_id: str, document_id: str, name: str) -> Document:
+        wanted = name.strip() if isinstance(name, str) else ""
+        if not wanted:
+            raise DocumentNameError("Give the file a name with at least one visible character.")
+        if "/" in wanted or "\\" in wanted or "\x00" in wanted:
+            raise DocumentNameError(
+                "Remove the slashes and other special characters from the file's name."
+            )
+        try:
+            wanted.encode("utf-8")
+        except UnicodeEncodeError:
+            raise DocumentNameError(
+                "Retype the file's name; it contains characters that cannot be saved."
+            ) from None
+        with self._transaction("The file was not renamed"):
+            self._refuse_unknown_class(class_id)
+            current = self._document(class_id, document_id)
+            ending = Path(current.filename).suffix.lower()
+            if Path(wanted).suffix.lower() != ending:
+                raise DocumentNameError(
+                    f"Keep the file's ending, {ending}, so the tutor still knows what kind of "
+                    "file it is."
+                )
+            clash = self._connection.execute(
+                "SELECT 1 FROM documents WHERE class_id = ? AND id <> ? "
+                "AND lower(filename) = lower(?)",
+                (class_id, document_id, wanted),
+            ).fetchone()
+            if clash is not None:
+                raise DocumentNameError(
+                    f"A file called {wanted!r} is already in this class; choose another name."
+                )
+            self._connection.execute(
+                "UPDATE documents SET filename = ? WHERE id = ?", (wanted, document_id)
+            )
+        return Document(current.id, current.class_id, wanted, current.sha256, current.page_count)
 
     def document_pages(self, class_id: str, document_id: str) -> list[Page]:
         with self._reading("The pages could not be read"):
@@ -675,12 +793,16 @@ class Library:
         with self._reading("The citations could not be read"):
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
-                "SELECT DISTINCT citations.file, citations.page_or_slide, messages.id "
+                "SELECT DISTINCT coalesce(cited.filename, citations.file), "
+                "citations.page_or_slide, messages.id "
                 "FROM citations JOIN messages ON messages.id = citations.message_id "
                 "JOIN conversations ON conversations.id = messages.conversation_id "
-                "WHERE conversations.class_id = ? ORDER BY messages.id, citations.file, "
+                "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
+                "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
+                "AND cited.class_id = :class "
+                "WHERE conversations.class_id = :class ORDER BY messages.id, 1, "
                 "citations.page_or_slide",
-                (class_id,),
+                {"class": class_id},
             ).fetchall()
         return [(file, page, message) for file, page, message in rows]
 
@@ -698,8 +820,12 @@ class Library:
                 "SELECT passages.stable_id, documents.id, documents.filename, "
                 "passages.page_or_slide, passages.text, passages.ordinal "
                 "FROM passages JOIN documents ON documents.id = passages.document_id "
-                "WHERE passages.stable_id = ? AND documents.class_id = ?",
-                (passage_id, class_id),
+                "WHERE passages.stable_id = :passage AND (documents.class_id = :class OR EXISTS ("
+                "SELECT 1 FROM citations JOIN messages ON messages.id = citations.message_id "
+                "JOIN conversations ON conversations.id = messages.conversation_id "
+                "WHERE citations.passage_id = passages.stable_id "
+                "AND conversations.class_id = :class))",
+                {"passage": passage_id, "class": class_id},
             ).fetchone()
         if row is None:
             raise UnknownPassageError(
@@ -824,6 +950,17 @@ class Library:
             ).fetchone()
         return None if row is None else PagePicture(page_or_slide, row[0], row[1], bytes(row[2]))
 
+    def marks_in_document(self, document_id: str, passage_id: str) -> list[Box]:
+        with self._reading("The passage's place could not be read"):
+            rows = self._connection.execute(
+                "SELECT passage_marks.x0, passage_marks.y0, passage_marks.x1, passage_marks.y1 "
+                "FROM passage_marks JOIN passages ON passages.id = passage_marks.passage_id "
+                "WHERE passages.stable_id = ? AND passages.document_id = ? "
+                "ORDER BY passage_marks.position",
+                (passage_id, document_id),
+            ).fetchall()
+        return [Box(*row) for row in rows]
+
     def passage_marks(self, class_id: str, passage_id: str) -> list[Box]:
         with self._reading("The passage's place could not be read"):
             rows = self._connection.execute(
@@ -835,6 +972,18 @@ class Library:
                 (passage_id, class_id),
             ).fetchall()
         return [Box(*row) for row in rows]
+
+    def passage_page(self, class_id: str, passage_id: str) -> tuple[Passage, Page, int]:
+        found = self.passage(class_id, passage_id)
+        with self._reading("The page could not be read"):
+            row = self._connection.execute(
+                "SELECT pages.text, pages.page_count FROM pages "
+                "WHERE pages.document_id = ? AND pages.page_or_slide = ?",
+                (found.document_id, found.page_or_slide),
+            ).fetchone()
+        if row is None:
+            raise UnknownDocumentError("That document is not in this class; refresh the list.")
+        return found, Page(found.page_or_slide, row[0]), int(row[1])
 
     def unprepared_passages(
         self, class_id: str, model: str, dimensions: int
@@ -936,12 +1085,77 @@ class Library:
             )
         return int(row[0])
 
+    def delete_conversation(self, class_id: str, number: int) -> None:
+        with self._transaction("The conversation was not deleted"):
+            self._refuse_unknown_class(class_id)
+            conversation_id = self._conversation_id(class_id, number)
+            self._connection.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
+
+    def rename_conversation(self, class_id: str, number: int, title: str) -> str:
+        wanted = title.strip() if isinstance(title, str) else ""
+        if not wanted:
+            raise ConversationTitleError(
+                "Give the chat a name with at least one visible character."
+            )
+        if len(wanted) > TITLE_LIMIT:
+            raise ConversationTitleError(
+                f"Shorten the chat's name to {TITLE_LIMIT} characters or fewer; "
+                f"this one has {len(wanted)}."
+            )
+        try:
+            wanted.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ConversationTitleError(
+                "Retype the chat's name; it contains characters that cannot be saved."
+            ) from None
+        with self._transaction("The chat was not renamed"):
+            self._refuse_unknown_class(class_id)
+            conversation_id = self._conversation_id(class_id, number)
+            self._connection.execute(
+                "INSERT INTO conversation_titles (conversation_id, title) VALUES (?, ?) "
+                "ON CONFLICT (conversation_id) DO UPDATE SET title = excluded.title",
+                (conversation_id, wanted),
+            )
+        return wanted
+
+    def move_conversation(
+        self, class_id: str, number: int, to_class_id: str, want: int | None = None
+    ) -> int:
+        with self._transaction("The conversation was not moved"):
+            self._refuse_unknown_class(class_id)
+            self._refuse_unknown_class(to_class_id)
+            if class_id == to_class_id:
+                raise LibraryError("That conversation is already in this class; choose another.")
+            conversation_id = self._conversation_id(class_id, number)
+            moved = self._connection.execute(
+                "SELECT coalesce(max(number), 0) + 1 FROM conversations WHERE class_id = ?",
+                (to_class_id,),
+            ).fetchone()[0]
+            if (
+                want is not None
+                and want >= 1
+                and self._connection.execute(
+                    "SELECT 1 FROM conversations WHERE class_id = ? AND number = ?",
+                    (to_class_id, want),
+                ).fetchone()
+                is None
+            ):
+                moved = want
+            self._connection.execute(
+                "UPDATE conversations SET class_id = ?, number = ? WHERE id = ?",
+                (to_class_id, moved, conversation_id),
+            )
+        return int(moved)
+
     def list_conversations(self, class_id: str) -> list[ConversationSummary]:
         with self._reading("The conversations could not be listed"):
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
                 "SELECT conversations.number, first.asked_at, first.question, "
-                "(SELECT count(*) FROM messages WHERE conversation_id = conversations.id) "
+                "(SELECT count(*) FROM messages WHERE conversation_id = conversations.id), "
+                "(SELECT max(asked_at) FROM messages WHERE conversation_id = conversations.id), "
+                "(SELECT title FROM conversation_titles "
+                "WHERE conversation_id = conversations.id) "
                 "FROM conversations JOIN messages AS first "
                 "ON first.conversation_id = conversations.id AND first.position = "
                 "(SELECT min(position) FROM messages WHERE conversation_id = conversations.id) "
@@ -954,6 +1168,8 @@ class Library:
                 started_at=datetime.fromisoformat(row[1]),
                 first_question=row[2],
                 questions=row[3],
+                last_asked_at=datetime.fromisoformat(row[4]),
+                title=row[5],
             )
             for row in rows
         ]
@@ -973,9 +1189,12 @@ class Library:
             ).fetchall()
             citations: dict[int, list[SavedCitation]] = {}
             for message_id, label, file, page_or_slide, passage_id in self._connection.execute(
-                "SELECT citations.message_id, citations.label, citations.file, "
+                "SELECT citations.message_id, citations.label, "
+                "coalesce(documents.filename, citations.file), "
                 "citations.page_or_slide, citations.passage_id "
                 "FROM citations JOIN messages ON messages.id = citations.message_id "
+                "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
+                "LEFT JOIN documents ON documents.id = passages.document_id "
                 "WHERE messages.conversation_id = ? ORDER BY citations.message_id, "
                 "citations.ordinal",
                 (conversation_id,),

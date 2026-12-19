@@ -343,3 +343,23 @@ test("a class where nothing can be written says so in a plain sentence, never th
 	assert.match(texts(only(withClass(view(none.workspace), "done"))), /^Nothing to review yetNo more questions could be written from your pages today\./);
 	assert.doesNotMatch(texts(view(none.workspace)), /QUESTION line/);
 });
+
+test("a class renamed with a Review session open keeps the session, its due line and its class name for fetching more, and a deleted class loses them (brief: rename and remove classes)", () => {
+	const session = started(onReview.workspace, "tab");
+	assert.equal(session.review.session?.className, given.hydrology);
+
+	const renamed = run(
+		session,
+		{ kind: "rename-start", target: { kind: "class", name: given.hydrology } },
+		{ kind: "rename", name: "Rivers" },
+		{ kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } },
+	).workspace;
+	assert.equal(renamed.review.session?.className, "Rivers");
+	assert.deepEqual(Object.keys(renamed.review.overviews), ["Rivers"]);
+
+	const removed = run(session, { kind: "remove", target: { kind: "class", name: given.hydrology } });
+	const id = removed.workspace.ticket;
+	const gone = run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
+	assert.equal(gone.review.session, undefined);
+	assert.deepEqual(gone.review.overviews, {});
+});

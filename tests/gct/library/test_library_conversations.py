@@ -517,6 +517,17 @@ def test_the_overview_names_the_conversation_commands():
     )
 
 
+def _without_added_dates(path: Path) -> None:
+    """The builders save files with today's code, which also dates them; version 3 and 4 had no
+    such table, so take it out again."""
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("DROP TABLE document_added")
+        connection.commit()
+    finally:
+        connection.close()
+
+
 def _version_3_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with monkeypatch.context() as before_310:
         before_310.setattr(schema, "VERSION", 3)
@@ -526,6 +537,7 @@ def _version_3_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             *schema.PICTURES,
             *schema.REVIEW,
             schema.WORKED_EXAMPLES,
+            schema.CONVERSATION_TITLES,
         )
         version_3 = tuple(s for s in schema.STATEMENTS if s not in later)
         before_310.setattr(schema, "STATEMENTS", version_3)
@@ -547,6 +559,7 @@ def _version_3_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                     ],
                 )
             old.create_class("Geology")
+    _without_added_dates(path)
 
 
 def _everything(path: Path) -> list[list[tuple[object, ...]]]:
@@ -743,12 +756,14 @@ def test_a_follow_up_whose_rewrite_fails_gets_no_answer_and_is_not_saved(
 def _version_4_library(path: Path, monkeypatch: pytest.MonkeyPatch, search_model) -> None:
     with monkeypatch.context() as before_311:
         before_311.setattr(schema, "VERSION", 4)
-        version_4 = tuple(
-            s
-            for s in schema.STATEMENTS
-            if s != schema.UNDERSTOOD_AS
-            and s not in (*schema.PICTURES, *schema.REVIEW, schema.WORKED_EXAMPLES)
+        later = (
+            schema.UNDERSTOOD_AS,
+            *schema.PICTURES,
+            *schema.REVIEW,
+            schema.WORKED_EXAMPLES,
+            schema.CONVERSATION_TITLES,
         )
+        version_4 = tuple(s for s in schema.STATEMENTS if s not in later)
         before_311.setattr(schema, "STATEMENTS", version_4)
         before_311.setattr(schema, "UPGRADES", {})
         out = io.StringIO()
@@ -764,6 +779,7 @@ def _version_4_library(path: Path, monkeypatch: pytest.MonkeyPatch, search_model
                 err=out,
             )
             assert code == 0, out.getvalue()
+    _without_added_dates(path)
 
 
 def test_a_version_4_library_keeps_its_conversations_and_takes_follow_ups(

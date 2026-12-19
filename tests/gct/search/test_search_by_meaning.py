@@ -355,6 +355,7 @@ def test_needs_the_model_a_library_from_before_282_is_searchable_by_meaning_afte
                     *schema.PICTURES,
                     *schema.REVIEW,
                     schema.WORKED_EXAMPLES,
+                    schema.CONVERSATION_TITLES,
                 )
             ),
         )
@@ -362,6 +363,8 @@ def test_needs_the_model_a_library_from_before_282_is_searchable_by_meaning_afte
             history = course_class(old, "his-140")
     connection = sqlite3.connect(path)
     try:
+        connection.execute("DROP TABLE document_added")
+        connection.commit()
         assert connection.execute("PRAGMA user_version").fetchone() == (2,)
         assert connection.execute(
             "SELECT count(*) FROM sqlite_schema WHERE name = 'passage_vectors'"

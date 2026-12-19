@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 8
+VERSION = 9
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (
@@ -134,6 +134,22 @@ WORKED_EXAMPLES = """
     ) STRICT
     """
 
+DOCUMENT_ADDED = """
+    CREATE TABLE document_added (
+        document_id TEXT PRIMARY KEY REFERENCES documents (id) ON DELETE CASCADE,
+        added_at TEXT NOT NULL CHECK (
+            added_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:*'
+        )
+    ) STRICT
+    """
+
+CONVERSATION_TITLES = """
+    CREATE TABLE conversation_titles (
+        conversation_id INTEGER PRIMARY KEY REFERENCES conversations (id) ON DELETE CASCADE,
+        title TEXT NOT NULL CHECK (trim(title) <> '' AND title = trim(title))
+    ) STRICT
+    """
+
 UPGRADES: Mapping[int, tuple[str, ...]] = {
     2: (PASSAGE_VECTORS,),
     3: CONVERSATIONS,
@@ -141,6 +157,7 @@ UPGRADES: Mapping[int, tuple[str, ...]] = {
     5: PICTURES,
     6: REVIEW,
     7: (WORKED_EXAMPLES,),
+    8: (DOCUMENT_ADDED, CONVERSATION_TITLES),
 }
 
 STATEMENTS = (
@@ -224,4 +241,6 @@ STATEMENTS = (
     *PICTURES,
     *REVIEW,
     WORKED_EXAMPLES,
+    DOCUMENT_ADDED,
+    CONVERSATION_TITLES,
 )

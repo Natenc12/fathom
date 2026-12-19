@@ -46,6 +46,16 @@ function standIn(seen: Seen[]): TutorBridge {
 		startListening: answer("startListening"),
 		stopListening: answer("stopListening"),
 		onHeard: () => undefined,
+		pathsOfDropped: () => [],
+		stopImport: answer("stopImport"),
+		renameClass: answer("renameClass"),
+		deleteClass: answer("deleteClass"),
+		deleteFile: answer("deleteFile"),
+		readPage: answer("readPage"),
+		renameConversation: answer("renameConversation"),
+		deleteConversation: answer("deleteConversation"),
+		moveConversation: answer("moveConversation"),
+		renameFile: answer("renameFile"),
 	};
 }
 

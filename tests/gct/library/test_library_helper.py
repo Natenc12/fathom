@@ -532,7 +532,7 @@ def test_an_id_that_cannot_be_written_as_utf8_is_still_answered_and_the_next_is_
     listed = result(helper.request("list")[1])
 
     assert (lone["id"], lone["ok"]) == ("\ud800", True)
-    assert listed["classes"] == [{"name": "Hydrology", "files": []}]
+    assert listed["classes"] == [{"name": "Hydrology", "pages_cited": 0, "files": []}]
 
 
 class Failing:
@@ -564,8 +564,10 @@ KEYWORD_ONLY_MISSING = (
 HYDROLOGY_LISTED = [
     {
         "name": "Hydrology",
+        "pages_cited": 0,
         "files": [
             {
+                "first_page": PDF_PAGES[0],
                 "filename": "hydrology-notes.pdf",
                 "page_count": 4,
                 "unit": "page",
@@ -574,6 +576,21 @@ HYDROLOGY_LISTED = [
         ],
     }
 ]
+
+
+def without_identity(classes: object) -> object:
+    """Drop each file's id and added time, which differ on every run."""
+    assert isinstance(classes, list)
+    return [
+        {
+            **each,
+            "files": [
+                {k: v for k, v in file.items() if k not in ("id", "added_at")}
+                for file in each["files"]
+            ],
+        }
+        for each in classes
+    ]
 
 
 def _signed_out(course: tuple[Path, Path], tmp_path: Path) -> tuple[Reply, int, str, Reply]:
@@ -599,7 +616,7 @@ def test_signed_out_without_the_search_model_the_helper_adds_the_keyword_notice(
     assert failed["ok"] is False
     assert failed["error"] == out.strip()
     assert failed["error"] == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING}"
-    assert result(listed)["classes"] == HYDROLOGY_LISTED
+    assert without_identity(result(listed)["classes"]) == HYDROLOGY_LISTED
 
 
 def test_signed_out_with_the_search_model_the_helper_says_only_the_sign_in_words(
@@ -611,7 +628,7 @@ def test_signed_out_with_the_search_model_the_helper_says_only_the_sign_in_words
     assert failed["ok"] is False
     assert failed["error"] == out.strip()
     assert failed["error"] == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}"
-    assert result(listed)["classes"] == HYDROLOGY_LISTED
+    assert without_identity(result(listed)["classes"]) == HYDROLOGY_LISTED
 
 
 def test_from_a_sandbox_the_helper_asks_no_claude_that_was_not_chosen(
@@ -921,7 +938,7 @@ def test_a_passage_from_a_deleted_file_is_missing_in_the_stores_words(tmp_path: 
         "result": {"class": "Hydrology", "passage": first, "missing": True},
         "error": MISSING_PASSAGE,
     }
-    assert result(listed)["classes"] == [{"name": "Hydrology", "files": []}]
+    assert result(listed)["classes"] == [{"name": "Hydrology", "pages_cited": 0, "files": []}]
 
 
 def test_a_passage_from_another_class_is_missing(tmp_path: Path):

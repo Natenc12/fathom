@@ -119,11 +119,18 @@ def import_file(
     *,
     load_model: ModelLoader | None = None,
     read: Read | None = None,
+    stop: Callable[[], None] | None = None,
 ) -> Imported | Refused:
     try:
-        imported = _import(library, class_id, Path(path), read)
+        imported = _import(library, class_id, Path(path), read, stop)
     except _Refusal as refusal:
         return refusal.refused
+    if stop is not None:
+        try:
+            stop()
+        except BaseException:
+            _drop(library, class_id, imported)
+            raise
     _prepare_for_search_by_meaning(library, class_id, load_model)
     return imported
 
@@ -140,7 +147,9 @@ def _prepare_for_search_by_meaning(
         pass
 
 
-def _import(library: Library, class_id: str, path: Path, read: Read | None) -> Imported:
+def _import(
+    library: Library, class_id: str, path: Path, read: Read | None, stop: Callable[[], None] | None
+) -> Imported:
     name = path.name
     kind = _KINDS.get(path.suffix.lower())
     if kind is None and not path.suffix:
@@ -179,16 +188,33 @@ def _import(library: Library, class_id: str, path: Path, read: Read | None) -> I
         ) from exc
     except LibraryError as exc:
         raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
+    imported = Imported(saved.document, saved.already_in_class)
     if not saved.already_in_class:
-        _draw_pictures(library, saved.document)
-    return Imported(saved.document, saved.already_in_class)
+        try:
+            _draw_pictures(library, saved.document, stop)
+        except BaseException:
+            _drop(library, class_id, imported)
+            raise
+    return imported
 
 
-def _draw_pictures(library: Library, document: Document) -> None:
-    try:
-        pictures.draw_document(library, document.id, document.filename)
-    except Exception:
-        pass
+def _drop(library: Library, class_id: str, imported: Imported) -> None:
+    if not imported.already_in_class:
+        try:
+            library.delete_document(class_id, imported.document.id)
+        except LibraryError:
+            pass
+
+
+def _draw_pictures(library: Library, document: Document, stop: Callable[[], None] | None) -> None:
+    while True:
+        if stop is not None:
+            stop()
+        try:
+            if not pictures.draw_step(library, document.id, document.filename):
+                return
+        except Exception:
+            return
 
 
 def _read(path: Path) -> bytes:

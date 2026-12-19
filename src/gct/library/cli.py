@@ -430,15 +430,17 @@ def _add_class(arguments: argparse.Namespace, _: Callable[[], Generation], out: 
     return 0
 
 
-def _new_class(library: Library, name: str) -> LibraryClass:
-    wanted = name.strip()
-    classes = library.list_classes()
-    for found in [] if wanted in {each.name for each in classes} else classes:
+def _refuse_capitals_clash(others: list[LibraryClass], wanted: str) -> None:
+    for found in [] if wanted in {each.name for each in others} else others:
         if found.name.casefold() == wanted.casefold():
             raise _Stop(
                 f"There is already a class called {found.name!r}. Names that differ only in "
                 "capital letters are too easy to mix up; choose another name."
             )
+
+
+def _new_class(library: Library, name: str) -> LibraryClass:
+    _refuse_capitals_clash(library.list_classes(), name.strip())
     return library.create_class(name)
 
 
@@ -487,6 +489,7 @@ def _import_one(
     file: Path,
     read: Read | None = None,
     missing: Callable[[Path], str] = _no_typed_file,
+    stop: Callable[[], None] | None = None,
 ) -> tuple[bool, str, str | None]:
     if file.is_dir():
         return (
@@ -497,7 +500,7 @@ def _import_one(
         )
     if not file.exists():
         return False, missing(file), None
-    outcome = import_file(library, target.id, file, read=read)
+    outcome = import_file(library, target.id, file, read=read, stop=stop)
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document

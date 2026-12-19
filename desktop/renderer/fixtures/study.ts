@@ -20,13 +20,44 @@ export const library: ClassesView = {
 	classes: [
 		{
 			name: hydrology,
+			pagesCited: 5,
 			files: [
-				{ filename: "watershed-notes.pdf", length: "12 pages" },
-				{ filename: "groundwater-week-5.pptx", length: "18 slides" },
+				{
+					id: "d-1c0a",
+					filename: "watershed-notes.pdf",
+					length: "12 pages",
+					unit: "page",
+					pageCount: 12,
+					addedAt: "2026-12-14T17:30:00+00:00",
+					firstPage: "Watershed notes Week 1 A watershed is the land that drains to one outlet. Rain that does not soak in runs over the surface to a stream.",
+				},
+				{
+					id: "d-9f42",
+					filename: "groundwater-week-5.pptx",
+					length: "18 slides",
+					unit: "slide",
+					pageCount: 18,
+					addedAt: null,
+					firstPage: "Groundwater and base flow Week 5",
+				},
 			],
 		},
-		{ name: "Medieval Trade", files: [] },
-		{ name: "Cell Biology", files: [{ filename: "cell-structure.pdf", length: "20 pages" }] },
+		{ name: "Medieval Trade", pagesCited: 0, files: [] },
+		{
+			name: "Cell Biology",
+			pagesCited: 0,
+			files: [
+				{
+					id: "d-52b7",
+					filename: "cell-structure.pdf",
+					length: "20 pages",
+					unit: "page",
+					pageCount: 20,
+					addedAt: "2026-12-15T16:00:00+00:00",
+					firstPage: "Cell structure The cell is the basic unit of life. Every cell is wrapped in a membrane.",
+				},
+			],
+		},
 	],
 };
 
@@ -244,6 +275,7 @@ export const mixedImportEnds: ImportProgress[] = [
 
 export const mixedImportDone: ImportView = {
 	shown: "done",
+	stopped: false,
 	className: hydrology,
 	files: [
 		{ file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages)." },
@@ -259,9 +291,9 @@ export const hydrologyConversations: ConversationsView = {
 	shown: "conversations",
 	className: hydrology,
 	conversations: [
-		{ number: 1, startedAt: "2026-12-14T19:05:00+00:00", questions: 3, firstQuestion: grounded.question },
-		{ number: 2, startedAt: "2026-12-15T14:30:00+00:00", questions: 1, firstQuestion: twoParagraphs.question },
-		{ number: 3, startedAt: "2026-12-16T09:12:00+00:00", questions: 1, firstQuestion: flagged.question },
+		{ number: 1, startedAt: "2026-12-14T19:05:00+00:00", questions: 3, firstQuestion: grounded.question, title: null, lastAskedAt: "2026-12-14T19:20:00+00:00" },
+		{ number: 2, startedAt: "2026-12-15T14:30:00+00:00", questions: 1, firstQuestion: twoParagraphs.question, title: null, lastAskedAt: "2026-12-15T14:30:00+00:00" },
+		{ number: 3, startedAt: "2026-12-16T09:12:00+00:00", questions: 1, firstQuestion: flagged.question, title: null, lastAskedAt: "2026-12-16T09:12:00+00:00" },
 	],
 };
 
@@ -301,7 +333,7 @@ export const membrane: SavedReply = {
 export const cellBiologyConversations: ConversationsView = {
 	shown: "conversations",
 	className: cellBiology,
-	conversations: [{ number: 1, startedAt: "2026-12-15T16:40:00+00:00", questions: 1, firstQuestion: membrane.question }],
+	conversations: [{ number: 1, startedAt: "2026-12-15T16:40:00+00:00", questions: 1, firstQuestion: membrane.question, title: null, lastAskedAt: "2026-12-15T16:40:00+00:00" }],
 };
 
 export const cellBiologyConversation1: ConversationView = {

@@ -202,14 +202,15 @@ def test_an_unknown_mode_is_refused_not_treated_as_a_plain_answer(call):
 
 def test_a_library_made_before_examples_upgrades_and_then_saves_one(library_path: Path):
     connection = sqlite3.connect(library_path, isolation_level=None)
-    connection.execute("DROP TABLE worked_examples")
-    connection.execute(f"PRAGMA user_version = {schema.VERSION - 1}")
+    for table in ("worked_examples", "document_added", "conversation_titles"):
+        connection.execute(f"DROP TABLE {table}")
+    connection.execute("PRAGMA user_version = 7")
     connection.close()
 
     with Library(library_path) as library:
         assert library.upgraded is not None
         assert (library.upgraded.from_version, library.upgraded.to_version) == (
-            schema.VERSION - 1,
+            7,
             schema.VERSION,
         )
         assert library.check() == []

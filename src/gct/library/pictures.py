@@ -40,10 +40,9 @@ def _step(library: Library, document_id: str, filename: str, pages: list[int]) -
         return False
 
 
-def draw_document(library: Library, document_id: str, filename: str) -> None:
-    while pages := library.pages_without_pictures(document_id)[:PAGES_PER_STEP]:
-        if not _step(library, document_id, filename, pages):
-            return
+def draw_step(library: Library, document_id: str, filename: str) -> bool:
+    pages = library.pages_without_pictures(document_id)[:PAGES_PER_STEP]
+    return bool(pages) and _step(library, document_id, filename, pages)
 
 
 def fill_some(library: Library) -> int:

@@ -67,9 +67,10 @@ class FakeElement {
 		this.listeners.push({ type, run });
 	}
 
-	fire(type: string, event: object = {}): void {
+	fire(type: string, event: object | number = {}): void {
+		const given = typeof event === "number" ? { button: event } : event;
 		for (const each of this.listeners.filter((listener) => listener.type === type)) {
-			each.run({ preventDefault: () => undefined, ...event } as never);
+			each.run({ button: 0, preventDefault: () => undefined, ...given } as never);
 		}
 	}
 
@@ -719,4 +720,34 @@ test("quiz answer box (goal): keeping a typed answer does not redraw the page on
 
 	assert.equal(answerBox(open.root), box);
 	assert.equal(focused(open.root), box);
+});
+
+test("held presses (review): a progress message arriving between the press and the release of Undo does not replace the button, so the click lands and the window redraws once after it", () => {
+	const document = new FakeDocument();
+	const root = new FakeElement(document, "div");
+	let listing = 0;
+	const dispatch = mount(root as unknown as PageRoot, (requests) => {
+		for (const request of requests) {
+			if (request.call === "listConversations" && request.className === given.hydrology) {
+				listing = request.ticket;
+			}
+		}
+	});
+	dispatch({ kind: "classes", view: given.library });
+	dispatch({ kind: "pick", className: given.hydrology });
+	dispatch({ kind: "listed", className: given.hydrology, ticket: listing, view: given.hydrologyConversations });
+	dispatch({ kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } });
+	dispatch({ kind: "drop", paths: ["/files/big.pdf"] });
+	const undo = root.querySelectorAll("button").find((each) => each.getAttribute("class") === "toast-undo");
+	assert.ok(undo);
+
+	root.fire("mousedown");
+	dispatch({ kind: "progress", progress: { step: "read", file: "/files/big.pdf", unit: "page", number: 4, of: 400, batch: 1 } });
+	const underPointer = root.querySelectorAll("button").find((each) => each.getAttribute("class") === "toast-undo");
+	assert.equal(underPointer, undo, "a progress message replaced the button while the mouse was down");
+	root.fire("mouseup");
+	underPointer.fire("click");
+	root.fire("click");
+	assert.equal(root.querySelectorAll("button").find((each) => each.getAttribute("class") === "toast-undo"), undefined, "Undo did not take effect");
+	assert.match(root.textContent, /page 4 of 400|4 of 400/);
 });

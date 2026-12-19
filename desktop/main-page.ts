@@ -85,6 +85,15 @@ type Library = Pick<
 	| "listClasses"
 	| "addClass"
 	| "importFiles"
+	| "stopImport"
+	| "renameClass"
+	| "deleteClass"
+	| "deleteFile"
+	| "renameFile"
+	| "readPage"
+	| "renameConversation"
+	| "deleteConversation"
+	| "moveConversation"
 	| "listConversations"
 	| "ask"
 	| "checkAnswer"
@@ -193,6 +202,33 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				}
 			});
 		},
+		[channels.stopImport]: () => library.stopImport(),
+		[channels.renameClass]: (_event, className, name) =>
+			isText(className) && isText(name) ? library.renameClass(className, name) : refused("Renaming a class needs its name and the new name."),
+		[channels.deleteClass]: (_event, className) =>
+			isText(className) ? library.deleteClass(className) : refused("Deleting a class needs its name."),
+		[channels.deleteFile]: (_event, className, fileId) =>
+			isText(className) && isText(fileId) ? library.deleteFile(className, fileId) : refused("Deleting a file needs a class name and the file's ID."),
+		[channels.renameFile]: (_event, className, fileId, name) =>
+			isText(className) && isText(fileId) && isText(name)
+				? library.renameFile(className, fileId, name)
+				: refused("Renaming a file needs a class name, the file's ID and the new name."),
+		[channels.readPage]: (_event, className, fileId, number) =>
+			isText(className) && isText(fileId) && isConversation(number)
+				? library.readPage(className, fileId, number)
+				: refused("Reading a page needs a class name, a file ID and a page number."),
+		[channels.renameConversation]: (_event, className, conversation, name) =>
+			isText(className) && isConversation(conversation) && isText(name)
+				? library.renameConversation(className, conversation, name)
+				: refused("Renaming a conversation needs a class name, its number and the new name."),
+		[channels.deleteConversation]: (_event, className, conversation) =>
+			isText(className) && isConversation(conversation)
+				? library.deleteConversation(className, conversation)
+				: refused("Deleting a conversation needs a class name and its number."),
+		[channels.moveConversation]: (_event, className, conversation, to, want) =>
+			isText(className) && isConversation(conversation) && isText(to) && (want === undefined || isConversation(want))
+				? library.moveConversation(className, conversation, to, want)
+				: refused("Moving a conversation needs a class name, its number and the class to move it to."),
 		[channels.listConversations]: (_event, className) =>
 			isText(className)
 				? library.listConversations(className)
