@@ -1,7 +1,7 @@
-import type { Citation, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
+import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
 import type { ReviewSession } from "./review.ts";
-import { askingIn, cannotAsk, chosenTopic, fileProgress, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicsOf, triedOnce, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, listeningNow, paletteResults, peekKey, talkOf, unfinished, where } from "./workspace.ts";
+import { askingIn, cannotAsk, chosenTopic, fileProgress, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicsOf, triedOnce, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, listeningNow, madeUp, paletteResults, peekKey, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { Guided, Message, Mode, Placed, Said, Tab, Workspace } from "./workspace.ts";
 
@@ -315,6 +315,86 @@ function actsRow(now: Workspace, className: string, index: number, reply: SavedR
 	return buttons.some((each) => each !== false) && h("div", { class: "acts", "aria-live": "polite" }, ...buttons);
 }
 
+function worked(now: Workspace, className: string, part: ExamplePart, reply: SavedReply, index: number, kind: string): Node[] {
+	const marked = `${part.text}${part.citations.map((number) => `[${String(number)}]`).join("")}`;
+	return paragraphsOf(marked).map((paragraph) => h("p", { class: kind }, ...linked(now, className, paragraph, reply.citations, index)));
+}
+
+function tryBox(now: Workspace, className: string, index: number, unsaved: boolean): Node | false {
+	const { attempt } = workedOf(now, className, index);
+	const pending = attempt !== undefined && attempt.view === undefined;
+	const view = attempt?.view;
+	const right = view?.shown === "checked" && view.verdict === "correct";
+	const result =
+		view === undefined
+			? false
+			: view.shown !== "checked"
+				? h("span", { class: "try-result trouble", role: "alert" }, view.message)
+				: right
+					? h("span", { class: "try-result correct", role: "status" }, icon("check", 14), "That is right.")
+					: h("span", { class: "try-result not-yet", role: "status" }, view.feedback === "" ? "Not yet." : `Not yet. ${view.feedback}`);
+	return h(
+		"div",
+		{ class: "try" },
+		!right &&
+			withBehaviour(
+				h(
+					"form",
+					{ class: "try-form" },
+					h("label", { for: `try-${String(index)}` }, "or work out the answer yourself:"),
+					h("input", { name: `answer-${String(index)}`, id: `try-${String(index)}`, class: "tryi", placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(unsaved ? { disabled: "" } : {}) }),
+					h("button", { type: "submit", class: "check-button", ...(pending || unsaved ? { disabled: "" } : {}) }, pending ? "Checking…" : "Check"),
+				),
+				{ submit: (fields) => ({ kind: "check", reply: index, answer: fields[`answer-${String(index)}`] ?? "" }) },
+			),
+		result,
+	);
+}
+
+function row(locked: boolean, mark: string, current: boolean, key: string, body: Node[]): Node {
+	return h(
+		"li",
+		{ class: `stp ${locked ? "lk" : "dn"}`, ...(locked ? { inert: "" } : {}), ...(!locked && current ? { "data-enter": key } : {}) },
+		h("span", { class: "step-number", "aria-hidden": "true" }, mark),
+		h("div", { class: "step-body" }, ...body),
+	);
+}
+
+function exampleView(now: Workspace, className: string, reply: SavedReply, example: ExampleBody, index: number, unsaved: boolean): Node {
+	const made = example.kind === "practice";
+	const total = example.steps.length;
+	const { revealed, attempt } = workedOf(now, className, index);
+	const solved = attempt?.view?.shown === "checked" && attempt.view.verdict === "correct";
+	const shown = solved ? total + 1 : Math.min((made ? 0 : 1) + revealed, total + 1);
+	const place = reply.citations.find((each) => each.number === example.problem.citations[0]);
+	const topic = (reply.understoodAs ?? reply.question).trim();
+	const title = made ? "Try one more" : `Worked example · ${topic.charAt(0).toUpperCase()}${topic.slice(1)}`;
+	const small = made
+		? [h("small", { class: "made-up-label" }, icon("warning", 13), `${madeUp} · no page to check it against`)]
+		: [h("small", {}, `${place === undefined ? "Problem" : `Problem from ${place.file}, ${where(place)}`} · ${String(total)} ${total === 1 ? "step" : "steps"} · every step cited`)];
+	const next = shown < total ? "Show next step" : "Show the answer";
+	const key = `${className}-${String(index)}`;
+	return h(
+		"div",
+		{ class: `worked ex ${made ? "made-up" : "from-files"}` },
+		h("div", { class: "exh" }, h("b", {}, title), ...small),
+		h(
+			"ol",
+			{ class: "worked-steps", "aria-label": made ? "Practice problem and steps" : "Problem and steps" },
+			row(false, "?", false, `problem-${key}`, worked(now, className, example.problem, reply, index, "text")),
+			...example.steps.map((step, at) => row(at >= shown, String(at + 1), at === shown - 1 && at > 0, `step-${key}-${String(at)}`, worked(now, className, step, reply, index, "text"))),
+			row(shown <= total, "=", shown > total, `answer-${key}`, [h("p", { class: "kicker" }, "Answer"), ...worked(now, className, example.answer, reply, index, "text")]),
+		),
+		h(
+			"div",
+			{ class: "exf" },
+			shown <= total && press(next, { kind: "reveal", reply: index }, { class: "reveal" }, next),
+			tryBox(now, className, index, unsaved),
+		),
+		!made && h("div", { class: "acts" }, press("Practice problem", { kind: "practice", reply: index }, { class: "practice-button", "aria-label": "Practice problem, made up by Claude", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("example", 13), "Practice problem")),
+	);
+}
+
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
 	const source = (citation: Citation): Node => {
@@ -323,7 +403,14 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	};
 	const found: Child[] = reply.nothingMatched
 		? [h("p", {}, "Nothing in your files for this class matched this question.")]
-		: [
+		: reply.example !== null
+			? [
+					exampleView(now, className, reply, reply.example, index, unsaved !== null),
+					reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
+					actsRow(now, className, index, reply),
+					h("p", { class: "muted" }, `Written by ${reply.answeredBy}.`),
+				]
+			: [
 				...paragraphsOf(reply.answer).map((paragraph) => h("p", { class: "text" }, ...linked(now, className, paragraph, reply.citations, index))),
 				listed("Why it could not be checked:", reply.uncheckedBecause),
 				reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
@@ -334,7 +421,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	return h(
 		"li",
 		{ class: "reply", "data-reply": String(index) },
-		h("p", { class: "question" }, reply.question),
+		reply.example?.kind !== "practice" && h("p", { class: "question" }, reply.question),
 		h(
 			"article",
 			{ class: `answer state-${reply.state.toLowerCase()}`, ...(fresh ? { "data-enter": `answer-${className}-${String(index)}-${reply.question}` } : {}) },
@@ -349,7 +436,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 const modes: { mode: Mode | undefined; name: string; line: string; icon: IconName }[] = [
 	{ mode: "answer", name: "Answer now", line: "A cited answer from your files", icon: "ask" },
 	{ mode: "guide", name: "Guide me", line: "Hints first, full answer on request", icon: "guide" },
-	{ mode: undefined, name: "Worked example", line: "Step by step from a solved problem", icon: "example" },
+	{ mode: "example", name: "Worked example", line: "Step by step from a solved problem in your files", icon: "example" },
 	{ mode: "quiz", name: "Quiz me", line: "Questions checked against your pages", icon: "quiz" },
 ];
 
@@ -363,7 +450,7 @@ function composer(now: Workspace, className: string): Node {
 			name: "question",
 			rows: "1",
 			...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
-			placeholder: listeningNow(now) ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : (suggestion ?? `Ask about ${className}`),
+			placeholder: listeningNow(now) ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${className}`),
 			"aria-label": "Your question",
 			"data-grow": "true",
 		}),

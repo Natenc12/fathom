@@ -2,6 +2,7 @@
 
     uv run scripts/record_replies.py             # Claude on this Mac's login; uses the plan
     uv run scripts/record_replies.py --stand-in  # the free stand-in model
+    add --suite examples to record the worked-example eval instead of the practice exam
     uv run scripts/record_replies.py --guide     # Guide me's questions instead of the exam
     add --again to start a fresh recording when a finished one exists
 
@@ -22,6 +23,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SYNTHETIC = ROOT / "eval" / "synthetic"
 REPLIES = SYNTHETIC / "replies"
+EXAMPLES = ROOT / "eval" / "examples"
+EXAMPLES_REPLIES = EXAMPLES / "replies"
+SUITES = ("synthetic", "examples")
 CI_VARIABLES = ("CI", "GITHUB_ACTIONS")
 LOGIN_CHECK_SECONDS = 60
 SECONDS_PER_QUESTION = 6
@@ -40,18 +44,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stand-in", action="store_true", help="record the free stand-in model")
     parser.add_argument("--guide", action="store_true", help="record the Guide me questions")
     parser.add_argument("--again", action="store_true", help="start afresh over a finished one")
+    parser.add_argument("--suite", choices=SUITES, default="synthetic", help="what to record")
     args = parser.parse_args(argv)
     try:
-        return record(stand_in=args.stand_in, again=args.again, guide=args.guide)
+        return record(stand_in=args.stand_in, again=args.again, suite=args.suite, guide=args.guide)
     except Stop as stop:
         print(f"\n{stop}", file=sys.stderr)
         return 1
 
 
-def record(*, stand_in: bool, again: bool, guide: bool = False) -> int:
+def record(*, stand_in: bool, again: bool, suite: str = "synthetic", guide: bool = False) -> int:
     from gct.eval.guided import guided_each, run_guided
     from gct.eval.questions import load_questions
-    from gct.eval.runner import ask_all, ask_each, load_course
+    from gct.eval.runner import ask_all, ask_each, ask_examples, ask_examples_each, load_course
     from gct.providers.active import CLAUDE, PROVIDERS_ENV
     from gct.providers.replay import Recorder, Replayer, setup_of
     from gct.sandbox import claude_unrequested
@@ -80,12 +85,29 @@ def record(*, stand_in: bool, again: bool, guide: bool = False) -> int:
             f"be loaded: {error} Nothing was asked."
         ) from error
 
-    course = load_course(SYNTHETIC / "course")
-    questions = load_questions(
-        SYNTHETIC / ("guide_questions.jsonl" if guide else "questions.jsonl")
-    )
-    stem = ("standin" if stand_in else "claude") + ("_guide" if guide else "")
-    final = REPLIES / f"{stem}.json"
+    if guide and suite != "synthetic":
+        raise Stop("Choose either --guide or --suite examples, not both.")
+    if suite == "examples":
+        course = load_course(EXAMPLES / "course")
+        questions = load_questions(EXAMPLES / "questions.jsonl", suite="examples")
+        folder, each, replay, what = (
+            EXAMPLES_REPLIES,
+            ask_examples_each,
+            ask_examples,
+            "worked examples",
+        )
+        stem = "standin" if stand_in else "claude"
+    elif guide:
+        course = load_course(SYNTHETIC / "course")
+        questions = load_questions(SYNTHETIC / "guide_questions.jsonl")
+        folder, each, replay, what = REPLIES, guided_each, run_guided, "Guide me questions"
+        stem = ("standin" if stand_in else "claude") + "_guide"
+    else:
+        course = load_course(SYNTHETIC / "course")
+        questions = load_questions(SYNTHETIC / "questions.jsonl")
+        folder, each, replay, what = REPLIES, ask_each, ask_all, "practice exam"
+        stem = "standin" if stand_in else "claude"
+    final = folder / f"{stem}.json"
     draft = final.with_name(final.name + ".draft")
     shown, shown_draft = final.relative_to(ROOT), draft.relative_to(ROOT)
 
@@ -97,15 +119,12 @@ def record(*, stand_in: bool, again: bool, guide: bool = False) -> int:
         )
 
     model = _stand_in() if stand_in else _claude()
-    resume = _usable_draft(
-        draft, course, questions, setup_of(model), run_guided if guide else ask_all
-    )
+    resume = _usable_draft(draft, course, questions, setup_of(model), replay)
     _check_writable(draft)
     recorder = Recorder(model, resume=resume)
     to_ask = [q.id for q in questions if not recorder.already(q.id)]
 
-    exam = "Guide me questions" if guide else "practice exam"
-    print(f"Recording {model.model_id}'s replies to the {exam}.")
+    print(f"Recording {model.model_id}'s replies to the {what}.")
     print(f"  Questions: {len(questions)}, of which {len(to_ask)} are still to record", end="")
     print(f" ({len(questions) - len(to_ask)} kept from an unfinished run)." if resume else ".")
     if stand_in:
@@ -126,7 +145,7 @@ def record(*, stand_in: bool, again: bool, guide: bool = False) -> int:
     saved = len(recorder.recording.questions)
     asked = 0
     try:
-        for result in (guided_each if guide else ask_each)(course, questions, generator=recorder):
+        for result in each(course, questions, generator=recorder):
             question_id = result.question.id
             if result.replay_misses:
                 raise Stop(
@@ -157,7 +176,6 @@ def record(*, stand_in: bool, again: bool, guide: bool = False) -> int:
         return 130
 
     recording = recorder.recording
-    replay = run_guided if guide else ask_all
     replay(course, questions, generator=Replayer(recording, recording.setup))
     _save(recorder, draft, shown_draft, saved)
     try:
@@ -172,7 +190,6 @@ def record(*, stand_in: bool, again: bool, guide: bool = False) -> int:
     print("Checked: it replays with no model and no misses.")
     print("To commit it:")
     print(f"  git add {shown}")
-    what = "Guide me questions" if guide else "practice exam (#198)"
     print(f'  git commit -m "Record {model.model_id} replies to the {what}"')
     return 0
 

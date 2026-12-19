@@ -1,0 +1,9 @@
+{
+ "class": "hyd-220",
+ "file": "Lecture 04 Storage.pdf",
+ "pages": [
+  "Lecture 4: Storage in reservoirs\n\nA reservoir stores water in the wet season so that it can be released in the dry season.\n\nStorage is measured in cubic metres.",
+  "Lecture 4: Worked example, sediment loss\n\nProblem: The Kell Reservoir holds 40 million cubic metres and loses 0.5 percent of its storage to sediment each year. How much storage is lost in one year?\n\nStep 1: Write the loss rate as a fraction. 0.5 percent is 0.005.\n\nStep 2: Multiply the storage by the rate, because the loss is a share of what the reservoir holds. That is 40 million times 0.005.\n\nStep 3: Work out the product. 40 million times 0.005 is 0.2 million.\n\nAnswer: The Kell Reservoir loses 0.2 million cubic metres of storage each year.",
+  "Lecture 4: Spillways\n\nA spillway passes flood water around a dam so that the dam is not overtopped."
+ ]
+}

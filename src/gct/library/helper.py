@@ -16,10 +16,11 @@ from typing import BinaryIO, TextIO, assert_never
 from PIL import Image
 
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
+from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.library import cli, course_map, pictures
-from gct.library.ask import exchange
+from gct.library.ask import ask_example, example_exchange, exchange
 from gct.library.guided import guided_step
 from gct.library.store import (
     Exchange,
@@ -53,6 +54,7 @@ OPERATIONS = (
     "show",
     "source",
     "check",
+    "check-answer",
     "status",
     "pictures",
     "map",
@@ -99,6 +101,12 @@ class _Request:
         ):
             raise _BadRequest(f"This request needs {name!r} as a list of one or more paths.")
         return [str(each) for each in value]
+
+    def mode(self) -> str:
+        value = self.fields.get("mode", "answer")
+        if value not in ("answer", "example", "practice"):
+            raise _BadRequest("This request needs 'mode' to be answer, example or practice.")
+        return str(value)
 
     def choice(self, name: str, allowed: tuple[str, ...]) -> str:
         value = self.fields.get(name)
@@ -227,6 +235,7 @@ class Helper:
             "show": self._show,
             "source": self._source,
             "check": self._check,
+            "check-answer": self._check_answer,
             "status": self._status,
             "pictures": self._pictures,
             "map": self._map,
@@ -471,22 +480,20 @@ class Helper:
         class_name = request.text("class")
         question = request.text("question").strip()
         conversation = request.number_or_none("conversation")
+        mode = request.mode()
+        if mode != "answer":
+            return self._ask_example(request, notices, class_name, question, conversation, mode)
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
 
-            def report(stage: str, citations: int | None) -> None:
-                self._send(
-                    {
-                        "id": request.id,
-                        "type": "progress",
-                        "step": "ask",
-                        "stage": stage,
-                        "citations": citations,
-                    }
-                )
-
             asked, model = cli._asked(
-                library, self._place, target, question, conversation, self._generator, report
+                library,
+                self._place,
+                target,
+                question,
+                conversation,
+                self._generator,
+                self._stages(request),
             )
             result = asked.result
             match result:
@@ -505,6 +512,80 @@ class Helper:
             except LibraryError as exc:
                 return _Reply(ok=False, result=answered, error=str(exc))
         return _Reply(result={"conversation": number, **answered})
+
+    def _ask_example(
+        self,
+        request: _Request,
+        notices: io.StringIO,
+        class_name: str,
+        question: str,
+        conversation: int | None,
+        mode: str,
+    ) -> _Reply:
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            earlier = cli._earlier(library, self._place, target, question, conversation)
+            model = cli._Watched(self._generator())
+            asked = ask_example(
+                library,
+                target.id,
+                question,
+                generator=model,
+                practice=mode == "practice",
+                earlier=earlier,
+                on_stage=self._stages(request),
+            )
+            if isinstance(asked.result, Failed):
+                printed = io.StringIO()
+                cli._print_failure(asked, asked.result, model, printed)
+                return _Reply(ok=False, error=printed.getvalue().strip())
+            saved = example_exchange(asked, question, model.answered_by, cli.now())
+            answered = {"class": target.name, "notice": asked.notice, **_exchange(saved)}
+            try:
+                number = library.save_exchange(target.id, saved, conversation=conversation)
+            except LibraryError as exc:
+                return _Reply(ok=False, result=answered, error=str(exc))
+        return _Reply(result={"conversation": number, **answered})
+
+    def _stages(self, request: _Request) -> Callable[[str, int | None], None]:
+        def report(stage: str, citations: int | None) -> None:
+            self._send(
+                {
+                    "id": request.id,
+                    "type": "progress",
+                    "step": "ask",
+                    "stage": stage,
+                    "citations": citations,
+                }
+            )
+
+        return report
+
+    def _check_answer(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        number = request.number("conversation")
+        position = request.number("reply")
+        given = request.text("answer").strip()
+        if not given:
+            raise cli._Stop("Type your answer before checking it.")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            cli._refuse_unknown_conversation(library, self._place, target, number)
+            exchanges = library.conversation(target.id, number)
+        saved = exchanges[position - 1] if position <= len(exchanges) else None
+        if saved is None or saved.example is None:
+            raise cli._Stop("That reply is not a worked example or a practice problem.")
+        payload = json.loads(saved.example)
+        model = cli._Watched(self._generator())
+        judged = check_answer(
+            payload["problem"]["text"],
+            payload["answer"]["text"],
+            given,
+            generator=model,
+        )
+        if isinstance(judged, Failed):
+            return _Reply(ok=False, error=str(model.failure or judged.error.message))
+        return _Reply(result={"verdict": judged.verdict, "feedback": judged.feedback})
 
     def _guide(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
@@ -863,17 +944,43 @@ def _citations(saved: Exchange) -> list[Message]:
     ]
 
 
+def _example(saved: Exchange, numbered: list[Message]) -> Message | None:
+    if saved.example is None:
+        return None
+    payload = json.loads(saved.example)
+    by_label = {str(each["label"]): each["number"] for each in numbered}
+
+    def part(found: dict[str, object]) -> Message:
+        labels = found["labels"]
+        assert isinstance(labels, list)
+        return {
+            "text": found["text"],
+            "citations": [by_label[label] for label in labels if label in by_label],
+        }
+
+    return {
+        "kind": payload["kind"],
+        "problem": part(payload["problem"]),
+        "steps": [part(each) for each in payload["steps"]],
+        "answer": part(payload["answer"]),
+    }
+
+
 def _exchange(saved: Exchange) -> Message:
     prose, places = cli._shown(saved)
+    numbered = _citations(saved)
+    example = _example(saved, numbered)
+    made_up = example is not None and example["kind"] == "practice"
     return {
         "question": saved.question,
         "asked_at": saved.asked_at.isoformat(),
         "understood_as": saved.understood_as,
         "state": saved.state.value,
-        "heading": cli.state_heading(saved.state),
+        "heading": MADE_UP if made_up else cli.state_heading(saved.state),
+        "example": example,
         "nothing_matched": saved.nothing_matched,
         "answer": prose,
-        "citations": _citations(saved),
+        "citations": numbered,
         "unchecked_because": list(saved.unchecked_because),
         "sources": [
             {

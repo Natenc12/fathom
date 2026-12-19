@@ -31,6 +31,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		onAskStage: () => undefined,
 		listConversations: answer("listConversations"),
 		ask: answer("ask"),
+		checkAnswer: answer("checkAnswer"),
 		guide: answer("guide"),
 		showConversation: answer("showConversation"),
 		openSource: answer("openSource"),
@@ -81,6 +82,22 @@ test("map (review): a thumbnails request reaches the bridge with its file and pa
 	assert.deepEqual(messages, [{ kind: "thumbed", view: trouble("thumbnails") }]);
 });
 
+test("worked example (review): Check sends the saved position to the bridge and the verdict comes back for the reply's index on screen", async () => {
+	const { seen, messages } = await perform({ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, at: 1, answer: "0.2 million" });
+	assert.deepEqual(seen, [{ method: "checkAnswer", args: ["Hydrology", 4, 2, "0.2 million"] }]);
+	assert.deepEqual(messages, [{ kind: "checked", className: "Hydrology", conversation: 4, reply: 1, view: trouble("checkAnswer") }]);
+});
+
+test("worked example (review): an ask in example or practice mode hands the mode to the bridge, and a plain ask hands none", async () => {
+	const asked = async (extra: { mode?: "example" | "practice" }): Promise<unknown[]> => {
+		const { seen } = await perform({ call: "ask", className: "Hydrology", question: "Why?", conversation: 4, ...extra });
+		return seen[0]?.args ?? [];
+	};
+	assert.deepEqual(await asked({ mode: "example" }), ["Hydrology", "Why?", 4, "example"]);
+	assert.deepEqual(await asked({ mode: "practice" }), ["Hydrology", "Why?", 4, "practice"]);
+	assert.deepEqual(await asked({}), ["Hydrology", "Why?", 4, undefined]);
+});
+
 test("map (review): every request the window can make is answered by exactly one bridge method and one reply, so none is dropped", async () => {
 	const requests: Request[] = [
 		{ call: "listClasses" },
@@ -89,6 +106,7 @@ test("map (review): every request the window can make is answered by exactly one
 		{ call: "chooseFiles" },
 		{ call: "importFiles", className: "Hydrology", paths: ["/scratch/a.pdf"], batch: 1 },
 		{ call: "ask", className: "Hydrology", question: "Why?", conversation: null },
+		{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, at: 1, answer: "0.2 million" },
 		{ call: "openSource", className: "Hydrology", passageId: "p1" },
 		{ call: "peekSource", className: "Hydrology", passageId: "p1" },
 		{ call: "courseMap", className: "Hydrology", ticket: 1 },
@@ -118,6 +136,7 @@ test("map (review): every request the window can make is answered by exactly one
 		chooseFiles: "chose",
 		importFiles: "imported",
 		ask: "asked",
+		checkAnswer: "checked",
 		openSource: "source",
 		peekSource: "peeked",
 		courseMap: "mapped",

@@ -5,6 +5,9 @@ from typing import Protocol
 
 Message = dict[str, str]
 
+EXAMPLE_MODE = "WORKED EXAMPLE MODE"
+PRACTICE_MODE = "PRACTICE PROBLEM MODE"
+JUDGE_MODE = "ANSWER CHECK MODE"
 GUIDE_PROMPT_START = "You are a study guide."
 
 

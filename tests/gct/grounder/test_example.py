@@ -1,0 +1,263 @@
+"""Worked examples and practice problems.
+
+The captain's words: a solved problem from the class's own files, laid out step by step with every
+step cited; and, as a separate kind, practice problems that Claude makes up, always marked as
+such and never cited. Replies are scripted, so each test reaches one way a model's reply can go
+wrong, which a real model would never produce on demand.
+"""
+
+from __future__ import annotations
+
+from gct.grounder.answer import Failed, GrounderState, IntegrityFlagged, Refusal
+from gct.grounder.example import (
+    MAX_STEPS,
+    Practice,
+    Worked,
+    check_answer,
+    practice_problem,
+    worked_example,
+)
+from gct.providers.base import TransientGenerationError
+
+SOLVED = (
+    "PROBLEM: A reservoir holds 40 million cubic metres and loses 0.5 percent a year. "
+    "How much is lost in a year? [S1]\n"
+    "STEP 1: Write 0.5 percent as 0.005. [S1]\n"
+    "STEP 2: Multiply 40 million by 0.005 to get 0.2 million. [S1][S2]\n"
+    "ANSWER: 0.2 million cubic metres a year. [S2]"
+)
+
+
+def test_a_cited_example_comes_back_whole_with_each_part_resolved_to_its_chunk(chunks, scripted):
+    found = worked_example("sediment", chunks(2), generator=scripted(SOLVED))
+
+    assert isinstance(found, Worked)
+    assert found.problem.text.startswith("A reservoir holds 40 million")
+    assert [step.text for step in found.steps] == [
+        "Write 0.5 percent as 0.005.",
+        "Multiply 40 million by 0.005 to get 0.2 million.",
+    ]
+    assert found.answer.text == "0.2 million cubic metres a year."
+    assert [c.chunk_id for c in found.steps[1].citations] == ["chunk-1", "chunk-2"]
+    assert [(c.label, c.file, c.page_or_slide) for c in found.citations] == [
+        ("S1", "lecture-1.pdf", 1),
+        ("S2", "lecture-2.pdf", 2),
+    ]
+    assert found.state is GrounderState.GROUNDED
+
+
+def test_the_model_is_told_to_refuse_and_a_refusal_shows_no_example(chunks, scripted):
+    found = worked_example(
+        "pumping tests",
+        chunks(2),
+        generator=scripted("NO EXAMPLE: no pumping test is solved in the sources."),
+    )
+
+    assert isinstance(found, Refusal)
+    assert found.coverage.gaps == ["no pumping test is solved in the sources."]
+
+
+def test_nothing_retrieved_refuses_without_asking_the_model(chunks, scripted):
+    model = scripted()
+
+    found = worked_example("anything", [], generator=model)
+
+    assert isinstance(found, Refusal)
+    assert model.call_count == 0
+
+
+def test_a_step_with_no_citation_is_retried_and_the_second_try_is_shown(chunks, scripted):
+    uncited = SOLVED.replace(
+        "STEP 1: Write 0.5 percent as 0.005. [S1]", "STEP 1: Write it as 0.005."
+    )
+    model = scripted(uncited, SOLVED)
+
+    found = worked_example("sediment", chunks(2), generator=model)
+
+    assert isinstance(found, Worked)
+    assert model.call_count == 2
+
+
+def test_two_replies_with_a_made_up_label_show_nothing_and_say_why(chunks, scripted):
+    invented = SOLVED.replace("[S2]", "[S9]")
+
+    found = worked_example("sediment", chunks(2), generator=scripted(invented, invented))
+
+    assert isinstance(found, IntegrityFlagged)
+    assert found.answer_prose is None
+    assert found.citations == []
+    assert any("[S9]" in reason for reason in found.integrity.reasons)
+
+
+def test_steps_out_of_order_or_a_missing_answer_are_never_shown(chunks, scripted):
+    jumbled = SOLVED.replace("STEP 2", "STEP 3")
+    headless = SOLVED.rsplit("\n", 1)[0]
+
+    for reply in (jumbled, headless):
+        found = worked_example("sediment", chunks(2), generator=scripted(reply, reply))
+        assert isinstance(found, IntegrityFlagged)
+
+
+def test_more_steps_than_the_limit_are_refused(chunks, scripted):
+    many = "\n".join(
+        ["PROBLEM: A problem. [S1]"]
+        + [f"STEP {n}: Do a thing. [S1]" for n in range(1, MAX_STEPS + 2)]
+        + ["ANSWER: Done. [S1]"]
+    )
+
+    found = worked_example("anything", chunks(1), generator=scripted(many, many))
+
+    assert isinstance(found, IntegrityFlagged)
+
+
+def test_prose_before_the_example_is_not_accepted(chunks, scripted):
+    chatty = f"Sure, here is one.\n{SOLVED}"
+
+    found = worked_example("sediment", chunks(2), generator=scripted(chatty, chatty))
+
+    assert isinstance(found, IntegrityFlagged)
+
+
+def test_a_step_can_run_over_several_lines(chunks, scripted):
+    wrapped = SOLVED.replace(
+        "Write 0.5 percent as 0.005. [S1]", "Write 0.5 percent\nas 0.005. [S1]"
+    )
+
+    found = worked_example("sediment", chunks(2), generator=scripted(wrapped))
+
+    assert isinstance(found, Worked)
+    assert found.steps[0].text == "Write 0.5 percent\nas 0.005."
+
+
+def test_a_provider_that_is_busy_twice_is_a_failure_not_a_refusal(chunks, scripted):
+    busy = TransientGenerationError("busy")
+
+    found = worked_example("sediment", chunks(2), generator=scripted(busy, busy))
+
+    assert isinstance(found, Failed)
+
+
+def test_the_example_reports_writing_then_how_many_sources_it_cites(chunks, scripted):
+    stages: list[tuple[str, int | None]] = []
+
+    worked_example(
+        "sediment",
+        chunks(2),
+        generator=scripted(SOLVED),
+        on_stage=lambda stage, cited: stages.append((stage, cited)),
+    )
+
+    assert stages == [("writing", None), ("checking", 2)]
+
+
+MADE_UP = (
+    "PROBLEM: A lake holds 60 million cubic metres and loses 0.5 percent a year. How much?\n"
+    "STEP 1: Write 0.5 percent as 0.005.\n"
+    "STEP 2: Multiply 60 million by 0.005.\n"
+    "ANSWER: 0.3 million cubic metres a year."
+)
+
+
+def test_a_practice_problem_has_no_citations_and_no_source_to_point_at(chunks, scripted):
+    found = practice_problem("sediment", chunks(2), generator=scripted(MADE_UP))
+
+    assert isinstance(found, Practice)
+    assert found.citations == []
+    assert all(part.citations == [] for part in (found.problem, *found.steps, found.answer))
+    assert found.answer.text == "0.3 million cubic metres a year."
+
+
+def test_a_practice_problem_that_cites_a_source_is_rejected_so_it_cannot_pass_as_course_material(
+    chunks, scripted
+):
+    posing = MADE_UP.replace("How much?", "How much? [S1]")
+
+    found = practice_problem("sediment", chunks(2), generator=scripted(posing, posing))
+
+    assert isinstance(found, IntegrityFlagged)
+    assert any("source label" in reason for reason in found.integrity.reasons)
+
+
+def test_a_practice_problem_may_have_no_steps(chunks, scripted):
+    found = practice_problem(
+        "sediment",
+        chunks(1),
+        generator=scripted("PROBLEM: What is 2 plus 2?\nANSWER: 4"),
+    )
+
+    assert isinstance(found, Practice)
+    assert found.steps == []
+
+
+def test_the_same_answer_written_with_other_punctuation_is_correct_without_asking(scripted):
+    model = scripted()
+
+    judged = check_answer(
+        "p", "17 million cubic metres a year", "17.0 Million cubic metres, a year.", generator=model
+    )
+
+    assert not isinstance(judged, Failed)
+    assert judged.verdict == "correct"
+    assert model.call_count == 0
+
+
+def test_a_wrong_answer_gets_a_nudge_and_never_the_correct_answer(scripted):
+    model = scripted("VERDICT: not yet\nFEEDBACK: Look at step 2 again.")
+
+    judged = check_answer("p", "0.2 million", "2 million", generator=model)
+
+    assert not isinstance(judged, Failed)
+    assert (judged.verdict, judged.feedback) == ("not yet", "Look at step 2 again.")
+
+
+def test_feedback_that_gives_the_answer_away_is_replaced(scripted):
+    model = scripted("VERDICT: not yet\nFEEDBACK: The answer is 0.2 million.")
+
+    judged = check_answer("p", "0.2 million", "2 million", generator=model)
+
+    assert not isinstance(judged, Failed)
+    assert judged.verdict == "not yet"
+    assert "0.2" not in judged.feedback
+
+
+def test_a_nudge_that_states_the_result_is_replaced_even_when_the_answer_is_a_whole_sentence(
+    scripted,
+):
+    sentence = "The Kell Reservoir loses 0.2 million cubic metres of storage each year."
+    model = scripted("VERDICT: not yet\nFEEDBACK: You should get 0.2 million.")
+
+    judged = check_answer("p", sentence, "2 million", generator=model)
+
+    assert not isinstance(judged, Failed)
+    assert judged.verdict == "not yet"
+    assert "0.2" not in judged.feedback
+
+
+def test_a_nudge_that_names_only_a_step_number_is_kept_when_the_answer_has_other_numbers(scripted):
+    model = scripted("VERDICT: not yet\nFEEDBACK: Check your arithmetic in step 3.")
+
+    judged = check_answer("p", "0.2 million", "2 million", generator=model)
+
+    assert not isinstance(judged, Failed)
+    assert judged.feedback == "Check your arithmetic in step 3."
+
+
+def test_bold_part_headers_are_read_with_the_colon_inside_or_outside_the_bold(chunks, scripted):
+    bold = (
+        "**PROBLEM:** A reservoir loses 0.5 percent a year. [S1]\n"
+        "**STEP 1**: Write 0.5 percent as 0.005. [S1]\n"
+        "**ANSWER**: 0.2 million. [S1]"
+    )
+
+    found = worked_example("sediment", chunks(1), generator=scripted(bold))
+
+    assert isinstance(found, Worked)
+    assert [step.text for step in found.steps] == ["Write 0.5 percent as 0.005."]
+
+
+def test_a_judge_that_will_not_follow_the_format_is_a_failure_not_a_verdict(scripted):
+    model = scripted("Looks fine to me!", "I think so")
+
+    judged = check_answer("p", "0.2 million", "2 million", generator=model)
+
+    assert isinstance(judged, Failed)

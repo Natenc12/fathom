@@ -103,6 +103,7 @@ const baseFlowReply: SavedReply = {
 	gaps: [],
 	uncheckedBecause: [],
 	answeredBy: standIn,
+	example: null,
 };
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
@@ -352,7 +353,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the twenty-five named calls, each on its own channel", async () => {
+test("the preload gives the page only the twenty-six named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -381,6 +382,7 @@ test("the preload gives the page only the twenty-five named calls, each on its o
 		"addClass",
 		"addReview",
 		"ask",
+		"checkAnswer",
 		"checkReview",
 		"chooseFiles",
 		"courseMap",
@@ -411,6 +413,8 @@ test("the preload gives the page only the twenty-five named calls, each on its o
 	await bridge["importFiles"]?.("Hydrology", ["/a.pdf"], 7);
 	await bridge["listConversations"]?.("Hydrology");
 	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
+	await bridge["ask"]?.("Hydrology", "sediment loss", 1, "example");
+	await bridge["checkAnswer"]?.("Hydrology", 1, 2, "0.2 million");
 	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", []);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
@@ -434,6 +438,8 @@ test("the preload gives the page only the twenty-five named calls, each on its o
 		["tutor:import-files", "Hydrology", ["/a.pdf"], 7],
 		["tutor:list-conversations", "Hydrology"],
 		["tutor:ask", "Hydrology", "What is base flow?", null],
+		["tutor:ask", "Hydrology", "sediment loss", 1, "example"],
+		["tutor:check-answer", "Hydrology", 1, 2, "0.2 million"],
 		["tutor:guide", "Hydrology", "What is base flow?", "next", []],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
@@ -516,6 +522,51 @@ test("an answered ask comes back with its class, conversation, notice and number
 		notice: keywordOnly,
 		reply: baseFlowReply,
 	});
+});
+
+test("a worked example is asked with its mode, and comes back with its parts and the citation numbers the helper gave each", async () => {
+	const helper = new StandInHelper();
+	const example = {
+		kind: "example",
+		problem: { text: "A reservoir holds 40 million cubic metres.", citations: [1] },
+		steps: [{ text: "Write 0.5 percent as 0.005.", citations: [1] }],
+		answer: { text: "0.2 million.", citations: [1] },
+	};
+
+	const asked = new LibraryCalls(helper).ask("Hydrology", "sediment", null, undefined, "example");
+	helper.answer(0, true, { conversation: 1, class: "Hydrology", notice: null, ...baseFlowExchange, example });
+
+	assert.deepEqual(helper.sent[0]?.fields, { op: "ask", class: "Hydrology", question: "sediment", conversation: null, mode: "example" });
+	const view = await asked;
+	assert.ok(view.shown === "answered");
+	assert.deepEqual(view.reply.example, example);
+});
+
+test("a malformed example from the helper is dropped, never half shown", async () => {
+	const helper = new StandInHelper();
+
+	const asked = new LibraryCalls(helper).ask("Hydrology", "sediment", null, undefined, "example");
+	helper.answer(0, true, { conversation: 1, class: "Hydrology", notice: null, ...baseFlowExchange, example: { kind: "example", problem: { text: "P", citations: [1] }, steps: [{ text: 3, citations: [] }], answer: { text: "A", citations: [] } } });
+
+	const view = await asked;
+	assert.ok(view.shown !== "answered" || view.reply.example === null);
+});
+
+test("checking an answer names the class, chat, reply and answer, and returns the verdict with its nudge, or the helper's words when it fails", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+
+	const right = calls.checkAnswer("Hydrology", 1, 2, "0.2 million");
+	const wrong = calls.checkAnswer("Hydrology", 1, 2, "2 million");
+	const broken = calls.checkAnswer("Hydrology", 1, 2, "x");
+	helper.answer(0, true, { verdict: "correct", feedback: "" });
+	helper.answer(1, true, { verdict: "not yet", feedback: "Look at step 2 again." });
+	helper.answer(2, false, {}, "The tutor could not check that.");
+
+	assert.deepEqual(helper.sent[0]?.fields, { op: "check-answer", class: "Hydrology", conversation: 1, reply: 2, answer: "0.2 million" });
+	assert.deepEqual(await right, { shown: "checked", verdict: "correct", feedback: "" });
+	assert.deepEqual(await wrong, { shown: "checked", verdict: "not yet", feedback: "Look at step 2 again." });
+	assert.deepEqual(await broken, { shown: "problem", message: "The tutor could not check that." });
 });
 
 test("an answer the library could not save comes back unsaved, with the reply and the helper's words", async () => {
@@ -872,7 +923,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.chooseFiles]: [],
 		[channels.importFiles]: ["Hydrology", ["/a.pdf"], 7],
 		[channels.listConversations]: ["Hydrology"],
-		[channels.ask]: ["Hydrology", "What is base flow?", null],
+		[channels.ask]: ["Hydrology", "sediment loss", 1, "example"],
+		[channels.checkAnswer]: ["Hydrology", 1, 2, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "next", []],
 		[channels.showConversation]: ["Hydrology", 1],
 		[channels.openSource]: ["Hydrology", baseFlowPassage],
@@ -893,7 +945,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.addClass]: [7],
 		[channels.importFiles]: ["Hydrology", "/a.pdf", 7],
 		[channels.listConversations]: [null],
-		[channels.ask]: ["Hydrology", "What is base flow?", "1"],
+		[channels.ask]: ["Hydrology", "sediment loss", 1, "quiz"],
+		[channels.checkAnswer]: ["Hydrology", 1, 0.5, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "gentle", "next", []],
 		[channels.showConversation]: ["Hydrology", 1.5],
 		[channels.openSource]: ["Hydrology", 7],
@@ -917,6 +970,9 @@ test("every page call is refused from any other page or with malformed arguments
 			await assert.rejects(call(from("tutor://app/"), ...wrong), /needs/, `${channel} with ${JSON.stringify(wrong)}`);
 		}
 	}
+	const plainAsk = calls[channels.ask];
+	assert.ok(plainAsk);
+	await assert.rejects(plainAsk(from("tutor://app/"), "Hydrology", "What is base flow?", "1"), /needs/, "a text conversation number");
 	assert.deepEqual(helper.ops(), []);
 	assert.deepEqual(looks, []);
 	assert.deepEqual(voiced, []);
@@ -924,6 +980,7 @@ test("every page call is refused from any other page or with malformed arguments
 	for (const [channel, call] of Object.entries(calls)) {
 		void call(from("tutor://app/"), ...(wellFormed[channel] ?? []));
 	}
+	void plainAsk(from("tutor://app/"), "Hydrology", "What is base flow?", null);
 	await settled();
 	assert.deepEqual(looks, ["light"]);
 	assert.deepEqual(voiced, ["start", "stop"]);
@@ -934,7 +991,8 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "add-class", name: "Hydrology" },
 			{ op: "list" },
 			{ op: "conversations", class: "Hydrology" },
-			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
+			{ op: "ask", class: "Hydrology", question: "sediment loss", conversation: 1, mode: "example" },
+			{ op: "check-answer", class: "Hydrology", conversation: 1, reply: 2, answer: "0.2 million" },
 			{ op: "guide", class: "Hydrology", question: "What is base flow?", move: "next", turns: [] },
 			{ op: "show", class: "Hydrology", number: 1 },
 			{ op: "source", class: "Hydrology", passage: baseFlowPassage },
@@ -946,10 +1004,11 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "review-check", class: "Hydrology", question: 3, answer: null },
 			{ op: "review-add", class: "Hydrology", passage: baseFlowPassage },
 			{ op: "status" },
+			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[16]?.progress({ id: 16, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[18]?.progress({ id: 19, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[4]?.progress({ id: 5, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],

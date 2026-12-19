@@ -3,6 +3,7 @@ import type {
 	AddClassView,
 	AskStage,
 	AskView,
+	CheckView,
 	bridgeName as sharedBridgeName,
 	Channels,
 	ClassesView,
@@ -41,6 +42,7 @@ const importProgress: Channels["importProgress"] = "tutor:import-progress";
 const askStage: Channels["askStage"] = "tutor:ask-stage";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
 const ask: Channels["ask"] = "tutor:ask";
+const checkAnswer: Channels["checkAnswer"] = "tutor:check-answer";
 const guide: Channels["guide"] = "tutor:guide";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
 const openSource: Channels["openSource"] = "tutor:open-source";
@@ -89,8 +91,10 @@ const bridge: TutorBridge = {
 	},
 	listConversations: (className) =>
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
-	ask: (className, question, conversation) =>
-		ipcRenderer.invoke(ask, className, question, conversation) as Promise<AskView>,
+	ask: (className, question, conversation, mode) =>
+		ipcRenderer.invoke(ask, className, question, conversation, ...(mode === undefined ? [] : [mode])) as Promise<AskView>,
+	checkAnswer: (className, conversation, reply, answer) =>
+		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
 	guide: (className, question, move, turns) =>
 		ipcRenderer.invoke(guide, className, question, move, turns) as Promise<GuideView>,
 	showConversation: (className, conversation) =>

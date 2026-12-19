@@ -643,7 +643,7 @@ test("failed state: the tutor stopping, a status call that finds trouble, or the
 	assert.deepEqual(withClass(view(ready), "banner"), []);
 });
 
-test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar is remembered in the page, and the mode menu offers Answer now, Guide me and Quiz me with their lines, the later modes shown as not ready", () => {
+test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar is remembered in the page, and the mode menu offers Answer now Guide me, Worked example and Quiz me as choices", () => {
 	const hidden = run(inHydrology, { kind: "sidebar" }).workspace;
 	assert.equal(view(hidden).attrs["data-sidebar"], "closed");
 	assert.equal(view(run(hidden, { kind: "sidebar" }).workspace).attrs["data-sidebar"], "open");
@@ -655,11 +655,11 @@ test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar
 		[
 			"Answer nowA cited answer from your files",
 			"Guide meHints first, full answer on request",
-			"Worked exampleSoonStep by step from a solved problem",
+			"Worked exampleStep by step from a solved problem in your files",
 			"Quiz meQuestions checked against your pages",
 		],
 	);
-	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, undefined, "", undefined]);
+	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, undefined, undefined, undefined]);
 	assert.equal(items[0]?.attrs["aria-checked"], "true");
 	assert.deepEqual(withClass(view(run(menu, clicked(items[0])).workspace), "menu"), []);
 });
@@ -1074,6 +1074,136 @@ test("search (prototype): the sidebar button and the box say Search or ask, and 
 	const open = run(now, { kind: "search", open: true }).workspace;
 	const labels = rows(open);
 	assert.ok(labels.indexOf("Switch to the dark look") > labels.indexOf("Open groundwater-week-5.pptx, slide 7"));
+});
+
+function stepRows(now: Workspace): Node[] {
+	return withClass(view(now), "stp");
+}
+
+function unlocked(now: Workspace): string[] {
+	return stepRows(now).filter((each) => each.attrs["class"] === "stp dn").map((each) => texts(each));
+}
+
+test("worked example (brief, prototype): the problem and step 1 show at once, later steps and the answer wait blurred in place, and each press unlocks one more", () => {
+	let now = afterAnswers(given.solvedExample);
+	assert.equal(stepRows(now).length, 5);
+	assert.deepEqual(stepRows(now).map((each) => each.attrs["class"]), ["stp dn", "stp dn", "stp lk", "stp lk", "stp lk"]);
+	assert.match(unlocked(now)[1] ?? "", /^1Write the loss rate as a fraction/);
+	assert.ok(stepRows(now).slice(2).every((each) => each.attrs["inert"] === ""));
+	assert.equal(texts(only(withClass(view(now), "reveal"))), "Show next step");
+
+	now = run(now, clicked(only(withClass(view(now), "reveal")))).workspace;
+	assert.equal(unlocked(now).length, 3);
+	now = run(now, { kind: "reveal", reply: 0 }).workspace;
+	assert.equal(unlocked(now).length, 4);
+	assert.equal(texts(only(withClass(view(now), "reveal"))), "Show the answer");
+	assert.equal(stepRows(now)[4]?.attrs["class"], "stp lk");
+
+	now = run(now, { kind: "reveal", reply: 0 }).workspace;
+	assert.deepEqual(stepRows(now).map((each) => each.attrs["class"]), ["stp dn", "stp dn", "stp dn", "stp dn", "stp dn"]);
+	const last = stepRows(now)[4];
+	assert.ok(last);
+	assert.match(texts(last), /0\.2 million cubic metres each year/);
+	assert.equal(withClass(view(now), "reveal").length, 0);
+});
+
+test("worked example (prototype): the header names the topic, the cited file and page and the step count", () => {
+	const header = texts(only(withClass(view(afterAnswers(given.solvedExample)), "exh")));
+	assert.equal(header, "Worked example · How much storage a reservoir loses to sedimentProblem from storage-lecture-4.pdf, page 2 · 3 steps · every step cited");
+});
+
+test("worked example (brief): the mode menu choice sends the example mode with the question, and Answer now goes back to a plain ask", () => {
+	const chosen = run(inHydrology, { kind: "mode", mode: "example" }).workspace;
+	assert.deepEqual(ask(chosen, "sediment loss").requests, [{ call: "ask", className: "Hydrology", question: "sediment loss", conversation: null, mode: "example" }]);
+	const back = run(chosen, { kind: "mode", mode: "answer" }).workspace;
+	assert.deepEqual(ask(back, "sediment loss").requests, [{ call: "ask", className: "Hydrology", question: "sediment loss", conversation: null }]);
+});
+
+test("worked example (brief): Check sends the typed answer with the reply's position in the saved chat, a blank answer sends nothing, and a second press while waiting sends nothing", () => {
+	const now = afterAnswers(given.solvedExample);
+	assert.deepEqual(run(now, { kind: "check", reply: 0, answer: "   " }).requests, []);
+
+	const first = run(now, sent(only(withClass(view(now), "try-form")), { "answer-0": " 0.2 million " }));
+	assert.deepEqual(first.requests, [{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 1, at: 0, answer: "0.2 million" }]);
+	assert.match(texts(view(first.workspace)), /Checking…/);
+	assert.equal(run(first.workspace, { kind: "check", reply: 0, answer: "again" }).requests.length, 0);
+});
+
+test("worked example (review): after an unsaved reply, Check counts only saved replies, and on the unsaved example itself Check is off, steps still unlock and nothing is sent", () => {
+	const unsavedExample: Message = { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: given.solvedExample, message: "The answer could not be saved to your library." } };
+	const start = run(inHydrology, unsavedExample).workspace;
+	const lone = view(start);
+	assert.equal(only(withClass(lone, "check-button")).attrs["disabled"], "");
+	assert.deepEqual(run(start, { kind: "check", reply: 0, answer: "0.2 million" }).requests, []);
+	const stepped = run(start, clicked(only(withClass(lone, "reveal")))).workspace;
+	assert.equal(unlocked(stepped).length, 3);
+
+	const saved = run(start, { kind: "asked", view: given.answered(given.solvedExample, 4) }).workspace;
+	assert.deepEqual(run(saved, { kind: "check", reply: 1, answer: "0.2 million" }).requests, [
+		{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 1, at: 1, answer: "0.2 million" },
+	]);
+});
+
+test("worked example (brief, prototype): a right answer unlocks every step and the answer and drops the answer box, a not-yet nudges, and trouble shows the helper's words", () => {
+	const now = afterAnswers(given.solvedExample);
+	const requested = run(now, { kind: "check", reply: 0, answer: "2 million" });
+	const base = { kind: "checked", className: "Hydrology", conversation: 4, reply: 0 } as const;
+	const after = (verdict: Message): Workspace => run(requested.workspace, verdict).workspace;
+	const tryText = (workspace: Workspace): string => texts(only(withClass(view(workspace), "try")));
+
+	const wrong = after({ ...base, view: { shown: "checked", verdict: "not yet", feedback: "Look at step 2 again." } });
+	assert.match(tryText(wrong), /Not yet\. Look at step 2 again\./);
+	assert.equal(unlocked(wrong).length, 2);
+	assert.match(tryText(after({ ...base, view: { shown: "problem", message: "The tutor could not check that." } })), /The tutor could not check that\./);
+
+	const right = after({ ...base, view: { shown: "checked", verdict: "correct", feedback: "" } });
+	assert.match(tryText(right), /That is right\./);
+	assert.equal(unlocked(right).length, 5);
+	assert.equal(withClass(view(right), "try-form").length, 0);
+	assert.equal(withClass(view(right), "reveal").length, 0);
+});
+
+test("practice problem (brief, prototype): it is a dashed Try one more card marked as made up by Claude, with no citations or sources, and it repeats no question", () => {
+	const shown = view(afterAnswers(given.practiceProblem));
+	assert.equal(texts(only(withClass(shown, "exh"))), "Try one moreMade up by Claude, not from your files · no page to check it against");
+	assert.ok(only(withClass(shown, "worked")).attrs["class"]?.includes("made-up"));
+	assert.equal(cites(shown).length, 0);
+	assert.equal(withClass(shown, "sources").length, 0);
+	assert.equal(withClass(shown, "practice-button").length, 0);
+	assert.equal(withClass(shown, "question").length, 0);
+	assert.deepEqual(withClass(shown, "stp").map((each) => each.attrs["class"]), ["stp dn", "stp lk", "stp lk"]);
+});
+
+test("practice problem (review): Practice problem asks in practice mode with the topic the example was understood as, so a follow-up keeps its subject", () => {
+	const followUp: SavedReply = { ...given.solvedExample, question: "and for recharge?", understoodAs: "How much recharge does the aquifer get?" };
+	const asked = run(afterAnswers(followUp), { kind: "practice", reply: 0 });
+	assert.deepEqual(asked.requests, [{ call: "ask", className: "Hydrology", question: "How much recharge does the aquifer get?", conversation: 4, mode: "practice" }]);
+	assert.equal(asked.workspace.asking?.mode, "practice");
+
+	const plain = run(afterAnswers(given.solvedExample), { kind: "practice", reply: 0 });
+	assert.deepEqual(plain.requests, [{ call: "ask", className: "Hydrology", question: "how much storage a reservoir loses to sediment", conversation: 4, mode: "practice" }]);
+	assert.equal(withClass(view(afterAnswers(given.solvedExample)), "made-up-label").length, 0);
+});
+
+test("worked example (review): a locked step or answer holds no control the keyboard can reach, and unlocking one drops its lock", () => {
+	const now = afterAnswers(given.solvedExample);
+	const locked = stepRows(now).filter((each) => each.attrs["class"] === "stp lk");
+	assert.equal(locked.length, 3);
+	assert.ok(locked.every((each) => each.attrs["inert"] === ""));
+	assert.ok(stepRows(now).filter((each) => each.attrs["class"] === "stp dn").every((each) => each.attrs["inert"] === undefined));
+	const next = stepRows(run(now, { kind: "reveal", reply: 0 }).workspace);
+	assert.equal(next.filter((each) => each.attrs["inert"] === "").length, 2);
+});
+
+test("worked example (review): a right answer unlocks the example it was checked for even when the student has moved to another chat before it came back", () => {
+	const now = afterAnswers(given.solvedExample);
+	const requested = run(now, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+	const elsewhere = run(requested, { kind: "fresh", className: given.hydrology }).workspace;
+	const back = run(elsewhere, { kind: "checked", className: "Hydrology", conversation: 4, reply: 0, view: { shown: "checked", verdict: "correct", feedback: "" } }).workspace;
+	const opening = run(back, { kind: "resume", conversation: 4 });
+	const reopened = run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.hydrology, conversation: 4, replies: [given.solvedExample] } }).workspace;
+	assert.equal(stepRows(reopened).length, 5);
+	assert.equal(stepRows(reopened).filter((each) => each.attrs["class"] === "stp lk").length, 0);
 });
 
 const baseFlowStep: GuideHint = {

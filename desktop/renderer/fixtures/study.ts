@@ -63,6 +63,7 @@ const savedReply = {
 	gaps: [],
 	uncheckedBecause: [],
 	answeredBy: "the free stand-in model (standin-1), which does not really read",
+	example: null,
 };
 
 export const grounded: SavedReply = {
@@ -313,6 +314,48 @@ export const cellBiologyConversation1: ConversationView = {
 export const noConversation: ConversationView = {
 	shown: "problem",
 	message: "There is no conversation 4 in Hydrology. See its conversations with:\n  uv run tutor conversations Hydrology",
+};
+
+const sedimentPage2: Citation = {
+	number: 1,
+	passageId: "p-5a1e77",
+	file: "storage-lecture-4.pdf",
+	unit: "page",
+	pageOrSlide: 2,
+};
+
+export const solvedExample: SavedReply = {
+	...savedReply,
+	question: "how much storage a reservoir loses to sediment",
+	state: "GROUNDED",
+	heading: "answered from your files.",
+	answer: "The Kell Reservoir holds 40 million cubic metres and loses 0.5 percent of its storage each year.",
+	citations: [sedimentPage2],
+	example: {
+		kind: "example",
+		problem: { text: "The Kell Reservoir holds 40 million cubic metres and loses 0.5 percent of its storage each year. How much is lost in one year?", citations: [1] },
+		steps: [
+			{ text: "Write the loss rate as a fraction: 0.5 percent is 0.005.", citations: [1] },
+			{ text: "Multiply the storage by the rate: 40 million times 0.005.", citations: [1] },
+			{ text: "The product is 0.2 million.", citations: [1] },
+		],
+		answer: { text: "The reservoir loses 0.2 million cubic metres each year.", citations: [1] },
+	},
+};
+
+export const practiceProblem: SavedReply = {
+	...savedReply,
+	question: "how much storage a reservoir loses to sediment",
+	state: "GROUNDED",
+	heading: "Made up by Claude, not from your files",
+	answer: "A lake holds 60 million cubic metres and loses 0.5 percent of its storage each year. How much is lost?",
+	citations: [],
+	example: {
+		kind: "practice",
+		problem: { text: "A lake holds 60 million cubic metres and loses 0.5 percent of its storage each year. How much is lost?", citations: [] },
+		steps: [{ text: "Multiply 60 million by 0.005.", citations: [] }],
+		answer: { text: "0.3 million cubic metres each year.", citations: [] },
+	},
 };
 
 const knownPassages: Record<string, string> = {

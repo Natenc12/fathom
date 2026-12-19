@@ -33,7 +33,8 @@ request, or a line in the vision.
 - The eval questions, their expected answers and Claude's recorded replies
   (`eval/synthetic/replies/claude.json`). Changing them changes what the grounder is measured
   against. Only the owner re-records Claude's replies, on the owner's own login
-  (`scripts/record_replies.py`).
+  (`scripts/record_replies.py`; `--suite examples` records `eval/examples/replies/claude.json`,
+  the worked-example eval's replies).
 - Anything on the vision's Out list, and any edit to `docs/vision.md` itself.
 
 ## Running the tutor safely
@@ -99,7 +100,8 @@ npm run check                       # tsc, eslint and the node tests in checks/
 - Without the search model, `tools/drive.py` fails and the tests that search by meaning skip. CI
   sets `GCT_REQUIRE_MODEL=1`, which makes those tests fail instead.
 - The eval suites under `tests/gct/eval` run inside pytest on the free stand-in and on Claude's
-  recorded replies, so they cost nothing.
+  recorded replies, so they cost nothing. The worked-example suite replays Claude's replies once
+  the owner has recorded them; until then that one test skips.
 - No check finds a pull request that deletes a test that exists on `main`, or edits or moves one
   so that it no longer catches a broken version of the code it caught there. The pull request's
   review has to. Weakening or deleting a test is the owner's choice: bring such a change to the

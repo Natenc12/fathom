@@ -271,6 +271,27 @@ test("search (goal): choosing the Ask row with nothing typed leaves the cursor i
 	assert.equal(focused(root)?.getAttribute("name"), "question");
 });
 
+test("worked example (review): with an example and a practice problem on screen, each answer box keeps its own typed text across a redraw and Check sends that box's text", () => {
+	const open = started();
+	open.dispatch({ kind: "asked", view: given.answered(given.solvedExample) });
+	open.dispatch({ kind: "asked", view: given.answered(given.practiceProblem) });
+	const boxes = (): FakeElement[] => open.root.querySelectorAll("input").filter((each) => each.getAttribute("class")?.split(" ").includes("tryi") === true);
+	assert.equal(boxes().length, 2);
+	assert.notEqual(boxes()[0]?.getAttribute("name"), boxes()[1]?.getAttribute("name"));
+	const second = boxes()[1];
+	assert.ok(second);
+	second.value = "0.3 million";
+
+	open.dispatch({ kind: "command", command: "focus-question" });
+	assert.equal(boxes()[0]?.value, "");
+	assert.equal(boxes()[1]?.value, "0.3 million");
+
+	const forms = open.root.querySelectorAll("form").filter((each) => each.getAttribute("class")?.split(" ").includes("try-form") === true);
+	assert.equal(forms.length, 2);
+	forms[1]?.fire("submit");
+	assert.deepEqual(open.sent.filter((each) => each.call === "checkAnswer"), [{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, at: 1, answer: "0.3 million" }]);
+});
+
 test("question box (review): sending a question from the box empties it, in Answer now and in Guide me, so a second Enter cannot send it again", () => {
 	for (const mode of ["answer", "guide"] as const) {
 		const { dispatch, root, sent } = started();

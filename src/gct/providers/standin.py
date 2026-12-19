@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-from gct.providers.base import GUIDE_PROMPT_START, Message
+from gct.providers.base import EXAMPLE_MODE, GUIDE_PROMPT_START, JUDGE_MODE, PRACTICE_MODE, Message
 from gct.review.check import CHECK_MARKER
 from gct.review.write import WRITE_MARKER
 
@@ -27,6 +27,10 @@ _FILLER = frozenset(
 _MIN_WORD_LETTERS = 4
 _MIN_SHARE_OF_QUESTION = 0.5
 _MAX_CITED_SOURCES = 2
+_MODE_WORDS = frozenset("show worked example examples solved problem practice steps".split())
+_TOPIC_MARKER = "\n\nTOPIC\n"
+_NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
+_SOLVED_MARK = re.compile(r"(?P<kind>Problem|Step \d+|Answer):\s*")
 _MIN_SENTENCE_WORDS = 6
 _MIN_BLANK_LETTERS = 5
 _MIN_SHARE_REMEMBERED = 0.5
@@ -54,6 +58,13 @@ class StandInGeneration:
             return self._check(messages[-1]["content"])
         if messages[0]["content"].startswith(GUIDE_PROMPT_START):
             return self._guide(messages[-1]["content"])
+        mode = messages[0]["content"]
+        if mode.startswith(EXAMPLE_MODE):
+            return self._worked_example(messages[-1]["content"], practice=False)
+        if mode.startswith(PRACTICE_MODE):
+            return self._worked_example(messages[-1]["content"], practice=True)
+        if mode.startswith(JUDGE_MODE):
+            return self._judge(messages[-1]["content"])
         if messages[-1]["content"].startswith(_EARLIER_HEADING):
             return self._rewrite(messages[-1]["content"])
         context, _, question = messages[-1]["content"].rpartition(_QUESTION_MARKER)
@@ -77,6 +88,28 @@ class StandInGeneration:
         if not cited:
             return gaps
         return "\n".join([*cited, "COVERAGE: complete"])
+
+    def _worked_example(self, prompt: str, *, practice: bool) -> str:
+        context, _, topic = prompt.rpartition(_TOPIC_MARKER)
+        asked = _content_words(topic) - _MODE_WORDS
+        solved = []
+        for ordinal, text in self._sources(context.removeprefix("SOURCES\n")):
+            lines = self._solved_lines(text)
+            if lines["problem"] and lines["step"] and lines["answer"]:
+                share = len(asked & _content_words(text)) / len(asked) if asked else 0.0
+                solved.append((share, -ordinal, lines))
+        solved.sort(reverse=True)
+        if not solved or solved[0][0] < _MIN_SHARE_OF_QUESTION:
+            return "NO EXAMPLE: no solved problem on this topic appears in the sources."
+        _, negative_ordinal, lines = solved[0]
+        label = "" if practice else f" [S{-negative_ordinal}]"
+        return "\n".join(
+            [
+                f"PROBLEM: {lines['problem'][0]}{label}",
+                *(f"STEP {n}: {step}{label}" for n, step in enumerate(lines["step"], start=1)),
+                f"ANSWER: {lines['answer'][0]}{label}",
+            ]
+        )
 
     def _guide(self, prompt: str) -> str:
         head, _, question = prompt.rpartition(_QUESTION_MARKER)
@@ -107,6 +140,27 @@ class StandInGeneration:
                 "COVERAGE: complete",
             ]
         )
+
+    @staticmethod
+    def _solved_lines(text: str) -> dict[str, list[str]]:
+        marks = list(_SOLVED_MARK.finditer(text))
+        lines: dict[str, list[str]] = {"problem": [], "step": [], "answer": []}
+        for mark, following in zip(marks, [*marks[1:], None][: len(marks)], strict=True):
+            kind = mark.group("kind").split()[0].lower()
+            body = text[mark.end() : following.start() if following else len(text)].strip()
+            lines[kind].append(_SENTENCE_RE.split(body)[0] if kind == "answer" else body)
+        return lines
+
+    @staticmethod
+    def _judge(prompt: str) -> str:
+        _, _, rest = prompt.partition("\n\nCORRECT ANSWER\n")
+        expected, _, given = rest.partition("\n\nSTUDENT ANSWER\n")
+        numbers = _NUMBER_RE.findall(expected.replace(",", ""))
+        wanted = numbers or _words(expected)
+        said = set(_words(given) + _NUMBER_RE.findall(given.replace(",", "")))
+        if wanted and all(word in said for word in wanted):
+            return "VERDICT: correct"
+        return "VERDICT: not yet\nFEEDBACK: Check your working against the steps once more."
 
     @staticmethod
     def _write(prompt: str) -> str:

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 7
+VERSION = 8
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (
@@ -127,12 +127,20 @@ REVIEW = (
     """,
 )
 
+WORKED_EXAMPLES = """
+    CREATE TABLE worked_examples (
+        message_id INTEGER PRIMARY KEY REFERENCES messages (id) ON DELETE CASCADE,
+        payload TEXT NOT NULL CHECK (json_valid(payload) AND json_type(payload) = 'object')
+    ) STRICT
+    """
+
 UPGRADES: Mapping[int, tuple[str, ...]] = {
     2: (PASSAGE_VECTORS,),
     3: CONVERSATIONS,
     4: (UNDERSTOOD_AS,),
     5: PICTURES,
     6: REVIEW,
+    7: (WORKED_EXAMPLES,),
 }
 
 STATEMENTS = (
@@ -215,4 +223,5 @@ STATEMENTS = (
     UNDERSTOOD_AS,
     *PICTURES,
     *REVIEW,
+    WORKED_EXAMPLES,
 )

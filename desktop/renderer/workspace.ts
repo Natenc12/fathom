@@ -2,11 +2,13 @@ import type {
 	AddClassView,
 	AskStage,
 	AskView,
+	CheckView,
 	Citation,
 	ClassesView,
 	Command,
 	ConversationsView,
 	ConversationView,
+	ExampleMode,
 	GuideHint,
 	GuideMove,
 	GuideTurn,
@@ -44,7 +46,8 @@ export type Request =
 	| { call: "addClass"; name: string }
 	| { call: "chooseFiles" }
 	| { call: "importFiles"; className: string; paths: string[]; batch: number }
-	| { call: "ask"; className: string; question: string; conversation: number | null }
+	| { call: "ask"; className: string; question: string; conversation: number | null; mode?: ExampleMode }
+	| { call: "checkAnswer"; className: string; conversation: number; reply: number; at: number; answer: string }
 	| { call: "guide"; className: string; question: string; move: GuideMove; turns: GuideTurn[] }
 	| { call: "openSource"; className: string; passageId: string }
 	| { call: "peekSource"; className: string; passageId: string }
@@ -70,6 +73,10 @@ export type Message =
 	| { kind: "chose"; paths: string[] }
 	| { kind: "ask"; question: string }
 	| { kind: "mode"; mode: Mode }
+	| { kind: "reveal"; reply: number }
+	| { kind: "check"; reply: number; answer: string }
+	| { kind: "checked"; className: string; conversation: number; reply: number; view: CheckView }
+	| { kind: "practice"; reply: number }
 	| { kind: "guideStart"; question: string; fromAnswer?: true }
 	| { kind: "send"; question: string }
 	| { kind: "say"; text: string }
@@ -126,7 +133,16 @@ export type Voice =
 	| { phase: "finishing" }
 	| { phase: "unavailable"; message: string };
 
-export type Mode = "answer" | "guide" | "quiz";
+export type Mode = "answer" | "guide" | "example" | "quiz";
+
+export interface Attempt {
+	view: CheckView | undefined;
+}
+
+export interface Worked {
+	revealed: number;
+	attempt: Attempt | undefined;
+}
 
 export interface Guided {
 	fromAnswer: boolean;
@@ -190,6 +206,7 @@ export interface Workspace {
 	modes: boolean;
 	mode: Mode;
 	guides: Readonly<Record<string, Guided>>;
+	worked: Readonly<Record<string, Worked>>;
 	voice: Voice | undefined;
 	review: ReviewState;
 	hint: number;
@@ -200,7 +217,7 @@ export interface Workspace {
 	topics: Readonly<Record<string, string>>;
 	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
-	asking: { className: string; question: string; stage: AskStage; late: boolean; guide?: true } | undefined;
+	asking: { className: string; question: string; stage: AskStage; late: boolean; guide?: true; mode?: ExampleMode } | undefined;
 	failedAsk: { className: string; question: string; message: string } | undefined;
 	note: { className: string; text: string } | undefined;
 	batch: number;
@@ -230,6 +247,7 @@ export const opening: Workspace = {
 	modes: false,
 	mode: "answer",
 	guides: {},
+	worked: {},
 	voice: undefined,
 	review: noReview,
 	hint: 0,
@@ -264,6 +282,24 @@ export function where(citation: Citation): string {
 	return `${citation.unit} ${String(citation.pageOrSlide)}`;
 }
 
+export const madeUp = "Made up by Claude, not from your files";
+
+function exampleText(reply: SavedReply): string {
+	const { example } = reply;
+	if (example === null) {
+		return reply.answer.trim();
+	}
+	const marked = (part: { text: string; citations: number[] }): string => `${part.text}${part.citations.map((number) => ` [${String(number)}]`).join("")}`;
+	return [
+		example.kind === "practice" ? madeUp : "",
+		`Problem: ${marked(example.problem)}`,
+		...example.steps.map((step, at) => `Step ${String(at + 1)}: ${marked(step)}`),
+		`Answer: ${marked(example.answer)}`,
+	]
+		.filter((part) => part !== "")
+		.join("\n");
+}
+
 export function copyable(reply: SavedReply): boolean {
 	return !reply.nothingMatched && reply.state !== "INTEGRITY_FLAGGED" && reply.answer.trim() !== "";
 }
@@ -271,7 +307,7 @@ export function copyable(reply: SavedReply): boolean {
 export function copyText(reply: SavedReply): string {
 	const sources = reply.citations.map((citation) => `[${String(citation.number)}] ${citation.file}, ${where(citation)}`);
 	return [
-		reply.answer.trim(),
+		exampleText(reply),
 		reply.gaps.length > 0 ? `Not covered by your files:\n${reply.gaps.map((gap) => `- ${gap}`).join("\n")}` : "",
 		sources.length > 0 ? `Sources:\n${sources.join("\n")}` : "",
 	]
@@ -387,7 +423,7 @@ export function waitingLine(now: Workspace, className: string): string {
 			return files === 0 ? "Looking through your files…" : `Looking through your ${counted(files, "file")}…`;
 		}
 		case "writing":
-			return asking.guide === true ? "Writing a hint…" : "Writing the answer…";
+			return asking.guide === true ? "Writing a hint…" : asking.mode === "example" ? "Writing the example…" : asking.mode === "practice" ? "Writing the practice problem…" : "Writing the answer…";
 		case "checking":
 			if (asking.guide === true) {
 				return "Checking the hint…";
@@ -700,6 +736,14 @@ function picked(now: Workspace, className: string): Step {
 	return listing(base, className);
 }
 
+export function workedKey(className: string, conversation: number | null, reply: number): string {
+	return `${className}\u0000${conversation === null ? "unsaved" : String(conversation)}\u0000${String(reply)}`;
+}
+
+export function workedOf(now: Workspace, className: string, reply: number): Worked {
+	return now.worked[workedKey(className, talkOf(now, className).conversation, reply)] ?? { revealed: 0, attempt: undefined };
+}
+
 function fresh(now: Workspace, className: string): Step {
 	const known = now.lists[className] !== undefined;
 	const base: Workspace = {
@@ -711,16 +755,18 @@ function fresh(now: Workspace, className: string): Step {
 		making: false,
 		expanded: { ...now.expanded, [className]: true },
 		talks: { ...now.talks, [className]: newConversation },
+		worked: Object.fromEntries(Object.entries(now.worked).filter(([key]) => !key.startsWith(`${className}\u0000unsaved\u0000`))),
 	};
 	return known ? { workspace: base } : listing(base, className);
 }
 
 function plainAsk(now: Workspace, className: string, question: string): Step {
 	const { conversation } = talkOf(now, className);
-	const asking = { className, question, stage: { stage: "searching" } as const, late: false };
+	const mode: ExampleMode | null = now.mode === "example" ? "example" : null;
+	const asking = { className, question, stage: { stage: "searching" } as const, late: false, ...(mode === null ? {} : { mode }) };
 	return {
-		workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, voice: undefined, mode: "answer" },
-		requests: [...(listeningNow(now) ? [{ call: "stopListening" } as const] : []), { call: "ask", className, question, conversation }],
+		workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, voice: undefined, mode: mode ?? "answer" },
+		requests: [...(listeningNow(now) ? [{ call: "stopListening" } as const] : []), { call: "ask", className, question, conversation, ...(mode === null ? {} : { mode }) }],
 	};
 }
 
@@ -805,6 +851,56 @@ function apply(now: Workspace, message: Message): Step {
 				return withReview(closed, { kind: "begin", className: chosen, where: "chat" });
 			}
 			return { workspace: closed };
+		}
+		case "reveal": {
+			const found = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply.example;
+			if (chosen === undefined || found === null || found === undefined) {
+				return { workspace: now };
+			}
+			const key = workedKey(chosen, talkOf(now, chosen).conversation, message.reply);
+			const here = workedOf(now, chosen, message.reply);
+			const revealed = Math.min(here.revealed + 1, found.steps.length + 1);
+			return { workspace: { ...now, worked: { ...now.worked, [key]: { ...here, revealed } } } };
+		}
+		case "check": {
+			const given = message.answer.trim();
+			const { conversation, replies } = chosen === undefined ? { conversation: null, replies: [] } : talkOf(now, chosen);
+			const said = replies[message.reply];
+			if (chosen === undefined || conversation === null || said?.unsaved !== null || given === "") {
+				return { workspace: now };
+			}
+			const key = workedKey(chosen, conversation, message.reply);
+			const position = replies.slice(0, message.reply).filter((each) => each.unsaved === null).length + 1;
+			const here = workedOf(now, chosen, message.reply);
+			if (here.attempt !== undefined && here.attempt.view === undefined) {
+				return { workspace: now };
+			}
+			const worked = { ...now.worked, [key]: { ...here, attempt: { view: undefined } } };
+			return {
+				workspace: { ...now, worked },
+				requests: [{ call: "checkAnswer", className: chosen, conversation, reply: position, at: message.reply, answer: given }],
+			};
+		}
+		case "checked": {
+			const key = workedKey(message.className, message.conversation, message.reply);
+			const here = now.worked[key];
+			if (here?.attempt === undefined) {
+				return { workspace: now };
+			}
+			return { workspace: { ...now, worked: { ...now.worked, [key]: { ...here, attempt: { ...here.attempt, view: message.view } } } } };
+		}
+		case "practice": {
+			const { conversation, replies } = chosen === undefined ? { conversation: null, replies: [] } : talkOf(now, chosen);
+			const question = replies[message.reply]?.reply;
+			if (chosen === undefined || conversation === null || question === undefined || question.example === null || cannotAsk(now, chosen)) {
+				return { workspace: now };
+			}
+			const topic = question.understoodAs ?? question.question;
+			const asking = { className: chosen, question: topic, stage: { stage: "searching" } as const, late: false, mode: "practice" as const };
+			return {
+				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false },
+				requests: [{ call: "ask", className: chosen, question: topic, conversation, mode: "practice" }],
+			};
 		}
 		case "showPage":
 			return chosen === undefined ? { workspace: now } : reader(now, chosen, -1, message.citation, now.tab);

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol, assert_never, runtime_checkable
 
-from gct.contracts import AskResult, RetrievedChunk
+from gct.contracts import AskResult, ExampleAsked, RetrievedChunk
 from gct.eval.questions import EvalQuestion
 from gct.eval.scoring import (
     AnswerAttribution,
@@ -36,7 +36,7 @@ from gct.grounder.answer import (
 )
 from gct.ingest.parse import ParsedUnit
 from gct.library import Library
-from gct.library.ask import ask
+from gct.library.ask import ask, ask_example
 from gct.providers.base import Generation, Message
 from gct.providers.replay import ReplayMiss
 from gct.search import DEFAULT_K
@@ -268,6 +268,69 @@ def ask_all(
             misses.extend(asked.replay_misses)
         else:
             answers[asked.question.id] = asked.answer
+    if misses:
+        raise ReplayMissed(misses)
+    return answers
+
+
+@dataclass(frozen=True)
+class ExampleTurn:
+    question: EvalQuestion
+    replay_misses: tuple[str, ...]
+    _answer: ExampleAsked = field(repr=False)
+
+    @property
+    def answer(self) -> ExampleAsked:
+        if self.replay_misses:
+            raise ReplayMissed(self.replay_misses)
+        return self._answer
+
+
+def ask_examples_each(
+    course: Sequence[CourseFile],
+    questions: Sequence[EvalQuestion],
+    *,
+    generator: Generation | QuestionModels,
+    practice: bool = False,
+    k: int = DEFAULT_K,
+) -> Iterator[ExampleTurn]:
+    models = generator if isinstance(generator, QuestionModels) else _Every(generator)
+
+    with _course_library(course, questions) as (library, class_ids):
+        for question in questions:
+            misses: list[str] = []
+            try:
+                with models.question(question.id) as model:
+                    asked = ask_example(
+                        library,
+                        class_ids[question.class_slug],
+                        question.question,
+                        generator=_Watched(model, misses),
+                        practice=practice,
+                        k=k,
+                    )
+            except ReplayMiss as miss:
+                misses.append(str(miss))
+            yield ExampleTurn(
+                question, tuple(f"{question.id}: {miss}" for miss in dict.fromkeys(misses)), asked
+            )
+
+
+def ask_examples(
+    course: Sequence[CourseFile],
+    questions: Sequence[EvalQuestion],
+    *,
+    generator: Generation | QuestionModels,
+    practice: bool = False,
+    k: int = DEFAULT_K,
+) -> dict[str, ExampleAsked]:
+    answers: dict[str, ExampleAsked] = {}
+    misses: list[str] = []
+    for turn in ask_examples_each(course, questions, generator=generator, practice=practice, k=k):
+        if turn.replay_misses:
+            misses.extend(turn.replay_misses)
+        else:
+            answers[turn.question.id] = turn.answer
     if misses:
         raise ReplayMissed(misses)
     return answers
