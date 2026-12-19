@@ -2,7 +2,7 @@
 
 - **Date:** 2026-07-04
 - **Status:** **Partly superseded by #216 (desktop move)** (2026-11-22): the embeddings interface
-  and the V3 lock trigger between GPT and Claude no longer hold: there are no embeddings today, and
+  and the V3 lock trigger between GPT and Claude no longer hold: search by meaning now runs on a free local model, and
   Claude is the chosen model. Thin text-in, text-out generation, with the Grounder parsing the
   citations, still holds. Before this: accepted
 - **Amends:** ADR 0004 (names the ceiling cost the abstraction carries, and a concrete revisit trigger)

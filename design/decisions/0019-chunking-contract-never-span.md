@@ -2,7 +2,7 @@
 
 - **Date:** 2026-07-04
 - **Status:** **Partly superseded by #216 (desktop move)** (2026-11-22): the `embedding_model_id`
-  stamp no longer holds: there are no embeddings today. Provenance on every passage and the
+  stamp no longer holds: search by meaning now runs on a free local model. Provenance on every passage and the
   never-span rule still hold (each passage has one `page_or_slide`). Before this: accepted
 
 ## Context
