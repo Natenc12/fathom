@@ -59,6 +59,8 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/grounder/guide.py`: study-guide questions and hints.
 - `src/gct/library/ask.py`: the ask flow that calls search and the Grounder, and saves the exchange.
 - `src/gct/library/rewrite.py`: rewrites a follow-up into a standalone question.
+- `src/gct/library/guided.py`: the guided-study step that the helper's guide operation calls.
+- `src/gct/contracts.py`: the passage record (`RetrievedChunk`) that search hands to the Grounder, and the ask result.
 - Tests: `tests/gct/grounder/test_answer.py`, `tests/gct/grounder/test_example.py`,
   `tests/gct/grounder/test_guide.py`, `tests/gct/library/test_library_ask.py`,
   `tests/gct/eval/test_worked_examples.py`.

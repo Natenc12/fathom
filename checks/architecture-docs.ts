@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-const codeFolders = ["src", "desktop", "tests", "checks", "tools", "scripts", "eval"];
+export const codeFolders = ["src", "desktop", "tests", "checks", "tools", "scripts", "eval"];
 
 const codeFile = new RegExp(
 	`(?<![\\w./-])((?:${codeFolders.join("|")})/[\\w./-]+\\.(?:py|ts|tsx|swift|plist|html|css|js|json|jsonl|sh))(?![\\w/-])`,

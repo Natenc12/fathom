@@ -23,9 +23,9 @@ one came from, saves them to the library, and draws pictures of pages and slides
 - **Chunks are a few hundred words, with a short overlap.** The size is a starting value. The
   chunking strategy is tuned against the eval, not guessed, because it is the largest quality lever
   in retrieval.
-- **Bad input is refused at once; transient failures are retried.** An unreadable file, a file with
+- **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
-  temporary failure is retried. Both are logged.
+  temporary failure is refused with a message to try again; nothing retries it automatically.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before any work is done. The exact numbers have been revised
   since the first design; the principle stands.

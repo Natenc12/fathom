@@ -134,16 +134,17 @@ flowchart TD
     A["Window position<br/>in the app's own data folder"]
   end
   C["Claude, when the Claude link is used"]
-  L -->|"only the question and the chosen passages"| C
+  L -->|"the question and chosen passages, plus earlier turns or the typed review answer"| C
 ```
 
-- **The library file** holds every class, every imported file's text and page positions, the saved
+- **The library file** holds every class, every imported file's text, a full copy of each file, pictures of its pages, the page positions, the saved
   conversations and the review schedule. Its location is `~/tutor.sqlite3` unless the `GCT_LIBRARY`
   setting or a `--library` option names another file. The demo edition uses its own copy.
 - **Upgrades** copy the library first. A copy is kept and never overwritten.
 - **The search model** is a pinned file downloaded into its own folder. The app checks it before use.
-- **What leaves the Mac:** only when Claude answers, the question and the passages chosen for it are
-  sent to Claude, under the person's own login. The stand-in model is free, local and sends nothing.
+- **What leaves the Mac:** only when Claude answers. The question and the passages chosen for it are
+  sent to Claude. A follow-up also sends the earlier questions and answers, and a review sends the
+  passage with the person's typed answer. All of it goes under the person's own login. The stand-in model is free, local and sends nothing.
 - **Never in the repository:** a real library, its course files, or any `.env` file. The repository
   rules keep these out of git.
 
@@ -160,7 +161,7 @@ flowchart TD
   (Decisions 0004 and 0013.)
 - **One refusal decision, in the Grounder.** Nothing is filtered by score before the model runs, and
   no second pass judges relevance. (Decision 0008.)
-- **Scope: PDFs and PowerPoint slides, cited questions and answers.** No OCR and no practice modes in
+- **Scope: PDFs and PowerPoint slides, cited questions and answers.** No OCR in
   this version. Scanned pages would be a second make-or-break problem. (Decision 0002.)
 - **Measure before tuning.** Retrieval and grounding are scored separately, and a partial answer is
   a tracked bucket, not a pass. Green tests mean the app builds; they do not prove answers are

@@ -41,6 +41,7 @@ whether the right passage was found, and whether the answer was grounded.
 - `src/gct/eval/examples.py`: the worked-example suite.
 - `src/gct/eval/guided.py`: the guided-study suite.
 - `src/gct/eval/review.py`: the review suite.
+- `scripts/record_replies.py`: the owner's recorder that saves Claude's replies for the eval to replay.
 - `src/gct/eval/source_coverage.py`: checks an answer's citations against the sources a question expects.
 - Tests: `tests/gct/eval/test_runner.py`, `tests/gct/eval/test_scoring.py`,
   `tests/gct/eval/test_questions.py`, `tests/gct/eval/test_worked_examples.py`,

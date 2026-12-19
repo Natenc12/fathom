@@ -23,6 +23,8 @@ which lists every lasting reason from the earlier design pages and maps it to a 
 
 ## Keeping these docs true
 
+- Pages name code files as repository-root paths in backticks, such as `src/gct/search/combined.py`.
+  The check reads only those; links, folder names and module names are not checked.
 - A pull request that moves, renames or deletes a code file must update every page that names it. A
   check runs on every pull request and fails, naming the page and the missing file, when a named file
   no longer exists. The check reads only this folder and `design/components/grounder.md`.

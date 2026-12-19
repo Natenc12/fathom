@@ -1,6 +1,6 @@
 # Glossary
 
-The words these docs use. Each term is defined once here; the component pages link back.
+The words these docs use. Each term is defined once here, with the page that covers it where one does.
 
 - **Corpus.** The collection of materials for one class. A question is *in-corpus* when the
   materials cover it and *out-of-corpus* when they do not. The app refuses an out-of-corpus question.

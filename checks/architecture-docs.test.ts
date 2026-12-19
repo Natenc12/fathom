@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "./scratch.ts";
-import { missingCodeFiles, namedCodeFiles } from "./architecture-docs.ts";
+import { codeFolders, missingCodeFiles, namedCodeFiles } from "./architecture-docs.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -17,9 +17,13 @@ function scratchRepository(t: TestContext): string {
 		path.join(repositoryRoot, "design/components/grounder.md"),
 		path.join(root, "design/components/grounder.md"),
 	);
-	mkdirSync(path.join(root, "eval"), { recursive: true });
-	for (const folder of ["src", "desktop", "tests", "checks", "tools", "scripts"]) {
-		symlinkSync(path.join(repositoryRoot, folder), path.join(root, folder), "dir");
+	for (const folder of codeFolders) {
+		const source = path.join(repositoryRoot, folder);
+		if (folder === "eval") {
+			cpSync(source, path.join(root, folder), { recursive: true });
+		} else {
+			symlinkSync(source, path.join(root, folder), "dir");
+		}
 	}
 	return root;
 }

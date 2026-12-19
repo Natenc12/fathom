@@ -67,9 +67,9 @@ named here stay in the project's history after removal.
 | Old source | Reason | Now in |
 |---|---|---|
 | data-model.md:3-10 | The schema's reference is the schema code; a passage's position is one page or slide, never a range. | [library](components/library.md) |
-| data-model.md:51-52 | A file is ready only when its full set of passages is saved; a failure reason splits terminal from transient. | [library](components/library.md); [import](components/import.md) |
-| data-model.md:68, 114 | Stored records carry the model that made them; a mismatch fails loudly. | [search](components/search.md) |
-| data-model.md:75-78 | The file name is copied onto each passage so citations need no join; safe because the worker is the only writer. | [library](components/library.md) |
+| data-model.md:51-52 | Kept: a document's passages are written together, so a partial import never shows up in search. Not kept: the ready status and the terminal-versus-transient failure split. | [library](components/library.md); [import](components/import.md) |
+| data-model.md:68, 114 | Kept: two models are never mixed in one ranking. Not kept: a mismatch fails loudly; the app re-makes the vector instead. | [search](components/search.md) |
+| data-model.md:75-78 | Kept: each passage carries its file name, so citations need no join. Not kept: the worker is the only writer; there is no worker. | [library](components/library.md) |
 | data-model.md:109-110 | The page or slide position stays a single value everywhere. | [library](components/library.md); [import](components/import.md) |
 
 ## First proposal and pre-mortem
@@ -93,7 +93,7 @@ Notes are named by number only. Each reason is stated in the page shown.
 | Note | Reason | Now in |
 |---|---|---|
 | 0001 | Rigor is set per project; this project is deep. | [overview](overview.md) decisions |
-| 0002 | Scope: cited questions and answers for PDFs and slides; no OCR or practice modes in this version. | [overview](overview.md) decisions |
+| 0002 | Scope: cited questions and answers for PDFs and slides; no OCR in this version. Not kept: no practice modes; Review is a quiz and the app writes practice problems. | [overview](overview.md) decisions |
 | 0003 | An owned RAG pipeline, because frameworks lose the file and page metadata that citations rest on, and it is easier to measure. | [overview](overview.md) decisions |
 | 0004 | Provider-agnostic: a thin, swappable generation interface with no vendor lock-in. | [claude link](components/claude-link.md) |
 | 0006 | Python because parsing and eval tooling are Python-native; pypdf and python-pptx are the parsers. | [import](components/import.md) |
@@ -105,9 +105,9 @@ Notes are named by number only. Each reason is stated in the page shown.
 | 0015 | Labels are per-request ordinals, not database ids; validate, retry once, then flag; verified and flagged answers must look different; refusal is calm, never an error. | [grounder](components/grounder.md); [window](components/window.md) |
 | 0016 | Empty retrieval gets a fixed refusal with no model call; a provider error is an error, never a refusal; at most two attempts per ask. | [grounder](components/grounder.md) |
 | 0017 | The score seam speaks relevance: higher is better, converted at the boundary. | [search](components/search.md) |
-| 0018 | Stored records carry the model that made them; a mismatch fails loudly and is never silently healed. | [search](components/search.md) |
+| 0018 | Kept: two models are never mixed in one ranking. Not kept: a mismatch fails loudly; the app re-makes the vector instead. | [search](components/search.md) |
 | 0019 | Each chunk carries its file and page, and sits within one page or slide; the strategy is measured, the contract is fixed. | [import](components/import.md) |
-| 0020 | Terminal bad input is refused at once with a plain reason; transient failures retry; a document is replaced all or nothing. | [import](components/import.md); [library](components/library.md) |
+| 0020 | Kept: bad input is refused at once with a plain reason; a document is saved all or nothing. Not kept: automatic retry; transient failures are refused with a try-again message. | [import](components/import.md); [library](components/library.md) |
 | 0021 | One question file serves the smoke test and the harness; suites are membership; the schema only grows. | [eval](components/eval.md) |
 | 0022 | Validate on the bench before tuning. | [eval](components/eval.md) |
 | 0023 | Two signals; PARTIAL is a tracked bucket, never folded into pass or fail; ERROR is excluded and logged. | [eval](components/eval.md) |
@@ -116,7 +116,7 @@ Notes are named by number only. Each reason is stated in the page shown.
 
 Decision notes 0005, 0007, 0010, 0011, 0025 to 0028, 0030 to 0032 record choices the desktop app no
 longer makes (embeddings through a hosted service, hosted worker, hosted client tooling). Their
-lasting reasons, where any still hold, are stated in the page shown for the same part of the app.
+lasting reasons: none still holds for the Mac app, and their history stays in the project history.
 
 ## Handoff and roadmap pages
 

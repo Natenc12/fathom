@@ -25,12 +25,12 @@ Two study aids built from one class's files.
 ## Key decisions and why
 
 - **Fixed review gaps.** A question comes back after 3, 7, 14, 30 and 60 days. The gap after a
-  right answer moves one step along; a miss starts the gap over. The daily goal is six questions,
-  about five minutes each.
+  right answer moves one step along; a miss brings the question back the next day, and the gaps start
+  again from the first step. The daily goal is six questions, about five minutes in total.
 - **Spare passages.** The session keeps a few spare passages, in case a chosen one cannot make a
   question.
 - **Strict reply formats.** The model must reply in the fixed shape (a verdict and a quote, or a
-  question and an answer). A reply in the wrong shape is retried twice, then refused, so a broken reply
+  question and an answer). A reply in the wrong shape gets one retry (two attempts in all), then is refused, so a broken reply
   never reaches the person as a question.
 - **Short references.** A question's reference passage is capped at 45 words.
 - **Map headings are kept only when they are real.** Short or generic titles are weak and are not

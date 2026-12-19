@@ -1,7 +1,8 @@
 # Component Spec — Grounder
 
 **Phase:** 3 — Component Design  **Rigor:** Deep  **Criticality:** make-or-break (specced first)
-**Checked against the code:** 2026-11-22, after the hosted web app was removed (#246). The code is
+**Checked against the code:** 2026-11-22, after the hosted web app was removed (#246); the search lines
+were checked on 2026-12-19 against `src/gct/search/combined.py`. The code is
 `src/gct/grounder/answer.py`.
 
 > Convention (Phase-4): names the shape + contract; where a choice is locked it **points to an ADR**
@@ -22,7 +23,7 @@ swapping providers never changes product behavior.
   passages by the question's words and by meaning, fuses the two rankings, and hands in up to `k`
   ranked passages, at most one per page (5 for the `tutor` command; the eval runner passes its own
   `k`, 5 by default). Each carries a **score**: the fused score, where higher is a better match; the
-  keyword score (the negated SQLite `bm25` value) when the search model is missing. The Grounder
+  keyword score, from the app's own keyword ranking, when the search model is missing. The Grounder
   receives the score but **never reads it** (ADR 0008), and its result does not carry
   it: callers read the passages and their scores from `AskResult.retrieved`, which
   `gct.library.ask` fills from the search results.
@@ -68,8 +69,8 @@ REFUSAL (ADR 0016).
 
 ## Internal approach (pipeline)
 1. **Empty-retrieval short-circuit** — `retrieved == []` → **REFUSAL**, canned, *no* generation call
-   (ADR 0016). Today this means no passage in the class matched the question's words or its meaning,
-   or the question had no words to search for. (The `tutor`
+   (ADR 0016). Today this means the question had no words to search for, the class has no passages, or, with the search model missing, no passage shares a word with the question.
+   (The `tutor`
    command refuses to ask a class with no files before the Grounder runs.)
 2. **② Build labeled context** — render each chunk as a block; labels are **per-request ordinals**
    `S1…Sn` in rank order; each block carries `(file, page_or_slide)`. The `S#→chunk_id` map is kept

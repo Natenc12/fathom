@@ -5,14 +5,13 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 ## What it does
 
 The library is the person's data: one SQLite file holding every class, every imported file, its
-passages with their page or slide positions, the saved conversations, and the review schedule. This
+passages with their page or slide positions, a full copy of each imported file, pictures of its pages, the saved conversations, and the review schedule. This
 component defines the file's shape, opens it, writes to it, and upgrades older files to the current
 shape.
 
 ## How it connects
 
-- Every other part that stores or reads data goes through the library's store. Nothing else opens
-  the file.
+- The library's store is the only writer. Search opens its own read-only connection to read passages.
 - The importer writes files and passages; the search reads passages; the Grounder's exchanges are
   saved as conversations; the review code writes its schedule.
 - The shape is recorded in the file itself, as an application id and a version number.
@@ -31,10 +30,9 @@ shape.
   expected shape, so a reformatted definition still opens while a changed one does not.
 - **Each passage has one page or slide.** A passage's position is a single page or slide, never a
   range, so a citation always names one place.
-- **The file name is copied onto each passage.** Citations render without a join. This is safe because
-  the worker is the only writer.
-- **A document is either fully there or not there.** A file's status is ready only when its full set
-  of passages is saved. A partial import never shows up in search.
+- **Each passage carries its file name.** Citations render without a join, so a citation needs no lookup.
+- **A document is either fully there or not there.** Its record, pages and passages are written in one
+  transaction, so a partial import never shows up in search.
 - **Versions 2 to 8 upgrade; version 1 is refused.** The upgrade chain is listed in one place, and
   a new version needs a new step, an entry and a test.
 
@@ -44,6 +42,7 @@ shape.
   steps.
 - `src/gct/library/store.py`: opens the library, runs upgrades, checks shape, and saves exchanges.
 - `src/gct/sandbox.py`: the rule that refuses library paths outside the allowed places.
+- `src/gct/search/passages.py` reads passages through its own read-only connection; see [search](search.md).
 - Tests: `tests/gct/library/test_library_open.py`, `tests/gct/library/test_library_upgrade.py`,
   `tests/gct/library/test_library_writes.py`, `tests/gct/library/test_library_rules.py`,
   `tests/gct/library/test_library_classes.py`, `tests/gct/library/test_library_documents.py`,

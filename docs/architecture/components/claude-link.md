@@ -30,12 +30,13 @@ Claude answers for the eval.
   overload are transient and retried by the Grounder; a sign-in failure is an error at once, never a
   refusal. A provider's batch and token limits belong inside this layer, not in the pipeline above it.
 - **The stand-in is for tests and the free path.** It answers by quoting sentences from the top
-  passages that share words with the question. It does not understand them. Tests use it, so no test
-  run calls Claude.
+  passages that share words with the question. It does not understand them. Tests use it by default.
 - **Recorded replies are the owner's.** The eval replays recorded Claude answers. Only the owner
   re-records them, on the owner's login.
-- **Tests go through the provider choice, not through a live ask.** A test that would reach Claude
-  must not be run.
+- **Which model answers.** An unset provider setting means Claude, except in a git worktree, where
+  a run stops unless the setting names Claude. Tests marked live do call Claude on the owner's login,
+  so the gate runs pytest with `-m "not live"`. Tests of the provider choice go through the choice,
+  not through a live answer.
 
 ## Code files
 

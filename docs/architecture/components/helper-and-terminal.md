@@ -28,10 +28,9 @@ Two front doors to the same library code.
   name is refused with the list of names, so a typo does not fail silently.
 - **Standard output is for replies only.** Anything else a library prints goes to the error output.
   A stray print would otherwise corrupt the replies.
-- **Claude is called only when the provider is named.** The provider setting decides, and test runs
-  and the eval set the stand-in on purpose. No test calls Claude.
-- **An unset provider means Claude.** This matches the owner's login, and is called out as a sharp
-  edge: a test or script must set the stand-in on purpose.
+- **The provider setting decides which model answers.** An unset setting means Claude, except in a
+  git worktree, where a run stops unless the setting names Claude. The full rule is on the
+  [Claude link](claude-link.md) page.
 - **Limits are named constants.** Thumbnail, pacing and interrupt limits are named constants. The
   thumbnail limit is also written in the bridge, so a change must touch both.
 
@@ -40,6 +39,7 @@ Two front doors to the same library code.
 - `src/gct/library/helper.py`: the JSON-lines server and its operation table.
 - `src/gct/library/cli.py`: the `tutor` command, the provider choice and the library location.
 - `src/gct/library/__main__.py`: runs the `tutor` command as a module.
+- `src/gct/library/prepare.py`: the demo edition's preparation step, which the desktop install runs.
 - Tests: `tests/gct/library/test_library_helper.py`, `tests/gct/library/test_library_helper_organise.py`,
   `tests/gct/library/test_library_cli.py`, `tests/gct/library/test_library_ask.py`,
   `tests/gct/library/test_library_check.py`, `tests/gct/library/test_library_conversations.py`,

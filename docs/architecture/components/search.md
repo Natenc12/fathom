@@ -31,10 +31,10 @@ keeps the best few, at most one per page. It always searches one class only.
 - **Retrieval is always scoped to one class.** A search never sees another class's passages.
 - **The model is pinned and checked.** A fixed revision and checksums mean the model that searched a
   class is the one that was checked. A damaged file is refused, not used.
-- **A stored vector must match its model.** Each stored vector records the model that made it. A
-  mismatch fails loudly rather than mixing two models in one ranking, and nothing is silently healed.
-  (Decision 0018, which was written for the earlier embeddings design; the rule still applies to the
-  stored vectors.)
+- **Two models are never mixed in one ranking.** Each stored vector records the model that made it. A
+  vector from another model is made again with the current model and overwrites the old one. Decision
+  0018 asked for a loud failure instead; the app re-makes the vector, and the rule against mixing
+  models still holds.
 - **The score stays at the boundary.** A score is converted into "higher is better" where it is
   made, so every later step can rely on that. (Decisions 0017 and 0024.)
 
