@@ -26,8 +26,6 @@ The app is finished when every line below is true on the owner's Mac, with his o
 
 ## Later
 
-- **Worked examples.** Step-by-step solutions taken from my course's own files, every step cited to its page. Practice problems that Claude makes up are allowed too, but each is labelled as made up and never presented as course material. Later, because it adds a new kind of answer.
-
 ## Out
 
 - **Sign-in or accounts.** Out, not later, so that the eight lines can be reached and the work can stop.
