@@ -1,8 +1,8 @@
 """Replay recorded replies to the worked-example eval with no model.
 
 The owner records Claude's replies once (`uv run scripts/record_replies.py --suite examples`,
-AGENTS.md). Until that file is committed the Claude test skips; the replay path itself is proved
-on a recording the stand-in makes in a scratch folder.
+AGENTS.md), and the committed file is replayed here. The replay path itself is also proved on a
+recording the stand-in makes in a scratch folder.
 """
 
 from __future__ import annotations
@@ -44,12 +44,6 @@ def standin_recording(tmp_path):
 
 
 def test_the_recorded_claude_replies_replay_and_every_example_question_passes():
-    if not CLAUDE_REPLIES.exists():
-        pytest.skip(
-            "the owner has not recorded Claude's replies to the worked-example eval yet: "
-            "`uv run scripts/record_replies.py --suite examples`"
-        )
-
     scores = replayed_scores(CLAUDE_REPLIES, ClaudeGeneration(model=DEFAULT_MODEL))
 
     assert [(s.question_id, s.problems) for s in scores if not s.passed] == []

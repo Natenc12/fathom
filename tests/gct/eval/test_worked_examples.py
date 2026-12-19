@@ -3,8 +3,8 @@
 The stand-in copies a solved problem's lines; it does not read. So this proves the machinery:
 a small course with two solved problems goes through the library, every question is asked in the
 example mode and scored, and a topic with no solved problem is refused. It says nothing about how
-well Claude writes examples, and no recorded Claude replies exist for it: only the owner records
-those (AGENTS.md).
+well Claude writes examples. Claude's recorded replies are replayed in test_replay_examples.py,
+which is where that is checked.
 """
 
 from __future__ import annotations

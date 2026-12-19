@@ -100,8 +100,8 @@ npm run check                       # tsc, eslint and the node tests in checks/
 - Without the search model, `tools/drive.py` fails and the tests that search by meaning skip. CI
   sets `GCT_REQUIRE_MODEL=1`, which makes those tests fail instead.
 - The eval suites under `tests/gct/eval` run inside pytest on the free stand-in and on Claude's
-  recorded replies, so they cost nothing. The worked-example suite replays Claude's replies once
-  the owner has recorded them; until then that one test skips.
+  recorded replies, so they cost nothing. The worked-example suite replays the committed Claude
+  recording in `eval/examples/replies/claude.json`, the same way the practice exam does.
 - No check finds a pull request that deletes a test that exists on `main`, or edits or moves one
   so that it no longer catches a broken version of the code it caught there. The pull request's
   review has to. Weakening or deleting a test is the owner's choice: bring such a change to the
