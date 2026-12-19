@@ -19,6 +19,7 @@ pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the Applicatio
 @pytest.fixture
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv(model.MODEL_DIR_ENV, raising=False)
+    monkeypatch.setattr(model, "sandbox", lambda: None)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     return tmp_path / "Library" / "Application Support"
 

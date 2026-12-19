@@ -14,6 +14,8 @@ import numpy as np
 import numpy.typing as npt
 from tokenizers import Tokenizer
 
+from gct.sandbox import library_refusal, sandbox
+
 if TYPE_CHECKING:
     import onnxruntime
 
@@ -67,10 +69,30 @@ class ModelRunError(ModelError):
     pass
 
 
+class ModelFolderRefusedError(ModelError):
+    pass
+
+
 def default_root() -> Path:
+    # A ticket's worktree must never reach the owner's own model folder: with no folder chosen
+    # the default lies in the home folder, and a chosen one there but outside the worktree is the
+    # same write.
+    where = sandbox()
     chosen = os.environ.get(MODEL_DIR_ENV)
     if chosen:
-        return Path(chosen).expanduser()
+        root = Path(chosen).expanduser()
+        if where is not None and library_refusal(root) is not None:
+            raise ModelFolderRefusedError(
+                f"{MODEL_DIR_ENV} is {root}, in your home folder outside the sandbox {where}. "
+                f"Set it to a folder in {where / '.work'} instead."
+            )
+        return root
+    if where is not None:
+        raise ModelFolderRefusedError(
+            f"{MODEL_DIR_ENV} is not set, and this runs from the sandbox {where}: the search model "
+            f"would go into your own app folder. Set {MODEL_DIR_ENV} to a folder in "
+            f"{where / '.work'}, for example {where / '.work' / 'models'}."
+        )
     if sys.platform == "darwin":
         base = Path.home() / "Library" / "Application Support"
         if (
@@ -122,8 +144,8 @@ def _is_checked(pinned: PinnedFile, folder: Path) -> bool:
 
 
 def problem(root: Path | None = None) -> str | None:
-    folder = model_dir(root)
     try:
+        folder = model_dir(root)
         for pinned in PINNED:
             _read_checked(pinned, folder)
     except ModelError:
@@ -232,9 +254,9 @@ def load(root: Path | None = None) -> Embedder:
 
 
 def main() -> int:
-    folder = model_dir()
     try:
-        fetched = fetch()
+        folder = model_dir()
+        fetched = fetch(folder.parent)
     except (ModelError, OSError) as error:
         print(f"Could not fetch the search model: {error}", file=sys.stderr)
         return 1
