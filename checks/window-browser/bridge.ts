@@ -33,6 +33,8 @@ const harness = {
 	},
 	askDelay: Number(params.get("askDelay") ?? "300"),
 	importPageMs: 120,
+	thumbnailMs: 5,
+	thumbnailReplies: 0,
 	stopRequested: false,
 	chosen: [] as string[],
 	dropped: [] as string[],
@@ -272,7 +274,10 @@ const tutor = {
 	},
 	thumbnails: (className: string, file: string) => {
 		log("thumbnails", className, file);
-		return later(5, { shown: "thumbnails", className, file, thumbnails: [] });
+		return later(harness.thumbnailMs, { shown: "thumbnails", className, file, thumbnails: [] }).then((view) => {
+			harness.thumbnailReplies++;
+			return view;
+		});
 	},
 	reviewOverview: () => ready({ shown: "overview", classes: [] }),
 	startReview: () => ready({ shown: "problem", message: "Not in this harness." }),

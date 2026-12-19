@@ -70,10 +70,12 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 	for (const area of areas) {
 		await withWindow(t, "set=big&replies=12", async (page) => {
 			await startImport(page);
+			await page.evaluate("__harness.thumbnailMs = 400");
 			await area.arrange(page);
 			const height = await page.evaluate<{ scrollHeight: number; clientHeight: number }>(`(() => { const s = ${q(area.selector)}; return { scrollHeight: s.scrollHeight, clientHeight: s.clientHeight }; })()`);
 			assert.ok(height.scrollHeight > height.clientHeight + 300, `${area.name} must be scrollable to test it (scrollHeight ${String(height.scrollHeight)}, clientHeight ${String(height.clientHeight)})`);
 			const stepsAtStart = await progressSent(page);
+			const previewsAtStart = await page.evaluate<number>("__harness.thumbnailReplies");
 			const set = await page.evaluate<number>(`(() => { const s = ${q(area.selector)}; s.scrollTop = 300; return s.scrollTop; })()`);
 			assert.equal(set, 300, `${area.name} took the scroll position it was set to`);
 			const afterTick = await page.evaluate<number>(`(() => { __harness.tick(); return ${q(area.selector)}.scrollTop; })()`);
@@ -82,7 +84,11 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 			const duringImport = await scrollOf(page, area.selector);
 			if (duringImport !== 300) lost.push(`${area.name} lost its scroll while import steps arrived (300 to ${String(duringImport)})`);
 			assert.ok((await progressSent(page)) - stepsAtStart >= 2, `${area.name}: import steps arrived after the position was set`);
+			if (area.name === "Map topic panel") {
+				assert.ok((await page.evaluate<number>("__harness.thumbnailReplies")) > previewsAtStart, "a preview fetch landed after the position was set");
+			}
 			await stopImport(page);
+			await page.evaluate("__harness.thumbnailMs = 5");
 		});
 	}
 	assert.deepEqual(lost, [], "every scroll area keeps its place through an unrelated update");
@@ -145,6 +151,7 @@ test("a press on Undo or Stop lands when updates arrive between press and releas
 		await openFiles(page);
 		const under = await pressWhileUpdating(page, "[...document.querySelectorAll('.file-card.loading .stop')][0]", () => page.tick().then(() => undefined));
 		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1, `the Stop press reached the bridge exactly once (pressed on: ${under})`);
+		await page.waitFor("document.body.textContent.includes('Stopped.')", 3000);
 		await stopImport(page);
 	});
 	await withWindow(t, "set=big", async (page) => {
