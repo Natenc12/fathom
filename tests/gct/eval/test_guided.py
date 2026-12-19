@@ -1,8 +1,9 @@
 """The guide questions (the plan's question 1) run through the stand-in model.
 
-The stand-in matches words and does not read, so nothing here says how well Claude guides. It
-proves the machinery: every question is guided through a hint, a second hint and a wrong try and
-scored, and the scorer fails a hint that gives the answer away or is cited to the wrong page.
+The stand-in matches words and does not read, so it proves the machinery only: every question is
+guided through a hint, a second hint and a wrong try and scored, and the scorer fails a hint that
+gives the answer away or is cited to the wrong page. The last test scores Claude's committed
+replies.
 """
 
 from __future__ import annotations
@@ -204,11 +205,6 @@ def test_the_committed_stand_in_recording_replays_with_the_same_scores():
     assert {s.question_id for s in scores if not s.passed} == {"g001", "g006", "g010"}
 
 
-@pytest.mark.skipif(
-    not CLAUDE_REPLIES.exists(),
-    reason="Claude's replies to the guide questions are recorded only by the owner, on his login: "
-    "uv run scripts/record_replies.py --guide",
-)
 @pytest.mark.usefixtures("search_model")
 def test_claude_guides_every_question_from_the_committed_recording():
     recording = Recording.read(CLAUDE_REPLIES)
