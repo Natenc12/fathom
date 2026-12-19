@@ -1,9 +1,10 @@
 """The search model download refuses to reach the owner's own folder from a git worktree.
 
-Source: AGENTS.md ("Without `GCT_MODEL_DIR`, the model fetch writes into the owner's own app
-folder") and the owner's choice to build the model-folder rule into the app. The worktree and the
-home folder are real folders under tmp_path, the worktree inside the home folder as real ones are;
-only the place `gct.sandbox` thinks the code lives and the home it reads are pointed at them.
+Source: AGENTS.md ("Never open `~/tutor.sqlite3`, the owner's real library", and the rule that
+the tutor's scratch folders stay inside the worktree) and the owner's choice to build the
+model-folder rule into the app. The worktree and the home folder are real folders under tmp_path,
+the worktree inside the home folder as real ones are; only the place `gct.sandbox` thinks the code
+lives and the home it reads are pointed at them.
 """
 
 from __future__ import annotations
@@ -45,7 +46,9 @@ def test_blank_folder_is_refused_in_a_worktree(
         model.default_root()
 
 
-@pytest.mark.parametrize("inside", ["Library/Application Support/Fathom/models", "models"])
+@pytest.mark.parametrize(
+    "inside", ["Library/Application Support/Fathom/models", ".work/models", "models"]
+)
 def test_a_folder_in_home_outside_the_worktree_is_refused(
     places: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, inside: str
 ) -> None:
