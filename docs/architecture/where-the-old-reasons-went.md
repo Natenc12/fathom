@@ -1,11 +1,11 @@
 # Where the old design reasons went
 
-The design pages and decision notes under `design/` describe the app as it was built first. Some
+The design pages and decision notes under `design/` described the app as it was built first, and they were removed from the project. Some
 of their reasons still hold for the Mac app, and this page says where each one now lives. A reason
 belongs here if it is still true; history (dates, who decided, the hosted web app, old provider
 choices) is not carried.
 
-The old files are removed later, once every reason below is in a page of this set. Decision notes
+The old files were removed once every reason below was in a page of this set. Decision notes
 named here stay in the project's history after removal.
 
 ## Trust and product promise
