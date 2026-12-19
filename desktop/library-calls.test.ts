@@ -1071,7 +1071,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[24]?.progress({ id: 24, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[26]?.progress({ id: 27, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[12]?.progress({ id: 13, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],

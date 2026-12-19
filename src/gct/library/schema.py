@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 8
+VERSION = 9
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (

@@ -537,7 +537,6 @@ def _version_3_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             *schema.PICTURES,
             *schema.REVIEW,
             schema.WORKED_EXAMPLES,
-            schema.DOCUMENT_ADDED,
             schema.CONVERSATION_TITLES,
         )
         version_3 = tuple(s for s in schema.STATEMENTS if s not in later)
