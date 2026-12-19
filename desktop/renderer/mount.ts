@@ -121,6 +121,10 @@ function pageShowsAlready(message: Message): boolean {
 	return message.kind === "draft";
 }
 
+function takesWords(now: Workspace): boolean {
+	return now.voice?.phase === "listening" || now.voice?.phase === "finishing";
+}
+
 function typedFields(within: PageElement): [string, string][] {
 	return [...within.querySelectorAll("[name]")].flatMap((field): [string, string][] => {
 		const name = field.getAttribute("name");
@@ -417,9 +421,6 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 				field.value = spokenOver + message.heard.text;
 				field.setSelectionRange?.(field.value.length, field.value.length, "none");
 				grow(field);
-				if (message.heard.final) {
-					now = update(now, { kind: "draft", question: field.value }).workspace;
-				}
 			}
 		}
 		if (message.kind === "heard" && message.heard.heard === "level") {
@@ -440,8 +441,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			now = step.workspace;
 			const slides = message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
 			const page = root.ownerDocument;
+			const dictationEnded = takesWords(before) && now.voice?.phase !== before.voice?.phase;
 			const redraw = (): void => {
 				owed = draw(root, now, dispatch, message, owed, seen, clock);
+				const shown = dictationEnded ? questionField()?.value : undefined;
+				if (shown !== undefined) {
+					now = update(now, { kind: "draft", question: shown }).workspace;
+				}
 			};
 			if (slides && page.startViewTransition !== undefined) {
 				page.startViewTransition(redraw);

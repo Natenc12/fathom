@@ -565,3 +565,20 @@ test("voice input (goal): a finished dictation stays in the box after another ta
 	interrupted.dispatch(heardFinal("What is base flow?"));
 	assert.equal(questionField(interrupted.root)?.value, "Explain");
 });
+
+test("voice input (review fix): a dictation that ends with no last words, the helper stopping by itself or Stop with no reply, keeps the words shown in the box after another tab and back", () => {
+	const ended = (end: Message): string => {
+		const open = started();
+		typeQuestion(open.root, "Explain");
+		open.dispatch({ kind: "listen" });
+		open.dispatch({ kind: "heard", heard: { heard: "listening" } });
+		open.dispatch({ kind: "heard", heard: { heard: "text", text: "what is", final: false } });
+		open.dispatch(end);
+		assert.equal(questionField(open.root)?.value, "Explain what is", end.kind);
+		awayAndBack(open, "map");
+		return questionField(open.root)?.value ?? "";
+	};
+
+	assert.equal(ended({ kind: "heard", heard: { heard: "stopped" } }), "Explain what is");
+	assert.equal(ended({ kind: "unlisten" }), "Explain what is");
+});
