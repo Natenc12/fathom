@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { mount, placePreview } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
@@ -581,4 +582,140 @@ test("voice input (review fix): a dictation that ends with no last words, the he
 
 	assert.equal(ended({ kind: "heard", heard: { heard: "stopped" } }), "Explain what is");
 	assert.equal(ended({ kind: "unlisten" }), "Explain what is");
+});
+
+const baseFlowQuestion: ReviewCard = {
+	id: 11,
+	question: "Fill in the missing word: Base flow is the part of stream flow that comes from _____ seeping into the channel.",
+	file: given.notesPage3.file,
+	unit: given.notesPage3.unit,
+	pageOrSlide: given.notesPage3.pageOrSlide,
+	passageId: given.notesPage3.passageId,
+};
+
+const quickFlowQuestion: ReviewCard = {
+	id: 12,
+	question: "Fill in the missing word: Quick flow is the _____ response of a stream to a storm.",
+	file: given.notesPage9.file,
+	unit: given.notesPage9.unit,
+	pageOrSlide: given.notesPage9.pageOrSlide,
+	passageId: given.notesPage9.passageId,
+};
+
+const baseFlowRemembered: ReviewResultView = {
+	shown: "result",
+	className: given.hydrology,
+	question: baseFlowQuestion.id,
+	outcome: "remembered",
+	quote: "Base flow is the part of stream flow that comes from groundwater seeping into the channel.",
+	file: baseFlowQuestion.file,
+	unit: baseFlowQuestion.unit,
+	pageOrSlide: baseFlowQuestion.pageOrSlide,
+	passageId: baseFlowQuestion.passageId,
+	days: 3,
+};
+
+type Opened = ReturnType<typeof started>;
+
+function ticketOf(sent: Request[], call: "startReview" | "checkReview" | "moreReview"): number {
+	const found = sent.flatMap((each) => (each.call === call ? [each.ticket] : [])).at(-1);
+	assert.ok(found !== undefined, `nothing asked the helper for ${call}`);
+	return found;
+}
+
+function quizAsking(where: "tab" | "chat", cards: ReviewCard[]): Opened {
+	const open = started();
+	if (where === "tab") {
+		open.dispatch({ kind: "reviewTab", className: given.hydrology });
+		open.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, where: "tab" } });
+	} else {
+		open.dispatch({ kind: "mode", mode: "quiz" });
+	}
+	const ticket = ticketOf(open.sent, "startReview");
+	open.dispatch({ kind: "review", message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards, total: 2, trouble: null } } });
+	return open;
+}
+
+function answerBox(root: FakeElement): FakeElement | null {
+	return root.querySelector('[name="answer"]');
+}
+
+function typeAnswer(root: FakeElement, text: string): void {
+	const box = answerBox(root);
+	assert.ok(box, "no answer box is drawn");
+	box.value = text;
+	box.fire("input");
+}
+
+function checkAndGrade(open: Opened): void {
+	answerBox(open.root)?.fire("keydown", { key: "Enter", metaKey: true });
+	open.dispatch({ kind: "review", message: { kind: "graded", ticket: ticketOf(open.sent, "checkReview"), view: baseFlowRemembered } });
+}
+
+function leaveAndReturn(open: Opened, to: "review" | "ask"): void {
+	open.dispatch({ kind: "tab", tab: "map" });
+	assert.equal(answerBox(open.root), null, "the answer box is still drawn on the Map tab");
+	open.dispatch({ kind: "tab", tab: to });
+}
+
+test("quiz answer box (goal): an answer typed in a Review question or a chat quiz is still in its box after another tab and back, before and after Check", () => {
+	for (const where of ["tab", "chat"] as const) {
+		const open = quizAsking(where, [baseFlowQuestion]);
+		const home = where === "tab" ? "review" : "ask";
+		typeAnswer(open.root, "groundwater");
+
+		leaveAndReturn(open, home);
+		assert.equal(answerBox(open.root)?.value, "groundwater", `${where}, before Check`);
+		assert.equal(answerBox(open.root)?.getAttribute("readonly"), null, `${where}, before Check`);
+
+		checkAndGrade(open);
+		assert.deepEqual(
+			open.sent.flatMap((each) => (each.call === "checkReview" ? [each.answer] : [])),
+			["groundwater"],
+			where,
+		);
+		leaveAndReturn(open, home);
+		assert.equal(answerBox(open.root)?.value, "groundwater", `${where}, after Check`);
+		assert.equal(answerBox(open.root)?.getAttribute("readonly"), "", `${where}, after Check`);
+		assert.ok(open.root.querySelectorAll('[role="status"]').some((each) => each.getAttribute("class") === "feedback ok"), `${where}, after Check`);
+	}
+});
+
+test("quiz answer box (goal): the next question, one still being written when Next is pressed, and a new review each open with an empty box", () => {
+	const ready = quizAsking("tab", [baseFlowQuestion, quickFlowQuestion]);
+	typeAnswer(ready.root, "groundwater");
+	checkAndGrade(ready);
+	ready.dispatch({ kind: "review", message: { kind: "next" } });
+	assert.equal(ready.root.querySelector("h3")?.textContent, quickFlowQuestion.question);
+	assert.equal(answerBox(ready.root)?.value, "");
+	leaveAndReturn(ready, "review");
+	assert.equal(answerBox(ready.root)?.value, "");
+
+	const writing = quizAsking("tab", [baseFlowQuestion]);
+	typeAnswer(writing.root, "groundwater");
+	checkAndGrade(writing);
+	writing.dispatch({ kind: "review", message: { kind: "next" } });
+	leaveAndReturn(writing, "review");
+	writing.dispatch({ kind: "review", message: { kind: "more", ticket: ticketOf(writing.sent, "moreReview"), view: { shown: "more", className: given.hydrology, card: quickFlowQuestion, trouble: null } } });
+	assert.equal(writing.root.querySelector("h3")?.textContent, quickFlowQuestion.question);
+	assert.equal(answerBox(writing.root)?.value, "");
+
+	const again = quizAsking("chat", [baseFlowQuestion]);
+	typeAnswer(again.root, "groundwater");
+	again.dispatch({ kind: "review", message: { kind: "end" } });
+	again.dispatch({ kind: "mode", mode: "quiz" });
+	again.dispatch({ kind: "review", message: { kind: "started", ticket: ticketOf(again.sent, "startReview"), view: { shown: "started", className: given.hydrology, cards: [baseFlowQuestion], total: 1, trouble: null } } });
+	assert.equal(answerBox(again.root)?.value, "");
+});
+
+test("quiz answer box (goal): keeping a typed answer does not redraw the page on each key, so the box being typed in is never swapped for a new one", () => {
+	const open = quizAsking("tab", [baseFlowQuestion]);
+	const box = answerBox(open.root);
+	assert.ok(box);
+	box.focus();
+
+	typeAnswer(open.root, "ground");
+
+	assert.equal(answerBox(open.root), box);
+	assert.equal(focused(open.root), box);
 });

@@ -34,6 +34,7 @@ export interface ReviewSession {
 	results: ReviewOutcome[];
 	graded: Graded | undefined;
 	message: string | undefined;
+	typed: string;
 }
 
 export interface ReviewState {
@@ -56,6 +57,7 @@ export type ReviewMessage =
 	| { kind: "overview"; view: ReviewOverviewView }
 	| { kind: "begin"; className: string; where: "tab" | "chat"; topic?: QuizTopic }
 	| { kind: "started"; ticket: number; view: ReviewStartView }
+	| { kind: "typed"; answer: string }
 	| { kind: "answer"; answer: string | null }
 	| { kind: "graded"; ticket: number; view: ReviewResultView }
 	| { kind: "more"; ticket: number; view: ReviewMoreView }
@@ -149,6 +151,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 				results: [],
 				graded: undefined,
 				message: undefined,
+				typed: "",
 			};
 			return {
 				review: { ...now, ticket, session: started },
@@ -171,6 +174,11 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			}
 			return { review: { ...now, session: { ...session, cards: view.cards, total: Math.max(view.total, view.cards.length), phase: "asking", message: undefined } }, requests: [] };
 		}
+		case "typed":
+			if (session?.phase !== "asking") {
+				return { review: now, requests: [] };
+			}
+			return { review: { ...now, session: { ...session, typed: message.answer } }, requests: [] };
 		case "answer": {
 			const card = session === undefined ? undefined : cardOf(session);
 			if (session === undefined || card === undefined || session.phase !== "asking") {
@@ -181,7 +189,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 				return { review: now, requests: [] };
 			}
 			return {
-				review: { ...now, session: { ...session, phase: "checking", message: undefined } },
+				review: { ...now, session: { ...session, phase: "checking", message: undefined, typed: message.answer ?? session.typed } },
 				requests: [{ call: "checkReview", className: session.className, question: card.id, answer, ticket: session.ticket }],
 			};
 		}
@@ -232,13 +240,14 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			if (session?.phase !== "graded") {
 				return { review: now, requests: [] };
 			}
+			const moving = { ...session, typed: "" };
 			if (session.at + 1 < session.cards.length) {
-				return { review: { ...now, session: { ...session, at: session.at + 1, phase: "asking", graded: undefined } }, requests: [] };
+				return { review: { ...now, session: { ...moving, at: session.at + 1, phase: "asking", graded: undefined } }, requests: [] };
 			}
 			if (session.fetching) {
-				return { review: { ...now, session: { ...session, phase: "writing" } }, requests: [] };
+				return { review: { ...now, session: { ...moving, phase: "writing" } }, requests: [] };
 			}
-			return { review: { ...now, session: { ...session, phase: "done", graded: undefined, message: session.shortBecause } }, requests: [refreshed] };
+			return { review: { ...now, session: { ...moving, phase: "done", graded: undefined, message: session.shortBecause } }, requests: [refreshed] };
 		}
 		case "end":
 			return session === undefined || busy(session) ? { review: now, requests: [] } : { review: { ...now, session: undefined }, requests: [refreshed] };

@@ -118,7 +118,7 @@ function clearedBy(message: Message): string | undefined {
 }
 
 function pageShowsAlready(message: Message): boolean {
-	return message.kind === "draft";
+	return message.kind === "draft" || (message.kind === "review" && message.message.kind === "typed");
 }
 
 function takesWords(now: Workspace): boolean {
