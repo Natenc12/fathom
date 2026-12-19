@@ -8,7 +8,8 @@ before any write. A refusal in the home folder happens before anything is create
 
 Hook cases with no test here, because the app never sees the command text (obsolete syntax
 checks, the hook's own scope): the three that do not mention the model, and the non-Bash tool.
-The five "outside .work" values that stay allowed are real behaviour differences, pinned below.
+One real difference stays: a folder outside the home folder and the worktree (such as /tmp)
+is allowed, where the hook refused it; it is pinned below.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import pytest
 
 import gct
 
-REFUSED = ("GCT_MODEL_DIR is not set", "in your home folder outside the sandbox")
+REFUSED = ("GCT_MODEL_DIR is not set", "which is not a folder inside the .work folder")
 FETCH_ATTEMPT = "urlopen error"
 RUN = f'"{sys.executable}" -m gct.search.model'
 
@@ -133,23 +134,28 @@ def test_a_setting_that_does_not_reach_the_download_is_refused(
 @pytest.mark.parametrize(
     "value",
     [
-        "/tmp/gct-models-elsewhere",
-        ".work/204/models",
+        "{w}/models",
         "{w}/.work/../models",
         "{w}/elsewhere/.work/models",
+        "{w}/.work",
     ],
 )
-def test_difference_a_folder_outside_the_home_folder_stays_allowed(
-    worktree: Path, value: str
-) -> None:
-    """Hook: refused these (outside /tmp, a relative path, a climb out of .work, a .work with no
-    checkout beside it). The app refuses only the owner's home folder, as the library does,
-    because AGENTS.md allows a folder inside the worktree or outside the home folder."""
-    folder = value.format(w=worktree)
-    assert_allowed(shell(worktree, f'GCT_MODEL_DIR="{folder}" {RUN}'))
-    shutil.rmtree("/tmp/gct-models-elsewhere", ignore_errors=True)
+def test_a_folder_in_the_worktree_outside_work_is_refused(worktree: Path, value: str) -> None:
+    """Hook: the .work folder itself, a climb out of .work, a .work with no checkout beside it;
+    and a plain folder in the worktree, which git does not ignore."""
+    assert_refused(shell(worktree, f'GCT_MODEL_DIR="{value.format(w=worktree)}" {RUN}'))
 
 
-def test_difference_the_work_folder_itself_stays_allowed(worktree: Path) -> None:
-    """Hook: refused the .work folder itself; the app allows any folder in the worktree."""
-    assert_allowed(shell(worktree, f'GCT_MODEL_DIR="{worktree}/.work" {RUN}'))
+def test_a_relative_folder_is_judged_where_the_shell_put_it(worktree: Path) -> None:
+    """Hook: refused a relative folder because it could not know the shell's folder. The app sees
+    where it lands: inside .work is allowed, a plain folder in the worktree is refused."""
+    assert_allowed(shell(worktree, f'GCT_MODEL_DIR=".work/204/models" {RUN}'))
+    assert_refused(shell(worktree, f'GCT_MODEL_DIR="models" {RUN}'))
+
+
+def test_difference_a_folder_outside_the_home_folder_stays_allowed(worktree: Path) -> None:
+    """Hook: refused /tmp (anything outside a .work folder). The app refuses only the owner's
+    home folder and the worktree's own files, because AGENTS.md allows a folder inside the
+    worktree or outside the home folder. Nothing in the owner's folder is reached."""
+    where = worktree.parent / "gct-models-outside"
+    assert_allowed(shell(worktree, f'GCT_MODEL_DIR="{where}" {RUN}'))

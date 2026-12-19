@@ -73,21 +73,30 @@ class ModelFolderRefusedError(ModelError):
     pass
 
 
+def _outside_work(where: Path, root: Path) -> bool:
+    work = (where / ".work").resolve()
+    target = root.resolve()
+    return target.is_relative_to(where.resolve()) and not (
+        target != work and target.is_relative_to(work)
+    )
+
+
 def default_root() -> Path:
     where = sandbox()
     chosen = os.environ.get(MODEL_DIR_ENV)
     if chosen:
         root = Path(chosen).expanduser()
-        if where is not None and library_refusal(root) is not None:
+        if where is not None and (library_refusal(root) is not None or _outside_work(where, root)):
             raise ModelFolderRefusedError(
-                f"{MODEL_DIR_ENV} is {root}, in your home folder outside the sandbox {where}. "
-                f"Set it to a folder in {where / '.work'} instead."
+                f"{MODEL_DIR_ENV} is {root}, which is not a folder inside the .work folder of "
+                f"the git worktree {where}, and not outside your home folder. Set it to a folder "
+                f"in {where / '.work'} instead."
             )
         return root
     if where is not None:
         raise ModelFolderRefusedError(
-            f"{MODEL_DIR_ENV} is not set, and this runs from the sandbox {where}: the search model "
-            f"would go into your own app folder. Set {MODEL_DIR_ENV} to a folder in "
+            f"{MODEL_DIR_ENV} is not set, and this runs from the git worktree {where}: the search "
+            f"model would go into your own app folder. Set {MODEL_DIR_ENV} to a folder in "
             f"{where / '.work'}, for example {where / '.work' / 'models'}."
         )
     if sys.platform == "darwin":
