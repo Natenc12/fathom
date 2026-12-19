@@ -99,7 +99,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "startReview":
-			void tutor.startReview(request.className).then((view) => {
+			void tutor.startReview(request.className, request.scope ?? null).then((view) => {
 				reply({ kind: "review", message: { kind: "started", ticket: request.ticket, view } });
 			});
 			return;
@@ -109,7 +109,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "moreReview":
-			void tutor.moreReview(request.className).then((view) => {
+			void tutor.moreReview(request.className, request.scope ?? null).then((view) => {
 				reply({ kind: "review", message: { kind: "more", ticket: request.ticket, view } });
 			});
 			return;

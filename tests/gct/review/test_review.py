@@ -4,7 +4,14 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from gct.library import Library, ReviewOverview, ReviewQuestion, UnknownReviewQuestionError, schema
+from gct.library import (
+    Library,
+    ReviewOverview,
+    ReviewQuestion,
+    ReviewScope,
+    UnknownReviewQuestionError,
+    schema,
+)
 from gct.providers.base import Message, TransientGenerationError
 from gct.providers.standin import StandInGeneration
 from gct.review import session
@@ -298,3 +305,52 @@ def test_a_passage_the_writer_declined_is_not_sent_again_in_later_writes(
 
     assert first.seen
     assert not set(first.seen) & set(second.seen)
+
+
+GROUNDWATER = "Lecture 07 Groundwater.pdf"
+RECHARGE_AND_WELLS = ReviewScope(GROUNDWATER, 2, 3)
+
+
+def test_quiz_me_on_a_map_topic_asks_only_from_the_topics_pages(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    whole_class = session.start(library, class_id, StandInGeneration(), "stand-in", TODAY)
+    [elsewhere] = whole_class.questions
+    assert (elsewhere.file, elsewhere.page_or_slide) == ("HYD210 Syllabus.pdf", 1)
+
+    topic = session.start(
+        library, class_id, StandInGeneration(), "stand-in", TODAY, scope=RECHARGE_AND_WELLS
+    )
+
+    [written] = topic.questions
+    assert (written.file, written.page_or_slide) == (GROUNDWATER, 2)
+    assert (topic.total, topic.trouble) == (2, None)
+
+    again = session.start(
+        library, class_id, StandInGeneration(), "stand-in", TODAY, scope=RECHARGE_AND_WELLS
+    )
+    assert [each.id for each in again.questions] == [written.id]
+
+
+def test_quiz_me_on_a_map_topic_ends_when_its_pages_are_used_up_though_other_pages_are_left(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    topic = session.start(
+        library, class_id, StandInGeneration(), "stand-in", TODAY, scope=RECHARGE_AND_WELLS
+    )
+    following = session.more(
+        library, class_id, StandInGeneration(), "stand-in", TODAY, scope=RECHARGE_AND_WELLS
+    )
+    finished = session.more(
+        library, class_id, StandInGeneration(), "stand-in", TODAY, scope=RECHARGE_AND_WELLS
+    )
+
+    assert following.question is not None
+    assert [(each.file, each.page_or_slide) for each in [*topic.questions, following.question]] == [
+        (GROUNDWATER, 2),
+        (GROUNDWATER, 3),
+    ]
+    assert (finished.question, finished.trouble) == (None, None)
+    assert session.more(library, class_id, StandInGeneration(), "stand-in", TODAY).question

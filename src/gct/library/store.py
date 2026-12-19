@@ -171,6 +171,13 @@ class ReviewQuestion:
 
 
 @dataclass(frozen=True)
+class ReviewScope:
+    filename: str
+    first_page: int
+    last_page: int
+
+
+@dataclass(frozen=True)
 class ReviewTopic:
     file: str
     questions: int
@@ -349,6 +356,15 @@ def _page_texts(page_count: int, units: Sequence[ParsedUnit]) -> list[str]:
 def _stable_id(class_id: str, sha256: str, page: int, ordinal: int, text: str) -> str:
     identity = json.dumps([class_id, sha256, page, ordinal, text], ensure_ascii=True)
     return hashlib.sha256(identity.encode("ascii")).hexdigest()
+
+
+def _in_scope(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
+    if scope is None:
+        return "", ()
+    return (
+        " AND documents.filename = ? AND passages.page_or_slide BETWEEN ? AND ?",
+        (scope.filename, scope.first_page, scope.last_page),
+    )
 
 
 def _week(due_days: Sequence[date], today: date) -> Iterator[tuple[date, int]]:
@@ -1074,15 +1090,21 @@ class Library:
             for row in rows
         ]
 
-    def due_review_questions(self, class_id: str, today: date, limit: int) -> list[ReviewQuestion]:
+    def due_review_questions(
+        self, class_id: str, today: date, limit: int, scope: ReviewScope | None = None
+    ) -> list[ReviewQuestion]:
+        where, values = _in_scope(scope)
         with self._reading("The review questions could not be read"):
             self._refuse_unknown_class(class_id)
             return self._review_where(
-                "review_questions.class_id = ? AND review_questions.due_on <= ?",
-                (class_id, today.isoformat()),
+                f"review_questions.class_id = ? AND review_questions.due_on <= ?{where}",
+                (class_id, today.isoformat(), *values),
             )[:limit]
 
-    def passages_to_ask_about(self, class_id: str, limit: int) -> list[Passage]:
+    def passages_to_ask_about(
+        self, class_id: str, limit: int, scope: ReviewScope | None = None
+    ) -> list[Passage]:
+        where, values = _in_scope(scope)
         with self._reading("The passages could not be read"):
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
@@ -1092,10 +1114,10 @@ class Library:
                 "row_number() OVER (PARTITION BY documents.id ORDER BY "
                 "passages.page_or_slide, passages.ordinal) AS place FROM passages "
                 "JOIN documents ON documents.id = passages.document_id "
-                "WHERE documents.class_id = ? AND length(passages.text) >= 80) "
+                f"WHERE documents.class_id = ? AND length(passages.text) >= 80{where}) "
                 "WHERE id NOT IN (SELECT passage_id FROM review_questions "
                 "WHERE class_id = ?) ORDER BY place, filename LIMIT ?",
-                (class_id, class_id, limit),
+                (class_id, *values, class_id, limit),
             ).fetchall()
         return [Passage(*row) for row in rows]
 

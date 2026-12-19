@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReviewCard, ReviewClass, ReviewMoreView, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
+import type { QuizTopic } from "./review.ts";
 import { view } from "./view.ts";
 import type { Node } from "./view.ts";
 import { opening, update } from "./workspace.ts";
@@ -258,6 +259,19 @@ test("Quiz me (review fix): it starts a chat quiz even when a Review-tab session
 	const elsewhere = run(asking, { kind: "pick", className: given.cellBiology }, { kind: "mode", mode: "quiz" });
 	assert.equal(elsewhere.workspace.review.session?.className, given.cellBiology);
 	assert.ok(elsewhere.requests.some((each) => each.call === "startReview" && each.className === given.cellBiology));
+});
+
+const infiltration: QuizTopic = { id: "0-1", title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 } };
+
+test("Quiz me on a map topic: a topic with nothing due and nothing to write ends with a sentence naming it, and Try again keeps the topic", () => {
+	const inAsk = run(loaded, { kind: "pick", className: given.hydrology }).workspace;
+	const begun = run({ ...inAsk, mode: "quiz" }, { kind: "review", message: { kind: "begin", className: given.hydrology, where: "chat", topic: infiltration } });
+	assert.deepEqual(begun.requests, [{ call: "startReview", className: given.hydrology, ticket: 1, scope: infiltration.scope }]);
+	const none = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [], total: 0, trouble: "the reply was not one QUESTION line and one ANSWER line" } } }).workspace;
+	assert.match(texts(only(withClass(view(none), "done"))), /^Nothing to review yetNothing on Infiltration is due today, and no new question could be written from its pages\./);
+
+	const failed = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "problem", message: "The tutor could not write questions." } } }).workspace;
+	assert.deepEqual(run(failed, clicked(button(view(failed), "Try again"))).requests, [{ call: "startReview", className: given.hydrology, ticket: 2, scope: infiltration.scope }]);
 });
 
 test("Esc or End while an answer is being checked changes nothing, so the student still sees the grade", () => {

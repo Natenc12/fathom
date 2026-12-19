@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from gct.library import Library, Passage, ReviewQuestion
+from gct.library import Library, Passage, ReviewQuestion, ReviewScope
 from gct.providers.base import Generation
 from gct.review.check import Outcome, Unchecked, check
 from gct.review.schedule import DAILY_QUESTIONS, after_missed, after_remembered
@@ -40,8 +40,14 @@ class Added:
     trouble: str | None
 
 
-def _askable(library: Library, class_id: str, limit: int, declined: set[str]) -> list[Passage]:
-    found = library.passages_to_ask_about(class_id, limit + len(declined))
+def _askable(
+    library: Library,
+    class_id: str,
+    limit: int,
+    declined: set[str],
+    scope: ReviewScope | None = None,
+) -> list[Passage]:
+    found = library.passages_to_ask_about(class_id, limit + len(declined), scope)
     return [each for each in found if each.id not in declined][:limit]
 
 
@@ -52,9 +58,10 @@ def _write_one(
     written_by: str,
     today: date,
     declined: set[str],
+    scope: ReviewScope | None = None,
 ) -> Next:
     trouble: str | None = None
-    for passage in _askable(library, class_id, SPARE_PASSAGES + 1, declined):
+    for passage in _askable(library, class_id, SPARE_PASSAGES + 1, declined, scope):
         drafted = write(passage.text, generator)
         if isinstance(drafted, Unwritten):
             declined.add(passage.id)
@@ -82,16 +89,17 @@ def start(
     today: date,
     declined: set[str] | None = None,
     daily: int = DAILY_QUESTIONS,
+    scope: ReviewScope | None = None,
 ) -> Started:
     declined = set() if declined is None else declined
-    questions = library.due_review_questions(class_id, today, daily)
+    questions = library.due_review_questions(class_id, today, daily, scope)
     trouble: str | None = None
     if not questions:
-        first = _write_one(library, class_id, generator, written_by, today, declined)
+        first = _write_one(library, class_id, generator, written_by, today, declined, scope)
         trouble = first.trouble
         if first.question is not None:
             questions.append(first.question)
-    askable = len(_askable(library, class_id, daily - len(questions), declined))
+    askable = len(_askable(library, class_id, daily - len(questions), declined, scope))
     total = min(daily, len(questions) + askable) if questions else 0
     return Started(questions, total, None if questions else trouble)
 
@@ -103,9 +111,10 @@ def more(
     written_by: str,
     today: date,
     declined: set[str] | None = None,
+    scope: ReviewScope | None = None,
 ) -> Next:
     declined = set() if declined is None else declined
-    return _write_one(library, class_id, generator, written_by, today, declined)
+    return _write_one(library, class_id, generator, written_by, today, declined, scope)
 
 
 def add(

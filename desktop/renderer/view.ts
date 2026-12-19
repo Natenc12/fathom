@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
-import type { ReviewSession } from "./review.ts";
-import { askingIn, cannotAsk, chosenTopic, fileProgress, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicsOf, triedOnce, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, listeningNow, madeUp, paletteResults, peekKey, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import type { QuizTopic, ReviewSession } from "./review.ts";
+import { askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, listeningNow, madeUp, paletteResults, peekKey, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { Guided, Message, Mode, Placed, Said, Tab, Workspace } from "./workspace.ts";
 
@@ -792,8 +792,8 @@ function nextLine(info: ReviewClass): string {
 	return info.next === null ? "Nothing else is scheduled yet." : `Next review ${info.next.label} · ${plural(info.next.count, "question")}`;
 }
 
-function beginButton(className: string, where: "tab" | "chat", label: string, disabled: boolean): Node {
-	return press(label, { kind: "review", message: { kind: "begin", className, where } }, { class: "big-button", ...(disabled ? { disabled: "" } : {}) });
+function beginButton(className: string, where: "tab" | "chat", label: string, disabled: boolean, topic?: QuizTopic): Node {
+	return press(label, { kind: "review", message: { kind: "begin", className, where, ...(topic === undefined ? {} : { topic }) } }, { class: "big-button", ...(disabled ? { disabled: "" } : {}) });
 }
 
 function weekBars(info: ReviewClass): Node {
@@ -887,8 +887,9 @@ function topicDetail(now: Workspace, className: string): Child {
 	const { file, topic } = placed;
 	const { out, into } = linkedTopics(now, className, topic.id);
 	const more = topic.pages.length - shownThumbnails;
-	const question = `Explain \u201c${topic.title}\u201d from ${file.filename}.`;
 	const count = topic.pages.length;
+	const asking = cannotAsk(now, className) ? { disabled: "" } : {};
+	const guiding = guidingOn(now, className, placed) ? {} : asking;
 	return h(
 		"aside",
 		{ class: "topic-panel", id: "topic", "aria-label": "Topic", "data-enter": `topic-panel-${className}` },
@@ -911,8 +912,14 @@ function topicDetail(now: Workspace, className: string): Child {
 				more > 0 && h("p", { class: "muted" }, `and ${String(more)} more ${more === 1 ? file.unit : `${file.unit}s`}`),
 			),
 			linkedRows(placed, [...out.map((row) => ({ ...row, outgoing: true })), ...into.map((row) => ({ ...row, outgoing: false }))]),
+			h(
+				"div",
+				{ class: "topic-actions" },
+				press("Ask about it", { kind: "askIn", className, question: topicQuestion(placed) }, { class: "primary-small", ...asking }, "Ask about it"),
+				press("Guide me", { kind: "fromTopic", mode: "guide" }, { class: "quiet-button", ...guiding }, "Guide me"),
+				press("Quiz me", { kind: "fromTopic", mode: "quiz" }, { class: "quiet-button", ...(busy(now.review.session) ? { disabled: "" } : {}) }, "Quiz me"),
+			),
 		),
-		h("div", { class: "topic-actions" }, press("Ask about it", { kind: "askIn", className, question }, { class: "primary-small", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("ask", 14), "Ask about it")),
 	);
 }
 
@@ -1061,7 +1068,9 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 	const back = total - good;
 	const empty = total === 0;
 	const summary = empty
-		? sentence(session.message ?? "There is nothing to review in this class yet.")
+		? session.topic !== undefined
+			? `Nothing on ${session.topic.title} is due today, and no new question could be written from its pages.`
+			: sentence(session.message ?? "There is nothing to review in this class yet.")
 		: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`}${session.message === undefined ? "" : ` ${sentence(session.message)}`}`;
 	return h(
 		"div",
@@ -1088,7 +1097,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 			"div",
 			{ class: "review-session" },
 			status("trouble", session.message ?? "The questions could not be made."),
-			h("div", { class: "q-actions" }, beginButton(session.className, session.where, "Try again", false), press("Close", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
+			h("div", { class: "q-actions" }, beginButton(session.className, session.where, "Try again", false, session.topic), press("Close", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
 		);
 	}
 	if (session.phase === "done") {
@@ -1126,7 +1135,7 @@ function quizCard(now: Workspace, className: string): Node | false {
 	if (now.mode !== "quiz" || session?.where !== "chat" || session.className !== className) {
 		return false;
 	}
-	return h("div", { class: "quiz" }, sessionView(now, session));
+	return h("div", { class: "quiz" }, session.topic !== undefined && h("p", { class: "question" }, `Quiz me on ${session.topic.title}`), sessionView(now, session));
 }
 
 function homeDue(now: Workspace): Node | false {

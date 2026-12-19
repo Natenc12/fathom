@@ -10,6 +10,7 @@ import {
 	type ImportProgress,
 	type LookChoice,
 	type LookView,
+	type ReviewScope,
 } from "./preload-bridge.ts";
 
 const desktopFolder = import.meta.dirname;
@@ -149,6 +150,18 @@ function isWholeNumberList(value: unknown): value is number[] {
 	return Array.isArray(value) && value.length <= maxThumbnails && value.every((each) => Number.isInteger(each));
 }
 
+function isReviewScope(value: unknown): value is ReviewScope {
+	if (typeof value !== "object" || value === null || !("file" in value && "firstPage" in value && "lastPage" in value)) {
+		return false;
+	}
+	const { file, firstPage, lastPage } = value;
+	return isText(file) && isPageNumber(firstPage) && isPageNumber(lastPage) && firstPage <= lastPage;
+}
+
+function isPageNumber(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
 function refused(reason: string): Promise<never> {
 	return Promise.reject(new Error(reason));
 }
@@ -156,6 +169,8 @@ function refused(reason: string): Promise<never> {
 function guarded(call: PageCall): PageCall {
 	return (event, ...args) => (fromOurPage(event) ? call(event, ...args) : refused(notOurPage));
 }
+
+const reviewNeeds = "A review needs a class name, and a file with its first and last page or null.";
 
 export interface Voice {
 	start: () => Promise<void>;
@@ -223,10 +238,14 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.thumbnails(className, file, pages)
 				: refused("Showing page pictures needs a class name, a file name and page numbers."),
 		[channels.reviewOverview]: () => library.reviewOverview(),
-		[channels.startReview]: (_event, className) =>
-			isText(className) ? library.startReview(className) : refused("A review needs a class name."),
-		[channels.moreReview]: (_event, className) =>
-			isText(className) ? library.moreReview(className) : refused("A review needs a class name."),
+		[channels.startReview]: (_event, className, scope) =>
+			isText(className) && (scope === null || isReviewScope(scope))
+				? library.startReview(className, scope)
+				: refused(reviewNeeds),
+		[channels.moreReview]: (_event, className, scope) =>
+			isText(className) && (scope === null || isReviewScope(scope))
+				? library.moreReview(className, scope)
+				: refused(reviewNeeds),
 		[channels.checkReview]: (_event, className, question, answer) =>
 			isText(className) && isConversation(question) && (answer === null || isText(answer))
 				? library.checkReview(className, question, answer)

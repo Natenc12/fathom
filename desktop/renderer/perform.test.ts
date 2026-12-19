@@ -160,3 +160,11 @@ test("guide me (brief): a guide request reaches the bridge with its move and ear
 	assert.deepEqual(seen, [{ method: "guide", args: ["Hydrology", "What is base flow?", "hint", turns] }]);
 	assert.deepEqual(messages, [{ kind: "guided", view: trouble("guide") }]);
 });
+
+test("Quiz me on a map topic (goal): the topic's file and pages reach the bridge with Review's start and next-question calls, and a whole-class Review sends none", async () => {
+	const scope = { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 };
+	assert.deepEqual((await perform({ call: "startReview", className: "Hydrology", ticket: 2, scope })).seen, [{ method: "startReview", args: ["Hydrology", scope] }]);
+	assert.deepEqual((await perform({ call: "moreReview", className: "Hydrology", ticket: 2, scope })).seen, [{ method: "moreReview", args: ["Hydrology", scope] }]);
+	assert.deepEqual((await perform({ call: "startReview", className: "Hydrology", ticket: 3 })).seen, [{ method: "startReview", args: ["Hydrology", null] }]);
+	assert.deepEqual((await perform({ call: "moreReview", className: "Hydrology", ticket: 3 })).seen, [{ method: "moreReview", args: ["Hydrology", null] }]);
+});
