@@ -2,7 +2,8 @@
 
 The stand-in matches words and does not read, so it proves the machinery only: every question is
 guided through a hint, a second hint and a wrong try and scored, and the scorer fails a hint that
-gives the answer away or is cited to the wrong page. The last test scores Claude's committed replies.
+gives the answer away or is cited to the wrong page. The last test scores Claude's committed
+replies.
 """
 
 from __future__ import annotations
