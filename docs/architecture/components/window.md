@@ -1,0 +1,56 @@
+# Component: window
+
+Layer 2 design doc. Part of the [overview](../overview.md).
+
+## What it does
+
+The window is the screen the person uses. It shows the classes, the imported files, the Ask box,
+the answers with their citations, the study guide, review questions, the course map and the voice
+button. It holds no course data and makes no decisions about answers: it asks the bridge for what
+it needs and draws what comes back.
+
+## How it connects
+
+- It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise.
+  The type of that object is written out in the renderer, so a call that the bridge does not
+  provide fails at build time.
+- It receives events from the bridge: import progress, the stage of an answer, and voice commands.
+- Its modules are plain TypeScript, loaded as separate files from the app's own origin. There is no
+  bundler step and no code loaded from the network.
+- Answers are not drawn until the bridge returns a state. A Grounded answer, a Partial one and an
+  Integrity-flagged one each get their own look, and a Refusal is drawn calmly, never as an error.
+
+## Key decisions and why
+
+- **A strict page policy.** The page allows scripts and styles only from its own origin, and images
+  only as inline data. Nothing on the page can load a remote script. (`desktop/renderer/index.html`)
+- **Each answer state looks different.** A checked answer and an unchecked one must never look alike,
+  and a refusal is not an error. The window is where a person would notice a mix-up, so that is where
+  it is pinned. (Decisions 0012 and 0015, and the requirements page.)
+- **Citations must render inline.** Citations are the trust surface, so they are drawn beside the text
+  they support. A non-visual check cannot prove this, so the live run is the check.
+- **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
+  flash past. (`desktop/renderer/pacing.ts`)
+- **Only the window's own files are served.** The app's own list of served files decides what the
+  page can load, and a test pins that every module loaded at run time is on it.
+  (`desktop/main-page.ts`, `desktop/served-paths.test.ts`)
+
+## Code files
+
+- `desktop/renderer/index.html`: the page and its policy.
+- `desktop/renderer/page.ts`: starts the page and wires the bridge's events.
+- `desktop/renderer/mount.ts`: builds the screen.
+- `desktop/renderer/view.ts`: draws the answer and the stages.
+- `desktop/renderer/workspace.ts`: the class and file layout.
+- `desktop/renderer/perform.ts`: the calls the screen makes (ask, guide, voice).
+- `desktop/renderer/pacing.ts`: timed pauses between stages.
+- `desktop/renderer/review.ts`: the review questions screen.
+- `desktop/renderer/suggest.ts`: suggested questions.
+- `desktop/renderer/palette.ts`: the colours of the answer states.
+- `desktop/renderer/contract.ts`: the type of the bridge's object, written out for the window.
+- `desktop/renderer/style.css`: the app's look.
+- `desktop/renderer/fixtures/study.ts`: sample data for tests.
+- Tests: `desktop/renderer/mount.test.ts`, `desktop/renderer/pacing.test.ts`,
+  `desktop/renderer/palette.test.ts`, `desktop/renderer/perform.test.ts`,
+  `desktop/renderer/review.test.ts`, `desktop/renderer/suggest.test.ts`,
+  `desktop/renderer/workspace.test.ts`.
