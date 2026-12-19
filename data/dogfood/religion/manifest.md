@@ -26,14 +26,15 @@ and cites the PDFs only where the answer sentence itself is clean (`q007` Living
 **future issue** (scanned-PDF / OCR quality) that this material happens to surface.
 
 ## Suite composition (`eval/questions.jsonl`, `suites:["smoke"]`)
-12 questions — 8 in-corpus (`answer`) + 4 out-of-corpus (`refuse`).
+14 questions — 8 answered (`answer`), 2 partly answered (`partial`), 4 refused (`refuse`).
 
-- **In-corpus** spread across all three decks and both PDFs: taxonomy of the five cosmogony types
+- **Answered** spread across all three decks and both PDFs: taxonomy of the five cosmogony types
   (q001/q004), Navaho myth (q002), definition of cosmogony (q003), evolutionist-creationist debate
   (q005/q006), Egyptian Nut/Geb/Shu (q007, PDF), Long on Mother Earth (q008, PDF).
-- **Out-of-corpus** are *plausible-but-uncovered*, verified absent across all five files: Norse/Ymir
-  (q009), reincarnation & karma (q010), eschatology / end-times (q011 — a deliberate inversion of the
-  origins theme), Chinese Pangu (q012). Note the five taught examples — Navaho, Japanese Kojiki,
+- **Partly answered** (`partial`): eschatology / end-times (q011, cites Livingston p11) and the Chinese
+  Pangu myth (q012, cites Livingston p4).
+- **Refused** (`refuse`) are *plausible-but-uncovered*: Norse/Ymir (q009), reincarnation & karma (q010),
+  Aztec Five Suns (q013), Zoroastrian creation and Angra Mainyu (q014). Note the five taught examples — Navaho, Japanese Kojiki,
   **Babylonian Enuma Elish**, Prometheus/Demiurge, Genesis — are all *in* corpus, so none of those is a
   valid refusal.
 

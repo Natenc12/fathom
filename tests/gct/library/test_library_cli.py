@@ -1111,7 +1111,7 @@ def test_the_overview_and_the_ask_help_say_why_the_question_needs_quotes():
 
 def _unrequested_claude(sandbox: Path) -> str:
     return (
-        f"This tutor runs from the ticket sandbox {sandbox}, so it calls Claude only when asked "
+        f"This tutor runs from the git worktree {sandbox}, so it calls Claude only when asked "
         "by name; nothing was asked. Set GCT_PROVIDERS=standin to use the free stand-in model, "
         "or GCT_PROVIDERS=claude to use Claude on this Mac's login on purpose."
     )
@@ -1190,7 +1190,7 @@ def test_from_a_sandbox_the_default_library_in_the_owners_home_is_refused(
     owners = owner_home / "tutor.sqlite3"
     assert (code, out) == (1, f"Library: {owners}\n")
     assert err == (
-        f"{owners} was not opened: this tutor runs from the ticket sandbox {fake_sandbox}, and "
+        f"{owners} was not opened: this tutor runs from the git worktree {fake_sandbox}, and "
         f"that library is in your home folder outside it. Use a library in "
         f"{fake_sandbox / '.work'} instead.\n"
     )

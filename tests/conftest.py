@@ -103,7 +103,7 @@ def _checkout(home, monkeypatch, *, worktree: bool):
 
 @pytest.fixture
 def fake_sandbox(owner_home, monkeypatch):
-    """The tutor's code runs from a ticket sandbox (a git worktree) under `owner_home`."""
+    """The tutor's code runs from a git worktree under `owner_home`."""
     return _checkout(owner_home, monkeypatch, worktree=True)
 
 

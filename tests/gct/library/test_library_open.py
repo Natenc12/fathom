@@ -243,7 +243,7 @@ def _everything(folder: Path) -> list[str]:
 
 def _refusal(path: Path, sandbox: Path) -> str:
     return (
-        f"{path} was not opened: this tutor runs from the ticket sandbox {sandbox}, and that "
+        f"{path} was not opened: this tutor runs from the git worktree {sandbox}, and that "
         f"library is in your home folder outside it. Use a library in {sandbox / '.work'} instead."
     )
 
