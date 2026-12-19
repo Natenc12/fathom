@@ -1017,15 +1017,19 @@ function questionCard(session: ReviewSession): Node | false {
 	const citation = { number: 0, passageId: card.passageId, file: card.file, unit: card.unit, pageOrSlide: card.pageOrSlide };
 	const last = session.at + 1 >= session.total;
 	const field = withBehaviour(
-		h("textarea", {
-			name: "answer",
-			rows: "2",
-			placeholder: "Answer from memory",
-			"aria-label": "Your answer",
-			...(phase === "asking" ? { "data-autofocus": "true" } : {}),
-			...(graded_ || phase === "checking" ? { readonly: "" } : {}),
-		}),
-		{ keys: { "Meta+Enter": { submit: true } } },
+		h(
+			"textarea",
+			{
+				name: "answer",
+				rows: "2",
+				placeholder: "Answer from memory",
+				"aria-label": "Your answer",
+				...(phase === "asking" ? { "data-autofocus": "true" } : {}),
+				...(graded_ || phase === "checking" ? { readonly: "" } : {}),
+			},
+			session.typed,
+		),
+		{ input: (answer) => ({ kind: "review", message: { kind: "typed", answer } }), keys: { "Meta+Enter": { submit: true } } },
 	);
 	const feedback = graded_
 		? h(
