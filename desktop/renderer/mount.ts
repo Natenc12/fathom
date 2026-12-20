@@ -48,27 +48,19 @@ export interface Rect {
 }
 
 interface PageElement {
-	readonly id: string;
-	readonly tagName: string;
-	readonly textContent: string | null;
-	scrollTop: number;
 	scrollHeight?: number;
 	value?: string;
 	style?: { animationDelay: string; height: string };
-	readonly selectionStart?: number | null;
-	readonly selectionEnd?: number | null;
-	readonly selectionDirection?: Direction | null;
 	setSelectionRange?: (start: number, end: number, direction: Direction) => void;
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "mousedown" | "mouseup" | "submit" | "keydown" | "input" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "input" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
 	) => void;
 	closest?: (selector: string) => PageElement | null;
 	getBoundingClientRect?: () => Rect;
 	append: (...children: (PageElement | PageText)[]) => void;
-	replaceChildren: (...children: PageElement[]) => void;
 	readonly childNodes: ArrayLike<PageChild>;
 	insertBefore: (child: PageChild, before: PageChild | null) => unknown;
 	removeChild: (child: PageChild) => unknown;
@@ -86,7 +78,6 @@ interface DarkQuery {
 }
 
 interface PageDocument {
-	readonly activeElement: PageElement | null;
 	readonly defaultView?: { matchMedia?: (query: string) => DarkQuery } | null;
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
@@ -103,7 +94,6 @@ export type Send = (requests: Request[], reply: (message: Message) => void) => v
 type Dispatch = (message: Message) => void;
 
 export interface Clock {
-	now: () => number;
 	later?: (ms: number, run: () => void) => void;
 }
 
@@ -309,6 +299,7 @@ function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
 			const held = form().drag.current;
 			const dropped = held === undefined ? undefined : now.drops?.(held);
 			form().drag.current = undefined;
+			made.setAttribute("data-drop", "off");
 			if (dropped !== undefined) {
 				event.preventDefault();
 				dispatch(dropped);
@@ -590,7 +581,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	}
 }
 
-export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Date.now() }, drops?: Drops): Dispatch {
+export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops): Dispatch {
 	let now = opening;
 	let drawn = opening;
 	const drag: Around["drag"] = { current: undefined };

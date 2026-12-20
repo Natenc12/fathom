@@ -165,7 +165,7 @@ function started(macIsDark = false): { dispatch: (message: Message) => void; roo
 	const time = { now: 1_000_000 };
 	const timers: { ms: number; run: () => void }[] = [];
 	const sent: Request[] = [];
-	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests), { now: () => time.now, later: (ms, run) => timers.push({ ms, run }) });
+	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests), { later: (ms, run) => timers.push({ ms, run }) });
 	dispatch({ kind: "classes", view: given.library });
 	dispatch({ kind: "pick", className: given.hydrology });
 	return { dispatch, root, time, timers, sent };
@@ -351,7 +351,7 @@ function startedListening(typed: string): { dispatch: (message: Message) => void
 	const document = new FakeDocument();
 	const root = new FakeElement(document, "div");
 	const sent: string[] = [];
-	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests.map((request) => request.call)), { now: () => 1_000_000 });
+	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests.map((request) => request.call)), {});
 	dispatch({ kind: "classes", view: given.library });
 	dispatch({ kind: "pick", className: given.hydrology });
 	const box = root.querySelector('[name="question"]');
@@ -744,7 +744,7 @@ test("quiz answer box (goal): keeping a typed answer does not redraw the page on
 	assert.equal(focused(open.root), box);
 });
 
-test("held presses (review): a progress message arriving between the press and the release of Undo does not replace the button, so the click lands and the window redraws once after it", () => {
+test("held presses (review): a progress message arriving between the press and the release of Undo does not replace the button, so the click lands", () => {
 	const document = new FakeDocument();
 	const root = new FakeElement(document, "div");
 	let listing = 0;
@@ -772,4 +772,20 @@ test("held presses (review): a progress message arriving between the press and t
 	root.fire("click");
 	assert.equal(root.querySelectorAll("button").find((each) => each.getAttribute("class") === "toast-undo"), undefined, "Undo did not take effect");
 	assert.match(root.textContent, /page 4 of 400|4 of 400/);
+});
+
+test("patching (review): an error banner appearing keeps the question box and the screen beside it, and a tab change opens a new screen instead of reusing the old one", () => {
+	const { dispatch, root } = started();
+	const box = root.querySelector('[name="question"]');
+	const content = root.querySelector('[class="content"]');
+	const chat = content?.children[0];
+	assert.ok(box !== null && chat !== undefined);
+
+	dispatch({ kind: "stopped", message: "The helper stopped." });
+	assert.equal(root.querySelector('[class="banner"]') === null, false);
+	assert.equal(root.querySelector('[name="question"]'), box);
+	assert.equal(root.querySelector('[class="content"]'), content);
+
+	dispatch({ kind: "tab", tab: "files" });
+	assert.notEqual(root.querySelector('[class="content"]')?.children[0], chat);
 });
