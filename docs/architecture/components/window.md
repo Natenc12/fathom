@@ -54,3 +54,5 @@ it needs and draws what comes back.
   `desktop/renderer/palette.test.ts`, `desktop/renderer/perform.test.ts`,
   `desktop/renderer/review.test.ts`, `desktop/renderer/suggest.test.ts`,
   `desktop/renderer/workspace.test.ts`.
+- Browser checks: `checks/window-redraw.test.ts` drives the window in Google Chrome, hidden, with
+  a stand-in bridge (`checks/window-browser/`). They skip without Chrome; CI fails instead.

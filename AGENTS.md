@@ -100,6 +100,10 @@ npm run check                       # tsc, eslint and the node tests in checks/
 
 - Without the search model, `tools/drive.py` fails and the tests that search by meaning skip. CI
   sets `GCT_REQUIRE_MODEL=1`, which makes those tests fail instead.
+- The window checks in `checks/window-redraw.test.ts` drive the desktop window in Google Chrome
+  at `/Applications/Google Chrome.app`, hidden, with a throwaway profile. Without Chrome they skip
+  locally; CI's desktop job sets `FATHOM_REQUIRE_BROWSER=1`, which makes them fail instead. Their
+  known faults are marked todo until the window redraw change lands.
 - The eval suites under `tests/gct/eval` run inside pytest on the free stand-in and on Claude's
   recorded replies, so they cost nothing. The worked-example suite replays the committed Claude
   recording in `eval/examples/replies/claude.json`, the same way the practice exam does.

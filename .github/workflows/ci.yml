@@ -212,6 +212,7 @@ jobs:
       - run: node checks/run-tests.ts
         env:
           TMPDIR: ${{ runner.temp }}
+          FATHOM_REQUIRE_BROWSER: "1"
 
       # The Python tests that `check` skips on Linux run here, on this job's Mac: where the search
       # model lives in a Mac's Application Support folder, and the refusal to open a library in the
