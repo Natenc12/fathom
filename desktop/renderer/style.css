@@ -850,11 +850,126 @@ kbd {
 	quotes: "\201C" "\201D";
 }
 
+.sources-fold {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	margin-top: 16px;
+}
+
+.sources-top {
+	display: flex;
+	gap: 6px;
+	max-width: 100%;
+}
+
+.sources-line {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	height: 24px;
+	max-width: 440px;
+	min-width: 0;
+	margin-left: -6px;
+	padding: 0 6px;
+	border-radius: 6px;
+	font-size: 13px;
+	color: var(--t3);
+	transition: background-color var(--fast) ease;
+}
+
+.sources-line:hover {
+	background: light-dark(rgba(28, 28, 24, 0.06), rgba(255, 255, 245, 0.08));
+}
+
+.sources-line b {
+	flex: none;
+	font-weight: 500;
+	color: var(--t2);
+}
+
+.sources-line .dot {
+	flex: none;
+}
+
+.sources-line .names {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.sources-line .icon {
+	flex: none;
+	transition: transform var(--fast) ease;
+}
+
+.sources-line[aria-expanded="true"] .icon {
+	transform: rotate(180deg);
+}
+
 .sources {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
-	margin: 8px 0;
+	margin: 0;
+}
+
+.source-pill {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 26px;
+	padding: 0 10px 0 5px;
+	border: 1px solid var(--ln);
+	border-radius: 999px;
+	background: var(--sf);
+	font-size: 12px;
+	transition: background-color var(--fast) ease;
+}
+
+.source-pill:hover {
+	background: var(--s2);
+}
+
+.source-pill[aria-pressed="true"] {
+	border-color: transparent;
+	background: light-dark(rgba(28, 28, 24, 0.07), rgba(255, 255, 245, 0.1));
+}
+
+.source-pill .pill-tag {
+	display: inline-grid;
+	flex: none;
+	place-items: center;
+	min-width: 15px;
+	height: 15px;
+	padding: 0 4px;
+	border-radius: 4px;
+	background: light-dark(rgba(28, 28, 24, 0.08), rgba(255, 255, 245, 0.12));
+	color: var(--t2);
+	font: 500 10.5px/1 var(--font);
+	font-variant-numeric: tabular-nums;
+}
+
+.source-pill[aria-pressed="true"] .tag {
+	background: light-dark(#d6d6d0, #4a4a46);
+	color: var(--t1);
+	font-weight: 600;
+}
+
+.source-pill .pill-file {
+	max-width: 260px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 500;
+	color: var(--t1);
+}
+
+.source-pill .pill-place {
+	white-space: nowrap;
+	color: var(--t3);
 }
 
 .source-card {
