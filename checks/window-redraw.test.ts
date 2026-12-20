@@ -58,7 +58,7 @@ const progressSent = (page: WindowPage): Promise<number> => page.evaluate<number
 const scrollOf = (page: WindowPage, selector: string): Promise<number> => page.evaluate<number>(`${q(selector)}.scrollTop`);
 const cellBiologyRows = "[...document.querySelectorAll('.chat-row')].filter((e) => e.textContent.includes('Cell Biology')).length";
 
-test("scroll positions survive an unrelated update in the chat, Files, source page, class list and Map topic panel", { skip, todo: "known fault until the window redraw change lands: today an unrelated update moves some of these scroll areas back to the top" }, async (t: TestContext) => {
+test("scroll positions survive an unrelated update in the chat, Files, source page, class list and Map topic panel", { skip }, async (t: TestContext) => {
 	const areas: { name: string; selector: string; arrange: (page: WindowPage) => Promise<void> }[] = [
 		{ name: "chat", selector: "#scroll", arrange: openChat },
 		{ name: "Files", selector: ".files-screen .scroll", arrange: openFiles },
@@ -94,7 +94,7 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 	assert.deepEqual(lost, [], "every scroll area keeps its place through an unrelated update");
 });
 
-test("selected text stays selected across an unrelated update", { skip, todo: "known fault until the window redraw change lands: today selected text is lost on a redraw" }, (t: TestContext) =>
+test("selected text stays selected across an unrelated update", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=6", async (page) => {
 		await startImport(page);
 		await openChat(page, 6);
@@ -250,6 +250,76 @@ test("the source panel slides in and out with its view transition", { skip }, (t
 		assert.ok(!closed.present || (closed.left ?? 0) >= viewport, "the panel is off screen after closing");
 	}),
 );
+
+test("keyboard focus returns to Next page after the page it asked for loads and the button comes back", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openFiles(page);
+		await page.click(q(".file-card"));
+		await page.waitFor("document.querySelector('.source-panel [aria-label=\"Next page\"]') !== null && document.querySelector('.source-body') !== null");
+		const next = "document.querySelector('.source-panel [aria-label=\"Next page\"]')";
+		await page.click(next);
+		await page.waitFor(`${next}.disabled === false && document.querySelector('.source-body') !== null`);
+		await page.wait(300);
+		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${next}`), true, "Next page has focus again once it is enabled");
+	}),
+);
+
+test("an element that comes or goes beside a same-tag sibling leaves its neighbours alone: the error banner, a tab change, another topic, the Undo notice and a drop", { skip }, async (t: TestContext) => {
+	await withWindow(t, "set=small&replies=12", async (page) => {
+		await openChat(page, 12);
+		await page.click(q("textarea[name=question]"));
+		await page.evaluate(`${q("#scroll")}.scrollTop = 300`);
+		const kept = await page.evaluate<number>(`${q("#scroll")}.scrollTop`);
+		assert.ok(kept > 0, "the chat is scrolled before the banner");
+		await page.evaluate("__harness.listeners.stopped.forEach((listener) => listener('The helper stopped.'))");
+		await page.waitFor(q(".banner"));
+		assert.equal(await scrollOf(page, "#scroll"), kept, "the chat keeps its scroll when the banner appears");
+		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${q("textarea[name=question]")}`), true, "the question box keeps focus when the banner appears");
+	});
+	await withWindow(t, "set=small", async (page) => {
+		await openFiles(page);
+		await page.evaluate("window.__screen = document.querySelector('.content > :first-child')");
+		await page.click(q("[role=tab][aria-label=Map]"));
+		await page.waitFor(q(".topic-row"));
+		assert.equal(await page.evaluate<boolean>("document.querySelector('.content > :first-child') !== window.__screen"), true, "a tab change opens a new screen, so no scroll carries over");
+	});
+	await withWindow(t, "set=small", async (page) => {
+		await openMapTopic(page);
+		await page.evaluate("window.__panel = document.querySelector('#topic'); document.querySelector('#topic .topic-scroll').scrollTop = 100");
+		await page.click(`[...document.querySelectorAll('.topic-row')][1]`);
+		await page.wait(300);
+		assert.equal(await page.evaluate<boolean>("document.querySelector('#topic') === window.__panel"), true, "picking another topic keeps the panel, so its slide-in does not play again");
+		assert.equal(await scrollOf(page, "#topic .topic-scroll"), 0, "the other topic opens at the top");
+	});
+	await withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await page.evaluate(`(() => { const e = [...document.querySelectorAll('.chat-row')].find((x) => x.textContent.includes('Cell Biology')); const r = e.getBoundingClientRect(); e.closest('li').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10 })); })()`);
+		await page.wait(150);
+		await page.click(byText(".popup .menu-item", "Delete"));
+		await page.waitFor(q(".toast-undo"));
+		await page.evaluate("window.__toast = document.querySelector('.toast')");
+		await openSearch(page);
+		await page.waitFor(q("input[name=query]"));
+		assert.equal(await page.evaluate<boolean>("document.querySelector('.toast') === window.__toast"), true, "opening the search keeps the Undo notice, so it does not slide in again");
+	});
+	await withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		const dropped = await page.evaluate<string[]>(`(() => {
+			const from = document.querySelector('.chat-item');
+			const data = new DataTransfer();
+			const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+			fire(from, 'dragstart');
+			fire(${byText(".class-toggle", "Cell Biology")}, 'dragover');
+			const over = [...document.querySelectorAll('[data-drop="over"]')].length;
+			fire(${byText(".class-toggle", "Cell Biology")}, 'drop');
+			return [String(over), String(document.querySelectorAll('[data-drop="over"]').length)];
+		})()`);
+		assert.equal(dropped[0], "1", "the class row lights up while a chat is over it");
+		assert.equal(dropped[1], "0", "the highlight is gone after the drop");
+	});
+});
 
 test("an update with 80 replies is timed (measurement only, no threshold)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=80", async (page) => {

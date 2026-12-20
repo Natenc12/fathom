@@ -31,8 +31,10 @@ export interface Drops {
 }
 
 interface PageText {
-	readonly data: string;
+	data: string;
 }
+
+type PageChild = PageElement | PageText;
 
 type Direction = "forward" | "backward" | "none";
 
@@ -46,27 +48,23 @@ export interface Rect {
 }
 
 interface PageElement {
-	readonly id: string;
-	readonly tagName: string;
-	readonly textContent: string | null;
-	scrollTop: number;
 	scrollHeight?: number;
 	value?: string;
 	style?: { animationDelay: string; height: string };
-	readonly selectionStart?: number | null;
-	readonly selectionEnd?: number | null;
-	readonly selectionDirection?: Direction | null;
 	setSelectionRange?: (start: number, end: number, direction: Direction) => void;
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "mousedown" | "mouseup" | "submit" | "keydown" | "input" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "input" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
 	) => void;
 	closest?: (selector: string) => PageElement | null;
 	getBoundingClientRect?: () => Rect;
 	append: (...children: (PageElement | PageText)[]) => void;
-	replaceChildren: (...children: PageElement[]) => void;
+	readonly childNodes: ArrayLike<PageChild>;
+	insertBefore: (child: PageChild, before: PageChild | null) => unknown;
+	removeChild: (child: PageChild) => unknown;
+	removeAttribute: (name: string) => void;
 	querySelector: (selector: string) => PageElement | null;
 	querySelectorAll: (selector: string) => Iterable<PageElement>;
 	focus: (options: { preventScroll: boolean }) => void;
@@ -96,20 +94,7 @@ export type Send = (requests: Request[], reply: (message: Message) => void) => v
 
 type Dispatch = (message: Message) => void;
 
-interface Held {
-	control: string;
-	at: number;
-}
-
-interface Caret {
-	start: number;
-	end: number;
-	direction: Direction;
-	top: number;
-}
-
 export interface Clock {
-	now: () => number;
 	later?: (ms: number, run: () => void) => void;
 }
 
@@ -157,34 +142,7 @@ function typedFields(within: PageElement): [string, string][] {
 	});
 }
 
-const controls = "button, input, textarea";
 const settled = 60_000;
-
-function controlOf(element: PageElement): string {
-	return `${element.tagName} ${element.getAttribute("name") ?? element.getAttribute("aria-label") ?? element.textContent ?? ""}`;
-}
-
-function sameControls(root: PageRoot, control: string): PageElement[] {
-	return [...root.querySelectorAll(controls)].filter((each) => controlOf(each) === control);
-}
-
-function heldBy(root: PageRoot, element: PageElement | null): Held | undefined {
-	if (element === null) {
-		return undefined;
-	}
-	const control = controlOf(element);
-	const at = sameControls(root, control).indexOf(element);
-	return at < 0 ? undefined : { control, at };
-}
-
-function caretIn(element: PageElement | null): Caret | undefined {
-	const start = element?.selectionStart;
-	const end = element?.selectionEnd;
-	if (element === null || typeof start !== "number" || typeof end !== "number") {
-		return undefined;
-	}
-	return { start, end, direction: element.selectionDirection ?? "none", top: element.scrollTop };
-}
 
 function grow(field: PageElement): void {
 	if (field.style !== undefined && field.value === "") {
@@ -254,159 +212,304 @@ function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispat
 	}
 }
 
-function build(page: PageDocument, node: Node, dispatch: Dispatch, form: Around): PageElement {
-	const made = svgTags.has(node.tag) && page.createElementNS !== undefined ? page.createElementNS(svgSpace, node.tag) : page.createElement(node.tag);
-	for (const [name, value] of Object.entries(node.attrs)) {
-		made.setAttribute(name, value);
+const drawnAs = new WeakMap<object, Node | string>();
+const formOf = new WeakMap<object, Around>();
+const listening = new WeakMap<object, Set<string>>();
+const entered = new WeakMap<object, string>();
+
+interface Patching {
+	page: PageDocument;
+	dispatch: Dispatch;
+	cleared: string | undefined;
+	grown: PageElement[];
+	fresh: PageElement[];
+}
+
+function nodeOf(made: PageElement): Node | undefined {
+	const found = drawnAs.get(made);
+	return typeof found === "string" ? undefined : found;
+}
+
+function fieldValue(node: Node): string | undefined {
+	if (node.tag === "textarea") {
+		return node.children.filter((child): child is string => typeof child === "string").join("");
 	}
-	const { click, clickAt, menu, drag, drops, submit, input, keys } = node;
-	const ownForm: Around = submit === undefined ? form : { ...form, submit: () => made.requestSubmit?.() };
-	if (click !== undefined) {
-		const onlySelf = node.attrs["data-self-click"] === "true";
-		made.addEventListener("click", (event) => {
-			if (!onlySelf || event.target === made) {
-				dispatch(click);
+	return node.tag === "input" ? node.attrs["value"] : undefined;
+}
+
+function listen(made: PageElement, type: Parameters<PageElement["addEventListener"]>[0], run: (node: Node, event: PageEvent) => void): void {
+	const types = listening.get(made) ?? new Set<string>();
+	listening.set(made, types);
+	if (types.has(type)) {
+		return;
+	}
+	types.add(type);
+	made.addEventListener(type, (event) => {
+		const node = nodeOf(made);
+		if (node !== undefined) {
+			run(node, event);
+		}
+	});
+}
+
+function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
+	const form = (): Around => formOf.get(made) ?? { submit: () => undefined, drag: { current: undefined } };
+	if (node.click !== undefined || node.clickAt !== undefined) {
+		listen(made, "click", (now, event) => {
+			if (now.click !== undefined && (now.attrs["data-self-click"] !== "true" || event.target === made)) {
+				dispatch(now.click);
+			}
+			if (now.clickAt !== undefined) {
+				const box = made.getBoundingClientRect?.();
+				dispatch(now.clickAt({ x: box?.left ?? 0, y: box?.bottom ?? 0 }));
 			}
 		});
 	}
-	if (clickAt !== undefined) {
-		made.addEventListener("click", () => {
-			const box = made.getBoundingClientRect?.();
-			dispatch(clickAt({ x: box?.left ?? 0, y: box?.bottom ?? 0 }));
+	if (node.menu !== undefined) {
+		listen(made, "contextmenu", (now, event) => {
+			if (now.menu !== undefined) {
+				event.preventDefault();
+				dispatch(now.menu({ x: event.clientX ?? 0, y: event.clientY ?? 0 }));
+			}
 		});
 	}
-	if (menu !== undefined) {
-		made.addEventListener("contextmenu", (event) => {
-			event.preventDefault();
-			dispatch(menu({ x: event.clientX ?? 0, y: event.clientY ?? 0 }));
-		});
-	}
-	if (drag !== undefined) {
-		made.addEventListener("dragstart", (event) => {
-			form.drag.current = drag;
-			if (event.dataTransfer !== undefined && event.dataTransfer !== null) {
+	if (node.drag !== undefined) {
+		listen(made, "dragstart", (now, event) => {
+			form().drag.current = now.drag;
+			if (now.drag !== undefined && event.dataTransfer !== undefined && event.dataTransfer !== null) {
 				event.dataTransfer.effectAllowed = "move";
 				event.dataTransfer.setData("text/plain", "chat");
 			}
 		});
-		made.addEventListener("dragend", () => {
-			form.drag.current = undefined;
+		listen(made, "dragend", () => {
+			form().drag.current = undefined;
 		});
 	}
-	if (drops !== undefined) {
-		made.addEventListener("dragover", (event) => {
-			const held = form.drag.current;
-			if (held !== undefined && drops(held) !== undefined) {
+	if (node.drops !== undefined) {
+		listen(made, "dragover", (now, event) => {
+			const held = form().drag.current;
+			if (held !== undefined && now.drops?.(held) !== undefined) {
 				event.preventDefault();
 				made.setAttribute("data-drop", "over");
 			}
 		});
-		made.addEventListener("dragleave", () => {
+		listen(made, "dragleave", () => {
 			made.setAttribute("data-drop", "off");
 		});
-		made.addEventListener("drop", (event) => {
-			const held = form.drag.current;
-			const dropped = held === undefined ? undefined : drops(held);
-			form.drag.current = undefined;
+		listen(made, "drop", (now, event) => {
+			const held = form().drag.current;
+			const dropped = held === undefined ? undefined : now.drops?.(held);
+			form().drag.current = undefined;
+			made.setAttribute("data-drop", "off");
 			if (dropped !== undefined) {
 				event.preventDefault();
 				dispatch(dropped);
 			}
 		});
 	}
-	if (submit !== undefined) {
-		made.addEventListener("submit", (event) => {
+	if (node.submit !== undefined) {
+		listen(made, "submit", (now, event) => {
 			event.preventDefault();
-			dispatch(submit(Object.fromEntries(typedFields(made))));
-		});
-	}
-	const changed = (): void => {
-		if (input !== undefined) {
-			dispatch(input(made.value ?? ""));
-		}
-	};
-	if (input !== undefined) {
-		made.addEventListener("input", changed);
-	}
-	if (node.attrs["data-grow"] === "true") {
-		made.addEventListener("input", () => {
-			grow(made);
-		});
-	}
-	if (keys !== undefined) {
-		made.addEventListener("keydown", (event) => {
-			const name = keyName(event);
-			const key = name === undefined ? undefined : (keys[name] ?? (name === "Meta+Enter" ? keys["Enter"] : undefined));
-			if (key !== undefined) {
-				pressed(made, key, event, dispatch, ownForm.submit, changed);
+			if (now.submit !== undefined) {
+				dispatch(now.submit(Object.fromEntries(typedFields(made))));
 			}
 		});
 	}
-	made.append(...node.children.map((child) => (typeof child === "string" ? page.createTextNode(child) : build(page, child, dispatch, ownForm))));
+	if (node.input !== undefined || node.attrs["data-grow"] === "true") {
+		listen(made, "input", (now) => {
+			if (now.input !== undefined) {
+				dispatch(now.input(made.value ?? ""));
+			}
+			if (now.attrs["data-grow"] === "true") {
+				grow(made);
+			}
+		});
+	}
+	if (node.keys !== undefined) {
+		listen(made, "keydown", (now, event) => {
+			const name = keyName(event);
+			const keys = now.keys;
+			const key = name === undefined || keys === undefined ? undefined : (keys[name] ?? (name === "Meta+Enter" ? keys["Enter"] : undefined));
+			if (key !== undefined) {
+				pressed(made, key, event, dispatch, () => {
+					form().submit();
+				}, () => {
+					if (now.input !== undefined) {
+						dispatch(now.input(made.value ?? ""));
+					}
+				});
+			}
+		});
+	}
+}
+
+function formFor(made: PageElement, node: Node, form: Around): Around {
+	return node.submit === undefined ? form : { ...form, submit: () => made.requestSubmit?.() };
+}
+
+function create(node: Node, at: Patching, form: Around): PageElement {
+	const made = svgTags.has(node.tag) && at.page.createElementNS !== undefined ? at.page.createElementNS(svgSpace, node.tag) : at.page.createElement(node.tag);
+	for (const [name, value] of Object.entries(node.attrs)) {
+		made.setAttribute(name, value);
+	}
+	drawnAs.set(made, node);
+	formOf.set(made, form);
+	wire(made, node, at.dispatch);
+	const own = formFor(made, node, form);
+	for (const child of node.children) {
+		made.append(typeof child === "string" ? text(child, at) : create(child, at, own));
+	}
+	if (node.attrs["data-grow"] === "true") {
+		at.fresh.push(made);
+	}
 	return made;
 }
 
-function continueEntrances(root: PageRoot, seen: Map<string, number>, clock: Clock, quiet: boolean): void {
-	const now = clock.now();
-	const live = new Set<string>();
-	for (const each of root.querySelectorAll("[data-enter]")) {
-		const key = each.getAttribute("data-enter") ?? "";
-		live.add(key);
-		if (!seen.has(key)) {
-			seen.set(key, quiet ? now - settled : now);
-		}
-		const since = seen.get(key) ?? now;
-		const delay = Number(each.getAttribute("data-enter-delay") ?? "0");
-		if (each.style !== undefined) {
-			each.style.animationDelay = `${String(delay - (now - since))}ms`;
+function text(words: string, at: Patching): PageText {
+	const made = at.page.createTextNode(words);
+	drawnAs.set(made, words);
+	return made;
+}
+
+function sameKind(live: PageChild, next: Node | string): boolean {
+	const was = drawnAs.get(live);
+	if (was === undefined) {
+		return false;
+	}
+	if (typeof was === "string" || typeof next === "string") {
+		return typeof was === "string" && typeof next === "string";
+	}
+	const enterWas = was.attrs["data-enter"];
+	const enterNow = next.attrs["data-enter"];
+	const reEnters = enterWas !== undefined && enterNow !== undefined && enterWas !== enterNow;
+	return was.tag === next.tag && was.key === next.key && was.attrs["name"] === next.attrs["name"] && !reEnters;
+}
+
+function patchChildren(parent: PageElement, next: (Node | string)[], at: Patching, form: Around): void {
+	const live = Array.from(parent.childNodes);
+	const keyed = new Map<string, PageChild>();
+	const loose: (PageChild | undefined)[] = [];
+	for (const each of live) {
+		const was = drawnAs.get(each);
+		const key = was === undefined || typeof was === "string" ? undefined : was.key;
+		if (key === undefined) {
+			loose.push(each);
+		} else {
+			keyed.set(key, each);
 		}
 	}
-	for (const key of [...seen.keys()]) {
-		if (!live.has(key)) {
-			seen.delete(key);
+	let cursor = 0;
+	const placed = next.map((child): PageChild => {
+		const key = typeof child === "string" ? undefined : child.key;
+		let reuse: PageChild | undefined;
+		if (key !== undefined) {
+			const found = keyed.get(key);
+			if (found !== undefined && sameKind(found, child)) {
+				reuse = found;
+				keyed.delete(key);
+			}
+		} else {
+			for (let look = cursor; look < loose.length; look++) {
+				const candidate = loose[look];
+				if (candidate !== undefined && sameKind(candidate, child)) {
+					reuse = candidate;
+					loose[look] = undefined;
+					cursor = look + 1;
+					break;
+				}
+			}
+		}
+		if (typeof child === "string") {
+			if (reuse === undefined) {
+				return text(child, at);
+			}
+			if (drawnAs.get(reuse) !== child) {
+				(reuse as PageText).data = child;
+				drawnAs.set(reuse, child);
+			}
+			return reuse;
+		}
+		if (reuse === undefined) {
+			return create(child, at, form);
+		}
+		patch(reuse as PageElement, child, at, form);
+		return reuse;
+	});
+	const kept = new Set(placed);
+	for (const each of live) {
+		if (!kept.has(each)) {
+			parent.removeChild(each);
+		}
+	}
+	placed.forEach((child, index) => {
+		const there = parent.childNodes[index] ?? null;
+		if (there !== child) {
+			parent.insertBefore(child, there);
+		}
+	});
+}
+
+function patch(made: PageElement, next: Node, at: Patching, form: Around): void {
+	const was = nodeOf(made);
+	if (was === next) {
+		return;
+	}
+	const before = was?.attrs ?? {};
+	for (const [name, value] of Object.entries(next.attrs)) {
+		if (before[name] !== value) {
+			made.setAttribute(name, value);
+		}
+	}
+	for (const name of Object.keys(before)) {
+		if (!(name in next.attrs)) {
+			made.removeAttribute(name);
+			if (name === "data-enter") {
+				entered.delete(made);
+			}
+		}
+	}
+	drawnAs.set(made, next);
+	formOf.set(made, form);
+	wire(made, next, at.dispatch);
+	if (next.tag === "textarea" || next.tag === "input") {
+		const name = next.attrs["name"];
+		if (name !== undefined && name === at.cleared) {
+			made.value = fieldValue(next) ?? "";
+			at.grown.push(made);
+		}
+		if (next.tag === "textarea") {
+			return;
+		}
+	}
+	patchChildren(made, next.children, at, formFor(made, next, form));
+}
+
+function startEntrances(root: PageRoot, quiet: boolean): void {
+	for (const each of root.querySelectorAll("[data-enter]")) {
+		const key = each.getAttribute("data-enter") ?? "";
+		if (entered.get(each) === key) {
+			continue;
+		}
+		entered.set(each, key);
+		const delay = Number(each.getAttribute("data-enter-delay") ?? "0");
+		if (each.style !== undefined) {
+			each.style.animationDelay = `${String(quiet ? delay - settled : delay)}ms`;
 		}
 	}
 }
 
-function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, owed: Held | undefined, seen: Map<string, number>, clock: Clock, drag: Around["drag"]): Held | undefined {
-	const scrolled = [...root.querySelectorAll("[id]")].map((each): [string, number] => [each.id, each.scrollTop]);
-	const typed = typedFields(root);
-	const active = root.ownerDocument.activeElement;
-	const mine = heldBy(root, active);
-	const held = mine ?? owed;
-	const caret = mine === undefined ? undefined : caretIn(active);
-	const cleared = message === undefined ? undefined : clearedBy(message);
-	root.replaceChildren(build(root.ownerDocument, view(now), dispatch, { submit: () => undefined, drag }));
-	for (const [id, top] of scrolled) {
-		const found = root.querySelector(`[id="${id}"]`);
-		if (found !== null) {
-			found.scrollTop = top;
-		}
+function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"]): void {
+	const at: Patching = { page: root.ownerDocument, dispatch, cleared: message === undefined ? undefined : clearedBy(message), grown: [], fresh: [] };
+	patchChildren(root, [view(now)], at, { submit: () => undefined, drag });
+	for (const field of at.grown) {
+		grow(field);
 	}
-	const restored = new Set<string>();
-	for (const [name, value] of typed) {
-		const found = root.querySelector(`[name="${name}"]`);
-		if (found !== null && name !== cleared) {
-			found.value = value;
-			grow(found);
-			restored.add(name);
-		}
+	for (const field of at.fresh) {
+		const end = field.value?.length ?? 0;
+		field.setSelectionRange?.(end, end, "none");
+		grow(field);
 	}
-	for (const field of root.querySelectorAll('[data-grow="true"]')) {
-		if (!restored.has(field.getAttribute("name") ?? "")) {
-			const end = field.value?.length ?? 0;
-			field.setSelectionRange?.(end, end, "none");
-			grow(field);
-		}
-	}
-	continueEntrances(root, seen, clock, message?.kind === "command");
-	const regained = held === undefined ? undefined : sameControls(root, held.control)[held.at];
-	regained?.focus({ preventScroll: true });
-	if (regained !== undefined && caret !== undefined) {
-		regained.setSelectionRange?.(caret.start, caret.end, caret.direction);
-		regained.scrollTop = caret.top;
-	}
-	const stillOwed = regained !== undefined && regained.getAttribute("disabled") !== null ? held : undefined;
+	startEntrances(root, message?.kind === "command");
 	const focusQuestion = (): void => {
 		root.querySelector('[name="question"]')?.focus({ preventScroll: true });
 	};
@@ -422,20 +525,20 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "open":
 			root.querySelector('.cite[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
 			root.querySelector(".back")?.focus({ preventScroll: true });
-			return undefined;
+			return;
 		case "source":
 			root.querySelector(".row.marked")?.scrollIntoView({ block: "center" });
-			return stillOwed;
+			return;
 		case "search":
 		case "making":
 		case "menu":
 			root.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
-			return undefined;
+			return;
 		case "rename-start": {
 			const field = root.querySelector('[name="rename"]');
 			field?.focus({ preventScroll: true });
 			field?.setSelectionRange?.(0, field.value?.length ?? 0, "none");
-			return undefined;
+			return;
 		}
 		case "command": {
 			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
@@ -444,11 +547,11 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			} else {
 				focusQuestion();
 			}
-			return undefined;
+			return;
 		}
 		case "choose":
 			focusWhatOpened(false);
-			return undefined;
+			return;
 		case "listen":
 		case "unlisten":
 		case "fresh":
@@ -456,40 +559,35 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "chat":
 		case "tab":
 			focusQuestion();
-			return undefined;
+			return;
 		case "review": {
 			if (["started", "graded", "next", "begin"].includes(message.message.kind)) {
 				root.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
 			}
-			return undefined;
+			return;
 		}
 		case "ask":
 		case "asked":
 		case "shown":
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "nearest" });
-			return stillOwed;
+			return;
 		case "back": {
 			const returnTo = root.querySelector("[data-return]");
 			returnTo?.focus({ preventScroll: true });
 			returnTo?.scrollIntoView({ block: "center" });
-			return undefined;
+			return;
 		}
 		default:
-			return stillOwed;
+			return;
 	}
 }
 
-const releaseWait = 50;
-
-export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Date.now() }, drops?: Drops): Dispatch {
+export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops): Dispatch {
 	let now = opening;
 	let drawn = opening;
 	const drag: Around["drag"] = { current: undefined };
-	let owed: Held | undefined;
-	let pressing = false;
-	let waiting: { message: Message | undefined } | undefined;
-	const seen = new Map<string, number>();
 	let spokenOver = "";
+	let owed: PageElement | undefined;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
 		const before = drawn;
@@ -497,7 +595,15 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 		const slides = message !== undefined && message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
 		const page = root.ownerDocument;
 		const paint = (): void => {
-			owed = draw(root, now, dispatch, message, owed, seen, clock, drag);
+			const held = page.activeElement;
+			draw(root, now, dispatch, message, drag);
+			if (owed?.getAttribute("disabled") === null) {
+				const back = owed;
+				owed = undefined;
+				back.focus({ preventScroll: true });
+			} else if (held?.getAttribute("disabled") !== null && held !== null) {
+				owed = held;
+			}
 		};
 		if (slides && page.startViewTransition !== undefined) {
 			page.startViewTransition(paint);
@@ -537,14 +643,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			const previous = now;
 			now = step.workspace;
 			const dictationEnded = takesWords(previous) && now.voice?.phase !== previous.voice?.phase;
-			if (pressing) {
-				waiting = { message };
-			} else {
-				redraw(dispatch, message);
-				const shown = dictationEnded ? questionField()?.value : undefined;
-				if (shown !== undefined) {
-					now = update(now, { kind: "draft", question: shown }).workspace;
-				}
+			redraw(dispatch, message);
+			const shown = dictationEnded ? questionField()?.value : undefined;
+			if (shown !== undefined) {
+				now = update(now, { kind: "draft", question: shown }).workspace;
 			}
 		}
 		if (message.kind === "copied" && message.ok) {
@@ -564,15 +666,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			dispatch(shown(event.matches));
 		});
 	}
-	const release = (): void => {
-		pressing = false;
-		const owedDraw = waiting;
-		waiting = undefined;
-		if (owedDraw !== undefined && now !== drawn) {
-			redraw(dispatch, owedDraw.message);
-		}
-	};
-	owed = draw(root, now, dispatch, undefined, owed, seen, clock, drag);
+	draw(root, now, dispatch, undefined, drag);
 	const carriesFiles = (event: PageEvent): boolean => event.dataTransfer?.types.includes("Files") === true;
 	root.addEventListener("dragenter", (event) => {
 		if (carriesFiles(event)) {
@@ -599,26 +693,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = { now: () => Da
 			dispatch({ kind: "drop", paths: drops?.pathsOf(event.dataTransfer?.files) ?? [] });
 		}
 	});
-	root.addEventListener("mousedown", (event) => {
-		if ((event.button ?? 0) === 0) {
-			pressing = true;
-		}
-	});
-	root.addEventListener("mouseup", () => {
-		if (pressing) {
-			setTimeout(release, releaseWait);
-		}
-	});
-	root.addEventListener("click", () => {
-		if (pressing) {
-			release();
-		}
-	});
-	root.addEventListener("dragend", release);
 	root.addEventListener("pointerover", (event) => {
 		placePreview(event.target);
 	});
 	root.addEventListener("focusin", (event) => {
+		owed = undefined;
 		placePreview(event.target);
 	});
 	send([{ call: "listClasses" }, { call: "status" }, { call: "look" }], dispatch);
