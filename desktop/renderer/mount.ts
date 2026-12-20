@@ -587,7 +587,6 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let drawn = opening;
 	const drag: Around["drag"] = { current: undefined };
 	let spokenOver = "";
-	// Chrome takes focus off a control once it is disabled, and nothing else gives it back when the control returns.
 	let owed: PageElement | undefined;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
@@ -598,11 +597,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const paint = (): void => {
 			const held = page.activeElement;
 			draw(root, now, dispatch, message, drag);
-			if (owed !== undefined && owed.getAttribute("disabled") === null) {
+			if (owed?.getAttribute("disabled") === null) {
 				const back = owed;
 				owed = undefined;
 				back.focus({ preventScroll: true });
-			} else if (held !== null && held.getAttribute("disabled") !== null) {
+			} else if (held?.getAttribute("disabled") !== null && held !== null) {
 				owed = held;
 			}
 		};
