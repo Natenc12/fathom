@@ -116,7 +116,7 @@ class TestRealFile:
         assert load_questions(REAL_EVAL_FILE, suite="regression") == []
 
     def test_file_order_is_preserved(self):
-        """Report order must be reproducible across runs, or two spike reports can't be diffed."""
+        """Questions load in file order, so any recording or report over them is the same every run."""
         assert [q.id for q in load_questions(REAL_EVAL_FILE)] == [f"q{n:03d}" for n in range(1, 15)]
 
 
@@ -276,8 +276,7 @@ class TestNonStringExpectation:
 
     `expectation not in EXPECTATIONS` hashes against a frozenset, so a JSON array or object here
     raised `TypeError: unhashable type` — escaping the documented `ValueError` that names file,
-    line and id. It mattered downstream: a runner that caught only `(OSError, ValueError)`
-    at load time would show a raw traceback instead of its setup-failed message.
+    line and id.
     """
 
     @pytest.mark.parametrize("bad", [[], {}, ["answer"], {"v": "answer"}])
