@@ -2589,46 +2589,237 @@ mark {
 	color: var(--t3);
 }
 
-.guide-card .guide-thread {
-	border-left: 1px solid var(--ln);
-	padding-left: 14px;
+.track {
+	margin: 0;
+	padding: 0 0 0 36px;
+	list-style: none;
 }
 
-.guide-card .pips {
+.track-step {
+	position: relative;
+	padding-bottom: 20px;
+}
+
+.track-step:last-child {
+	padding-bottom: 0;
+}
+
+.track-dot {
+	position: absolute;
+	left: -36px;
+	top: 0;
+	z-index: 1;
+	display: grid;
+	place-items: center;
+	box-sizing: border-box;
+	width: 20px;
+	height: 20px;
+	margin-left: 8px;
+	border-radius: 999px;
+	font-size: 11px;
+	line-height: 1;
+	font-weight: 600;
+}
+
+.track-step.done .track-dot {
+	background: light-dark(rgb(226, 238, 231), rgba(115, 196, 185, 0.16));
+	color: light-dark(rgb(45, 106, 79), #73c4b9);
+}
+
+.track-step.current .track-dot,
+.track-step.shown .track-dot {
+	background: var(--t1);
+	color: var(--bg);
+}
+
+.track-step.hidden .track-dot,
+.track-step.answer .track-dot {
+	border: 1px solid var(--ln-strong);
+	color: var(--t3);
+}
+
+.track-step::before {
+	content: "";
+	position: absolute;
+	left: -19px;
+	top: 20px;
+	bottom: 0;
+	border-left: 2px solid var(--t1);
+}
+
+.track-step[data-line="dashed"]::before {
+	border-left: 2px dashed light-dark(rgba(28, 28, 24, 0.18), rgba(255, 255, 245, 0.18));
+}
+
+.track-step[data-line="none"]::before {
+	display: none;
+}
+
+.track-step.current {
+	padding-bottom: 4px;
+}
+
+.track-step.current::before {
+	top: 39px;
+}
+
+.guide-past .guide-step {
+	margin: 0;
+	font-size: 13px;
+	line-height: 20px;
+	color: var(--t3);
+}
+
+.guide-past .guide-said {
+	margin: 2px 0 0;
+	font-size: 14px;
+	line-height: 22px;
+	font-weight: 500;
+	color: var(--t1);
+}
+
+.guide-panel {
+	margin: -4px 0 0 -12px;
+	padding: 14px 16px 12px;
+	border-radius: 14px;
+	background: light-dark(rgb(239, 239, 235), #2a2a28);
+}
+
+.guide-head {
 	display: flex;
-	gap: 4px;
-	margin: 0 0 10px;
-}
-
-.guide-card .pips i {
-	width: 18px;
-	height: 3px;
-	border-radius: 2px;
-	background: var(--ln);
-}
-
-.guide-card .pips i.on {
-	background: var(--ac);
-}
-
-.guide-card .guide-past {
-	margin-bottom: 14px;
-}
-
-.guide-card .guide-past .choice {
-	opacity: 0.55;
-	pointer-events: none;
-}
-
-.guide-card .guide-past .choice.picked {
-	opacity: 1;
-	border-color: var(--ac);
+	align-items: center;
+	gap: 12px;
 }
 
 .guide-card .guide-question {
-	margin: 10px 0 8px;
-	font-weight: 500;
+	margin: 0;
+	font-size: 20px;
+	line-height: 30px;
+	font-weight: 600;
+	letter-spacing: -0.01em;
 	color: var(--t1);
+}
+
+.guide-panel .hint {
+	margin: 4px 0 0;
+	font-size: 15px;
+	line-height: 24px;
+	color: var(--t2);
+}
+
+.how {
+	display: flex;
+	gap: 2px;
+	margin-left: auto;
+	padding: 2px;
+	border-radius: 9px;
+	background: var(--hv);
+}
+
+.how button {
+	display: inline-grid;
+	place-items: center;
+	width: 30px;
+	height: 26px;
+	border-radius: 7px;
+	color: var(--t2);
+}
+
+.how button.on {
+	background: var(--sf);
+	color: var(--t1);
+	box-shadow: 0 1px 2px rgba(20, 20, 15, 0.14);
+}
+
+.how [data-tip]::after {
+	top: auto;
+	bottom: calc(100% + 6px);
+}
+
+.guide-panel .choices {
+	flex-direction: column;
+	flex-wrap: nowrap;
+	align-items: stretch;
+	gap: 8px;
+	margin: 14px 0 0;
+}
+
+.guide-panel .choice {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 44px;
+	padding: 0 14px;
+	border-radius: 10px;
+	font-size: 15px;
+	font-weight: 500;
+}
+
+.guide-panel .choice kbd {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 22px;
+	height: 22px;
+	border-radius: 6px;
+	background: var(--hv);
+	color: var(--t2);
+	font: 600 12px/1 var(--font);
+}
+
+.guide-free {
+	position: relative;
+	margin-top: 14px;
+}
+
+.guide-free textarea {
+	box-sizing: border-box;
+	width: 100%;
+	height: 96px;
+	padding: 12px 46px 12px 14px;
+	border: 1px solid var(--ln-strong);
+	border-radius: 10px;
+	background: var(--sf);
+	color: var(--t1);
+	font: 15px/24px var(--font);
+	resize: none;
+}
+
+.guide-send {
+	position: absolute;
+	right: 6px;
+	bottom: 6px;
+	display: grid;
+	place-items: center;
+	width: 32px;
+	height: 32px;
+	border-radius: 8px;
+	color: light-dark(rgb(176, 176, 169), #6c6c65);
+}
+
+.guide-free:has(textarea:not(:placeholder-shown)) .guide-send:not(:disabled) {
+	color: var(--t1);
+}
+
+.guide-acts {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	margin: 10px 0 0 -8px;
+}
+
+.guide-acts .guide-act {
+	height: 32px;
+	padding: 0 8px;
+	border-radius: 999px;
+	font-size: 14px;
+	font-weight: 500;
+	color: var(--t2);
+}
+
+.guide-acts .guide-act.quiet {
+	margin-left: auto;
+	font-weight: 400;
 }
 
 .choices {
@@ -2660,10 +2851,6 @@ mark {
 	background: var(--pz);
 }
 
-.choice.aside {
-	color: var(--t2);
-}
-
 .choice:disabled {
 	opacity: 0.6;
 }
@@ -2676,6 +2863,7 @@ mark {
 	margin-left: auto;
 }
 
+.guide-acts .guide-act:disabled,
 .acts .guide-act:disabled,
 .acts .guide-through:disabled {
 	opacity: 0.5;
