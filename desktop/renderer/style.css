@@ -816,8 +816,7 @@ kbd {
 }
 
 .cite[aria-pressed="true"],
-.source-card[aria-pressed="true"] .src-tag,
-.src-tag[data-open] {
+.source-card[aria-pressed="true"] .src-tag {
 	background: var(--tag-on-bg);
 	color: var(--tag-on-text);
 	font-weight: 600;
@@ -1027,7 +1026,8 @@ kbd {
 }
 
 .source-card[aria-pressed="true"] {
-	background: var(--hv);
+	border-color: transparent;
+	background: light-dark(rgba(28, 28, 24, 0.07), rgba(255, 255, 245, 0.09));
 }
 
 .source-card .label b {
@@ -3938,10 +3938,4 @@ button.page-tile:hover {
 	font-size: 11px;
 	color: var(--t3);
 	white-space: nowrap;
-}
-
-.source-head .src-tag {
-	flex: none;
-	align-self: flex-start;
-	margin-top: 2px;
 }
