@@ -4,8 +4,7 @@ Two halves, matching the loader's two opposite obligations (ADR 0021 §5):
 
   - `TestRealFile` - the SHIPPED `eval/questions.jsonl` loads, and loads correctly. This suite
     deliberately reads the real artifact rather than only fixtures: the file is hand-edited
-    infrastructure that gates the whole spike slate, so a typo in it is a real defect and the
-    only place it can be caught is here.
+    eval input, so a typo in it is a real defect and the only place it can be caught is here.
   - `TestMalformed` / `TestForwardCompatibility` - what must fail loudly, and what must NOT.
 """
 
@@ -117,7 +116,7 @@ class TestRealFile:
         assert load_questions(REAL_EVAL_FILE, suite="regression") == []
 
     def test_file_order_is_preserved(self):
-        """Report order must be reproducible across runs, or two spike reports can't be diffed."""
+        """Questions load in file order, so any recording or report over them repeats every run."""
         assert [q.id for q in load_questions(REAL_EVAL_FILE)] == [f"q{n:03d}" for n in range(1, 15)]
 
 
@@ -277,8 +276,7 @@ class TestNonStringExpectation:
 
     `expectation not in EXPECTATIONS` hashes against a frozenset, so a JSON array or object here
     raised `TypeError: unhashable type` — escaping the documented `ValueError` that names file,
-    line and id. It mattered downstream: `ask_smoke._load` catches only `(OSError, ValueError)`,
-    so the runner showed a raw traceback instead of its `SETUP FAILED` message.
+    line and id.
     """
 
     @pytest.mark.parametrize("bad", [[], {}, ["answer"], {"v": "answer"}])

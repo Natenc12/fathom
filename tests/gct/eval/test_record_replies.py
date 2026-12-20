@@ -35,20 +35,6 @@ def replies(tmp_path, monkeypatch):
     return tmp_path / "replies"
 
 
-class StopsAfter(StandInGeneration):
-    def __init__(self, calls: int, stop: BaseException) -> None:
-        self.left = calls
-        self.stop = stop
-        self.calls = 0
-
-    def generate(self, messages):
-        if self.left == 0:
-            raise self.stop
-        self.left -= 1
-        self.calls += 1
-        return super().generate(messages)
-
-
 def fake_claude_program(tmp_path: Path, logged_in: bool | str) -> str:
     """Prints what `claude auth status` prints: JSON with a `loggedIn` field, by default."""
     program = tmp_path / "claude"
