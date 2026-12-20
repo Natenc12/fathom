@@ -16,6 +16,10 @@
 	--ac-fill: #2f6f68;
 	--on-ac: #ffffff;
 	--ac-tint: color-mix(in srgb, var(--ac) 12%, transparent);
+	--tag-text: light-dark(#56564f, #bdbdb7);
+	--tag-bg: light-dark(rgba(28, 28, 24, 0.08), rgba(255, 255, 245, 0.1));
+	--tag-on-text: light-dark(#1c1c1a, #ececea);
+	--tag-on-bg: light-dark(#d6d6d0, rgba(255, 255, 245, 0.22));
 	--ev: light-dark(#b07610, #e6b84f);
 	--hl: light-dark(rgba(232, 183, 60, 0.28), rgba(230, 184, 79, 0.18));
 	--ok: light-dark(#2f6f68, #73c4b9);
@@ -780,33 +784,43 @@ kbd {
 	display: inline-block;
 }
 
-.cite {
+.cite,
+.src-tag {
 	position: relative;
 	display: inline-grid;
 	place-items: center;
-	min-width: 19px;
-	height: 19px;
-	padding: 0 5px;
-	margin: 0 1px;
-	border-radius: 6px;
-	vertical-align: 2px;
-	background: var(--ac-tint);
-	color: var(--ac-text);
-	font: 600 11px/1 var(--font);
+	min-width: 15px;
+	height: 15px;
+	padding: 0 4px;
+	border-radius: 4px;
+	background: var(--tag-bg);
+	color: var(--tag-text);
+	font: 500 10.5px/1 var(--font);
 	font-variant-numeric: tabular-nums;
 	transition: background-color var(--fast) ease, color var(--fast) ease;
+}
+
+.cite {
+	margin: 0 1px 0 3px;
+	vertical-align: 3px;
 }
 
 .cite::before {
 	content: "";
 	position: absolute;
-	inset: -3px -2px;
+	inset: -5px -3px;
 }
 
-.cite:hover,
-.cite[aria-pressed="true"] {
-	background: var(--ac-fill);
-	color: var(--on-ac);
+.cite:hover {
+	background: color-mix(in srgb, var(--tag-text) 18%, transparent);
+}
+
+.cite[aria-pressed="true"],
+.source-card[aria-pressed="true"] .src-tag,
+.src-tag[data-open] {
+	background: var(--tag-on-bg);
+	color: var(--tag-on-text);
+	font-weight: 600;
 }
 
 .preview {
@@ -1007,13 +1021,13 @@ kbd {
 }
 
 .source-card:hover {
-	border-color: color-mix(in srgb, var(--ac) 40%, var(--ln));
+	border-color: var(--ln-strong);
 	transform: translateY(var(--lift-small));
 	box-shadow: 0 4px 12px -6px rgba(20, 20, 15, 0.25);
 }
 
 .source-card[aria-pressed="true"] {
-	border-color: var(--ac);
+	background: var(--hv);
 }
 
 .source-card .label b {
@@ -3924,4 +3938,10 @@ button.page-tile:hover {
 	font-size: 11px;
 	color: var(--t3);
 	white-space: nowrap;
+}
+
+.source-head .src-tag {
+	flex: none;
+	align-self: flex-start;
+	margin-top: 2px;
 }

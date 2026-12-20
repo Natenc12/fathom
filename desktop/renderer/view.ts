@@ -1657,6 +1657,7 @@ function evidence(reading: NonNullable<Workspace["reading"]>): Node {
 			h(
 				"div",
 				{ class: "source-head" },
+				h("span", { class: "src-tag", "data-open": "" }, String(citation.number)),
 				h("div", { class: "source-name" }, h("b", { class: "source-title" }, citation.file), h("small", { class: source?.shown === "source" ? "where" : "place" }, placeOf(citation, source))),
 				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
