@@ -12,7 +12,6 @@ from __future__ import annotations
 import itertools
 import json
 import sqlite3
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -37,7 +36,6 @@ LECTURE = [
 NOTES = ["Lecture 5: Spillways", "A spillway passes flood water around a dam."]
 HYDROLOGY = {"class": "Hydrology"}
 Reply = dict[str, object]
-Ask = Callable[..., tuple[list[Reply], Reply]]
 
 
 def pdf_of_pages(path: Path, pages: list[list[str]]) -> Path:

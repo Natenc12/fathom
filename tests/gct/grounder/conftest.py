@@ -1,12 +1,12 @@
 """Fixtures for the grounder suite (issue #6).
 
-The whole suite is PURE: no DB, no network, no paid provider - so it carries neither the `db`
-nor the `live` marker (tests/conftest.py derives `db` from its fixture; `live` is for the paid
-tests arriving with #8). The Grounder's only outside edge is `Generation.generate`, and a stub
-is not a weaker test here: the box's entire job is deciding what to trust about the text that
-comes back, so SCRIPTING that text is how you reach every branch deterministically. A real model
-would make the suite slow, paid, and flaky, and would still never reliably produce a dangling
-`[S5]` on demand.
+The whole suite is PURE: no DB, no network, no paid provider - so it carries no `live`
+marker (tests/conftest.py derives `live` from the `live_*` fixtures a test requests). The
+Grounder's only outside edge is `Generation.generate`, and a stub is not a weaker test here:
+the box's entire job is deciding what to trust about the text that comes back, so SCRIPTING
+that text is how you reach every branch deterministically. A real model would make the
+suite slow, paid, and flaky, and would still never reliably produce a dangling `[S5]` on
+demand.
 
   - `ScriptedGeneration` / `scripted` - a `Generation`-shaped stub that hands back queued
     replies in order and RAISES any exception left in the queue, which is what makes the shared

@@ -4,8 +4,7 @@ Two halves, matching the loader's two opposite obligations (ADR 0021 §5):
 
   - `TestRealFile` - the SHIPPED `eval/questions.jsonl` loads, and loads correctly. This suite
     deliberately reads the real artifact rather than only fixtures: the file is hand-edited
-    infrastructure that gates the whole spike slate, so a typo in it is a real defect and the
-    only place it can be caught is here.
+    eval input, so a typo in it is a real defect and the only place it can be caught is here.
   - `TestMalformed` / `TestForwardCompatibility` - what must fail loudly, and what must NOT.
 """
 
@@ -277,8 +276,8 @@ class TestNonStringExpectation:
 
     `expectation not in EXPECTATIONS` hashes against a frozenset, so a JSON array or object here
     raised `TypeError: unhashable type` — escaping the documented `ValueError` that names file,
-    line and id. It mattered downstream: `ask_smoke._load` catches only `(OSError, ValueError)`,
-    so the runner showed a raw traceback instead of its `SETUP FAILED` message.
+    line and id. It mattered downstream: a runner that caught only `(OSError, ValueError)`
+    at load time would show a raw traceback instead of its setup-failed message.
     """
 
     @pytest.mark.parametrize("bad", [[], {}, ["answer"], {"v": "answer"}])
