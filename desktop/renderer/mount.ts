@@ -78,6 +78,7 @@ interface DarkQuery {
 }
 
 interface PageDocument {
+	readonly activeElement: PageElement | null;
 	readonly defaultView?: { matchMedia?: (query: string) => DarkQuery } | null;
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
@@ -586,6 +587,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let drawn = opening;
 	const drag: Around["drag"] = { current: undefined };
 	let spokenOver = "";
+	// Chrome takes focus off a control once it is disabled, and nothing else gives it back when the control returns.
+	let owed: PageElement | undefined;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
 		const before = drawn;
@@ -593,7 +596,15 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const slides = message !== undefined && message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
 		const page = root.ownerDocument;
 		const paint = (): void => {
+			const held = page.activeElement;
 			draw(root, now, dispatch, message, drag);
+			if (owed !== undefined && owed.getAttribute("disabled") === null) {
+				const back = owed;
+				owed = undefined;
+				back.focus({ preventScroll: true });
+			} else if (held !== null && held.getAttribute("disabled") !== null) {
+				owed = held;
+			}
 		};
 		if (slides && page.startViewTransition !== undefined) {
 			page.startViewTransition(paint);
@@ -687,6 +698,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		placePreview(event.target);
 	});
 	root.addEventListener("focusin", (event) => {
+		owed = undefined;
 		placePreview(event.target);
 	});
 	send([{ call: "listClasses" }, { call: "status" }, { call: "look" }], dispatch);

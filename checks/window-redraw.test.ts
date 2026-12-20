@@ -251,6 +251,19 @@ test("the source panel slides in and out with its view transition", { skip }, (t
 	}),
 );
 
+test("keyboard focus returns to Next page after the page it asked for loads and the button comes back", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openFiles(page);
+		await page.click(q(".file-card"));
+		await page.waitFor("document.querySelector('.source-panel [aria-label=\"Next page\"]') !== null && document.querySelector('.source-body') !== null");
+		const next = "document.querySelector('.source-panel [aria-label=\"Next page\"]')";
+		await page.click(next);
+		await page.waitFor(`${next}.disabled === false && document.querySelector('.source-body') !== null`);
+		await page.wait(300);
+		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${next}`), true, "Next page has focus again once it is enabled");
+	}),
+);
+
 test("an update with 80 replies is timed (measurement only, no threshold)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=80", async (page) => {
 		await openChat(page, 80);
