@@ -2,17 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, scree
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import {
-	developmentSetup,
-	electronFolders,
-	makeDemoFolders,
-	packagedSetup,
-	preparation,
-	prepared,
-	Refusal,
-	sandboxUserData,
-	type Setup,
-} from "./install.ts";
+import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
 import { chosenFiles, Helper, LibraryCalls } from "./main-helper.ts";
 import { Listening, listenerCommand } from "./main-listen.ts";
 import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
@@ -127,11 +117,6 @@ function openWindow(preload: string, setup: Setup): BrowserWindow {
 			}),
 		),
 	);
-	if (setup.label !== undefined) {
-		window.on("page-title-updated", (event) => {
-			event.preventDefault();
-		});
-	}
 	window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 	window.webContents.on("will-navigate", (event) => {
 		event.preventDefault();
@@ -149,31 +134,15 @@ function chosenSetup(): Setup {
 	if (!app.isPackaged) {
 		return developmentSetup(repositoryRoot, process.env);
 	}
-	const setup = packagedSetup(process.resourcesPath, process.env, homedir());
-	if (setup.demo !== undefined) {
-		makeDemoFolders(setup.demo);
-		for (const [name, folder] of electronFolders(setup.demo)) {
-			app.setPath(name, folder);
-		}
-		app.setAppLogsPath(setup.demo.logs);
-	}
-	return setup;
+	return packagedSetup(process.resourcesPath, process.env, homedir());
 }
 
 protocol.registerSchemesAsPrivileged([
 	{ scheme, privileges: { standard: true, secure: true } },
 ]);
 
-async function start(setup: Setup): Promise<void> {
-	protocol.handle(scheme, (request) => servePage(request, setup.label));
-
-	if (setup.demo !== undefined) {
-		const problem = await prepared(preparation(setup.helper, setup.demo));
-		if (problem !== undefined) {
-			refuse(setup.name, problem);
-			return;
-		}
-	}
+function start(setup: Setup): void {
+	protocol.handle(scheme, (request) => servePage(request));
 
 	nativeTheme.themeSource = readLook(app.getPath("userData")) ?? "system";
 	const window = openWindow(writePreload(), setup);
@@ -224,7 +193,9 @@ async function start(setup: Setup): Promise<void> {
 try {
 	const setup = chosenSetup();
 	app.setName(setup.name);
-	void app.whenReady().then(() => start(setup));
+	void app.whenReady().then(() => {
+		start(setup);
+	});
 } catch (error) {
 	if (!(error instanceof Refusal)) {
 		throw error;

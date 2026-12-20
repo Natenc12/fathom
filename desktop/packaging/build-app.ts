@@ -151,7 +151,7 @@ function forgetWhereItWasInstalled(python: string, installedAt: string[]): void 
 	}
 }
 
-function addPython(edition: Edition, resources: string): string {
+function addPython(resources: string): string {
 	step("Copy Python into the app");
 	const installed = managedPython();
 	const python = path.join(resources, bundledPython[0]);
@@ -164,8 +164,7 @@ function addPython(edition: Edition, resources: string): string {
 	mkdirSync(sitePackages);
 	forgetWhereItWasInstalled(python, [...new Set([installed, realpathSync(installed)])]);
 
-	const without = edition === "demo" ? " without the Claude Agent SDK" : "";
-	step(`Install the packages uv.lock pins${without}`);
+	step("Install the packages uv.lock pins");
 	const requirements = path.join(path.dirname(path.dirname(path.dirname(resources))), "requirements.txt");
 	run("uv", [
 		"export",
@@ -174,7 +173,8 @@ function addPython(edition: Edition, resources: string): string {
 		"--format",
 		"requirements.txt",
 		"--no-dev",
-		...(edition === "app" ? ["--extra", "claude"] : []),
+		"--extra",
+		"claude",
 		"--no-emit-project",
 		"--no-header",
 		"--output-file",
@@ -254,7 +254,7 @@ function build(edition: Edition): void {
 	mkdirSync(staging, { recursive: true });
 	try {
 		makeWindowApp(edition, stagedApp);
-		const stdlib = addPython(edition, resources);
+		const stdlib = addPython(resources);
 		addSearchModel(resources);
 		compilePython(resources, stdlib);
 
@@ -284,7 +284,7 @@ function build(edition: Edition): void {
 const edition = editionFromArguments(process.argv.slice(2));
 const refusal = modelFolderRefusal(repositoryRoot, process.env);
 if (edition === undefined) {
-	console.error("Usage: npm run build-app, or npm run build-app -- --demo for the demo copy.");
+	console.error("Usage: npm run build-app");
 	process.exitCode = 2;
 } else if (refusal !== undefined) {
 	console.error(refusal);

@@ -5,10 +5,9 @@ import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../../checks/scratch.ts";
 import { editionFromArguments, isRuntimeWindowFile, putInPlace, repositoryRoot, runTests } from "./layout.ts";
 
-test("the build makes the app with no arguments, the demo copy with --demo, and nothing else", () => {
+test("the build makes the app with no arguments, and nothing else", () => {
 	assert.equal(editionFromArguments([]), "app");
-	assert.equal(editionFromArguments(["--demo"]), "demo");
-	for (const args of [["--demo", "--demo"], ["demo"], ["--app"], ["--demo", "extra"]]) {
+	for (const args of [["--demo"], ["--app"], ["app"], ["--demo", "extra"]]) {
 		assert.equal(editionFromArguments(args), undefined, args.join(" "));
 	}
 });

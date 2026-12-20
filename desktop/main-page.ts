@@ -44,28 +44,14 @@ function isOurPage(address: string): boolean {
 	return url.protocol === `${scheme}:` && url.host === pageHost;
 }
 
-const labelStyle =
-	"position: fixed; left: 1rem; bottom: 1rem; z-index: 1; margin: 0; padding: 0.2rem 0.7rem; border-radius: 999px; background: #1e2530; color: #fff; font-size: 0.8rem; font-weight: 600; pointer-events: none;";
-
-function escaped(text: string): string {
-	return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-}
-
-function labelled(page: string, label: string): string {
-	return page.replace(
-		/<body>/,
-		`<body>\n\t\t<p class="edition" role="note" style="${labelStyle}">${escaped(label)}</p>`,
-	);
-}
-
-export function servePage(request: Request, label?: string): Response {
+export function servePage(request: Request): Response {
 	const url = new URL(request.url);
 	const page = isOurPage(request.url) ? pageFiles[url.pathname] : undefined;
 	if (page === undefined) {
 		return new Response("Not found", { status: 404 });
 	}
 	const text = source(page.file, page.typescript);
-	return new Response(url.pathname === "/" && label !== undefined ? labelled(text, label) : text, {
+	return new Response(text, {
 		headers: { "content-type": `${page.type}; charset=utf-8` },
 	});
 }
