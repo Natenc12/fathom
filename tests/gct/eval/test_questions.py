@@ -116,7 +116,7 @@ class TestRealFile:
         assert load_questions(REAL_EVAL_FILE, suite="regression") == []
 
     def test_file_order_is_preserved(self):
-        """Questions load in file order, so any recording or report over them is the same every run."""
+        """Questions load in file order, so any recording or report over them repeats every run."""
         assert [q.id for q in load_questions(REAL_EVAL_FILE)] == [f"q{n:03d}" for n in range(1, 15)]
 
 
