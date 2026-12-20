@@ -85,17 +85,3 @@ test("every module the page loads at run time is served, and the contract is imp
 	assert.deepEqual([...new Set(imports(written("workspace.ts")))], ["./contract.ts", "./palette.ts", "./review.ts", "./suggest.ts"]);
 	assert.deepEqual([...new Set(imports(written("view.ts")))], ["./contract.ts", "./review.ts", "./workspace.ts", "./pacing.ts"]);
 });
-
-test("the demo's page shows its stand-in label before anything else in the page, and every other answer is unchanged", async () => {
-	const label = "Demo · stand-in answers";
-	const usual = await served(`${pageOrigin}/`);
-	const demo = await servePage(new Request(`${pageOrigin}/`), label).text();
-	const body = demo.slice(demo.indexOf("<body>") + "<body>".length).trimStart();
-
-	assert.match(body, /^<p class="edition" role="note" style="position: fixed;[^"]*">Demo · stand-in answers<\/p>\n/);
-	assert.equal(demo.replace(/\n\t\t<p class="edition"[^\n]*<\/p>/, ""), usual.text);
-	assert.equal(usual.text.includes(label), false);
-	for (const file of ["/page.ts", "/mount.ts", "/workspace.ts", "/view.ts", "/style.css"]) {
-		assert.equal(await servePage(new Request(`${pageOrigin}${file}`), label).text(), (await served(`${pageOrigin}${file}`)).text, file);
-	}
-});

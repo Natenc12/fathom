@@ -139,7 +139,7 @@ flowchart TD
 
 - **The library file** holds every class, every imported file's text, a full copy of each file, pictures of its pages, the page positions, the saved
   conversations and the review schedule. Its location is `~/tutor.sqlite3` unless the `GCT_LIBRARY`
-  setting or a `--library` option names another file. The demo edition uses its own copy.
+  setting or a `--library` option names another file.
 - **Upgrades** copy the library first. A copy is kept and never overwritten.
 - **The search model** is a pinned file downloaded into its own folder. The app checks it before use.
 - **What leaves the Mac:** only when Claude answers. The question and the passages chosen for it are

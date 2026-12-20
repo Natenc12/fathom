@@ -7,7 +7,6 @@ export const repositoryRoot = path.resolve(import.meta.dirname, "..", "..");
 
 export const bundleIds: Record<Edition, string> = {
 	app: "com.natenc12.fathom",
-	demo: "com.natenc12.fathom.demo",
 };
 
 export const appConfig = ["package.json", "edition.json"] as const;
@@ -49,10 +48,7 @@ export function runTests(
 }
 
 export function editionFromArguments(args: readonly string[]): Edition | undefined {
-	if (args.length === 0) {
-		return "app";
-	}
-	return args.length === 1 && args[0] === "--demo" ? "demo" : undefined;
+	return args.length === 0 ? "app" : undefined;
 }
 
 export function putInPlace(staged: string, final: string): void {

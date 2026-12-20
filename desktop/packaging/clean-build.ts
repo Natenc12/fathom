@@ -8,15 +8,15 @@ import { appFolder, appNames, editionFile, type Edition } from "../install.ts";
 import { builtApp, repositoryRoot, runTests } from "./layout.ts";
 import { modelFolderRefusal } from "./model-folder.ts";
 
-const editions: Edition[] = ["app", "demo"];
+const editions: Edition[] = ["app"];
 const longest = { timeout: 3_600_000 };
 const planted = {
 	window: ["planted-notes.ts", "renderer/planted.html", "fixtures/planted.ts"],
 	python: ["planted_module.py"],
 };
 
-function build(checkout: string, edition: Edition): number | null {
-	const run = spawnSync("npm", ["run", "build-app", ...(edition === "demo" ? ["--", "--demo"] : [])], {
+function build(checkout: string): number | null {
+	const run = spawnSync("npm", ["run", "build-app"], {
 		cwd: checkout,
 		stdio: "inherit",
 	});
@@ -58,7 +58,7 @@ test("a fresh clone builds both apps, which keep working once the clone moves", 
 		}
 
 		for (const edition of editions) {
-			assert.equal(build(firstPlace, edition), 0, `npm run build-app for the ${edition}`);
+			assert.equal(build(firstPlace), 0, `npm run build-app for the ${edition}`);
 		}
 
 		for (const edition of editions) {
@@ -79,11 +79,11 @@ test("a fresh clone builds both apps, which keep working once the clone moves", 
 				[],
 			);
 		}
-		assert.deepEqual(readdirSync(path.join(firstPlace, "dist")).sort(), ["Fathom Demo.app", "Fathom.app"]);
+		assert.deepEqual(readdirSync(path.join(firstPlace, "dist")).sort(), ["Fathom.app"]);
 	});
 
 	await t.test("after the source folder moves, both apps still pass every check and name neither folder", () => {
-		assert.ok(existsSync(builtApp(firstPlace, "app")) && existsSync(builtApp(firstPlace, "demo")), "the first test built both apps");
+		assert.ok(existsSync(builtApp(firstPlace, "app")), "the first test built the app");
 		renameSync(firstPlace, movedPlace);
 		const oldBuildTrees = [firstPlace, ...editions.map((edition) => path.join(firstPlace, "dist", `.building ${appNames[edition]}`))];
 
@@ -93,18 +93,18 @@ test("a fresh clone builds both apps, which keep working once the clone moves", 
 	});
 
 	await t.test("a build whose checks fail leaves the earlier app exactly as it was", () => {
-		const demo = builtApp(movedPlace, "demo");
-		assert.ok(existsSync(demo), "the earlier tests built the demo app");
-		const before = shippedFiles(demo);
-		const identity = readFileSync(path.join(demo, "Contents", "Resources", appFolder, editionFile));
+		const earlier = builtApp(movedPlace, "app");
+		assert.ok(existsSync(earlier), "the earlier tests built the app");
+		const before = shippedFiles(earlier);
+		const identity = readFileSync(path.join(earlier, "Contents", "Resources", appFolder, editionFile));
 		writeFileSync(path.join(movedPlace, "desktop", "left-behind.log"), "helper output that must never ship\n");
 		execFileSync("git", ["add", "--force", "desktop/left-behind.log"], { cwd: movedPlace });
 
-		const status = build(movedPlace, "demo");
+		const status = build(movedPlace);
 
 		assert.equal(status, 1);
-		assert.deepEqual(shippedFiles(demo), before);
-		assert.deepEqual(readFileSync(path.join(demo, "Contents", "Resources", appFolder, editionFile)), identity);
-		assert.deepEqual(readdirSync(path.join(movedPlace, "dist")).sort(), ["Fathom Demo.app", "Fathom.app"]);
+		assert.deepEqual(shippedFiles(earlier), before);
+		assert.deepEqual(readFileSync(path.join(earlier, "Contents", "Resources", appFolder, editionFile)), identity);
+		assert.deepEqual(readdirSync(path.join(movedPlace, "dist")).sort(), ["Fathom.app"]);
 	});
 });

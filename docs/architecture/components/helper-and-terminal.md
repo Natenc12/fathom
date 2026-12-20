@@ -39,8 +39,7 @@ Two front doors to the same library code.
 - `src/gct/library/helper.py`: the JSON-lines server and its operation table.
 - `src/gct/library/cli.py`: the `tutor` command, the provider choice and the library location.
 - `src/gct/library/__main__.py`: runs the `tutor` command as a module.
-- `src/gct/library/prepare.py`: the demo edition's preparation step, which the desktop install runs.
 - Tests: `tests/gct/library/test_library_helper.py`, `tests/gct/library/test_library_helper_organise.py`,
   `tests/gct/library/test_library_cli.py`, `tests/gct/library/test_library_ask.py`,
   `tests/gct/library/test_library_check.py`, `tests/gct/library/test_library_conversations.py`,
-  `tests/gct/library/test_library_examples.py`, `tests/gct/library/test_prepare.py`.
+  `tests/gct/library/test_library_examples.py`.

@@ -42,14 +42,6 @@ In the app you can:
 
 The built app keeps its library in `~/tutor.sqlite3`, a single file that holds your classes and their files. Answers search that library, then come from Claude on this Mac's login. Each question uses your Claude plan's limits. If the login is missing or has expired, the app says how to sign in.
 
-To show the app with fictional course files and stand-in answers, build the demo copy instead:
-
-```sh
-npm run build-app -- --demo    # writes dist/Fathom Demo.app
-```
-
-The demo copy says "Demo · stand-in answers" in its window, never calls Claude, and keeps its library in a `Fathom Demo data` folder beside it. Delete that folder to start that copy afresh.
-
 ## Run from source (for developers)
 
 Running from a checkout uses Terminal. You need Python 3.14, [uv](https://docs.astral.sh/uv/), and for the desktop window, Node 26 and npm.
@@ -102,10 +94,10 @@ uv run pytest -m "not live"       # `live` tests call Claude on your login; run 
 npm ci && npm run check           # the desktop code: tsc, eslint and the node tests in checks/
 ```
 
-The clean-build check is not one of the checks CI runs. It builds the whole app twice, so it needs a Mac and a network connection, and you run it by hand:
+The clean-build check is not one of the checks CI runs. It builds the whole app, so it needs a Mac and a network connection, and you run it by hand:
 
 ```sh
-node checks/run-tests.ts desktop/packaging/clean-build.ts   # builds both app copies from a fresh clone, then moves them
+node checks/run-tests.ts desktop/packaging/clean-build.ts   # builds the app from a fresh clone, then moves it
 ```
 
 In a git worktree, the app build and the clean-build check refuse to start until `GCT_MODEL_DIR` names a folder inside the worktree's `.work` folder. That keeps them from reading or filling your own model folder. The search model download, the test run and search by meaning refuse the same way, unless the folder is outside your home folder.

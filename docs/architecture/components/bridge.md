@@ -45,7 +45,7 @@ its menu, and remembers where the window was.
 - `desktop/preload.ts`: builds the `tutor` object.
 - `desktop/preload-bridge.ts`: the channel names and the object's name.
 - `desktop/menu.ts`: the application menu.
-- `desktop/install.ts`: picks the setup (development, demo or packaged) and the helper's arguments.
+- `desktop/install.ts`: picks the setup (development or packaged) and the helper's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position.
 - Tests: `desktop/library-calls.test.ts`, `desktop/install.test.ts`, `desktop/menu.test.ts`,
   `desktop/served-paths.test.ts`, `desktop/window-state.test.ts`.
