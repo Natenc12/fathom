@@ -1018,7 +1018,7 @@ function topicRows(info: ReviewClass): Node | false {
 	);
 }
 
-function topicDetail(now: Workspace, className: string): Child {
+function topicDetail(now: Workspace, className: string): Node | false {
 	const placed = chosenTopic(now, className);
 	if (placed === undefined) {
 		return false;
@@ -1040,7 +1040,9 @@ function topicDetail(now: Workspace, className: string): Child {
 			h("small", { class: "where" }, `${file.filename} \u00b7 ${pagesOf(file, topic)}`),
 			h("span", { class: "mini-bar wide", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round(topicProgress(topic) * 100))}%` })),
 		),
-		h(
+		keyed(
+			`topic-${topic.id}`,
+			h(
 			"div",
 			{ class: "topic-scroll" },
 			h(
@@ -1058,6 +1060,7 @@ function topicDetail(now: Workspace, className: string): Child {
 				press("Guide me", { kind: "fromTopic", mode: "guide" }, { class: "quiet-button", ...guiding }, "Guide me"),
 				press("Quiz me", { kind: "fromTopic", mode: "quiz" }, { class: "quiet-button", ...(busy(now.review.session) ? { disabled: "" } : {}) }, "Quiz me"),
 			),
+		),
 		),
 	);
 }
@@ -1643,7 +1646,7 @@ export function view(now: Workspace): Node {
 		? keyed(`source-${reading.className}-${reading.citation.passageId}`, evidence(reading))
 		: panelFile
 			? keyed(`file-${viewing.id}`, viewer(viewing))
-			: chosen !== undefined && tab === "map" && keyedIf(`topic-${chosenTopic(now, chosen)?.topic.id ?? ""}`, topicDetail(now, chosen) as Node | false);
+			: chosen !== undefined && tab === "map" && keyedIf(`topic-panel-${chosen}`, topicDetail(now, chosen));
 	return h(
 		"div",
 		{ class: "app", "data-sidebar": now.sidebar ? "open" : "closed", "data-panel": panelAsk || panelFile ? "open" : "closed" },

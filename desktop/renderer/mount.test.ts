@@ -82,10 +82,6 @@ class FakeElement {
 		this.children.push(...children);
 	}
 
-	replaceChildren(...children: FakeElement[]): void {
-		this.children = children;
-	}
-
 	get childNodes(): Child[] {
 		return this.children;
 	}
@@ -158,17 +154,16 @@ class FakeDocument {
 	}
 }
 
-function started(macIsDark = false): { dispatch: (message: Message) => void; root: FakeElement; time: { now: number }; timers: { ms: number; run: () => void }[]; sent: Request[] } {
+function started(macIsDark = false): { dispatch: (message: Message) => void; root: FakeElement; timers: { ms: number; run: () => void }[]; sent: Request[] } {
 	const document = new FakeDocument();
 	document.defaultView = { matchMedia: () => ({ matches: macIsDark, addEventListener: (_type, listener) => document.macChanges.push(listener) }) };
 	const root = new FakeElement(document, "div");
-	const time = { now: 1_000_000 };
 	const timers: { ms: number; run: () => void }[] = [];
 	const sent: Request[] = [];
 	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests), { later: (ms, run) => timers.push({ ms, run }) });
 	dispatch({ kind: "classes", view: given.library });
 	dispatch({ kind: "pick", className: given.hydrology });
-	return { dispatch, root, time, timers, sent };
+	return { dispatch, root, timers, sent };
 }
 
 function focused(root: FakeElement): FakeElement | null {
