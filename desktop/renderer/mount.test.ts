@@ -7,7 +7,7 @@ import type { PageRoot, Rect } from "./mount.ts";
 import type { Message, Request } from "./workspace.ts";
 
 class FakeText {
-	readonly data: string;
+	data: string;
 	constructor(data: string) {
 		this.data = data;
 	}
@@ -84,6 +84,28 @@ class FakeElement {
 
 	replaceChildren(...children: FakeElement[]): void {
 		this.children = children;
+	}
+
+	get childNodes(): Child[] {
+		return this.children;
+	}
+
+	insertBefore(child: Child, before: Child | null): void {
+		this.children = this.children.filter((each) => each !== child);
+		const at = before === null ? -1 : this.children.indexOf(before);
+		if (at < 0) {
+			this.children.push(child);
+		} else {
+			this.children.splice(at, 0, child);
+		}
+	}
+
+	removeChild(child: Child): void {
+		this.children = this.children.filter((each) => each !== child);
+	}
+
+	removeAttribute(name: string): void {
+		this.attributes.delete(name);
 	}
 
 	matches(selector: string): boolean {

@@ -39,7 +39,7 @@ it needs and draws what comes back.
 
 - `desktop/renderer/index.html`: the page and its policy.
 - `desktop/renderer/page.ts`: starts the page and wires the bridge's events.
-- `desktop/renderer/mount.ts`: builds the screen.
+- `desktop/renderer/mount.ts`: patches the page in place, so only what changed on screen is touched.
 - `desktop/renderer/view.ts`: draws the answer and the stages.
 - `desktop/renderer/workspace.ts`: the class and file layout.
 - `desktop/renderer/perform.ts`: the calls the screen makes (ask, guide, voice).

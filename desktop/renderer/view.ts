@@ -24,6 +24,7 @@ export interface Key {
 
 export interface Node {
 	tag: string;
+	key?: string;
 	attrs: Readonly<Record<string, string>>;
 	children: (Node | string)[];
 	click?: Message;
@@ -40,6 +41,10 @@ type Child = Node | string | false | undefined;
 
 export function h(tag: string, attrs: Readonly<Record<string, string>>, ...children: Child[]): Node {
 	return { tag, attrs, children: children.filter((child) => child !== false && child !== undefined) };
+}
+
+function keyed(key: string, node: Node): Node {
+	return { ...node, key };
 }
 
 function withBehaviour(node: Node, behaviour: Pick<Node, "click" | "clickAt" | "menu" | "drag" | "drops" | "submit" | "input" | "keys">): Node {
@@ -204,7 +209,7 @@ function classTree(now: Workspace, name: string): Node {
 			{ menu: ({ x, y }) => ({ kind: "menu", target: chatTarget, x, y }), drag: dragged },
 		);
 	};
-	return h(
+	return keyed(`class-${name}`, h(
 		"li",
 		{ class: "class", "data-open": String(open) },
 		row,
@@ -225,7 +230,7 @@ function classTree(now: Workspace, name: string): Node {
 				open && view !== undefined && view.shown !== "conversations" && status("trouble", view.message),
 			),
 		),
-	);
+	));
 }
 
 function makeForm(now: Workspace): Node {
@@ -486,7 +491,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 				actsRow(now, className, index, reply),
 				h("p", { class: "muted" }, `Answered by ${reply.answeredBy}.`),
 			];
-	return h(
+	return keyed(`reply-${className}-${String(index)}`, h(
 		"li",
 		{ class: "reply", "data-reply": String(index) },
 		reply.example?.kind !== "practice" && h("p", { class: "question" }, reply.question),
@@ -498,7 +503,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 			...found,
 			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
 		),
-	);
+	));
 }
 
 const modes: { mode: Mode; name: string; line: string; icon: IconName }[] = [
@@ -744,7 +749,7 @@ function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 		return h("li", { class: "file-card editing" }, renameField(`Rename ${file.filename}`, file.filename, now.renaming?.refused));
 	}
 	const added = addedOn(file.addedAt, now);
-	return withBehaviour(
+	return keyed(`file-${file.id}`, withBehaviour(
 		h(
 			"li",
 			{ class: "file-card" },
@@ -758,7 +763,7 @@ function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 			moreButton(`More for ${file.filename}`, target),
 		),
 		{ menu: ({ x, y }) => ({ kind: "menu", target, x, y }) },
-	);
+	));
 }
 
 function progressCard(now: Workspace, step: ImportStep): Node {
@@ -1323,7 +1328,7 @@ function classCard(now: Workspace, name: string): Node {
 	const due = dueIn(now.review, name);
 	const target: Target = { kind: "class", name };
 	const colour = colourOf(name);
-	return withBehaviour(
+	return keyed(`card-${name}`, withBehaviour(
 		h(
 			"li",
 			{ class: "class-card" },
@@ -1337,7 +1342,7 @@ function classCard(now: Workspace, name: string): Node {
 			moreButton(`More for ${name}`, target),
 		),
 		{ menu: ({ x, y }) => ({ kind: "menu", target, x, y }) },
-	);
+	));
 }
 
 function homeScreen(now: Workspace): Node {

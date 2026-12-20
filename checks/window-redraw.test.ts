@@ -58,7 +58,7 @@ const progressSent = (page: WindowPage): Promise<number> => page.evaluate<number
 const scrollOf = (page: WindowPage, selector: string): Promise<number> => page.evaluate<number>(`${q(selector)}.scrollTop`);
 const cellBiologyRows = "[...document.querySelectorAll('.chat-row')].filter((e) => e.textContent.includes('Cell Biology')).length";
 
-test("scroll positions survive an unrelated update in the chat, Files, source page, class list and Map topic panel", { skip, todo: "known fault until the window redraw change lands: today an unrelated update moves some of these scroll areas back to the top" }, async (t: TestContext) => {
+test("scroll positions survive an unrelated update in the chat, Files, source page, class list and Map topic panel", { skip }, async (t: TestContext) => {
 	const areas: { name: string; selector: string; arrange: (page: WindowPage) => Promise<void> }[] = [
 		{ name: "chat", selector: "#scroll", arrange: openChat },
 		{ name: "Files", selector: ".files-screen .scroll", arrange: openFiles },
@@ -94,7 +94,7 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 	assert.deepEqual(lost, [], "every scroll area keeps its place through an unrelated update");
 });
 
-test("selected text stays selected across an unrelated update", { skip, todo: "known fault until the window redraw change lands: today selected text is lost on a redraw" }, (t: TestContext) =>
+test("selected text stays selected across an unrelated update", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=6", async (page) => {
 		await startImport(page);
 		await openChat(page, 6);
