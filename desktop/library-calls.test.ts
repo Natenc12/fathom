@@ -130,14 +130,16 @@ test("making a class writes it and a fresh list to the helper together, and answ
 	assert.deepEqual(await listing, shownClasses);
 });
 
-test("a list the helper cannot give is an empty list for a new user", async () => {
+test("a list the helper cannot give is an empty list for a new user, and the helper's own words for someone with a library", async () => {
 	const missing =
-		"There is no library at /Users/someone/Fathom data/library.sqlite3. Check the path, or make a new library with:\n  tutor add-class --library '/Users/someone/Fathom data/library.sqlite3' CLASS";
+		"There is no library at /Users/someone/tutor.sqlite3. Check the path, or make a new library with:\n  tutor add-class --library '/Users/someone/tutor.sqlite3' CLASS";
 	const refused: Outcome = { reply: { ok: false, result: null, error: missing } };
 
 	const forNewUser = await new LibraryCalls(new StandInHelper(refused), () => true).listClasses();
+	const forExistingUser = await new LibraryCalls(new StandInHelper(refused), () => false).listClasses();
 
 	assert.deepEqual(forNewUser, { shown: "classes", classes: [] });
+	assert.deepEqual(forExistingUser, { shown: "problem", message: missing });
 });
 
 test("the status call asks the helper about search alone, says ready when nothing is wrong, and shows the helper's words when search is not ready or the helper stopped", async () => {
@@ -329,7 +331,7 @@ test("the helper process gets exactly the settings it is given, none of the wind
 			process.stdout.write(JSON.stringify({ id, type: "reply", ok: true, result: process.env, error: null }) + "\\n");
 		});
 	`;
-	const given = { GCT_PROVIDERS: "standin", GCT_LIBRARY: "/Users/someone/Fathom data/library.sqlite3" };
+	const given = { GCT_PROVIDERS: "standin", GCT_LIBRARY: "/Users/someone/tutor.sqlite3" };
 	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname, env: given }, () => undefined);
 	try {
 		const answer = await helper.request({ op: "list" });
