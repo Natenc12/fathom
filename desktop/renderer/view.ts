@@ -347,12 +347,12 @@ function paragraphsOf(text: string): string[] {
 }
 
 function linked(now: Workspace, className: string, paragraph: string, citations: Citation[], index: number): Child[] {
-	return paragraph.split(/\[(\d+)\]/).map((piece, at) => {
+	return paragraph.split(/( *\[\d+\])/).map((piece, at) => {
 		if (at % 2 === 0) {
 			return piece;
 		}
-		const citation = citations.find((each) => String(each.number) === piece);
-		return citation === undefined ? `[${piece}]` : citeButton(now, className, citation, index);
+		const citation = citations.find((each) => `[${String(each.number)}]` === piece.trimStart());
+		return citation === undefined ? piece : citeButton(now, className, citation, index);
 	});
 }
 

@@ -402,7 +402,7 @@ test("ask: the waiting line names the stage the helper reports, counts its citat
 	assert.equal(run(answered, { kind: "late" }).workspace, answered);
 });
 
-test("ask: the question shows at once with a waiting line, the class and conversation go with it, and only citation numbers the answer has become links", () => {
+test("ask: the question shows at once with a waiting line, the class and conversation go with it, and only citation numbers the answer has become links, a number with no source staying as written, space included (review: gap-before-number)", () => {
 	const asking = ask(inHydrology, "  What is base flow?  ");
 	assert.deepEqual(asking.requests, [{ call: "ask", className: "Hydrology", question: "What is base flow?", conversation: null }]);
 	const waiting = view(asking.workspace);
@@ -441,8 +441,8 @@ test("answer paragraphs: an answer the helper sends in two paragraphs shows as t
 	assert.ok(first && second);
 	const words = (paragraph: Node): string => paragraph.children.map((child) => (typeof child === "string" ? child : texts(only(withClass(child, "cite"))))).join("");
 	assert.deepEqual(paragraphs.map(words), [
-		"Base flow is the part of stream flow that comes from groundwater seeping into the channel, not from recent rain or snowmelt 1.",
-		"Quick flow is the fast response to a storm: it rises and falls within hours or days 1. Between storms, groundwater keeps the river running 2.",
+		"Base flow is the part of stream flow that comes from groundwater seeping into the channel, not from recent rain or snowmelt1.",
+		"Quick flow is the fast response to a storm: it rises and falls within hours or days1. Between storms, groundwater keeps the river running2.",
 	]);
 	assert.deepEqual(paragraphs.map((paragraph) => cites(paragraph).map((each) => each.attrs["aria-label"])), [
 		["Source 1: watershed-notes.pdf, page 3"],
@@ -1264,7 +1264,7 @@ test("Guide me: a hint is cited to its page with a hover preview, one short ques
 	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const card = guideCard(shown);
 
-	assert.equal(texts(only(withClass(card, "hint"))), "Reread what the notes say about groundwater reaching the channel 1watershed-notes.pdf · page 3.");
+	assert.equal(texts(only(withClass(card, "hint"))), "Reread what the notes say about groundwater reaching the channel1watershed-notes.pdf · page 3.");
 	assert.deepEqual(cites(card).map(texts), ["1"]);
 	assert.equal(texts(only(withClass(card, "guide-question"))), "Where does base flow come from?");
 	assert.deepEqual(withClass(card, "choice").map(texts), ["AGroundwater seeping in", "BLast night's rain"]);
