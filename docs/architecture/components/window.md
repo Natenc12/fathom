@@ -59,4 +59,6 @@ it needs and draws what comes back.
   `desktop/renderer/review.test.ts`, `desktop/renderer/suggest.test.ts`,
   `desktop/renderer/workspace.test.ts`.
 - Browser checks: `checks/window-redraw.test.ts` drives the window in Google Chrome, hidden, with
-  a stand-in bridge (`checks/window-browser/`). They skip without Chrome; CI fails instead.
+  a stand-in bridge (`checks/window-browser/`). Each Chrome is tied to the test process that
+  started it and quits when that process ends, even when it is killed;
+  `checks/window-browser.test.ts` checks that. They skip without Chrome; CI fails instead.

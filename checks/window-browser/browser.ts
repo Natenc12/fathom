@@ -77,26 +77,31 @@ function serveRenderer(): Promise<{ origin: string; close: () => void }> {
 	});
 }
 
-async function processesNamingProfile(profile: string): Promise<number[]> {
+export interface ChromeProcess {
+	pid: number;
+	isBrowser: boolean;
+}
+
+export async function processesNamingProfile(profile: string): Promise<ChromeProcess[]> {
 	const flag = `--user-data-dir=${profile}`;
 	const { stdout } = await run("ps", ["-axww", "-o", "pid=,command="], { maxBuffer: processListLimitBytes });
 	return stdout
 		.split("\n")
 		.filter((line) => line.endsWith(flag) || line.includes(`${flag} `))
-		.map((line) => Number.parseInt(line, 10));
+		.map((line) => ({ pid: Number.parseInt(line, 10), isBrowser: !line.includes(" --type=") }));
 }
 
-async function processesNamingProfileAfter(profile: string, ms: number): Promise<number[]> {
+export async function processesNamingProfileAfter(profile: string, ms: number, counted: (each: ChromeProcess) => boolean = () => true): Promise<ChromeProcess[]> {
 	const until = Date.now() + ms;
-	let left = await processesNamingProfile(profile);
+	let left = (await processesNamingProfile(profile)).filter(counted);
 	while (left.length > 0 && Date.now() < until) {
 		await wait(50);
-		left = await processesNamingProfile(profile);
+		left = (await processesNamingProfile(profile)).filter(counted);
 	}
 	return left;
 }
 
-function killOutright(pid: number): void {
+export function killOutright({ pid }: ChromeProcess): void {
 	try {
 		process.kill(pid, "SIGKILL");
 	} catch (error) {
@@ -108,7 +113,7 @@ async function untilNoChromeHelperWritesToProfile(profile: string): Promise<void
 	(await processesNamingProfileAfter(profile, helperGraceMs)).forEach(killOutright);
 	const unkilled = await processesNamingProfileAfter(profile, helperGraceMs);
 	if (unkilled.length > 0) {
-		throw new Error(`Chrome processes ${unkilled.join(", ")} still use ${profile} after a kill`);
+		throw new Error(`Chrome processes ${unkilled.map(({ pid }) => pid).join(", ")} still use ${profile} after a kill`);
 	}
 }
 
@@ -163,14 +168,14 @@ function driveWith(send: Send): WindowPage {
 	return page;
 }
 
+function startChromeThatQuitsWithThisProcess(chromeArguments: string[]): ChildProcess {
+	return spawn(chromePath, ["--remote-debugging-pipe", ...chromeArguments], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+}
+
 export async function openWindow(t: Pick<TestContext, "after">, query: string, size = { width: 1280, height: 800 }): Promise<WindowPage & { close: () => Promise<void> }> {
 	const profile = scratchFolder(t, "window-chrome-");
 	const served = await serveRenderer();
-	const chrome: ChildProcess = spawn(
-		chromePath,
-		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `--window-size=${String(size.width)},${String(size.height)}`, "about:blank"],
-		{ stdio: "ignore" },
-	);
+	const chrome = startChromeThatQuitsWithThisProcess(["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `--window-size=${String(size.width)},${String(size.height)}`, "about:blank"]);
 	const exited = new Promise<void>((done) => {
 		chrome.once("exit", () => {
 			done();
