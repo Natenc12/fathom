@@ -16,6 +16,7 @@ const rendererFolder = path.resolve(import.meta.dirname, "../../desktop/renderer
 const bridgeFile = path.join(import.meta.dirname, "bridge.ts");
 const commandTimeoutMs = 15_000;
 const helperGraceMs = 5_000;
+const processListLimitBytes = 64 * 1024 * 1024;
 const pageScript = '<script type="module" src="page.ts"></script>';
 const run = promisify(execFile);
 
@@ -78,7 +79,7 @@ function serveRenderer(): Promise<{ origin: string; close: () => void }> {
 
 async function processesNamingProfile(profile: string): Promise<number[]> {
 	const flag = `--user-data-dir=${profile}`;
-	const { stdout } = await run("ps", ["-axww", "-o", "pid=,command="]);
+	const { stdout } = await run("ps", ["-axww", "-o", "pid=,command="], { maxBuffer: processListLimitBytes });
 	return stdout
 		.split("\n")
 		.filter((line) => line.endsWith(flag) || line.includes(`${flag} `))
