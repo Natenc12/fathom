@@ -3886,7 +3886,6 @@ button.page-tile:hover {
 [data-tip-above]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
-	transform: none;
 	height: 26px;
 	padding: 0 8px;
 	border-radius: 6px;
@@ -3904,6 +3903,7 @@ button.page-tile:hover {
 
 .answer-acts [data-tip-above]::after {
 	left: 0;
+	transform: none;
 }
 
 .answer-acts [data-state="failed"] {
