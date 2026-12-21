@@ -649,22 +649,40 @@ kbd {
 
 .question {
 	width: fit-content;
-	max-width: 80%;
-	margin: 18px 0 14px auto;
-	padding: 8px 13px;
-	border-radius: 14px 14px 4px 14px;
+	max-width: 75%;
+	margin: 40px 0 40px auto;
+	padding: 8px 16px;
+	border-radius: 18px;
 	background: var(--s2);
-	font-size: 14px;
-	line-height: 20px;
+	font-size: 15px;
+	line-height: 24px;
 	overflow-wrap: anywhere;
 	user-select: text;
 	-webkit-user-select: text;
 	cursor: text;
 }
 
+.replies > :first-child > .question {
+	margin-top: 16px;
+}
+
+/* The icon row under an answer is 36px tall and hidden at rest, so it supplies most of the 40px above the next question; 4px more completes it. The earlier reply's own bottom margin is lowered too, because the larger of the two adjacent margins wins. */
+.reply:has(> .answer > .answer-acts:last-child):has(+ .reply) {
+	margin-bottom: 4px;
+}
+
+.reply:has(> .answer > .answer-acts:last-child) + .reply > .question {
+	margin-top: 4px;
+}
+
+/* The row's own 8px top padding is the space above the icons; a bottom margin on the line before it would add to the 40px. */
+.answer > :has(+ .answer-acts:last-child) {
+	margin-bottom: 0;
+}
+
 .answer {
-	font-size: 15px;
-	line-height: 24px;
+	font-size: 16px;
+	line-height: 27px;
 	letter-spacing: 0.003em;
 	overflow-wrap: anywhere;
 	user-select: text;
