@@ -450,7 +450,7 @@ test("answer paragraphs: an answer the helper sends in two paragraphs shows as t
 	]);
 });
 
-test("partial, refusal and unchecked states: each kind of answer shows the helper's heading and the terminal's sentences, as the window writes no answer wording of its own", () => {
+test("partial, refusal and unchecked states: partly answered and unchecked replies show the helper's heading and the terminal's sentences; a refusal uses the window's own words", () => {
 	const shown = view(afterAnswers(given.grounded, given.partial, given.refusal, given.flagged));
 	const [grounded, partly, refused, unchecked] = nodes(shown, (each) => each.tag === "article");
 	assert.ok(grounded && partly && refused && unchecked);
