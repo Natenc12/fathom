@@ -11,10 +11,11 @@ import { scratchFolder } from "../scratch.ts";
 export const chromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 export const browserMissing = !existsSync(chromePath);
 export const browserRequired = process.env["FATHOM_REQUIRE_BROWSER"] === "1";
+export const updateCeilingMs = 20_000;
 
 const rendererFolder = path.resolve(import.meta.dirname, "../../desktop/renderer");
 const bridgeFile = path.join(import.meta.dirname, "bridge.ts");
-const commandTimeoutMs = 15_000;
+const chromeCeilingMs = 60_000;
 const helperGraceMs = 5_000;
 const processListLimitBytes = 64 * 1024 * 1024;
 const pageScript = '<script type="module" src="page.ts"></script>';
@@ -124,7 +125,7 @@ function driveWith(send: Send): WindowPage {
 		evaluate,
 		send,
 		wait: (ms) => wait(ms),
-		async waitFor(expression, ms = 5000) {
+		async waitFor(expression, ms = updateCeilingMs) {
 			const until = Date.now() + ms;
 			while (Date.now() < until) {
 				if (await evaluate<boolean>(`Boolean(${expression})`)) return;
@@ -192,7 +193,8 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 	};
 	try {
 		const portFile = path.join(profile, "DevToolsActivePort");
-		for (let i = 0; i < 200 && !existsSync(portFile); i++) await wait(50);
+		const startedBy = Date.now() + chromeCeilingMs;
+		while (!existsSync(portFile) && Date.now() < startedBy) await wait(50);
 		const [port = ""] = readFileSync(portFile, "utf8").split("\n");
 		const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; webSocketDebuggerUrl: string }[];
 		const target = targets.find((each) => each.type === "page");
@@ -203,8 +205,8 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 		socket = connected;
 		await new Promise((done, fail) => {
 			const timer = setTimeout(() => {
-				fail(new Error("Chrome did not accept the debugging connection within 15 seconds"));
-			}, commandTimeoutMs);
+				fail(new Error(`Chrome did not accept the debugging connection within ${String(chromeCeilingMs / 1000)} seconds`));
+			}, chromeCeilingMs);
 			connected.addEventListener("open", () => {
 				clearTimeout(timer);
 				done(undefined);
@@ -228,8 +230,8 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 			new Promise((done, fail) => {
 				const id = ++nextId;
 				const timer = setTimeout(() => {
-					settle({ id, error: { message: `no answer within ${String(commandTimeoutMs / 1000)} seconds` } });
-				}, commandTimeoutMs);
+					settle({ id, error: { message: `no answer within ${String(chromeCeilingMs / 1000)} seconds` } });
+				}, chromeCeilingMs);
 				pendingReplies.set(id, (message) => {
 					clearTimeout(timer);
 					if (message.error !== undefined) {
@@ -247,7 +249,7 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 		await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-motion", value: "no-preference" }] });
 		await send("Page.navigate", { url: `${served.origin}/?${query}` });
 		const page = driveWith(send);
-		await page.waitFor("document.getElementById('app')?.children.length > 0");
+		await page.waitFor("document.getElementById('app')?.children.length > 0", chromeCeilingMs);
 		await wait(300);
 		return {
 			...page,

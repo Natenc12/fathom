@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { browserMissing, browserRequired, chromePath, withWindow, type WindowPage } from "./window-browser/browser.ts";
+import { browserMissing, browserRequired, chromePath, updateCeilingMs, withWindow, type WindowPage } from "./window-browser/browser.ts";
 
 const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` : false;
 
@@ -13,6 +13,14 @@ if (browserMissing && browserRequired) {
 const q = (selector: string): string => `document.querySelector(${JSON.stringify(selector)})`;
 const byText = (selector: string, text: string): string =>
 	`[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.trim().startsWith(${JSON.stringify(text)}))`;
+const cellBiologyRows = "[...document.querySelectorAll('.chat-row')].filter((e) => e.textContent.includes('Cell Biology')).length";
+
+const waitForUpdate = async (page: WindowPage, expression: string): Promise<void> => {
+	const until = Date.now() + updateCeilingMs;
+	while (Date.now() < until && !(await page.evaluate<boolean>(`Boolean(${expression})`))) {
+		await page.wait(50);
+	}
+};
 
 const openHydrology = async (page: WindowPage): Promise<void> => {
 	if (!(await page.evaluate<boolean>(`${q("[role=tab][aria-label=Files]")} !== null`))) {
@@ -21,6 +29,7 @@ const openHydrology = async (page: WindowPage): Promise<void> => {
 };
 const openChat = async (page: WindowPage, replies = 12): Promise<void> => {
 	await openHydrology(page);
+	await page.waitFor(byText(".chat-row", "What is base flow"));
 	await page.click(byText(".chat-row", "What is base flow"));
 	await page.waitFor(`document.querySelectorAll('.replies > li').length >= ${String(replies)}`);
 };
@@ -28,6 +37,10 @@ const openFiles = async (page: WindowPage): Promise<void> => {
 	await openHydrology(page);
 	await page.click(q("[role=tab][aria-label=Files]"));
 	await page.waitFor(q(".files-screen .scroll"));
+};
+const openCellBiology = async (page: WindowPage): Promise<void> => {
+	await page.click(byText(".class-toggle", "Cell Biology"));
+	await page.waitFor(`${cellBiologyRows} > 0`);
 };
 const openSearch = async (page: WindowPage): Promise<void> => {
 	await page.click(q(".search[aria-label='Search or ask']"));
@@ -40,6 +53,7 @@ const openCitation = async (page: WindowPage): Promise<void> => {
 const openMapTopic = async (page: WindowPage): Promise<void> => {
 	await openHydrology(page);
 	await page.click(q("[role=tab][aria-label=Map]"));
+	await page.waitFor(q(".topic-row"));
 	await page.click(q(".topic-row"));
 	await page.waitFor(q("#topic .topic-scroll"));
 };
@@ -56,7 +70,6 @@ const stopImport = async (page: WindowPage): Promise<void> => {
 };
 const progressSent = (page: WindowPage): Promise<number> => page.evaluate<number>("__harness.progressSent");
 const scrollOf = (page: WindowPage, selector: string): Promise<number> => page.evaluate<number>(`${q(selector)}.scrollTop`);
-const cellBiologyRows = "[...document.querySelectorAll('.chat-row')].filter((e) => e.textContent.includes('Cell Biology')).length";
 
 test("scroll positions survive an unrelated update in the chat, Files, source page, class list and Map topic panel", { skip }, async (t: TestContext) => {
 	const areas: { name: string; selector: string; arrange: (page: WindowPage) => Promise<void> }[] = [
@@ -70,7 +83,7 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 	for (const area of areas) {
 		await withWindow(t, "set=big&replies=12", async (page) => {
 			await startImport(page);
-			await page.evaluate("__harness.thumbnailMs = 400");
+			await page.evaluate("__harness.holdThumbnails = true");
 			await area.arrange(page);
 			const height = await page.evaluate<{ scrollHeight: number; clientHeight: number }>(`(() => { const s = ${q(area.selector)}; return { scrollHeight: s.scrollHeight, clientHeight: s.clientHeight }; })()`);
 			assert.ok(height.scrollHeight > height.clientHeight + 300, `${area.name} must be scrollable to test it (scrollHeight ${String(height.scrollHeight)}, clientHeight ${String(height.clientHeight)})`);
@@ -80,7 +93,9 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 			assert.equal(set, 300, `${area.name} took the scroll position it was set to`);
 			const afterTick = await page.evaluate<number>(`(() => { __harness.tick(); return ${q(area.selector)}.scrollTop; })()`);
 			if (afterTick !== 300) lost.push(`${area.name} lost its scroll on a minute tick (300 to ${String(afterTick)})`);
-			await page.wait(300);
+			await page.evaluate("__harness.releaseThumbnails()");
+			const previewLanded = area.name === "Map topic panel" ? ` && __harness.thumbnailReplies > ${String(previewsAtStart)}` : "";
+			await waitForUpdate(page, `__harness.progressSent - ${String(stepsAtStart)} >= 2${previewLanded}`);
 			const duringImport = await scrollOf(page, area.selector);
 			if (duringImport !== 300) lost.push(`${area.name} lost its scroll while import steps arrived (300 to ${String(duringImport)})`);
 			assert.ok((await progressSent(page)) - stepsAtStart >= 2, `${area.name}: import steps arrived after the position was set`);
@@ -88,7 +103,6 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 				assert.ok((await page.evaluate<number>("__harness.thumbnailReplies")) > previewsAtStart, "a preview fetch landed after the position was set");
 			}
 			await stopImport(page);
-			await page.evaluate("__harness.thumbnailMs = 5");
 		});
 	}
 	assert.deepEqual(lost, [], "every scroll area keeps its place through an unrelated update");
@@ -104,7 +118,7 @@ test("selected text stays selected across an unrelated update", { skip }, (t: Te
 		await page.tick();
 		await page.wait(100);
 		assert.equal(await page.evaluate<string>("getSelection().toString()"), expected, "the minute tick kept the selection");
-		await page.wait(300);
+		await waitForUpdate(page, `__harness.progressSent - ${String(stepsAtStart)} >= 2`);
 		assert.ok((await progressSent(page)) - stepsAtStart >= 2, "import steps arrived after the selection was made");
 		assert.equal(await page.evaluate<string>("getSelection().toString()"), expected, "import steps kept the selection");
 		await stopImport(page);
@@ -120,7 +134,7 @@ test("typed text, caret and focus stay in the question box while import steps ar
 		await page.type("What drives base flow in late summer");
 		await page.evaluate(`${q("textarea[name=question]")}.setSelectionRange(5, 11, "forward")`);
 		const before = await progressSent(page);
-		await page.wait(800);
+		await waitForUpdate(page, `__harness.progressSent - ${String(before)} >= 2`);
 		const after = await page.evaluate<{ value: string; start: number | null; end: number | null; focused: boolean; steps: number }>(`(() => { const t = ${q("textarea[name=question]")}; return { value: t.value, start: t.selectionStart, end: t.selectionEnd, focused: document.activeElement === t, steps: __harness.progressSent }; })()`);
 		assert.ok(after.steps - before >= 2, "import steps arrived while the question box held the text");
 		assert.equal(after.value, "What drives base flow in late summer");
@@ -152,13 +166,13 @@ test("a press on Undo or Stop lands when updates arrive between press and releas
 		await openFiles(page);
 		const under = await pressWhileUpdating(page, "[...document.querySelectorAll('.file-card.loading .stop')][0]", () => page.tick().then(() => undefined));
 		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1, `the Stop press reached the bridge exactly once (pressed on: ${under})`);
-		await page.waitFor("document.body.textContent.includes('Stopped.')", 3000);
+		await page.waitFor("document.body.textContent.includes('Stopped.')");
 		await stopImport(page);
 	});
 	await withWindow(t, "set=big", async (page) => {
 		await startImport(page);
 		await openHydrology(page);
-		await page.click(byText(".class-toggle", "Cell Biology"));
+		await openCellBiology(page);
 		const rowsBefore = await page.evaluate<number>(cellBiologyRows);
 		await page.evaluate(`(() => { const e = [...document.querySelectorAll('.chat-row')].find((x) => x.textContent.includes('Cell Biology')); const r = e.getBoundingClientRect(); e.closest('li').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10 })); })()`);
 		await page.wait(150);
@@ -211,8 +225,8 @@ test("a settled reply's entrance animation does not replay on a minute tick", { 
 	withWindow(t, "set=small&replies=6", async (page) => {
 		await page.evaluate(`(() => { window.__entrances = 0; document.addEventListener('animationstart', (e) => { if (e.target.closest?.('[data-enter^=answer-]')) window.__entrances++; }, true); })()`);
 		await openChat(page, 6);
-		await page.wait(1500);
 		const newest = "document.querySelector('.replies > li:last-child .answer')";
+		await waitForUpdate(page, `window.__entrances >= 1 && ${newest}.getAnimations().every((x) => x.playState !== "running")`);
 		assert.ok((await page.evaluate<number>("window.__entrances")) >= 1, "the newest reply's entrance ran when it arrived");
 		const settled = await page.evaluate<{ running: number; opacity: string; transform: string }>(`(() => { const a = ${newest}; return { running: a.getAnimations().filter((x) => x.playState === "running").length, opacity: getComputedStyle(a).opacity, transform: getComputedStyle(a).transform }; })()`);
 		assert.equal(settled.running, 0, "the reply has settled before the tick");
@@ -244,7 +258,7 @@ test("the source panel slides in and out with its view transition", { skip }, (t
 		assert.ok(opened.transitions >= 1 || opened.animations >= 1, "the panel's slide or its view transition ran");
 		assert.ok(opened.left < viewport, "the panel is on screen once open");
 		await page.click(q(".source-panel .back"));
-		await page.wait(700);
+		await waitForUpdate(page, "document.querySelector('.source-panel') === null || document.querySelector('.source-panel').getBoundingClientRect().left >= innerWidth");
 		const closed = await page.evaluate<{ present: boolean; left: number | null; transitions: number }>(`(() => { const p = document.querySelector('.source-panel'); return { present: p !== null, left: p ? Math.round(p.getBoundingClientRect().left) : null, transitions: window.__transitions }; })()`);
 		assert.ok(closed.transitions > opened.transitions, "closing ran a view transition");
 		assert.ok(!closed.present || (closed.left ?? 0) >= viewport, "the panel is off screen after closing");
@@ -293,7 +307,7 @@ test("an element that comes or goes beside a same-tag sibling leaves its neighbo
 	});
 	await withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
-		await page.click(byText(".class-toggle", "Cell Biology"));
+		await openCellBiology(page);
 		await page.evaluate(`(() => { const e = [...document.querySelectorAll('.chat-row')].find((x) => x.textContent.includes('Cell Biology')); const r = e.getBoundingClientRect(); e.closest('li').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10 })); })()`);
 		await page.wait(150);
 		await page.click(byText(".popup .menu-item", "Delete"));
@@ -305,7 +319,7 @@ test("an element that comes or goes beside a same-tag sibling leaves its neighbo
 	});
 	await withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
-		await page.click(byText(".class-toggle", "Cell Biology"));
+		await openCellBiology(page);
 		const dropped = await page.evaluate<string[]>(`(() => {
 			const from = document.querySelector('.chat-item');
 			const data = new DataTransfer();

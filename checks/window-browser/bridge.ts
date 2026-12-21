@@ -25,6 +25,8 @@ const params = new URLSearchParams(location.search);
 const set = params.get("set") ?? "small";
 const replyCount = Number(params.get("replies") ?? "4");
 
+const heldThumbnails: (() => void)[] = [];
+
 const harness = {
 	calls: [] as Call[],
 	listeners: { progress: [] as Listener[], stage: [] as Listener[], command: [] as Listener[], heard: [] as Listener[], stopped: [] as Listener[] },
@@ -33,7 +35,12 @@ const harness = {
 	},
 	askDelay: Number(params.get("askDelay") ?? "300"),
 	importPageMs: 120,
-	thumbnailMs: 5,
+	importPagesPerFile: 1000,
+	holdThumbnails: false,
+	releaseThumbnails: (): void => {
+		harness.holdThumbnails = false;
+		for (const release of heldThumbnails.splice(0)) release();
+	},
 	thumbnailReplies: 0,
 	stopRequested: false,
 	chosen: [] as string[],
@@ -191,7 +198,7 @@ const tutor = {
 		const done: { file: string; imported: boolean; message: string }[] = [];
 		for (const path of paths) {
 			for (const listener of harness.listeners.progress) listener({ step: "started", file: path, batch });
-			const of = 10;
+			const of = harness.importPagesPerFile;
 			let stopped = false;
 			for (let number = 1; number <= of; number++) {
 				await later(harness.importPageMs, undefined);
@@ -274,9 +281,17 @@ const tutor = {
 	},
 	thumbnails: (className: string, file: string) => {
 		log("thumbnails", className, file);
-		return later(harness.thumbnailMs, { shown: "thumbnails", className, file, thumbnails: [] }).then((view) => {
+		const view = { shown: "thumbnails", className, file, thumbnails: [] };
+		const replied = harness.holdThumbnails
+			? new Promise<typeof view>((done) => {
+					heldThumbnails.push(() => {
+						done(view);
+					});
+				})
+			: later(5, view);
+		return replied.then((shown) => {
 			harness.thumbnailReplies++;
-			return view;
+			return shown;
 		});
 	},
 	reviewOverview: () => ready({ shown: "overview", classes: [] }),
