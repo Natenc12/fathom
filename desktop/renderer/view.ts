@@ -399,9 +399,12 @@ const actGlyphs = {
 	guide: [h("path", { d: "m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" }), h("circle", { cx: "12", cy: "12", r: "10" })],
 } as const;
 
+function actGlyph(glyph: keyof typeof actGlyphs, size: number): Node {
+	return h("svg", { viewBox: "0 0 24 24", width: String(size), height: String(size), fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" }, ...actGlyphs[glyph]);
+}
+
 function actButton(name: string, click: Message, glyph: keyof typeof actGlyphs, attrs: Readonly<Record<string, string>> = {}): Node {
-	const drawing = h("svg", { viewBox: "0 0 24 24", width: "14", height: "14", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" }, ...actGlyphs[glyph]);
-	return press(name, click, { "aria-label": name, "data-tip": name, "data-tip-above": "", ...attrs }, drawing);
+	return press(name, click, { "aria-label": name, "data-tip": name, "data-tip-above": "", ...attrs }, actGlyph(glyph, 14));
 }
 
 export function askedWords(iso: string, now: Workspace): string {
@@ -1678,7 +1681,7 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 		"div",
 		{ class: "source-body", "data-enter": `source-${className}-${citation.passageId}` },
 		h("blockquote", { class: "cited-quote" }, citedWords(source.marked)),
-		h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, icon(copied ? "check" : "copy"))),
+		h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
 		pictured && h("p", { class: "reader-label" }, reading.page === source.pageOrSlide ? `Where it sits on ${noun} ${String(source.pageOrSlide)}` : `${noun[0]?.toUpperCase() ?? ""}${noun.slice(1)} ${String(reading.page)}`),
 		pictured && pictureOf(reading, source),
 		pictured && source.unit === "slide" && reading.page === source.pageOrSlide && h("p", { class: "picture-note" }, "A slide is one passage, so its picture carries no mark."),
