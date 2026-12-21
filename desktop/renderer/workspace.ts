@@ -1460,7 +1460,6 @@ function apply(now: Workspace, message: Message): Step {
 			return { workspace: { ...now, batch, importing, stopping: false, palette: undefined, adding: undefined }, requests: [{ call: "chooseFiles" }] };
 		}
 		case "addHere": {
-			// The same picker and import as "add"; only the screen differs, so cancelling leaves the person in their chat.
 			const added = update(now, { kind: "add" });
 			return { ...added, workspace: { ...added.workspace, tab: now.tab } };
 		}

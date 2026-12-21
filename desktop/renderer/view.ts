@@ -566,7 +566,8 @@ function importHere(now: Workspace, className: string): Child {
 		return false;
 	}
 	if (importing.result !== undefined) {
-		return importSummary(now) || troubleNote(now);
+		const summary = importSummary(now);
+		return summary === false ? troubleNote(now) : summary;
 	}
 	if (importing.steps.length === 0) {
 		return status("working", "Choose PDF or PowerPoint files to add\u2026");
@@ -583,7 +584,7 @@ function refusalText(reply: SavedReply): string {
 
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
-	const found: Child[] = reply.state === "REFUSAL" || reply.nothingMatched
+	const found: Child[] = reply.state === "REFUSAL"
 		? [
 				h("p", { class: "text" }, refusalText(reply)),
 				press("Add files that cover it", { kind: "addHere" }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
