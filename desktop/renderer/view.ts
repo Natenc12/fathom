@@ -87,6 +87,7 @@ const icons = {
 	arrow: "M2.5 8h9M8.5 4.5L12 8l-3.5 3.5",
 	stop: "M4.5 4.5h7v7h-7z",
 	upload: "M8 11V3M4.5 6.5L8 3l3.5 3.5M3 13h10",
+	uploadTray: "M8 2v8M11.3 5.3 8 2 4.7 5.3M14 10v2.7a1.3 1.3 0 0 1-1.3 1.3H3.3A1.3 1.3 0 0 1 2 12.7V10",
 	undo: "M5.5 4L3 6.5 5.5 9M3 6.5h6a3.5 3.5 0 0 1 0 7H6",
 	prev: "M9.5 3.5l-4 4.5 4 4.5",
 	next: "M6.5 3.5l4 4.5-4 4.5",
@@ -627,7 +628,7 @@ function composer(now: Workspace, className: string): Node {
 			h(
 				"div",
 				{ class: "menu", role: "menu", "aria-label": "Files", "data-enter": "menu" },
-				press("Add files", { kind: "add" }, { class: "menu-item", role: "menuitem", ...(unfinished(now) ? { disabled: "" } : {}) }, tileOf("upload"), h("span", { class: "label" }, h("b", { class: "name" }, "Add files"), h("small", {}, `PDF or PowerPoint, saved to ${className}`))),
+				press("Add files", { kind: "add" }, { class: "menu-item", role: "menuitem", ...(unfinished(now) ? { disabled: "" } : {}) }, tileOf("uploadTray"), h("span", { class: "label" }, h("b", { class: "name" }, "Add files"), h("small", {}, `PDF or PowerPoint, saved to ${className}`))),
 				press("Ask about specific files", { kind: "adding", open: "files" }, { class: "menu-item", role: "menuitem", ...(scoped && files.length > 0 && !locked ? {} : { disabled: "" }) }, tileOf("files"), pickFrom),
 			),
 		adding === "files" &&
