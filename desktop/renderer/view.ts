@@ -89,6 +89,9 @@ const icons = {
 	undo: "M5.5 4L3 6.5 5.5 9M3 6.5h6a3.5 3.5 0 0 1 0 7H6",
 	prev: "M9.5 3.5l-4 4.5 4 4.5",
 	next: "M6.5 3.5l4 4.5-4 4.5",
+	bubble: "M6.2 13.1A5.8 5.8 0 1 0 3.2 10.5L2 14z",
+	compass: "M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM10.5 5.5 9 9l-3.5 1.5L7 7z",
+	book: "M8 4.5C6.7 3.4 4.8 3 2 3v9.5c2.8 0 4.7.4 6 1.5 1.3-1.1 3.2-1.5 6-1.5V3c-2.8 0-4.7.4-6 1.5zM8 4.5V14",
 } as const;
 
 type IconName = keyof typeof icons;
@@ -591,27 +594,13 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	));
 }
 
-const modes: { mode: Mode; name: string; line: string; tile: string }[] = [
-	{ mode: "answer", name: "Answer now", line: "A cited answer from your files", tile: "M7.9 20A9 9 0 1 0 4 16.1L2 22Z" },
-	{
-		mode: "guide",
-		name: "Guide me",
-		line: "Hints first, full answer on request",
-		tile: "m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265zM12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z",
-	},
-	{
-		mode: "example",
-		name: "Worked example",
-		line: "Step by step from a solved problem in your files",
-		tile: "M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z",
-	},
+const modes: { mode: Mode; name: string; line: string; tile: IconName }[] = [
+	{ mode: "answer", name: "Answer now", line: "A cited answer from your files", tile: "bubble" },
+	{ mode: "guide", name: "Guide me", line: "Hints first, full answer on request", tile: "compass" },
+	{ mode: "example", name: "Worked example", line: "Step by step from a solved problem in your files", tile: "book" },
 ];
 
 const scopedModes: ReadonlySet<string> = new Set(["answer", "guide", "example"]);
-
-function tileIcon(path: string): Node {
-	return h("svg", { viewBox: "0 0 24 24", width: "15", height: "15", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" }, h("path", { d: path }));
-}
 
 function composer(now: Workspace, className: string): Node {
 	const trying = now.guides[className]?.step !== undefined;
@@ -651,7 +640,7 @@ function composer(now: Workspace, className: string): Node {
 				"div",
 				{ class: "menu mode-menu", role: "menu", "aria-label": "Mode", "data-enter": "menu" },
 				...modes.map((each) => {
-					const tile = h("span", { class: "tile" }, tileIcon(each.tile));
+					const tile = h("span", { class: "tile" }, icon(each.tile));
 					const name = h("b", { class: "name" }, each.name);
 					const body: Child[] = [tile, h("span", { class: "label" }, name, h("small", {}, each.line))];
 					const { mode: chosenMode } = each;
