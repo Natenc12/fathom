@@ -2410,8 +2410,8 @@ li.chat-item {
 	line-height: 1;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
-	color: light-dark(rgb(28, 28, 26), #ececea);
-	background: light-dark(rgb(214, 214, 208), rgba(255, 255, 245, 0.22));
+	color: var(--t1);
+	background: var(--tag-on-bg);
 }
 
 .source-name small {
