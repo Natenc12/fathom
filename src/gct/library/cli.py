@@ -7,7 +7,7 @@ import os
 import re
 import shlex
 import sys
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -565,11 +565,20 @@ def _asked(
     conversation: int | None,
     generator: Callable[[], Generation],
     on_stage: ReportStage | None = None,
+    document_ids: Collection[str] | None = None,
 ) -> tuple[AskResult, _Watched]:
     earlier = _earlier(library, place, target, question, conversation)
     model = _Watched(generator())
     return (
-        ask(library, target.id, question, generator=model, earlier=earlier, on_stage=on_stage),
+        ask(
+            library,
+            target.id,
+            question,
+            generator=model,
+            earlier=earlier,
+            document_ids=document_ids,
+            on_stage=on_stage,
+        ),
         model,
     )
 

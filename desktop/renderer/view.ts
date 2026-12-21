@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalHeading, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
@@ -69,6 +69,7 @@ const icons = {
 	link: "M6.5 9.5l3-3M5 7.5 3.8 8.7a2.1 2.1 0 0 0 3 3L8 10.5M11 8.5l1.2-1.2a2.1 2.1 0 0 0-3-3L8 5.5",
 	pin: "M8 14s4.5-3.9 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 10.1 8 14 8 14zM8 8.3a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z",
 	page: "M4 2h5l3 3v9H4zM9 2v3h3",
+	files: "M13.3 4.7h-2a1.3 1.3 0 0 1-1.3-1.3V1.3M6 12a1.3 1.3 0 0 1-1.3-1.3V2.7A1.3 1.3 0 0 1 6 1.3h4.7l2.6 2.7v6.7A1.3 1.3 0 0 1 12 12zM2 5.1v8.5a1.1 1.1 0 0 0 1.1 1.1h6.5",
 	guide: "M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M12 4l-2 2M6 10l-2 2",
 	example: "M3 4h10M3 8h10M3 12h6",
 	quiz: "M6.2 6.2a1.9 1.9 0 1 1 2.6 1.7c-.5.3-.8.7-.8 1.3M8 11.6v.1",
@@ -86,6 +87,7 @@ const icons = {
 	arrow: "M2.5 8h9M8.5 4.5L12 8l-3.5 3.5",
 	stop: "M4.5 4.5h7v7h-7z",
 	upload: "M8 11V3M4.5 6.5L8 3l3.5 3.5M3 13h10",
+	uploadTray: "M8 2v8M11.3 5.3 8 2 4.7 5.3M14 10v2.7a1.3 1.3 0 0 1-1.3 1.3H3.3A1.3 1.3 0 0 1 2 12.7V10",
 	undo: "M5.5 4L3 6.5 5.5 9M3 6.5h6a3.5 3.5 0 0 1 0 7H6",
 	prev: "M9.5 3.5l-4 4.5 4 4.5",
 	next: "M6.5 3.5l4 4.5-4 4.5",
@@ -520,7 +522,7 @@ function sourcesRow(now: Workspace, index: number, said: Said, after: Child[] = 
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
 	const found: Child[] = reply.nothingMatched
-		? [h("p", {}, "Nothing in your files for this class matched this question.")]
+		? [h("p", {}, reply.pickedFiles !== undefined && reply.pickedFiles.length > 0 ? `Nothing in ${pickedFilesWords(reply.pickedFiles.length)} matched this question.` : "Nothing in your files for this class matched this question.")]
 		: reply.example !== null
 			? [
 					exampleView(now, className, reply, reply.example, index, unsaved !== null),
@@ -542,7 +544,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 		h(
 			"article",
 			{ class: `answer state-${reply.state.toLowerCase()}`, ...(fresh ? { "data-enter": `answer-${className}-${String(index)}-${reply.question}` } : {}) },
-			reply.state !== "GROUNDED" && h("p", { class: "heading" }, reply.heading),
+			reply.state !== "GROUNDED" && h("p", { class: "heading" }, refusalHeading(reply)),
 			...found,
 			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
 		),
@@ -555,6 +557,8 @@ const modes: { mode: Mode; name: string; line: string; icon: IconName }[] = [
 	{ mode: "example", name: "Worked example", line: "Step by step from a solved problem in your files", icon: "example" },
 	{ mode: "quiz", name: "Quiz me", line: "Questions checked against your pages", icon: "quiz" },
 ];
+
+const scopedModes: ReadonlySet<string> = new Set(["answer", "guide", "example"]);
 
 function composer(now: Workspace, className: string): Node {
 	const trying = now.guides[className]?.step !== undefined;
@@ -603,6 +607,52 @@ function composer(now: Workspace, className: string): Node {
 				}),
 			),
 	);
+	const files = filesOf(now, className);
+	const session = now.guides[className];
+	const locked = session !== undefined && session.ended === undefined;
+	const aimed = locked ? files.filter((file) => session.files?.includes(file.id) === true) : aimedFiles(now, className);
+	const scoped = scopedModes.has(now.mode);
+	const adding = now.adding;
+	const tileOf = (name: IconName): Node => h("span", { class: "tile" }, icon(name, 15));
+	const pickFrom = h(
+		"span",
+		{ class: "label" },
+		h("b", { class: "name" }, "Ask about specific files"),
+		h("small", {}, locked ? "Locked while you are being guided" : !scoped ? "Not available in this mode" : files.length === 0 ? "This class has no files yet" : `Pick from your ${counted(files.length, "file")} in ${className}`),
+	);
+	const plus = h(
+		"div",
+		{ class: "plus" },
+		press("Add or choose files", { kind: "adding", open: adding === undefined ? "menu" : undefined }, { class: "plus-button", "aria-haspopup": "menu", "aria-expanded": String(adding !== undefined), "aria-label": "Add or choose files", "data-tip": "Add or choose files" }, icon("plus", 16)),
+		adding === "menu" &&
+			h(
+				"div",
+				{ class: "menu", role: "menu", "aria-label": "Files", "data-enter": "menu" },
+				press("Add files", { kind: "add" }, { class: "menu-item", role: "menuitem", ...(unfinished(now) ? { disabled: "" } : {}) }, tileOf("uploadTray"), h("span", { class: "label" }, h("b", { class: "name" }, "Add files"), h("small", {}, `PDF or PowerPoint, saved to ${className}`))),
+				press("Ask about specific files", { kind: "adding", open: "files" }, { class: "menu-item", role: "menuitem", ...(scoped && files.length > 0 && !locked ? {} : { disabled: "" }) }, tileOf("files"), pickFrom),
+			),
+		adding === "files" &&
+			h(
+				"div",
+				{ class: "menu files", role: "menu", "aria-label": `Files in ${className}`, "data-enter": "menu" },
+				...files.map((file) => {
+					const on = aimed.some((each) => each.id === file.id);
+					return press(file.filename, { kind: "aim", className, id: file.id }, { class: "menu-item", role: "menuitemcheckbox", "aria-checked": String(on) }, tileOf("page"), h("span", { class: "label" }, h("b", { class: "name" }, file.filename), h("small", {}, file.length)), on && icon("check", 14, { class: "icon tick" }));
+				}),
+			),
+	);
+	const aims = keyedIf(
+		"aims",
+		scoped &&
+			aimed.length > 0 &&
+			h(
+				"div",
+				{ class: "aims", role: "group", "aria-label": "Asking only about" },
+				...aimed.map((file) =>
+					keyed(`aim-${file.id}`, h("span", { class: "aim" }, icon("page", 13), h("span", { class: "aim-name" }, file.filename), !locked && press(`Stop limiting questions to ${file.filename}`, { kind: "aim", className, id: file.id }, { class: "aim-x", "aria-label": `Stop limiting questions to ${file.filename}` }, icon("close", 11)))),
+				),
+			),
+	);
 	const voice = now.voice;
 	const listening = listeningNow(now);
 	const mic = press(
@@ -630,9 +680,9 @@ function composer(now: Workspace, className: string): Node {
 		h(
 			"form",
 			{ class: "composer" },
-			h("div", { class: "box" }, field, listening && hearing, !listening && suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")), heard, h("div", { class: "box-row" }, mode, h("div", { class: "actions" }, mic, send))),
+			h("div", { class: "box" }, aims, keyed("field", h("div", { class: "field" }, field, listening && hearing, !listening && suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")))), heard, keyed("box-row", h("div", { class: "box-row" }, h("div", { class: "lead" }, plus, mode), h("div", { class: "actions" }, mic, send)))),
 		),
-		{ keys: listening ? { Escape: { message: { kind: "unlisten" } } } : {}, submit: (fields) => ({ kind: "send", question: fields["question"] ?? "" }) },
+		{ keys: listening ? { Escape: { message: { kind: "unlisten" } } } : adding !== undefined ? { Escape: { message: { kind: "adding", open: undefined } } } : {}, submit: (fields) => ({ kind: "send", question: fields["question"] ?? "" }) },
 	);
 }
 
@@ -675,8 +725,8 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 			step !== undefined && h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -(guided.shown.length + 1))),
 			step !== undefined && h("p", { class: "guide-question" }, step.question),
 			step !== undefined && choiceButtons(now, className, guided, step),
-			guided.ended?.shown === "refusal" && h("p", { class: "text" }, "Nothing in your files for this class covers this question, so there is nothing to guide you through."),
-			guided.ended?.shown === "refusal" && listed("Not covered by your files:", guided.ended.gaps),
+			guided.ended?.shown === "refusal" && h("p", { class: "text" }, `Nothing in ${guided.files === undefined ? "your files for this class" : pickedFilesWords(guided.files.length)} covers this question, so there is nothing to guide you through.`),
+			guided.ended?.shown === "refusal" && listed(guided.files === undefined ? "Not covered by your files:" : `Not covered by ${pickedFilesWords(guided.files.length)}:`, guided.ended.gaps),
 			guided.ended?.shown === "unchecked" && h("p", { class: "text" }, "This step could not be checked against your pages, so it is not shown."),
 			guided.ended?.shown === "unchecked" && listed("Why it could not be checked:", guided.ended.reasons),
 			guided.failed !== undefined && h("p", { class: "trouble failed", role: "alert" }, guided.failed),

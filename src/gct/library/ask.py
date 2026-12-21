@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import assert_never
 
@@ -33,6 +33,7 @@ from gct.library import (
     Library,
     LibraryError,
     SavedCitation,
+    SavedFile,
     UnknownClassError,
     UnknownDocumentError,
     rewrite,
@@ -63,6 +64,7 @@ def ask(
     generator: Generation,
     earlier: Sequence[Exchange] = (),
     document_id: str | None = None,
+    document_ids: Collection[str] | None = None,
     k: int = DEFAULT_K,
     load_model: ModelLoader = meaning.load_model,
     on_stage: ReportStage | None = None,
@@ -80,7 +82,13 @@ def ask(
         on_stage("searching", None)
     try:
         found = find(
-            library, class_id, searched, k=k, document_id=document_id, load_model=load_model
+            library,
+            class_id,
+            searched,
+            k=k,
+            document_id=document_id,
+            document_ids=document_ids,
+            load_model=load_model,
         )
     except LibraryError as exc:
         return AskResult(
@@ -105,6 +113,7 @@ def ask_example(
     generator: Generation,
     practice: bool = False,
     earlier: Sequence[Exchange] = (),
+    document_ids: Collection[str] | None = None,
     k: int = DEFAULT_K,
     load_model: ModelLoader = meaning.load_model,
     on_stage: ReportStage | None = None,
@@ -126,9 +135,12 @@ def ask_example(
             class_id,
             f"{searched} {_SOLVED_PROBLEM_WORDS}",
             k=k,
+            document_ids=document_ids,
             load_model=load_model,
         )
-        on_topic = find(library, class_id, searched, k=k, load_model=load_model)
+        on_topic = find(
+            library, class_id, searched, k=k, document_ids=document_ids, load_model=load_model
+        )
     except LibraryError as exc:
         failed = Failed(GrounderError(_search_failure(exc), str(exc)))
         return ExampleAsked(result=failed, retrieved=[], understood_as=understood_as)
@@ -182,7 +194,13 @@ def _rewrite(
     )
 
 
-def exchange(asked: AskResult, question: str, answered_by: str, asked_at: datetime) -> Exchange:
+def exchange(
+    asked: AskResult,
+    question: str,
+    answered_by: str,
+    asked_at: datetime,
+    picked: tuple[SavedFile, ...] = (),
+) -> Exchange:
     result = asked.result
     prose: str | None = None
     cited: list[Citation] = []
@@ -219,11 +237,16 @@ def exchange(asked: AskResult, question: str, answered_by: str, asked_at: dateti
         ),
         answered_by=answered_by,
         understood_as=asked.understood_as,
+        picked=picked,
     )
 
 
 def example_exchange(
-    asked: ExampleAsked, question: str, answered_by: str, asked_at: datetime
+    asked: ExampleAsked,
+    question: str,
+    answered_by: str,
+    asked_at: datetime,
+    picked: tuple[SavedFile, ...] = (),
 ) -> Exchange:
     result = asked.result
     match result:
@@ -248,6 +271,7 @@ def example_exchange(
                 answered_by=answered_by,
                 understood_as=asked.understood_as,
                 example=json.dumps(_payload(result)),
+                picked=picked,
             )
         case Refusal() | IntegrityFlagged():
             plain = AskResult(
@@ -256,7 +280,7 @@ def example_exchange(
                 notice=asked.notice,
                 understood_as=asked.understood_as,
             )
-            return exchange(plain, question, answered_by, asked_at)
+            return exchange(plain, question, answered_by, asked_at, picked)
         case Failed():
             raise ValueError("A failed request has nothing to save")
         case _:

@@ -105,6 +105,7 @@ export interface SavedReply {
 	uncheckedBecause: string[];
 	answeredBy: string;
 	example: ExampleBody | null;
+	pickedFiles?: string[];
 }
 
 export type AskView =
@@ -346,13 +347,14 @@ export interface TutorBridge {
 	deleteConversation: (className: string, conversation: number) => Promise<DoneView>;
 	moveConversation: (className: string, conversation: number, to: string, want?: number) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
-	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode) => Promise<AskView>;
+	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,
 		question: string,
 		move: GuideMove,
 		turns: GuideTurn[],
+		files?: string[],
 	) => Promise<GuideView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;
 	openSource: (className: string, passageId: string) => Promise<SourceView>;

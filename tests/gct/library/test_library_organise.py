@@ -1,5 +1,5 @@
 """Organising a class library for the window: when files were added, deleting and moving chats,
-naming chats, the pages answers cited, and a file's first page (schema version 9).
+naming chats, the pages answers cited, and a file's first page (schema version 9 and later).
 
 Everything is generated here; no model is called.
 """
@@ -116,6 +116,7 @@ def _version_5_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]
             schema.WORKED_EXAMPLES,
             schema.DOCUMENT_ADDED,
             schema.CONVERSATION_TITLES,
+            schema.MESSAGE_FILES,
         )
         before_6.setattr(
             schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later)
@@ -175,10 +176,9 @@ def test_a_version_5_library_is_upgraded_in_place_with_a_copy_and_old_files_have
         assert upgraded.documents_to_draw() == 1
         assert upgraded.picture_state("old-file") is None
 
-    assert schema.VERSION == 9
-    assert copy == folder / "tutor.before-upgrade-to-v9.sqlite3"
+    assert copy == folder / f"tutor.before-upgrade-to-v{schema.VERSION}.sqlite3"
     assert copy.read_bytes() == before
-    assert _rows(path, "PRAGMA user_version") == [(9,)]
+    assert _rows(path, "PRAGMA user_version") == [(schema.VERSION,)]
     assert _rows(path, "SELECT name FROM sqlite_schema WHERE name = 'page_pictures'") == [
         ("page_pictures",)
     ]
@@ -212,6 +212,7 @@ def _version_6_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     connection = sqlite3.connect(path)
     try:
         connection.execute("DROP TABLE document_added")
+        connection.execute("DROP TABLE message_files")
         connection.commit()
     finally:
         connection.close()
@@ -231,7 +232,7 @@ def test_a_version_6_library_is_upgraded_in_place_and_keeps_its_pictures_and_mar
 
     with Library(path) as upgraded:
         assert upgraded.upgraded is not None
-        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (6, 9)
+        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (6, schema.VERSION)
         copy = upgraded.upgraded.copy
         assert upgraded.check() == []
         [document] = upgraded.list_documents(hydrology_id)
@@ -256,9 +257,9 @@ def test_a_version_6_library_is_upgraded_in_place_and_keeps_its_pictures_and_mar
         upgraded.rename_conversation(hydrology_id, 1, "Water")
         assert upgraded.list_conversations(hydrology_id)[0].title == "Water"
 
-    assert copy == folder / "tutor.before-upgrade-to-v9.sqlite3"
+    assert copy == folder / f"tutor.before-upgrade-to-v{schema.VERSION}.sqlite3"
     assert copy.read_bytes() == before
-    assert _rows(path, "PRAGMA user_version") == [(9,)]
+    assert _rows(path, "PRAGMA user_version") == [(schema.VERSION,)]
     assert _rows(path, "SELECT name FROM sqlite_schema WHERE name = 'review_questions'") == [
         ("review_questions",)
     ]
@@ -301,6 +302,7 @@ def _version_7_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     connection = sqlite3.connect(path)
     try:
         connection.execute("DROP TABLE document_added")
+        connection.execute("DROP TABLE message_files")
         connection.commit()
     finally:
         connection.close()
@@ -320,7 +322,7 @@ def test_a_version_7_library_is_upgraded_in_place_and_keeps_its_review_questions
 
     with Library(path) as upgraded:
         assert upgraded.upgraded is not None
-        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (7, 9)
+        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (7, schema.VERSION)
         copy = upgraded.upgraded.copy
         assert upgraded.check() == []
         [document] = upgraded.list_documents(hydrology_id)
@@ -333,9 +335,9 @@ def test_a_version_7_library_is_upgraded_in_place_and_keeps_its_review_questions
         upgraded.rename_conversation(hydrology_id, 1, "Water")
         assert upgraded.list_conversations(hydrology_id)[0].title == "Water"
 
-    assert copy == folder / "tutor.before-upgrade-to-v9.sqlite3"
+    assert copy == folder / f"tutor.before-upgrade-to-v{schema.VERSION}.sqlite3"
     assert copy.read_bytes() == before
-    assert _rows(path, "PRAGMA user_version") == [(9,)]
+    assert _rows(path, "PRAGMA user_version") == [(schema.VERSION,)]
 
 
 def _version_8_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
@@ -375,6 +377,7 @@ def _version_8_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     connection = sqlite3.connect(path)
     try:
         connection.execute("DROP TABLE document_added")
+        connection.execute("DROP TABLE message_files")
         connection.commit()
     finally:
         connection.close()
@@ -394,7 +397,7 @@ def test_a_version_8_library_is_upgraded_in_place_and_keeps_its_review_and_examp
 
     with Library(path) as upgraded:
         assert upgraded.upgraded is not None
-        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (8, 9)
+        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (8, schema.VERSION)
         copy = upgraded.upgraded.copy
         assert upgraded.check() == []
         [document] = upgraded.list_documents(hydrology_id)
@@ -407,9 +410,9 @@ def test_a_version_8_library_is_upgraded_in_place_and_keeps_its_review_and_examp
         upgraded.rename_conversation(hydrology_id, 1, "Water")
         assert upgraded.list_conversations(hydrology_id)[0].title == "Water"
 
-    assert copy == folder / "tutor.before-upgrade-to-v9.sqlite3"
+    assert copy == folder / f"tutor.before-upgrade-to-v{schema.VERSION}.sqlite3"
     assert copy.read_bytes() == before
-    assert _rows(path, "PRAGMA user_version") == [(9,)]
+    assert _rows(path, "PRAGMA user_version") == [(schema.VERSION,)]
 
 
 def test_the_first_page_is_read_whole_and_an_unknown_file_is_refused(library: Library):

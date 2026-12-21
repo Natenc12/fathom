@@ -7,7 +7,7 @@ import json
 import sys
 import threading
 import traceback
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
@@ -33,6 +33,7 @@ from gct.library.store import (
     ReviewQuestion,
     ReviewScope,
     SavedCitation,
+    SavedFile,
     UnknownDocumentError,
     UnknownPassageError,
 )
@@ -119,6 +120,14 @@ class _Request:
             or not all(isinstance(each, str) for each in value)
         ):
             raise _BadRequest(f"This request needs {name!r} as a list of one or more paths.")
+        return [str(each) for each in value]
+
+    def optional_texts(self, name: str) -> list[str] | None:
+        value = self.fields.get(name)
+        if value is None:
+            return None
+        if not isinstance(value, list) or not all(isinstance(each, str) for each in value):
+            raise _BadRequest(f"This request needs {name!r} as a list of file IDs.")
         return [str(each) for each in value]
 
     def mode(self) -> str:
@@ -634,6 +643,7 @@ class Helper:
                 conversation,
                 self._generator,
                 self._stages(request),
+                request.optional_texts("files"),
             )
             result = asked.result
             match result:
@@ -645,7 +655,13 @@ class Helper:
                     pass
                 case _:
                     assert_never(result)
-            saved = exchange(asked, question, model.answered_by, cli.now())
+            saved = exchange(
+                asked,
+                question,
+                model.answered_by,
+                cli.now(),
+                _picked(library, target.id, request.optional_texts("files")),
+            )
             answered = {"class": target.name, "notice": asked.notice, **_exchange(saved)}
             try:
                 number = library.save_exchange(target.id, saved, conversation=conversation)
@@ -673,13 +689,20 @@ class Helper:
                 generator=model,
                 practice=mode == "practice",
                 earlier=earlier,
+                document_ids=request.optional_texts("files"),
                 on_stage=self._stages(request),
             )
             if isinstance(asked.result, Failed):
                 printed = io.StringIO()
                 cli._print_failure(asked, asked.result, model, printed)
                 return _Reply(ok=False, error=printed.getvalue().strip())
-            saved = example_exchange(asked, question, model.answered_by, cli.now())
+            saved = example_exchange(
+                asked,
+                question,
+                model.answered_by,
+                cli.now(),
+                _picked(library, target.id, request.optional_texts("files")),
+            )
             answered = {"class": target.name, "notice": asked.notice, **_exchange(saved)}
             try:
                 number = library.save_exchange(target.id, saved, conversation=conversation)
@@ -764,6 +787,7 @@ class Helper:
                 generator=model,
                 move=move,
                 turns=turns,
+                document_ids=request.optional_texts("files"),
                 on_stage=report,
             )
             result = step.result
@@ -1205,6 +1229,15 @@ def _example(saved: Exchange, numbered: list[Message]) -> Message | None:
     }
 
 
+def _picked(
+    library: Library, class_id: str, document_ids: Collection[str] | None
+) -> tuple[SavedFile, ...]:
+    if not document_ids:
+        return ()
+    names = {each.id: each.filename for each in library.list_documents(class_id)}
+    return tuple(SavedFile(each, names[each]) for each in document_ids if each in names)
+
+
 def _exchange(saved: Exchange) -> Message:
     prose, places = cli._shown(saved)
     numbered = _citations(saved)
@@ -1232,6 +1265,7 @@ def _exchange(saved: Exchange) -> Message:
         ],
         "gaps": list(saved.gaps),
         "answered_by": saved.answered_by,
+        "picked_files": [each.filename for each in saved.picked],
     }
 
 

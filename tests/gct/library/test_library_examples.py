@@ -200,7 +200,7 @@ def test_an_unknown_mode_is_refused_not_treated_as_a_plain_answer(call):
 
 def test_a_library_made_before_examples_upgrades_and_then_saves_one(library_path: Path):
     connection = sqlite3.connect(library_path, isolation_level=None)
-    for table in ("worked_examples", "document_added", "conversation_titles"):
+    for table in ("worked_examples", "document_added", "conversation_titles", "message_files"):
         connection.execute(f"DROP TABLE {table}")
     connection.execute("PRAGMA user_version = 7")
     connection.close()

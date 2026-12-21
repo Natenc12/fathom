@@ -127,12 +127,12 @@ const bridge: TutorBridge = {
 			: ipcRenderer.invoke(moveConversation, className, conversation, to, want)) as Promise<MovedView>,
 	listConversations: (className) =>
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
-	ask: (className, question, conversation, mode) =>
-		ipcRenderer.invoke(ask, className, question, conversation, ...(mode === undefined ? [] : [mode])) as Promise<AskView>,
+	ask: (className, question, conversation, mode, files) =>
+		ipcRenderer.invoke(ask, className, question, conversation, ...(files === undefined ? (mode === undefined ? [] : [mode]) : [mode ?? null, files])) as Promise<AskView>,
 	checkAnswer: (className, conversation, reply, answer) =>
 		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
-	guide: (className, question, move, turns) =>
-		ipcRenderer.invoke(guide, className, question, move, turns) as Promise<GuideView>,
+	guide: (className, question, move, turns, files) =>
+		ipcRenderer.invoke(guide, className, question, move, turns, ...(files === undefined ? [] : [files])) as Promise<GuideView>,
 	showConversation: (className, conversation) =>
 		ipcRenderer.invoke(showConversation, className, conversation) as Promise<ConversationView>,
 	openSource: (className, passageId) =>

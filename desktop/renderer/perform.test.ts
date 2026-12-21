@@ -108,6 +108,18 @@ test("worked example (review): an ask in example or practice mode hands the mode
 	assert.deepEqual(await asked({}), ["Hydrology", "Why?", 4, undefined]);
 });
 
+test("asking about picked files (AS-11): the file IDs ride after the mode, and a question with none passes no extra argument", async () => {
+	const { seen } = await perform({ call: "ask", className: "Hydrology", question: "Why?", conversation: null, files: ["d-1c0a"] });
+	assert.deepEqual(seen[0]?.args, ["Hydrology", "Why?", null, undefined, ["d-1c0a"]]);
+	const plain = await perform({ call: "ask", className: "Hydrology", question: "Why?", conversation: null });
+	assert.deepEqual(plain.seen[0]?.args, ["Hydrology", "Why?", null, undefined]);
+});
+
+test("asking about picked files (AS-11): a Guide me step passes the file IDs to the bridge as its last argument", async () => {
+	const { seen } = await perform({ call: "guide", className: "Hydrology", question: "Why?", move: "next", turns: [], files: ["d-1c0a"] });
+	assert.deepEqual(seen[0]?.args, ["Hydrology", "Why?", "next", [], ["d-1c0a"]]);
+});
+
 test("map (review): every request the window can make is answered by exactly one bridge method and one reply, so none is dropped", async () => {
 	const requests: Request[] = [
 		{ call: "listClasses" },

@@ -245,6 +245,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 	const gaps = texts(found["gaps"]);
 	const uncheckedBecause = texts(found["unchecked_because"]);
 	const example = exampleBody(found["example"]);
+	const pickedFiles = found["picked_files"] === undefined ? [] : texts(found["picked_files"]);
 	if (
 		example === undefined ||
 		!isText(question) ||
@@ -257,6 +258,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		citations === undefined ||
 		gaps === undefined ||
 		uncheckedBecause === undefined ||
+		pickedFiles === undefined ||
 		!isText(answeredBy)
 	) {
 		return undefined;
@@ -274,6 +276,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		uncheckedBecause,
 		answeredBy,
 		example,
+		...(pickedFiles.length === 0 ? {} : { pickedFiles }),
 	};
 }
 
@@ -821,9 +824,10 @@ export class LibraryCalls {
 		conversation: number | null,
 		onStage: (stage: AskStage) => void = () => undefined,
 		mode?: ExampleMode,
+		files?: string[],
 	): Promise<AskView> {
 		return askView(
-			await this.#helper.request({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }) }, (progress) => {
+			await this.#helper.request({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }) }, (progress) => {
 				const stage = askStage(progress);
 				if (stage !== undefined) {
 					onStage(stage);
@@ -846,10 +850,11 @@ export class LibraryCalls {
 		move: GuideMove,
 		turns: GuideTurn[],
 		onStage: (stage: AskStage) => void = () => undefined,
+		files?: string[],
 	): Promise<GuideView> {
 		const turnsAsked = turns.map(({ hint, question: asked, said }) => ({ hint, question: asked, said }));
 		return guideView(
-			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked }, (progress) => {
+			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }) }, (progress) => {
 				const stage = askStage(progress);
 				if (stage !== undefined) {
 					onStage(stage);

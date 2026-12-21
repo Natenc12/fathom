@@ -364,6 +364,7 @@ def test_needs_the_model_a_library_from_before_282_is_searchable_by_meaning_afte
     connection = sqlite3.connect(path)
     try:
         connection.execute("DROP TABLE document_added")
+        connection.execute("DROP TABLE message_files")
         connection.commit()
         assert connection.execute("PRAGMA user_version").fetchone() == (2,)
         assert connection.execute(

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -52,6 +52,7 @@ def class_passages(
     document_id: str | None,
     model: str | None,
     dimensions: int,
+    document_ids: Collection[str] | None = None,
 ) -> list[ClassPassage]:
     with _snapshot(library) as connection:
         if not connection.execute("SELECT 1 FROM classes WHERE id = ?", (class_id,)).fetchone():
@@ -63,10 +64,22 @@ def class_passages(
             ).fetchone()
         ):
             raise UnknownDocumentError("That document is not in this class; refresh the list.")
+        if document_ids is not None:
+            held = {
+                each
+                for (each,) in connection.execute(
+                    "SELECT id FROM documents WHERE class_id = ?", (class_id,)
+                )
+            }
+            if not set(document_ids) <= held:
+                raise UnknownDocumentError("That document is not in this class; refresh the list.")
         rows = connection.execute(
             _CLASS_PASSAGES, {"class_id": class_id, "model": model, "size": 4 * dimensions}
         )
-        return [ClassPassage(*row) for row in rows]
+        found = [ClassPassage(*row) for row in rows]
+        if document_ids is None:
+            return found
+        return [each for each in found if each.document_id in set(document_ids)]
 
 
 @contextmanager

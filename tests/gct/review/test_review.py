@@ -268,6 +268,7 @@ def test_a_version_6_library_gains_review_and_keeps_its_classes(
                     schema.WORKED_EXAMPLES,
                     schema.DOCUMENT_ADDED,
                     schema.CONVERSATION_TITLES,
+                    schema.MESSAGE_FILES,
                 )
             ),
         )
@@ -277,7 +278,7 @@ def test_a_version_6_library_gains_review_and_keeps_its_classes(
 
     with Library(path) as upgraded:
         assert upgraded.upgraded is not None
-        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (6, 9)
+        assert (upgraded.upgraded.from_version, upgraded.upgraded.to_version) == (6, schema.VERSION)
         assert [each.name for each in upgraded.list_classes()] == ["Hydrology"]
         assert upgraded.check() == []
         assert upgraded.review_overviews(TODAY)[0].due == 0

@@ -1230,11 +1230,15 @@ kbd {
 	color: transparent;
 }
 
+.field {
+	position: relative;
+}
+
 .ghost {
 	position: absolute;
-	top: 11px;
-	left: 14px;
-	right: 8px;
+	top: 0;
+	left: 0;
+	right: -8px;
 	display: none;
 	align-items: center;
 	height: 21px;
@@ -1274,8 +1278,78 @@ kbd {
 	margin-top: 8px;
 }
 
+.lead {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	margin-left: -6px;
+}
+
+.plus,
 .mode {
 	position: relative;
+}
+
+.plus-button {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 8px;
+	color: var(--t2);
+	transition: background-color var(--fast) ease, color var(--fast) ease;
+}
+
+.plus-button:hover,
+.plus-button[aria-expanded="true"] {
+	background: var(--hv);
+	color: var(--t1);
+}
+
+.menu-item:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.aims {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 8px;
+}
+
+.aim {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 100%;
+	height: 26px;
+	padding: 0 4px 0 8px;
+	border-radius: 8px;
+	background: var(--s2);
+	color: var(--t2);
+	font-size: 12.5px;
+}
+
+.aim-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.aim-x {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	border-radius: 5px;
+	color: var(--t3);
+}
+
+.aim-x:hover {
+	background: var(--hv);
+	color: var(--t1);
 }
 
 .mode-button {
@@ -1308,9 +1382,9 @@ kbd {
 	left: 0;
 	bottom: calc(100% + 6px);
 	width: 300px;
-	padding: 5px;
+	padding: 4px;
 	border: 1px solid var(--ln);
-	border-radius: 11px;
+	border-radius: 12px;
 	background: var(--sf);
 	box-shadow: 0 14px 34px -10px rgba(20, 20, 15, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
 }
@@ -1318,13 +1392,18 @@ kbd {
 .menu-item {
 	display: flex;
 	align-items: center;
-	gap: 9px;
+	gap: 10px;
 	width: 100%;
-	padding: 7px 9px;
-	border-radius: 7px;
+	padding: 6px 8px;
+	border-radius: 8px;
 	color: var(--t1);
-	font-size: 12.5px;
+	font-size: 13px;
 	transition: background-color var(--fast) ease;
+}
+
+.menu.files {
+	max-height: min(320px, 60vh);
+	overflow-y: auto;
 }
 
 .menu-item .tile {
@@ -1343,6 +1422,11 @@ kbd {
 	color: var(--ac-text);
 }
 
+.menu.files .menu-item[aria-checked="true"] .tile {
+	background: var(--ac-tint);
+	color: var(--ac-text);
+}
+
 .menu-item .label {
 	flex: 1;
 	white-space: normal;
@@ -1355,7 +1439,7 @@ kbd {
 
 .menu-item small {
 	color: var(--t3);
-	font-size: 11.5px;
+	font-size: 12px;
 }
 
 .menu-item .tick {
@@ -1436,8 +1520,8 @@ kbd {
 
 .hear {
 	position: absolute;
-	top: 11px;
-	left: 14px;
+	top: 0;
+	left: 0;
 	display: inline-flex;
 	align-items: center;
 	gap: 9px;

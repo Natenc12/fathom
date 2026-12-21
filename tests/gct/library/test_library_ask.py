@@ -25,6 +25,7 @@ from gct.library.ask import (
     ERROR_KIND_UNKNOWN_CLASS,
     ERROR_KIND_UNKNOWN_DOCUMENT,
     ask,
+    ask_example,
 )
 from gct.providers.base import Message, TransientGenerationError
 from gct.providers.standin import StandInGeneration
@@ -188,6 +189,84 @@ def test_asking_one_document_cites_only_that_document(library: Library):
     assert asked.result.state is GrounderState.GROUNDED
     assert {c.file for c in asked.result.citations} == {"lecture-04.pdf"}
     assert {c.file for c in asked.retrieved} == {"lecture-04.pdf"}
+
+
+def test_asking_about_picked_files_searches_only_those_files(library: Library):
+    """AS-11: a picked file tag limits the question to those files; clearing it finds the rest."""
+    hydrology = library.create_class("Hydrology").id
+    notes = _save(library, hydrology, "watershed-notes.pdf", ["Rivers drain a watershed."])
+    _save(library, hydrology, "lecture-04.pdf", ["Base flow falls in a long drought."])
+
+    picked = ask(
+        library, hydrology, "What is base flow?", generator=Recording(), document_ids=[notes]
+    )
+    everywhere = ask(library, hydrology, "What is base flow?", generator=Recording())
+
+    assert picked.result.state is GrounderState.REFUSAL
+    assert {c.file for c in picked.retrieved} <= {"watershed-notes.pdf"}
+    assert {c.file for c in everywhere.retrieved} == {"watershed-notes.pdf", "lecture-04.pdf"}
+    assert everywhere.result.state is GrounderState.GROUNDED
+
+
+def test_picking_two_files_cites_only_those_two(library: Library):
+    hydrology = library.create_class("Hydrology").id
+    first = _save(library, hydrology, "lecture-03.pdf", HYDROLOGY)
+    second = _save(library, hydrology, "lecture-04.pdf", ["Base flow falls in a long drought."])
+    _save(library, hydrology, "lecture-05.pdf", ["Base flow is also called groundwater flow."])
+
+    asked = ask(
+        library,
+        hydrology,
+        "What is base flow?",
+        generator=Recording(),
+        document_ids=[first, second],
+    )
+
+    assert {c.file for c in asked.retrieved} == {"lecture-03.pdf", "lecture-04.pdf"}
+
+
+@pytest.mark.parametrize("practice", [False, True])
+def test_a_worked_example_or_practice_problem_searches_only_the_picked_file(
+    library: Library, practice: bool
+):
+    """AS-11: picked files also limit Worked example and its Practice problem."""
+    hydrology = library.create_class("Hydrology").id
+    notes = _save(library, hydrology, "lecture-03.pdf", ["Base flow is the water that seeps in."])
+    _save(library, hydrology, "lecture-04.pdf", ["Base flow falls in a long drought."])
+
+    everywhere = ask_example(
+        library, hydrology, "base flow", generator=Recording(), practice=practice
+    )
+    picked = ask_example(
+        library,
+        hydrology,
+        "base flow",
+        generator=Recording(),
+        practice=practice,
+        document_ids=[notes],
+    )
+
+    assert {c.file for c in everywhere.retrieved} == {"lecture-03.pdf", "lecture-04.pdf"}
+    assert {c.file for c in picked.retrieved} == {"lecture-03.pdf"}
+
+
+def test_a_picked_file_from_another_class_is_an_error_result(library: Library):
+    hydrology = library.create_class("Hydrology").id
+    history = library.create_class("History").id
+    _save(library, hydrology, "lecture-03.pdf", HYDROLOGY)
+    elsewhere = _save(library, history, "week-02.pdf", HISTORY)
+
+    asked = ask(
+        library,
+        hydrology,
+        "Who founded the League?",
+        generator=Recording(),
+        document_ids=[elsewhere],
+    )
+
+    assert asked.result.state is GrounderState.ERROR
+    assert asked.result.error is not None
+    assert asked.result.error.kind == ERROR_KIND_UNKNOWN_DOCUMENT
 
 
 def test_a_document_from_another_class_is_an_error_result(library: Library):

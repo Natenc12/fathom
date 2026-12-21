@@ -29,6 +29,10 @@ keeps the best few, at most one per page. It always searches one class only.
   the answer still comes, using keyword search alone, and the window shows a notice with the command
   to fetch the model. The notice is never hidden.
 - **Retrieval is always scoped to one class.** A search never sees another class's passages.
+- **A question can be limited to picked files.** When the person picks files in the message box, only
+  those files' passages are ranked, so the best few come from them alone; a file from another class is
+  refused. Answer now, Worked example (with its Practice problem) and Guide me all take the same list. A saved answer remembers the files it was limited to, so a reopened
+  answer names them; answers saved before library version 10 name none.
 - **The model is pinned and checked.** A fixed revision and checksums mean the model that searched a
   class is the one that was checked. A damaged file is refused, not used.
 - **Two models are never mixed in one ranking.** Each stored vector records the model that made it. A
