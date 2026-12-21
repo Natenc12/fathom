@@ -483,6 +483,14 @@ test("not answered: the red line offers Add files that cover it, which opens the
 	const [declined] = nodes(view(afterAnswers(retrieved)), (each) => each.tag === "article");
 	assert.ok(declined);
 	assert.equal(texts(declined), texts(refused), "a refusal after files were retrieved looks the same as one where nothing matched");
+
+	const gap = "Which scientist first named the water cycle.";
+	const [withGap] = nodes(view(afterAnswers({ ...retrieved, gaps: [gap] })), (each) => each.tag === "article");
+	assert.ok(withGap);
+	assert.match(texts(withGap), new RegExp(`Not covered by your files:${gap.replace(".", "\\.")}`), "real gaps from retrieved passages stay on the refusal");
+	const [internal] = nodes(view(afterAnswers({ ...given.refusal, gaps: ["no course material was retrieved for this question"] })), (each) => each.tag === "article");
+	assert.ok(internal);
+	assert.equal(texts(internal), texts(refused), "the helper's internal no-retrieval gap is not shown");
 });
 
 test("failed ask: the helper's failure block shows once, in its own paragraphs, with no heading of the window's own", () => {
