@@ -11,11 +11,11 @@ import { scratchFolder } from "../scratch.ts";
 export const chromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 export const browserMissing = !existsSync(chromePath);
 export const browserRequired = process.env["FATHOM_REQUIRE_BROWSER"] === "1";
-export const updateCeilingMs = 20_000;
 
 const rendererFolder = path.resolve(import.meta.dirname, "../../desktop/renderer");
 const bridgeFile = path.join(import.meta.dirname, "bridge.ts");
 const chromeCeilingMs = 60_000;
+const updateCeilingMs = 20_000;
 const helperGraceMs = 5_000;
 const processListLimitBytes = 64 * 1024 * 1024;
 const pageScript = '<script type="module" src="page.ts"></script>';
@@ -37,6 +37,7 @@ export interface WindowPage {
 	key(name: string, code: string, keyCode: number, modifiers?: number): Promise<void>;
 	tick(): Promise<number>;
 	wait(ms: number): Promise<void>;
+	waitUntil(expression: string, ms?: number): Promise<boolean>;
 	waitFor(expression: string, ms?: number): Promise<void>;
 	send: Send;
 }
@@ -125,13 +126,16 @@ function driveWith(send: Send): WindowPage {
 		evaluate,
 		send,
 		wait: (ms) => wait(ms),
-		async waitFor(expression, ms = updateCeilingMs) {
+		async waitUntil(expression, ms = updateCeilingMs) {
 			const until = Date.now() + ms;
 			while (Date.now() < until) {
-				if (await evaluate<boolean>(`Boolean(${expression})`)) return;
+				if (await evaluate<boolean>(`Boolean(${expression})`)) return true;
 				await wait(50);
 			}
-			throw new Error(`timed out waiting for ${expression}`);
+			return false;
+		},
+		async waitFor(expression, ms) {
+			if (!(await page.waitUntil(expression, ms))) throw new Error(`timed out waiting for ${expression}`);
 		},
 		async centreOf(selector) {
 			const box = await evaluate<{ x: number; y: number } | null>(`(() => { const e = ${selector}; if (!e) return null; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);

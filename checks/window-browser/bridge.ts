@@ -209,7 +209,7 @@ const tutor = {
 				harness.progressSent++;
 				for (const listener of harness.listeners.progress) listener({ step: "read", file: path, unit: "page", number, of, batch });
 			}
-			for (const listener of harness.listeners.progress) listener({ step: "finished", file: path, imported: !stopped, message: stopped ? "Stopped" : "Added", length: stopped ? null : "10 pages", batch });
+			for (const listener of harness.listeners.progress) listener({ step: "finished", file: path, imported: !stopped, message: stopped ? "Stopped" : "Added", length: stopped ? null : `${String(of)} pages`, batch });
 			done.push({ file: path, imported: !stopped, message: stopped ? "Stopped" : "Added" });
 			if (stopped) break;
 			const target = classes.find((each) => each.name === className);
