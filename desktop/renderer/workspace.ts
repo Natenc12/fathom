@@ -581,9 +581,13 @@ function peeksFor(now: Workspace, className: string, replies: ({ citations: Cita
 		.map((passageId) => ({ call: "peekSource", className, passageId }));
 }
 
-export function refusalHeading(reply: SavedReply): string {
+export function refusalReason(reply: SavedReply): string | undefined {
 	const picked = reply.pickedFiles?.length ?? 0;
-	return reply.state === "REFUSAL" && picked > 0 ? `not answered, because ${picked === 1 ? "the file you picked does" : "the files you picked do"} not cover it.` : reply.heading;
+	return reply.state === "REFUSAL" && picked > 0 ? `${picked === 1 ? "The file you picked does" : "The files you picked do"} not cover this.` : undefined;
+}
+
+export function refusalHeading(reply: SavedReply): string {
+	return refusalReason(reply) ?? reply.heading;
 }
 
 function answered(now: Workspace, asked: AskView): Step {

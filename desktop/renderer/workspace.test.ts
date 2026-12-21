@@ -4,7 +4,7 @@ import type { ConversationSummary, ConversationsView, GuideHint, ImportProgress,
 import * as given from "./fixtures/study.ts";
 import { view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { opening, paletteResults, update, wantsWords } from "./workspace.ts";
+import { opening, paletteResults, refusalReason, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -2171,13 +2171,13 @@ test("asking about specific files (AS-11): a refusal while files are picked says
 	const asking = ask(picked.workspace, "Who first described the water cycle?").workspace;
 	const refused = run(asking, { kind: "asked", view: given.answered(given.refusal) }).workspace;
 	assert.deepEqual(refused.talks[given.hydrology]?.replies[0]?.reply.pickedFiles, ["watershed-notes.pdf"]);
-	assert.equal(texts(only(withClass(view(refused), "heading"))), "not answered, because the file you picked does not cover it.");
+	assert.equal(texts(only(withClass(view(refused), "heading"))), "The file you picked does not cover this.");
 	const plain = run(ask(inHydrology, "Who first described the water cycle?").workspace, { kind: "asked", view: given.answered(given.refusal) }).workspace;
 	assert.equal(plain.talks[given.hydrology]?.replies[0]?.reply.pickedFiles, undefined);
 	assert.equal(texts(only(withClass(view(plain), "heading"))), given.refusal.heading);
 	const two = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "aim", className: given.hydrology, id: slidesId });
 	const both = run(ask(two.workspace, "Who?").workspace, { kind: "asked", view: given.answered(given.refusal) }).workspace;
-	assert.equal(texts(only(withClass(view(both), "heading"))), "not answered, because the files you picked do not cover it.");
+	assert.equal(texts(only(withClass(view(both), "heading"))), "The files you picked do not cover this.");
 });
 
 test("asking about specific files (AS-11): a picked file the class no longer has is not sent", () => {
@@ -2215,4 +2215,13 @@ test("asking about specific files (AS-11): picking files is allowed in Guide me"
 	const guiding = run(inHydrology, { kind: "mode", mode: "guide" }).workspace;
 	const item = button(plusMenu(guiding), "Ask about specific filesPick from your 2 files in Hydrology");
 	assert.equal(item.attrs["disabled"], undefined);
+});
+
+test("scoped refusal reason (AS-11): one picked file or several give their own sentence, and anything else gives none", () => {
+	const refused = (pickedFiles?: string[], state: SavedReply["state"] = "REFUSAL"): SavedReply => ({ ...given.refusal, state, ...(pickedFiles === undefined ? {} : { pickedFiles }) });
+	assert.equal(refusalReason(refused(["a.pdf"])), "The file you picked does not cover this.");
+	assert.equal(refusalReason(refused(["a.pdf", "b.pptx"])), "The files you picked do not cover this.");
+	assert.equal(refusalReason(refused([])), undefined);
+	assert.equal(refusalReason(refused()), undefined);
+	assert.equal(refusalReason(refused(["a.pdf"], "PARTIAL")), undefined);
 });
