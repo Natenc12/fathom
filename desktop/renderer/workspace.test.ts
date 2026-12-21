@@ -1507,6 +1507,40 @@ test("Guide me: a source opened in one step is not shown as open on the same sou
 	assert.deepEqual(cites(guideCard(third)).map((each) => each.attrs["aria-pressed"]), ["false"]);
 });
 
+function guideSourcesLine(now: Workspace): Node {
+	return only(withClass(guideCard(now), "sources-line"));
+}
+
+test("Guide me (AS-15): the sources line follows the current step's panel, clicking it shows that step's sources as pills, and the next step starts it folded", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const card = guideCard(shown);
+	const parts = card.children.filter((child): child is Node => typeof child !== "string").map((child) => child.attrs["class"]);
+	assert.deepEqual(parts, ["track", "sources-fold"]);
+	assert.equal(texts(guideSourcesLine(shown)), "1 source·watershed-notes.pdf");
+	assert.equal(guideSourcesLine(shown).attrs["aria-expanded"], "false");
+	assert.deepEqual(withClass(card, "source-pill"), []);
+
+	const opened = run(shown, clicked(guideSourcesLine(shown))).workspace;
+	assert.equal(guideSourcesLine(opened).attrs["aria-expanded"], "true");
+	const pill = only(withClass(guideCard(opened), "source-pill"));
+	assert.deepEqual([texts(only(withClass(pill, "pill-tag"))), texts(only(withClass(pill, "pill-file"))), texts(only(withClass(pill, "pill-place")))], ["1", "watershed-notes.pdf", "p. 3"]);
+	assert.deepEqual(run(opened, clicked(pill)).requests, [{ call: "openSource", className: given.hydrology, passageId: "p-7f3a91" }]);
+
+	const next = run(opened, clicked(choiceAt(opened, 0)), { kind: "guided", view: nextStep }).workspace;
+	assert.equal(guideSourcesLine(next).attrs["aria-expanded"], "false");
+});
+
+test("Guide me (AS-15): a number in the step's hint opens the reader and unfolds the step's sources line, while a page opened from search leaves it folded", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const reading = run(shown, clicked(only(cites(guideCard(shown))))).workspace;
+	assert.equal(reading.reading?.citation.number, 1);
+	assert.equal(guideSourcesLine(reading).attrs["aria-expanded"], "true");
+
+	const searched = run(shown, { kind: "openPage", file: "watershed-notes.pdf", unit: "page", page: 3, passage: "p-7f3a91" }).workspace;
+	assert.equal(searched.reading?.citation.passageId, "p-7f3a91");
+	assert.equal(guideSourcesLine(searched).attrs["aria-expanded"], "false");
+});
+
 function micButton(now: Workspace): Node {
 	return only(withClass(view(now), "mic"));
 }

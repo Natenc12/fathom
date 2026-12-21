@@ -140,6 +140,7 @@ export type Message =
 	| { kind: "say"; text: string }
 	| { kind: "guideHow"; how: GuideHow }
 	| { kind: "guideTyped"; text: string }
+	| { kind: "guideSources" }
 	| { kind: "anotherHint" }
 	| { kind: "explain" }
 	| { kind: "stopGuide" }
@@ -240,6 +241,7 @@ export interface Guided {
 	fromAnswer: boolean;
 	how: GuideHow;
 	typed: string;
+	sourcesOpen: boolean;
 	question: string;
 	done: GuideTurn[];
 	shown: { step: GuideHint; said: string | null }[];
@@ -513,7 +515,7 @@ function guided(now: Workspace, view: GuideView): Step {
 	const shown = current.step !== undefined && current.pending !== undefined ? [...current.shown, { step: current.step, said: current.pending.said }] : current.shown;
 	const next: Guided =
 		view.shown === "hint"
-			? { ...current, typed: "", done, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
+			? { ...current, typed: "", sourcesOpen: false, done, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
 			: { ...current, done, shown, step: undefined, ended: view, pending: undefined, failed: undefined };
 	return { workspace: { ...now, asking: undefined, note, guides: { ...now.guides, [className]: next } }, requests: peeksFor(now, className, [view.shown === "hint" ? view : undefined]) };
 }
@@ -1311,6 +1313,19 @@ function foldedSources(now: Workspace, className: string, reply: number, open: b
 	return { ...now, talks: { ...now.talks, [className]: { ...talk, replies } } };
 }
 
+function unfoldedGuide(now: Workspace, className: string, reply: number, citation: Citation): Workspace {
+	const guided = now.guides[className];
+	const step = guided?.step;
+	if (guided === undefined || step === undefined || guided.sourcesOpen || reply !== -(guided.shown.length + 1)) {
+		return now;
+	}
+	const citedByThisStep = step.citations.some((each) => each.number === citation.number && each.passageId === citation.passageId);
+	if (!citedByThisStep) {
+		return now;
+	}
+	return { ...now, guides: { ...now.guides, [className]: { ...guided, sourcesOpen: true } } };
+}
+
 function reader(now: Workspace, className: string, reply: number, citation: Citation, tab: Tab): Step {
 	const cached = now.peeks[peekKey(className, citation.passageId)];
 	const source = cached?.shown === "source" || cached?.shown === "missing" ? cached : undefined;
@@ -1459,7 +1474,7 @@ function apply(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const aimed = aimedFiles(now, chosen);
-			const started: Guided = { ...(aimed.length === 0 ? {} : { files: aimed.map((file) => file.id) }), fromAnswer: message.fromAnswer === true, how: "choose", typed: "", question, done: [], shown: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
+			const started: Guided = { ...(aimed.length === 0 ? {} : { files: aimed.map((file) => file.id) }), fromAnswer: message.fromAnswer === true, how: "choose", typed: "", sourcesOpen: false, question, done: [], shown: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
 			return {
 				workspace: {
 					...now,
@@ -1497,6 +1512,13 @@ function apply(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			return { workspace: { ...now, guides: { ...now.guides, [chosen]: { ...current, typed: message.text } } } };
+		}
+		case "guideSources": {
+			const current = chosen === undefined ? undefined : now.guides[chosen];
+			if (chosen === undefined || current === undefined) {
+				return { workspace: now };
+			}
+			return { workspace: { ...now, guides: { ...now.guides, [chosen]: { ...current, sourcesOpen: !current.sourcesOpen } } } };
 		}
 		case "anotherHint": {
 			const current = chosen === undefined ? undefined : now.guides[chosen];
@@ -1557,7 +1579,7 @@ function apply(now: Workspace, message: Message): Step {
 			if (chosen === undefined) {
 				return { workspace: now };
 			}
-			const unfolded = foldedSources(now, chosen, message.reply, true);
+			const unfolded = unfoldedGuide(foldedSources(now, chosen, message.reply, true), chosen, message.reply, message.citation);
 			return reader(unfolded, chosen, message.reply, message.citation, now.tab === "map" ? "map" : "ask");
 		}
 		case "sources": {

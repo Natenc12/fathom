@@ -480,16 +480,18 @@ function shortPlace(citation: Citation): string {
 }
 
 function sourcesRow(now: Workspace, index: number, said: Said, after: Child[] = [], below: Child[] = []): Child {
-	const { citations } = said.reply;
+	return sourcesFold(now, index, said.reply.citations, said.sourcesOpen === true, { kind: "sources", reply: index }, after, below);
+}
+
+function sourcesFold(now: Workspace, index: number, citations: readonly Citation[], open: boolean, toggle: Message, after: Child[] = [], below: Child[] = []): Child {
 	if (citations.length === 0 && after.length === 0) {
 		return false;
 	}
-	const open = said.sourcesOpen === true;
 	const files = [...new Set(citations.map((citation) => citation.file))];
 	const count = `${String(citations.length)} ${citations.length === 1 ? "source" : "sources"}`;
 	const line = press(
 		count,
-		{ kind: "sources", reply: index },
+		toggle,
 		{ class: "sources-line", "aria-expanded": String(open), "aria-label": count },
 		h("b", {}, count),
 		h("span", { class: "dot", "aria-hidden": "true" }, "\u00b7"),
@@ -783,6 +785,7 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 			"article",
 			{ class: "answer guide-card", "aria-label": "Guide me", "data-enter": `guide-${className}-${String(guided.done.length)}-${guided.question}` },
 			steps.length > 0 && tracker(steps, step !== undefined),
+			step !== undefined && sourcesFold(now, -(guided.shown.length + 1), step.citations, guided.sourcesOpen, { kind: "guideSources" }),
 			guided.ended?.shown === "refusal" && h("p", { class: "text" }, `Nothing in ${guided.files === undefined ? "your files for this class" : pickedFilesWords(guided.files.length)} covers this question, so there is nothing to guide you through.`),
 			guided.ended?.shown === "refusal" && listed(guided.files === undefined ? "Not covered by your files:" : `Not covered by ${pickedFilesWords(guided.files.length)}:`, guided.ended.gaps),
 			guided.ended?.shown === "unchecked" && h("p", { class: "text" }, "This step could not be checked against your pages, so it is not shown."),
