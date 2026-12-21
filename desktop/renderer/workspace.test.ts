@@ -1418,7 +1418,7 @@ test("Guide me through this: a partly answered reply hides how the question was 
 	const answered = afterAnswers(given.partial);
 	assert.ok(given.partial.understoodAs !== null);
 	assert.doesNotMatch(texts(view(answered)), /Understood as/);
-	const started = run(answered, clicked(labelled(view(answered), "Guide me through this question")));
+	const started = run(answered, clicked(labelled(view(answered), "Guide me through this")));
 	assert.deepEqual(started.requests.map((request) => (request.call === "guide" ? request.question : request.call)), [given.partial.understoodAs]);
 });
 
