@@ -462,7 +462,7 @@ test("keys (review fix): Cmd-Enter still sends a question from the Ask box and t
 		["What is base flow?"],
 	);
 
-	dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, where: "tab" } });
+	dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology } });
 	const ticket = sent.flatMap((each) => (each.call === "startReview" ? [each.ticket] : []))[0];
 	assert.ok(ticket !== undefined);
 	dispatch({ kind: "tab", tab: "review" });
@@ -641,14 +641,10 @@ function ticketOf(sent: Request[], call: "startReview" | "checkReview" | "moreRe
 	return found;
 }
 
-function quizAsking(where: "tab" | "chat", cards: ReviewCard[]): Opened {
+function quizAsking(cards: ReviewCard[]): Opened {
 	const open = started();
-	if (where === "tab") {
-		open.dispatch({ kind: "reviewTab", className: given.hydrology });
-		open.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, where: "tab" } });
-	} else {
-		open.dispatch({ kind: "mode", mode: "quiz" });
-	}
+	open.dispatch({ kind: "reviewTab", className: given.hydrology });
+	open.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology } });
 	const ticket = ticketOf(open.sent, "startReview");
 	open.dispatch({ kind: "review", message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards, total: 2, trouble: null } } });
 	return open;
@@ -676,31 +672,27 @@ function leaveAndReturn(open: Opened, to: "review" | "ask"): void {
 	open.dispatch({ kind: "tab", tab: to });
 }
 
-test("quiz answer box (goal): an answer typed in a Review question or a chat quiz is still in its box after another tab and back, before and after Check", () => {
-	for (const where of ["tab", "chat"] as const) {
-		const open = quizAsking(where, [baseFlowQuestion]);
-		const home = where === "tab" ? "review" : "ask";
-		typeAnswer(open.root, "groundwater");
+test("quiz answer box (goal): an answer typed in a Review question is still in its box after another tab and back, before and after Check", () => {
+	const open = quizAsking([baseFlowQuestion]);
+	typeAnswer(open.root, "groundwater");
 
-		leaveAndReturn(open, home);
-		assert.equal(answerBox(open.root)?.value, "groundwater", `${where}, before Check`);
-		assert.equal(answerBox(open.root)?.getAttribute("readonly"), null, `${where}, before Check`);
+	leaveAndReturn(open, "review");
+	assert.equal(answerBox(open.root)?.value, "groundwater", "before Check");
+	assert.equal(answerBox(open.root)?.getAttribute("readonly"), null, "before Check");
 
-		checkAndGrade(open);
-		assert.deepEqual(
-			open.sent.flatMap((each) => (each.call === "checkReview" ? [each.answer] : [])),
-			["groundwater"],
-			where,
-		);
-		leaveAndReturn(open, home);
-		assert.equal(answerBox(open.root)?.value, "groundwater", `${where}, after Check`);
-		assert.equal(answerBox(open.root)?.getAttribute("readonly"), "", `${where}, after Check`);
-		assert.ok(open.root.querySelectorAll('[role="status"]').some((each) => each.getAttribute("class") === "feedback ok"), `${where}, after Check`);
-	}
+	checkAndGrade(open);
+	assert.deepEqual(
+		open.sent.flatMap((each) => (each.call === "checkReview" ? [each.answer] : [])),
+		["groundwater"],
+	);
+	leaveAndReturn(open, "review");
+	assert.equal(answerBox(open.root)?.value, "groundwater", "after Check");
+	assert.equal(answerBox(open.root)?.getAttribute("readonly"), "", "after Check");
+	assert.ok(open.root.querySelectorAll('[role="status"]').some((each) => each.getAttribute("class") === "feedback ok"), "after Check");
 });
 
-test("quiz answer box (goal): the next question, one still being written when Next is pressed, and a chat quiz started while a Review question holds a typed answer each open with an empty box", () => {
-	const ready = quizAsking("tab", [baseFlowQuestion, quickFlowQuestion]);
+test("quiz answer box (goal): the next question, one still being written when Next is pressed, and a topic quiz started while a Review question holds a typed answer each open with an empty box", () => {
+	const ready = quizAsking([baseFlowQuestion, quickFlowQuestion]);
 	typeAnswer(ready.root, "groundwater");
 	checkAndGrade(ready);
 	ready.dispatch({ kind: "review", message: { kind: "next" } });
@@ -709,7 +701,7 @@ test("quiz answer box (goal): the next question, one still being written when Ne
 	leaveAndReturn(ready, "review");
 	assert.equal(answerBox(ready.root)?.value, "");
 
-	const writing = quizAsking("tab", [baseFlowQuestion]);
+	const writing = quizAsking([baseFlowQuestion]);
 	typeAnswer(writing.root, "groundwater");
 	checkAndGrade(writing);
 	writing.dispatch({ kind: "review", message: { kind: "next" } });
@@ -718,17 +710,16 @@ test("quiz answer box (goal): the next question, one still being written when Ne
 	assert.equal(writing.root.querySelector("h3")?.textContent, quickFlowQuestion.question);
 	assert.equal(answerBox(writing.root)?.value, "");
 
-	const held = quizAsking("tab", [baseFlowQuestion]);
+	const held = quizAsking([baseFlowQuestion]);
 	typeAnswer(held.root, "groundwater");
-	held.dispatch({ kind: "tab", tab: "ask" });
-	held.dispatch({ kind: "mode", mode: "quiz" });
+	held.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, topic: { id: "0-1", title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 } } } });
 	held.dispatch({ kind: "review", message: { kind: "started", ticket: ticketOf(held.sent, "startReview"), view: { shown: "started", className: given.hydrology, cards: [quickFlowQuestion], total: 1, trouble: null } } });
 	assert.equal(held.root.querySelector("h3")?.textContent, quickFlowQuestion.question);
 	assert.equal(answerBox(held.root)?.value, "");
 });
 
 test("quiz answer box (goal): keeping a typed answer does not redraw the page on each key, so the box being typed in is never swapped for a new one", () => {
-	const open = quizAsking("tab", [baseFlowQuestion]);
+	const open = quizAsking([baseFlowQuestion]);
 	const box = answerBox(open.root);
 	assert.ok(box);
 	box.focus();

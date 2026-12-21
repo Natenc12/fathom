@@ -652,7 +652,7 @@ test("failed state: the tutor stopping, a status call that finds trouble, or the
 	assert.deepEqual(withClass(view(ready), "banner"), []);
 });
 
-test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar is remembered in the page, and the mode menu offers Answer now Guide me, Worked example and Quiz me as choices", () => {
+test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar is remembered in the page, and the mode menu offers Answer now Guide me, and Worked example as its only choices, with no quiz", () => {
 	const hidden = run(inHydrology, { kind: "sidebar" }).workspace;
 	assert.equal(view(hidden).attrs["data-sidebar"], "closed");
 	assert.equal(view(run(hidden, { kind: "sidebar" }).workspace).attrs["data-sidebar"], "open");
@@ -665,10 +665,9 @@ test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar
 			"Answer nowA cited answer from your files",
 			"Guide meHints first, full answer on request",
 			"Worked exampleStep by step from a solved problem in your files",
-			"Quiz meQuestions checked against your pages",
 		],
 	);
-	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, undefined, undefined, undefined]);
+	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, undefined, undefined]);
 	assert.equal(items[0]?.attrs["aria-checked"], "true");
 	assert.deepEqual(withClass(view(run(menu, clicked(items[0])).workspace), "menu"), []);
 });
@@ -1826,18 +1825,18 @@ test("map (your choice on a second Guide me press): Guide me on the same topic r
 	assert.deepEqual(run(refused, clicked(button(topicActions(refused), "Guide me"))).requests, afresh);
 });
 
-test("map (goal): Quiz me in the topic panel quizzes in the chat on that topic's pages only, under a Quiz me on line, as the approved prototype shows, and Ask about it goes back to answers without dropping the quiz", () => {
+test("map (goal): Quiz me in the topic panel opens Review with questions on that topic's pages only, and Ask is left as it was", () => {
 	const chosen = chosenOnMap("Infiltration");
 	const quiz = run(chosen, clicked(button(topicActions(chosen), "Quiz me")));
-	assert.equal(quiz.workspace.tab, "ask");
-	assert.equal(quiz.workspace.mode, "quiz");
-	assert.equal(texts(only(withClass(view(quiz.workspace), "mode-button"))), "Quiz me");
-	assert.deepEqual(quiz.requests, [{ call: "startReview", className: given.hydrology, ticket: 1, scope: infiltrationPages }]);
+	assert.equal(quiz.workspace.tab, "review");
+	assert.equal(quiz.workspace.mode, "answer");
+	assert.deepEqual(quiz.requests, [{ call: "reviewOverview" }, { call: "startReview", className: given.hydrology, ticket: 1, scope: infiltrationPages }]);
+	assert.equal(quiz.workspace.review.session?.topic?.title, "Infiltration");
 
 	const asking = run(quiz.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [infiltrationCard], total: 2, trouble: null } } }).workspace;
-	const card = only(withClass(view(asking), "quiz"));
-	assert.equal(texts(only(withClass(card, "question"))), "Quiz me on Infiltration");
-	assert.equal(texts(only(nodes(card, (each) => each.tag === "h3"))), infiltrationCard.question);
+	const screen = only(withClass(view(asking), "review-screen"));
+	assert.equal(texts(only(nodes(screen, (each) => each.tag === "h3"))), infiltrationCard.question);
+	assert.deepEqual(withClass(view(asking), "quiz"), []);
 
 	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "soil" } });
 	const ticket = checking.requests.flatMap((each) => (each.call === "checkReview" ? [each.ticket] : []))[0];
@@ -1859,18 +1858,13 @@ test("map (goal): Quiz me in the topic panel quizzes in the chat on that topic's
 
 	const back = run(graded.workspace, { kind: "tab", tab: "map" }).workspace;
 	const same = run(back, clicked(button(topicActions(back), "Quiz me")));
-	assert.deepEqual(same.requests, []);
-	assert.equal(same.workspace.tab, "ask");
+	assert.deepEqual(same.requests, [{ call: "reviewOverview" }]);
+	assert.equal(same.workspace.tab, "review");
 	assert.equal(same.workspace.review.session, graded.workspace.review.session);
-
-	const answering = run(back, clicked(button(topicActions(back), "Ask about it"))).workspace;
-	assert.equal(answering.mode, "answer");
-	assert.deepEqual(withClass(view(answering), "quiz"), []);
-	assert.equal(answering.review.session, graded.workspace.review.session);
 
 	const other = run(back, clicked(topicRowNamed(back, "Runoff and hydrographs")));
 	const moved = run(other.workspace, clicked(button(topicActions(other.workspace), "Quiz me")));
-	assert.deepEqual(moved.requests, [{ call: "startReview", className: given.hydrology, ticket: 2, scope: { file: "watershed-notes.pdf", firstPage: 9, lastPage: 12 } }]);
+	assert.deepEqual(moved.requests, [{ call: "reviewOverview" }, { call: "startReview", className: given.hydrology, ticket: 2, scope: { file: "watershed-notes.pdf", firstPage: 9, lastPage: 12 } }]);
 });
 
 test("map (goal): an answer offers Where this sits once the map is known, and it opens the map on the topic its first cited page belongs to", () => {

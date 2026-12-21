@@ -3648,10 +3648,6 @@ button.page-tile:hover {
 	margin-top: 14px;
 }
 
-.quiz {
-	margin: 12px 0;
-}
-
 .due-today {
 	display: flex;
 	align-items: center;

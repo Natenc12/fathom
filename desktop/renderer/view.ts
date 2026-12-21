@@ -71,7 +71,6 @@ const icons = {
 	files: "M13.3 4.7h-2a1.3 1.3 0 0 1-1.3-1.3V1.3M6 12a1.3 1.3 0 0 1-1.3-1.3V2.7A1.3 1.3 0 0 1 6 1.3h4.7l2.6 2.7v6.7A1.3 1.3 0 0 1 12 12zM2 5.1v8.5a1.1 1.1 0 0 0 1.1 1.1h6.5",
 	guide: "M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M12 4l-2 2M6 10l-2 2",
 	example: "M3 4h10M3 8h10M3 12h6",
-	quiz: "M6.2 6.2a1.9 1.9 0 1 1 2.6 1.7c-.5.3-.8.7-.8 1.3M8 11.6v.1",
 	send: "M3.3 8 8 3.3 12.7 8M8 12.7V3.3",
 	mic: "M8 2a2 2 0 0 0-2 2v4a2 2 0 0 0 4 0V4a2 2 0 0 0-2-2zM3.8 7.5a4.2 4.2 0 0 0 8.4 0M8 11.7V14",
 	check: "M3.5 8.5l3 3 6-7",
@@ -596,7 +595,6 @@ const modes: { mode: Mode; name: string; line: string; icon: IconName }[] = [
 	{ mode: "answer", name: "Answer now", line: "A cited answer from your files", icon: "ask" },
 	{ mode: "guide", name: "Guide me", line: "Hints first, full answer on request", icon: "guide" },
 	{ mode: "example", name: "Worked example", line: "Step by step from a solved problem in your files", icon: "example" },
-	{ mode: "quiz", name: "Quiz me", line: "Questions checked against your pages", icon: "quiz" },
 ];
 
 const scopedModes: ReadonlySet<string> = new Set(["answer", "guide", "example"]);
@@ -884,7 +882,6 @@ function conversation(now: Workspace, className: string): Node {
 							h("article", { class: "answer state-error", "data-enter": `failed-${className}-${failed.question}` }, ...paragraphsOf(failed.message).map((paragraph) => h("p", { class: "text" }, paragraph))),
 						),
 				),
-					quizCard(now, className),
 					opening !== undefined && status("working", "Opening this chat…"),
 				notOpened !== undefined && notOpened !== now.trouble && h("p", { class: "trouble failed", role: "alert" }, notOpened),
 				now.note?.className === className && status("note", now.note.text),
@@ -1118,8 +1115,8 @@ function nextLine(info: ReviewClass): string {
 	return info.next === null ? "Nothing else is scheduled yet." : `Next review ${info.next.label} · ${plural(info.next.count, "question")}`;
 }
 
-function beginButton(className: string, where: "tab" | "chat", label: string, disabled: boolean, topic?: QuizTopic): Node {
-	return press(label, { kind: "review", message: { kind: "begin", className, where, ...(topic === undefined ? {} : { topic }) } }, { class: "big-button", ...(disabled ? { disabled: "" } : {}) });
+function beginButton(className: string, label: string, disabled: boolean, topic?: QuizTopic): Node {
+	return press(label, { kind: "review", message: { kind: "begin", className, ...(topic === undefined ? {} : { topic }) } }, { class: "big-button", ...(disabled ? { disabled: "" } : {}) });
 }
 
 function weekBars(info: ReviewClass): Node {
@@ -1314,7 +1311,7 @@ function reviewStart(now: Workspace, className: string): Node {
 			"div",
 			{ class: "rv-head" },
 			reviewRing([], Math.min(info.due, info.daily), [h("b", {}, String(info.due)), h("small", {}, "due")]),
-			h("div", { class: "rv-text" }, h("h2", {}, heading), h("p", { class: "muted" }, line), beginButton(className, "tab", label, files === 0)),
+			h("div", { class: "rv-text" }, h("h2", {}, heading), h("p", { class: "muted" }, line), beginButton(className, label, files === 0)),
 		),
 		files > 0 && h("div", { class: "rv-grid" }, weekBars(info), topicRows(info)),
 	);
@@ -1414,9 +1411,8 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 		h(
 			"div",
 			{ class: "q-actions center" },
-			...(session.where === "tab"
-				? [press("Back to Ask", { kind: "tab", tab: "ask" }, { class: "big-button", "data-autofocus": "true" }), press("Back to Review", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })]
-				: [press("Done", { kind: "review", message: { kind: "end" } }, { class: "big-button", "data-autofocus": "true" })]),
+			press("Back to Ask", { kind: "tab", tab: "ask" }, { class: "big-button", "data-autofocus": "true" }),
+			press("Back to Review", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" }),
 		),
 	);
 }
@@ -1430,7 +1426,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 			"div",
 			{ class: "review-session" },
 			status("trouble", session.message ?? "The questions could not be made."),
-			h("div", { class: "q-actions" }, beginButton(session.className, session.where, "Try again", false, session.topic), press("Close", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
+			h("div", { class: "q-actions" }, beginButton(session.className, "Try again", false, session.topic), press("Close", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
 		);
 	}
 	if (session.phase === "done") {
@@ -1455,20 +1451,12 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 
 function reviewScreen(now: Workspace, className: string): Node {
 	const { session } = now.review;
-	const mine = session?.where === "tab" && session.className === className ? session : undefined;
+	const mine = session?.className === className ? session : undefined;
 	return h(
 		"section",
 		{ class: "review-screen", id: "review", "aria-label": "Review" },
 		h("div", { class: "scroll" }, mine === undefined ? reviewStart(now, className) : h("div", { class: "column" }, sessionView(now, mine))),
 	);
-}
-
-function quizCard(now: Workspace, className: string): Node | false {
-	const { session } = now.review;
-	if (now.mode !== "quiz" || session?.where !== "chat" || session.className !== className) {
-		return false;
-	}
-	return h("div", { class: "quiz" }, session.topic !== undefined && h("p", { class: "question" }, `Quiz me on ${session.topic.title}`), sessionView(now, session));
 }
 
 function homeDue(now: Workspace): Node | false {

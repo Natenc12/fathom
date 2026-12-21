@@ -223,7 +223,7 @@ export type Voice =
 
 export type Adding = "menu" | "files";
 
-export type Mode = "answer" | "guide" | "example" | "quiz";
+export type Mode = "answer" | "guide" | "example";
 
 export interface Attempt {
 	view: CheckView | undefined;
@@ -1381,11 +1381,6 @@ function apply(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const closed = { ...now, mode: message.mode, modes: false, adding: undefined, tab: "ask" as const };
-			const held = closed.review.session;
-			const quizHere = held?.where === "chat" && held.className === chosen;
-			if (message.mode === "quiz" && !quizHere) {
-				return withReview(closed, { kind: "begin", className: chosen, where: "chat" });
-			}
 			return { workspace: closed };
 		}
 		case "reveal": {
@@ -1662,9 +1657,13 @@ function apply(now: Workspace, message: Message): Step {
 			if (busy(held)) {
 				return { workspace: now };
 			}
-			const quizzing = { ...now, mode: "quiz" as const, modes: false, adding: undefined, tab: "ask" as const };
-			const underway = held?.where === "chat" && held.className === chosen && held.topic?.id === placed.topic.id && held.phase !== "done" && held.phase !== "failed";
-			return underway ? { workspace: quizzing } : withReview(quizzing, { kind: "begin", className: chosen, where: "chat", topic: quizTopic(placed) });
+			const reviewing = { ...now, modes: false, adding: undefined, tab: "review" as const, palette: undefined, menu: undefined };
+			const underway = held?.className === chosen && held.topic?.id === placed.topic.id && held.phase !== "done" && held.phase !== "failed";
+			if (underway) {
+				return { workspace: reviewing, requests: [{ call: "reviewOverview" }] };
+			}
+			const begun = withReview(reviewing, { kind: "begin", className: chosen, topic: quizTopic(placed) });
+			return { workspace: begun.workspace, requests: [{ call: "reviewOverview" }, ...(begun.requests ?? [])] };
 		}
 		case "copy": {
 			const reply = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply;
@@ -1949,10 +1948,7 @@ function apply(now: Workspace, message: Message): Step {
 
 export function update(now: Workspace, message: Message): Step {
 	const applied = apply(now, message);
-	const step =
-		applied.workspace.chosen === now.chosen || applied.workspace.mode !== "quiz"
-			? applied
-			: { ...applied, workspace: { ...applied.workspace, mode: "answer" as const } };
+	const step = applied;
 	const left =
 		(listeningNow(step.workspace) || step.workspace.voice?.phase === "finishing") &&
 		(step.workspace.chosen !== now.chosen ||
