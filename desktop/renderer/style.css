@@ -880,7 +880,7 @@ kbd {
 }
 
 .sources-line:hover {
-	background: light-dark(rgba(28, 28, 24, 0.06), rgba(255, 255, 245, 0.08));
+	background: var(--hv);
 }
 
 .sources-line b {
@@ -930,7 +930,7 @@ kbd {
 }
 
 .source-pill:hover {
-	background: var(--s2);
+	background: light-dark(rgba(28, 28, 24, 0.06), rgba(255, 255, 245, 0.07));
 }
 
 .source-pill[aria-pressed="true"] {
@@ -969,7 +969,7 @@ kbd {
 
 .source-pill .pill-place {
 	white-space: nowrap;
-	color: var(--t3);
+	color: light-dark(rgb(100, 100, 94), var(--t3));
 }
 
 .source-card {
