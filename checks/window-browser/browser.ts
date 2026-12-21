@@ -163,14 +163,14 @@ function driveWith(send: Send): WindowPage {
 	return page;
 }
 
+function startChromeThatQuitsWithThisProcess(chromeArguments: string[]): ChildProcess {
+	return spawn(chromePath, ["--remote-debugging-pipe", ...chromeArguments], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+}
+
 export async function openWindow(t: Pick<TestContext, "after">, query: string, size = { width: 1280, height: 800 }): Promise<WindowPage & { close: () => Promise<void> }> {
 	const profile = scratchFolder(t, "window-chrome-");
 	const served = await serveRenderer();
-	const chrome: ChildProcess = spawn(
-		chromePath,
-		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `--window-size=${String(size.width)},${String(size.height)}`, "about:blank"],
-		{ stdio: "ignore" },
-	);
+	const chrome = startChromeThatQuitsWithThisProcess(["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `--window-size=${String(size.width)},${String(size.height)}`, "about:blank"]);
 	const exited = new Promise<void>((done) => {
 		chrome.once("exit", () => {
 			done();
