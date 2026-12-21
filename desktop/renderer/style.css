@@ -1242,7 +1242,7 @@ kbd {
 .actions {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 }
 
 .mic,
@@ -1256,7 +1256,7 @@ kbd {
 }
 
 .mic {
-	color: var(--t3);
+	color: light-dark(#56564f, #97978f);
 }
 
 .mic:hover:not(:disabled),
