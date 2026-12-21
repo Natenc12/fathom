@@ -1357,25 +1357,36 @@ kbd {
 .actions {
 	display: flex;
 	align-items: center;
-	gap: 6px;
+	gap: 4px;
 }
 
-.mic {
+.mic,
+.send {
 	display: grid;
 	place-items: center;
 	width: 28px;
 	height: 28px;
-	border-radius: 50%;
-	color: var(--t3);
+	border-radius: 8px;
 	transition: background-color var(--fast) ease, color var(--fast) ease;
 }
 
-.mic:hover:not(:disabled) {
+.mic {
+	color: light-dark(#56564f, #97978f);
+}
+
+.mic:hover:not(:disabled),
+.send:hover:not(:disabled),
+.guide-send:hover:not(:disabled) {
 	background: var(--s2);
+}
+
+.mic:hover:not(:disabled) {
 	color: var(--t1);
 }
 
-.mic:disabled {
+.mic:disabled,
+.send:disabled,
+.guide-send:disabled {
 	opacity: 0.5;
 }
 
@@ -1438,30 +1449,17 @@ kbd {
 	transition: height 80ms linear;
 }
 
-.send {
-	display: grid;
-	place-items: center;
-	width: 28px;
-	height: 28px;
-	border-radius: 50%;
-	background: var(--s2);
-	color: var(--t3);
+.send,
+.guide-send {
+	color: light-dark(#b0b0a9, #6c6c65);
 	cursor: default;
 	transition: background-color var(--fast) ease, color var(--fast) ease;
 }
 
-.composer:has(textarea:not(:placeholder-shown)) .send:not(:disabled) {
-	background: var(--ac-fill);
-	color: var(--on-ac);
+.composer:has(textarea:not(:placeholder-shown)) .send:not(:disabled),
+.guide-send[data-ready]:not(:disabled) {
+	color: var(--t1);
 	cursor: pointer;
-}
-
-.composer:has(textarea:not(:placeholder-shown)) .send:not(:disabled):hover {
-	filter: brightness(1.1);
-}
-
-.send:disabled {
-	opacity: 0.5;
 }
 
 .quiet-button {
