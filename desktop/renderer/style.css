@@ -16,9 +16,7 @@
 	--ac-fill: #2f6f68;
 	--on-ac: #ffffff;
 	--ac-tint: color-mix(in srgb, var(--ac) 12%, transparent);
-	--tag-text: light-dark(#56564f, #bdbdb7);
 	--tag-bg: light-dark(rgba(28, 28, 24, 0.08), rgba(255, 255, 245, 0.1));
-	--tag-on-text: light-dark(#1c1c1a, #ececea);
 	--tag-on-bg: light-dark(#d6d6d0, rgba(255, 255, 245, 0.22));
 	--ev: light-dark(#b07610, #e6b84f);
 	--hl: light-dark(rgba(232, 183, 60, 0.28), rgba(230, 184, 79, 0.18));
@@ -791,17 +789,14 @@ kbd {
 	min-width: 15px;
 	height: 15px;
 	padding: 0 4px;
+	margin: 0 1px 0 3px;
 	border-radius: 4px;
 	background: var(--tag-bg);
-	color: var(--tag-text);
+	color: var(--t2);
 	font: 500 10.5px/1 var(--font);
 	font-variant-numeric: tabular-nums;
-	transition: background-color var(--fast) ease, color var(--fast) ease;
-}
-
-.cite {
-	margin: 0 1px 0 3px;
 	vertical-align: 3px;
+	transition: background-color var(--fast) ease, color var(--fast) ease;
 }
 
 .cite::before {
@@ -811,12 +806,12 @@ kbd {
 }
 
 .cite:hover {
-	background: color-mix(in srgb, var(--tag-text) 18%, transparent);
+	background: color-mix(in srgb, var(--t2) 18%, transparent);
 }
 
 .cite[aria-pressed="true"] {
 	background: var(--tag-on-bg);
-	color: var(--tag-on-text);
+	color: var(--t1);
 	font-weight: 600;
 }
 
