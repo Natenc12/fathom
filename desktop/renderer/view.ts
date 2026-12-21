@@ -587,8 +587,8 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	const found: Child[] = reply.state === "REFUSAL"
 		? [
 				h("p", { class: "text" }, refusalText(reply)),
-				press("Add files that cover it", { kind: "addHere" }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
-				fresh && importHere(now, className),
+				press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
+				now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === index && now.addedFrom.question === reply.question && importHere(now, className),
 			]
 		: reply.example !== null
 			? [

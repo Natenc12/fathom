@@ -507,6 +507,28 @@ test("not answered: the red line offers Add files that cover it, which opens the
 	assert.equal(texts(internal), "Not answeredYour files for this class do not cover this. Nothing in them matched the question.Add files that cover it", "when nothing matched, the design's two sentences show and the helper's internal gap does not");
 });
 
+test("not answered: the import status shows under the refusal whose button was pressed, not under the newest reply", () => {
+	const shown = afterAnswers(given.refusal, given.grounded, given.refusal);
+	const articles = (now: Workspace): Node[] => nodes(view(now), (each) => each.tag === "article");
+	const [older, , newer] = articles(shown);
+	assert.ok(older && newer);
+	const [olderButton] = nodes(older, (each) => each.tag === "button" && texts(each) === "Add files that cover it");
+	assert.ok(olderButton);
+
+	const picking = run(shown, clicked(olderButton)).workspace;
+	assert.match(texts(articles(picking)[0] ?? older), /Choose PDF or PowerPoint files to add…/);
+	assert.doesNotMatch(texts(articles(picking)[2] ?? newer), /Choose PDF or PowerPoint files/);
+
+	const paths = ["/Users/student/Course files/rivers-lab.pdf", "/Users/student/Course files/field-photos.pptx"];
+	const importing = run(picking, { kind: "chose", paths }, ...given.mixedImport.map((progress): Message => ({ kind: "progress", progress }))).workspace;
+	assert.match(texts(articles(importing)[0] ?? older), /Adding files: 0 of 2 read…Stop adding/);
+	assert.doesNotMatch(texts(articles(importing)[2] ?? newer), /Adding files/);
+
+	const finished = run(importing, ...given.mixedImportEnds.map((progress): Message => ({ kind: "progress", progress })), { kind: "imported", view: given.mixedImportDone }).workspace;
+	assert.match(texts(articles(finished)[0] ?? older), /1 of 2 files added\./);
+	assert.doesNotMatch(texts(articles(finished)[2] ?? newer), /files added/);
+});
+
 test("failed ask: the helper's failure block shows once, in its own paragraphs, with no heading of the window's own", () => {
 	const failedAsk = run(ask(inHydrology, "What is base flow?").workspace, { kind: "asked", view: given.askProblem }).workspace;
 	const shown = view(failedAsk);

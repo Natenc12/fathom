@@ -214,7 +214,7 @@ export type Message =
 	| { kind: "drop-over"; over: boolean }
 	| { kind: "drop"; paths: string[] }
 	| { kind: "stop" }
-	| { kind: "addHere" };
+	| { kind: "addHere"; reply: number; question: string };
 
 export type Voice =
 	| { phase: "starting" }
@@ -323,6 +323,7 @@ export interface Workspace {
 	note: { className: string; text: string } | undefined;
 	batch: number;
 	importing: { className: string; batch: number; steps: ImportStep[]; result: ImportView | undefined } | undefined;
+	addedFrom: { batch: number; reply: number; question: string } | undefined;
 	reading: (Place & { source: SourceView | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
@@ -392,6 +393,7 @@ export const opening: Workspace = {
 	viewing: undefined,
 	dropping: false,
 	stopping: false,
+	addedFrom: undefined,
 };
 
 const newConversation: Talk = { conversation: null, replies: [], opening: undefined, failed: undefined };
@@ -1461,7 +1463,8 @@ function apply(now: Workspace, message: Message): Step {
 		}
 		case "addHere": {
 			const added = update(now, { kind: "add" });
-			return { ...added, workspace: { ...added.workspace, tab: now.tab } };
+			const started = added.workspace.importing !== now.importing;
+			return { ...added, workspace: { ...added.workspace, tab: now.tab, addedFrom: started ? { batch: added.workspace.batch, reply: message.reply, question: message.question } : now.addedFrom } };
 		}
 		case "chose": {
 			const { importing } = now;

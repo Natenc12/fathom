@@ -3961,6 +3961,10 @@ button.page-tile:hover {
 	white-space: nowrap;
 }
 
+.state-refusal .note {
+	display: block;
+}
+
 .state-refusal .working,
 .state-refusal .note,
 .state-refusal .trouble {
@@ -3970,6 +3974,7 @@ button.page-tile:hover {
 }
 
 .state-refusal .import-here {
+	margin-top: 10px;
 	display: flex;
 	align-items: center;
 	gap: 12px;
