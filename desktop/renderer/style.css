@@ -666,6 +666,15 @@ kbd {
 	margin-top: 16px;
 }
 
+/* The icon row under an answer is 36px tall and hidden at rest, so it supplies most of the 40px above the next question; 4px more completes it. The earlier reply's own bottom margin is lowered too, because the larger of the two adjacent margins wins. */
+.reply:has(> .answer > .answer-acts:last-child):has(+ .reply) {
+	margin-bottom: 4px;
+}
+
+.reply:has(> .answer > .answer-acts:last-child) + .reply > .question {
+	margin-top: 4px;
+}
+
 .answer {
 	font-size: 16px;
 	line-height: 27px;
