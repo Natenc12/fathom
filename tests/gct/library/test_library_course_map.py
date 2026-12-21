@@ -8,13 +8,15 @@ import io
 import itertools
 import json
 import sqlite3
+import stat
+import tempfile
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 from PIL import Image
-from pypdf import PdfReader
 from reportlab.pdfgen import canvas
 
 from gct.grounder.answer import GrounderState
@@ -262,16 +264,22 @@ def write_pdf(path: Path, pages_text: Sequence[str]) -> Path:
     return path
 
 
+class Opened(NamedTuple):
+    data: bytes
+    name: str
+    in_preview: bool
+    writable: bool
+
+
 @pytest.fixture
-def opened() -> list[tuple[bytes, str, bool]]:
+def opened() -> list[Opened]:
     return []
 
 
 @pytest.fixture
-def helper(
-    tmp_path: Path, monkeypatch, opened: list[tuple[bytes, str, bool]]
-) -> Callable[..., Reply]:
+def helper(tmp_path: Path, monkeypatch, opened: list[Opened]) -> Callable[..., Reply]:
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.delenv(cli.LIBRARY_ENV, raising=False)
     monkeypatch.setenv(active.PROVIDERS_ENV, active.STANDIN)
     written: list[str] = []
@@ -279,7 +287,8 @@ def helper(
     def stand_in_for_the_mac(path: Path, in_preview: bool) -> None:
         if path.name.startswith("refused-"):
             raise OSError("the Mac would not open it")
-        opened.append((path.read_bytes(), path.name, in_preview))
+        writable = path.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH) != 0
+        opened.append(Opened(path.read_bytes(), path.name, in_preview, writable))
 
     running = Helper(
         cli._place(str(tmp_path / "map.sqlite3")),
@@ -532,21 +541,20 @@ def test_a_page_picture_for_a_page_the_file_lacks_is_refused_calmly(
     assert reply["error"] == "That page could not be drawn."
 
 
-def test_open_in_preview_hands_over_a_copy_of_the_pdf_that_starts_on_the_asked_page(
-    helper: Callable[..., Reply], hydrology: Path, opened: list[tuple[bytes, str, bool]]
+def test_open_in_preview_hands_over_a_read_only_copy_of_the_whole_original_pdf(
+    helper: Callable[..., Reply], hydrology: Path, opened: list[Opened]
 ):
     reply = helper("preview", **{"class": "Hydrology"}, file="1-infiltration.pdf", page=3)
 
     assert reply["ok"] is True, reply["error"]
-    assert [(name, preview) for _, name, preview in opened] == [("1-infiltration.pdf", True)]
-    copy = PdfReader(io.BytesIO(opened[0][0]))
-    action = copy.trailer["/Root"]["/OpenAction"]
-    assert action[0] == copy.pages[2].indirect_reference
-    assert len(copy.pages) == len(PdfReader(hydrology.parent / "1-infiltration.pdf").pages)
+    assert [(each.name, each.in_preview, each.writable) for each in opened] == [
+        ("1-infiltration.pdf", True, False)
+    ]
+    assert opened[0].data == (hydrology.parent / "1-infiltration.pdf").read_bytes()
 
 
 def test_open_in_preview_for_a_file_not_in_the_class_is_refused(
-    helper: Callable[..., Reply], hydrology: Path, opened: list[tuple[bytes, str, bool]]
+    helper: Callable[..., Reply], hydrology: Path, opened: list[Opened]
 ):
     reply = helper("preview", **{"class": "Hydrology"}, file="nope.pdf", page=1)
 

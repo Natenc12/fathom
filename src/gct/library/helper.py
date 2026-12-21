@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
 
 from PIL import Image
-from pypdf import PdfWriter
 
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
 from gct.grounder.example import MADE_UP, check_answer
@@ -1149,7 +1148,8 @@ class Helper:
             original = library.original(document.id)
         folder = Path(tempfile.mkdtemp(prefix="fathom-preview-"))
         copy = folder / Path(file).name
-        copy.write_bytes(_pdf_that_opens_on(original, file, page))
+        copy.write_bytes(original)
+        copy.chmod(0o444)
         try:
             self._opener(copy, Path(file).suffix.lower() == ".pdf")
         except OSError:
@@ -1187,21 +1187,6 @@ def _document_named(library: Library, class_id: str, file: str) -> Document:
         if each.filename == file:
             return each
     raise UnknownDocumentError("That file is not in this class; refresh the list.")
-
-
-def _pdf_that_opens_on(original: bytes, file: str, page: int) -> bytes:
-    if Path(file).suffix.lower() != ".pdf":
-        return original
-    try:
-        writer = PdfWriter(clone_from=io.BytesIO(original))
-        if page > len(writer.pages):
-            return original
-        writer.open_destination = writer.pages[page - 1]
-        out = io.BytesIO()
-        writer.write(out)
-        return out.getvalue()
-    except Exception:
-        return original
 
 
 def _open_on_the_mac(path: Path, in_preview: bool) -> None:

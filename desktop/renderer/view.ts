@@ -1631,10 +1631,14 @@ function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: num
 	);
 }
 
+function inPreview(file: string): boolean {
+	return file.toLowerCase().endsWith(".pdf");
+}
+
 function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
 	const { page } = reading;
 	const noun = source.unit === "slide" ? "slide" : "page";
-	const opener = source.file.toLowerCase().endsWith(".pdf") ? "Open in Preview" : "Open file";
+	const opener = inPreview(source.file) ? "Open in Preview" : "Open file";
 	return h(
 		"div",
 		{ class: "pager" },
@@ -1679,6 +1683,7 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 		pictured && pictureOf(reading, source),
 		pictured && source.unit === "slide" && reading.page === source.pageOrSlide && h("p", { class: "picture-note" }, "A slide is one passage, so its picture carries no mark."),
 		pictured && pager(reading, source),
+		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
 		!pictured &&
 			h(
 				"div",

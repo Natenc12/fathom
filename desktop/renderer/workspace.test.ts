@@ -698,7 +698,7 @@ test("source reader (AS-14): a page that cannot be drawn says so in the picture'
 	assert.equal(closed.workspace.reading, undefined);
 });
 
-test("source reader (AS-14): Copy sends the cited words alone to the clipboard and shows Copied; Open in Preview asks for the file at the page on show", () => {
+test("source reader (AS-14, whole-file Preview): Copy sends the cited words alone to the clipboard and shows Copied; Open in Preview asks for the file at the page on show, then names the page to go to until the reader steps", () => {
 	const reading = readingPictured();
 	const panel = only(withClass(view(reading.workspace), "source-panel"));
 	const copy = run(reading.workspace, clicked(labelled(panel, "Copy quote")));
@@ -711,8 +711,25 @@ test("source reader (AS-14): Copy sends the cited words alone to the clipboard a
 	const stepped = run(reading.workspace, { kind: "stepPage", by: 1 }, drawnPage(4));
 	const preview = run(stepped.workspace, clicked(labelled(only(withClass(view(stepped.workspace), "source-panel")), "Open in Preview")));
 	assert.deepEqual(preview.requests, [{ call: "openInPreview", className: "Hydrology", file: "watershed-notes.pdf", page: 4 }]);
-	assert.equal(run(preview.workspace, { kind: "previewed", view: { shown: "done" } }).workspace.trouble, undefined);
-	assert.equal(run(preview.workspace, { kind: "previewed", view: { shown: "problem", message: "The file could not be opened in Preview." } }).workspace.trouble, "The file could not be opened in Preview.");
+	const hintOf = (now: Workspace): string[] => withClass(only(withClass(view(now), "source-panel")), "reader-hint").map(texts);
+	assert.deepEqual(hintOf(preview.workspace), []);
+
+	const previewed = (view: Extract<Message, { kind: "previewed" }>["view"], file = "watershed-notes.pdf"): Message => ({ kind: "previewed", className: given.hydrology, file, page: 4, view });
+	const opened = run(preview.workspace, previewed({ shown: "done" })).workspace;
+	assert.equal(opened.trouble, undefined);
+	assert.deepEqual(hintOf(opened), ["Opened in Preview. Go to page 4."]);
+	assert.deepEqual(hintOf(run(opened, { kind: "stepPage", by: 1 }).workspace), []);
+
+	const refused = run(preview.workspace, previewed({ shown: "problem", message: "The file could not be opened in Preview." })).workspace;
+	assert.equal(refused.trouble, "The file could not be opened in Preview.");
+	assert.deepEqual(hintOf(refused), []);
+	assert.deepEqual(hintOf(run(preview.workspace, previewed({ shown: "done" }, "groundwater-week-5.pptx")).workspace), []);
+
+	const deck = readingPictured(given.slide7Pictured, "2").workspace;
+	const slides = run(deck, clicked(labelled(only(withClass(view(deck), "source-panel")), "Open file")));
+	assert.deepEqual(slides.requests, [{ call: "openInPreview", className: "Hydrology", file: "groundwater-week-5.pptx", page: 7 }]);
+	const slideOpened = run(slides.workspace, { kind: "previewed", className: given.hydrology, file: "groundwater-week-5.pptx", page: 7, view: { shown: "done" } }).workspace;
+	assert.deepEqual(hintOf(slideOpened), ["Opened. Go to slide 7."]);
 });
 
 test("source reader (AS-09, AS-10): the header carries the real source number as a grey tag, from an answer or a Guide me hint, and no tag when the page was opened from Review or the Map with no number", () => {

@@ -258,7 +258,7 @@ test("the source panel slides in and out with its view transition", { skip }, (t
 	}),
 );
 
-test("source reader (AS-14): the cited words lead, the page picture follows with its highlight, Next swaps in the next page's picture and the counter, and Open in Preview names the file and page", { skip }, (t: TestContext) =>
+test("source reader (AS-14): the cited words lead, the page picture follows with its highlight, Next swaps in the next page's picture and the counter, and Open in Preview names the file and page, then says which page to go to", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
 		await openChat(page, 3);
 		await page.click(q(".replies > li .cite"));
@@ -292,10 +292,12 @@ test("source reader (AS-14): the cited words lead, the page picture follows with
 		assert.equal(stepped.where, opened.where);
 
 		await page.click(q(".pager button[aria-label='Open in Preview']"));
-		await page.wait(50);
+		await page.waitFor("document.querySelector('.source-body .reader-hint') !== null");
 		const calls = await page.evaluate<unknown[][]>("__harness.calls.filter((c) => c.call === 'pagePicture' || c.call === 'openInPreview').map((c) => [c.call, ...c.args])");
 		assert.deepEqual(calls.map((each) => each[0]), ["pagePicture", "openInPreview"]);
 		assert.deepEqual(calls[1]?.slice(2), [opened.title, cited + 1]);
+		const hint = await page.evaluate<{ text: string; after: string }>("({ text: document.querySelector('.reader-hint').textContent, after: document.querySelector('.reader-hint').previousElementSibling.className })");
+		assert.deepEqual(hint, { text: `Opened in Preview. Go to page ${String(cited + 1)}.`, after: "pager" });
 	}),
 );
 

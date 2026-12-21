@@ -2672,6 +2672,13 @@ mark {
 	flex: 1;
 }
 
+.reader-hint {
+	margin: 6px 0 0;
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--t3);
+}
+
 .pager button:disabled {
 	opacity: 0.35;
 	pointer-events: none;
