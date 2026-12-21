@@ -1323,29 +1323,31 @@ kbd {
 	transition: height 80ms linear;
 }
 
-.send {
+.send,
+.guide-send {
 	display: grid;
 	place-items: center;
 	width: 28px;
 	height: 28px;
-	border-radius: 50%;
-	background: var(--s2);
-	color: var(--t3);
+	border-radius: 8px;
+	color: light-dark(#b0b0a9, #6c6c65);
 	cursor: default;
 	transition: background-color var(--fast) ease, color var(--fast) ease;
 }
 
-.composer:has(textarea:not(:placeholder-shown)) .send:not(:disabled) {
-	background: var(--ac-fill);
-	color: var(--on-ac);
+.composer:has(textarea:not(:placeholder-shown)) .send:not(:disabled),
+:is(.send, .guide-send)[data-ready]:not(:disabled) {
+	color: var(--t1);
 	cursor: pointer;
 }
 
-.composer:has(textarea:not(:placeholder-shown)) .send:not(:disabled):hover {
-	filter: brightness(1.1);
+.composer:has(textarea:not(:placeholder-shown)) .send:not(:disabled):hover,
+:is(.send, .guide-send)[data-ready]:not(:disabled):hover {
+	background: var(--s2);
 }
 
-.send:disabled {
+.send:disabled,
+.guide-send:disabled {
 	opacity: 0.5;
 }
 
