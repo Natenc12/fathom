@@ -3960,3 +3960,27 @@ button.page-tile:hover {
 	color: var(--t3);
 	white-space: nowrap;
 }
+
+.state-refusal .working,
+.state-refusal .note,
+.state-refusal .trouble {
+	margin: 10px 0 0;
+	font-size: 13px;
+	line-height: 20px;
+}
+
+.state-refusal .import-here {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.state-refusal .import-here .working {
+	margin: 0;
+}
+
+.state-refusal .import-here .quiet-button {
+	padding: 3px 10px;
+	font-size: 13px;
+	line-height: 20px;
+}

@@ -213,7 +213,8 @@ export type Message =
 	| { kind: "paged"; view: PageView }
 	| { kind: "drop-over"; over: boolean }
 	| { kind: "drop"; paths: string[] }
-	| { kind: "stop" };
+	| { kind: "stop" }
+	| { kind: "addHere" };
 
 export type Voice =
 	| { phase: "starting" }
@@ -1457,6 +1458,11 @@ function apply(now: Workspace, message: Message): Step {
 			const batch = now.batch + 1;
 			const importing = { className: chosen, batch, steps: [], result: undefined };
 			return { workspace: { ...now, batch, importing, stopping: false, palette: undefined, adding: undefined }, requests: [{ call: "chooseFiles" }] };
+		}
+		case "addHere": {
+			// The same picker and import as "add"; only the screen differs, so cancelling leaves the person in their chat.
+			const added = update(now, { kind: "add" });
+			return { ...added, workspace: { ...added.workspace, tab: now.tab } };
 		}
 		case "chose": {
 			const { importing } = now;

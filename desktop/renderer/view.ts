@@ -560,13 +560,34 @@ function sourcesFold(now: Workspace, index: number, citations: readonly Citation
 	);
 }
 
+function importHere(now: Workspace, className: string): Child {
+	const importing = now.importing?.className === className ? now.importing : undefined;
+	if (importing === undefined) {
+		return false;
+	}
+	if (importing.result !== undefined) {
+		return importSummary(now) || troubleNote(now);
+	}
+	if (importing.steps.length === 0) {
+		return status("working", "Choose PDF or PowerPoint files to add\u2026");
+	}
+	const finished = importing.steps.filter((step) => step.step === "finished").length;
+	return h("div", { class: "import-here" }, status("working", `Adding files: ${String(finished)} of ${String(importing.steps.length)} read\u2026`), press("Stop", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, "Stop adding"));
+}
+
+function refusalText(reply: SavedReply): string {
+	const picked = reply.pickedFiles?.length ?? 0;
+	const reason = refusalReason(reply) ?? "Your files for this class do not cover this.";
+	return reply.nothingMatched ? `${reason} Nothing in ${picked > 0 ? pickedFilesWords(picked) : "them"} matched the question.` : reason;
+}
+
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
 	const found: Child[] = reply.state === "REFUSAL" || reply.nothingMatched
 		? [
-				h("p", { class: "text" }, `${refusalReason(reply) ?? "Your files for this class do not cover this."} Nothing in ${reply.pickedFiles !== undefined && reply.pickedFiles.length > 0 ? pickedFilesWords(reply.pickedFiles.length) : "them"} matched the question.`),
-				!reply.nothingMatched && listed("Not covered by your files:", reply.gaps),
-				press("Add files that cover it", { kind: "add" }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
+				h("p", { class: "text" }, refusalText(reply)),
+				press("Add files that cover it", { kind: "addHere" }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
+				fresh && importHere(now, className),
 			]
 		: reply.example !== null
 			? [

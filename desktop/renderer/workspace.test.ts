@@ -477,20 +477,34 @@ test("not answered: the red line offers Add files that cover it, which opens the
 	const [button] = nodes(refused, (each) => each.tag === "button");
 	assert.ok(button);
 	assert.equal(texts(button), "Add files that cover it");
-	assert.deepEqual(run(afterAnswers(given.refusal), clicked(button)).requests, [{ call: "chooseFiles" }]);
+	const picking = run(afterAnswers(given.refusal), clicked(button));
+	assert.deepEqual(picking.requests, [{ call: "chooseFiles" }]);
+	assert.equal(picking.workspace.tab, "ask", "the person stays in the chat while the picker is open");
+	assert.match(texts(only(nodes(view(picking.workspace), (each) => each.tag === "article" && texts(each).includes("Not answered")))), /Choose PDF or PowerPoint files to add…/);
+	const cancelled = run(picking.workspace, { kind: "chose", paths: [] }).workspace;
+	assert.equal(cancelled.tab, "ask");
+	assert.doesNotMatch(texts(view(cancelled)), /Choose PDF or PowerPoint files/);
+	const paths = ["/Users/student/Course files/rivers-lab.pdf", "/Users/student/Course files/field-photos.pptx"];
+	assert.deepEqual(run(picking.workspace, { kind: "chose", paths }).requests, [{ call: "importFiles", className: "Hydrology", paths, batch: 1 }]);
+	const reading = run(picking.workspace, ...given.mixedImport.map((progress): Message => ({ kind: "progress", progress }))).workspace;
+	assert.equal(reading.tab, "ask");
+	assert.match(texts(only(nodes(view(reading), (each) => each.tag === "article" && texts(each).includes("Not answered")))), /Adding files: 0 of 2 read…Stop adding/);
+	const done = run(reading, ...given.mixedImportEnds.map((progress): Message => ({ kind: "progress", progress })), { kind: "imported", view: given.mixedImportDone }).workspace;
+	assert.equal(done.tab, "ask");
+	assert.match(texts(only(nodes(view(done), (each) => each.tag === "article" && texts(each).includes("Not answered")))), /1 of 2 files added\./);
 
 	const retrieved = { ...given.refusal, nothingMatched: false, answer: "The sources do not say who first described it." };
 	const [declined] = nodes(view(afterAnswers(retrieved)), (each) => each.tag === "article");
 	assert.ok(declined);
-	assert.equal(texts(declined), "Not answeredYour files for this class do not cover this. Nothing in them matched the question.Add files that cover it", "a refusal after files were retrieved shows the same red line, sentence and button");
+	assert.equal(texts(declined), "Not answeredYour files for this class do not cover this.Add files that cover it", "a refusal after files were retrieved says only that the files do not cover it, as search did find passages");
 
 	const gap = "Which scientist first named the water cycle.";
 	const [withGap] = nodes(view(afterAnswers({ ...retrieved, gaps: [gap] })), (each) => each.tag === "article");
 	assert.ok(withGap);
-	assert.equal(texts(withGap), `Not answeredYour files for this class do not cover this. Nothing in them matched the question.Not covered by your files:${gap}Add files that cover it`, "real gaps from retrieved passages stay on the refusal");
+	assert.equal(texts(withGap), "Not answeredYour files for this class do not cover this.Add files that cover it", "the model's gap list is not shown on a full refusal");
 	const [internal] = nodes(view(afterAnswers({ ...given.refusal, gaps: ["no course material was retrieved for this question"] })), (each) => each.tag === "article");
 	assert.ok(internal);
-	assert.equal(texts(internal), "Not answeredYour files for this class do not cover this. Nothing in them matched the question.Add files that cover it", "the helper's internal no-retrieval gap is not shown");
+	assert.equal(texts(internal), "Not answeredYour files for this class do not cover this. Nothing in them matched the question.Add files that cover it", "when nothing matched, the design's two sentences show and the helper's internal gap does not");
 });
 
 test("failed ask: the helper's failure block shows once, in its own paragraphs, with no heading of the window's own", () => {
