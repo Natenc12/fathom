@@ -1153,7 +1153,14 @@ class Helper:
         try:
             self._opener(copy, Path(file).suffix.lower() == ".pdf")
         except OSError:
-            return _Reply(ok=False, error="The file could not be opened in Preview.")
+            return _Reply(
+                ok=False,
+                error=(
+                    "The file could not be opened in Preview."
+                    if Path(file).suffix.lower() == ".pdf"
+                    else "The file could not be opened."
+                ),
+            )
         return _Reply(result={"class": target.name, "file": file, "page_or_slide": page})
 
     def _pictures(self, request: _Request, notices: io.StringIO) -> _Reply:

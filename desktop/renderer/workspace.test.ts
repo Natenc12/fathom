@@ -623,7 +623,7 @@ const drawnPage = (page: number): Message => ({
 	className: given.hydrology,
 	file: "watershed-notes.pdf",
 	page,
-	view: { shown: "picture", className: given.hydrology, file: "watershed-notes.pdf", page, picture: { src: `data:image/webp;base64,PAGE${String(page)}`, width: 1000, height: 1294, marks: [] } },
+	view: { shown: "picture", picture: { src: `data:image/webp;base64,PAGE${String(page)}`, width: 1000, height: 1294, marks: [] } },
 });
 
 test("source reader (AS-14): the panel leads with the file, the place and the cited words alone as a quote, then where it sits and the page picture, with a pager reading 3 / 12", () => {

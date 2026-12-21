@@ -506,9 +506,9 @@ function sourceView(outcome: Outcome): SourceView {
 		: failed(outcome);
 }
 
-function pictureView(outcome: Outcome, className: string, file: string, page: number): PictureView {
+function pictureView(outcome: Outcome): PictureView {
 	const picture = sourcePicture(answered(outcome)?.["picture"]);
-	return picture === null ? failed(outcome) : { shown: "picture", className, file, page, picture };
+	return picture === null ? failed(outcome) : { shown: "picture", picture };
 }
 
 function mapPage(found: unknown): MapPage | undefined {
@@ -921,7 +921,7 @@ export class LibraryCalls {
 	}
 
 	async pagePicture(className: string, file: string, page: number): Promise<PictureView> {
-		return pictureView(await this.#helper.request({ op: "page-picture", class: className, file, page }), className, file, page);
+		return pictureView(await this.#helper.request({ op: "page-picture", class: className, file, page }));
 	}
 
 	async openInPreview(className: string, file: string, page: number): Promise<DoneView> {

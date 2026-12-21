@@ -172,7 +172,7 @@ export interface SourcePicture {
 	marks: PictureMark[];
 }
 
-export type PictureView = { shown: "picture"; className: string; file: string; page: number; picture: SourcePicture } | Trouble;
+export type PictureView = { shown: "picture"; picture: SourcePicture } | Trouble;
 
 export type SourceView =
 	| {

@@ -284,7 +284,7 @@ const tutor = {
 	},
 	pagePicture: (className: string, file: string, page: number) => {
 		log("pagePicture", className, file, page);
-		return later(5, { shown: "picture", className, file, page, picture: { src: pageSrc(file, page), width: 850, height: 1100, marks: [] } });
+		return later(5, { shown: "picture", picture: { src: pageSrc(file, page), width: 850, height: 1100, marks: [] } });
 	},
 	openInPreview: (className: string, file: string, page: number) => {
 		log("openInPreview", className, file, page);

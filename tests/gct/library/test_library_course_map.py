@@ -277,6 +277,8 @@ def helper(
     written: list[str] = []
 
     def stand_in_for_the_mac(path: Path, in_preview: bool) -> None:
+        if path.name.startswith("refused-"):
+            raise OSError("the Mac would not open it")
         opened.append((path.read_bytes(), path.name, in_preview))
 
     running = Helper(
@@ -561,8 +563,11 @@ def test_the_mac_opener_that_exits_with_a_failure_is_reported_so_the_reader_can_
 
     ran: list[list[str]] = []
 
-    def failing(command: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+    options: list[dict[str, object]] = []
+
+    def failing(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
         ran.append(command)
+        options.append(kwargs)
         return subprocess.CompletedProcess(command, 1)
 
     monkeypatch.setattr(helper_module.subprocess, "run", failing)
@@ -571,3 +576,29 @@ def test_the_mac_opener_that_exits_with_a_failure_is_reported_so_the_reader_can_
         helper_module._open_on_the_mac(tmp_path / "a.pdf", True)
 
     assert ran == [["/usr/bin/open", "-a", "Preview", str(tmp_path / "a.pdf")]]
+    assert options[0]["stdin"] == subprocess.DEVNULL
+    assert options[0]["stdout"] == subprocess.DEVNULL
+
+
+def test_a_file_the_mac_will_not_open_is_reported_and_only_a_pdf_is_said_to_need_preview(
+    helper: Callable[..., Reply], tmp_path: Path
+):
+    from pptx import Presentation
+
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    slide.shapes.add_textbox(0, 0, 3000000, 500000).text_frame.text = "Aquifers"
+    slides = tmp_path / "refused-slides.pptx"
+    deck.save(str(slides))
+    notes = write_pdf(tmp_path / "refused-notes.pdf", INFILTRATION)
+    assert helper("add-class", name="Hydrology")["ok"] is True
+    assert helper("import", **{"class": "Hydrology"}, files=[str(slides), str(notes)])["ok"]
+
+    deck_reply = helper("preview", **{"class": "Hydrology"}, file="refused-slides.pptx", page=1)
+    pdf_reply = helper("preview", **{"class": "Hydrology"}, file="refused-notes.pdf", page=1)
+
+    assert (deck_reply["ok"], deck_reply["error"]) == (False, "The file could not be opened.")
+    assert (pdf_reply["ok"], pdf_reply["error"]) == (
+        False,
+        "The file could not be opened in Preview.",
+    )

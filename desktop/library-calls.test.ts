@@ -919,9 +919,6 @@ test("stepping the reader asks the helper for one page's picture, with no marks,
 	]);
 	assert.deepEqual(await drawn, {
 		shown: "picture",
-		className: "Hydrology",
-		file: "hydrology-notes.pdf",
-		page: 4,
 		picture: { src: "data:image/webp;base64,UklGRhoAAABXRUJQ", width: 1000, height: 1294, marks: [] },
 	});
 	assert.deepEqual(await opened, { shown: "done" });
