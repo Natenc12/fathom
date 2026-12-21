@@ -16,8 +16,8 @@
 	--ac-fill: #2f6f68;
 	--on-ac: #ffffff;
 	--ac-tint: color-mix(in srgb, var(--ac) 12%, transparent);
-	--tag-bg: light-dark(rgba(28, 28, 24, 0.08), rgba(255, 255, 245, 0.1));
-	--tag-on-bg: light-dark(#d6d6d0, rgba(255, 255, 245, 0.22));
+	--tag-bg: light-dark(rgba(28, 28, 24, 0.08), rgba(255, 255, 245, 0.12));
+	--tag-on-bg: light-dark(#d6d6d0, #4a4a46);
 	--ev: light-dark(#b07610, #e6b84f);
 	--hl: light-dark(rgba(232, 183, 60, 0.28), rgba(230, 184, 79, 0.18));
 	--ok: light-dark(#2f6f68, #73c4b9);
@@ -971,14 +971,14 @@ kbd {
 	height: 15px;
 	padding: 0 4px;
 	border-radius: 4px;
-	background: light-dark(rgba(28, 28, 24, 0.08), rgba(255, 255, 245, 0.12));
+	background: var(--tag-bg);
 	color: var(--t2);
 	font: 500 10.5px/1 var(--font);
 	font-variant-numeric: tabular-nums;
 }
 
 .source-pill[aria-pressed="true"] .pill-tag {
-	background: light-dark(#d6d6d0, #4a4a46);
+	background: var(--tag-on-bg);
 	color: var(--t1);
 	font-weight: 600;
 }
