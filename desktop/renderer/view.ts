@@ -562,7 +562,7 @@ function sourcesFold(now: Workspace, index: number, citations: readonly Citation
 
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
-	const found: Child[] = reply.nothingMatched
+	const found: Child[] = reply.state === "REFUSAL" || reply.nothingMatched
 		? [
 				h("p", { class: "text" }, `${refusalReason(reply) ?? "Your files for this class do not cover this."} Nothing in ${reply.pickedFiles !== undefined && reply.pickedFiles.length > 0 ? pickedFilesWords(reply.pickedFiles.length) : "them"} matched the question.`),
 				press("Add files that cover it", { kind: "add" }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),

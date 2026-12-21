@@ -478,6 +478,11 @@ test("not answered: the red line offers Add files that cover it, which opens the
 	assert.ok(button);
 	assert.equal(texts(button), "Add files that cover it");
 	assert.deepEqual(run(afterAnswers(given.refusal), clicked(button)).requests, [{ call: "chooseFiles" }]);
+
+	const retrieved = { ...given.refusal, nothingMatched: false, answer: "The sources do not say who first described it." };
+	const [declined] = nodes(view(afterAnswers(retrieved)), (each) => each.tag === "article");
+	assert.ok(declined);
+	assert.equal(texts(declined), texts(refused), "a refusal after files were retrieved looks the same as one where nothing matched");
 });
 
 test("failed ask: the helper's failure block shows once, in its own paragraphs, with no heading of the window's own", () => {

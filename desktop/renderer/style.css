@@ -745,9 +745,15 @@ kbd {
 .answer .not-answered {
 	margin: -6px 0 4px;
 	font-size: 13px;
-	line-height: 18px;
+	line-height: 20px;
 	font-weight: 500;
 	color: rgb(178, 34, 34);
+}
+
+.state-refusal .text {
+	margin-top: 4px;
+	font-size: 16px;
+	line-height: 27px;
 }
 
 .cover-button {
