@@ -2785,15 +2785,6 @@ mark {
 	width: 32px;
 	height: 32px;
 	border-radius: 8px;
-	color: light-dark(rgb(176, 176, 169), #6c6c65);
-}
-
-.guide-send:hover:not(:disabled) {
-	background: var(--hv);
-}
-
-.guide-send[data-ready]:not(:disabled) {
-	color: var(--t1);
 }
 
 .guide-acts {
