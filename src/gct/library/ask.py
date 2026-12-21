@@ -33,6 +33,7 @@ from gct.library import (
     Library,
     LibraryError,
     SavedCitation,
+    SavedFile,
     UnknownClassError,
     UnknownDocumentError,
     rewrite,
@@ -193,7 +194,13 @@ def _rewrite(
     )
 
 
-def exchange(asked: AskResult, question: str, answered_by: str, asked_at: datetime) -> Exchange:
+def exchange(
+    asked: AskResult,
+    question: str,
+    answered_by: str,
+    asked_at: datetime,
+    picked: tuple[SavedFile, ...] = (),
+) -> Exchange:
     result = asked.result
     prose: str | None = None
     cited: list[Citation] = []
@@ -230,11 +237,16 @@ def exchange(asked: AskResult, question: str, answered_by: str, asked_at: dateti
         ),
         answered_by=answered_by,
         understood_as=asked.understood_as,
+        picked=picked,
     )
 
 
 def example_exchange(
-    asked: ExampleAsked, question: str, answered_by: str, asked_at: datetime
+    asked: ExampleAsked,
+    question: str,
+    answered_by: str,
+    asked_at: datetime,
+    picked: tuple[SavedFile, ...] = (),
 ) -> Exchange:
     result = asked.result
     match result:
@@ -259,6 +271,7 @@ def example_exchange(
                 answered_by=answered_by,
                 understood_as=asked.understood_as,
                 example=json.dumps(_payload(result)),
+                picked=picked,
             )
         case Refusal() | IntegrityFlagged():
             plain = AskResult(
@@ -267,7 +280,7 @@ def example_exchange(
                 notice=asked.notice,
                 understood_as=asked.understood_as,
             )
-            return exchange(plain, question, answered_by, asked_at)
+            return exchange(plain, question, answered_by, asked_at, picked)
         case Failed():
             raise ValueError("A failed request has nothing to save")
         case _:

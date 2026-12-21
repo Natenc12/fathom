@@ -12,6 +12,7 @@ import itertools
 import json
 import os
 import queue
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -1054,6 +1055,74 @@ def test_a_guide_step_and_an_ask_limited_to_picked_files_search_only_those_files
         "ask", **HYDROLOGY, question="What is base flow?", conversation=None, files=["nope"]
     )[1]
     assert unknown["ok"] is False
+
+
+def _shown_picks(helper: Running, number: int) -> list[list[str]]:
+    shown = result(helper.request("show", **HYDROLOGY, number=number)[1])
+    exchanges = shown["exchanges"]
+    assert isinstance(exchanges, list)
+    return [each["picked_files"] for each in exchanges]
+
+
+def test_the_files_an_answer_was_limited_to_survive_closing_and_reopening_the_library(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    """AS-11, the owner's choice: a reopened answer still names the files it searched."""
+    pdf, pptx = course
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+    result(helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])[1])
+    classes = result(helper.request("list")[1])["classes"]
+    assert isinstance(classes, list)
+    ids = {each["filename"]: each["id"] for each in classes[0]["files"]}
+
+    def ask(question: str, files: list[str] | None, conversation: int | None) -> dict[str, object]:
+        extra = {} if files is None else {"files": files}
+        return result(
+            helper.request(
+                "ask", **HYDROLOGY, question=question, conversation=conversation, **extra
+            )[1]
+        )
+
+    first = ask("What is base flow?", [ids[pptx.name]], None)
+    assert first["picked_files"] == [pptx.name]
+    ask("How is it measured?", [ids[pdf.name], ids[pptx.name]], 1)
+    ask("What about rain?", None, 1)
+    helper.close()
+
+    reopened = start()
+    assert _shown_picks(reopened, 1) == [[pptx.name], [pdf.name, pptx.name], []]
+    result(reopened.request("delete-file", **HYDROLOGY, file=ids[pptx.name])[1])
+    assert _shown_picks(reopened, 1) == [[pptx.name], [pdf.name, pptx.name], []]
+    reopened.close()
+
+
+def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_no_files(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    """AS-11, the owner's choice: the one-time upgrade keeps every saved answer."""
+    pdf, _ = course
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+    result(helper.request("import", **HYDROLOGY, files=[str(pdf)])[1])
+    result(helper.request("ask", **HYDROLOGY, question="What is base flow?", conversation=None)[1])
+    helper.close()
+    path = tmp_path / "helper.sqlite3"
+    connection = sqlite3.connect(path)
+    connection.execute("DROP TABLE message_files")
+    connection.execute("PRAGMA user_version = 9")
+    connection.commit()
+    connection.close()
+
+    reopened = start()
+    assert _shown_picks(reopened, 1) == [[]]
+    reopened.close()
+    connection = sqlite3.connect(path)
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert connection.execute("SELECT count(*) FROM message_files").fetchone()[0] == 0
+    connection.close()
+    backups = [each for each in tmp_path.iterdir() if each != path and "helper" in each.name]
+    assert backups, "the upgrade saved a backup copy beside the library"
 
 
 @pytest.mark.parametrize(

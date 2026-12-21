@@ -150,6 +150,12 @@ class SavedCitation:
 
 
 @dataclass(frozen=True)
+class SavedFile:
+    document_id: str
+    filename: str
+
+
+@dataclass(frozen=True)
 class Exchange:
     asked_at: datetime
     question: str
@@ -162,6 +168,7 @@ class Exchange:
     answered_by: str
     understood_as: str | None = None
     example: str | None = None
+    picked: tuple[SavedFile, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -236,6 +243,7 @@ _OWNED_TABLES = (
     "review_attempts",
     "document_added",
     "conversation_titles",
+    "message_files",
 )
 
 Shape = tuple[object, ...]
@@ -1068,6 +1076,14 @@ class Library:
                     "INSERT INTO understood_as (message_id, question) VALUES (?, ?)",
                     (message_id, exchange.understood_as),
                 )
+            self._connection.executemany(
+                "INSERT INTO message_files (message_id, ordinal, document_id, filename) "
+                "VALUES (?, ?, ?, ?)",
+                [
+                    (message_id, ordinal, each.document_id, each.filename)
+                    for ordinal, each in enumerate(exchange.picked, start=1)
+                ],
+            )
             if exchange.example is not None:
                 self._connection.execute(
                     "INSERT INTO worked_examples (message_id, payload) VALUES (?, ?)",
@@ -1202,6 +1218,17 @@ class Library:
                 citations.setdefault(message_id, []).append(
                     SavedCitation(label, file, page_or_slide, passage_id)
                 )
+            picked: dict[int, list[SavedFile]] = {}
+            for message_id, document_id, filename in self._connection.execute(
+                "SELECT message_files.message_id, message_files.document_id, "
+                "coalesce(documents.filename, message_files.filename) "
+                "FROM message_files JOIN messages ON messages.id = message_files.message_id "
+                "LEFT JOIN documents ON documents.id = message_files.document_id "
+                "WHERE messages.conversation_id = ? ORDER BY message_files.message_id, "
+                "message_files.ordinal",
+                (conversation_id,),
+            ):
+                picked.setdefault(message_id, []).append(SavedFile(document_id, filename))
         return [
             Exchange(
                 asked_at=datetime.fromisoformat(asked_at),
@@ -1215,6 +1242,7 @@ class Library:
                 answered_by=answered_by,
                 understood_as=understood_as,
                 example=example,
+                picked=tuple(picked.get(message_id, [])),
             )
             for (
                 message_id,

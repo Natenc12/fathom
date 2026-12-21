@@ -4,7 +4,7 @@ import type { ConversationSummary, ConversationsView, GuideHint, ImportProgress,
 import * as given from "./fixtures/study.ts";
 import { view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { opening, paletteResults, refusalReason, update, wantsWords } from "./workspace.ts";
+import { aimedFiles, opening, paletteResults, refusalReason, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -2183,6 +2183,22 @@ test("asking about specific files (AS-11): a refusal while files are picked says
 test("asking about specific files (AS-11): a picked file the class no longer has is not sent", () => {
 	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: "d-gone" }).workspace;
 	assert.deepEqual(ask(picked, "Why?").requests, [{ call: "ask", className: given.hydrology, question: "Why?", conversation: null }]);
+});
+
+test("removing the only picked file says questions search all files again, and undo brings the tag back (AS-11, the owner's choice)", () => {
+	const notes = { kind: "file", className: given.hydrology, id: notesId, filename: "watershed-notes.pdf" } as const;
+	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const removed = run(picked, { kind: "remove", target: notes }).workspace;
+	assert.equal(removed.toast?.text, "watershed-notes.pdf was removed, so questions search all files again");
+	assert.deepEqual(removed.toast.undo, { kind: "restore" });
+	assert.deepEqual(aimedFiles(removed, given.hydrology), []);
+	const back = run(removed, { kind: "undo" }).workspace;
+	assert.deepEqual(aimedFiles(back, given.hydrology).map((file) => file.id), [notesId]);
+	const unpicked = run(inHydrology, { kind: "remove", target: notes }).workspace;
+	assert.equal(unpicked.toast?.text, "Deleted watershed-notes.pdf");
+	const both = run(picked, { kind: "aim", className: given.hydrology, id: slidesId }, { kind: "remove", target: notes }).workspace;
+	assert.equal(both.toast?.text, "Deleted watershed-notes.pdf");
+	assert.deepEqual(aimedFiles(both, given.hydrology).map((file) => file.id), [slidesId]);
 });
 
 test("asking about specific files (AS-11): a pick survives changing modes, opening another chat and coming back, and Guide me's steps search only the picked files", () => {

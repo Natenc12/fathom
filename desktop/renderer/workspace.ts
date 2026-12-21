@@ -1119,6 +1119,9 @@ function removing(now: Workspace, target: Target): Step {
 		pending: [...base.pending, { id, target, committing: false }],
 		toast: { id, text: `Deleted ${label}`, undo: { kind: "restore" } },
 	};
+	if (target.kind === "file" && aimedFiles(base, className).some((file) => file.id === target.id) && aimedFiles(next, className).length === 0) {
+		next = { ...next, toast: { id, text: `${label} was removed, so questions search all files again`, undo: { kind: "restore" } } };
+	}
 	if (target.kind === "chat" && talkOf(next, className).conversation === target.conversation) {
 		next = { ...closedFor(next, className), talks: { ...next.talks, [className]: newConversation } };
 	}

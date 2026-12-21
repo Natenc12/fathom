@@ -704,6 +704,22 @@ test("a shown conversation keeps each reply's citations, two on one page each wi
 	});
 });
 
+test("a shown conversation keeps the files each answer was limited to, and an older answer names none (AS-11)", async () => {
+	const helper = new StandInHelper();
+	const shown = new LibraryCalls(helper).showConversation("Hydrology", 1);
+	helper.answer(0, true, {
+		class: "Hydrology",
+		conversation: 1,
+		exchanges: [
+			{ ...baseFlowExchange, picked_files: ["hydrology-notes.pdf", "groundwater-slides.pptx"] },
+			{ ...baseFlowExchange, picked_files: [] },
+		],
+	});
+	const view = await shown;
+	assert.equal(view.shown, "conversation");
+	assert.deepEqual(view.replies.map((each) => each.pickedFiles), [["hydrology-notes.pdf", "groundwater-slides.pptx"], undefined]);
+});
+
 test("review calls ask the helper for the overview, a session, a check and an added question, and keep its words when it refuses or breaks the contract", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);

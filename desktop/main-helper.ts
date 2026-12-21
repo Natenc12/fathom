@@ -245,6 +245,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 	const gaps = texts(found["gaps"]);
 	const uncheckedBecause = texts(found["unchecked_because"]);
 	const example = exampleBody(found["example"]);
+	const pickedFiles = found["picked_files"] === undefined ? [] : texts(found["picked_files"]);
 	if (
 		example === undefined ||
 		!isText(question) ||
@@ -257,6 +258,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		citations === undefined ||
 		gaps === undefined ||
 		uncheckedBecause === undefined ||
+		pickedFiles === undefined ||
 		!isText(answeredBy)
 	) {
 		return undefined;
@@ -274,6 +276,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		uncheckedBecause,
 		answeredBy,
 		example,
+		...(pickedFiles.length === 0 ? {} : { pickedFiles }),
 	};
 }
 
