@@ -458,7 +458,7 @@ test("partial, refusal and unchecked states: each kind of answer shows the helpe
 
 	assert.deepEqual(grounded.children.map(texts).filter((words) => words.includes("answered from your files")), []);
 	assert.equal(label(partly), "partly answered from your files; some of the question is not covered.");
-	assert.match(texts(partly), /Understood as: How is base flow measured\?/);
+	assert.doesNotMatch(texts(partly), /Understood as/);
 	assert.match(texts(partly), /Not covered by your files:Which instruments are used to measure base flow in the field\./);
 	assert.equal(texts(refused), "not answered, because your files for this class do not cover it.Nothing in your files for this class matched this question.");
 	assert.deepEqual(cites(refused), []);
@@ -699,7 +699,7 @@ test("history (vision 6): a class with no saved chats says so and still offers a
 	assert.equal(texts(only(withClass(view(refused), "trouble"))), message);
 });
 
-test("reopen (vision 6): choosing a saved chat opens it by class and number, then shows its replies in saved order with their rewrites, refusals, attribution and citations, and asks nothing again", () => {
+test("reopen (vision 6): choosing a saved chat opens it by class and number, then shows its replies in saved order with their refusals and citations and no rewrite or model line, and asks nothing again", () => {
 	const opening = reopen(listedHydrology, 1);
 	assert.deepEqual(opening.requests, [{ call: "showConversation", className: given.hydrology, conversation: 1, ticket: 2 }]);
 	const waiting = view(opening.workspace);
@@ -720,13 +720,10 @@ test("reopen (vision 6): choosing a saved chat opens it by class and number, the
 	const [first, second, third] = nodes(thread, (each) => each.tag === "article");
 	assert.ok(first && second && third);
 	assert.doesNotMatch(texts(first), /answered from your files/);
-	assert.ok(texts(second).includes(`Understood as: ${given.partial.understoodAs ?? ""}`), texts(second));
+	assert.doesNotMatch(texts(second), /Understood as/);
 	assert.equal(texts(third.children[0] ?? ""), given.refusal.heading);
 	assert.deepEqual(cites(third), []);
-	assert.deepEqual(
-		[first, second].map((each) => texts(withClass(each, "muted").at(-1) ?? each)),
-		[`Answered by ${given.grounded.answeredBy}.`, `Answered by ${given.partial.answeredBy}.`],
-	);
+	assert.doesNotMatch(texts(thread), /Answered by/);
 	assert.deepEqual(cites(first).map((each) => each.attrs["aria-label"]), ["Source 1: watershed-notes.pdf, page 3", "Source 2: groundwater-week-5.pptx, slide 7"]);
 	assert.doesNotMatch(texts(thread), /Opening this chat…/);
 	assert.equal(sendButton(shown.workspace).attrs["disabled"], undefined);
@@ -1313,6 +1310,14 @@ test("Guide me through this: under every answer it starts a guided session on th
 	const guideButton = labelled(view(answered), "Guide me through this question");
 
 	assert.deepEqual(run(answered, clicked(guideButton)).requests, [{ call: "guide", className: given.hydrology, question: "What is base flow?", move: "next", turns: [] }]);
+});
+
+test("Guide me through this: a partly answered reply hides how the question was understood, yet the guided session starts on that reading", () => {
+	const answered = afterAnswers(given.partial);
+	assert.ok(given.partial.understoodAs !== null);
+	assert.doesNotMatch(texts(view(answered)), /Understood as/);
+	const started = run(answered, clicked(labelled(view(answered), "Guide me through this question")));
+	assert.deepEqual(started.requests.map((request) => (request.call === "guide" ? request.question : request.call)), [given.partial.understoodAs]);
 });
 
 test("Guide me through this: once the student has tried, Explain it to me ends the session and leaves the answer already shown, with no second ask", () => {
