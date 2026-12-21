@@ -3880,13 +3880,12 @@ button.page-tile:hover {
 }
 
 .answer-acts button:hover:not(:disabled) {
-	background: rgba(28, 28, 24, 0.06);
+	background: light-dark(rgba(28, 28, 24, 0.06), rgba(255, 255, 245, 0.06));
 }
 
-.answer-acts [data-tip]::after {
+[data-tip-above]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
-	left: 0;
 	transform: none;
 	height: 26px;
 	padding: 0 8px;
@@ -3898,9 +3897,13 @@ button.page-tile:hover {
 	line-height: 26px;
 }
 
-.answer-acts [data-tip]:hover:not(:disabled)::after,
-.answer-acts [data-tip]:focus-visible::after {
+[data-tip-above]:hover:not(:disabled)::after,
+[data-tip-above]:focus-visible::after {
 	transition-delay: 0ms;
+}
+
+.answer-acts [data-tip-above]::after {
+	left: 0;
 }
 
 .answer-acts [data-state="failed"] {

@@ -67,7 +67,6 @@ const icons = {
 	folder: "M2 4.5h4l1.5 1.5H14v6.5H2z",
 	map: "M8 3v3M8 10v3M3.5 8h9M8 5.2a1.4 1.4 0 1 0 0 .01M3 8a1.2 1.2 0 1 0 0 .01M13 8a1.2 1.2 0 1 0 0 .01M8 11a1.4 1.4 0 1 0 0 .01",
 	link: "M6.5 9.5l3-3M5 7.5 3.8 8.7a2.1 2.1 0 0 0 3 3L8 10.5M11 8.5l1.2-1.2a2.1 2.1 0 0 0-3-3L8 5.5",
-	pin: "M8 14s4.5-3.9 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 10.1 8 14 8 14zM8 8.3a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z",
 	page: "M4 2h5l3 3v9H4zM9 2v3h3",
 	files: "M13.3 4.7h-2a1.3 1.3 0 0 1-1.3-1.3V1.3M6 12a1.3 1.3 0 0 1-1.3-1.3V2.7A1.3 1.3 0 0 1 6 1.3h4.7l2.6 2.7v6.7A1.3 1.3 0 0 1 12 12zM2 5.1v8.5a1.1 1.1 0 0 0 1.1 1.1h6.5",
 	guide: "M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M12 4l-2 2M6 10l-2 2",
@@ -78,7 +77,6 @@ const icons = {
 	check: "M3.5 8.5l3 3 6-7",
 	close: "M4 4l8 8M12 4l-8 8",
 	sidebar: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3zM6.5 3v10",
-	copy: "M5.5 5.5h7v7h-7zM3.5 10.5v-7h7",
 	warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.2v.1",
 	review: "M3 8a5 5 0 0 1 9-3M13 3v3h-3M13 8a5 5 0 0 1-9 3M3 13v-3h3",
 	more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
@@ -400,7 +398,7 @@ const actGlyphs = {
 
 function actButton(name: string, click: Message, glyph: keyof typeof actGlyphs, attrs: Readonly<Record<string, string>> = {}): Node {
 	const drawing = h("svg", { viewBox: "0 0 24 24", width: "14", height: "14", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" }, ...actGlyphs[glyph]);
-	return press(name, click, { "aria-label": name, "data-tip": name, ...attrs }, drawing);
+	return press(name, click, { "aria-label": name, "data-tip": name, "data-tip-above": "", ...attrs }, drawing);
 }
 
 export function askedWords(iso: string, now: Workspace): string {
