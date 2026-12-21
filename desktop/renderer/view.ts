@@ -3,7 +3,7 @@ import { addedLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "
 import type { QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalHeading, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
-import type { Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
+import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
 export interface Point {
 	x: number;
@@ -82,6 +82,7 @@ const icons = {
 	warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.2v.1",
 	review: "M3 8a5 5 0 0 1 9-3M13 3v3h-3M13 8a5 5 0 0 1-9 3M3 13v-3h3",
 	more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
+	list: "M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01",
 	pencil: "M10.5 2.5l3 3-7.5 7.5H3v-3z",
 	trash: "M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8h5.8l.6-8",
 	arrow: "M2.5 8h9M8.5 4.5L12 8l-3.5 3.5",
@@ -479,16 +480,18 @@ function shortPlace(citation: Citation): string {
 }
 
 function sourcesRow(now: Workspace, index: number, said: Said, after: Child[] = [], below: Child[] = []): Child {
-	const { citations } = said.reply;
+	return sourcesFold(now, index, said.reply.citations, said.sourcesOpen === true, { kind: "sources", reply: index }, after, below);
+}
+
+function sourcesFold(now: Workspace, index: number, citations: readonly Citation[], open: boolean, toggle: Message, after: Child[] = [], below: Child[] = []): Child {
 	if (citations.length === 0 && after.length === 0) {
 		return false;
 	}
-	const open = said.sourcesOpen === true;
 	const files = [...new Set(citations.map((citation) => citation.file))];
 	const count = `${String(citations.length)} ${citations.length === 1 ? "source" : "sources"}`;
 	const line = press(
 		count,
-		{ kind: "sources", reply: index },
+		toggle,
 		{ class: "sources-line", "aria-expanded": String(open), "aria-label": count },
 		h("b", {}, count),
 		h("span", { class: "dot", "aria-hidden": "true" }, "\u00b7"),
@@ -686,32 +689,94 @@ function composer(now: Workspace, className: string): Node {
 	);
 }
 
-function choiceButtons(now: Workspace, className: string, guided: Guided, step: GuideHint): Node {
-	const blocked = cannotAsk(now, className);
-	const off = blocked ? { disabled: "" } : {};
+type TrackMark = "done" | "current" | "shown" | "hidden" | "answer";
+
+interface TrackStep {
+	mark: TrackMark;
+	label: string;
+	body: Child;
+}
+
+const lit = (mark: TrackMark): boolean => mark === "done" || mark === "current" || mark === "shown";
+
+function tracker(steps: TrackStep[], trail: boolean): Node {
 	return h(
-		"div",
-		{ class: "choices", role: "group", "aria-label": "Choices" },
-		...step.choices.map((choice) => press(choice, { kind: "say", text: choice }, { class: "choice", ...off })),
-		press("Give me a hint", { kind: "anotherHint" }, { class: "choice aside", ...off }),
-		triedOnce(guided) && press("Explain it to me", { kind: "explain" }, { class: "choice aside", ...off }),
+		"ol",
+		{ class: "track" },
+		...steps.map((step, at) => {
+			const next = steps[at + 1];
+			const line = next === undefined ? (trail ? "dashed" : "none") : lit(step.mark) && lit(next.mark) ? "solid" : "dashed";
+			const dot = step.mark === "done" ? icon("check", 12) : h("b", {}, step.label);
+			return h("li", { class: `track-step is-${step.mark}`, "data-line": line }, h("span", { class: "track-dot", "aria-hidden": "true" }, dot), step.body);
+		}),
 	);
 }
 
-function earlierStep(now: Workspace, className: string, past: Guided["shown"][number], at: number): Node {
+function choiceButtons(now: Workspace, className: string, step: GuideHint): Node {
+	const off = cannotAsk(now, className) ? { disabled: "" } : {};
 	return h(
 		"div",
-		{ class: "guide-past" },
-		h("p", { class: "text hint" }, ...linked(now, className, past.step.hint, past.step.citations, at)),
-		h("p", { class: "guide-question" }, past.step.question),
-		h("div", { class: "choices", role: "group", "aria-label": "Earlier choices" }, ...past.step.choices.map((choice) => h("span", { class: choice === past.said ? "choice picked" : "choice", ...(choice === past.said ? { "aria-current": "true" } : {}) }, choice))),
+		{ class: "choices", role: "group", "aria-label": "Choices" },
+		...step.choices.map((choice, at) => press(choice, { kind: "say", text: choice }, { class: "choice", ...off }, h("kbd", { "aria-hidden": "true" }, String.fromCharCode(65 + at)), h("span", {}, choice))),
 	);
+}
+
+function freeResponse(now: Workspace, className: string, guided: Guided): Node {
+	const blocked = cannotAsk(now, className);
+	const off = blocked ? { disabled: "" } : {};
+	const ready = guided.typed.trim() !== "" && !blocked;
+	return withBehaviour(
+		h(
+			"form",
+			{ class: "guide-free" },
+			withBehaviour(h("textarea", { name: "answer", rows: "3", placeholder: "Answer in your own words", "aria-label": "Your answer", ...off }, guided.typed), { input: (text) => ({ kind: "guideTyped", text }), keys: { Enter: { submit: true } } }),
+			h("button", { type: "submit", class: "guide-send", "aria-label": "Send your answer", "data-tip": "Send  ↵", ...(ready ? { "data-ready": "" } : {}), ...off }, icon("send", 16)),
+		),
+		{ submit: (fields) => ({ kind: "say", text: fields["answer"] ?? "" }) },
+	);
+}
+
+function howSwitch(guided: Guided): Node {
+	const option = (how: GuideHow, name: string, glyph: IconName): Node =>
+		press(name, { kind: "guideHow", how }, { class: `how-pick${guided.how === how ? " on" : ""}`, role: "radio", "aria-checked": String(guided.how === how), "aria-label": name, "data-tip": name }, icon(glyph, 15));
+	return h("div", { class: "how", role: "radiogroup", "aria-label": "How to answer" }, option("choose", "Multiple choice", "list"), option("write", "Free response", "pencil"));
+}
+
+function earlierStep(past: Guided["shown"][number], at: number): TrackStep {
+	return {
+		mark: "done",
+		label: String(at + 1),
+		body: h("div", { class: "guide-past" }, h("p", { class: "guide-step" }, `Step ${String(at + 1)} · ${past.step.question}`), h("p", { class: "guide-said" }, past.said ?? "Asked for a hint")),
+	};
+}
+
+function currentStep(now: Workspace, className: string, guided: Guided, step: GuideHint, asking: boolean): TrackStep {
+	const at = guided.shown.length;
+	const off = cannotAsk(now, className) ? { disabled: "" } : {};
+	return {
+		mark: "current",
+		label: String(at + 1),
+		body: h(
+			"div",
+			{ class: "guide-panel" },
+			h("div", { class: "guide-head" }, h("p", { class: "guide-question" }, step.question), howSwitch(guided)),
+			h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -(at + 1))),
+			guided.how === "choose" ? choiceButtons(now, className, step) : freeResponse(now, className, guided),
+			h(
+				"div",
+				{ class: "guide-acts" },
+				press("Give me a hint", { kind: "anotherHint" }, { class: "guide-act", ...off }),
+				triedOnce(guided) && press("Explain it to me", { kind: "explain" }, { class: "guide-act", ...off }),
+				press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) }),
+			),
+		),
+	};
 }
 
 function guideCard(now: Workspace, className: string, guided: Guided): Node {
 	const { step } = guided;
 	const asking = now.asking?.className === className && now.asking.guide === true;
-	const stop = press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) });
+	const steps = [...guided.shown.map(earlierStep), ...(step === undefined ? [] : [currentStep(now, className, guided, step, asking)])];
 	return h(
 		"li",
 		{ class: "reply guide", "data-reply": "guide" },
@@ -719,20 +784,15 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 		h(
 			"article",
 			{ class: "answer guide-card", "aria-label": "Guide me", "data-enter": `guide-${className}-${String(guided.done.length)}-${guided.question}` },
-			h("div", { class: "guide-thread" },
-			step !== undefined && h("div", { class: "pips", role: "img", "aria-label": `Step ${String(guided.shown.length + 1)}` }, ...[...guided.shown, undefined].map((each) => h("i", { class: each === undefined ? "on" : "" }))),
-			...guided.shown.map((past, at) => earlierStep(now, className, past, -(at + 1))),
-			step !== undefined && h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -(guided.shown.length + 1))),
-			step !== undefined && h("p", { class: "guide-question" }, step.question),
-			step !== undefined && choiceButtons(now, className, guided, step),
+			steps.length > 0 && tracker(steps, step !== undefined),
+			step !== undefined && sourcesFold(now, -(guided.shown.length + 1), step.citations, guided.sourcesOpen, { kind: "guideSources" }),
 			guided.ended?.shown === "refusal" && h("p", { class: "text" }, `Nothing in ${guided.files === undefined ? "your files for this class" : pickedFilesWords(guided.files.length)} covers this question, so there is nothing to guide you through.`),
 			guided.ended?.shown === "refusal" && listed(guided.files === undefined ? "Not covered by your files:" : `Not covered by ${pickedFilesWords(guided.files.length)}:`, guided.ended.gaps),
 			guided.ended?.shown === "unchecked" && h("p", { class: "text" }, "This step could not be checked against your pages, so it is not shown."),
 			guided.ended?.shown === "unchecked" && listed("Why it could not be checked:", guided.ended.reasons),
 			guided.failed !== undefined && h("p", { class: "trouble failed", role: "alert" }, guided.failed),
-			),
 			asking && h("p", { class: "waiting", role: "status", "data-enter": `guide-waiting-${className}-${String(guided.done.length)}` }, waitingLine(now, className)),
-			h("div", { class: "acts" }, stop),
+			step === undefined && h("div", { class: "acts" }, press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) })),
 		),
 	);
 }

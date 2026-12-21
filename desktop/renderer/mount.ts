@@ -549,6 +549,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			}
 			return;
 		}
+		case "guideHow":
+			root.querySelector('[name="answer"]')?.focus({ preventScroll: true });
+			return;
 		case "choose":
 			focusWhatOpened(false);
 			return;

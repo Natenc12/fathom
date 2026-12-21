@@ -784,3 +784,16 @@ test("patching (review): an error banner appearing keeps the question box and th
 	dispatch({ kind: "tab", tab: "files" });
 	assert.notEqual(root.querySelector('[class="content"]')?.children[0], chat);
 });
+
+test("Guide me (AS-15): pressing the pencil puts the cursor in the answer box, so the student can type straight away", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "mode", mode: "guide" });
+	dispatch({ kind: "draft", question: "What is base flow?" });
+	dispatch({ kind: "send", question: "What is base flow?" });
+	dispatch({ kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"], answeredBy: "the free stand-in model" } });
+	assert.notEqual(focused(root)?.getAttribute("name"), "answer");
+
+	dispatch({ kind: "guideHow", how: "write" });
+
+	assert.equal(focused(root)?.getAttribute("name"), "answer");
+});
