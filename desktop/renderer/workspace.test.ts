@@ -2225,3 +2225,73 @@ test("scoped refusal reason (AS-11): one picked file or several give their own s
 	assert.equal(refusalReason(refused()), undefined);
 	assert.equal(refusalReason(refused(["a.pdf"], "PARTIAL")), undefined);
 });
+
+test("file tags and the suggestion overlay (AS-11): the tag row and the text field are separate keyed children, and the suggestion and Listening overlays sit inside the field, not the box's corner", () => {
+	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const box = only(withClass(view(picked), "box"));
+	assert.deepEqual(box.children.map((child) => (typeof child === "string" ? "" : (child.key ?? ""))), ["aims", "field", "box-row"]);
+	assert.deepEqual(withClass(only(withClass(box, "aims")), "aim").map((tag) => tag.key), [`aim-${notesId}`]);
+	const field = only(withClass(box, "field"));
+	assert.equal(withClass(field, "ghost").length, 1);
+	assert.equal(nodes(field, (each) => each.tag === "textarea").length, 1);
+	const listening = run(picked, { kind: "listen" }).workspace;
+	assert.equal(withClass(only(withClass(view(listening), "field")), "hear").length, 1);
+});
+
+test("the + menu (AS-11): it closes wherever the mode menu closes, and opening the file list while Guide me starts cannot change the locked files", () => {
+	const open = run(inHydrology, { kind: "adding", open: "files" }).workspace;
+	for (const message of [{ kind: "tab", tab: "files" }, { kind: "mode", mode: "example" }, { kind: "pick", className: given.cellBiology }, { kind: "fresh" }, { kind: "listen" }] satisfies Message[]) {
+		assert.equal(run(open, message).workspace.adding, undefined, message.kind);
+	}
+	const aimed = run(open, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "mode", mode: "guide" }, { kind: "guideStart", question: "What is base flow?" }).workspace;
+	assert.equal(aimed.adding, undefined);
+	assert.deepEqual(aimed.guides[given.hydrology]?.files, [notesId]);
+});
+
+test("Guide me tags (AS-11): they unlock when the guide ends on a refusal, so a tag can be cleared before asking again", () => {
+	const guiding = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "mode", mode: "guide" }, { kind: "guideStart", question: "volcanoes" }).workspace;
+	const ended = run(guiding, { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["volcanoes"] } }).workspace;
+	const tag = only(withClass(view(ended), "aim"));
+	assert.equal(withClass(tag, "aim-x").length, 1);
+	assert.equal(button(plusMenu(ended), "Ask about specific filesPick from your 2 files in Hydrology").attrs["disabled"], undefined);
+	assert.match(texts(only(withClass(view(ended), "guide-card"))), /^.*Nothing in the file you picked covers this question/);
+	assert.match(texts(only(withClass(view(ended), "guide-card"))), /Not covered by the file you picked:volcanoes/);
+});
+
+test("picked files wording (AS-11): the refusal body, the waiting line and the Practice problem name the picks, not the whole class", () => {
+	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "aim", className: given.hydrology, id: slidesId }).workspace;
+	const asking = ask(picked, "Who?").workspace;
+	assert.equal(texts(only(withClass(view(asking), "waiting"))), "Looking through your 2 files…");
+	const one = ask(run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }).workspace, "Who?").workspace;
+	assert.equal(texts(only(withClass(view(one), "waiting"))), "Looking through your 1 file…");
+	const refused = run(one, { kind: "asked", view: given.answered(given.refusal) }).workspace;
+	assert.equal(texts(only(withClass(view(refused), "answer"))).includes("Nothing in the file you picked matched this question."), true);
+	assert.equal(texts(view(refused)).includes("for this class matched"), false);
+
+	const solved = run(run(inHydrology, { kind: "aim", className: given.hydrology, id: slidesId }).workspace, { kind: "asked", view: given.answered(given.solvedExample) }).workspace;
+	const practice = run(solved, { kind: "practice", reply: 0 });
+	assert.deepEqual(practice.requests.map((request) => ("files" in request ? request.files : undefined)), [[slidesId]]);
+	assert.deepEqual(practice.workspace.asking?.picked, ["groundwater-week-5.pptx"]);
+});
+
+test("Add files from the chat (AS-11): the Files tab opens only once files are chosen, and the item is greyed out while an import runs", () => {
+	const started = run(inHydrology, { kind: "add" });
+	assert.equal(started.workspace.tab, "ask");
+	assert.equal(run(started.workspace, { kind: "chose", paths: [] }).workspace.tab, "ask");
+	assert.equal(run(started.workspace, { kind: "chose", paths: ["/a.pdf"] }).workspace.tab, "files");
+	const busy = run(started.workspace, { kind: "tab", tab: "ask" }).workspace;
+	assert.equal(button(plusMenu(busy), "Add filesPDF or PowerPoint, saved to Hydrology").attrs["disabled"], "");
+});
+
+test("renaming a class keeps its picked files, and suggestions come only from the picked files (AS-11)", () => {
+	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const renamed = run(
+		picked,
+		{ kind: "rename-start", target: { kind: "class", name: given.hydrology } },
+		{ kind: "rename", name: "Rivers" },
+		{ kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } },
+	).workspace;
+	assert.deepEqual(renamed.aimed, { Rivers: [notesId] });
+	const hints = view(picked);
+	assert.deepEqual(withClass(only(withClass(hints, "ghost")), "ghost-text").map(texts), ["What are the main ideas in watershed notes?"]);
+});

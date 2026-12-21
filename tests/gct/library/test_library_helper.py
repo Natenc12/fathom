@@ -367,6 +367,15 @@ def test_a_failed_request_gets_the_terminals_message_and_the_helper_answers_the_
     code, out, err = terminal(library, "ask", "Geology", "What is base flow?")
     assert (code, out) == (1, "")
     assert unknown["ok"] is False
+    unknown_example = helper.request(
+        "ask",
+        **HYDROLOGY,
+        question="base flow",
+        conversation=None,
+        mode="example",
+        files=["nope"],
+    )[1]
+    assert unknown_example["ok"] is False
     assert unknown["error"] == err.strip()
     assert unknown["error"] == (
         "There is no class called 'Geology' in this library. Its classes are: Hydrology."
