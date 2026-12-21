@@ -556,6 +556,8 @@ const modes: { mode: Mode; name: string; line: string; icon: IconName }[] = [
 	{ mode: "quiz", name: "Quiz me", line: "Questions checked against your pages", icon: "quiz" },
 ];
 
+const scopedModes: ReadonlySet<string> = new Set(["answer", "guide", "example"]);
+
 function composer(now: Workspace, className: string): Node {
 	const trying = now.guides[className]?.step !== undefined;
 	const hints = trying || now.mode === "guide" ? [] : hintsFor(now, className);
@@ -607,7 +609,7 @@ function composer(now: Workspace, className: string): Node {
 	const session = now.guides[className];
 	const locked = session !== undefined && session.ended === undefined;
 	const aimed = locked ? files.filter((file) => session.files?.includes(file.id) === true) : aimedFiles(now, className);
-	const scoped = now.mode !== "quiz";
+	const scoped = scopedModes.has(now.mode);
 	const adding = now.adding;
 	const tileOf = (name: IconName): Node => h("span", { class: "tile" }, icon(name, 15));
 	const pickFrom = h(

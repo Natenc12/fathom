@@ -212,6 +212,7 @@ def _version_6_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     connection = sqlite3.connect(path)
     try:
         connection.execute("DROP TABLE document_added")
+        connection.execute("DROP TABLE message_files")
         connection.commit()
     finally:
         connection.close()
@@ -301,6 +302,7 @@ def _version_7_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     connection = sqlite3.connect(path)
     try:
         connection.execute("DROP TABLE document_added")
+        connection.execute("DROP TABLE message_files")
         connection.commit()
     finally:
         connection.close()
@@ -375,6 +377,7 @@ def _version_8_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     connection = sqlite3.connect(path)
     try:
         connection.execute("DROP TABLE document_added")
+        connection.execute("DROP TABLE message_files")
         connection.commit()
     finally:
         connection.close()

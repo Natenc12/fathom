@@ -523,6 +523,7 @@ def _without_added_dates(path: Path) -> None:
     connection = sqlite3.connect(path)
     try:
         connection.execute("DROP TABLE document_added")
+        connection.execute("DROP TABLE message_files")
         connection.commit()
     finally:
         connection.close()
