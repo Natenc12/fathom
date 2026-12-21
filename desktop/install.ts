@@ -123,8 +123,20 @@ export function builtListener(resources: string): ListenerSource {
 	return { kind: "built", file: path.join(resources, speechFolder, listenerFile) };
 }
 
+function refuseInsideWorktree(name: string, resources: string): void {
+	const worktree = worktreeOf(realOrNothing(resources) ?? resources);
+	if (worktree === undefined) {
+		return;
+	}
+	const bundle = path.basename(path.resolve(resources, "..", ".."));
+	throw new Refusal(
+		`This copy of ${name} is inside the git worktree ${worktree}, so it does not open: a copy there is kept away from your own library and Claude login. To use it as your own app, move ${bundle} out of that folder, for example into Applications, then open it again.`,
+	);
+}
+
 export function packagedSetup(resources: string, environment: Environment, home: string): Setup {
 	const name = appNames[editionOf(resources)];
+	refuseInsideWorktree(name, resources);
 	const python = carried(resources, bundledPython, "file");
 	const models = carried(resources, [bundledModels], "folder");
 	return {

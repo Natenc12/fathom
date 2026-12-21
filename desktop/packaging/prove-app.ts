@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../../checks/scratch.ts";
-import { appFolder, appNames, bundledModels, editionOf, isInside, packagedSetup, type Setup } from "../install.ts";
+import { appFolder, appNames, bundledModels, editionOf, isInside, packagedSetup, type Setup, worktreeOf } from "../install.ts";
 import { Helper, LibraryCalls, type HelperCommand } from "../main-helper.ts";
 import { listenerFile, speechFolder } from "../main-listen.ts";
 import { bundleProblems } from "./inspect.ts";
@@ -59,7 +59,15 @@ function lockedVersions(): Map<string, string> {
 	return locked;
 }
 
-function appSetup(t: TestContext): Setup {
+function movedApp(t: TestContext): string {
+	const place = realpathSync(scratchFolder(t, "prove-app-moved-"));
+	execFileSync("cp", ["-cR", app, place]);
+	const moved = path.join(place, path.basename(app));
+	assert.equal(worktreeOf(moved), undefined, `${moved} is still inside a git worktree`);
+	return moved;
+}
+
+function appSetup(t: TestContext, moved: string): Setup {
 	const home = scratchFolder(t, "prove-app-home-");
 	const environment = {
 		HOME: home,
@@ -67,7 +75,7 @@ function appSetup(t: TestContext): Setup {
 		GCT_PROVIDERS: "standin",
 		GCT_LIBRARY: path.join(home, "library.sqlite3"),
 	};
-	return packagedSetup(resources, environment, home);
+	return packagedSetup(path.join(moved, "Contents", "Resources"), environment, home);
 }
 
 async function withHelper<T>(setup: Setup, work: (calls: LibraryCalls) => Promise<T>): Promise<T> {
@@ -119,7 +127,8 @@ test("the app's window code is exactly what git tracks in desktop/, without test
 });
 
 test("the app's Python is its own 3.14 with exactly the runtime packages uv.lock pins", slow, (t) => {
-	const setup = appSetup(t);
+	const moved = movedApp(t);
+	const setup = appSetup(t, moved);
 	const report = JSON.parse(
 		python(
 			setup.helper,
@@ -128,7 +137,7 @@ test("the app's Python is its own 3.14 with exactly the runtime packages uv.lock
 	) as { version: number[]; prefix: string; gct: string; packages: Record<string, string> };
 	const locked = lockedVersions();
 	const shipped = Object.fromEntries(Object.entries(report.packages).map(([packageName, version]) => [normalized(packageName), version]));
-	const real = realpathSync(app);
+	const real = realpathSync(moved);
 
 	assert.deepEqual(report.version, [3, 14]);
 	assert.ok(isInside(real, report.prefix), report.prefix);
@@ -157,17 +166,18 @@ test("the app holds no database, key, log, outside link or name of the folders i
 });
 
 test("with only the Dock's settings, the app's own Python runs the search model the app carries", slow, (t) => {
+	const moved = movedApp(t);
 	const [folder, shape] = python(
-		appSetup(t).helper,
+		appSetup(t, moved).helper,
 		`from gct.search.model import load, model_dir; print(model_dir()); print(load().embed([${JSON.stringify(question)}]).shape)`,
 	).split("\n");
 
-	assert.equal(folder, path.join(resources, bundledModels, path.basename(folder ?? "")));
+	assert.equal(folder, path.join(moved, "Contents", "Resources", bundledModels, path.basename(folder ?? "")));
 	assert.equal(shape, "(1, 384)");
 });
 
 test("a helper started the way the window starts it keeps a class across a restart", slow, async (t) => {
-	const setup = appSetup(t);
+	const setup = appSetup(t, movedApp(t));
 
 	const made = await withHelper(setup, (calls) => calls.addClass(className));
 	const listed = await withHelper(setup, classNames);

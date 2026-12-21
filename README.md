@@ -102,6 +102,8 @@ node checks/run-tests.ts desktop/packaging/clean-build.ts   # builds the app fro
 
 In a git worktree, the app build and the clean-build check refuse to start until `GCT_MODEL_DIR` names a folder inside the worktree's `.work` folder. That keeps them from reading or filling your own model folder. The search model download, the test run and search by meaning refuse the same way, unless the folder is outside your home folder.
 
+An app built in a git worktree does not open from there. Opened from Finder, it says so and asks you to move `Fathom.app` out of the worktree, for example into Applications, then open it again. Moved out, it opens as your own app, with your own library and Claude login, and uses the search model it carries.
+
 ## Read more
 
 - [How the app is built](docs/architecture/overview.md): the whole app on one page, with its parts, how a question becomes a cited answer, and where your data lives. Each part has its own page in [docs/architecture](docs/architecture/README.md).

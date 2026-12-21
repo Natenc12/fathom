@@ -26,6 +26,8 @@ for forbidden files, and runs a small end-to-end proof against a fixture class w
   checkout, any build folder, or the person's home folder.
 - **The proof uses a fixture and the stand-in.** The end-to-end proof uses a made-up class and the
   free stand-in, so it never calls Claude and never touches the owner's library.
+- **The proof starts the app's Python from a copy moved out of the build folder.** A built app does
+  not open inside a git worktree, so its checks run where a person would open it.
 - **The built app is not opened by an automated run.** Opening it would show a window on the owner's
   screen, so tests run without one.
 - **Parts of this are not unit-tested.** The build, clean and proof scripts have no test file of their
