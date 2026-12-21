@@ -484,7 +484,7 @@ function guideStep(now: Workspace, className: string, guided: Guided, pending: {
 		return { workspace: now };
 	}
 	const turns = [...guided.done, { hint: step.hint, question: step.question, said: pending.said }];
-	const guides = { ...now.guides, [className]: { ...guided, typed: "", pending, failed: undefined } };
+	const guides = { ...now.guides, [className]: { ...guided, pending, failed: undefined } };
 	return {
 		workspace: { ...now, guides, asking: guideAsking(className, pending.said ?? "Another hint"), modes: false, adding: undefined, voice: undefined },
 		requests: [...stopsListening(now), guideRequest(className, guided, move, turns)],

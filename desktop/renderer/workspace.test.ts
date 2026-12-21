@@ -1379,6 +1379,16 @@ test("Guide me (AS-15): the answer box's send arrow is marked ready only while t
 	assert.equal(next.guides[given.hydrology]?.typed, "");
 });
 
+test("Guide me (AS-15): when sending a typed answer fails, the box keeps what the student typed and the arrow is ready to send it again", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const typed = run(shown, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "It seeps up" }).workspace;
+	const failed = run(typed, { kind: "say", text: "It seeps up" }, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	const arrow = only(withClass(guideCard(failed), "guide-send"));
+
+	assert.equal(arrow.attrs["data-ready"], "");
+	assert.equal(texts(only(nodes(guideCard(failed), (each) => each.tag === "textarea"))), "It seeps up");
+});
+
 test("Guide me (AS-15): the answer box's send arrow is disabled and never ready while a step is loading", () => {
 	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const typed = run(shown, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "x" }).workspace;
