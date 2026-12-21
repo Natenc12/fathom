@@ -1,10 +1,11 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import type { TestContext } from "node:test";
+import { promisify } from "node:util";
 import { scratchFolder } from "../scratch.ts";
 
 export const chromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -14,7 +15,9 @@ export const browserRequired = process.env["FATHOM_REQUIRE_BROWSER"] === "1";
 const rendererFolder = path.resolve(import.meta.dirname, "../../desktop/renderer");
 const bridgeFile = path.join(import.meta.dirname, "bridge.ts");
 const commandTimeoutMs = 15_000;
+const helperGraceMs = 5_000;
 const pageScript = '<script type="module" src="page.ts"></script>';
+const run = promisify(execFile);
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
 interface Reply {
@@ -71,6 +74,41 @@ function serveRenderer(): Promise<{ origin: string; close: () => void }> {
 			done({ origin: `http://127.0.0.1:${String(port)}`, close: () => server.close() });
 		});
 	});
+}
+
+async function processesNamingProfile(profile: string): Promise<number[]> {
+	const flag = `--user-data-dir=${profile}`;
+	const { stdout } = await run("ps", ["-axww", "-o", "pid=,command="]);
+	return stdout
+		.split("\n")
+		.filter((line) => line.endsWith(flag) || line.includes(`${flag} `))
+		.map((line) => Number.parseInt(line, 10));
+}
+
+async function processesNamingProfileAfter(profile: string, ms: number): Promise<number[]> {
+	const until = Date.now() + ms;
+	let left = await processesNamingProfile(profile);
+	while (left.length > 0 && Date.now() < until) {
+		await wait(50);
+		left = await processesNamingProfile(profile);
+	}
+	return left;
+}
+
+function killOutright(pid: number): void {
+	try {
+		process.kill(pid, "SIGKILL");
+	} catch (error) {
+		if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+	}
+}
+
+async function untilNoChromeHelperWritesToProfile(profile: string): Promise<void> {
+	(await processesNamingProfileAfter(profile, helperGraceMs)).forEach(killOutright);
+	const unkilled = await processesNamingProfileAfter(profile, helperGraceMs);
+	if (unkilled.length > 0) {
+		throw new Error(`Chrome processes ${unkilled.join(", ")} still use ${profile} after a kill`);
+	}
 }
 
 function driveWith(send: Send): WindowPage {
@@ -142,6 +180,7 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 		await Promise.race([exited, wait(3000)]);
 		if (chrome.exitCode === null) chrome.kill("SIGKILL");
 		served.close();
+		await untilNoChromeHelperWritesToProfile(profile);
 	};
 	let socket: WebSocket | undefined;
 	const pendingReplies = new Map<number, (message: Reply) => void>();
