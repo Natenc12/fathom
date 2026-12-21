@@ -31,6 +31,10 @@ its menu, and remembers where the window was.
   helper does not load stray files from the folder it runs in.
 - **A dev run keeps its data in the worktree.** In development the app's data folder is redirected
   into the checkout's scratch folder, so a dev run never touches the packaged app's data.
+- **A built app does not open inside a git worktree.** Its helper would meet the worktree's guards
+  on the library, the search model folder and Claude, whose advice needs shell settings that a
+  Finder launch cannot give. So the app stops before its window, and its message asks for the app
+  to be moved out of the worktree first.
 - **Window position is saved with a short delay.** The position is written 500 ms after the last
   change, and a window on a display that is no longer there is brought back on screen.
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a

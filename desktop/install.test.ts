@@ -156,6 +156,51 @@ test("a test copy nested inside an owner checkout counts as the test copy", (t) 
 	assert.equal(sandboxUserData(code), path.join(copy, ".work", "electron"));
 });
 
+function refusedAsInsideWorktree(resources: string, worktree: string, bundle: string): void {
+	assert.throws(
+		() => packagedSetup(resources, conflictingShell, someonesHome),
+		(error: unknown) => {
+			assert.ok(error instanceof Refusal, String(error));
+			assert.ok(error.message.includes(`inside the git worktree ${worktree}`), error.message);
+			assert.ok(error.message.includes(`move ${bundle} out of that folder`), error.message);
+			assert.doesNotMatch(error.message, /GCT_|export |npm /);
+			return true;
+		},
+	);
+}
+
+test("a built app inside a git worktree refuses to start, naming the worktree and asking to be moved out, with no setting to change", (t) => {
+	const worktree = realpathSync(scratchFolder(t, "worktree-"));
+	gitMarker(worktree, "file");
+
+	refusedAsInsideWorktree(installed(t, "Fathom.app", "app", path.join(worktree, "dist")).resources, worktree, "Fathom.app");
+	refusedAsInsideWorktree(installed(t, "Fathom copy.app", "app", path.join(worktree, "dist", "old")).resources, worktree, "Fathom copy.app");
+});
+
+test("a built app reached through a link into a git worktree refuses to start like one inside it", (t) => {
+	const worktree = realpathSync(scratchFolder(t, "worktree-"));
+	gitMarker(worktree, "file");
+	installed(t, "Fathom.app", "app", path.join(worktree, "dist"));
+	const link = path.join(realpathSync(scratchFolder(t, "link-")), "dist");
+	symlinkSync(path.join(worktree, "dist"), link);
+
+	refusedAsInsideWorktree(path.join(link, "Fathom.app", "Contents", "Resources"), worktree, "Fathom.app");
+});
+
+test("a built app in an owner checkout, or in a checkout nested inside a git worktree, starts", (t) => {
+	const checkout = realpathSync(scratchFolder(t, "checkout-"));
+	gitMarker(checkout, "folder");
+	const worktree = realpathSync(scratchFolder(t, "worktree-"));
+	gitMarker(worktree, "file");
+	const nested = path.join(worktree, "clones", "fathom");
+	gitMarker(nested, "folder");
+
+	for (const where of [path.join(checkout, "dist"), path.join(nested, "dist")]) {
+		const { resources } = installed(t, "Fathom.app", "app", where);
+		assert.equal(packagedSetup(resources, conflictingShell, someonesHome).helper.command, path.join(resources, "python", "bin", "python3"));
+	}
+});
+
 test("code with no git folder above it leaves Electron's folder alone", (t) => {
 	const root = realpathSync(scratchFolder(t, "loose-"));
 	const code = path.join(root, "desktop");
