@@ -460,7 +460,7 @@ test("partial, refusal and unchecked states: each kind of answer shows the helpe
 	assert.equal(label(partly), "partly answered from your files; some of the question is not covered.");
 	assert.doesNotMatch(texts(partly), /Understood as/);
 	assert.match(texts(partly), /Not covered by your files:Which instruments are used to measure base flow in the field\./);
-	assert.equal(texts(refused), "not answered, because your files for this class do not cover it.Nothing in your files for this class matched this question.");
+	assert.equal(texts(refused), "Not answeredYour files for this class do not cover this. Nothing in them matched the question.Add files that cover it");
 	assert.deepEqual(cites(refused), []);
 	assert.equal(label(unchecked), "the answer's sources could not be checked, so do not rely on it.");
 	assert.match(texts(unchecked), /Why it could not be checked:cited label\(s\) S4 were not in the 3 sources provided/);
@@ -468,6 +468,16 @@ test("partial, refusal and unchecked states: each kind of answer shows the helpe
 	const unsaved = view(run(inHydrology, { kind: "asked", view: given.notSaved }).workspace);
 	assert.match(texts(unsaved), /Search by meaning is off, so keyword search was used\./);
 	assert.match(texts(unsaved), /The answer could not be saved to your library\./);
+});
+
+test("not answered: the red line offers Add files that cover it, which opens the same file picker as the Files screen (AS-12)", () => {
+	const shown = view(afterAnswers(given.refusal));
+	const [refused] = nodes(shown, (each) => each.tag === "article");
+	assert.ok(refused);
+	const [button] = nodes(refused, (each) => each.tag === "button");
+	assert.ok(button);
+	assert.equal(texts(button), "Add files that cover it");
+	assert.deepEqual(run(afterAnswers(given.refusal), clicked(button)).requests, [{ call: "chooseFiles" }]);
 });
 
 test("failed ask: the helper's failure block shows once, in its own paragraphs, with no heading of the window's own", () => {
@@ -721,7 +731,7 @@ test("reopen (vision 6): choosing a saved chat opens it by class and number, the
 	assert.ok(first && second && third);
 	assert.doesNotMatch(texts(first), /answered from your files/);
 	assert.doesNotMatch(texts(second), /Understood as/);
-	assert.equal(texts(third.children[0] ?? ""), given.refusal.heading);
+	assert.equal(texts(third.children[0] ?? ""), "Not answered");
 	assert.deepEqual(cites(third), []);
 	assert.doesNotMatch(texts(thread), /Answered by/);
 	assert.deepEqual(cites(first).map((each) => each.attrs["aria-label"]), ["Source 1: watershed-notes.pdf, page 3", "Source 2: groundwater-week-5.pptx, slide 7"]);

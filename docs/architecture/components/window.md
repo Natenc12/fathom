@@ -26,7 +26,10 @@ it needs and draws what comes back.
   only as inline data. Nothing on the page can load a remote script. (`desktop/renderer/index.html`)
 - **Each answer state looks different.** A checked answer and an unchecked one must never look alike,
   and a refusal is not an error. The window is where a person would notice a mix-up, so that is where
-  it is pinned. (Decisions 0012 and 0015, and the requirements page.)
+  it is pinned. (Decisions 0012 and 0015, and the requirements page.) The owner chose how a refusal
+  looks: no box, a short red "Not answered" line, one plain sentence, and an "Add files that cover it"
+  button that opens the Files screen's file picker. Red marks that nothing was answered; the
+  words and the button keep it calm and unlike the Failed state.
 - **Citations must render inline.** Citations are the trust surface, so they are drawn beside the text
   they support. A non-visual check cannot prove this, so the live run is the check.
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not

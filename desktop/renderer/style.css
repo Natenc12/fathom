@@ -742,9 +742,38 @@ kbd {
 	color: var(--wa);
 }
 
-.state-refusal {
-	padding-left: 12px;
-	border-left: 3px solid var(--ln-strong);
+.answer .not-answered {
+	margin: -6px 0 4px;
+	font-size: 13px;
+	line-height: 18px;
+	font-weight: 500;
+	color: rgb(178, 34, 34);
+}
+
+.cover-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	margin-top: 12px;
+	padding: 0 12px;
+	border: 1px solid var(--ln-strong);
+	border-radius: 8px;
+	background: var(--s1, #fff);
+	color: var(--t2);
+	font: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.cover-button:hover:not(:disabled) {
+	background: var(--hv);
+}
+
+.cover-button:disabled {
+	opacity: 0.5;
+	cursor: default;
 }
 
 .state-error {
