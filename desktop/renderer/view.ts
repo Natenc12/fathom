@@ -363,7 +363,7 @@ function copyButton(now: Workspace, className: string, index: number, reply: Sav
 		return false;
 	}
 	const done = now.copied?.className === className && now.copied.conversation === talkOf(now, className).conversation && now.copied.reply === index;
-	return press(done ? "Copied" : "Copy", { kind: "copy", reply: index }, { "aria-label": "Copy answer" }, icon(done ? "check" : "copy", 13), done ? "Copied" : "Copy");
+	return actButton(done ? "Copied" : "Copy", { kind: "copy", reply: index }, done ? "check" : "copy");
 }
 
 function reviewButton(now: Workspace, className: string, reply: SavedReply): Child {
@@ -372,27 +372,49 @@ function reviewButton(now: Workspace, className: string, reply: SavedReply): Chi
 		return false;
 	}
 	const line = now.review.adds[cited.passageId];
-	return press(
-		line ?? "Add to Review",
-		{ kind: "review", message: { kind: "add", className, passageId: cited.passageId } },
-		{ "aria-label": "Add a question about this answer to Review", ...(line === undefined ? {} : { "data-state": line === addedLine ? "added" : "note" }) },
-		icon(line === addedLine ? "check" : "review", 13),
-		line ?? "Add to Review",
-	);
+	return actButton(line ?? "Add to Review", { kind: "review", message: { kind: "add", className, passageId: cited.passageId } }, line === addedLine ? "check" : "review", line === undefined ? {} : { "data-state": line === addedLine ? "added" : "note" });
 }
 
 function sitsButton(now: Workspace, className: string, index: number, reply: SavedReply): Child {
-	const placed = sitsAt(now, className, reply);
-	return placed !== undefined && press("Where this sits", { kind: "sits", reply: index }, { "aria-label": `Where this sits: ${placed.topic.title}`, "data-tip": `Show ${placed.topic.title} on the map` }, icon("pin", 13), "Where this sits");
+	return sitsAt(now, className, reply) !== undefined && actButton("Where this sits", { kind: "sits", reply: index }, "pin");
 }
 
 function guideButton(now: Workspace, className: string, reply: SavedReply): Child {
-	return copyable(reply) && press("Guide me through this", { kind: "guideStart", question: reply.understoodAs ?? reply.question, fromAnswer: true }, { class: "guide-through", "aria-label": "Guide me through this question", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("guide", 13), "Guide me through this");
+	return copyable(reply) && actButton("Guide me through this", { kind: "guideStart", question: reply.understoodAs ?? reply.question, fromAnswer: true }, "guide", { class: "guide-through", ...(cannotAsk(now, className) ? { disabled: "" } : {}) });
+}
+
+function actButton(name: string, click: Message, glyph: IconName, attrs: Readonly<Record<string, string>> = {}): Node {
+	return press(name, click, { "aria-label": name, "data-tip": name, ...attrs }, icon(glyph, 14));
+}
+
+export function askedWords(iso: string, now: Workspace): string {
+	const then = Date.parse(iso);
+	if (now.clock === undefined || Number.isNaN(then)) {
+		return "";
+	}
+	const minutes = Math.max(0, Math.floor((now.clock.at - then) / 60_000));
+	if (minutes < 1) {
+		return "Just now";
+	}
+	if (minutes < 60) {
+		return `${String(minutes)} ${minutes === 1 ? "minute" : "minutes"} ago`;
+	}
+	const day = (at: number): number => {
+		const date = new Date(at);
+		return Math.round(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() / 86_400_000);
+	};
+	const calendarDays = day(now.clock.at) - day(then);
+	if (calendarDays < 1) {
+		const hours = Math.floor(minutes / 60);
+		return `${String(hours)} ${hours === 1 ? "hour" : "hours"} ago`;
+	}
+	return calendarDays === 1 ? "Yesterday" : new Date(then).toLocaleDateString("en-US", { month: "short", day: "numeric", ...(new Date(then).getFullYear() === new Date(now.clock.at).getFullYear() ? {} : { year: "numeric" }) });
 }
 
 function actsRow(now: Workspace, className: string, index: number, reply: SavedReply): Child {
 	const buttons = [copyButton(now, className, index, reply), reviewButton(now, className, reply), sitsButton(now, className, index, reply), guideButton(now, className, reply)];
-	return buttons.some((each) => each !== false) && h("div", { class: "acts", "aria-live": "polite" }, ...buttons);
+	const asked = askedWords(reply.askedAt, now);
+	return buttons.some((each) => each !== false) && h("div", { class: "answer-acts", "aria-live": "polite" }, ...buttons, asked !== "" && h("span", { class: "asked-at" }, asked));
 }
 
 function worked(now: Workspace, className: string, part: ExamplePart, reply: SavedReply, index: number, kind: string): Node[] {

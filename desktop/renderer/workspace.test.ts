@@ -949,7 +949,7 @@ function chooseRow(now: Workspace, label: string): { workspace: Workspace; reque
 
 test("copy (goal): a Copy button under each answer puts the answer, what it left uncovered and its sources on the clipboard, says Copied until it is cleared, and is absent where there is no answer to copy", () => {
 	const now = afterAnswers(given.grounded, given.partial, given.refusal, given.flagged);
-	const buttons = nodes(view(now), (each) => each.attrs["aria-label"] === "Copy answer");
+	const buttons = nodes(view(now), (each) => each.tag === "button" && each.attrs["aria-label"] === "Copy");
 	const [first, second] = buttons;
 	assert.ok(first && second && buttons.length === 2);
 
@@ -970,11 +970,11 @@ test("copy (goal): a Copy button under each answer puts the answer, what it left
 
 	const done = run(now, { kind: "copied", reply: 0, ok: true }).workspace;
 	assert.deepEqual(
-		nodes(view(done), (each) => each.attrs["aria-label"] === "Copy answer").map(texts),
+		nodes(view(done), (each) => each.tag === "button" && ["Copy", "Copied"].includes(each.attrs["aria-label"] ?? "")).map((each) => each.attrs["aria-label"]),
 		["Copied", "Copy"],
 	);
 	assert.deepEqual(
-		nodes(view(run(done, { kind: "uncopy" }).workspace), (each) => each.attrs["aria-label"] === "Copy answer").map(texts),
+		nodes(view(run(done, { kind: "uncopy" }).workspace), (each) => each.tag === "button" && ["Copy", "Copied"].includes(each.attrs["aria-label"] ?? "")).map((each) => each.attrs["aria-label"]),
 		["Copy", "Copy"],
 	);
 
@@ -1409,7 +1409,7 @@ test("Guide me (AS-15): an empty free response sends nothing", () => {
 
 test("Guide me through this: under every answer it starts a guided session on that answer's question", () => {
 	const answered = afterAnswers(given.grounded);
-	const guideButton = labelled(view(answered), "Guide me through this question");
+	const guideButton = labelled(view(answered), "Guide me through this");
 
 	assert.deepEqual(run(answered, clicked(guideButton)).requests, [{ call: "guide", className: given.hydrology, question: "What is base flow?", move: "next", turns: [] }]);
 });
@@ -1424,7 +1424,7 @@ test("Guide me through this: a partly answered reply hides how the question was 
 
 test("Guide me through this: once the student has tried, Explain it to me ends the session and leaves the answer already shown, with no second ask", () => {
 	const answered = afterAnswers(given.grounded);
-	const begun = run(answered, clicked(labelled(view(answered), "Guide me through this question")), { kind: "guided", view: baseFlowStep }).workspace;
+	const begun = run(answered, clicked(labelled(view(answered), "Guide me through this")), { kind: "guided", view: baseFlowStep }).workspace;
 	const tried = run(begun, clicked(choiceAt(begun, 0)), { kind: "guided", view: nextStep }).workspace;
 
 	const explained = run(tried, clicked(button(guideCard(tried), "Explain it to me")));
@@ -1875,10 +1875,9 @@ test("map (goal): Quiz me in the topic panel quizzes in the chat on that topic's
 
 test("map (goal): an answer offers Where this sits once the map is known, and it opens the map on the topic its first cited page belongs to", () => {
 	const answeredOnce = run(inHydrology, { kind: "asked", view: given.answered(given.grounded) });
-	assert.equal(withClass(view(answeredOnce.workspace), "acts").filter((each) => texts(each).includes("Where this sits")).length, 0);
+	assert.equal(nodes(view(answeredOnce.workspace), (each) => each.attrs["aria-label"] === "Where this sits").length, 0);
 	const mapped = run(answeredOnce.workspace, { kind: "mapped", className: given.hydrology, ticket: 1, view: given.hydrologyMap });
-	const sits = button(only(withClass(view(mapped.workspace), "reply")), "Where this sits");
-	assert.equal(sits.attrs["aria-label"], "Where this sits: Watershed basics");
+	const sits = labelled(only(withClass(view(mapped.workspace), "reply")), "Where this sits");
 	const there = run(mapped.workspace, clicked(sits));
 	assert.equal(there.workspace.tab, "map");
 	assert.equal(there.workspace.topics[given.hydrology], "0-0");

@@ -3854,3 +3854,58 @@ button.page-tile:hover {
 .worked .acts {
 	padding: 0 14px 12px;
 }
+
+.answer-acts {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	margin-top: 8px;
+	min-height: 24px;
+	opacity: 0;
+	transition: opacity var(--fast) ease;
+}
+
+.reply:hover .answer-acts,
+.answer-acts:focus-within,
+.answer-acts:has([data-state]) {
+	opacity: 1;
+}
+
+.answer-acts button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border-radius: 6px;
+	color: var(--t3);
+}
+
+.answer-acts button:hover:not(:disabled) {
+	background: var(--hv);
+	color: var(--t1);
+}
+
+.answer-acts button:disabled {
+	opacity: 0.5;
+}
+
+.answer-acts [data-tip]::after {
+	top: auto;
+	bottom: calc(100% + 6px);
+	background: rgb(84, 84, 79);
+	color: #fff;
+}
+
+.answer-acts button:first-child[data-tip]::after {
+	left: 0;
+	transform: none;
+}
+
+.asked-at {
+	margin-left: 6px;
+	font-size: 11px;
+	color: var(--t3);
+	white-space: nowrap;
+}
