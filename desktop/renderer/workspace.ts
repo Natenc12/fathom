@@ -323,7 +323,7 @@ export interface Workspace {
 	note: { className: string; text: string } | undefined;
 	batch: number;
 	importing: { className: string; batch: number; steps: ImportStep[]; result: ImportView | undefined } | undefined;
-	addedFrom: { batch: number; reply: number; question: string } | undefined;
+	addedFrom: { batch: number; reply: number; question: string; files: number | undefined } | undefined;
 	reading: (Place & { source: SourceView | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
@@ -1460,7 +1460,7 @@ function apply(now: Workspace, message: Message): Step {
 		case "addHere": {
 			const added = update(now, { kind: "add" });
 			const started = added.workspace.importing !== now.importing;
-			return { ...added, workspace: { ...added.workspace, tab: now.tab, addedFrom: started ? { batch: added.workspace.batch, reply: message.reply, question: message.question } : now.addedFrom } };
+			return { ...added, workspace: { ...added.workspace, tab: now.tab, addedFrom: started ? { batch: added.workspace.batch, reply: message.reply, question: message.question, files: undefined } : now.addedFrom } };
 		}
 		case "chose": {
 			const { importing } = now;
@@ -1468,9 +1468,10 @@ function apply(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const { className, batch } = importing;
+			const fromRefusal = now.addedFrom?.batch === batch ? now.addedFrom : undefined;
 			return message.paths.length === 0
 				? { workspace: { ...now, importing: undefined } }
-				: { workspace: { ...now, tab: now.addedFrom?.batch === batch ? now.tab : "files" }, requests: [{ call: "importFiles", className, paths: message.paths, batch }] };
+				: { workspace: { ...now, tab: fromRefusal === undefined ? "files" : now.tab, addedFrom: fromRefusal === undefined ? now.addedFrom : { ...fromRefusal, files: message.paths.length } }, requests: [{ call: "importFiles", className, paths: message.paths, batch }] };
 		}
 		case "guideStart": {
 			const question = message.question.trim();

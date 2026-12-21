@@ -488,6 +488,11 @@ test("not answered: the red line offers Add files that cover it, which opens the
 	const chosen = run(picking.workspace, { kind: "chose", paths });
 	assert.deepEqual(chosen.requests, [{ call: "importFiles", className: "Hydrology", paths, batch: 1 }]);
 	assert.equal(chosen.workspace.tab, "ask", "choosing files from the refusal keeps the person in the chat, where the + menu's Add files opens the Files screen");
+	const refusalLine = (now: Workspace): string => texts(only(nodes(view(now), (each) => each.tag === "article" && texts(each).includes("Not answered"))));
+	assert.match(refusalLine(chosen.workspace), /Adding files: 0 of 2 read…Stop adding/, "once files are chosen the line counts both, before the helper reports any");
+	const [firstStarted] = given.mixedImport;
+	assert.ok(firstStarted);
+	assert.match(refusalLine(run(chosen.workspace, { kind: "progress", progress: firstStarted }).workspace), /Adding files: 0 of 2 read…/, "the helper announces one file at a time, so the total comes from the files chosen, not the files announced");
 	const reading = run(chosen.workspace, ...given.mixedImport.map((progress): Message => ({ kind: "progress", progress }))).workspace;
 	assert.equal(reading.tab, "ask");
 	assert.match(texts(only(nodes(view(reading), (each) => each.tag === "article" && texts(each).includes("Not answered")))), /Adding files: 0 of 2 read…Stop adding/);
