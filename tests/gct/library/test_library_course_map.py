@@ -550,3 +550,24 @@ def test_open_in_preview_for_a_file_not_in_the_class_is_refused(
 
     assert reply["ok"] is False
     assert opened == []
+
+
+def test_the_mac_opener_that_exits_with_a_failure_is_reported_so_the_reader_can_say_so(
+    tmp_path: Path, monkeypatch
+):
+    import subprocess
+
+    from gct.library import helper as helper_module
+
+    ran: list[list[str]] = []
+
+    def failing(command: list[str], **_: object) -> subprocess.CompletedProcess[bytes]:
+        ran.append(command)
+        return subprocess.CompletedProcess(command, 1)
+
+    monkeypatch.setattr(helper_module.subprocess, "run", failing)
+
+    with pytest.raises(OSError):
+        helper_module._open_on_the_mac(tmp_path / "a.pdf", True)
+
+    assert ran == [["/usr/bin/open", "-a", "Preview", str(tmp_path / "a.pdf")]]

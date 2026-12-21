@@ -155,7 +155,7 @@ export type Message =
 	| { kind: "sources"; reply: number }
 	| { kind: "back" }
 	| { kind: "stepPage"; by: 1 | -1 }
-	| { kind: "drew"; view: PictureView }
+	| { kind: "drew"; className: string; file: string; page: number; view: PictureView }
 	| { kind: "copyQuote" }
 	| { kind: "preview" }
 	| { kind: "previewed"; view: DoneView }
@@ -431,6 +431,10 @@ function exampleText(reply: SavedReply): string {
 	]
 		.filter((part) => part !== "")
 		.join("\n");
+}
+
+export function citedWords(text: string): string {
+	return text.replace(/\s+/g, " ").trim();
 }
 
 export function copyable(reply: SavedReply): boolean {
@@ -1625,20 +1629,18 @@ function apply(now: Workspace, message: Message): Step {
 		case "drew": {
 			const { reading } = now;
 			const { view } = message;
-			if (reading?.source?.shown !== "source" || view.shown === "stopped") {
-				return { workspace: view.shown === "stopped" ? { ...now, trouble: view.message } : now };
+			if (view.shown === "stopped") {
+				return { workspace: { ...now, trouble: view.message } };
 			}
-			if (view.shown === "problem") {
-				return { workspace: { ...now, reading: { ...reading, drawn: { ...reading.drawn, [reading.page]: view.message } } } };
-			}
-			if (view.className !== reading.className || view.file !== reading.source.file) {
+			if (reading?.source?.shown !== "source" || reading.className !== message.className || reading.source.file !== message.file) {
 				return { workspace: now };
 			}
-			return { workspace: { ...now, reading: { ...reading, drawn: { ...reading.drawn, [view.page]: view.picture } } } };
+			const drawn = { ...reading.drawn, [message.page]: view.shown === "picture" ? view.picture : view.message };
+			return { workspace: { ...now, reading: { ...reading, drawn } } };
 		}
 		case "copyQuote": {
 			const { reading } = now;
-			return reading?.source?.shown === "source" ? { workspace: now, requests: [{ call: "copy", text: reading.source.marked.trim(), reply: -1 }] } : { workspace: now };
+			return reading?.source?.shown === "source" ? { workspace: now, requests: [{ call: "copy", text: citedWords(reading.source.marked), reply: -1 }] } : { workspace: now };
 		}
 		case "preview": {
 			const { reading } = now;

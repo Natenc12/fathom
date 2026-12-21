@@ -620,6 +620,9 @@ function readingPictured(source: typeof given.page3 = given.page3Pictured, chip 
 
 const drawnPage = (page: number): Message => ({
 	kind: "drew",
+	className: given.hydrology,
+	file: "watershed-notes.pdf",
+	page,
 	view: { shown: "picture", className: given.hydrology, file: "watershed-notes.pdf", page, picture: { src: `data:image/webp;base64,PAGE${String(page)}`, width: 1000, height: 1294, marks: [] } },
 });
 
@@ -629,7 +632,7 @@ test("source reader (AS-14): the panel leads with the file, the place and the ci
 	assert.equal(texts(only(withClass(panel, "where"))), "Page 3 of 12");
 	assert.equal(
 		texts(only(withClass(panel, "cited-quote"))),
-		"Base flow is the part of stream flow that comes from\ngroundwater seeping into the channel, not from recent\nrain or snowmelt.",
+		"Base flow is the part of stream flow that comes from groundwater seeping into the channel, not from recent rain or snowmelt.",
 	);
 	assert.equal(texts(only(withClass(panel, "reader-label"))), "Where it sits on page 3");
 	assert.equal(texts(only(withClass(panel, "counter"))), "3 / 12");
@@ -685,7 +688,7 @@ test("source reader (AS-14): Next asks for page 4 once, shows its picture with n
 
 test("source reader (AS-14): a page that cannot be drawn says so in the picture's place and keeps the pager; a picture that arrives after the reader closed is dropped", () => {
 	const reading = readingPictured();
-	const stepped = run(reading.workspace, { kind: "stepPage", by: 1 }, { kind: "drew", view: { shown: "problem", message: "That page could not be drawn." } });
+	const stepped = run(reading.workspace, { kind: "stepPage", by: 1 }, { kind: "drew", className: given.hydrology, file: "watershed-notes.pdf", page: 4, view: { shown: "problem", message: "That page could not be drawn." } });
 	const panel = only(withClass(view(stepped.workspace), "source-panel"));
 	assert.match(texts(panel), /That page could not be drawn\./);
 	assert.equal(texts(only(withClass(panel, "counter"))), "4 / 12");
@@ -700,7 +703,7 @@ test("source reader (AS-14): Copy sends the cited words alone to the clipboard a
 	const panel = only(withClass(view(reading.workspace), "source-panel"));
 	const copy = run(reading.workspace, clicked(labelled(panel, "Copy quote")));
 	assert.deepEqual(copy.requests, [
-		{ call: "copy", text: "Base flow is the part of stream flow that comes from\ngroundwater seeping into the channel, not from recent\nrain or snowmelt.", reply: -1 },
+		{ call: "copy", text: "Base flow is the part of stream flow that comes from groundwater seeping into the channel, not from recent rain or snowmelt.", reply: -1 },
 	]);
 	const copied = run(copy.workspace, { kind: "copied", reply: -1, ok: true }).workspace;
 	assert.equal(labelled(only(withClass(view(copied), "source-panel")), "Copy quote").attrs["data-tip"], "Copied");
@@ -2674,4 +2677,17 @@ test("answer actions (AS-07): the minute-by-minute time sits outside the live re
 	assert.equal(nodes(only(live), (each) => each.attrs["class"] === "asked-at").length, 0);
 	const copied = run(now, { kind: "copied", reply: 0, ok: true }).workspace;
 	assert.equal(texts(only(nodes(only(withClass(view(copied), "answer-acts")), (each) => each.attrs["aria-live"] === "polite"))), "Copied");
+});
+
+test("source reader (AS-14): a page that failed to draw after the reader moved on is filed under the page that was asked for, not the one on show", () => {
+	const reading = readingPictured();
+	const late = run(
+		reading.workspace,
+		{ kind: "stepPage", by: 1 },
+		{ kind: "stepPage", by: 1 },
+		{ kind: "drew", className: given.hydrology, file: "watershed-notes.pdf", page: 4, view: { shown: "problem", message: "That page could not be drawn." } },
+	);
+	assert.equal(late.workspace.reading?.page, 5);
+	assert.equal(late.workspace.reading.drawn[5], undefined);
+	assert.equal(late.workspace.reading.drawn[4], "That page could not be drawn.");
 });

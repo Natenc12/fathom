@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
@@ -317,7 +317,7 @@ function header(now: Workspace): Node {
 
 function preview(now: Workspace, className: string, citation: Citation): Node {
 	const peek = now.peeks[peekKey(className, citation.passageId)];
-	const excerpt = peek?.shown === "source" ? peek.marked.replace(/\s+/g, " ").trim() : undefined;
+	const excerpt = peek?.shown === "source" ? citedWords(peek.marked) : undefined;
 	return h(
 		"span",
 		{ class: "preview", role: "tooltip" },
@@ -1619,12 +1619,12 @@ function headline(citation: Citation, source: SourceView | undefined): string {
 	return `${source.unit === "slide" ? "Slide" : "Page"} ${String(source.pageOrSlide)} of ${String(source.pageCount)}`;
 }
 
-function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: number): Node {
+function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: number, cited: boolean): Node {
 	const percent = (fraction: number): string => `${(fraction * 100).toFixed(2)}%`;
 	return h(
 		"figure",
 		{ class: "page-picture", style: `aspect-ratio: ${String(picture.width)} / ${String(picture.height)}` },
-		h("img", { src: picture.src, width: String(picture.width), height: String(picture.height), alt: `The ${unit} that ${file} cites, ${unit} ${String(page)}`, decoding: "sync" }),
+		h("img", { src: picture.src, width: String(picture.width), height: String(picture.height), alt: cited ? `The ${unit} that ${file} cites, ${unit} ${String(page)}` : `${unit[0]?.toUpperCase() ?? ""}${unit.slice(1)} ${String(page)} of ${file}`, decoding: "sync" }),
 		...picture.marks.map((mark) =>
 			h("span", { class: "passage-mark", style: `left: ${percent(mark.left)}; top: ${percent(mark.top)}; width: ${percent(mark.right - mark.left)}; height: ${percent(mark.bottom - mark.top)}`, "aria-hidden": "true" }),
 		),
@@ -1634,24 +1634,27 @@ function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: num
 function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
 	const { page } = reading;
 	const noun = source.unit === "slide" ? "slide" : "page";
+	const opener = source.file.toLowerCase().endsWith(".pdf") ? "Open in Preview" : "Open file";
 	return h(
 		"div",
 		{ class: "pager" },
-		press(`Previous ${noun}`, { kind: "stepPage", by: -1 }, { class: "icon-button", "aria-label": `Previous ${noun}`, "data-tip": `Previous ${noun}`, ...(page <= 1 ? { disabled: "" } : {}) }, icon("prev", 14)),
+		iconButton("prev", `Previous ${noun}`, { kind: "stepPage", by: -1 }, page <= 1 ? { disabled: "" } : {}),
 		h("span", { class: "counter", "aria-live": "polite" }, `${String(page)} / ${String(source.pageCount)}`),
-		press(`Next ${noun}`, { kind: "stepPage", by: 1 }, { class: "icon-button", "aria-label": `Next ${noun}`, "data-tip": `Next ${noun}`, ...(page >= source.pageCount ? { disabled: "" } : {}) }, icon("next", 14)),
+		iconButton("next", `Next ${noun}`, { kind: "stepPage", by: 1 }, page >= source.pageCount ? { disabled: "" } : {}),
 		h("span", { class: "spacer" }),
-		press("Open in Preview", { kind: "preview" }, { class: "icon-button", "aria-label": "Open in Preview", "data-tip": "Open in Preview" }, icon("external", 14)),
+		iconButton("external", opener, { kind: "preview" }),
 	);
 }
 
 function pictureOf(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
 	const { page } = reading;
-	const shown = page === source.pageOrSlide ? source.picture : (reading.drawn[page] ?? null);
-	if (shown === null) {
-		return h("p", { class: "waiting", role: "status" }, `Drawing ${source.unit} ${String(page)}…`);
+	const cited = page === source.pageOrSlide;
+	const shown = cited ? source.picture : (reading.drawn[page] ?? null);
+	if (typeof shown === "object" && shown !== null) {
+		return pagePicture(shown, source.file, source.unit, page, cited);
 	}
-	return typeof shown === "string" ? h("p", { class: "muted", role: "status" }, shown) : pagePicture(shown, source.file, source.unit, page);
+	const size = source.picture === null ? "" : `aspect-ratio: ${String(source.picture.width)} / ${String(source.picture.height)}`;
+	return h("div", { class: "picture-wait", role: "status", style: size }, shown ?? `Drawing ${source.unit} ${String(page)}…`);
 }
 
 function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, source: SourceView): Node {
@@ -1670,9 +1673,9 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 	return h(
 		"div",
 		{ class: "source-body", "data-enter": `source-${className}-${citation.passageId}` },
-		h("blockquote", { class: "cited-quote" }, source.marked.trim()),
-		h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, icon(copied ? "check" : "copy", 14))),
-		pictured && h("p", { class: "reader-label" }, `Where it sits on ${noun} ${String(source.pageOrSlide)}`),
+		h("blockquote", { class: "cited-quote" }, citedWords(source.marked)),
+		h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, icon(copied ? "check" : "copy"))),
+		pictured && h("p", { class: "reader-label" }, reading.page === source.pageOrSlide ? `Where it sits on ${noun} ${String(source.pageOrSlide)}` : `${noun[0]?.toUpperCase() ?? ""}${noun.slice(1)} ${String(reading.page)}`),
 		pictured && pictureOf(reading, source),
 		pictured && source.unit === "slide" && reading.page === source.pageOrSlide && h("p", { class: "picture-note" }, "A slide is one passage, so its picture carries no mark."),
 		pictured && pager(reading, source),
@@ -1697,7 +1700,7 @@ function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): N
 	return withBehaviour(
 		h(
 			"aside",
-			{ class: "source-panel", id: "evidence", "aria-label": "Source" },
+			{ class: "source-panel reader", id: "evidence", "aria-label": "Source" },
 			h(
 				"div",
 				{ class: "source-head" },

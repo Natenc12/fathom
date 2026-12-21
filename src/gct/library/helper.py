@@ -1198,8 +1198,20 @@ def _pdf_that_opens_on(original: bytes, file: str, page: int) -> bytes:
 
 
 def _open_on_the_mac(path: Path, in_preview: bool) -> None:
-    command = ["open", "-a", "Preview", str(path)] if in_preview else ["open", str(path)]
-    subprocess.run(command, check=False)
+    command = (
+        ["/usr/bin/open", "-a", "Preview", str(path)]
+        if in_preview
+        else ["/usr/bin/open", str(path)]
+    )
+    done = subprocess.run(
+        command,
+        check=False,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if done.returncode != 0:
+        raise OSError(f"open exited with {done.returncode}")
 
 
 def _thumbnail(image: bytes) -> Message:

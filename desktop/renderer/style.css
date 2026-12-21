@@ -2355,10 +2355,10 @@ li.chat-item {
 }
 
 .source-panel {
-	flex: 0 0 360px;
+	flex: 0 0 340px;
 	display: flex;
 	flex-direction: column;
-	width: 360px;
+	width: 340px;
 	min-height: 0;
 	border-left: 1px solid var(--ln);
 	background: var(--sf);
@@ -2368,9 +2368,10 @@ li.chat-item {
 .source-head {
 	flex: none;
 	display: flex;
-	align-items: flex-start;
+	align-items: center;
 	gap: 8px;
-	padding: 24px 18px 16px 24px;
+	padding: 12px 12px 10px 16px;
+	border-bottom: 1px solid var(--ln);
 }
 
 .source-name {
@@ -2383,10 +2384,7 @@ li.chat-item {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-size: 15px;
-	line-height: 24px;
 	font-weight: 600;
-	letter-spacing: -0.01em;
 }
 
 .source-line {
@@ -2412,8 +2410,8 @@ li.chat-item {
 	line-height: 1;
 	font-weight: 600;
 	font-variant-numeric: tabular-nums;
-	color: rgb(28, 28, 26);
-	background: rgb(214, 214, 208);
+	color: light-dark(rgb(28, 28, 26), rgb(236, 236, 230));
+	background: light-dark(rgb(214, 214, 208), rgba(255, 255, 245, 0.16));
 }
 
 .source-name small {
@@ -2429,13 +2427,13 @@ li.chat-item {
 .source-scroll {
 	flex: 1;
 	min-height: 0;
-	padding: 0 24px 24px;
+	padding: 16px;
 	overflow-y: auto;
 	overscroll-behavior: contain;
 }
 
 .page {
-	margin: 20px -24px 0;
+	margin: 0 -16px;
 	font-size: 13.5px;
 	line-height: 1.6;
 	color: var(--t2);
@@ -2681,7 +2679,7 @@ mark {
 
 .page-picture {
 	position: relative;
-	margin: 0;
+	margin: 0 0 14px;
 	border: 1px solid var(--ln);
 	border-radius: 6px;
 	overflow: hidden;
@@ -2703,7 +2701,7 @@ mark {
 }
 
 .picture-note {
-	margin: 6px 0 0;
+	margin: -6px 0 14px;
 	font-size: 11.5px;
 	color: var(--t3);
 }
@@ -4067,4 +4065,49 @@ button.page-tile:hover {
 	padding: 3px 10px;
 	font-size: 13px;
 	line-height: 20px;
+}
+
+.source-panel.reader {
+	flex-basis: 360px;
+	width: 360px;
+}
+
+.reader .source-head {
+	align-items: flex-start;
+	padding: 24px 18px 16px 24px;
+	border-bottom: 0;
+}
+
+.reader .source-title {
+	font-size: 15px;
+	line-height: 24px;
+	letter-spacing: -0.01em;
+}
+
+.reader .source-scroll {
+	padding: 0 24px 24px;
+}
+
+.reader .page {
+	margin: 20px -24px 0;
+}
+
+.reader .page-picture {
+	margin: 0;
+}
+
+.reader .picture-note {
+	margin: 6px 0 0;
+}
+
+.picture-wait {
+	display: grid;
+	place-items: center;
+	padding: 16px;
+	border: 1px solid var(--ln);
+	border-radius: 6px;
+	background: var(--s2);
+	font-size: 12.5px;
+	text-align: center;
+	color: var(--t3);
 }
