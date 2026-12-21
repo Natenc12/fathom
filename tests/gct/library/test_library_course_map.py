@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from pypdf import PdfReader
 from reportlab.pdfgen import canvas
 
 from gct.grounder.answer import GrounderState
@@ -262,12 +263,28 @@ def write_pdf(path: Path, pages_text: Sequence[str]) -> Path:
 
 
 @pytest.fixture
-def helper(tmp_path: Path, monkeypatch) -> Callable[..., Reply]:
+def opened() -> list[tuple[bytes, str, bool]]:
+    return []
+
+
+@pytest.fixture
+def helper(
+    tmp_path: Path, monkeypatch, opened: list[tuple[bytes, str, bool]]
+) -> Callable[..., Reply]:
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv(cli.LIBRARY_ENV, raising=False)
     monkeypatch.setenv(active.PROVIDERS_ENV, active.STANDIN)
     written: list[str] = []
-    running = Helper(cli._place(str(tmp_path / "map.sqlite3")), StandInGeneration, written.append)
+
+    def stand_in_for_the_mac(path: Path, in_preview: bool) -> None:
+        opened.append((path.read_bytes(), path.name, in_preview))
+
+    running = Helper(
+        cli._place(str(tmp_path / "map.sqlite3")),
+        StandInGeneration,
+        written.append,
+        opener=stand_in_for_the_mac,
+    )
     numbers = itertools.count(1)
 
     def request(op: str, **fields: object) -> Reply:
@@ -485,3 +502,51 @@ def test_numbered_files_come_in_natural_order_not_text_order(
         "Lecture 2.pdf",
         "Lecture 10.pdf",
     ]
+
+
+def test_a_whole_page_picture_comes_with_no_marks_for_any_page_of_the_file(
+    helper: Callable[..., Reply], hydrology: Path
+):
+    reply = helper("page-picture", **{"class": "Hydrology"}, file="1-infiltration.pdf", page=2)
+
+    assert reply["ok"] is True, reply["error"]
+    result = reply["result"]
+    assert isinstance(result, dict)
+    assert result["page_or_slide"] == 2
+    picture = result["picture"]
+    assert picture["marks"] == []
+    drawn = Image.open(io.BytesIO(base64.b64decode(picture["data"])))
+    assert drawn.format == "WEBP"
+    assert (drawn.width, drawn.height) == (picture["width"], picture["height"])
+    assert drawn.width == 1000
+
+
+def test_a_page_picture_for_a_page_the_file_lacks_is_refused_calmly(
+    helper: Callable[..., Reply], hydrology: Path
+):
+    reply = helper("page-picture", **{"class": "Hydrology"}, file="1-infiltration.pdf", page=99)
+
+    assert reply["ok"] is False
+    assert reply["error"] == "That page could not be drawn."
+
+
+def test_open_in_preview_hands_over_a_copy_of_the_pdf_that_starts_on_the_asked_page(
+    helper: Callable[..., Reply], hydrology: Path, opened: list[tuple[bytes, str, bool]]
+):
+    reply = helper("preview", **{"class": "Hydrology"}, file="1-infiltration.pdf", page=3)
+
+    assert reply["ok"] is True, reply["error"]
+    assert [(name, preview) for _, name, preview in opened] == [("1-infiltration.pdf", True)]
+    copy = PdfReader(io.BytesIO(opened[0][0]))
+    action = copy.trailer["/Root"]["/OpenAction"]
+    assert action[0] == copy.pages[2].indirect_reference
+    assert len(copy.pages) == len(PdfReader(hydrology.parent / "1-infiltration.pdf").pages)
+
+
+def test_open_in_preview_for_a_file_not_in_the_class_is_refused(
+    helper: Callable[..., Reply], hydrology: Path, opened: list[tuple[bytes, str, bool]]
+):
+    reply = helper("preview", **{"class": "Hydrology"}, file="nope.pdf", page=1)
+
+    assert reply["ok"] is False
+    assert opened == []

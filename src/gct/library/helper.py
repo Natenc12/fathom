@@ -4,7 +4,9 @@ import argparse
 import base64
 import io
 import json
+import subprocess
 import sys
+import tempfile
 import threading
 import traceback
 from collections.abc import Callable, Collection, Sequence
@@ -16,6 +18,7 @@ from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
 
 from PIL import Image
+from pypdf import PdfWriter
 
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
 from gct.grounder.example import MADE_UP, check_answer
@@ -25,6 +28,7 @@ from gct.library import cli, course_map, pictures
 from gct.library.ask import ask_example, example_exchange, exchange
 from gct.library.guided import guided_step
 from gct.library.store import (
+    Document,
     Exchange,
     Library,
     LibraryClass,
@@ -63,6 +67,8 @@ OPERATIONS = (
     "pictures",
     "map",
     "thumbnails",
+    "page-picture",
+    "preview",
     "review",
     "review-start",
     "review-more",
@@ -222,8 +228,10 @@ class Helper:
         generator: Callable[[], Generation],
         send: Callable[[str], None],
         clock: Callable[[], datetime] = cli.now,
+        opener: Callable[[Path, bool], None] | None = None,
     ) -> None:
         self._place = place
+        self._opener = _open_on_the_mac if opener is None else opener
         self._generator = generator
         self._write = send
         self._clock = clock
@@ -331,6 +339,8 @@ class Helper:
             "pictures": self._pictures,
             "map": self._map,
             "thumbnails": self._thumbnails,
+            "page-picture": self._page_picture,
+            "preview": self._preview,
             "review": self._review,
             "review-start": self._review_start,
             "review-more": self._review_more,
@@ -1101,6 +1111,51 @@ class Helper:
                     drawn.append({"page": page, **small})
         return _Reply(result={"thumbnails": drawn})
 
+    def _page_picture(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        file = request.text("file")
+        page = request.number("page")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            document = _document_named(library, target.id, file)
+            try:
+                picture = pictures.ensure_page(library, document.id, file, page)
+            except Exception:
+                picture = None
+        if picture is None:
+            return _Reply(ok=False, error="That page could not be drawn.")
+        return _Reply(
+            result={
+                "class": target.name,
+                "file": file,
+                "page_or_slide": page,
+                "picture": {
+                    "mime": "image/webp",
+                    "width": picture.width,
+                    "height": picture.height,
+                    "data": base64.b64encode(picture.image).decode("ascii"),
+                    "marks": [],
+                },
+            }
+        )
+
+    def _preview(self, request: _Request, notices: io.StringIO) -> _Reply:
+        class_name = request.text("class")
+        file = request.text("file")
+        page = request.number("page")
+        with self._existing(notices) as library:
+            target = cli._class(library, self._place, class_name)
+            document = _document_named(library, target.id, file)
+            original = library.original(document.id)
+        folder = Path(tempfile.mkdtemp(prefix="fathom-preview-"))
+        copy = folder / Path(file).name
+        copy.write_bytes(_pdf_that_opens_on(original, file, page))
+        try:
+            self._opener(copy, Path(file).suffix.lower() == ".pdf")
+        except OSError:
+            return _Reply(ok=False, error="The file could not be opened in Preview.")
+        return _Reply(result={"class": target.name, "file": file, "page_or_slide": page})
+
     def _pictures(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             remaining = pictures.fill_some(library)
@@ -1118,6 +1173,33 @@ class Helper:
             result={"problems": list(problems)},
             error=f"The library has problems:{listed}" if problems else None,
         )
+
+
+def _document_named(library: Library, class_id: str, file: str) -> Document:
+    for each in library.list_documents(class_id):
+        if each.filename == file:
+            return each
+    raise UnknownDocumentError("That file is not in this class; refresh the list.")
+
+
+def _pdf_that_opens_on(original: bytes, file: str, page: int) -> bytes:
+    if Path(file).suffix.lower() != ".pdf":
+        return original
+    try:
+        writer = PdfWriter(clone_from=io.BytesIO(original))
+        if page > len(writer.pages):
+            return original
+        writer.open_destination = writer.pages[page - 1]
+        out = io.BytesIO()
+        writer.write(out)
+        return out.getvalue()
+    except Exception:
+        return original
+
+
+def _open_on_the_mac(path: Path, in_preview: bool) -> None:
+    command = ["open", "-a", "Preview", str(path)] if in_preview else ["open", str(path)]
+    subprocess.run(command, check=False)
 
 
 def _thumbnail(image: bytes) -> Message:

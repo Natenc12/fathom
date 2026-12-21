@@ -18,6 +18,8 @@ function standIn(seen: Seen[]): TutorBridge {
 	return {
 		status: answer("status"),
 		onCommand: () => undefined,
+		pagePicture: answer("pagePicture"),
+		openInPreview: answer("openInPreview"),
 		look: answer("look"),
 		setLook: answer("setLook"),
 		listClasses: answer("listClasses"),

@@ -172,6 +172,8 @@ export interface SourcePicture {
 	marks: PictureMark[];
 }
 
+export type PictureView = { shown: "picture"; className: string; file: string; page: number; picture: SourcePicture } | Trouble;
+
 export type SourceView =
 	| {
 			shown: "source";
@@ -358,6 +360,8 @@ export interface TutorBridge {
 	) => Promise<GuideView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;
 	openSource: (className: string, passageId: string) => Promise<SourceView>;
+	pagePicture: (className: string, file: string, page: number) => Promise<PictureView>;
+	openInPreview: (className: string, file: string, page: number) => Promise<DoneView>;
 	courseMap: (className: string) => Promise<MapView>;
 	thumbnails: (className: string, file: string, pages: number[]) => Promise<ThumbnailsView>;
 	reviewOverview: () => Promise<ReviewOverviewView>;

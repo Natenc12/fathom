@@ -361,7 +361,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the thirty-seven named calls, each on its own channel", async () => {
+test("the preload gives the page only the thirty-nine named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -409,7 +409,9 @@ test("the preload gives the page only the thirty-seven named calls, each on its 
 		"onHeard",
 		"onHelperStopped",
 		"onImportProgress",
+		"openInPreview",
 		"openSource",
+		"pagePicture",
 		"pathsOfDropped",
 		"readPage",
 		"renameClass",
@@ -437,6 +439,8 @@ test("the preload gives the page only the thirty-seven named calls, each on its 
 	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", []);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
+	await bridge["pagePicture"]?.("Hydrology", "watershed-notes.pdf", 4);
+	await bridge["openInPreview"]?.("Hydrology", "watershed-notes.pdf", 3);
 	await bridge["courseMap"]?.("Hydrology");
 	await bridge["thumbnails"]?.("Hydrology", "watershed-notes.pdf", [3, 4]);
 	await bridge["reviewOverview"]?.();
@@ -473,6 +477,8 @@ test("the preload gives the page only the thirty-seven named calls, each on its 
 		["tutor:guide", "Hydrology", "What is base flow?", "next", []],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
+		["tutor:page-picture", "Hydrology", "watershed-notes.pdf", 4],
+		["tutor:open-in-preview", "Hydrology", "watershed-notes.pdf", 3],
 		["tutor:course-map", "Hydrology"],
 		["tutor:thumbnails", "Hydrology", "watershed-notes.pdf", [3, 4]],
 		["tutor:review-overview"],
@@ -894,6 +900,34 @@ test("an opened source carries its page picture and the boxes marking the passag
 	}
 });
 
+test("stepping the reader asks the helper for one page's picture, with no marks, and Open in Preview asks it to open the file at a page; a failed answer is the helper's words", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const picture = { mime: "image/webp", width: 1000, height: 1294, data: "UklGRhoAAABXRUJQ", marks: [] };
+
+	const drawn = calls.pagePicture("Hydrology", "hydrology-notes.pdf", 4);
+	const opened = calls.openInPreview("Hydrology", "hydrology-notes.pdf", 3);
+	const refused = calls.pagePicture("Hydrology", "hydrology-notes.pdf", 99);
+	helper.answer(0, true, { class: "Hydrology", file: "hydrology-notes.pdf", page_or_slide: 4, picture });
+	helper.answer(1, true, { class: "Hydrology", file: "hydrology-notes.pdf", page_or_slide: 3 });
+	helper.answer(2, false, {}, "That page could not be drawn.");
+
+	assert.deepEqual(helper.sent.map((each) => each.fields), [
+		{ op: "page-picture", class: "Hydrology", file: "hydrology-notes.pdf", page: 4 },
+		{ op: "preview", class: "Hydrology", file: "hydrology-notes.pdf", page: 3 },
+		{ op: "page-picture", class: "Hydrology", file: "hydrology-notes.pdf", page: 99 },
+	]);
+	assert.deepEqual(await drawn, {
+		shown: "picture",
+		className: "Hydrology",
+		file: "hydrology-notes.pdf",
+		page: 4,
+		picture: { src: "data:image/webp;base64,UklGRhoAAABXRUJQ", width: 1000, height: 1294, marks: [] },
+	});
+	assert.deepEqual(await opened, { shown: "done" });
+	assert.deepEqual(await refused, { shown: "problem", message: "That page could not be drawn." });
+});
+
 test("a library from before page pictures is filled one step at a time until none remain, and filling stops quietly when the helper cannot", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
@@ -984,6 +1018,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.guide]: ["Hydrology", "What is base flow?", "next", []],
 		[channels.showConversation]: ["Hydrology", 1],
 		[channels.openSource]: ["Hydrology", baseFlowPassage],
+		[channels.pagePicture]: ["Hydrology", "watershed-notes.pdf", 4],
+		[channels.openInPreview]: ["Hydrology", "watershed-notes.pdf", 3],
 		[channels.courseMap]: ["Hydrology"],
 		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, 4]],
 		[channels.reviewOverview]: [],
@@ -1015,6 +1051,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.guide]: ["Hydrology", "What is base flow?", "gentle", "next", []],
 		[channels.showConversation]: ["Hydrology", 1.5],
 		[channels.openSource]: ["Hydrology", 7],
+		[channels.pagePicture]: ["Hydrology", "watershed-notes.pdf", 0],
+		[channels.openInPreview]: ["Hydrology", 7, 3],
 		[channels.courseMap]: [null],
 		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, "4"]],
 		[channels.setLook]: ["purple"],
@@ -1077,6 +1115,8 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "guide", class: "Hydrology", question: "What is base flow?", move: "next", turns: [] },
 			{ op: "show", class: "Hydrology", number: 1 },
 			{ op: "source", class: "Hydrology", passage: baseFlowPassage },
+			{ op: "page-picture", class: "Hydrology", file: "watershed-notes.pdf", page: 4 },
+			{ op: "preview", class: "Hydrology", file: "watershed-notes.pdf", page: 3 },
 			{ op: "map", class: "Hydrology" },
 			{ op: "thumbnails", class: "Hydrology", file: "watershed-notes.pdf", pages: [3, 4] },
 			{ op: "review" },
@@ -1089,7 +1129,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[26]?.progress({ id: 27, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[28]?.progress({ id: 29, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[12]?.progress({ id: 13, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],

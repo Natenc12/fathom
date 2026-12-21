@@ -258,6 +258,47 @@ test("the source panel slides in and out with its view transition", { skip }, (t
 	}),
 );
 
+test("source reader (AS-14): the cited words lead, the page picture follows with its highlight, Next swaps in the next page's picture and the counter, and Open in Preview names the file and page", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
+		await openChat(page, 3);
+		await page.click(q(".replies > li .cite"));
+		await page.waitFor("document.querySelector('.source-scroll .page-picture') !== null");
+		await page.wait(700);
+		const opened = await page.evaluate<{ title: string; where: string; quote: string; counter: string; marks: number; rows: number; order: string[] }>(`(() => {
+			const body = document.querySelector('.source-body');
+			return {
+				title: document.querySelector('.source-title').textContent,
+				where: document.querySelector('.source-name .where').textContent,
+				quote: body.querySelector('.cited-quote').textContent,
+				counter: body.querySelector('.pager .counter').textContent,
+				marks: body.querySelectorAll('.passage-mark').length,
+				rows: body.querySelectorAll('.row').length,
+				order: [...body.children].map((e) => e.className.split(' ')[0]),
+			};
+		})()`);
+		assert.match(opened.title, /\.pdf$/);
+		assert.match(opened.where, /^Page \d+ of 12$/);
+		assert.ok(opened.quote.length > 10);
+		assert.equal(opened.marks, 1);
+		assert.equal(opened.rows, 0, "with a picture the text rows give way to it");
+		assert.deepEqual(opened.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "pager"]);
+		const cited = Number(/^(\d+) \/ 12$/.exec(opened.counter)?.[1]);
+
+		await page.click(q(".pager button[aria-label='Next page']"));
+		await page.waitFor(`document.querySelector('.pager .counter').textContent === '${String(cited + 1)} / 12' && document.querySelector('.page-picture img') !== null`);
+		const stepped = await page.evaluate<{ src: string; marks: number; where: string }>(`({ src: decodeURIComponent(document.querySelector('.page-picture img').src), marks: document.querySelectorAll('.passage-mark').length, where: document.querySelector('.source-name .where').textContent })`);
+		assert.match(stepped.src, new RegExp(`page ${String(cited + 1)}<`));
+		assert.equal(stepped.marks, 0);
+		assert.equal(stepped.where, opened.where);
+
+		await page.click(q(".pager button[aria-label='Open in Preview']"));
+		await page.wait(50);
+		const calls = await page.evaluate<unknown[][]>("__harness.calls.filter((c) => c.call === 'pagePicture' || c.call === 'openInPreview').map((c) => [c.call, ...c.args])");
+		assert.deepEqual(calls.map((each) => each[0]), ["pagePicture", "openInPreview"]);
+		assert.deepEqual(calls[1]?.slice(2), [opened.title, cited + 1]);
+	}),
+);
+
 test("keyboard focus returns to Next page after the page it asked for loads and the button comes back", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openFiles(page);
