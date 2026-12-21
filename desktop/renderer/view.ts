@@ -600,8 +600,6 @@ const modes: { mode: Mode; name: string; line: string; tile: IconName }[] = [
 	{ mode: "example", name: "Worked example", line: "Step by step from a solved problem in your files", tile: "book" },
 ];
 
-const scopedModes: ReadonlySet<string> = new Set(["answer", "guide", "example"]);
-
 function composer(now: Workspace, className: string): Node {
 	const trying = now.guides[className]?.step !== undefined;
 	const hints = trying || now.mode === "guide" ? [] : hintsFor(now, className);
@@ -653,14 +651,13 @@ function composer(now: Workspace, className: string): Node {
 	const session = now.guides[className];
 	const locked = session !== undefined && session.ended === undefined;
 	const aimed = locked ? files.filter((file) => session.files?.includes(file.id) === true) : aimedFiles(now, className);
-	const scoped = scopedModes.has(now.mode);
 	const adding = now.adding;
 	const tileOf = (name: IconName): Node => h("span", { class: "tile" }, icon(name, 15));
 	const pickFrom = h(
 		"span",
 		{ class: "label" },
 		h("b", { class: "name" }, "Ask about specific files"),
-		h("small", {}, locked ? "Locked while you are being guided" : !scoped ? "Not available in this mode" : files.length === 0 ? "This class has no files yet" : `Pick from your ${counted(files.length, "file")} in ${className}`),
+		h("small", {}, locked ? "Locked while you are being guided" : files.length === 0 ? "This class has no files yet" : `Pick from your ${counted(files.length, "file")} in ${className}`),
 	);
 	const plus = h(
 		"div",
@@ -671,7 +668,7 @@ function composer(now: Workspace, className: string): Node {
 				"div",
 				{ class: "menu", role: "menu", "aria-label": "Files", "data-enter": "menu" },
 				press("Add files", { kind: "add" }, { class: "menu-item", role: "menuitem", ...(unfinished(now) ? { disabled: "" } : {}) }, tileOf("uploadTray"), h("span", { class: "label" }, h("b", { class: "name" }, "Add files"), h("small", {}, `PDF or PowerPoint, saved to ${className}`))),
-				press("Ask about specific files", { kind: "adding", open: "files" }, { class: "menu-item", role: "menuitem", ...(scoped && files.length > 0 && !locked ? {} : { disabled: "" }) }, tileOf("files"), pickFrom),
+				press("Ask about specific files", { kind: "adding", open: "files" }, { class: "menu-item", role: "menuitem", ...(files.length > 0 && !locked ? {} : { disabled: "" }) }, tileOf("files"), pickFrom),
 			),
 		adding === "files" &&
 			h(
@@ -685,8 +682,7 @@ function composer(now: Workspace, className: string): Node {
 	);
 	const aims = keyedIf(
 		"aims",
-		scoped &&
-			aimed.length > 0 &&
+		aimed.length > 0 &&
 			h(
 				"div",
 				{ class: "aims", role: "group", "aria-label": "Asking only about" },
