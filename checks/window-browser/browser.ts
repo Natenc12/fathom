@@ -258,7 +258,12 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 		};
 	} catch (error) {
 		socket?.close();
-		await stopBrowser();
+		try {
+			await stopBrowser();
+		} catch (stopError) {
+			const startFailure = error instanceof Error ? error.message : "Chrome did not start";
+			throw new AggregateError([error, stopError], `${startFailure}, and stopping Chrome afterwards failed too`, { cause: stopError });
+		}
 		throw error;
 	}
 }
