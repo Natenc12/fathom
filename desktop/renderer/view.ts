@@ -591,13 +591,29 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	));
 }
 
-const modes: { mode: Mode; name: string; line: string; icon: IconName }[] = [
-	{ mode: "answer", name: "Answer now", line: "A cited answer from your files", icon: "ask" },
-	{ mode: "guide", name: "Guide me", line: "Hints first, full answer on request", icon: "guide" },
-	{ mode: "example", name: "Worked example", line: "Step by step from a solved problem in your files", icon: "example" },
+const modes: { mode: Mode; name: string; line: string; icon: IconName; tile: string }[] = [
+	{ mode: "answer", name: "Answer now", line: "A cited answer from your files", icon: "ask", tile: "M7.9 20A9 9 0 1 0 4 16.1L2 22Z" },
+	{
+		mode: "guide",
+		name: "Guide me",
+		line: "Hints first, full answer on request",
+		icon: "guide",
+		tile: "m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265zM12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z",
+	},
+	{
+		mode: "example",
+		name: "Worked example",
+		line: "Step by step from a solved problem in your files",
+		icon: "example",
+		tile: "M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z",
+	},
 ];
 
 const scopedModes: ReadonlySet<string> = new Set(["answer", "guide", "example"]);
+
+function tileIcon(path: string): Node {
+	return h("svg", { viewBox: "0 0 24 24", width: "15", height: "15", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" }, h("path", { d: path }));
+}
 
 function composer(now: Workspace, className: string): Node {
 	const trying = now.guides[className]?.step !== undefined;
@@ -637,7 +653,7 @@ function composer(now: Workspace, className: string): Node {
 				"div",
 				{ class: "menu", role: "menu", "aria-label": "Mode", "data-enter": "menu" },
 				...modes.map((each) => {
-					const tile = h("span", { class: "tile" }, icon(each.icon, each.icon === "guide" ? 11 : 16));
+					const tile = h("span", { class: "tile" }, tileIcon(each.tile));
 					const name = h("b", { class: "name" }, each.name);
 					const body: Child[] = [tile, h("span", { class: "label" }, name, h("small", {}, each.line))];
 					const { mode: chosenMode } = each;

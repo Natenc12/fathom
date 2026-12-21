@@ -1418,11 +1418,6 @@ kbd {
 	color: var(--t2);
 }
 
-.menu-item[aria-checked="true"] .tile {
-	background: var(--ac-tint);
-	color: var(--ac-text);
-}
-
 .menu.files .menu-item[aria-checked="true"] .tile {
 	background: var(--ac-tint);
 	color: var(--ac-text);

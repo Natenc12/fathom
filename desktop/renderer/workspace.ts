@@ -1657,13 +1657,13 @@ function apply(now: Workspace, message: Message): Step {
 			if (busy(held)) {
 				return { workspace: now };
 			}
-			const reviewing = { ...now, modes: false, adding: undefined, tab: "review" as const, palette: undefined, menu: undefined };
+			const reviewing = apply(now, { kind: "tab", tab: "review" });
 			const underway = held?.className === chosen && held.topic?.id === placed.topic.id && held.phase !== "done" && held.phase !== "failed";
 			if (underway) {
-				return { workspace: reviewing, requests: [{ call: "reviewOverview" }] };
+				return reviewing;
 			}
-			const begun = withReview(reviewing, { kind: "begin", className: chosen, topic: quizTopic(placed) });
-			return { workspace: begun.workspace, requests: [{ call: "reviewOverview" }, ...(begun.requests ?? [])] };
+			const begun = withReview(reviewing.workspace, { kind: "begin", className: chosen, topic: quizTopic(placed) });
+			return { workspace: begun.workspace, requests: [...(reviewing.requests ?? []), ...(begun.requests ?? [])] };
 		}
 		case "copy": {
 			const reply = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply;
