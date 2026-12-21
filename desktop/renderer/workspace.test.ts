@@ -1309,7 +1309,7 @@ test("Guide me (AS-15): finished steps are ticked two-line rows on the tracker, 
 	const tried = run(shown, clicked(choiceAt(shown, 0)), { kind: "guided", view: nextStep }).workspace;
 	const steps = withClass(guideCard(tried), "track-step");
 
-	assert.deepEqual(steps.map((each) => each.attrs["class"]), ["track-step done", "track-step current"]);
+	assert.deepEqual(steps.map((each) => each.attrs["class"]), ["track-step is-done", "track-step is-current"]);
 	assert.deepEqual(steps.map((each) => each.attrs["data-line"]), ["solid", "dashed"]);
 	const [first, second] = steps;
 	assert.ok(first && second);
@@ -1327,7 +1327,7 @@ test("Guide me (AS-15): the first step has no line above or solid segment, only 
 	assert.deepEqual(withClass(guideCard(shown), "track-step").map((each) => each.attrs["data-line"]), ["dashed"]);
 });
 
-test("Guide me (AS-15): the switch starts on Multiple choice, Free response swaps the rows for a typing box that sends its text as the try, and the next step starts on Multiple choice again", () => {
+test("Guide me (AS-15): the switch starts on Multiple choice, Free response swaps the rows for a typing box that sends its text as the try, and the pick stays for the next step, until Guide me ends", () => {
 	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const card = guideCard(shown);
 	assert.deepEqual(withClass(card, "how").flatMap((group) => group.children).filter((each): each is Node => typeof each !== "string").map((each) => [each.attrs["aria-label"], each.attrs["aria-checked"]]), [
@@ -1343,8 +1343,51 @@ test("Guide me (AS-15): the switch starts on Multiple choice, Free response swap
 	assert.deepEqual(sentTry.requests.map((request) => (request.call === "guide" ? [request.move, request.turns.at(-1)?.said] : request.call)), [["next", "Is it water from underground?"]]);
 
 	const next = run(sentTry.workspace, { kind: "guided", view: nextStep }).workspace;
-	assert.equal(withClass(guideCard(next), "guide-free").length, 0);
-	assert.equal(withClass(guideCard(next), "choice").length, 3);
+	assert.equal(withClass(guideCard(next), "guide-free").length, 1);
+	assert.equal(withClass(guideCard(next), "choice").length, 0);
+
+	const back = run(next, clicked(labelled(guideCard(next), "Multiple choice"))).workspace;
+	assert.equal(withClass(guideCard(back), "choice").length, 3);
+	const writingAgain = run(back, { kind: "guideHow", how: "write" }).workspace;
+	const restarted = run(ask(run(writingAgain, { kind: "stopGuide" }).workspace, "What is base flow?").workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	assert.equal(withClass(guideCard(restarted), "guide-free").length, 0);
+});
+
+test("Guide me (AS-15): a step the student asked a hint for, instead of answering, is listed as Asked for a hint", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const hinted = run(shown, clicked(button(guideCard(shown), "Give me a hint")), { kind: "guided", view: nextStep }).workspace;
+
+	assert.equal(texts(only(withClass(guideCard(hinted), "guide-said"))), "Asked for a hint");
+});
+
+test("Guide me (AS-15): the answer box's send arrow is marked ready only while there is text to send, and sending clears the box", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const writing = run(shown, { kind: "guideHow", how: "write" }).workspace;
+	const arrow = (now: Workspace): Node => only(withClass(guideCard(now), "guide-send"));
+	assert.equal(arrow(writing).attrs["data-ready"], undefined);
+
+	const typed = run(writing, { kind: "guideTyped", text: "It seeps up" }).workspace;
+	assert.equal(arrow(typed).attrs["data-ready"], "");
+	assert.equal(texts(only(withClass(guideCard(typed), "guide-free").flatMap((form) => nodes(form, (each) => each.tag === "textarea")))), "It seeps up");
+
+	assert.equal(arrow(run(typed, { kind: "guideTyped", text: "   " }).workspace).attrs["data-ready"], undefined);
+	assert.equal(arrow(run(typed, { kind: "guideTyped", text: "" }).workspace).attrs["data-ready"], undefined);
+
+	const sentTry = run(typed, { kind: "say", text: "It seeps up" }).workspace;
+	const next = run(sentTry, { kind: "guided", view: nextStep }, { kind: "guideHow", how: "write" }).workspace;
+	assert.equal(arrow(next).attrs["data-ready"], undefined);
+	assert.equal(next.guides[given.hydrology]?.typed, "");
+});
+
+test("Guide me (AS-15): the answer box's send arrow is disabled and never ready while a step is loading", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const typed = run(shown, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "x" }).workspace;
+	const loading = run(typed, { kind: "say", text: "x" }).workspace;
+	const waiting = run(loading, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "more" }).workspace;
+	const arrow = only(withClass(guideCard(waiting), "guide-send"));
+
+	assert.equal(arrow.attrs["disabled"], "");
+	assert.equal(arrow.attrs["data-ready"], undefined);
 });
 
 test("Guide me (AS-15): an empty free response sends nothing", () => {
@@ -1391,6 +1434,14 @@ test("Guide me: Stop guiding is not offered while a step is loading, and a stop 
 	assert.equal(withClass(view(arrived), "guide-card").length, 1);
 });
 
+test("Guide me: Stop guiding stays available while another class is waiting on an answer, as it was before the redesign, but the choices wait", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const elsewhere: Workspace = { ...shown, asking: { className: given.cellBiology, question: "What is a cell wall?", stage: { stage: "searching" }, late: false } };
+
+	assert.equal(button(guideCard(elsewhere), "Stop guiding").attrs["disabled"], undefined);
+	assert.equal(withClass(guideCard(elsewhere), "choice").every((each) => each.attrs["disabled"] === ""), true);
+});
+
 test("Guide me: the waiting line says a hint is being written or checked, not an answer", () => {
 	const writing = run(started().workspace, { kind: "stage", stage: { stage: "writing" } }).workspace;
 	assert.match(texts(guideCard(writing)), /Writing a hint…/);
@@ -1432,6 +1483,18 @@ test("Guide me: opening source 1 in the current step, the earlier steps carry no
 
 	const card = guideCard(opened);
 	assert.equal(cites(card).filter((each) => each.attrs["aria-pressed"] === "true").length, 1);
+});
+
+test("Guide me: a source opened in one step is not shown as open on the same source number in the step that follows it", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const second = run(shown, clicked(choiceAt(shown, 0)), { kind: "guided", view: nextStep }).workspace;
+	const chip = only(cites(guideCard(second)));
+	const opened = run(second, clicked(chip)).workspace;
+	assert.deepEqual(cites(guideCard(opened)).map((each) => each.attrs["aria-pressed"]), ["true"]);
+
+	const third = run(opened, clicked(choiceAt(opened, 0)), { kind: "guided", view: { ...nextStep, question: "What keeps a stream flowing in drought?" } }).workspace;
+
+	assert.deepEqual(cites(guideCard(third)).map((each) => each.attrs["aria-pressed"]), ["false"]);
 });
 
 function micButton(now: Workspace): Node {

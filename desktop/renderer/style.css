@@ -462,7 +462,8 @@ kbd {
 	display: none;
 }
 
-.send[data-tip]::after {
+.send[data-tip]::after,
+.guide-send[data-tip]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
 	left: auto;
@@ -2621,19 +2622,19 @@ mark {
 	font-weight: 600;
 }
 
-.track-step.done .track-dot {
+.track-step.is-done .track-dot {
 	background: light-dark(rgb(226, 238, 231), rgba(115, 196, 185, 0.16));
 	color: light-dark(rgb(45, 106, 79), #73c4b9);
 }
 
-.track-step.current .track-dot,
-.track-step.shown .track-dot {
+.track-step.is-current .track-dot,
+.track-step.is-shown .track-dot {
 	background: var(--t1);
 	color: var(--bg);
 }
 
-.track-step.hidden .track-dot,
-.track-step.answer .track-dot {
+.track-step.is-hidden .track-dot,
+.track-step.is-answer .track-dot {
 	border: 1px solid var(--ln-strong);
 	color: var(--t3);
 }
@@ -2655,12 +2656,17 @@ mark {
 	display: none;
 }
 
-.track-step.current {
-	padding-bottom: 4px;
+.track-step.is-current .track-dot {
+	top: 15px;
 }
 
-.track-step.current::before {
+.track-step:has(+ .is-current)::before {
+	bottom: -15px;
+}
+
+.track-step.is-current::before {
 	top: 39px;
+	bottom: 4px;
 }
 
 .guide-past .guide-step {
@@ -2725,34 +2731,19 @@ mark {
 	color: var(--t2);
 }
 
+.how button:hover {
+	color: var(--t1);
+}
+
 .how button.on {
 	background: var(--sf);
 	color: var(--t1);
-	box-shadow: 0 1px 2px rgba(20, 20, 15, 0.14);
+	box-shadow: 0 0 0 1px light-dark(rgba(28, 28, 24, 0.08), rgba(255, 255, 245, 0.1)), 0 1px 2px light-dark(rgba(28, 28, 24, 0.08), rgba(0, 0, 0, 0.3));
 }
 
 .how [data-tip]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
-}
-
-.guide-panel .choices {
-	flex-direction: column;
-	flex-wrap: nowrap;
-	align-items: stretch;
-	gap: 8px;
-	margin: 14px 0 0;
-}
-
-.guide-panel .choice {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-	height: 44px;
-	padding: 0 14px;
-	border-radius: 10px;
-	font-size: 15px;
-	font-weight: 500;
 }
 
 .guide-panel .choice kbd {
@@ -2762,7 +2753,7 @@ mark {
 	width: 22px;
 	height: 22px;
 	border-radius: 6px;
-	background: var(--hv);
+	background: light-dark(rgba(28, 28, 24, 0.07), rgba(255, 255, 245, 0.1));
 	color: var(--t2);
 	font: 600 12px/1 var(--font);
 }
@@ -2777,7 +2768,7 @@ mark {
 	width: 100%;
 	height: 96px;
 	padding: 12px 46px 12px 14px;
-	border: 1px solid var(--ln-strong);
+	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
 	border-radius: 10px;
 	background: var(--sf);
 	color: var(--t1);
@@ -2797,7 +2788,11 @@ mark {
 	color: light-dark(rgb(176, 176, 169), #6c6c65);
 }
 
-.guide-free:has(textarea:not(:placeholder-shown)) .guide-send:not(:disabled) {
+.guide-send:hover:not(:disabled) {
+	background: var(--hv);
+}
+
+.guide-send[data-ready]:not(:disabled) {
 	color: var(--t1);
 }
 
@@ -2817,6 +2812,11 @@ mark {
 	color: var(--t2);
 }
 
+.guide-acts .guide-act:hover:not(:disabled) {
+	background: var(--hv);
+	color: var(--t1);
+}
+
 .guide-acts .guide-act.quiet {
 	margin-left: auto;
 	font-weight: 400;
@@ -2824,21 +2824,24 @@ mark {
 
 .choices {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-start;
-	gap: 6px;
-	margin: 0 0 4px;
+	flex-direction: column;
+	gap: 8px;
+	margin: 14px 0 0;
 }
 
 .choice {
-	text-align: left;
-	padding: 8px 12px;
-	border: 1px solid var(--ln);
-	border-radius: 9px;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 44px;
+	padding: 0 14px;
+	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
+	border-radius: 10px;
 	background: var(--sf);
 	color: var(--t1);
-	font-size: 13px;
-	line-height: 18px;
+	font-size: 15px;
+	font-weight: 500;
+	text-align: left;
 	transition: border-color var(--fast) ease, background-color var(--fast) ease;
 }
 

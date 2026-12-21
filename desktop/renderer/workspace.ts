@@ -139,6 +139,7 @@ export type Message =
 	| { kind: "draft"; question: string }
 	| { kind: "say"; text: string }
 	| { kind: "guideHow"; how: GuideHow }
+	| { kind: "guideTyped"; text: string }
 	| { kind: "anotherHint" }
 	| { kind: "explain" }
 	| { kind: "stopGuide" }
@@ -238,6 +239,7 @@ export interface Guided {
 	files?: string[];
 	fromAnswer: boolean;
 	how: GuideHow;
+	typed: string;
 	question: string;
 	done: GuideTurn[];
 	shown: { step: GuideHint; said: string | null }[];
@@ -482,7 +484,7 @@ function guideStep(now: Workspace, className: string, guided: Guided, pending: {
 		return { workspace: now };
 	}
 	const turns = [...guided.done, { hint: step.hint, question: step.question, said: pending.said }];
-	const guides = { ...now.guides, [className]: { ...guided, pending, failed: undefined } };
+	const guides = { ...now.guides, [className]: { ...guided, typed: "", pending, failed: undefined } };
 	return {
 		workspace: { ...now, guides, asking: guideAsking(className, pending.said ?? "Another hint"), modes: false, adding: undefined, voice: undefined },
 		requests: [...stopsListening(now), guideRequest(className, guided, move, turns)],
@@ -511,7 +513,7 @@ function guided(now: Workspace, view: GuideView): Step {
 	const shown = current.step !== undefined && current.pending !== undefined ? [...current.shown, { step: current.step, said: current.pending.said }] : current.shown;
 	const next: Guided =
 		view.shown === "hint"
-			? { ...current, how: "choose", done, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
+			? { ...current, typed: "", done, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
 			: { ...current, done, shown, step: undefined, ended: view, pending: undefined, failed: undefined };
 	return { workspace: { ...now, asking: undefined, note, guides: { ...now.guides, [className]: next } }, requests: peeksFor(now, className, [view.shown === "hint" ? view : undefined]) };
 }
@@ -1457,7 +1459,7 @@ function apply(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const aimed = aimedFiles(now, chosen);
-			const started: Guided = { ...(aimed.length === 0 ? {} : { files: aimed.map((file) => file.id) }), fromAnswer: message.fromAnswer === true, how: "choose", question, done: [], shown: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
+			const started: Guided = { ...(aimed.length === 0 ? {} : { files: aimed.map((file) => file.id) }), fromAnswer: message.fromAnswer === true, how: "choose", typed: "", question, done: [], shown: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
 			return {
 				workspace: {
 					...now,
@@ -1488,6 +1490,13 @@ function apply(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			return { workspace: { ...now, guides: { ...now.guides, [chosen]: { ...current, how: message.how } } } };
+		}
+		case "guideTyped": {
+			const current = chosen === undefined ? undefined : now.guides[chosen];
+			if (chosen === undefined || current === undefined || current.typed === message.text) {
+				return { workspace: now };
+			}
+			return { workspace: { ...now, guides: { ...now.guides, [chosen]: { ...current, typed: message.text } } } };
 		}
 		case "anotherHint": {
 			const current = chosen === undefined ? undefined : now.guides[chosen];

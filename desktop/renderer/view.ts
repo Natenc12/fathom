@@ -697,15 +697,15 @@ interface TrackStep {
 
 const lit = (mark: TrackMark): boolean => mark === "done" || mark === "current" || mark === "shown";
 
-function tracker(steps: TrackStep[], trail: boolean, attrs: Readonly<Record<string, string>> = {}): Node {
+function tracker(steps: TrackStep[], trail: boolean): Node {
 	return h(
 		"ol",
-		{ class: "track", ...attrs },
+		{ class: "track" },
 		...steps.map((step, at) => {
 			const next = steps[at + 1];
 			const line = next === undefined ? (trail ? "dashed" : "none") : lit(step.mark) && lit(next.mark) ? "solid" : "dashed";
 			const dot = step.mark === "done" ? icon("check", 12) : h("b", {}, step.label);
-			return h("li", { class: `track-step ${step.mark}`, "data-line": line }, h("span", { class: "track-dot", "aria-hidden": "true" }, dot), step.body);
+			return h("li", { class: `track-step is-${step.mark}`, "data-line": line }, h("span", { class: "track-dot", "aria-hidden": "true" }, dot), step.body);
 		}),
 	);
 }
@@ -719,14 +719,16 @@ function choiceButtons(now: Workspace, className: string, step: GuideHint): Node
 	);
 }
 
-function freeResponse(now: Workspace, className: string): Node {
-	const off = cannotAsk(now, className) ? { disabled: "" } : {};
+function freeResponse(now: Workspace, className: string, guided: Guided): Node {
+	const blocked = cannotAsk(now, className);
+	const off = blocked ? { disabled: "" } : {};
+	const ready = guided.typed.trim() !== "" && !blocked;
 	return withBehaviour(
 		h(
 			"form",
 			{ class: "guide-free" },
-			withBehaviour(h("textarea", { name: "answer", rows: "3", placeholder: "Answer in your own words", "aria-label": "Your answer", ...off }), { keys: { Enter: { submit: true } } }),
-			h("button", { type: "submit", class: "guide-send", "aria-label": "Send your answer", "data-tip": "Send  ↵", ...off }, icon("send", 16)),
+			withBehaviour(h("textarea", { name: "answer", rows: "3", placeholder: "Answer in your own words", "aria-label": "Your answer", ...off }, guided.typed), { input: (text) => ({ kind: "guideTyped", text }), keys: { Enter: { submit: true } } }),
+			h("button", { type: "submit", class: "guide-send", "aria-label": "Send your answer", "data-tip": "Send  ↵", ...(ready ? { "data-ready": "" } : {}), ...off }, icon("send", 16)),
 		),
 		{ submit: (fields) => ({ kind: "say", text: fields["answer"] ?? "" }) },
 	);
@@ -748,7 +750,7 @@ function earlierStep(past: Guided["shown"][number], at: number): TrackStep {
 
 function currentStep(now: Workspace, className: string, guided: Guided, step: GuideHint, asking: boolean): TrackStep {
 	const at = guided.shown.length;
-	const off = asking || cannotAsk(now, className) ? { disabled: "" } : {};
+	const off = cannotAsk(now, className) ? { disabled: "" } : {};
 	return {
 		mark: "current",
 		label: String(at + 1),
@@ -757,13 +759,13 @@ function currentStep(now: Workspace, className: string, guided: Guided, step: Gu
 			{ class: "guide-panel" },
 			h("div", { class: "guide-head" }, h("p", { class: "guide-question" }, step.question), howSwitch(guided)),
 			h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -(at + 1))),
-			guided.how === "choose" ? choiceButtons(now, className, step) : freeResponse(now, className),
+			guided.how === "choose" ? choiceButtons(now, className, step) : freeResponse(now, className, guided),
 			h(
 				"div",
 				{ class: "guide-acts" },
 				press("Give me a hint", { kind: "anotherHint" }, { class: "guide-act", ...off }),
 				triedOnce(guided) && press("Explain it to me", { kind: "explain" }, { class: "guide-act", ...off }),
-				press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...off }),
+				press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) }),
 			),
 		),
 	};
