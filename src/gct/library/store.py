@@ -1076,14 +1076,15 @@ class Library:
                     "INSERT INTO understood_as (message_id, question) VALUES (?, ?)",
                     (message_id, exchange.understood_as),
                 )
-            self._connection.executemany(
-                "INSERT INTO message_files (message_id, ordinal, document_id, filename) "
-                "VALUES (?, ?, ?, ?)",
-                [
-                    (message_id, ordinal, each.document_id, each.filename)
-                    for ordinal, each in enumerate(exchange.picked, start=1)
-                ],
-            )
+            if exchange.picked:
+                self._connection.executemany(
+                    "INSERT INTO message_files (message_id, ordinal, document_id, filename) "
+                    "VALUES (?, ?, ?, ?)",
+                    [
+                        (message_id, ordinal, each.document_id, each.filename)
+                        for ordinal, each in enumerate(exchange.picked, start=1)
+                    ],
+                )
             if exchange.example is not None:
                 self._connection.execute(
                     "INSERT INTO worked_examples (message_id, payload) VALUES (?, ?)",
