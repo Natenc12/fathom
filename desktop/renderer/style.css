@@ -675,6 +675,11 @@ kbd {
 	margin-top: 4px;
 }
 
+/* The row's own 8px top padding is the space above the icons; a bottom margin on the line before it would add to the 40px. */
+.answer > :has(+ .answer-acts:last-child) {
+	margin-bottom: 0;
+}
+
 .answer {
 	font-size: 16px;
 	line-height: 27px;
