@@ -485,8 +485,10 @@ test("not answered: the red line offers Add files that cover it, which opens the
 	assert.equal(cancelled.tab, "ask");
 	assert.doesNotMatch(texts(view(cancelled)), /Choose PDF or PowerPoint files/);
 	const paths = ["/Users/student/Course files/rivers-lab.pdf", "/Users/student/Course files/field-photos.pptx"];
-	assert.deepEqual(run(picking.workspace, { kind: "chose", paths }).requests, [{ call: "importFiles", className: "Hydrology", paths, batch: 1 }]);
-	const reading = run(picking.workspace, ...given.mixedImport.map((progress): Message => ({ kind: "progress", progress }))).workspace;
+	const chosen = run(picking.workspace, { kind: "chose", paths });
+	assert.deepEqual(chosen.requests, [{ call: "importFiles", className: "Hydrology", paths, batch: 1 }]);
+	assert.equal(chosen.workspace.tab, "ask", "choosing files from the refusal keeps the person in the chat, where the + menu's Add files opens the Files screen");
+	const reading = run(chosen.workspace, ...given.mixedImport.map((progress): Message => ({ kind: "progress", progress }))).workspace;
 	assert.equal(reading.tab, "ask");
 	assert.match(texts(only(nodes(view(reading), (each) => each.tag === "article" && texts(each).includes("Not answered")))), /Adding files: 0 of 2 read…Stop adding/);
 	const done = run(reading, ...given.mixedImportEnds.map((progress): Message => ({ kind: "progress", progress })), { kind: "imported", view: given.mixedImportDone }).workspace;
@@ -2378,18 +2380,20 @@ test("asking about specific files (AS-11): picking two files sends both, picking
 	assert.deepEqual(withClass(view(elsewhere), "aim"), []);
 });
 
-test("asking about specific files (AS-11): a refusal while files are picked says the picked file does not cover it, and an unpicked refusal keeps its words", () => {
+test("asking about specific files (AS-11): under the red Not answered line, a refusal while files are picked says the picked file does not cover it, and an unpicked refusal names the class's files (AS-12)", () => {
 	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId });
 	const asking = ask(picked.workspace, "Who first described the water cycle?").workspace;
 	const refused = run(asking, { kind: "asked", view: given.answered(given.refusal) }).workspace;
 	assert.deepEqual(refused.talks[given.hydrology]?.replies[0]?.reply.pickedFiles, ["watershed-notes.pdf"]);
-	assert.equal(texts(only(withClass(view(refused), "heading"))), "The file you picked does not cover this.");
+	assert.equal(texts(only(withClass(view(refused), "not-answered"))), "Not answered");
+	assert.equal(texts(only(withClass(view(refused), "text"))), "The file you picked does not cover this. Nothing in the file you picked matched the question.");
 	const plain = run(ask(inHydrology, "Who first described the water cycle?").workspace, { kind: "asked", view: given.answered(given.refusal) }).workspace;
 	assert.equal(plain.talks[given.hydrology]?.replies[0]?.reply.pickedFiles, undefined);
-	assert.equal(texts(only(withClass(view(plain), "heading"))), given.refusal.heading);
+	assert.equal(texts(only(withClass(view(plain), "text"))), "Your files for this class do not cover this. Nothing in them matched the question.");
 	const two = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "aim", className: given.hydrology, id: slidesId });
 	const both = run(ask(two.workspace, "Who?").workspace, { kind: "asked", view: given.answered(given.refusal) }).workspace;
-	assert.equal(texts(only(withClass(view(both), "heading"))), "The files you picked do not cover this.");
+	assert.equal(texts(only(withClass(view(both), "not-answered"))), "Not answered");
+	assert.equal(texts(only(withClass(view(both), "text"))), "The files you picked do not cover this. Nothing in the files you picked matched the question.");
 });
 
 test("asking about specific files (AS-11): a picked file the class no longer has is not sent", () => {
@@ -2493,7 +2497,7 @@ test("picked files wording (AS-11): the refusal body, the waiting line and the P
 	const one = ask(run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }).workspace, "Who?").workspace;
 	assert.equal(texts(only(withClass(view(one), "waiting"))), "Looking through your 1 file…");
 	const refused = run(one, { kind: "asked", view: given.answered(given.refusal) }).workspace;
-	assert.equal(texts(only(withClass(view(refused), "answer"))).includes("Nothing in the file you picked matched this question."), true);
+	assert.equal(texts(only(withClass(view(refused), "answer"))).includes("Nothing in the file you picked matched the question."), true);
 	assert.equal(texts(view(refused)).includes("for this class matched"), false);
 
 	const solved = run(run(inHydrology, { kind: "aim", className: given.hydrology, id: slidesId }).workspace, { kind: "asked", view: given.answered(given.solvedExample) }).workspace;

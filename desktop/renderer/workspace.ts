@@ -601,10 +601,6 @@ export function refusalReason(reply: SavedReply): string | undefined {
 	return reply.state === "REFUSAL" && picked > 0 ? `${picked === 1 ? "The file you picked does" : "The files you picked do"} not cover this.` : undefined;
 }
 
-export function refusalHeading(reply: SavedReply): string {
-	return refusalReason(reply) ?? reply.heading;
-}
-
 function answered(now: Workspace, asked: AskView): Step {
 	const picked = now.asking?.picked;
 	const view: AskView =
@@ -1474,7 +1470,7 @@ function apply(now: Workspace, message: Message): Step {
 			const { className, batch } = importing;
 			return message.paths.length === 0
 				? { workspace: { ...now, importing: undefined } }
-				: { workspace: { ...now, tab: "files" }, requests: [{ call: "importFiles", className, paths: message.paths, batch }] };
+				: { workspace: { ...now, tab: now.addedFrom?.batch === batch ? now.tab : "files" }, requests: [{ call: "importFiles", className, paths: message.paths, batch }] };
 		}
 		case "guideStart": {
 			const question = message.question.trim();
