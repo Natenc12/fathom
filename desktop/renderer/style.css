@@ -784,8 +784,7 @@ kbd {
 	display: inline-block;
 }
 
-.cite,
-.src-tag {
+.cite {
 	position: relative;
 	display: inline-grid;
 	place-items: center;
@@ -815,8 +814,7 @@ kbd {
 	background: color-mix(in srgb, var(--tag-text) 18%, transparent);
 }
 
-.cite[aria-pressed="true"],
-.source-card[aria-pressed="true"] .src-tag {
+.cite[aria-pressed="true"] {
 	background: var(--tag-on-bg);
 	color: var(--tag-on-text);
 	font-weight: 600;
@@ -1020,14 +1018,13 @@ kbd {
 }
 
 .source-card:hover {
-	border-color: var(--ln-strong);
+	border-color: color-mix(in srgb, var(--ac) 40%, var(--ln));
 	transform: translateY(var(--lift-small));
 	box-shadow: 0 4px 12px -6px rgba(20, 20, 15, 0.25);
 }
 
 .source-card[aria-pressed="true"] {
-	border-color: transparent;
-	background: light-dark(rgba(28, 28, 24, 0.07), rgba(255, 255, 245, 0.09));
+	border-color: var(--ac);
 }
 
 .source-card .label b {
