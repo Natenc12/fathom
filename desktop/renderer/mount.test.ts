@@ -265,7 +265,7 @@ test("copy (goal): the Copy button keeps the cursor while it says Copied, and go
 	const open = started();
 	open.dispatch({ kind: "asked", view: given.answered(given.grounded) });
 	const copyButton = (): FakeElement => {
-		const found = open.root.querySelectorAll("button").find((each) => each.getAttribute("aria-label") === "Copy answer");
+		const found = open.root.querySelectorAll("button").find((each) => each.getAttribute("aria-label") === "Copy" || each.getAttribute("aria-label") === "Copied");
 		assert.ok(found);
 		return found;
 	};
@@ -273,11 +273,11 @@ test("copy (goal): the Copy button keeps the cursor while it says Copied, and go
 	open.dispatch({ kind: "copy", reply: 0 });
 	assert.equal(open.sent.at(-1)?.call, "copy");
 	open.dispatch({ kind: "copied", reply: 0, ok: true });
-	assert.equal(copyButton().textContent, "Copied");
+	assert.equal(copyButton().getAttribute("aria-label"), "Copied");
 	assert.equal(focused(open.root), copyButton());
 	assert.deepEqual(open.timers.map((each) => each.ms), [1600]);
 	open.timers[0]?.run();
-	assert.equal(copyButton().textContent, "Copy");
+	assert.equal(copyButton().getAttribute("aria-label"), "Copy");
 
 	open.dispatch({ kind: "copied", reply: 0, ok: false });
 	assert.equal(open.timers.length, 1);

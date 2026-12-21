@@ -29,13 +29,13 @@ In the app you can:
 - keep each class's files on its Files screen;
 - answer the questions due today on the Review tab, and see how each class is doing;
 - open the Map tab for the course map: the topics of your files, in course order, with the pages that cover each;
-- under each answer, press Add to Review to add a question about it to Review, or Where this sits to see its topic on the map;
-- under each answer, press Guide me through this for hints first and the full answer on request;
+- point at an answer, or tab into it, to show its small icon buttons and when the question was asked; the icons are Copy, Add to Review (adds a question about it to Review), Where this sits (shows its topic on the map) and Guide me through this;
+- press Guide me through this under an answer for hints first and the full answer on request;
 - ask in one of four modes: Answer now (the default, a cited answer from your files), Guide me (hints first, full answer on request), Worked example (a step-by-step solved problem from your files), or Quiz me (questions checked against your pages);
 - under a worked example, press Practice problem for a problem Claude makes up. It is always labelled "Made up by Claude, not from your files".
 - open the page or slide a citation number points to, with the passage marked;
 - see each class's saved chats in the sidebar, newest first, and start a new one with + beside the class;
-- copy an answer with its sources, using the Copy button;
+- copy an answer with its sources, using the Copy icon under it;
 - press Cmd-K to search classes, chats and actions, or to ask a typed question;
 - switch between the light and dark look from Cmd-K, or follow the Mac's setting;
 - ask by voice with the microphone button. Voice works only in the built app, and the first press asks for microphone and speech recognition permission. Recognition runs on the Mac and never falls back to a server.

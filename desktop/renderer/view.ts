@@ -1,5 +1,5 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { addedLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
+import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalHeading, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
@@ -67,7 +67,6 @@ const icons = {
 	folder: "M2 4.5h4l1.5 1.5H14v6.5H2z",
 	map: "M8 3v3M8 10v3M3.5 8h9M8 5.2a1.4 1.4 0 1 0 0 .01M3 8a1.2 1.2 0 1 0 0 .01M13 8a1.2 1.2 0 1 0 0 .01M8 11a1.4 1.4 0 1 0 0 .01",
 	link: "M6.5 9.5l3-3M5 7.5 3.8 8.7a2.1 2.1 0 0 0 3 3L8 10.5M11 8.5l1.2-1.2a2.1 2.1 0 0 0-3-3L8 5.5",
-	pin: "M8 14s4.5-3.9 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 10.1 8 14 8 14zM8 8.3a1.6 1.6 0 1 0 0-3.2 1.6 1.6 0 0 0 0 3.2z",
 	page: "M4 2h5l3 3v9H4zM9 2v3h3",
 	files: "M13.3 4.7h-2a1.3 1.3 0 0 1-1.3-1.3V1.3M6 12a1.3 1.3 0 0 1-1.3-1.3V2.7A1.3 1.3 0 0 1 6 1.3h4.7l2.6 2.7v6.7A1.3 1.3 0 0 1 12 12zM2 5.1v8.5a1.1 1.1 0 0 0 1.1 1.1h6.5",
 	guide: "M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M12 4l-2 2M6 10l-2 2",
@@ -78,7 +77,6 @@ const icons = {
 	check: "M3.5 8.5l3 3 6-7",
 	close: "M4 4l8 8M12 4l-8 8",
 	sidebar: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3zM6.5 3v10",
-	copy: "M5.5 5.5h7v7h-7zM3.5 10.5v-7h7",
 	warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.2v.1",
 	review: "M3 8a5 5 0 0 1 9-3M13 3v3h-3M13 8a5 5 0 0 1-9 3M3 13v-3h3",
 	more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
@@ -358,12 +356,16 @@ function linked(now: Workspace, className: string, paragraph: string, citations:
 	});
 }
 
+function copiedNow(now: Workspace, className: string, index: number): boolean {
+	return now.copied?.className === className && now.copied.conversation === talkOf(now, className).conversation && now.copied.reply === index;
+}
+
 function copyButton(now: Workspace, className: string, index: number, reply: SavedReply): Child {
 	if (!copyable(reply)) {
 		return false;
 	}
-	const done = now.copied?.className === className && now.copied.conversation === talkOf(now, className).conversation && now.copied.reply === index;
-	return press(done ? "Copied" : "Copy", { kind: "copy", reply: index }, { "aria-label": "Copy answer" }, icon(done ? "check" : "copy", 13), done ? "Copied" : "Copy");
+	const done = copiedNow(now, className, index);
+	return actButton(done ? "Copied" : "Copy", { kind: "copy", reply: index }, done ? "check" : "copy");
 }
 
 function reviewButton(now: Workspace, className: string, reply: SavedReply): Child {
@@ -372,27 +374,63 @@ function reviewButton(now: Workspace, className: string, reply: SavedReply): Chi
 		return false;
 	}
 	const line = now.review.adds[cited.passageId];
-	return press(
-		line ?? "Add to Review",
-		{ kind: "review", message: { kind: "add", className, passageId: cited.passageId } },
-		{ "aria-label": "Add a question about this answer to Review", ...(line === undefined ? {} : { "data-state": line === addedLine ? "added" : "note" }) },
-		icon(line === addedLine ? "check" : "review", 13),
-		line ?? "Add to Review",
-	);
+	const settled = line === addedLine || line === alreadyLine;
+	const failed = line !== undefined && !settled && line !== addingLine;
+	return actButton(line ?? "Add to Review", { kind: "review", message: { kind: "add", className, passageId: cited.passageId } }, settled ? "check" : failed ? "warning" : "review", failed ? { "data-state": "failed" } : {});
 }
 
 function sitsButton(now: Workspace, className: string, index: number, reply: SavedReply): Child {
-	const placed = sitsAt(now, className, reply);
-	return placed !== undefined && press("Where this sits", { kind: "sits", reply: index }, { "aria-label": `Where this sits: ${placed.topic.title}`, "data-tip": `Show ${placed.topic.title} on the map` }, icon("pin", 13), "Where this sits");
+	return sitsAt(now, className, reply) !== undefined && actButton("Where this sits", { kind: "sits", reply: index }, "pin");
 }
 
 function guideButton(now: Workspace, className: string, reply: SavedReply): Child {
-	return copyable(reply) && press("Guide me through this", { kind: "guideStart", question: reply.understoodAs ?? reply.question, fromAnswer: true }, { class: "guide-through", "aria-label": "Guide me through this question", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("guide", 13), "Guide me through this");
+	return copyable(reply) && actButton("Guide me through this", { kind: "guideStart", question: reply.understoodAs ?? reply.question, fromAnswer: true }, "guide", cannotAsk(now, className) ? { disabled: "" } : {});
+}
+
+const actGlyphs = {
+	copy: [h("rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" }), h("path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" })],
+	review: [h("path", { d: "M8 12h8" }), h("path", { d: "M12 8v8" }), h("circle", { cx: "12", cy: "12", r: "10" })],
+	check: [h("path", { d: "M20 6 9 17l-5-5" })],
+	warning: [h("path", { d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" }), h("path", { d: "M12 9v4" }), h("path", { d: "M12 17h.01" })],
+	pin: [h("path", { d: "M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" }), h("path", { d: "M15 5.764v15" }), h("path", { d: "M9 3.236v15" })],
+	guide: [h("path", { d: "m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" }), h("circle", { cx: "12", cy: "12", r: "10" })],
+} as const;
+
+function actButton(name: string, click: Message, glyph: keyof typeof actGlyphs, attrs: Readonly<Record<string, string>> = {}): Node {
+	const drawing = h("svg", { viewBox: "0 0 24 24", width: "14", height: "14", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" }, ...actGlyphs[glyph]);
+	return press(name, click, { "aria-label": name, "data-tip": name, "data-tip-above": "", ...attrs }, drawing);
+}
+
+export function askedWords(iso: string, now: Workspace): string {
+	const then = Date.parse(iso);
+	if (now.clock === undefined || Number.isNaN(then)) {
+		return "";
+	}
+	const minutes = Math.max(0, Math.floor((now.clock.at - then) / 60_000));
+	if (minutes < 1) {
+		return "Just now";
+	}
+	if (minutes < 60) {
+		return `${String(minutes)} ${minutes === 1 ? "minute" : "minutes"} ago`;
+	}
+	const day = (at: number): number => {
+		const date = new Date(at);
+		return Math.round(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() / 86_400_000);
+	};
+	const calendarDays = day(now.clock.at) - day(then);
+	if (calendarDays < 1) {
+		const hours = Math.floor(minutes / 60);
+		return `${String(hours)} ${hours === 1 ? "hour" : "hours"} ago`;
+	}
+	return calendarDays === 1 ? "Yesterday" : new Date(then).toLocaleDateString("en-US", { month: "short", day: "numeric", ...(new Date(then).getFullYear() === new Date(now.clock.at).getFullYear() ? {} : { year: "numeric" }) });
 }
 
 function actsRow(now: Workspace, className: string, index: number, reply: SavedReply): Child {
 	const buttons = [copyButton(now, className, index, reply), reviewButton(now, className, reply), sitsButton(now, className, index, reply), guideButton(now, className, reply)];
-	return buttons.some((each) => each !== false) && h("div", { class: "acts", "aria-live": "polite" }, ...buttons);
+	const asked = askedWords(reply.askedAt, now);
+	const cited = reply.citations[0];
+	const announced = copiedNow(now, className, index) ? "Copied" : cited === undefined ? "" : (now.review.adds[cited.passageId] ?? "");
+	return buttons.some((each) => each !== false) && h("div", { class: "answer-acts" }, ...buttons, asked !== "" && h("span", { class: "asked-at" }, asked), h("span", { class: "sr-only", role: "status", "aria-live": "polite" }, announced));
 }
 
 function worked(now: Workspace, className: string, part: ExamplePart, reply: SavedReply, index: number, kind: string): Node[] {

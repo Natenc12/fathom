@@ -2849,17 +2849,12 @@ mark {
 	opacity: 0.6;
 }
 
-.guide-through {
-	font-size: 12px;
-}
-
 .acts .guide-act.quiet {
 	margin-left: auto;
 }
 
 .guide-acts .guide-act:disabled,
-.acts .guide-act:disabled,
-.acts .guide-through:disabled {
+.acts .guide-act:disabled {
 	opacity: 0.5;
 }
 
@@ -3853,4 +3848,80 @@ button.page-tile:hover {
 
 .worked .acts {
 	padding: 0 14px 12px;
+}
+
+.answer-acts {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	box-sizing: border-box;
+	height: 36px;
+	margin: 0;
+	padding: 8px 0 4px;
+	opacity: 0;
+	transition: opacity var(--fast) ease;
+}
+
+.reply:hover .answer-acts,
+.answer-acts:focus-within,
+.answer-acts:has([data-state="failed"]) {
+	opacity: 1;
+}
+
+.answer-acts button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border-radius: 6px;
+	color: var(--t2);
+}
+
+.answer-acts button:hover:not(:disabled) {
+	background: light-dark(rgba(28, 28, 24, 0.06), rgba(255, 255, 245, 0.06));
+}
+
+[data-tip-above]::after {
+	top: auto;
+	bottom: calc(100% + 6px);
+	height: 26px;
+	padding: 0 8px;
+	border-radius: 6px;
+	background: rgb(84, 84, 79);
+	color: #fff;
+	font-size: 12px;
+	font-weight: 400;
+	line-height: 26px;
+}
+
+[data-tip-above]:hover:not(:disabled)::after,
+[data-tip-above]:focus-visible::after {
+	transition-delay: 0ms;
+}
+
+.answer-acts [data-tip-above]::after {
+	left: 0;
+	transform: none;
+}
+
+.answer-acts [data-state="failed"] {
+	color: var(--wa);
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.asked-at {
+	margin-left: 8px;
+	font-size: 11px;
+	color: var(--t3);
+	white-space: nowrap;
 }

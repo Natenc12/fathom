@@ -32,6 +32,10 @@ function only(found: Node[]): Node {
 	return first;
 }
 
+function actionIcon(node: Node, label: string): Node {
+	return only(nodes(node, (each) => each.tag === "button" && each.attrs["aria-label"] === label));
+}
+
 function button(node: Node, words: string): Node {
 	return only(nodes(node, (each) => each.tag === "button" && texts(each).startsWith(words)));
 }
@@ -222,16 +226,18 @@ test("Home (brief): shows the due count and one Review button that opens the cla
 
 test("an answer adds a question to Review: the button asks once, then says added or already there", () => {
 	const answered = run(run(loaded, { kind: "pick", className: given.hydrology }).workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace;
-	const add = button(view(answered), "Add to Review");
+	const add = actionIcon(view(answered), "Add to Review");
 	const adding = run(answered, clicked(add));
 	assert.deepEqual(adding.requests, [{ call: "addReview", className: given.hydrology, passageId: given.notesPage3.passageId }]);
-	assert.equal(texts(button(view(adding.workspace), "Adding to Review")), "Adding to Review…");
-	assert.deepEqual(run(adding.workspace, clicked(button(view(adding.workspace), "Adding to Review"))).requests, []);
+	assert.equal(actionIcon(view(adding.workspace), "Adding to Review…").attrs["data-tip"], "Adding to Review…");
+	assert.deepEqual(run(adding.workspace, clicked(actionIcon(view(adding.workspace), "Adding to Review…"))).requests, []);
 	const added = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: true } } });
-	assert.equal(texts(button(view(added.workspace), "Added to Review")), "Added to Review");
+	assert.equal(actionIcon(view(added.workspace), "Added to Review").attrs["data-state"], undefined);
 	assert.deepEqual(added.requests, [{ call: "reviewOverview" }]);
 	const already = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: false } } });
-	assert.equal(texts(button(view(already.workspace), "Already in Review")), "Already in Review");
+	assert.equal(actionIcon(view(already.workspace), "Already in Review").attrs["data-state"], undefined);
+	const failed = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "problem", message: "Review could not be reached." } } });
+	assert.equal(actionIcon(view(failed.workspace), "Review could not be reached.").attrs["data-state"], "failed");
 });
 
 test("a class with no questions yet explains Review and starts one; a failed start offers Try again", () => {
