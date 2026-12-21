@@ -241,7 +241,7 @@ export interface Guided {
 export interface Said {
 	reply: SavedReply;
 	unsaved: string | null;
-	sourcesOpen?: true;
+	sourcesOpen?: boolean;
 }
 
 export interface Talk {
@@ -1259,7 +1259,7 @@ function foldedSources(now: Workspace, className: string, reply: number, open: b
 	if (said === undefined || (said.sourcesOpen === true) === open) {
 		return now;
 	}
-	const changed: Said = open ? { ...said, sourcesOpen: true } : { reply: said.reply, unsaved: said.unsaved };
+	const changed: Said = { ...said, sourcesOpen: open };
 	const replies = talk.replies.map((each, at) => (at === reply ? changed : each));
 	return { ...now, talks: { ...now.talks, [className]: { ...talk, replies } } };
 }

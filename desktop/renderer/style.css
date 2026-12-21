@@ -952,7 +952,7 @@ kbd {
 	font-variant-numeric: tabular-nums;
 }
 
-.source-pill[aria-pressed="true"] .tag {
+.source-pill[aria-pressed="true"] .pill-tag {
 	background: light-dark(#d6d6d0, #4a4a46);
 	color: var(--t1);
 	font-weight: 600;

@@ -1179,7 +1179,7 @@ test("practice problem (brief, prototype): it is a dashed Try one more card mark
 	assert.equal(texts(only(withClass(shown, "exh"))), "Try one moreMade up by Claude, not from your files · no page to check it against");
 	assert.ok(only(withClass(shown, "worked")).attrs["class"]?.includes("made-up"));
 	assert.equal(cites(shown).length, 0);
-	assert.equal(withClass(shown, "sources").length, 0);
+	assert.equal(withClass(shown, "sources-fold").length, 0);
 	assert.equal(withClass(shown, "practice-button").length, 0);
 	assert.equal(withClass(shown, "question").length, 0);
 	assert.deepEqual(withClass(shown, "stp").map((each) => each.attrs["class"]), ["stp dn", "stp lk", "stp lk"]);
