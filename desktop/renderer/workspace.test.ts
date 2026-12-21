@@ -699,7 +699,7 @@ test("history (vision 6): a class with no saved chats says so and still offers a
 	assert.equal(texts(only(withClass(view(refused), "trouble"))), message);
 });
 
-test("reopen (vision 6): choosing a saved chat opens it by class and number, then shows its replies in saved order with their rewrites, refusals, attribution and citations, and asks nothing again", () => {
+test("reopen (vision 6): choosing a saved chat opens it by class and number, then shows its replies in saved order with their refusals and citations and no rewrite or model line, and asks nothing again", () => {
 	const opening = reopen(listedHydrology, 1);
 	assert.deepEqual(opening.requests, [{ call: "showConversation", className: given.hydrology, conversation: 1, ticket: 2 }]);
 	const waiting = view(opening.workspace);
@@ -1312,7 +1312,7 @@ test("Guide me through this: under every answer it starts a guided session on th
 	assert.deepEqual(run(answered, clicked(guideButton)).requests, [{ call: "guide", className: given.hydrology, question: "What is base flow?", move: "next", turns: [] }]);
 });
 
-test("Guide me through this: a partly answered reply no longer shows how the question was understood, yet the guided session still starts on that reading", () => {
+test("Guide me through this: a partly answered reply hides how the question was understood, yet the guided session starts on that reading", () => {
 	const answered = afterAnswers(given.partial);
 	assert.ok(given.partial.understoodAs !== null);
 	assert.doesNotMatch(texts(view(answered)), /Understood as/);
