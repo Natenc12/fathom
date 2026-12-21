@@ -1256,8 +1256,78 @@ kbd {
 	margin-top: 8px;
 }
 
+.lead {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	margin-left: -6px;
+}
+
+.plus,
 .mode {
 	position: relative;
+}
+
+.plus-button {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 8px;
+	color: var(--t2);
+	transition: background-color var(--fast) ease, color var(--fast) ease;
+}
+
+.plus-button:hover,
+.plus-button[aria-expanded="true"] {
+	background: var(--hv);
+	color: var(--t1);
+}
+
+.menu-item:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.aims {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 8px;
+}
+
+.aim {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	max-width: 100%;
+	height: 26px;
+	padding: 0 4px 0 8px;
+	border-radius: 8px;
+	background: var(--s2);
+	color: var(--t2);
+	font-size: 12.5px;
+}
+
+.aim-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.aim-x {
+	display: grid;
+	flex: none;
+	place-items: center;
+	width: 18px;
+	height: 18px;
+	border-radius: 5px;
+	color: var(--t3);
+}
+
+.aim-x:hover {
+	background: var(--hv);
+	color: var(--t1);
 }
 
 .mode-button {

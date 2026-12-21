@@ -1012,6 +1012,41 @@ def test_a_guide_step_for_something_the_files_do_not_cover_is_a_refusal_with_its
     assert step["gaps"] == ["Who won the cup?"]
 
 
+def test_a_guide_step_and_an_ask_limited_to_picked_files_search_only_those_files(
+    start, course: tuple[Path, Path]
+):
+    """AS-11: files picked in the + menu limit Guide me and Answer now to those files."""
+    pdf, pptx = course
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+    result(helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])[1])
+    listed = result(helper.request("list")[1])
+    classes = listed["classes"]
+    assert isinstance(classes, list)
+    files = {each["filename"]: each["id"] for each in classes[0]["files"]}
+
+    def guided(picked: str) -> dict[str, object]:
+        return result(
+            helper.request(
+                "guide",
+                **HYDROLOGY,
+                question="What is base flow?",
+                move="next",
+                turns=[],
+                files=[files[picked]],
+            )[1]
+        )
+
+    covered = guided(pdf.name)
+    assert covered["shown"] == "hint"
+    assert {each["file"] for each in covered["citations"]} == {pdf.name}  # type: ignore[attr-defined, union-attr]
+    assert guided(pptx.name)["shown"] == "refusal"
+    unknown = helper.request(
+        "ask", **HYDROLOGY, question="What is base flow?", conversation=None, files=["nope"]
+    )[1]
+    assert unknown["ok"] is False
+
+
 @pytest.mark.parametrize(
     "fields",
     [

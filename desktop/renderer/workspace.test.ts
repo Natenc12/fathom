@@ -2114,3 +2114,105 @@ test("sources line (AS-08): an answer with no sources, such as a refusal or a pr
 	assert.deepEqual(withClass(view(afterAnswers(given.refusal)), "sources-fold"), []);
 	assert.deepEqual(withClass(view(afterAnswers(given.practiceProblem)), "sources-fold"), []);
 });
+
+const notesId = "d-1c0a";
+const slidesId = "d-9f42";
+
+function plusMenu(now: Workspace): Node {
+	const opened = run(now, clicked(labelled(view(now), "Add or choose files"))).workspace;
+	return only(withClass(view(opened), "menu"));
+}
+
+test("the + menu (AS-11): it sits before the mode button and offers Add files, then Ask about specific files with the class's real file count", () => {
+	const row = only(withClass(view(inHydrology), "lead"));
+	assert.deepEqual(
+		row.children.map((child) => (typeof child === "string" ? child : child.attrs["class"])),
+		["plus", "mode"],
+	);
+	const items = withClass(plusMenu(inHydrology), "menu-item").map(texts);
+	assert.deepEqual(items, ["Add filesPDF or PowerPoint, saved to Hydrology", "Ask about specific filesPick from your 2 files in Hydrology"]);
+});
+
+test("the + menu (AS-11): Add files opens the same file picker as the Files screen, and the menu closes", () => {
+	const menu = run(inHydrology, clicked(labelled(view(inHydrology), "Add or choose files")));
+	const add = clicked(button(only(withClass(view(menu.workspace), "menu")), "Add filesPDF or PowerPoint, saved to Hydrology"));
+	const added = run(menu.workspace, add);
+	assert.deepEqual(added.requests, [{ call: "chooseFiles" }]);
+	assert.equal(added.workspace.adding, undefined);
+	assert.deepEqual(added.requests, addFiles(inHydrology).requests);
+});
+
+test("asking about specific files (AS-11): a picked file shows as a tag above the question, the ask names only that file, and the tag's x goes back to all files", () => {
+	const listing = run(inHydrology, { kind: "adding", open: "files" }).workspace;
+	assert.deepEqual(withClass(only(withClass(view(listing), "menu")), "menu-item").map(texts), ["watershed-notes.pdf12 pages", "groundwater-week-5.pptx18 slides"]);
+	const picked = run(listing, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const tag = only(withClass(view(picked), "aim"));
+	assert.equal(texts(tag), "watershed-notes.pdf");
+
+	const scoped = ask(picked, "What is base flow?");
+	assert.deepEqual(scoped.requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null, files: [notesId] }]);
+
+	const cleared = run(picked, clicked(only(withClass(tag, "aim-x")))).workspace;
+	assert.deepEqual(withClass(view(cleared), "aim"), []);
+	assert.deepEqual(ask(cleared, "What is base flow?").requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null }]);
+});
+
+test("asking about specific files (AS-11): picking two files sends both, picking one again takes it off, and another class keeps its own picks", () => {
+	const both = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "aim", className: given.hydrology, id: slidesId }).workspace;
+	assert.deepEqual(ask(both, "Why?").requests, [{ call: "ask", className: given.hydrology, question: "Why?", conversation: null, files: [notesId, slidesId] }]);
+	const one = run(both, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	assert.deepEqual(withClass(view(one), "aim").map(texts), ["groundwater-week-5.pptx"]);
+	const elsewhere = pick(one, given.cellBiology).workspace;
+	assert.deepEqual(withClass(view(elsewhere), "aim"), []);
+});
+
+test("asking about specific files (AS-11): a refusal while files are picked says the picked file does not cover it, and an unpicked refusal keeps its words", () => {
+	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId });
+	const asking = ask(picked.workspace, "Who first described the water cycle?").workspace;
+	const refused = run(asking, { kind: "asked", view: given.answered(given.refusal) }).workspace;
+	assert.deepEqual(refused.talks[given.hydrology]?.replies[0]?.reply.pickedFiles, ["watershed-notes.pdf"]);
+	assert.equal(texts(only(withClass(view(refused), "heading"))), "not answered, because the file you picked does not cover it.");
+	const plain = run(ask(inHydrology, "Who first described the water cycle?").workspace, { kind: "asked", view: given.answered(given.refusal) }).workspace;
+	assert.equal(plain.talks[given.hydrology]?.replies[0]?.reply.pickedFiles, undefined);
+	assert.equal(texts(only(withClass(view(plain), "heading"))), given.refusal.heading);
+	const two = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "aim", className: given.hydrology, id: slidesId });
+	const both = run(ask(two.workspace, "Who?").workspace, { kind: "asked", view: given.answered(given.refusal) }).workspace;
+	assert.equal(texts(only(withClass(view(both), "heading"))), "not answered, because the files you picked do not cover it.");
+});
+
+test("asking about specific files (AS-11): a picked file the class no longer has is not sent", () => {
+	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: "d-gone" }).workspace;
+	assert.deepEqual(ask(picked, "Why?").requests, [{ call: "ask", className: given.hydrology, question: "Why?", conversation: null }]);
+});
+
+test("asking about specific files (AS-11): a pick survives changing modes, opening another chat and coming back, and Guide me's steps search only the picked files", () => {
+	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const guiding = run(picked, { kind: "mode", mode: "guide" }).workspace;
+	assert.deepEqual(withClass(view(guiding), "aim").map(texts), ["watershed-notes.pdf"]);
+	const started = run(guiding, { kind: "guideStart", question: "What is base flow?" });
+	assert.deepEqual(started.requests, [{ call: "guide", className: given.hydrology, question: "What is base flow?", move: "next", turns: [], files: [notesId] }]);
+
+	const example = run(picked, { kind: "mode", mode: "example" }).workspace;
+	assert.deepEqual(ask(example, "sediment").requests, [{ call: "ask", className: given.hydrology, question: "sediment", conversation: null, mode: "example", files: [notesId] }]);
+
+	const away = run(picked, { kind: "fresh", className: given.hydrology }, { kind: "tab", tab: "files" }, { kind: "tab", tab: "ask" }).workspace;
+	assert.deepEqual(withClass(view(away), "aim").map(texts), ["watershed-notes.pdf"]);
+	assert.deepEqual(ask(away, "Why?").requests, [{ call: "ask", className: given.hydrology, question: "Why?", conversation: null, files: [notesId] }]);
+});
+
+test("asking about specific files (AS-11): while Guide me runs its tags show the files it is locked to, cannot be removed, and the file list is locked", () => {
+	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "mode", mode: "guide" }).workspace;
+	const guiding = run(picked, { kind: "guideStart", question: "What is base flow?" }).workspace;
+	const tag = only(withClass(view(guiding), "aim"));
+	assert.equal(texts(tag), "watershed-notes.pdf");
+	assert.deepEqual(withClass(tag, "aim-x"), []);
+	assert.equal(button(plusMenu(guiding), "Ask about specific filesLocked while you are being guided").attrs["disabled"], "");
+	const unscoped = run(inHydrology, { kind: "mode", mode: "guide" }, { kind: "guideStart", question: "What is base flow?" }).workspace;
+	assert.deepEqual(withClass(view(unscoped), "aim"), []);
+});
+
+test("asking about specific files (AS-11): picking files is allowed in Guide me", () => {
+	const guiding = run(inHydrology, { kind: "mode", mode: "guide" }).workspace;
+	const item = button(plusMenu(guiding), "Ask about specific filesPick from your 2 files in Hydrology");
+	assert.equal(item.attrs["disabled"], undefined);
+});

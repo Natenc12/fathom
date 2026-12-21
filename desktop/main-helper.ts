@@ -821,9 +821,10 @@ export class LibraryCalls {
 		conversation: number | null,
 		onStage: (stage: AskStage) => void = () => undefined,
 		mode?: ExampleMode,
+		files?: string[],
 	): Promise<AskView> {
 		return askView(
-			await this.#helper.request({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }) }, (progress) => {
+			await this.#helper.request({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }) }, (progress) => {
 				const stage = askStage(progress);
 				if (stage !== undefined) {
 					onStage(stage);
@@ -846,10 +847,11 @@ export class LibraryCalls {
 		move: GuideMove,
 		turns: GuideTurn[],
 		onStage: (stage: AskStage) => void = () => undefined,
+		files?: string[],
 	): Promise<GuideView> {
 		const turnsAsked = turns.map(({ hint, question: asked, said }) => ({ hint, question: asked, said }));
 		return guideView(
-			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked }, (progress) => {
+			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }) }, (progress) => {
 				const stage = askStage(progress);
 				if (stage !== undefined) {
 					onStage(stage);

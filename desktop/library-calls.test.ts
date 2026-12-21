@@ -432,6 +432,7 @@ test("the preload gives the page only the thirty-seven named calls, each on its 
 	await bridge["listConversations"]?.("Hydrology");
 	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
 	await bridge["ask"]?.("Hydrology", "sediment loss", 1, "example");
+	await bridge["ask"]?.("Hydrology", "base flow", null, undefined, ["d1"]);
 	await bridge["checkAnswer"]?.("Hydrology", 1, 2, "0.2 million");
 	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", []);
 	await bridge["showConversation"]?.("Hydrology", 1);
@@ -467,6 +468,7 @@ test("the preload gives the page only the thirty-seven named calls, each on its 
 		["tutor:list-conversations", "Hydrology"],
 		["tutor:ask", "Hydrology", "What is base flow?", null],
 		["tutor:ask", "Hydrology", "sediment loss", 1, "example"],
+		["tutor:ask", "Hydrology", "base flow", null, null, ["d1"]],
 		["tutor:check-answer", "Hydrology", 1, 2, "0.2 million"],
 		["tutor:guide", "Hydrology", "What is base flow?", "next", []],
 		["tutor:show-conversation", "Hydrology", 1],
@@ -1242,4 +1244,34 @@ test("moving a chat back passes the original number as want only when asked, a w
 	const refused = calls.renameFile("Hydrology", "d1", "x.pdf");
 	helper.answer(3, false, null, "A file is already called x.pdf.");
 	assert.deepEqual(await refused, { shown: "problem", message: "A file is already called x.pdf." });
+});
+
+test("asking about picked files (AS-11): the file IDs go to the helper as files, a question with none sends no files field, and a file list that is not text is refused", async () => {
+	const helper = new StandInHelper({ stopped: stoppedWorking });
+	const from = (url: string): PageEvent => ({ senderFrame: { url }, sender: { isDestroyed: () => false, send: () => undefined } });
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (choice: LookChoice): LookView => ({ choice, shown: "dark" }) }, { start: () => Promise.resolve(), stop: () => Promise.resolve() });
+	const ask = calls[channels.ask];
+	assert.ok(ask);
+
+	void ask(from("tutor://app/"), "Hydrology", "What is base flow?", null, null, ["d-1c0a"]);
+	void ask(from("tutor://app/"), "Hydrology", "sediment loss", 1, "example", ["d-1c0a", "d-9f42"]);
+	void ask(from("tutor://app/"), "Hydrology", "What is base flow?", null);
+	await settled();
+	await assert.rejects(ask(from("tutor://app/"), "Hydrology", "What is base flow?", null, null, [7]), /needs/);
+
+	assert.deepEqual(
+		helper.sent.map((each) => each.fields),
+		[
+			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null, files: ["d-1c0a"] },
+			{ op: "ask", class: "Hydrology", question: "sediment loss", conversation: 1, mode: "example", files: ["d-1c0a", "d-9f42"] },
+			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
+		],
+	);
+
+	const guide = calls[channels.guide];
+	assert.ok(guide);
+	void guide(from("tutor://app/"), "Hydrology", "What is base flow?", "next", [], ["d-1c0a"]);
+	await settled();
+	assert.deepEqual(helper.sent.at(-1)?.fields, { op: "guide", class: "Hydrology", question: "What is base flow?", move: "next", turns: [], files: ["d-1c0a"] });
+	await assert.rejects(guide(from("tutor://app/"), "Hydrology", "What is base flow?", "next", [], [7]), /needs/);
 });

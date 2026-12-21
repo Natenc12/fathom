@@ -219,8 +219,12 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className)
 				? library.listConversations(className)
 				: refused("Listing conversations needs a class name."),
-		[channels.ask]: (event, className, question, conversation, mode) =>
-			isText(className) && isText(question) && (conversation === null || isConversation(conversation)) && (mode === undefined || mode === "example" || mode === "practice")
+		[channels.ask]: (event, className, question, conversation, mode, files) =>
+			isText(className) &&
+			isText(question) &&
+			(conversation === null || isConversation(conversation)) &&
+			(mode === undefined || mode === null || mode === "example" || mode === "practice") &&
+			(files === undefined || (Array.isArray(files) && files.every(isText)))
 				? library.ask(
 						className,
 						question,
@@ -230,21 +234,29 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 								event.sender.send(channels.askStage, stage);
 							}
 						},
-						mode,
+						mode ?? undefined,
+						files,
 					)
-				: refused("A question needs a class name, the question, a conversation number or null, and optionally the mode example or practice."),
+				: refused("A question needs a class name, the question, a conversation number or null, and optionally the mode example or practice and a list of file IDs."),
 		[channels.checkAnswer]: (_event, className, conversation, reply, answer) =>
 			isText(className) && isConversation(conversation) && isConversation(reply) && isText(answer)
 				? library.checkAnswer(className, conversation, reply, answer)
 				: refused("Checking an answer needs a class name, a conversation, a reply number and the answer as text."),
-		[channels.guide]: (event, className, question, move, turns) =>
-			isText(className) && isText(question) && isGuideMove(move) && isGuideTurns(turns)
-				? library.guide(className, question, move, turns, (stage) => {
-						if (!event.sender.isDestroyed()) {
-							event.sender.send(channels.askStage, stage);
-						}
-					})
-				: refused("Guide me needs a class name, the question, a move and the earlier steps."),
+		[channels.guide]: (event, className, question, move, turns, files) =>
+			isText(className) && isText(question) && isGuideMove(move) && isGuideTurns(turns) && (files === undefined || isTextList(files))
+				? library.guide(
+						className,
+						question,
+						move,
+						turns,
+						(stage) => {
+							if (!event.sender.isDestroyed()) {
+								event.sender.send(channels.askStage, stage);
+							}
+						},
+						files,
+					)
+				: refused("Guide me needs a class name, the question, a move, the earlier steps and optionally a list of file IDs."),
 		[channels.showConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)
 				? library.showConversation(className, conversation)

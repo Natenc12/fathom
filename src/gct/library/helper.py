@@ -121,6 +121,14 @@ class _Request:
             raise _BadRequest(f"This request needs {name!r} as a list of one or more paths.")
         return [str(each) for each in value]
 
+    def optional_texts(self, name: str) -> list[str] | None:
+        value = self.fields.get(name)
+        if value is None:
+            return None
+        if not isinstance(value, list) or not all(isinstance(each, str) for each in value):
+            raise _BadRequest(f"This request needs {name!r} as a list of file IDs.")
+        return [str(each) for each in value]
+
     def mode(self) -> str:
         value = self.fields.get("mode", "answer")
         if value not in ("answer", "example", "practice"):
@@ -634,6 +642,7 @@ class Helper:
                 conversation,
                 self._generator,
                 self._stages(request),
+                request.optional_texts("files"),
             )
             result = asked.result
             match result:
@@ -673,6 +682,7 @@ class Helper:
                 generator=model,
                 practice=mode == "practice",
                 earlier=earlier,
+                document_ids=request.optional_texts("files"),
                 on_stage=self._stages(request),
             )
             if isinstance(asked.result, Failed):
@@ -764,6 +774,7 @@ class Helper:
                 generator=model,
                 move=move,
                 turns=turns,
+                document_ids=request.optional_texts("files"),
                 on_stage=report,
             )
             result = step.result

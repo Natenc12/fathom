@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from gct.contracts import RetrievedChunk
@@ -33,6 +33,7 @@ def guided_step(
     generator: Generation,
     move: Move = "next",
     turns: Sequence[Turn] = (),
+    document_ids: Collection[str] | None = None,
     k: int = DEFAULT_K,
     load_model: ModelLoader = meaning.load_model,
     on_stage: ReportStage | None = None,
@@ -40,7 +41,9 @@ def guided_step(
     if on_stage is not None:
         on_stage("searching", None)
     try:
-        found = find(library, class_id, question, k=k, load_model=load_model)
+        found = find(
+            library, class_id, question, k=k, document_ids=document_ids, load_model=load_model
+        )
     except LibraryError as exc:
         kind = (
             ERROR_KIND_UNKNOWN_CLASS

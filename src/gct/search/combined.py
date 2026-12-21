@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from gct.contracts import RetrievedChunk
@@ -34,6 +34,7 @@ def find(
     *,
     k: int = DEFAULT_K,
     document_id: str | None = None,
+    document_ids: Collection[str] | None = None,
     load_model: ModelLoader = meaning.load_model,
 ) -> Found:
     keyword.check_k(k)
@@ -44,6 +45,7 @@ def find(
             document_id=document_id,
             model=model.NAME,
             dimensions=model.DIMENSIONS,
+            document_ids=document_ids,
         )
         return Found([])
     notice: str | None = None
@@ -65,7 +67,12 @@ def find(
         embedder = None
 
     passages = class_passages(
-        library, class_id, document_id=document_id, model=model.NAME, dimensions=model.DIMENSIONS
+        library,
+        class_id,
+        document_id=document_id,
+        model=model.NAME,
+        dimensions=model.DIMENSIONS,
+        document_ids=document_ids,
     )
     by_words = keyword.rank(passages, question, document_id=document_id)
     if embedder is None:

@@ -92,9 +92,9 @@ export type Request =
 	| { call: "addClass"; name: string }
 	| { call: "chooseFiles" }
 	| { call: "importFiles"; className: string; paths: string[]; batch: number }
-	| { call: "ask"; className: string; question: string; conversation: number | null; mode?: ExampleMode }
+	| { call: "ask"; className: string; question: string; conversation: number | null; mode?: ExampleMode; files?: string[] }
 	| { call: "checkAnswer"; className: string; conversation: number; reply: number; at: number; answer: string }
-	| { call: "guide"; className: string; question: string; move: GuideMove; turns: GuideTurn[] }
+	| { call: "guide"; className: string; question: string; move: GuideMove; turns: GuideTurn[]; files?: string[] }
 	| { call: "openSource"; className: string; passageId: string }
 	| { call: "peekSource"; className: string; passageId: string }
 	| { call: "courseMap"; className: string; ticket: number }
@@ -148,6 +148,8 @@ export type Message =
 	| { kind: "sources"; reply: number }
 	| { kind: "back" }
 	| { kind: "modes"; open: boolean }
+	| { kind: "adding"; open: Adding | undefined }
+	| { kind: "aim"; className: string; id: string }
 	| { kind: "review"; message: ReviewMessage }
 	| { kind: "reviewTab"; className: string }
 	| { kind: "showPage"; citation: Citation }
@@ -216,6 +218,8 @@ export type Voice =
 	| { phase: "finishing" }
 	| { phase: "unavailable"; message: string };
 
+export type Adding = "menu" | "files";
+
 export type Mode = "answer" | "guide" | "example" | "quiz";
 
 export interface Attempt {
@@ -228,6 +232,7 @@ export interface Worked {
 }
 
 export interface Guided {
+	files?: string[];
 	fromAnswer: boolean;
 	question: string;
 	done: GuideTurn[];
@@ -288,6 +293,8 @@ export interface Workspace {
 	making: boolean;
 	palette: Palette | undefined;
 	modes: boolean;
+	adding: Adding | undefined;
+	aimed: Readonly<Record<string, readonly string[]>>;
 	mode: Mode;
 	guides: Readonly<Record<string, Guided>>;
 	worked: Readonly<Record<string, Worked>>;
@@ -302,7 +309,7 @@ export interface Workspace {
 	topics: Readonly<Record<string, string>>;
 	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
-	asking: { className: string; question: string; stage: AskStage; late: boolean; guide?: true; mode?: ExampleMode } | undefined;
+	asking: { className: string; question: string; stage: AskStage; late: boolean; guide?: true; mode?: ExampleMode; picked?: string[] } | undefined;
 	failedAsk: { className: string; question: string; message: string } | undefined;
 	note: { className: string; text: string } | undefined;
 	batch: number;
@@ -339,6 +346,8 @@ export const opening: Workspace = {
 	making: false,
 	palette: undefined,
 	modes: false,
+	adding: undefined,
+	aimed: {},
 	mode: "answer",
 	guides: {},
 	worked: {},
@@ -452,7 +461,7 @@ export function triedOnce(guided: Guided): boolean {
 }
 
 function guideRequest(className: string, guided: Guided, move: GuideMove, turns: GuideTurn[]): Request {
-	return { call: "guide", className, question: guided.question, move, turns };
+	return { call: "guide", className, question: guided.question, move, turns, ...(guided.files === undefined ? {} : { files: guided.files }) };
 }
 
 function guideAsking(className: string, question: string): NonNullable<Workspace["asking"]> {
@@ -572,7 +581,15 @@ function peeksFor(now: Workspace, className: string, replies: ({ citations: Cita
 		.map((passageId) => ({ call: "peekSource", className, passageId }));
 }
 
-function answered(now: Workspace, view: AskView): Step {
+export function refusalHeading(reply: SavedReply): string {
+	const picked = reply.pickedFiles?.length ?? 0;
+	return reply.state === "REFUSAL" && picked > 0 ? `not answered, because ${picked === 1 ? "the file you picked does" : "the files you picked do"} not cover it.` : reply.heading;
+}
+
+function answered(now: Workspace, asked: AskView): Step {
+	const picked = now.asking?.picked;
+	const view: AskView =
+		picked !== undefined && (asked.shown === "answered" || asked.shown === "unsaved") ? { ...asked, reply: { ...asked.reply, pickedFiles: picked } } : asked;
 	if (view.shown === "problem" || view.shown === "stopped") {
 		if (now.asking !== undefined) {
 			return { workspace: { ...now, asking: undefined, failedAsk: { ...now.asking, message: view.message } } };
@@ -644,6 +661,11 @@ export function classNamed(now: Workspace): string[] {
 export function filesOf(now: Workspace, className: string): ShownFile[] {
 	const files = now.classes?.shown === "classes" ? (now.classes.classes.find((each) => each.name === className)?.files ?? []) : [];
 	return files.filter((file) => !isGone(now, { kind: "file", className, id: file.id, filename: file.filename }));
+}
+
+export function aimedFiles(now: Workspace, className: string): ShownFile[] {
+	const wanted = now.aimed[className] ?? [];
+	return filesOf(now, className).filter((file) => wanted.includes(file.id));
 }
 
 export function mapOf(now: Workspace, className: string): { files: MapFile[]; links: MapLink[] } | undefined {
@@ -1226,10 +1248,14 @@ function fresh(now: Workspace, className: string): Step {
 function plainAsk(now: Workspace, className: string, question: string): Step {
 	const { conversation } = talkOf(now, className);
 	const mode: ExampleMode | null = now.mode === "example" ? "example" : null;
-	const asking = { className, question, stage: { stage: "searching" } as const, late: false, ...(mode === null ? {} : { mode }) };
+	const aimed = aimedFiles(now, className);
+	const asking = { className, question, stage: { stage: "searching" } as const, late: false, ...(mode === null ? {} : { mode }), ...(aimed.length === 0 ? {} : { picked: aimed.map((file) => file.filename) }) };
 	return {
-		workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, voice: undefined, mode: mode ?? "answer" },
-		requests: [...(listeningNow(now) ? [{ call: "stopListening" } as const] : []), { call: "ask", className, question, conversation, ...(mode === null ? {} : { mode }) }],
+		workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, adding: undefined, voice: undefined, mode: mode ?? "answer" },
+		requests: [
+			...(listeningNow(now) ? [{ call: "stopListening" } as const] : []),
+			{ call: "ask", className, question, conversation, ...(mode === null ? {} : { mode }), ...(aimed.length === 0 ? {} : { files: aimed.map((file) => file.id) }) },
+		],
 	};
 }
 
@@ -1393,7 +1419,7 @@ function apply(now: Workspace, message: Message): Step {
 			}
 			const batch = now.batch + 1;
 			const importing = { className: chosen, batch, steps: [], result: undefined };
-			return { workspace: { ...now, batch, importing, stopping: false, tab: "files", palette: undefined }, requests: [{ call: "chooseFiles" }] };
+			return { workspace: { ...now, batch, importing, stopping: false, tab: "files", palette: undefined, adding: undefined }, requests: [{ call: "chooseFiles" }] };
 		}
 		case "chose": {
 			const { importing } = now;
@@ -1410,7 +1436,8 @@ function apply(now: Workspace, message: Message): Step {
 			if (chosen === undefined || question === "" || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			const started: Guided = { fromAnswer: message.fromAnswer === true, question, done: [], shown: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
+			const aimed = aimedFiles(now, chosen);
+			const started: Guided = { ...(aimed.length === 0 ? {} : { files: aimed.map((file) => file.id) }), fromAnswer: message.fromAnswer === true, question, done: [], shown: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
 			return {
 				workspace: {
 					...now,
@@ -1513,7 +1540,14 @@ function apply(now: Workspace, message: Message): Step {
 			return { workspace: { ...now, chosen: className, reading: undefined, returnTo } };
 		}
 		case "modes":
-			return message.open === now.modes ? { workspace: now } : { workspace: { ...now, modes: message.open } };
+			return message.open === now.modes ? { workspace: now } : { workspace: { ...now, modes: message.open, adding: undefined } };
+		case "adding":
+			return message.open === now.adding ? { workspace: now } : { workspace: { ...now, adding: message.open, modes: false } };
+		case "aim": {
+			const held = now.aimed[message.className] ?? [];
+			const aimed = { ...now.aimed, [message.className]: held.includes(message.id) ? held.filter((id) => id !== message.id) : [...held, message.id] };
+			return { workspace: { ...now, aimed, adding: now.adding === "files" ? "files" : undefined } };
+		}
 		case "hint": {
 			if (chosen === undefined) {
 				return { workspace: now };

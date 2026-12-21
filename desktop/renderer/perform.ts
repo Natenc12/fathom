@@ -73,7 +73,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "ask":
-			askPaced(() => tutor.ask(request.className, request.question, request.conversation, request.mode), reply, timers, (view) => ({ kind: "asked", view }));
+			askPaced(() => tutor.ask(request.className, request.question, request.conversation, request.mode, ...(request.files === undefined ? [] : [request.files])), reply, timers, (view) => ({ kind: "asked", view }));
 			return;
 		case "checkAnswer":
 			void tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer).then((view) => {
@@ -81,7 +81,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "guide":
-			askPaced(() => tutor.guide(request.className, request.question, request.move, request.turns), reply, timers, (view) => ({ kind: "guided", view }));
+			askPaced(() => tutor.guide(request.className, request.question, request.move, request.turns, ...(request.files === undefined ? [] : [request.files])), reply, timers, (view) => ({ kind: "guided", view }));
 			return;
 		case "openSource":
 			void tutor.openSource(request.className, request.passageId).then((view) => {

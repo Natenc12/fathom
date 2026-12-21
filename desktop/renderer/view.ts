@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, refusalHeading, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
@@ -542,7 +542,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 		h(
 			"article",
 			{ class: `answer state-${reply.state.toLowerCase()}`, ...(fresh ? { "data-enter": `answer-${className}-${String(index)}-${reply.question}` } : {}) },
-			reply.state !== "GROUNDED" && h("p", { class: "heading" }, reply.heading),
+			reply.state !== "GROUNDED" && h("p", { class: "heading" }, refusalHeading(reply)),
 			...found,
 			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
 		),
@@ -603,6 +603,47 @@ function composer(now: Workspace, className: string): Node {
 				}),
 			),
 	);
+	const files = filesOf(now, className);
+	const session = now.guides[className];
+	const aimed = session === undefined ? aimedFiles(now, className) : files.filter((file) => session.files?.includes(file.id) === true);
+	const scoped = now.mode !== "quiz";
+	const adding = now.adding;
+	const tileOf = (name: IconName): Node => h("span", { class: "tile" }, icon(name, 15));
+	const pickFrom = h(
+		"span",
+		{ class: "label" },
+		h("b", { class: "name" }, "Ask about specific files"),
+		h("small", {}, session !== undefined ? "Locked while you are being guided" : !scoped ? "Not available in this mode" : files.length === 0 ? "This class has no files yet" : `Pick from your ${counted(files.length, "file")} in ${className}`),
+	);
+	const plus = h(
+		"div",
+		{ class: "plus" },
+		press("Add or choose files", { kind: "adding", open: adding === undefined ? "menu" : undefined }, { class: "plus-button", "aria-haspopup": "menu", "aria-expanded": String(adding !== undefined), "aria-label": "Add or choose files", "data-tip": "Add or choose files" }, icon("plus", 16)),
+		adding === "menu" &&
+			h(
+				"div",
+				{ class: "menu", role: "menu", "aria-label": "Files", "data-enter": "menu" },
+				press("Add files", { kind: "add" }, { class: "menu-item", role: "menuitem" }, tileOf("upload"), h("span", { class: "label" }, h("b", { class: "name" }, "Add files"), h("small", {}, `PDF or PowerPoint, saved to ${className}`))),
+				press("Ask about specific files", { kind: "adding", open: "files" }, { class: "menu-item", role: "menuitem", ...(scoped && files.length > 0 && session === undefined ? {} : { disabled: "" }) }, tileOf("page"), pickFrom),
+			),
+		adding === "files" &&
+			h(
+				"div",
+				{ class: "menu", role: "menu", "aria-label": `Files in ${className}`, "data-enter": "menu" },
+				...files.map((file) => {
+					const on = aimed.some((each) => each.id === file.id);
+					return press(file.filename, { kind: "aim", className, id: file.id }, { class: "menu-item", role: "menuitemcheckbox", "aria-checked": String(on) }, tileOf("page"), h("span", { class: "label" }, h("b", { class: "name" }, file.filename), h("small", {}, file.length)), on && icon("check", 14, { class: "icon tick" }));
+				}),
+			),
+	);
+	const aims =
+		scoped &&
+		aimed.length > 0 &&
+		h(
+			"div",
+			{ class: "aims", role: "group", "aria-label": "Asking only about" },
+			...aimed.map((file) => h("span", { class: "aim" }, icon("page", 13), h("span", { class: "aim-name" }, file.filename), session === undefined && press(`Stop limiting questions to ${file.filename}`, { kind: "aim", className, id: file.id }, { class: "aim-x", "aria-label": `Stop limiting questions to ${file.filename}` }, icon("close", 11)))),
+		);
 	const voice = now.voice;
 	const listening = listeningNow(now);
 	const mic = press(
@@ -630,9 +671,9 @@ function composer(now: Workspace, className: string): Node {
 		h(
 			"form",
 			{ class: "composer" },
-			h("div", { class: "box" }, field, listening && hearing, !listening && suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")), heard, h("div", { class: "box-row" }, mode, h("div", { class: "actions" }, mic, send))),
+			h("div", { class: "box" }, aims, field, listening && hearing, !listening && suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")), heard, h("div", { class: "box-row" }, h("div", { class: "lead" }, plus, mode), h("div", { class: "actions" }, mic, send))),
 		),
-		{ keys: listening ? { Escape: { message: { kind: "unlisten" } } } : {}, submit: (fields) => ({ kind: "send", question: fields["question"] ?? "" }) },
+		{ keys: listening ? { Escape: { message: { kind: "unlisten" } } } : adding !== undefined ? { Escape: { message: { kind: "adding", open: undefined } } } : {}, submit: (fields) => ({ kind: "send", question: fields["question"] ?? "" }) },
 	);
 }
 
