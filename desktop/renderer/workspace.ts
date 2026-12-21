@@ -145,6 +145,7 @@ export type Message =
 	| { kind: "fresh"; className?: string }
 	| { kind: "resume"; conversation: number }
 	| { kind: "open"; reply: number; citation: Citation }
+	| { kind: "sources"; reply: number }
 	| { kind: "back" }
 	| { kind: "modes"; open: boolean }
 	| { kind: "review"; message: ReviewMessage }
@@ -240,6 +241,7 @@ export interface Guided {
 export interface Said {
 	reply: SavedReply;
 	unsaved: string | null;
+	sourcesOpen?: boolean;
 }
 
 export interface Talk {
@@ -1251,6 +1253,17 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 	return { workspace: step.review === now.review ? now : { ...now, review: step.review }, requests: step.requests };
 }
 
+function foldedSources(now: Workspace, className: string, reply: number, open: boolean): Workspace {
+	const talk = talkOf(now, className);
+	const said = talk.replies[reply];
+	if (said === undefined || (said.sourcesOpen === true) === open) {
+		return now;
+	}
+	const changed: Said = { ...said, sourcesOpen: open };
+	const replies = talk.replies.map((each, at) => (at === reply ? changed : each));
+	return { ...now, talks: { ...now.talks, [className]: { ...talk, replies } } };
+}
+
 function reader(now: Workspace, className: string, reply: number, citation: Citation, tab: Tab): Step {
 	const cached = now.peeks[peekKey(className, citation.passageId)];
 	const source = cached?.shown === "source" || cached?.shown === "missing" ? cached : undefined;
@@ -1480,7 +1493,15 @@ function apply(now: Workspace, message: Message): Step {
 			if (chosen === undefined) {
 				return { workspace: now };
 			}
-			return reader(now, chosen, message.reply, message.citation, now.tab === "map" ? "map" : "ask");
+			const unfolded = foldedSources(now, chosen, message.reply, true);
+			return reader(unfolded, chosen, message.reply, message.citation, now.tab === "map" ? "map" : "ask");
+		}
+		case "sources": {
+			if (chosen === undefined) {
+				return { workspace: now };
+			}
+			const said = talkOf(now, chosen).replies[message.reply];
+			return said === undefined ? { workspace: now } : { workspace: foldedSources(now, chosen, message.reply, said.sourcesOpen !== true) };
 		}
 		case "back": {
 			const { reading } = now;

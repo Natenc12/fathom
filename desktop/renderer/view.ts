@@ -472,25 +472,66 @@ function exampleView(now: Workspace, className: string, reply: SavedReply, examp
 	);
 }
 
+function shortPlace(citation: Citation): string {
+	return citation.unit === "page" ? `p. ${String(citation.pageOrSlide)}` : `${citation.unit} ${String(citation.pageOrSlide)}`;
+}
+
+function sourcesRow(now: Workspace, index: number, said: Said, after: Child[] = [], below: Child[] = []): Child {
+	const { citations } = said.reply;
+	if (citations.length === 0 && after.length === 0) {
+		return false;
+	}
+	const open = said.sourcesOpen === true;
+	const files = [...new Set(citations.map((citation) => citation.file))];
+	const count = `${String(citations.length)} ${citations.length === 1 ? "source" : "sources"}`;
+	const line = press(
+		count,
+		{ kind: "sources", reply: index },
+		{ class: "sources-line", "aria-expanded": String(open), "aria-label": count },
+		h("b", {}, count),
+		h("span", { class: "dot", "aria-hidden": "true" }, "\u00b7"),
+		h("span", { class: "names" }, files.join(", ")),
+		icon("down", 14),
+	);
+	const pill = (citation: Citation): Node => {
+		const reading = now.reading?.reply === index && now.reading.citation.number === citation.number;
+		return h(
+			"li",
+			{},
+			press(
+				`${String(citation.number)}  ${citation.file}, ${where(citation)}`,
+				{ kind: "open", reply: index, citation },
+				{ class: "source-pill", "aria-pressed": String(reading), "aria-label": `Source ${String(citation.number)}: ${citation.file}, ${where(citation)}` },
+				h("span", { class: "pill-tag" }, String(citation.number)),
+				h("span", { class: "pill-file", title: citation.file }, citation.file),
+				h("span", { class: "pill-place" }, shortPlace(citation)),
+			),
+		);
+	};
+	return h(
+		"div",
+		{ class: "sources-fold" },
+		h("div", { class: "sources-top" }, citations.length > 0 && line, ...after),
+		open && citations.length > 0 && h("ul", { class: "sources", "aria-label": "Sources" }, ...citations.map(pill)),
+		...below,
+	);
+}
+
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
-	const source = (citation: Citation): Node => {
-		const label = `${String(citation.number)}  ${citation.file}, ${where(citation)}`;
-		return h("li", {}, press(label, { kind: "open", reply: index, citation }, { class: "source-card", "aria-pressed": String(now.reading?.reply === index && now.reading.citation.number === citation.number) }, h("span", { class: `cover-thumb ${citation.unit === "slide" ? "slides" : ""}`.trim() }, String(citation.number)), h("span", { class: "label" }, h("b", {}, citation.file), h("span", { class: "place" }, ` · ${where(citation)}`))));
-	};
 	const found: Child[] = reply.nothingMatched
 		? [h("p", {}, "Nothing in your files for this class matched this question.")]
 		: reply.example !== null
 			? [
 					exampleView(now, className, reply, reply.example, index, unsaved !== null),
-					reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
+					sourcesRow(now, index, said),
 					actsRow(now, className, index, reply),
 					h("p", { class: "muted" }, `Written by ${reply.answeredBy}.`),
 				]
 			: [
 				...paragraphsOf(reply.answer).map((paragraph) => h("p", { class: "text" }, ...linked(now, className, paragraph, reply.citations, index))),
 				listed("Why it could not be checked:", reply.uncheckedBecause),
-				reply.citations.length > 0 && h("ul", { class: "sources" }, ...reply.citations.map(source)),
+				sourcesRow(now, index, said),
 				listed("Not covered by your files:", reply.gaps),
 				actsRow(now, className, index, reply),
 				h("p", { class: "muted" }, `Answered by ${reply.answeredBy}.`),

@@ -1179,7 +1179,7 @@ test("practice problem (brief, prototype): it is a dashed Try one more card mark
 	assert.equal(texts(only(withClass(shown, "exh"))), "Try one moreMade up by Claude, not from your files · no page to check it against");
 	assert.ok(only(withClass(shown, "worked")).attrs["class"]?.includes("made-up"));
 	assert.equal(cites(shown).length, 0);
-	assert.equal(withClass(shown, "sources").length, 0);
+	assert.equal(withClass(shown, "sources-fold").length, 0);
 	assert.equal(withClass(shown, "practice-button").length, 0);
 	assert.equal(withClass(shown, "question").length, 0);
 	assert.deepEqual(withClass(shown, "stp").map((each) => each.attrs["class"]), ["stp dn", "stp lk", "stp lk"]);
@@ -2038,4 +2038,74 @@ test("a class cannot be renamed or deleted while an example's answer is being ch
 	assert.equal(notRenamed.renaming, undefined);
 	const idle = run(now, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }).workspace;
 	assert.notEqual(idle.renaming, undefined);
+});
+
+const longNames = [
+	{ number: 1, passageId: "p-a1", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3 },
+	{ number: 2, passageId: "p-a2", file: "groundwater-week-5.pptx", unit: "slide", pageOrSlide: 7 },
+	{ number: 3, passageId: "p-a3", file: "Chapter 4 – Groundwater and base flow (annotated).pdf", unit: "page", pageOrSlide: 112 },
+	{ number: 4, passageId: "p-a4", file: "Lab 3 – Hydrograph separation worksheet.pdf", unit: "page", pageOrSlide: 2 },
+	{ number: 5, passageId: "p-a1", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 9 },
+	{ number: 6, passageId: "p-a6", file: "Hydrology midterm review – all lectures combined.pptx", unit: "slide", pageOrSlide: 41 },
+] as const;
+
+const sixSources: SavedReply = { ...given.grounded, question: "Where does base flow come from?", answer: "Base flow is groundwater seeping into a channel [1] and it persists between storms [5].", citations: [...longNames] };
+
+function sourcesOf(now: Workspace): { line: Node; pills: Node[] } {
+	const shown = view(now);
+	return { line: only(withClass(shown, "sources-line")), pills: withClass(shown, "source-pill") };
+}
+
+test("sources line (AS-08): an answer's sources are one closed line naming each cited file once, in the order cited, with no pills and no '+N more'", () => {
+	const { line, pills } = sourcesOf(afterAnswers(sixSources));
+	assert.equal(texts(line), "6 sources·watershed-notes.pdf, groundwater-week-5.pptx, Chapter 4 – Groundwater and base flow (annotated).pdf, Lab 3 – Hydrograph separation worksheet.pdf, Hydrology midterm review – all lectures combined.pptx");
+	assert.equal(line.attrs["aria-expanded"], "false");
+	assert.deepEqual(pills, []);
+	assert.doesNotMatch(texts(line), /more/);
+
+	const one = sourcesOf(afterAnswers({ ...given.grounded, citations: [given.notesPage3] }));
+	assert.equal(texts(one.line), "1 source·watershed-notes.pdf");
+});
+
+test("sources line (AS-08): clicking the line shows a pill per source with its tag, whole file name and short place, and clicking again hides them", () => {
+	const closed = afterAnswers(sixSources);
+	const opened = run(closed, clicked(sourcesOf(closed).line)).workspace;
+	const { line, pills } = sourcesOf(opened);
+	assert.equal(line.attrs["aria-expanded"], "true");
+	assert.deepEqual(pills.map((pill) => [texts(withClass(pill, "pill-tag")[0] ?? pill), withClass(pill, "pill-file")[0]?.attrs["title"], texts(withClass(pill, "pill-place")[0] ?? pill)]), [
+		["1", "watershed-notes.pdf", "p. 3"],
+		["2", "groundwater-week-5.pptx", "slide 7"],
+		["3", "Chapter 4 – Groundwater and base flow (annotated).pdf", "p. 112"],
+		["4", "Lab 3 – Hydrograph separation worksheet.pdf", "p. 2"],
+		["5", "watershed-notes.pdf", "p. 9"],
+		["6", "Hydrology midterm review – all lectures combined.pptx", "slide 41"],
+	]);
+	const closedAgain = run(opened, clicked(sourcesOf(opened).line)).workspace;
+	assert.deepEqual(sourcesOf(closedAgain).pills, []);
+});
+
+test("sources line (AS-08): each answer folds on its own, and a pill opens the reader like a number in the text", () => {
+	const both = afterAnswers(sixSources, given.grounded);
+	const [firstLine] = withClass(view(both), "sources-line");
+	assert.ok(firstLine);
+	const opened = run(both, clicked(firstLine)).workspace;
+	assert.deepEqual(withClass(view(opened), "sources-line").map((line) => line.attrs["aria-expanded"]), ["true", "false"]);
+	const [pill] = withClass(view(opened), "source-pill");
+	assert.ok(pill);
+	assert.deepEqual(run(opened, clicked(pill)).requests, [{ call: "openSource", className: given.hydrology, passageId: "p-a1" }]);
+});
+
+test("sources line (AS-08): a number in the answer text opens the reader and unfolds that answer's sources", () => {
+	const closed = afterAnswers(sixSources);
+	const [number] = cites(view(closed));
+	assert.ok(number);
+	const reading = run(closed, clicked(number));
+	assert.equal(reading.workspace.reading?.citation.number, 1);
+	assert.equal(sourcesOf(reading.workspace).line.attrs["aria-expanded"], "true");
+	assert.equal(sourcesOf(reading.workspace).pills.length, 6);
+});
+
+test("sources line (AS-08): an answer with no sources, such as a refusal or a practice problem, has no sources row", () => {
+	assert.deepEqual(withClass(view(afterAnswers(given.refusal)), "sources-fold"), []);
+	assert.deepEqual(withClass(view(afterAnswers(given.practiceProblem)), "sources-fold"), []);
 });
