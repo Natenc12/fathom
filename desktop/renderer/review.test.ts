@@ -232,10 +232,12 @@ test("an answer adds a question to Review: the button asks once, then says added
 	assert.equal(actionIcon(view(adding.workspace), "Adding to Review…").attrs["data-tip"], "Adding to Review…");
 	assert.deepEqual(run(adding.workspace, clicked(actionIcon(view(adding.workspace), "Adding to Review…"))).requests, []);
 	const added = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: true } } });
-	assert.equal(actionIcon(view(added.workspace), "Added to Review").attrs["data-state"], "added");
+	assert.equal(actionIcon(view(added.workspace), "Added to Review").attrs["data-state"], undefined);
 	assert.deepEqual(added.requests, [{ call: "reviewOverview" }]);
 	const already = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: false } } });
-	assert.equal(actionIcon(view(already.workspace), "Already in Review").attrs["data-state"], "note");
+	assert.equal(actionIcon(view(already.workspace), "Already in Review").attrs["data-state"], undefined);
+	const failed = run(adding.workspace, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "problem", message: "Review could not be reached." } } });
+	assert.equal(actionIcon(view(failed.workspace), "Review could not be reached.").attrs["data-state"], "failed");
 });
 
 test("a class with no questions yet explains Review and starts one; a failed start offers Try again", () => {

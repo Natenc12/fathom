@@ -1,5 +1,5 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { addedLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
+import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalHeading, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
@@ -358,11 +358,15 @@ function linked(now: Workspace, className: string, paragraph: string, citations:
 	});
 }
 
+function copiedNow(now: Workspace, className: string, index: number): boolean {
+	return now.copied?.className === className && now.copied.conversation === talkOf(now, className).conversation && now.copied.reply === index;
+}
+
 function copyButton(now: Workspace, className: string, index: number, reply: SavedReply): Child {
 	if (!copyable(reply)) {
 		return false;
 	}
-	const done = now.copied?.className === className && now.copied.conversation === talkOf(now, className).conversation && now.copied.reply === index;
+	const done = copiedNow(now, className, index);
 	return actButton(done ? "Copied" : "Copy", { kind: "copy", reply: index }, done ? "check" : "copy");
 }
 
@@ -372,7 +376,9 @@ function reviewButton(now: Workspace, className: string, reply: SavedReply): Chi
 		return false;
 	}
 	const line = now.review.adds[cited.passageId];
-	return actButton(line ?? "Add to Review", { kind: "review", message: { kind: "add", className, passageId: cited.passageId } }, line === addedLine ? "check" : "review", line === undefined ? {} : { "data-state": line === addedLine ? "added" : "note" });
+	const settled = line === addedLine || line === alreadyLine;
+	const failed = line !== undefined && !settled && line !== addingLine;
+	return actButton(line ?? "Add to Review", { kind: "review", message: { kind: "add", className, passageId: cited.passageId } }, settled ? "check" : failed ? "warning" : "review", failed ? { "data-state": "failed" } : {});
 }
 
 function sitsButton(now: Workspace, className: string, index: number, reply: SavedReply): Child {
@@ -380,13 +386,14 @@ function sitsButton(now: Workspace, className: string, index: number, reply: Sav
 }
 
 function guideButton(now: Workspace, className: string, reply: SavedReply): Child {
-	return copyable(reply) && actButton("Guide me through this", { kind: "guideStart", question: reply.understoodAs ?? reply.question, fromAnswer: true }, "guide", { class: "guide-through", ...(cannotAsk(now, className) ? { disabled: "" } : {}) });
+	return copyable(reply) && actButton("Guide me through this", { kind: "guideStart", question: reply.understoodAs ?? reply.question, fromAnswer: true }, "guide", cannotAsk(now, className) ? { disabled: "" } : {});
 }
 
 const actGlyphs = {
 	copy: [h("rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" }), h("path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" })],
 	review: [h("path", { d: "M8 12h8" }), h("path", { d: "M12 8v8" }), h("circle", { cx: "12", cy: "12", r: "10" })],
 	check: [h("path", { d: "M20 6 9 17l-5-5" })],
+	warning: [h("path", { d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" }), h("path", { d: "M12 9v4" }), h("path", { d: "M12 17h.01" })],
 	pin: [h("path", { d: "M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" }), h("path", { d: "M15 5.764v15" }), h("path", { d: "M9 3.236v15" })],
 	guide: [h("path", { d: "m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" }), h("circle", { cx: "12", cy: "12", r: "10" })],
 } as const;
@@ -423,7 +430,9 @@ export function askedWords(iso: string, now: Workspace): string {
 function actsRow(now: Workspace, className: string, index: number, reply: SavedReply): Child {
 	const buttons = [copyButton(now, className, index, reply), reviewButton(now, className, reply), sitsButton(now, className, index, reply), guideButton(now, className, reply)];
 	const asked = askedWords(reply.askedAt, now);
-	return buttons.some((each) => each !== false) && h("div", { class: "answer-acts", "aria-live": "polite" }, ...buttons, asked !== "" && h("span", { class: "asked-at" }, asked));
+	const cited = reply.citations[0];
+	const announced = copiedNow(now, className, index) ? "Copied" : cited === undefined ? "" : (now.review.adds[cited.passageId] ?? "");
+	return buttons.some((each) => each !== false) && h("div", { class: "answer-acts" }, ...buttons, asked !== "" && h("span", { class: "asked-at" }, asked), h("span", { class: "sr-only", role: "status", "aria-live": "polite" }, announced));
 }
 
 function worked(now: Workspace, className: string, part: ExamplePart, reply: SavedReply, index: number, kind: string): Node[] {

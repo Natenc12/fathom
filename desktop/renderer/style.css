@@ -2849,17 +2849,12 @@ mark {
 	opacity: 0.6;
 }
 
-.guide-through {
-	font-size: 12px;
-}
-
 .acts .guide-act.quiet {
 	margin-left: auto;
 }
 
 .guide-acts .guide-act:disabled,
-.acts .guide-act:disabled,
-.acts .guide-through:disabled {
+.acts .guide-act:disabled {
 	opacity: 0.5;
 }
 
@@ -3859,15 +3854,17 @@ button.page-tile:hover {
 	display: flex;
 	align-items: center;
 	gap: 2px;
-	margin-top: 8px;
-	min-height: 24px;
+	box-sizing: border-box;
+	height: 36px;
+	margin: 0;
+	padding: 8px 0 4px;
 	opacity: 0;
 	transition: opacity var(--fast) ease;
 }
 
 .reply:hover .answer-acts,
 .answer-acts:focus-within,
-.answer-acts:has([data-state]) {
+.answer-acts:has([data-state="failed"]) {
 	opacity: 1;
 }
 
@@ -3886,10 +3883,6 @@ button.page-tile:hover {
 	background: rgba(28, 28, 24, 0.06);
 }
 
-.answer-acts button:disabled {
-	opacity: 0.5;
-}
-
 .answer-acts [data-tip]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
@@ -3901,7 +3894,26 @@ button.page-tile:hover {
 	background: rgb(84, 84, 79);
 	color: #fff;
 	font-size: 12px;
+	font-weight: 400;
 	line-height: 26px;
+}
+
+.answer-acts [data-tip]:hover:not(:disabled)::after,
+.answer-acts [data-tip]:focus-visible::after {
+	transition-delay: 0ms;
+}
+
+.answer-acts [data-state="failed"] {
+	color: var(--wa);
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 
 .asked-at {

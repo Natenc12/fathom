@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ConversationSummary, ConversationsView, GuideHint, ImportProgress, ReviewCard, SavedReply } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
-import { view } from "./view.ts";
+import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
 import { aimedFiles, opening, paletteResults, refusalReason, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
@@ -2463,4 +2463,32 @@ test("renaming a class keeps its picked files, and suggestions come only from th
 	assert.deepEqual(renamed.aimed, { Rivers: [notesId] });
 	const hints = view(picked);
 	assert.deepEqual(withClass(only(withClass(hints, "ghost")), "ghost-text").map(texts), ["What are the main ideas in watershed notes?"]);
+});
+
+test("answer actions (AS-07): the time a question was asked is spelled out, never abbreviated", () => {
+	const clockAt = (at: Date): Workspace => run(opening, { kind: "clock", clock: { at: at.getTime(), hour: at.getHours() } }).workspace;
+	const at = new Date(2026, 11, 14, 15, 30, 0);
+	const now = clockAt(at);
+	const before = (minutes: number): string => new Date(at.getTime() - minutes * 60_000).toISOString();
+	assert.equal(askedWords(before(0), now), "Just now");
+	assert.equal(askedWords(before(1), now), "1 minute ago");
+	assert.equal(askedWords(before(4), now), "4 minutes ago");
+	assert.equal(askedWords(before(60), now), "1 hour ago");
+	assert.equal(askedWords(before(150), now), "2 hours ago");
+	assert.equal(askedWords(new Date(2026, 11, 13, 23, 50).toISOString(), now), "Yesterday");
+	assert.equal(askedWords(new Date(2026, 11, 9, 12, 0).toISOString(), now), "Dec 9");
+	assert.equal(askedWords(new Date(2025, 5, 2, 12, 0).toISOString(), now), "Jun 2, 2025");
+	assert.equal(askedWords(before(4), opening), "");
+});
+
+test("answer actions (AS-07): the minute-by-minute time sits outside the live region, which carries only Copied and Review messages", () => {
+	const now = run(afterAnswers(given.grounded), { kind: "clock", clock: { at: Date.parse("2026-12-14T19:09:00-05:00"), hour: 19 } }).workspace;
+	const row = only(withClass(view(now), "answer-acts"));
+	const live = nodes(row, (each) => each.attrs["aria-live"] === "polite");
+	assert.equal(live.length, 1);
+	assert.equal(texts(only(live)), "");
+	assert.ok(texts(only(withClass(row, "asked-at"))).endsWith(" ago"));
+	assert.equal(nodes(only(live), (each) => each.attrs["class"] === "asked-at").length, 0);
+	const copied = run(now, { kind: "copied", reply: 0, ok: true }).workspace;
+	assert.equal(texts(only(nodes(only(withClass(view(copied), "answer-acts")), (each) => each.attrs["aria-live"] === "polite"))), "Copied");
 });
