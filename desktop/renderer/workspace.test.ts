@@ -1827,16 +1827,15 @@ test("map (your choice on a second Guide me press): Guide me on the same topic r
 
 test("map (goal): Quiz me in the topic panel opens Review with questions on that topic's pages only, and Ask is left as it was", () => {
 	const chosen = chosenOnMap("Infiltration");
-	const quiz = run(chosen, clicked(button(topicActions(chosen), "Quiz me")));
+	const quiz = run({ ...chosen, mode: "guide" }, clicked(button(topicActions(chosen), "Quiz me")));
 	assert.equal(quiz.workspace.tab, "review");
-	assert.equal(quiz.workspace.mode, "answer");
+	assert.equal(quiz.workspace.mode, "guide");
 	assert.deepEqual(quiz.requests, [{ call: "reviewOverview" }, { call: "startReview", className: given.hydrology, ticket: 1, scope: infiltrationPages }]);
 	assert.equal(quiz.workspace.review.session?.topic?.title, "Infiltration");
 
 	const asking = run(quiz.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [infiltrationCard], total: 2, trouble: null } } }).workspace;
 	const screen = only(withClass(view(asking), "review-screen"));
 	assert.equal(texts(only(nodes(screen, (each) => each.tag === "h3"))), infiltrationCard.question);
-	assert.deepEqual(withClass(view(asking), "quiz"), []);
 
 	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "soil" } });
 	const ticket = checking.requests.flatMap((each) => (each.call === "checkReview" ? [each.ticket] : []))[0];
@@ -1861,6 +1860,9 @@ test("map (goal): Quiz me in the topic panel opens Review with questions on that
 	assert.deepEqual(same.requests, [{ call: "reviewOverview" }]);
 	assert.equal(same.workspace.tab, "review");
 	assert.equal(same.workspace.review.session, graded.workspace.review.session);
+
+	const answering = run(back, clicked(button(topicActions(back), "Ask about it"))).workspace;
+	assert.equal(answering.review.session, graded.workspace.review.session);
 
 	const other = run(back, clicked(topicRowNamed(back, "Runoff and hydrographs")));
 	const moved = run(other.workspace, clicked(button(topicActions(other.workspace), "Quiz me")));

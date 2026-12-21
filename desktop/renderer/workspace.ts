@@ -1947,8 +1947,7 @@ function apply(now: Workspace, message: Message): Step {
 }
 
 export function update(now: Workspace, message: Message): Step {
-	const applied = apply(now, message);
-	const step = applied;
+	const step = apply(now, message);
 	const left =
 		(listeningNow(step.workspace) || step.workspace.voice?.phase === "finishing") &&
 		(step.workspace.chosen !== now.chosen ||

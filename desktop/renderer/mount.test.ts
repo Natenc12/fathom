@@ -666,17 +666,17 @@ function checkAndGrade(open: Opened): void {
 	open.dispatch({ kind: "review", message: { kind: "graded", ticket: ticketOf(open.sent, "checkReview"), view: baseFlowRemembered } });
 }
 
-function leaveAndReturn(open: Opened, to: "review" | "ask"): void {
+function leaveAndReturn(open: Opened): void {
 	open.dispatch({ kind: "tab", tab: "map" });
 	assert.equal(answerBox(open.root), null, "the answer box is still drawn on the Map tab");
-	open.dispatch({ kind: "tab", tab: to });
+	open.dispatch({ kind: "tab", tab: "review" });
 }
 
 test("quiz answer box (goal): an answer typed in a Review question is still in its box after another tab and back, before and after Check", () => {
 	const open = quizAsking([baseFlowQuestion]);
 	typeAnswer(open.root, "groundwater");
 
-	leaveAndReturn(open, "review");
+	leaveAndReturn(open);
 	assert.equal(answerBox(open.root)?.value, "groundwater", "before Check");
 	assert.equal(answerBox(open.root)?.getAttribute("readonly"), null, "before Check");
 
@@ -685,7 +685,7 @@ test("quiz answer box (goal): an answer typed in a Review question is still in i
 		open.sent.flatMap((each) => (each.call === "checkReview" ? [each.answer] : [])),
 		["groundwater"],
 	);
-	leaveAndReturn(open, "review");
+	leaveAndReturn(open);
 	assert.equal(answerBox(open.root)?.value, "groundwater", "after Check");
 	assert.equal(answerBox(open.root)?.getAttribute("readonly"), "", "after Check");
 	assert.ok(open.root.querySelectorAll('[role="status"]').some((each) => each.getAttribute("class") === "feedback ok"), "after Check");
@@ -698,14 +698,14 @@ test("quiz answer box (goal): the next question, one still being written when Ne
 	ready.dispatch({ kind: "review", message: { kind: "next" } });
 	assert.equal(ready.root.querySelector("h3")?.textContent, quickFlowQuestion.question);
 	assert.equal(answerBox(ready.root)?.value, "");
-	leaveAndReturn(ready, "review");
+	leaveAndReturn(ready);
 	assert.equal(answerBox(ready.root)?.value, "");
 
 	const writing = quizAsking([baseFlowQuestion]);
 	typeAnswer(writing.root, "groundwater");
 	checkAndGrade(writing);
 	writing.dispatch({ kind: "review", message: { kind: "next" } });
-	leaveAndReturn(writing, "review");
+	leaveAndReturn(writing);
 	writing.dispatch({ kind: "review", message: { kind: "more", ticket: ticketOf(writing.sent, "moreReview"), view: { shown: "more", className: given.hydrology, card: quickFlowQuestion, trouble: null } } });
 	assert.equal(writing.root.querySelector("h3")?.textContent, quickFlowQuestion.question);
 	assert.equal(answerBox(writing.root)?.value, "");
