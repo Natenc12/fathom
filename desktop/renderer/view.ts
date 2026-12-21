@@ -383,8 +383,17 @@ function guideButton(now: Workspace, className: string, reply: SavedReply): Chil
 	return copyable(reply) && actButton("Guide me through this", { kind: "guideStart", question: reply.understoodAs ?? reply.question, fromAnswer: true }, "guide", { class: "guide-through", ...(cannotAsk(now, className) ? { disabled: "" } : {}) });
 }
 
-function actButton(name: string, click: Message, glyph: IconName, attrs: Readonly<Record<string, string>> = {}): Node {
-	return press(name, click, { "aria-label": name, "data-tip": name, ...attrs }, icon(glyph, 14));
+const actGlyphs = {
+	copy: [h("rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" }), h("path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" })],
+	review: [h("path", { d: "M8 12h8" }), h("path", { d: "M12 8v8" }), h("circle", { cx: "12", cy: "12", r: "10" })],
+	check: [h("path", { d: "M20 6 9 17l-5-5" })],
+	pin: [h("path", { d: "M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" }), h("path", { d: "M15 5.764v15" }), h("path", { d: "M9 3.236v15" })],
+	guide: [h("path", { d: "m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" }), h("circle", { cx: "12", cy: "12", r: "10" })],
+} as const;
+
+function actButton(name: string, click: Message, glyph: keyof typeof actGlyphs, attrs: Readonly<Record<string, string>> = {}): Node {
+	const drawing = h("svg", { viewBox: "0 0 24 24", width: "14", height: "14", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" }, ...actGlyphs[glyph]);
+	return press(name, click, { "aria-label": name, "data-tip": name, ...attrs }, drawing);
 }
 
 export function askedWords(iso: string, now: Workspace): string {

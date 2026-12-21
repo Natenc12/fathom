@@ -3879,12 +3879,11 @@ button.page-tile:hover {
 	height: 24px;
 	padding: 0;
 	border-radius: 6px;
-	color: var(--t3);
+	color: var(--t2);
 }
 
 .answer-acts button:hover:not(:disabled) {
-	background: var(--hv);
-	color: var(--t1);
+	background: rgba(28, 28, 24, 0.06);
 }
 
 .answer-acts button:disabled {
@@ -3894,17 +3893,19 @@ button.page-tile:hover {
 .answer-acts [data-tip]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
-	background: rgb(84, 84, 79);
-	color: #fff;
-}
-
-.answer-acts button:first-child[data-tip]::after {
 	left: 0;
 	transform: none;
+	height: 26px;
+	padding: 0 8px;
+	border-radius: 6px;
+	background: rgb(84, 84, 79);
+	color: #fff;
+	font-size: 12px;
+	line-height: 26px;
 }
 
 .asked-at {
-	margin-left: 6px;
+	margin-left: 8px;
 	font-size: 11px;
 	color: var(--t3);
 	white-space: nowrap;
