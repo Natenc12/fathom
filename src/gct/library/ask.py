@@ -93,7 +93,7 @@ def ask(
         )
     except LibraryError as exc:
         return AskResult(
-            result=Failed(GrounderError(_search_failure(exc), str(exc))),
+            result=search_failed(exc),
             retrieved=[],
             retrieval_ran=False,
             understood_as=understood_as,
@@ -143,8 +143,7 @@ def ask_example(
             library, class_id, searched, k=k, document_ids=document_ids, load_model=load_model
         )
     except LibraryError as exc:
-        failed = Failed(GrounderError(_search_failure(exc), str(exc)))
-        return ExampleAsked(result=failed, retrieved=[], understood_as=understood_as)
+        return ExampleAsked(result=search_failed(exc), retrieved=[], understood_as=understood_as)
     passages = _merged(solved, on_topic)
     make = practice_problem if practice else worked_example
     return ExampleAsked(
@@ -300,9 +299,10 @@ def _payload(result: Worked | Practice) -> dict[str, object]:
     }
 
 
-def _search_failure(exc: LibraryError) -> ErrorKind:
+def search_failed(exc: LibraryError) -> Failed:
+    kind = ERROR_KIND_SEARCH_FAILED
     if isinstance(exc, UnknownClassError):
-        return ERROR_KIND_UNKNOWN_CLASS
-    if isinstance(exc, UnknownDocumentError):
-        return ERROR_KIND_UNKNOWN_DOCUMENT
-    return ERROR_KIND_SEARCH_FAILED
+        kind = ERROR_KIND_UNKNOWN_CLASS
+    elif isinstance(exc, UnknownDocumentError):
+        kind = ERROR_KIND_UNKNOWN_DOCUMENT
+    return Failed(GrounderError(kind, str(exc)))

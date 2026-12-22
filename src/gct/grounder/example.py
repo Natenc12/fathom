@@ -9,7 +9,6 @@ from gct.contracts import RetrievedChunk
 from gct.grounder.answer import (
     _EMPH,
     _LABEL_RE,
-    _MAX_LABEL_DIGITS,
     ERROR_KIND_PROVIDER_TERMINAL,
     ERROR_KIND_PROVIDER_TRANSIENT,
     MAX_GENERATION_ATTEMPTS,
@@ -23,6 +22,7 @@ from gct.grounder.answer import (
     Refusal,
     ReportStage,
     _build_labeled_context,
+    _labels,
     _resolve,
 )
 from gct.providers.base import (
@@ -181,14 +181,6 @@ def _parse(raw: str) -> _Parsed:
         sections=[each for each in cleaned if each.name != "NO EXAMPLE"],
         stray=" ".join(stray),
         no_example=refusal[0].text if refusal else None,
-    )
-
-
-def _labels(text: str) -> tuple[list[int], list[str]]:
-    found = [m.group("ordinal") for m in _LABEL_RE.finditer(text)]
-    return (
-        [int(label) for label in found if len(label) <= _MAX_LABEL_DIGITS],
-        [label for label in found if len(label) > _MAX_LABEL_DIGITS],
     )
 
 

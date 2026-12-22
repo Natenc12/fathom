@@ -5,6 +5,7 @@ import base64
 import functools
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -61,40 +62,8 @@ from gct.search import model
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 UNFINISHED = (
-    "Something went wrong in the tutor and this request was not finished. Try again, and if it "
-    "keeps happening, quit and open the app again."
-)
-OPERATIONS = (
-    "add-class",
-    "list",
-    "import",
-    "ask",
-    "guide",
-    "conversations",
-    "show",
-    "source",
-    "check",
-    "check-answer",
-    "status",
-    "pictures",
-    "map",
-    "thumbnails",
-    "page-picture",
-    "preview",
-    "review",
-    "review-start",
-    "review-more",
-    "review-check",
-    "review-add",
-    "rename-class",
-    "delete-class",
-    "delete-file",
-    "delete-conversation",
-    "rename-conversation",
-    "move-conversation",
-    "page",
-    "rename-file",
-    "stop-import",
+    "Something went wrong in the tutor and this request was not finished. "
+    "Try again, and if it keeps happening, quit and open the app again."
 )
 MOST_THUMBNAILS = 24
 THUMBNAIL_WIDTH = 240
@@ -248,6 +217,12 @@ def _failed_answer(model: cli._Watched, error: str) -> _Reply:
     return _Reply(ok=False, error=error, error_kind=SIGNED_OUT if signed_out else None)
 
 
+def _failed_review(model: cli._Watched, exc: Exception) -> _Reply:
+    if isinstance(exc, LibraryError) or model.failure is None:
+        raise exc
+    return _failed_answer(model, _said(model.failure))
+
+
 class Helper:
     def __init__(
         self,
@@ -357,11 +332,12 @@ class Helper:
 
     def _reply(self, request: _Request, notices: io.StringIO) -> _Reply:
         operation = request.fields.get("op")
-        run = self._operations().get(operation) if isinstance(operation, str) else None
+        operations = self._operations()
+        run = operations.get(operation) if isinstance(operation, str) else None
         if run is None:
             raise _BadRequest(
                 f"There is no operation called {operation!r}. The operations are "
-                f"{', '.join(OPERATIONS)}."
+                f"{', '.join(operations)}."
             )
         try:
             with cli._pdf_reader_quiet():
@@ -463,12 +439,8 @@ class Helper:
                     self._declined,
                     scope=scope,
                 )
-            except LibraryError:
-                raise
-            except Exception:
-                if model.failure is None:
-                    raise
-                return _failed_answer(model, _said(model.failure))
+            except Exception as exc:
+                return _failed_review(model, exc)
         return _Reply(
             result={
                 "class": target.name,
@@ -494,12 +466,8 @@ class Helper:
                     self._declined,
                     scope=scope,
                 )
-            except LibraryError:
-                raise
-            except Exception:
-                if model.failure is None:
-                    raise
-                return _failed_answer(model, _said(model.failure))
+            except Exception as exc:
+                return _failed_review(model, exc)
         return _Reply(
             result={
                 "class": target.name,
@@ -520,12 +488,8 @@ class Helper:
             target = cli._class(library, self._place, class_name)
             try:
                 result = session.answer(library, target.id, number, given or "", model, now)
-            except LibraryError:
-                raise
-            except Exception:
-                if model.failure is None:
-                    raise
-                return _failed_answer(model, _said(model.failure))
+            except Exception as exc:
+                return _failed_review(model, exc)
             asked = library.review_question(target.id, number)
         if isinstance(result, Unchecked):
             return _Reply(
@@ -563,12 +527,8 @@ class Helper:
                     "answer",
                     self._today(),
                 )
-            except LibraryError:
-                raise
-            except Exception:
-                if model.failure is None:
-                    raise
-                return _failed_answer(model, _said(model.failure))
+            except Exception as exc:
+                return _failed_review(model, exc)
         if added.trouble is not None:
             return _Reply(
                 ok=False,
@@ -835,17 +795,6 @@ class Helper:
                     ),
                 )
 
-            def report(stage: str, citations: int | None) -> None:
-                self._send(
-                    {
-                        "id": request.id,
-                        "type": "progress",
-                        "step": "ask",
-                        "stage": stage,
-                        "citations": citations,
-                    }
-                )
-
             model = cli._Watched(self._generator())
             step = guided_step(
                 library,
@@ -855,7 +804,7 @@ class Helper:
                 move=move,
                 turns=turns,
                 document_ids=request.optional_texts("files"),
-                on_stage=report,
+                on_stage=self._stages(request),
             )
             result = step.result
             if isinstance(result, Failed):
@@ -1318,18 +1267,7 @@ def _parsed(line: bytes) -> _Request:
 
 
 def _word_spans(text: str) -> list[tuple[int, int]]:
-    spans: list[tuple[int, int]] = []
-    start: int | None = None
-    for at, character in enumerate(text):
-        if character.isspace():
-            if start is not None:
-                spans.append((start, at))
-            start = None
-        elif start is None:
-            start = at
-    if start is not None:
-        spans.append((start, len(text)))
-    return spans
+    return [word.span() for word in re.finditer(r"\S+", text)]
 
 
 def _marked(page: str, passage: Passage) -> tuple[int, int]:
