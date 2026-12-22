@@ -52,6 +52,7 @@ PINNED = (MODEL, TOKENIZER)
 
 Opener = Callable[[str], BinaryIO]
 ONNXRUNTIME_WARNING = b"[W:onnxruntime:"
+SPINNING = "session.intra_op.allow_spinning"
 
 
 class ModelError(Exception):
@@ -214,12 +215,8 @@ def quietly[T](action: Callable[[], T]) -> T:
 def _start_session(model: bytes) -> onnxruntime.InferenceSession:
     import onnxruntime
 
-    # One thread per run. onnxruntime's default pool splits each step of a run across a thread per
-    # core, and its threads spin while they wait for each other, so on a busy Mac a run waits for
-    # its slowest thread. Timed there, the pool used four to five times the computing time of one
-    # thread and still answered later. Several texts run side by side instead, in `Embedder.embed`.
     options = onnxruntime.SessionOptions()
-    options.intra_op_num_threads = 1
+    options.add_session_config_entry(SPINNING, "0")
     return onnxruntime.InferenceSession(
         model, sess_options=options, providers=["CPUExecutionProvider"]
     )
@@ -245,8 +242,6 @@ class Embedder:
                 for row, text in enumerate(texts):
                     result[row] = self._embed_one(text)
             else:
-                # Each text is its own one-thread run, so a run held up on a busy Mac delays only
-                # its own text. onnxruntime lets several threads run one session at once.
                 with ThreadPoolExecutor(max_workers=at_once) as pool:
                     for row, vector in enumerate(pool.map(self._embed_one, texts)):
                         result[row] = vector
