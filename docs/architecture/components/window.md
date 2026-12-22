@@ -55,7 +55,8 @@ it needs and draws what comes back.
   list whose items move, needs a key in `view.ts`, or it takes over the sibling's element and
   its scroll position. (`desktop/renderer/mount.ts`)
 - **A class with no files cannot be asked.** Fathom answers only from a class's own files, so an
-  empty class shows what to add and an Add files button that does what the + menu's Add files
+  empty class says "Adding files…" while its first files are being added, and otherwise shows what
+  to add and an Add files button that does what the + menu's Add files
   does, and its question box stays off until a file is in (issue #418).
 - **Claude's sign-in state is always in view.** The sidebar foot says Claude ready with the
   account's email, Not signed in with Sign in, Signing in…, or Couldn't check with Try again. While
