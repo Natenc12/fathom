@@ -116,6 +116,88 @@ def test_words_in_capitals_and_subject_words_are_kept(library: Library):
     assert search(library, class_id, "who is it?") != search(library, class_id, "WHO")
 
 
+@pytest.fixture
+def possessives(library: Library) -> str:
+    """A class where the letters a contraction leaves behind (s, t, re, ve, ll, d, m) all occur."""
+    class_id = library.create_class("Rivers").id
+    _save(
+        library,
+        class_id,
+        "lecture-11.pdf",
+        [
+            "Snowmelt is water released when snow warms in spring.",
+            "The basin's river and the dam's gate; the season's flow is the river's own.",
+            "Well T-14 is 9 m deep, and curve d is drawn in red.",
+            "Notes re the survey: sections ll and ve are missing.",
+            "Rain falls on rock.",
+        ],
+    )
+    return class_id
+
+
+APOSTROPHES = pytest.mark.parametrize("apostrophe", ["'", "\u2019"], ids=["straight", "curly"])
+
+
+@APOSTROPHES
+@pytest.mark.parametrize(
+    "contracted",
+    [
+        "What's snowmelt?",
+        "WHAT'S snowmelt?",
+        "Where's the snowmelt, and who's it for?",
+        "Isn't it snowmelt?",
+        "Can't they, won't they or don't they do snowmelt?",
+        "We're on snowmelt",
+        "I've had snowmelt",
+        "I'm on snowmelt, and they'll be on it",
+        "He'd do snowmelt, and we should've been on it",
+        "Let's do snowmelt",
+    ],
+)
+def test_a_contraction_is_searched_like_the_words_it_stands_for(
+    library: Library, possessives: str, contracted: str, apostrophe: str
+):
+    question = contracted.replace("'", apostrophe)
+    plain = search(library, possessives, "What is snowmelt?")
+    assert _places(plain) == [("lecture-11.pdf", 1)]
+    assert search(library, possessives, question) == plain
+
+
+@APOSTROPHES
+def test_a_question_of_only_contractions_and_small_words_finds_nothing(
+    library: Library, possessives: str, apostrophe: str
+):
+    question = "Why don't they, and what's this?".replace("'", apostrophe)
+    assert search(library, possessives, question) == []
+
+
+@APOSTROPHES
+def test_a_subject_word_with_an_apostrophe_is_not_a_contraction(library: Library, apostrophe: str):
+    class_id = library.create_class("Health science").id
+    _save(
+        library,
+        class_id,
+        "lecture-02.pdf",
+        [
+            "The WHO sets drinking water limits.",
+            "The van 't Hoff factor counts dissolved particles.",
+            "The League taxed wool.",
+            "DNA is copied in the S phase.",
+            "Air is thin at the summit.",
+            "Rain falls on rock.",
+        ],
+    )
+    for question, page in [
+        ("What are the WHO's?", 1),
+        ("What is van't?", 2),
+        ("What is the League's?", 3),
+        ("What's S?", 4),
+        ("What is the summit's?", 5),
+    ]:
+        found = search(library, class_id, question.replace("'", apostrophe), k=1)
+        assert _places(found) == [("lecture-02.pdf", page)], question
+
+
 def test_a_quoted_phrase_does_not_have_to_appear_as_a_phrase(library: Library, hydrology: str):
     assert _places(search(library, hydrology, '"river groundwater"', k=1)) == [
         ("lecture-03.pdf", 1)

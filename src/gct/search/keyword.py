@@ -23,6 +23,16 @@ _STOP_WORDS = frozenset(
     """.split()
 )
 
+_CONTRACTION = re.compile(
+    r"\b(?![A-Z]{2,}['\u2019][a-z])(?i:"
+    r"(?:ai|are|ca|could|did|do|does|had|has|have|is|might|must|need|sha|should|was|were|wo|would)"
+    r"n['\u2019]t"
+    r"|(?:he|here|how|i|it|let|she|that|there|they|we|what|when|where|who|why|you)"
+    r"['\u2019](?:d|ll|m|re|s|ve)"
+    r"|(?:could|might|must|should|would)['\u2019]ve"
+    r")\b"
+)
+
 _K1 = 1.2
 _B = 0.75
 _LEAST_RARITY = 1e-6
@@ -121,7 +131,7 @@ def has_words(question: str) -> bool:
 
 def _words(question: str) -> list[str]:
     words: dict[str, str] = {}
-    for word in _WORD.findall(comparable(question)):
+    for word in _WORD.findall(_CONTRACTION.sub(" ", comparable(question))):
         if word.lower() not in _STOP_WORDS or (len(word) > 1 and word.isupper()):
             words.setdefault(word.lower(), word)
     return list(words.values())
