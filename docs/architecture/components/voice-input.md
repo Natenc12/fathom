@@ -14,8 +14,8 @@ the person falls silent. The words land in the Ask box; nothing is asked on the 
 - The bridge starts the listener as a child process and reads its output one JSON line per event.
 - Each event is either a meter reading, a partial transcript, a final transcript, a quiet stop, or a
   failure. The bridge drops any reading that arrives after a stop.
-- The listener is built and signed as its own small app with the two privacy usage strings in its
-  property list. The build step checks those strings are present.
+- The listener is compiled into one program that carries its own property list, with the two privacy
+  usage strings. The build step checks those strings are present.
 
 ## Key decisions and why
 

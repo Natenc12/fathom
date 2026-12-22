@@ -9,8 +9,9 @@ Two front doors to the same library code.
 - **The helper** is a Python process the app starts. It reads one JSON request per line on its
   input, runs the named operation (add a class, import a file, ask, guide, review, map and so on),
   and writes one JSON reply per line on its output. It is the only Python the window's world sees.
-- **The Terminal command**, `tutor`, does the same jobs from a shell, for the owner's own use and
-  for the eval. It prints each answer state under its own heading.
+- **The Terminal command**, `tutor`, makes classes, adds files, asks questions, shows past
+  conversations, and lists and checks the library from a shell, for the owner's own use. It prints
+  each answer state under its own heading.
 
 ## How it connects
 
@@ -19,10 +20,11 @@ Two front doors to the same library code.
   has its own worker because its Claude sign-in check can take up to 20 seconds. The status
   leaves out the quieting of the PDF reader's log that the other operations run inside: that log
   level is shared, and two threads saving and restoring it out of order would leave it silenced.
-- The helper calls the import, search, Grounder, review and map code, and the library file; the
-  Terminal command calls the same functions.
+- The helper calls the import, search, Grounder, review and map code, and the library file. The
+  Terminal command calls the same functions to import and to answer. Guide me, making a worked
+  example or a practice problem, review and the map are only in the window.
 - Model choice is made in one place: the command reads the provider setting, and an unset setting
-  means Claude. Setting it to the stand-in makes the free path.
+  means Claude, except in a git worktree. Setting it to the stand-in makes the free path.
 - The helper sends all of its logging to its error output, so its replies alone own its standard
   output.
 
@@ -45,8 +47,8 @@ Two front doors to the same library code.
 - **Standard output is for replies only.** Anything else a library prints goes to the error output.
   A stray print would otherwise corrupt the replies.
 - **The provider setting decides which model answers.** An unset setting means Claude, except in a
-  git worktree, where a run stops unless the setting names Claude. The full rule is on the
-  [Claude link](claude-link.md) page.
+  git worktree, where anything that needs Claude or the stand-in is refused until the setting
+  names one of them. The full rule is on the [Claude link](claude-link.md) page.
 - **The window's words name no command.** The window has no Terminal (issue #418), so a refusal
   or notice the helper sends it says what to do in the app instead: build the app again, sign in
   to Claude, add a file, make a class. Where the Terminal command shares the failure it keeps its

@@ -12,8 +12,10 @@ own. It always searches one class only.
 ## How it connects
 
 - The `ask` operation in the library calls the combined search. The eval calls it too.
-- Keyword search reads the class's passages from the library and ranks them with the SQLite full
-  text index.
+- Keyword search reads the class's passages from the library, builds a temporary SQLite full text
+  index of them in memory for each question, and scores them itself, so a word's rarity is counted
+  by page. The library file also keeps a full text index of its own, `passages_fts`. The library
+  check tests it, but no search reads it.
 - Meaning search loads the pinned search model and reads each passage's stored vector. The model is
   downloaded into its own folder and checked against fixed checksums before use.
 - The result is a list of passages, each with a score. The score is the combined score: higher means
@@ -62,7 +64,7 @@ own. It always searches one class only.
 ## Code files
 
 - `src/gct/search/combined.py`: combines the two rankings and applies the one-per-page rule.
-- `src/gct/search/keyword.py`: keyword ranking with the SQLite full text index.
+- `src/gct/search/keyword.py`: keyword ranking over a temporary full text index.
 - `src/gct/search/meaning.py`: meaning ranking and preparing a class's passages.
 - `src/gct/search/model.py`: the pinned model, its folder, its checks and its download command.
 - `src/gct/search/passages.py`: reads a class's passages from the library.

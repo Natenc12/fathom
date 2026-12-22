@@ -30,9 +30,12 @@ its menu, and remembers where the window was.
 - **Only the tutor's own page may call the tutor.** The window's calls are checked on each one, not
   only at start-up.
 - **Python runs isolated.** The helper starts with isolated-mode and no bytecode writes, so the
-  helper does not load stray files from the folder it runs in.
-- **A dev run keeps its data in the worktree.** In development the app's data folder is redirected
-  into the checkout's scratch folder, so a dev run never touches the packaged app's data.
+  helper does not load stray files from the folder it runs in. That is the built app's helper; a
+  dev run starts its own through `uv`, without either setting.
+- **A dev run from a git worktree keeps its data there.** The app's data folder is redirected into
+  the worktree's `.work` folder, and the helper refuses a library in the home folder outside the
+  worktree. A dev run from an ordinary checkout has neither guard: it opens the same
+  `~/tutor.sqlite3` as the built app unless `GCT_LIBRARY` is set.
 - **A built app does not open inside a git worktree.** Its helper would meet the worktree's guards
   on the library, the search model folder and Claude, whose advice needs shell settings that a
   Finder launch cannot give. So the app stops before its window, and its message asks for the app
