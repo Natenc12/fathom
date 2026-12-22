@@ -816,6 +816,30 @@ for (const scrollBars of ["always", "when-scrolling"] as const) {
 	);
 }
 
+test("a source with a long file name keeps its slide number inside the chat beside an open source, in the smallest window and where the chat is narrowest", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=1",
+		async (page) => {
+			await page.evaluate(`(() => { const shown = tutor.showConversation; tutor.showConversation = async (...given) => { const view = await shown(...given); Object.assign(view.replies[0].citations[0], { file: "hydrology-midterm-review-all-lectures-combined.pptx", unit: "slide", pageOrSlide: 112 }); return view; }; })()`);
+			await openChat(page, 1);
+			await page.click(q(".sources-line"));
+			await page.click(q(".source-pill"));
+			await page.waitFor(q(".source-panel .back"));
+			for (const { width, height } of [smallest, { width: 932, height: 800 }]) {
+				await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
+				await page.waitFor(`innerWidth === ${String(width)}`);
+				const source = await page.evaluate<{ place: string; placeEnds: number; ends: number; textEnds: number }>(
+					`(() => { const ends = (s) => document.querySelector(s).getBoundingClientRect().right; return { place: document.querySelector(".source-pill .pill-place").textContent, placeEnds: ends(".source-pill .pill-place"), ends: ends(".source-pill"), textEnds: ends(".answer") }; })()`,
+				);
+				assert.equal(source.place, "slide 112");
+				assert.ok(source.placeEnds < source.ends && source.ends <= source.textEnds, `in a ${String(width)}px window the slide number ends at ${String(source.placeEnds)}px and its source at ${String(source.ends)}px, but the chat's text ends at ${String(source.textEnds)}px`);
+			}
+		},
+		smallest,
+	),
+);
+
 const textOf = (page: WindowPage, selector: string): Promise<string | null> => page.evaluate<string | null>(`${q(selector)}?.textContent ?? null`);
 const signInCalls = (page: WindowPage): Promise<string[]> =>
 	page.evaluate<string[]>("__harness.calls.map((each) => each.call).filter((call) => ['signIn', 'signInAgain', 'cancelSignIn'].includes(call))");
