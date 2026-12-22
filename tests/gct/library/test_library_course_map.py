@@ -9,10 +9,12 @@ import itertools
 import json
 import sqlite3
 import stat
+import sys
 import tempfile
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from types import FrameType
 from typing import NamedTuple
 
 import pytest
@@ -234,6 +236,69 @@ def test_each_pair_of_topics_has_one_link_at_the_first_page_naming_it():
     assert [
         (each.source, each.target, each.page) for each in course_map.build(files, set()).links
     ] == [("a.pdf#1", "b.pdf#1", 2)]
+
+
+def test_links_come_in_map_order_at_the_first_page_naming_each_whole_title():
+    files = [
+        MapFile(
+            "a.pdf",
+            pages(
+                "Lecture one\nWater storage in soil, then the Unit hydrograph.",
+                "Lecture one (cont.)\nThe unit hydrograph again, one-by-one-by-one-by-one-by-one "
+                "mixing, and soil water storage",
+            ),
+        ),
+        MapFile("d.pdf", pages("Soil water storage\nBody.", "Soil water\nBody.")),
+        MapFile(
+            "c.pdf",
+            pages(
+                "One-by-one-by-one-by-one-by-one mixing\nBody.",
+                "Hydrograph\nBody.",
+                "Soil water storage\nBody.",
+            ),
+        ),
+    ]
+
+    assert [
+        (each.source, each.target, each.page) for each in course_map.build(files, set()).links
+    ] == [
+        ("a.pdf#1", "d.pdf#1", 2),
+        ("a.pdf#1", "d.pdf#2", 2),
+        ("a.pdf#1", "c.pdf#1", 2),
+        ("a.pdf#1", "c.pdf#2", 1),
+        ("a.pdf#1", "c.pdf#3", 2),
+        ("d.pdf#1", "c.pdf#3", 1),
+        ("c.pdf#3", "d.pdf#1", 3),
+        ("c.pdf#3", "d.pdf#2", 3),
+    ]
+
+
+def test_a_class_twice_the_size_takes_about_twice_the_steps_to_map():
+    def steps(slides: int) -> int:
+        """Python lines, calls and returns: the same count on any machine, unlike a time."""
+        files = [
+            MapFile(
+                f"{deck}.pdf",
+                pages(*(f"Topic {deck} number {n}\nBody text." for n in range(slides))),
+            )
+            for deck in range(4)
+        ]
+        count = 0
+
+        def counting(frame: FrameType, event: str, arg: object):
+            nonlocal count
+            count += 1
+            return counting
+
+        before = sys.gettrace()
+        sys.settrace(counting)
+        try:
+            course_map.build(files, set())
+        finally:
+            sys.settrace(before)
+        return count
+
+    assert steps(80) < 3 * steps(40)
 
 
 def test_progress_counts_cited_pages_and_distinct_questions_per_topic():
@@ -520,6 +585,17 @@ def test_a_long_page_with_several_passages_maps_to_its_first_passage(
     files = found["files"]
     assert isinstance(files, list)
     assert files[0]["topics"][0]["pages"] == [{"page": 1, "passage": rows[0][0]}]
+
+
+def test_a_raised_or_circled_digit_in_a_file_name_does_not_stop_the_sorting():
+    names = ["Lecture 10.pdf", "①2.pdf", "10²3.pdf", "Lecture 2.pdf"]
+
+    assert sorted(names, key=course_map.natural_key) == [
+        "10²3.pdf",
+        "Lecture 2.pdf",
+        "Lecture 10.pdf",
+        "①2.pdf",
+    ]
 
 
 def test_numbered_files_come_in_natural_order_not_text_order(

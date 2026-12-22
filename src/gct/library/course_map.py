@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
 OPENING = "Opening pages"
@@ -155,7 +155,7 @@ def _linkable(title: str) -> str | None:
 
 def natural_key(filename: str) -> list[tuple[int, int, str]]:
     parts = re.split(r"(\d+)", filename.casefold())
-    return [(0, int(part), "") if part.isdigit() else (1, 0, part) for part in parts]
+    return [(0, int(part), "") if part.isdecimal() else (1, 0, part) for part in parts]
 
 
 def build(files: Sequence[MapFile], cited: Collection[tuple[str, int, int]]) -> CourseMap:
@@ -179,32 +179,45 @@ def build(files: Sequence[MapFile], cited: Collection[tuple[str, int, int]]) -> 
                     questions=len({message for page, message in touching if page in numbers}),
                 )
             )
-            page_texts[identifier] = {page.page: f" {_normal(page.text)} " for page in pages}
+            page_texts[identifier] = {page.page: _normal(page.text) for page in pages}
         built.append((each.filename, tuple(made)))
     phrases = {
-        topic.id: f" {needle} "
+        topic.id: needle
         for _, topics in built
         for topic in topics
         if (needle := _linkable(topic.title)) is not None
     }
+    return CourseMap(tuple(built), _links(built, page_texts, phrases))
+
+
+def _links(
+    built: Sequence[tuple[str, tuple[Topic, ...]]],
+    page_texts: Mapping[str, Mapping[int, str]],
+    phrases: Mapping[str, str],
+) -> tuple[Link, ...]:
+    named: dict[str, list[tuple[int, str, str]]] = {}
+    lengths: dict[str, set[int]] = {}
+    for place, (filename, target) in enumerate(
+        (filename, topic) for filename, topics in built for topic in topics
+    ):
+        if (phrase := phrases.get(target.id)) is not None:
+            named.setdefault(phrase, []).append((place, filename, target.id))
+            words = phrase.split()
+            lengths.setdefault(words[0], set()).add(len(words))
     links: list[Link] = []
     for filename, here in built:
         for source in here:
-            for other, others in built:
-                if other == filename:
-                    continue
-                for target in others:
-                    phrase = phrases.get(target.id)
-                    if phrase is None:
-                        continue
-                    naming = next(
-                        (
-                            number
-                            for number, text in page_texts[source.id].items()
-                            if phrase in text
-                        ),
-                        None,
-                    )
-                    if naming is not None:
-                        links.append(Link(source.id, target.id, naming))
-    return CourseMap(tuple(built), tuple(links))
+            first_pages: dict[str, int] = {}
+            for number, text in page_texts[source.id].items():
+                words = text.split()
+                for start, word in enumerate(words):
+                    for length in lengths.get(word, ()):
+                        first_pages.setdefault(" ".join(words[start : start + length]), number)
+            found = sorted(
+                (place, target_id, number)
+                for phrase, number in first_pages.items()
+                for place, other, target_id in named.get(phrase, ())
+                if other != filename
+            )
+            links.extend(Link(source.id, target_id, number) for _, target_id, number in found)
+    return tuple(links)
