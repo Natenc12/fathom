@@ -68,11 +68,16 @@ def _units(filename: str, pages: list[str]) -> list[ParsedUnit]:
     return [ParsedUnit(text=t, file=filename, page_or_slide=n) for n, t in enumerate(pages, 1)]
 
 
-def _exchange(question: str, minute: int, cites: tuple[tuple[str, int], ...] = ()) -> Exchange:
+def _exchange(
+    question: str,
+    minute: int,
+    cites: tuple[tuple[str, int], ...] = (),
+    state: GrounderState = GrounderState.GROUNDED,
+) -> Exchange:
     return Exchange(
         asked_at=ASKED.replace(minute=minute),
         question=question,
-        state=GrounderState.GROUNDED,
+        state=state,
         answer="Fed by groundwater. [S1]",
         nothing_matched=False,
         gaps=(),
@@ -144,6 +149,33 @@ def test_a_file_from_before_dates_were_kept_lists_a_null_added_at(
     [_, hydrology] = _ok(request_("list"))["classes"]
 
     assert [file["added_at"] for file in hydrology["files"]] == [None, None]
+
+
+def test_the_list_counts_a_page_once_a_checked_answer_cites_it_and_not_before(
+    request_: Callable[..., Reply], seeded: dict[str, str], path: Path
+):
+    def hydrology_cited() -> object:
+        [_, hydrology] = _ok(request_("list"))["classes"]
+        return hydrology["pages_cited"]
+
+    with Library(path) as library:
+        hydrology = next(each for each in library.list_classes() if each.name == "Hydrology")
+        library.save_exchange(
+            hydrology.id,
+            _exchange(
+                "What is hydrology?", 5, (("notes.pdf", 1),), GrounderState.INTEGRITY_FLAGGED
+            ),
+            conversation=None,
+        )
+    assert hydrology_cited() == 1
+
+    with Library(path) as library:
+        library.save_exchange(
+            hydrology.id,
+            _exchange("What does hydrology study?", 6, (("notes.pdf", 1),), GrounderState.PARTIAL),
+            conversation=None,
+        )
+    assert hydrology_cited() == 2
 
 
 def test_conversations_carry_the_newest_question_time_and_a_title_or_null(

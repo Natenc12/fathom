@@ -35,6 +35,9 @@ Two study aids built from one class's files.
 - **Short references.** A question's reference passage is capped at 45 words.
 - **Map headings are kept only when they are real.** Short or generic titles are weak and are not
   used as links, and "(cont.)" suffixes are stripped, so one topic is not split across two headings.
+- **Only checked answers count as progress.** The map's pages cited and answers per topic, and the
+  class list's pages cited, read citations only from fully or partly answered replies. An answer
+  whose sources could not be checked keeps its citations in the library, but its pages do not count.
 - **Review is scoped to one class.** Its passages and questions never come from another class.
 
 ## Code files

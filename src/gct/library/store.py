@@ -83,6 +83,10 @@ class ConversationTitleError(LibraryError):
 
 
 TITLE_LIMIT = 120
+_CHECKED_ANSWERS = {
+    "grounded": GrounderState.GROUNDED.value,
+    "partial": GrounderState.PARTIAL.value,
+}
 
 
 @dataclass(frozen=True)
@@ -825,11 +829,12 @@ class Library:
                 "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
                 "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
                 "AND cited.class_id = :class "
-                "WHERE conversations.class_id = :class AND EXISTS ("
+                "WHERE conversations.class_id = :class "
+                "AND messages.state IN (:grounded, :partial) AND EXISTS ("
                 "SELECT 1 FROM documents WHERE documents.class_id = :class "
                 "AND documents.filename = coalesce(cited.filename, citations.file) "
                 "AND documents.page_count >= citations.page_or_slide)",
-                {"class": class_id},
+                {"class": class_id, **_CHECKED_ANSWERS},
             ).fetchall()
         return {(row[0], row[1]) for row in rows}
 
@@ -923,9 +928,10 @@ class Library:
                 "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
                 "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
                 "AND cited.class_id = :class "
-                "WHERE conversations.class_id = :class ORDER BY messages.id, 1, "
-                "citations.page_or_slide",
-                {"class": class_id},
+                "WHERE conversations.class_id = :class "
+                "AND messages.state IN (:grounded, :partial) "
+                "ORDER BY messages.id, 1, citations.page_or_slide",
+                {"class": class_id, **_CHECKED_ANSWERS},
             ).fetchall()
         return [(file, page, message) for file, page, message in rows]
 

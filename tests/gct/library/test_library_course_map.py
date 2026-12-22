@@ -314,7 +314,12 @@ def hydrology(helper: Callable[..., Reply], tmp_path: Path) -> Path:
     return tmp_path / "map.sqlite3"
 
 
-def ask(library: Path, citations: list[tuple[str, int]], question: str) -> None:
+def ask(
+    library: Path,
+    citations: list[tuple[str, int]],
+    question: str,
+    state: GrounderState = GrounderState.GROUNDED,
+) -> None:
     with Library(library) as opened:
         [found] = opened.list_classes()
         passages = {}
@@ -326,7 +331,7 @@ def ask(library: Path, citations: list[tuple[str, int]], question: str) -> None:
             Exchange(
                 asked_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
                 question=question,
-                state=GrounderState.GROUNDED,
+                state=state,
                 answer="An answer. " + " ".join(f"[S{n}]" for n in range(1, len(citations) + 1)),
                 nothing_matched=False,
                 gaps=(),
@@ -411,6 +416,27 @@ def test_the_map_counts_pages_and_questions_from_saved_answers(
 
     assert progress(before) == [[(0, 0)] * 3, [(0, 0)] * 3]
     assert progress(found) == [[(3, 2), (0, 0), (0, 0)], [(0, 0), (0, 0), (1, 1)]]
+
+
+def test_the_map_counts_partly_answered_answers_but_not_unchecked_ones(
+    helper: Callable[..., Reply], hydrology: Path
+):
+    ask(hydrology, [("1-infiltration.pdf", 1)], "What is infiltration?")
+    ask(hydrology, [("1-infiltration.pdf", 6)], "What controls it?", GrounderState.PARTIAL)
+    ask(
+        hydrology,
+        [("1-infiltration.pdf", 4), ("2-runoff-and-hydrographs.pdf", 3)],
+        "What is field capacity?",
+        GrounderState.INTEGRITY_FLAGGED,
+    )
+
+    files = mapped(helper)["files"]
+
+    assert isinstance(files, list)
+    assert [[(t["pages_cited"], t["questions"]) for t in each["topics"]] for each in files] == [
+        [(1, 1), (0, 0), (1, 1)],
+        [(0, 0), (0, 0), (0, 0)],
+    ]
 
 
 def test_a_class_with_no_files_has_an_empty_map_and_an_unknown_class_is_refused(
