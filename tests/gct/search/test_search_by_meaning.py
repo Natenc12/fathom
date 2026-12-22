@@ -351,6 +351,7 @@ def test_needs_the_model_a_library_from_before_282_is_searchable_by_meaning_afte
                     *schema.REVIEW,
                     schema.WORKED_EXAMPLES,
                     schema.CONVERSATION_TITLES,
+                    schema.MADE_UP_CITES_NOTHING,
                 )
             ),
         )

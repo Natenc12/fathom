@@ -1549,6 +1549,14 @@ test("practice problem (brief, AS-16): it is a Try one more example on the same 
 	assert.equal(texts(only(withClass(shown, "reveal"))), "Show step 1");
 });
 
+test("practice problem (#417): a reply saved under the MADE_UP label draws only its card, with no heading above it", () => {
+	const shown = view(afterAnswers(given.practiceProblem));
+	assert.equal(given.practiceProblem.state, "MADE_UP");
+	assert.equal(withClass(shown, "heading").length, 0);
+	assert.equal(withClass(shown, "not-answered").length, 0);
+	assert.equal(withClass(shown, "made-up").length, 1);
+});
+
 test("practice problem (review): Practice problem asks in practice mode with the topic the example was understood as, so a follow-up keeps its subject", () => {
 	const followUp: SavedReply = { ...given.solvedExample, question: "and for recharge?", understoodAs: "How much recharge does the aquifer get?" };
 	const asked = run(afterAnswers(followUp), clicked(only(withClass(view(afterAnswers(followUp)), "practice-button"))));

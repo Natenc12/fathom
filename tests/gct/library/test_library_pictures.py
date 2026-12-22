@@ -466,6 +466,7 @@ def older_library(
             *schema.REVIEW,
             schema.WORKED_EXAMPLES,
             schema.CONVERSATION_TITLES,
+            schema.MADE_UP_CITES_NOTHING,
         )
         before.setattr(schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later))
         before.setattr(schema, "UPGRADES", {})

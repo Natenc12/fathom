@@ -102,6 +102,7 @@ The steps, in order:
 | Refusal | The materials do not cover the question. No answer is written. |
 | Integrity flagged | The answer could not be checked against the materials, so it is not shown. A plain notice takes its place. |
 | Failed | The model or the sign-in did not work. This is not a judgment about the materials. |
+| Made up | A practice problem Claude made up. It cites nothing, never becomes a source, and a follow-up reads it marked as made up. This is the label the library saves it under, not a Grounder state. |
 
 ## Trust rules
 

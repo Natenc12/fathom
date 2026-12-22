@@ -70,7 +70,7 @@ export type AskStage =
 	| { stage: "writing" }
 	| { stage: "checking"; citations: number | null };
 
-export type AnswerState = "GROUNDED" | "PARTIAL" | "REFUSAL" | "INTEGRITY_FLAGGED";
+export type AnswerState = "GROUNDED" | "PARTIAL" | "REFUSAL" | "INTEGRITY_FLAGGED" | "MADE_UP";
 
 export interface Citation {
 	number: number;

@@ -639,6 +639,25 @@ test("a worked example is asked with its mode, and comes back with its parts and
 	assert.deepEqual(view.reply.example, example);
 });
 
+test("a practice problem (#417) the helper saved under its own MADE_UP label comes back as an answer, not as a broken reply", async () => {
+	const helper = new StandInHelper();
+	const practice = {
+		kind: "practice",
+		problem: { text: "A lake holds 60 million cubic metres and loses 0.5 percent of its storage each year. How much is lost?", citations: [] },
+		steps: [{ text: "Multiply 60 million by 0.005.", citations: [] }],
+		answer: { text: "0.3 million cubic metres each year.", citations: [] },
+	};
+
+	const asked = new LibraryCalls(helper).ask("Hydrology", "sediment", 1, undefined, "practice");
+	helper.answer(0, true, { conversation: 1, class: "Hydrology", notice: null, ...baseFlowExchange, state: "MADE_UP", heading: "Made up by Claude, not from your files", answer: practice.problem.text, citations: [], sources: [], example: practice });
+
+	const view = await asked;
+	assert.ok(view.shown === "answered");
+	assert.equal(view.reply.state, "MADE_UP");
+	assert.equal(view.reply.heading, "Made up by Claude, not from your files");
+	assert.deepEqual(view.reply.example, practice);
+});
+
 test("a malformed example from the helper is dropped, never half shown", async () => {
 	const helper = new StandInHelper();
 

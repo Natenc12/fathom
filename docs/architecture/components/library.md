@@ -26,6 +26,11 @@ shape.
 - **Upgrades are all or nothing, and copied first.** Each step runs in one transaction, so a failing
   step undoes the earlier steps too. The file is copied before any step runs, and the copy is never
   overwritten.
+- **An upgrade can rebuild a table, so it checks the links itself.** SQLite cannot widen a table's
+  rules in place, so a step may copy a table out, drop it and make it again with the same row ids.
+  Foreign keys are turned off for the upgrade, or dropping the table would delete every row that
+  points at it. Before the upgrade is kept, a foreign-key check runs; any broken link undoes the
+  whole upgrade. Foreign keys are turned back on, and confirmed, whether or not it succeeded.
 - **Shape is checked, not just the version.** The stored table definitions are compared with the
   expected shape, so a reformatted definition still opens while a changed one does not.
 - **Each passage has one page or slide.** A passage's position is a single page or slide, never a
@@ -33,7 +38,13 @@ shape.
 - **The file name is stored once, on the document.** Stored passages carry no file name; search reads it from the document. The name travels with each search result and with each saved citation, so a citation shown on screen needs no extra lookup.
 - **A document is either fully there or not there.** Its record, pages and passages are written in one
   transaction, so a partial import never shows up in search.
-- **Versions 2 to 10 upgrade; version 1 is refused.** The upgrade chain is listed in one place, and
+- **Made-up practice is saved under its own label.** A saved answer's label is Grounded, Partial,
+  Refusal, Integrity flagged or Made up. A practice problem Claude made up is saved as Made up,
+  never as a cited answer, and a trigger on the file refuses any citation on a Made up answer. The
+  practice stays in the library file, so every copy keeps it. Version 12 rebuilt the saved answers
+  to allow the label and relabelled each saved practice problem; nothing else in them changed.
+  (Issue #417.)
+- **Versions 2 to 11 upgrade; version 1 is refused.** The upgrade chain is listed in one place, and
   a new version needs a new step, an entry and a test. A step is SQL statements; the step to version
   11 also runs one Python step in the same transaction, which cuts every slide deck again.
 - **Version 11 cuts decks again and deletes nothing.** Each slide is cut again from the text stored
@@ -63,4 +74,5 @@ shape.
   `tests/gct/library/test_library_writes.py`, `tests/gct/library/test_library_rules.py`,
   `tests/gct/library/test_library_classes.py`, `tests/gct/library/test_library_documents.py`,
   `tests/gct/library/test_library_document_failures.py`, `tests/gct/library/test_library_organise.py`,
-  `tests/gct/library/test_library_slides.py`.
+  `tests/gct/library/test_library_slides.py`,
+  `tests/gct/library/test_library_examples.py` (the made-up label and its upgrade).

@@ -718,7 +718,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 				? h("p", { class: "not-answered" }, "Not answered")
 				: reply.state === "INTEGRITY_FLAGGED"
 					? h("p", { class: "not-checked" }, "Not checked")
-					: reply.state !== "GROUNDED" && partly === undefined && h("p", { class: "heading" }, reply.heading),
+					: reply.state !== "GROUNDED" && reply.state !== "MADE_UP" && partly === undefined && h("p", { class: "heading" }, reply.heading),
 			...found,
 			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
 		),

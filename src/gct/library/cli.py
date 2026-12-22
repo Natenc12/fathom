@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import os
 import re
@@ -29,7 +28,15 @@ from gct.grounder.answer import (
 from gct.ingest.parse import Read
 from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
 from gct.library.importer import Imported, RefusalReason, Refused, import_file
-from gct.library.store import Exchange, Library, LibraryClass, LibraryError, SavedCitation
+from gct.library.store import (
+    Exchange,
+    Library,
+    LibraryClass,
+    LibraryError,
+    MadeUp,
+    SavedCitation,
+    SavedState,
+)
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
 from gct.providers.base import Generation, Message
 from gct.providers.claude import INSTALL_HINT, PART_MISSING, ClaudeGeneration, sdk_installed
@@ -55,7 +62,7 @@ _BOLD = re.compile(
 )
 
 
-def state_heading(state: GrounderState) -> str:
+def state_heading(state: SavedState) -> str:
     match state:
         case GrounderState.GROUNDED:
             return "answered from your files."
@@ -67,6 +74,8 @@ def state_heading(state: GrounderState) -> str:
             return "not shown, because it could not be checked against your files."
         case GrounderState.ERROR:
             return "no answer."
+        case MadeUp.MADE_UP:
+            return "made up by Claude, not from your files."
         case _:
             assert_never(state)
 
@@ -667,7 +676,7 @@ def _print_answer(saved: Exchange, notice: str | None, out: TextIO) -> None:
 
 
 def _made_up(saved: Exchange) -> bool:
-    return saved.example is not None and json.loads(saved.example).get("kind") == "practice"
+    return saved.state is MadeUp.MADE_UP
 
 
 def _as_shown(saved: Exchange) -> Exchange:
@@ -679,7 +688,7 @@ def _as_shown(saved: Exchange) -> Exchange:
 def _print_exchange(saved: Exchange, out: TextIO) -> None:
     saved = _as_shown(saved)
     if _made_up(saved):
-        print("\nMADE UP: made up by Claude, not from your files.", file=out)
+        print(f"\nMADE UP: {state_heading(saved.state)}", file=out)
     else:
         print(f"\n{saved.state.value}: {state_heading(saved.state)}", file=out)
     if saved.nothing_matched:

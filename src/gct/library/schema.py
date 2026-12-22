@@ -3,13 +3,34 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 11
+VERSION = 12
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (
         passage_id INTEGER PRIMARY KEY REFERENCES passages (id) ON DELETE CASCADE,
         model TEXT NOT NULL CHECK (trim(model) <> ''),
         vector BLOB NOT NULL CHECK (length(vector) > 0 AND length(vector) % 4 = 0)
+    ) STRICT
+    """
+
+MESSAGES = """
+    CREATE TABLE messages (
+        id INTEGER PRIMARY KEY,
+        conversation_id INTEGER NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
+        position INTEGER NOT NULL CHECK (position >= 1),
+        asked_at TEXT NOT NULL CHECK (
+            asked_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:*'
+        ),
+        question TEXT NOT NULL CHECK (trim(question) <> ''),
+        state TEXT NOT NULL
+            CHECK (state IN ('GROUNDED', 'PARTIAL', 'REFUSAL', 'INTEGRITY_FLAGGED', 'MADE_UP')),
+        answer TEXT,
+        nothing_matched INTEGER NOT NULL CHECK (nothing_matched IN (0, 1)),
+        gaps TEXT NOT NULL CHECK (json_valid(gaps) AND json_type(gaps) = 'array'),
+        unchecked_because TEXT NOT NULL
+            CHECK (json_valid(unchecked_because) AND json_type(unchecked_because) = 'array'),
+        answered_by TEXT NOT NULL CHECK (trim(answered_by) <> ''),
+        UNIQUE (conversation_id, position)
     ) STRICT
     """
 
@@ -22,26 +43,7 @@ CONVERSATIONS = (
         UNIQUE (class_id, number)
     ) STRICT
     """,
-    """
-    CREATE TABLE messages (
-        id INTEGER PRIMARY KEY,
-        conversation_id INTEGER NOT NULL REFERENCES conversations (id) ON DELETE CASCADE,
-        position INTEGER NOT NULL CHECK (position >= 1),
-        asked_at TEXT NOT NULL CHECK (
-            asked_at GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:*'
-        ),
-        question TEXT NOT NULL CHECK (trim(question) <> ''),
-        state TEXT NOT NULL
-            CHECK (state IN ('GROUNDED', 'PARTIAL', 'REFUSAL', 'INTEGRITY_FLAGGED')),
-        answer TEXT,
-        nothing_matched INTEGER NOT NULL CHECK (nothing_matched IN (0, 1)),
-        gaps TEXT NOT NULL CHECK (json_valid(gaps) AND json_type(gaps) = 'array'),
-        unchecked_because TEXT NOT NULL
-            CHECK (json_valid(unchecked_because) AND json_type(unchecked_because) = 'array'),
-        answered_by TEXT NOT NULL CHECK (trim(answered_by) <> ''),
-        UNIQUE (conversation_id, position)
-    ) STRICT
-    """,
+    MESSAGES,
     """
     CREATE TABLE citations (
         message_id INTEGER NOT NULL REFERENCES messages (id) ON DELETE CASCADE,
@@ -179,6 +181,42 @@ IS_EARLIER = (
 )
 CURRENT = f"NOT {IS_EARLIER}"
 
+MADE_UP_CITES_NOTHING = """
+    CREATE TRIGGER made_up_cites_nothing BEFORE INSERT ON citations
+    WHEN (SELECT state FROM messages WHERE id = new.message_id) = 'MADE_UP'
+    BEGIN
+        SELECT RAISE(ABORT, 'a made-up practice problem cannot cite a source');
+    END
+    """
+
+MADE_UP_LABEL = (
+    "CREATE TEMP TABLE messages_before_made_up AS SELECT * FROM messages",
+    "DROP TABLE messages",
+    MESSAGES,
+    """
+    INSERT INTO messages (
+        id, conversation_id, position, asked_at, question, state, answer, nothing_matched, gaps,
+        unchecked_because, answered_by
+    )
+    SELECT
+        earlier.id, earlier.conversation_id, earlier.position, earlier.asked_at, earlier.question,
+        CASE
+            WHEN EXISTS (
+                SELECT 1 FROM worked_examples
+                WHERE worked_examples.message_id = earlier.id
+                    AND json_extract(worked_examples.payload, '$.kind') = 'practice'
+            ) THEN 'MADE_UP'
+            ELSE earlier.state
+        END,
+        earlier.answer, earlier.nothing_matched, earlier.gaps, earlier.unchecked_because,
+        earlier.answered_by
+    FROM temp.messages_before_made_up AS earlier
+    ORDER BY earlier.id
+    """,
+    "DROP TABLE temp.messages_before_made_up",
+    MADE_UP_CITES_NOTHING,
+)
+
 UPGRADES: Mapping[int, tuple[str, ...]] = {
     2: (PASSAGE_VECTORS,),
     3: CONVERSATIONS,
@@ -189,6 +227,7 @@ UPGRADES: Mapping[int, tuple[str, ...]] = {
     8: (DOCUMENT_ADDED, CONVERSATION_TITLES),
     9: (MESSAGE_FILES,),
     10: SLIDE_PASSAGES,
+    11: MADE_UP_LABEL,
 }
 
 STATEMENTS = (
@@ -276,4 +315,5 @@ STATEMENTS = (
     CONVERSATION_TITLES,
     MESSAGE_FILES,
     *SLIDE_PASSAGES,
+    MADE_UP_CITES_NOTHING,
 )
