@@ -191,7 +191,6 @@ test("Stop adding keeps its place while files finish, so a Stop held across a fi
 	await withWindow(t, "set=big", async (page) => {
 		await startImport(page);
 		await page.waitFor(stopAdding);
-		await page.evaluate(`window.__stopAtStart = ${stopAdding}`);
 		const under = await pressWhileUpdating(page, stopAdding, finishFileThenWaitFor(page, readingCard("new-b.pdf")));
 		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1, `the Stop held while new-a.pdf finished reached the bridge exactly once (pressed on: ${under})`);
 		await page.waitFor("document.body.textContent.includes('Stopped.')");
