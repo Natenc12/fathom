@@ -203,6 +203,28 @@ def test_a_model_that_does_not_run_falls_back_with_its_own_line(library):
     assert found.passages == keyword.search(library, history, "Who founded the League?")
 
 
+def test_a_model_file_that_cannot_be_read_falls_back_like_a_damaged_one(
+    library, tmp_path, monkeypatch
+):
+    history = course_class(library, "his-140")
+    pdf = write_pdf(tmp_path / "lecture.pdf", ["Base flow is fed by groundwater."])
+    read_bytes = Path.read_bytes
+
+    def refused(path: Path) -> bytes:
+        if path.name == model.MODEL.local:
+            raise PermissionError(13, "Permission denied", str(path))
+        return read_bytes(path)
+
+    monkeypatch.setenv(model.MODEL_DIR_ENV, str(tmp_path / "models"))
+    monkeypatch.setattr(Path, "read_bytes", refused)
+
+    assert isinstance(import_file(library, history, pdf), Imported)
+    found = find(library, history, "Who founded the League?")
+    assert found.notice == FAILED_CHECK
+    assert found.passages == keyword.search(library, history, "Who founded the League?")
+    assert "missing or damaged" in (model.problem() or "")
+
+
 def test_with_the_model_there_is_no_fallback_line(library):
     history = course_class(library, "his-140")
 
@@ -250,6 +272,24 @@ def test_the_first_question_prepares_only_its_own_class(library):
 
     assert library.unprepared_passages(history, model.NAME, model.DIMENSIONS) == []
     assert library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS)
+
+
+def test_a_class_another_window_prepares_first_is_still_searched_by_meaning(library):
+    history = library.create_class("his-140").id
+    first, *rest = [each for each in COURSE if each.class_slug == "his-140"]
+    save(library, history, first)
+    meaning.prepare(library, history, Counting())
+    for each in rest:
+        save(library, history, each)
+
+    def prepared_elsewhere_meanwhile() -> Counting:
+        with Library(library.path) as another_window:
+            meaning.prepare(another_window, history, Counting())
+        return Counting()
+
+    found = find(library, history, LEAGUE, load_model=prepared_elsewhere_meanwhile)
+
+    assert found == find(library, history, LEAGUE, load_model=Counting)
 
 
 def test_a_passage_found_only_by_meaning_is_returned(library):
@@ -424,6 +464,20 @@ def test_needs_the_model_onnxruntime_failing_on_the_question_falls_back_to_keywo
 
     assert found.notice == DID_NOT_RUN
     assert found.passages == keyword.search(library, history, LEAGUE)
+
+
+def test_needs_the_model_a_page_whose_pdf_joins_letters_is_found_by_meaning(library, search_model):
+    joined = "Su\ufb03cient in\ufb01ltration re\ufb01lls the con\ufb01ned aquifer."
+    others = ["Rocks are sorted by size.", "Snow is measured with a pole.", "Maps show height."]
+    hydrology = library.create_class("Hydrology").id
+    units = [ParsedUnit(text, "l.pdf", n) for n, text in enumerate([*others, joined], start=1)]
+    library.save_document(hydrology, "l.pdf", b"%PDF joined letters", len(units), units)
+    question = "How does water soak into soil?"
+
+    found = find(library, hydrology, question)
+
+    assert keyword.search(library, hydrology, question) == []
+    assert found.passages[0].text == joined
 
 
 def test_a_stored_vector_of_the_wrong_length_is_made_again_not_a_crash(library):

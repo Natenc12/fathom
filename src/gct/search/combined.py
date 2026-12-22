@@ -53,10 +53,9 @@ def find(
         return Found([])
     notice: str | None = None
     embedder: meaning.Embeds | None = None
-    prepared = 0
     try:
         embedder = load_model()
-        prepared = meaning.prepare(library, class_id, embedder)
+        meaning.prepare(library, class_id, embedder)
     except model.ModelMissingError:
         notice = MODEL_MISSING
     except model.ModelCheckError:
@@ -69,7 +68,7 @@ def find(
         notice = keyword_only_notice("the search model did not run")
     if notice is not None:
         embedder = None
-    elif prepared:
+    elif any(each.vector is None for each in passages):
         passages = class_passages(
             library,
             class_id,
