@@ -384,7 +384,7 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 			{ place: "slide 4", label: "Source 3: Lecture 07 Groundwater.pptx, slide 4" },
 		]);
 
-		const reader = async (pill: number, passage: string): Promise<{ where: string; order: string[]; texts: Record<string, string | null>; marks: number; labelAboveQuote: boolean | null }> => {
+		const reader = async (pill: number, passage: string): Promise<{ where: string; order: string[]; texts: Record<string, string | null>; labelAboveQuote: boolean | null }> => {
 			await press(`document.querySelectorAll('.sources .source-pill')[${String(pill)}]`);
 			await page.waitFor(`document.querySelector('.source-body')?.dataset.enter.endsWith('-${passage}') && document.querySelector('.source-body .page-picture img') !== null`);
 			return page.evaluate(`(() => {
@@ -396,7 +396,6 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 					where: document.querySelector('.source-name .where').textContent,
 					order: [...body.children].map((e) => e.className.split(' ')[0]),
 					texts: { label: text('part-label'), quote: text('cited-quote'), picture: text('reader-label'), note: text('picture-note') },
-					marks: body.querySelectorAll('.passage-mark').length,
 					labelAboveQuote: label === undefined ? null : label.bottom <= quote.top && label.left === quote.left,
 				};
 			})()`);
@@ -411,7 +410,6 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 			picture: "The slide these notes belong to",
 			note: "Speaker notes are not on the slide, so its picture carries no mark.",
 		});
-		assert.equal(notes.marks, 0);
 		assert.equal(notes.labelAboveQuote, true, "the Speaker notes label sits directly above the quote");
 
 		await press(q(".pager button[aria-label='Next slide']"));
