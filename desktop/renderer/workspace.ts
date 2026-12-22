@@ -107,8 +107,8 @@ export type Request =
 	| { call: "courseMap"; className: string; ticket: number }
 	| { call: "thumbnails"; className: string; file: string; pages: number[] }
 	| { call: "copy"; text: string; reply: number }
-	| { call: "drawPage"; className: string; file: string; page: number }
-	| { call: "openInPreview"; className: string; file: string; page: number }
+	| { call: "drawPage"; className: string; passageId: string; page: number }
+	| { call: "openInPreview"; className: string; passageId: string; page: number }
 	| { call: "look" }
 	| { call: "setLook"; choice: LookChoice }
 	| { call: "stopImport" }
@@ -162,10 +162,10 @@ export type Message =
 	| { kind: "gaps"; reply: number }
 	| { kind: "back" }
 	| { kind: "stepPage"; by: 1 | -1 }
-	| { kind: "drew"; className: string; file: string; page: number; view: PictureView }
+	| { kind: "drew"; className: string; passageId: string; page: number; view: PictureView }
 	| { kind: "copyQuote" }
 	| { kind: "preview" }
-	| { kind: "previewed"; className: string; file: string; page: number; view: DoneView }
+	| { kind: "previewed"; className: string; passageId: string; page: number; view: DoneView }
 	| { kind: "modes"; open: boolean }
 	| { kind: "adding"; open: Adding | undefined }
 	| { kind: "aim"; className: string; id: string }
@@ -1735,7 +1735,7 @@ function apply(now: Workspace, message: Message): Step {
 			const known = page === reading.source.pageOrSlide || reading.drawn[page] !== undefined;
 			return {
 				workspace: { ...now, reading: { ...reading, page, opened: undefined } },
-				requests: known ? [] : [{ call: "drawPage", className: reading.className, file: reading.source.file, page }],
+				requests: known ? [] : [{ call: "drawPage", className: reading.className, passageId: reading.citation.passageId, page }],
 			};
 		}
 		case "drew": {
@@ -1744,7 +1744,7 @@ function apply(now: Workspace, message: Message): Step {
 			if (view.shown === "stopped") {
 				return { workspace: { ...now, trouble: view.message } };
 			}
-			if (reading?.source?.shown !== "source" || reading.className !== message.className || reading.source.file !== message.file) {
+			if (reading?.source?.shown !== "source" || reading.className !== message.className || reading.citation.passageId !== message.passageId) {
 				return { workspace: now };
 			}
 			const drawn = { ...reading.drawn, [message.page]: view.shown === "picture" ? view.picture : view.message };
@@ -1756,14 +1756,14 @@ function apply(now: Workspace, message: Message): Step {
 		}
 		case "preview": {
 			const { reading } = now;
-			return reading?.source?.shown === "source" ? { workspace: now, requests: [{ call: "openInPreview", className: reading.className, file: reading.source.file, page: reading.page }] } : { workspace: now };
+			return reading?.source?.shown === "source" ? { workspace: now, requests: [{ call: "openInPreview", className: reading.className, passageId: reading.citation.passageId, page: reading.page }] } : { workspace: now };
 		}
 		case "previewed": {
 			const { reading } = now;
 			if (message.view.shown !== "done") {
 				return { workspace: { ...now, trouble: message.view.message } };
 			}
-			if (reading?.source?.shown !== "source" || reading.className !== message.className || reading.source.file !== message.file) {
+			if (reading?.source?.shown !== "source" || reading.className !== message.className || reading.citation.passageId !== message.passageId) {
 				return { workspace: now };
 			}
 			return { workspace: { ...now, reading: { ...reading, opened: message.page } } };

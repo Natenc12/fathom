@@ -30,7 +30,6 @@ from gct.library import cli, course_map, pictures
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
-    Document,
     Exchange,
     Library,
     LibraryClass,
@@ -1159,13 +1158,13 @@ class Helper:
 
     def _page_picture(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
-        file = request.text("file")
+        passage_id = request.text("passage")
         page = request.number("page")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
-            document = _document_named(library, target.id, file)
+            cited = library.passage(target.id, passage_id)
             try:
-                picture = pictures.ensure_page(library, document.id, file, page)
+                picture = pictures.ensure_page(library, cited.document_id, cited.filename, page)
             except Exception:
                 picture = None
         if picture is None:
@@ -1173,7 +1172,7 @@ class Helper:
         return _Reply(
             result={
                 "class": target.name,
-                "file": file,
+                "file": cited.filename,
                 "page_or_slide": page,
                 "picture": {
                     "mime": "image/webp",
@@ -1187,12 +1186,13 @@ class Helper:
 
     def _preview(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
-        file = request.text("file")
+        passage_id = request.text("passage")
         page = request.number("page")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
-            document = _document_named(library, target.id, file)
-            original = library.original(document.id)
+            cited = library.passage(target.id, passage_id)
+            original = library.original(cited.document_id)
+        file = cited.filename
         folder = Path(tempfile.mkdtemp(prefix="fathom-preview-"))
         copy = folder / Path(file).name
         copy.write_bytes(original)
@@ -1232,13 +1232,6 @@ class Helper:
             result={"problems": list(problems)},
             error=f"The library has problems:{listed}" if problems else None,
         )
-
-
-def _document_named(library: Library, class_id: str, file: str) -> Document:
-    for each in library.list_documents(class_id):
-        if each.filename == file:
-            return each
-    raise UnknownDocumentError("That file is not in this class; refresh the list.")
 
 
 def _open_on_the_mac(path: Path, in_preview: bool) -> None:

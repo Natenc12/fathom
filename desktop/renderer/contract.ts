@@ -373,8 +373,8 @@ export interface TutorBridge {
 	) => Promise<GuideView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;
 	openSource: (className: string, passageId: string) => Promise<SourceView>;
-	pagePicture: (className: string, file: string, page: number) => Promise<PictureView>;
-	openInPreview: (className: string, file: string, page: number) => Promise<DoneView>;
+	pagePicture: (className: string, passageId: string, page: number) => Promise<PictureView>;
+	openInPreview: (className: string, passageId: string, page: number) => Promise<DoneView>;
 	courseMap: (className: string) => Promise<MapView>;
 	thumbnails: (className: string, file: string, pages: number[]) => Promise<ThumbnailsView>;
 	reviewOverview: () => Promise<ReviewOverviewView>;

@@ -704,7 +704,7 @@ function readingPictured(source: typeof given.page3 = given.page3Pictured, chip 
 const drawnPage = (page: number): Message => ({
 	kind: "drew",
 	className: given.hydrology,
-	file: "watershed-notes.pdf",
+	passageId: "p-7f3a91",
 	page,
 	view: { shown: "picture", picture: { src: `data:image/webp;base64,PAGE${String(page)}`, width: 1000, height: 1294, marks: [] } },
 });
@@ -738,7 +738,7 @@ test("source reader (AS-14): the panel leads with the file, the place and the ci
 test("source reader (AS-14): Next asks for page 4 once, shows its picture with no mark and 4 / 12, Previous goes back to the cited page's marked picture without asking again, and the ends of the file stop", () => {
 	const reading = readingPictured();
 	const next = run(reading.workspace, clicked(labelled(only(withClass(view(reading.workspace), "source-panel")), "Next page")));
-	assert.deepEqual(next.requests, [{ call: "drawPage", className: "Hydrology", file: "watershed-notes.pdf", page: 4 }]);
+	assert.deepEqual(next.requests, [{ call: "drawPage", className: "Hydrology", passageId: "p-7f3a91", page: 4 }]);
 	const waiting = only(withClass(view(next.workspace), "source-panel"));
 	assert.equal(texts(only(withClass(waiting, "counter"))), "4 / 12");
 	assert.match(texts(waiting), /Drawing page 4…/);
@@ -771,7 +771,7 @@ test("source reader (AS-14): Next asks for page 4 once, shows its picture with n
 
 test("source reader (AS-14): a page that cannot be drawn says so in the picture's place and keeps the pager; a picture that arrives after the reader closed is dropped", () => {
 	const reading = readingPictured();
-	const stepped = run(reading.workspace, { kind: "stepPage", by: 1 }, { kind: "drew", className: given.hydrology, file: "watershed-notes.pdf", page: 4, view: { shown: "problem", message: "That page could not be drawn." } });
+	const stepped = run(reading.workspace, { kind: "stepPage", by: 1 }, { kind: "drew", className: given.hydrology, passageId: "p-7f3a91", page: 4, view: { shown: "problem", message: "That page could not be drawn." } });
 	const panel = only(withClass(view(stepped.workspace), "source-panel"));
 	assert.match(texts(panel), /That page could not be drawn\./);
 	assert.equal(texts(only(withClass(panel, "counter"))), "4 / 12");
@@ -779,6 +779,21 @@ test("source reader (AS-14): a page that cannot be drawn says so in the picture'
 
 	const closed = run(reading.workspace, { kind: "stepPage", by: 1 }, { kind: "back" }, drawnPage(4));
 	assert.equal(closed.workspace.reading, undefined);
+});
+
+test("source reader: a late picture or Preview reply for another file of the same name is not shown under the source now open", () => {
+	assert.ok(given.page3Pictured.shown === "source");
+	const older = run(readingPictured().workspace, { kind: "stepPage", by: 1 }).workspace;
+	const newer = run(
+		older,
+		{ kind: "open", reply: 0, citation: { ...given.notesPage3, number: 2, passageId: "p-newer-copy" } },
+		{ kind: "source", view: { ...given.page3Pictured, passageId: "p-newer-copy" } },
+	).workspace;
+
+	const late = run(newer, drawnPage(4), { kind: "previewed", className: given.hydrology, passageId: "p-7f3a91", page: 4, view: { shown: "done" } }).workspace;
+	assert.deepEqual(late.reading?.drawn, {});
+	assert.equal(late.reading.opened, undefined);
+	assert.deepEqual(run(late, { kind: "stepPage", by: 1 }).requests, [{ call: "drawPage", className: given.hydrology, passageId: "p-newer-copy", page: 4 }]);
 });
 
 test("source reader (AS-14, whole-file Preview): Copy sends the cited words alone to the clipboard and shows Copied; Open in Preview asks for the file at the page on show, then names the page to go to until the reader steps", () => {
@@ -793,11 +808,11 @@ test("source reader (AS-14, whole-file Preview): Copy sends the cited words alon
 
 	const stepped = run(reading.workspace, { kind: "stepPage", by: 1 }, drawnPage(4));
 	const preview = run(stepped.workspace, clicked(labelled(only(withClass(view(stepped.workspace), "source-panel")), "Open in Preview")));
-	assert.deepEqual(preview.requests, [{ call: "openInPreview", className: "Hydrology", file: "watershed-notes.pdf", page: 4 }]);
+	assert.deepEqual(preview.requests, [{ call: "openInPreview", className: "Hydrology", passageId: "p-7f3a91", page: 4 }]);
 	const hintOf = (now: Workspace): string[] => withClass(only(withClass(view(now), "source-panel")), "reader-hint").map(texts);
 	assert.deepEqual(hintOf(preview.workspace), []);
 
-	const previewed = (view: Extract<Message, { kind: "previewed" }>["view"], file = "watershed-notes.pdf"): Message => ({ kind: "previewed", className: given.hydrology, file, page: 4, view });
+	const previewed = (view: Extract<Message, { kind: "previewed" }>["view"], passageId = "p-7f3a91"): Message => ({ kind: "previewed", className: given.hydrology, passageId, page: 4, view });
 	const opened = run(preview.workspace, previewed({ shown: "done" })).workspace;
 	assert.equal(opened.trouble, undefined);
 	assert.deepEqual(hintOf(opened), ["Opened in Preview. Go to page 4."]);
@@ -806,12 +821,12 @@ test("source reader (AS-14, whole-file Preview): Copy sends the cited words alon
 	const refused = run(preview.workspace, previewed({ shown: "problem", message: "The file could not be opened in Preview." })).workspace;
 	assert.equal(refused.trouble, "The file could not be opened in Preview.");
 	assert.deepEqual(hintOf(refused), []);
-	assert.deepEqual(hintOf(run(preview.workspace, previewed({ shown: "done" }, "groundwater-week-5.pptx")).workspace), []);
+	assert.deepEqual(hintOf(run(preview.workspace, previewed({ shown: "done" }, "p-c20e44")).workspace), []);
 
 	const deck = readingPictured(given.slide7Pictured, "2").workspace;
 	const slides = run(deck, clicked(labelled(only(withClass(view(deck), "source-panel")), "Open file")));
-	assert.deepEqual(slides.requests, [{ call: "openInPreview", className: "Hydrology", file: "groundwater-week-5.pptx", page: 7 }]);
-	const slideOpened = run(slides.workspace, { kind: "previewed", className: given.hydrology, file: "groundwater-week-5.pptx", page: 7, view: { shown: "done" } }).workspace;
+	assert.deepEqual(slides.requests, [{ call: "openInPreview", className: "Hydrology", passageId: "p-c20e44", page: 7 }]);
+	const slideOpened = run(slides.workspace, { kind: "previewed", className: given.hydrology, passageId: "p-c20e44", page: 7, view: { shown: "done" } }).workspace;
 	assert.deepEqual(hintOf(slideOpened), ["Opened. Go to slide 7."]);
 });
 
@@ -2927,7 +2942,7 @@ test("source reader (AS-14): a page that failed to draw after the reader moved o
 		reading.workspace,
 		{ kind: "stepPage", by: 1 },
 		{ kind: "stepPage", by: 1 },
-		{ kind: "drew", className: given.hydrology, file: "watershed-notes.pdf", page: 4, view: { shown: "problem", message: "That page could not be drawn." } },
+		{ kind: "drew", className: given.hydrology, passageId: "p-7f3a91", page: 4, view: { shown: "problem", message: "That page could not be drawn." } },
 	);
 	assert.equal(late.workspace.reading?.page, 5);
 	assert.equal(late.workspace.reading.drawn[5], undefined);

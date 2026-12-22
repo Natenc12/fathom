@@ -943,12 +943,12 @@ export class LibraryCalls {
 		return sourceView(await this.#helper.request({ op: "source", class: className, passage: passageId }));
 	}
 
-	async pagePicture(className: string, file: string, page: number): Promise<PictureView> {
-		return pictureView(await this.#helper.request({ op: "page-picture", class: className, file, page }));
+	async pagePicture(className: string, passageId: string, page: number): Promise<PictureView> {
+		return pictureView(await this.#helper.request({ op: "page-picture", class: className, passage: passageId, page }));
 	}
 
-	async openInPreview(className: string, file: string, page: number): Promise<DoneView> {
-		return doneView(await this.#helper.request({ op: "preview", class: className, file, page }));
+	async openInPreview(className: string, passageId: string, page: number): Promise<DoneView> {
+		return doneView(await this.#helper.request({ op: "preview", class: className, passage: passageId, page }));
 	}
 }
 
