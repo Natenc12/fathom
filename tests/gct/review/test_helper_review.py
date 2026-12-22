@@ -11,7 +11,7 @@ import pytest
 import gct.library.cli as cli
 from gct.library import Library, LibraryError
 from gct.library.helper import Helper, _next_label
-from gct.providers.base import Generation, Message
+from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.claude import NOT_SIGNED_IN, WINDOW_NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
 from gct.review import session
@@ -27,6 +27,23 @@ class SignedOut:
 
     def generate(self, messages: list[Message]) -> str:
         raise ClaudeNotSignedInError(NOT_SIGNED_IN)
+
+
+OVERLOADED = "Claude returned an error: Overloaded"
+
+
+class Overloaded:
+    model_id = "overloaded"
+
+    def __init__(self) -> None:
+        self.busy = True
+        self.asked = 0
+
+    def generate(self, messages: list[Message]) -> str:
+        self.asked += 1
+        if self.busy:
+            raise TransientGenerationError(OVERLOADED)
+        return StandInGeneration().generate(messages)
 
 
 class Clock:
@@ -157,6 +174,34 @@ def test_a_review_without_a_signed_in_model_says_so_and_saves_nothing(start_help
     assert (failed["ok"], failed["error"]) == (False, WINDOW_NOT_SIGNED_IN)
     assert failed["error_kind"] == "claude-signed-out"
     assert overview(request, "Hydrology")["topics"][0]["questions"] == 0  # type: ignore[index]
+
+
+def test_a_review_begun_while_claude_is_busy_says_so_and_works_once_claude_is_back(start_helper):
+    model = Overloaded()
+    request = start_helper(lambda: model)
+
+    failed = [request("review-start", **HYDROLOGY) for _ in range(2)]
+
+    assert [(each["ok"], each["error"]) for each in failed] == [(False, OVERLOADED)] * 2
+    assert model.asked == 4
+    model.busy = False
+    started = result(request("review-start", **HYDROLOGY))
+    assert (len(started["questions"]), started["total"]) == (1, 6)  # type: ignore[arg-type]
+
+
+def test_the_next_question_failing_while_claude_is_busy_says_so_and_can_be_written_later(
+    start_helper,
+):
+    model = Overloaded()
+    request = start_helper(lambda: model)
+
+    failed = [request("review-more", **HYDROLOGY) for _ in range(2)]
+
+    assert [(each["ok"], each["error"]) for each in failed] == [(False, OVERLOADED)] * 2
+    assert model.asked == 4
+    model.busy = False
+    found = result(request("review-more", **HYDROLOGY))
+    assert (found["question"] is not None, found["trouble"]) == (True, None)
 
 
 def test_a_question_can_be_added_from_a_page_an_answer_cited(start_helper):

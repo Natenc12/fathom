@@ -86,7 +86,21 @@ def test_writing_retries_a_busy_model_once_and_then_says_why_it_stopped():
         "At what rate?", SENTENCE
     )
     stuck = Scripted(TransientGenerationError("busy"), TransientGenerationError("still busy"))
-    assert write(PAGE, stuck) == Unwritten("still busy")
+    assert write(PAGE, stuck) == Unwritten("still busy", busy=True)
+    back = Scripted(TransientGenerationError("busy"), "A question about recharge.")
+    answered = write(PAGE, back)
+    assert isinstance(answered, Unwritten)
+    assert not answered.busy
+
+
+def test_writing_asks_again_after_a_broken_reply_but_not_after_a_declined_page():
+    good = f"QUESTION: At what rate?\nANSWER: {SENTENCE}"
+    broken = Scripted("A question about recharge.", good)
+    assert write(PAGE, broken) == Written("At what rate?", SENTENCE)
+    assert broken.asked == 2
+    declining = Scripted("UNWRITABLE", good)
+    assert write(PAGE, declining) == Unwritten("the passage holds nothing worth asking")
+    assert declining.asked == 1
 
 
 def test_the_stand_in_writes_a_question_that_quotes_a_sentence_of_the_page():
@@ -316,6 +330,20 @@ def test_a_passage_the_writer_declined_is_not_sent_again_in_later_writes(
 
     assert first.seen
     assert not set(first.seen) & set(second.seen)
+
+
+def test_a_passage_claude_was_too_busy_for_is_not_counted_as_declined(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    declined: set[str] = set()
+    busy = Scripted("UNWRITABLE", *[TransientGenerationError("busy")] * 40)
+
+    with pytest.raises(TransientGenerationError, match="busy"):
+        session.start(library, class_id, busy, "scripted", TODAY, declined)
+
+    assert busy.asked == 3
+    assert len(declined) == 1
 
 
 GROUNDWATER = "Lecture 07 Groundwater.pdf"

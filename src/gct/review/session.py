@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from gct.library import Library, Passage, ReviewQuestion, ReviewScope
-from gct.providers.base import Generation
+from gct.providers.base import Generation, TransientGenerationError
 from gct.review.check import Outcome, Unchecked, check
 from gct.review.schedule import DAILY_QUESTIONS, after_missed, after_remembered
 from gct.review.write import Unwritten, write
@@ -64,6 +64,8 @@ def _write_one(
     for passage in _askable(library, class_id, SPARE_PASSAGES + 1, declined, scope):
         drafted = write(passage.text, generator)
         if isinstance(drafted, Unwritten):
+            if drafted.busy:
+                raise TransientGenerationError(drafted.reason)
             declined.add(passage.id)
             trouble = drafted.reason
             continue
