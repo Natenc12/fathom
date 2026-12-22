@@ -224,7 +224,7 @@ function classTree(now: Workspace, name: string): Node {
 		row,
 		h(
 			"div",
-			{ class: "fold", "aria-hidden": String(!open), ...(open ? { "data-enter": `fold-${name}` } : {}) },
+			{ class: "fold", "aria-hidden": String(!open), ...(open ? { "data-enter": `fold-${name}` } : { inert: "" }) },
 			h(
 				"div",
 				{ class: "fold-inner" },
@@ -1860,7 +1860,7 @@ function searchPalette(now: Workspace): Node | false {
 	}
 	const results = paletteResults(now);
 	const field = withBehaviour(
-		h("input", { name: "query", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results" }),
+		h("input", { name: "query", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(results[palette.selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(palette.selected)}` }) }),
 		{
 			input: (query) => ({ kind: "typed", query }),
 			keys: {
@@ -1886,7 +1886,7 @@ function searchPalette(now: Workspace): Node | false {
 						withBehaviour(
 								h(
 									"li",
-									{ role: "option", "aria-selected": String(at === palette.selected) },
+									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === palette.selected) },
 									icon(paletteIcon(result.message), 14),
 									h("span", { class: "label" }, result.label),
 									h("small", {}, result.hint),

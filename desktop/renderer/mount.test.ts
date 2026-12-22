@@ -557,6 +557,22 @@ test("question box (goal): typing records the text without redrawing the page, a
 	assert.equal(questionField(filling.root)?.value, suggestion);
 });
 
+test("question box: Shift+Tab in the empty box moves back like in any field, and does not type the suggestion", () => {
+	const open = started();
+	let stopped = false;
+	questionField(open.root)?.fire("keydown", { key: "Tab", shiftKey: true, preventDefault: () => (stopped = true) });
+	assert.equal(questionField(open.root)?.value, "");
+	assert.equal(stopped, false);
+});
+
+test("question box: Shift+Enter starts a new line and sends nothing", () => {
+	const open = started();
+	let stopped = false;
+	typeQuestion(open.root, "What is base flow?").fire("keydown", { key: "Enter", shiftKey: true, preventDefault: () => (stopped = true) });
+	assert.deepEqual(askCalls(open.sent), []);
+	assert.equal(stopped, false);
+});
+
 test("question box (goal): a typed question is still in the box after going Home and opening the class again", () => {
 	const open = started();
 	typeQuestion(open.root, "What is base flow?");

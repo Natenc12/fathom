@@ -153,6 +153,11 @@ test("sidebar (brief): classes are folding rows, only the open class shows its c
 	assert.equal(classRow(view(reopened.workspace), "Hydrology").attrs["aria-expanded"], "true");
 });
 
+test("sidebar: a folded class's chats are out of the keyboard's reach, and an open class's are not", () => {
+	const shown = withClass(view(listedHydrology), "class");
+	assert.deepEqual(shown.map((each) => [each.attrs["data-open"], only(withClass(each, "fold")).attrs["inert"]]), [["true", undefined], ["false", ""], ["false", ""]]);
+});
+
 test("sidebar (brief): the plus beside a class starts a new chat in that class, even from another class, and asks for its chats once", () => {
 	const cell = run(inHydrology, clicked(labelled(view(inHydrology), "New chat in Cell Biology")));
 	assert.deepEqual(cell.requests, [{ call: "listConversations", className: given.cellBiology, ticket: 2 }]);
@@ -329,6 +334,17 @@ test("search (review): drawing, moving and choosing share one list of twelve, so
 	const rows = withClass(view(up), "palette").flatMap((each) => nodes(each, (item) => item.attrs["role"] === "option"));
 	assert.equal(rows.length, 12);
 	assert.equal(rows[11]?.attrs["aria-selected"], "true");
+});
+
+test("search: the field names the selected row to a screen reader as the arrows move it, and names none when nothing matches", () => {
+	const named = (now: Workspace): (string | undefined)[] => {
+		const palette = only(withClass(view(now), "palette"));
+		return [only(nodes(palette, (each) => each.tag === "input")).attrs["aria-activedescendant"], ...nodes(palette, (each) => each.attrs["aria-selected"] === "true").map((each) => each.attrs["id"])];
+	};
+	const open = run(listedHydrology, { kind: "search", open: true }).workspace;
+	assert.deepEqual(named(open), ["palette-option-0", "palette-option-0"]);
+	assert.deepEqual(named(run(open, { kind: "move", step: 1 }).workspace), ["palette-option-1", "palette-option-1"]);
+	assert.deepEqual(named(searching(opening, "zzzzqq")), [undefined]);
 });
 
 test("files tab (brief): Add files imports into the chosen class, cancelling the choice ends the wait, each file shows its reading progress, and a mixed import says which failed and why", () => {

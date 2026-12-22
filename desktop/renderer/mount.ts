@@ -185,7 +185,7 @@ export function keyName(event: PageEvent): string | undefined {
 	if (event.key === "Enter" && (event.metaKey === true || event.ctrlKey === true)) {
 		return "Meta+Enter";
 	}
-	return event.key === "Enter" && event.shiftKey === true ? undefined : event.key;
+	return event.shiftKey === true && (event.key === "Enter" || event.key === "Tab") ? undefined : event.key;
 }
 
 function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispatch, submitForm: () => void, filled: () => void): void {
@@ -554,6 +554,10 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			return;
 		case "workOut":
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
+			return;
+		case "typed":
+		case "move":
+			root.querySelector('#palette-results [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
 			return;
 		case "choose":
 			focusWhatOpened(false);

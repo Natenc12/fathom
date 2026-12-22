@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { smallest } from "../desktop/window-state.ts";
 import { browserMissing, browserRequired, chromePath, withWindow, type WindowPage } from "./window-browser/browser.ts";
 
 const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` : false;
@@ -164,6 +165,50 @@ const finishFileThenWaitFor = (page: WindowPage, expression: string) => async ()
 	await page.evaluate("__harness.finishFileAfterNextPage = true");
 	await page.waitFor(expression);
 };
+
+test("the arrow keys keep Search's selected row in view in the smallest window, and typing after them shows the first match", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=big",
+		async (page) => {
+			await openSearch(page);
+			await page.waitFor("document.querySelectorAll('#palette-results [role=option]').length === 12");
+			const outOfView: string[] = [];
+			const look = async (after: string): Promise<void> => {
+				const row = await page.evaluate<{ label: string; shown: boolean }>(`(() => { const list = ${q("#palette-results")}.getBoundingClientRect(); const row = ${q("#palette-results [aria-selected=true]")}; const box = row.getBoundingClientRect(); return { label: row.textContent, shown: box.top >= list.top && box.bottom <= list.bottom }; })()`);
+				if (!row.shown) outOfView.push(`${after}: ${row.label}`);
+			};
+			for (let press = 1; press <= 12; press++) {
+				await page.key("ArrowDown", "ArrowDown", 40);
+				await look(`Down ${String(press)}`);
+			}
+			await page.key("ArrowUp", "ArrowUp", 38);
+			await look("Up from the first row");
+			await page.type("e");
+			await look("typing");
+			assert.deepEqual(outOfView, [], "the selected row is always inside the list");
+		},
+		smallest,
+	),
+);
+
+test("Tab passes over the chats of a folded class and reaches them once it is open", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.waitFor(`${cellBiologyRows} > 0`);
+		const stopsAfter = async (presses: number): Promise<string[]> => {
+			await page.evaluate(`${byText(".class-toggle", "Cell Biology")}.focus()`);
+			const stops: string[] = [];
+			for (let press = 1; press <= presses; press++) {
+				await page.key("Tab", "Tab", 9);
+				stops.push(await page.evaluate<string>("document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent"));
+			}
+			return stops;
+		};
+		assert.deepEqual(await stopsAfter(3), ["More for Cell Biology", "New chat in Cell Biology", "Medieval Trade"]);
+		await openCellBiology(page);
+		assert.deepEqual((await stopsAfter(4)).slice(2), ["Chat: New chat", "Chat: How is a rating curve built (Cell Biology 2)?"]);
+	}),
+);
 
 test("a press on Undo or Stop lands when updates arrive between press and release", { skip }, async (t: TestContext) => {
 	await withWindow(t, "set=big", async (page) => {
