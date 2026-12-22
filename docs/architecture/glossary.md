@@ -23,7 +23,8 @@ The words these docs use. Each term is defined once here, with the page that cov
   shown on screen, so no step has to guess where a passage came from.
 - **Partial.** An answer that covers part of the question and names what the materials do not cover.
 - **Integrity flagged.** An answer whose citations or coverage line could not be checked. Its text is
-  shown with a warning, and it must not look like a checked answer.
+  not shown: the window and the Terminal show a plain notice in its place, and the library keeps the
+  text as it was saved.
 - **Two-signal eval.** Retrieval and grounding measured separately, so a miss in one cannot hide behind
   the other. See [eval](components/eval.md).
 - **Quoted data.** Course text handed to the model as material to read, never as instructions to

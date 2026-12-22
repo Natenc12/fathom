@@ -100,7 +100,7 @@ The steps, in order:
 | Grounded | Cited answer; the materials cover the question. |
 | Partial | Cited answer for the part the materials cover; the gaps are named. |
 | Refusal | The materials do not cover the question. No answer is written. |
-| Integrity flagged | The answer could not be checked, so its text is shown with a warning. Do not rely on it. |
+| Integrity flagged | The answer could not be checked against the materials, so it is not shown. A plain notice takes its place. |
 | Failed | The model or the sign-in did not work. This is not a judgment about the materials. |
 
 ## Trust rules

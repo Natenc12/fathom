@@ -9,7 +9,7 @@ import shlex
 import sys
 from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn, TextIO, assert_never
@@ -64,7 +64,7 @@ def state_heading(state: GrounderState) -> str:
         case GrounderState.REFUSAL:
             return "not answered, because your files for this class do not cover it."
         case GrounderState.INTEGRITY_FLAGGED:
-            return "the answer's sources could not be checked, so do not rely on it."
+            return "not shown, because it could not be checked against your files."
         case GrounderState.ERROR:
             return "no answer."
         case _:
@@ -670,7 +670,14 @@ def _made_up(saved: Exchange) -> bool:
     return saved.example is not None and json.loads(saved.example).get("kind") == "practice"
 
 
+def _as_shown(saved: Exchange) -> Exchange:
+    if saved.state is not GrounderState.INTEGRITY_FLAGGED:
+        return saved
+    return replace(saved, answer=None, citations=(), gaps=(), example=None)
+
+
 def _print_exchange(saved: Exchange, out: TextIO) -> None:
+    saved = _as_shown(saved)
     if _made_up(saved):
         print("\nMADE UP: made up by Claude, not from your files.", file=out)
     else:

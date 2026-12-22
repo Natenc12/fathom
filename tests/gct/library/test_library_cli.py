@@ -540,7 +540,10 @@ def test_ask_prints_what_a_partial_answer_leaves_out(run, hydrology: Path):
     assert "  [1] lecture-03.pdf, page " in out
 
 
-def test_ask_flags_an_answer_whose_sources_cannot_be_checked(run, hydrology: Path):
+def test_ask_prints_only_a_notice_for_an_answer_whose_sources_cannot_be_checked(
+    run, hydrology: Path
+):
+    """The vision's trust principle: an answer whose citations cannot be checked is not shown."""
     reply = "Base flow is fed by groundwater [S9].\nCOVERAGE: complete"
 
     code, out, _ = run(
@@ -548,9 +551,12 @@ def test_ask_flags_an_answer_whose_sources_cannot_be_checked(run, hydrology: Pat
     )
 
     assert code == 0
-    assert out.startswith("\nINTEGRITY_FLAGGED: the answer's sources could not be checked")
-    assert "Base flow is fed by groundwater [S9]." in out
-    assert "\nWhy it could not be checked:\n  " in out
+    assert out.startswith(
+        "\nINTEGRITY_FLAGGED: not shown, because it could not be checked against your files.\n"
+        "\nWhy it could not be checked:\n  cited label(s) [S9] were not in the "
+    )
+    assert "Base flow is fed by groundwater" not in out
+    assert "Sources:" not in out
 
 
 LONG_PAGE = " ".join(
@@ -645,15 +651,6 @@ def test_a_label_written_with_a_leading_zero_is_renumbered_like_the_source_it_na
     out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
 
     assert "\nBase flow is fed by groundwater [1], as page 1 says [1].\n\nSources:\n  [1] " in out
-
-
-def test_a_label_too_long_for_the_grounder_to_count_is_printed_as_it_is(run, hydrology: Path):
-    reply = "Base flow is fed by groundwater [S1]. Rain too [S000000000001].\nCOVERAGE: complete"
-
-    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
-
-    assert out.startswith("\nINTEGRITY_FLAGGED:")
-    assert "\nBase flow is fed by groundwater [1]. Rain too [S000000000001].\n" in out
 
 
 def test_bold_inside_a_label_is_kept_so_it_never_becomes_a_citation(run, hydrology: Path):

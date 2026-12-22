@@ -1411,6 +1411,7 @@ def _picked(
 
 
 def _exchange(saved: Exchange) -> Message:
+    saved = cli._as_shown(saved)
     prose, places = cli._shown(saved)
     numbered = _citations(saved)
     example = _example(saved, numbered)

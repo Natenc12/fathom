@@ -436,6 +436,8 @@ def test_show_prints_each_question_with_its_answer_and_sources_as_ask_did(
 
 
 def test_show_prints_what_a_partial_answer_left_out_and_why_one_was_flagged(run, hydrology):
+    """The owner's ruling: keep partly answered, and print only a notice in place of an answer
+    whose citations cannot be checked (the vision's trust principle)."""
     partial = "Base flow is fed by groundwater [S1].\nCOVERAGE: gaps: how fast it moves"
     unchecked = "Base flow is fed by groundwater [S9].\nCOVERAGE: complete"
     run("ask", "Hydrology", COVERED, generator=lambda: Scripted(partial))
@@ -449,9 +451,12 @@ def test_show_prints_what_a_partial_answer_left_out_and_why_one_was_flagged(run,
     assert "Sources:\n  [1] lecture-03.pdf, page " in first
     assert "\nNot covered by your files:\n  how fast it moves\n" in first
     assert "\nAnswered by scripted.\n" in first
-    assert second.startswith("\nINTEGRITY_FLAGGED: the answer's sources could not be checked")
-    assert "Base flow is fed by groundwater [S9]." in second
-    assert "\nWhy it could not be checked:\n  " in second
+    assert second.startswith(
+        "\nINTEGRITY_FLAGGED: not shown, because it could not be checked against your files.\n"
+        "\nWhy it could not be checked:\n  cited label(s) [S9] were not in the "
+    )
+    assert "Base flow is fed by groundwater" not in second
+    assert "Sources:" not in second
 
 
 def test_show_still_prints_the_sources_after_their_file_is_deleted(run, hydrology, library: Path):
