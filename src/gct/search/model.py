@@ -52,7 +52,6 @@ PINNED = (MODEL, TOKENIZER)
 
 Opener = Callable[[str], BinaryIO]
 ONNXRUNTIME_WARNING = b"[W:onnxruntime:"
-SPINNING = "session.intra_op.allow_spinning"
 
 
 class ModelError(Exception):
@@ -216,7 +215,7 @@ def _start_session(model: bytes) -> onnxruntime.InferenceSession:
     import onnxruntime
 
     options = onnxruntime.SessionOptions()
-    options.add_session_config_entry(SPINNING, "0")
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
     return onnxruntime.InferenceSession(
         model, sess_options=options, providers=["CPUExecutionProvider"]
     )

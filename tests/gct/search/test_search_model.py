@@ -186,7 +186,7 @@ LONG_PAGE = " ".join(["Groundwater feeds the base flow of a river between storms
 def test_needs_the_model_its_threads_sleep_while_they_wait_instead_of_spinning(embedder):
     options = embedder._session.get_session_options()
 
-    assert options.get_session_config_entry(model.SPINNING) == "0"
+    assert options.get_session_config_entry("session.intra_op.allow_spinning") == "0"
 
 
 def test_needs_the_model_several_texts_are_worked_out_side_by_side(embedder, monkeypatch):
