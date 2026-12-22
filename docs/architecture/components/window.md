@@ -57,7 +57,7 @@ it needs and draws what comes back.
 - **A class with no files cannot be asked.** Fathom answers only from a class's own files, so an
   empty class shows what to add and an Add files button that does what the + menu's Add files
   does, and its question box stays off until a file is in (issue #418).
-- **Claude's sign-in state is always in view.** The sidebar foot says Claude ready with the
+- **Claude's sign-in state is under the class list.** The sidebar foot says Claude ready with the
   account's email, Not signed in with Sign in, Signing in…, or Couldn't check with Try again. While
   Claude is signed out, a banner offers Sign in to Claude. A question that failed because Claude is
   signed out shows that block in the chat instead of the banner, and offers Ask again once Claude
@@ -65,6 +65,14 @@ it needs and draws what comes back.
   "Signed in to Claude. Fathom is ready to answer." only once that check says ready. Nothing shows
   when Claude is not the one answering, as in a development run with the stand-in.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **In a narrow window an open source or file takes the class list's place.** Below 932px the class
+  list, with the sign-in foot under it, is hidden while a source or a file is open, so what is beside
+  it keeps room. It comes back while a new class is named, because the name field is in it, and the
+  open source or file steps aside until the field closes; opening a source, a file or another tab
+  closes it. A name refused after that shows in a passing notice instead of beside the field. The
+  Map's topic panel has no Close, so it never hides the class list. Instead, a topic's row in a
+  narrow list drops its progress bar, then its pages, so its name can be read.
+  (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **Only the window's own files are served.** The app's own list of served files decides what the
   page can load, and a test pins that every module loaded at run time is on it.
   (`desktop/main-page.ts`, `desktop/served-paths.test.ts`)

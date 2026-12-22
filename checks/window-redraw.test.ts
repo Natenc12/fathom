@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { smallest } from "../desktop/window-state.ts";
 import { browserMissing, browserRequired, chromePath, withWindow, type WindowPage } from "./window-browser/browser.ts";
 
 const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` : false;
@@ -280,6 +281,47 @@ test("focus goes where each action sends it: a citation's Back, the search field
 	});
 });
 
+test("Move to another class keeps every class inside the window, on a chat low in the list and with more classes than fit", { skip }, async (t: TestContext) => {
+	const lowestChat = "[...document.querySelectorAll('.chat-row')].filter((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 20, r.top + r.height / 2)); }).at(-1)";
+	const openMenu = async (page: WindowPage, chat: string): Promise<void> => {
+		await page.waitFor(chat);
+		await page.evaluate(`(() => { const e = ${chat}; const r = e.getBoundingClientRect(); e.closest('li').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10 })); })()`);
+		await page.wait(150);
+	};
+	const moveTo = async (page: WindowPage): Promise<void> => {
+		await page.click(byText(".popup .menu-item", "Move to another class"));
+		await page.waitFor(byText(".popup .menu-title", "Move to"));
+	};
+	const cutOff = "[...document.querySelectorAll('.popup .menu-item')].filter((e) => { const r = e.getBoundingClientRect(); return r.top < 0 || r.bottom > innerHeight; }).map((e) => e.textContent)";
+	await withWindow(
+		t,
+		"set=big",
+		async (page) => {
+			await openHydrology(page);
+			await openMenu(page, lowestChat);
+			assert.equal(await page.evaluate<number>("innerHeight - document.querySelector('.popup').getBoundingClientRect().top"), 190, "the chat's own menu keeps its place");
+			await moveTo(page);
+			assert.equal(await page.evaluate<number>("document.querySelectorAll('.popup .menu-item').length"), 9);
+			assert.deepEqual(await page.evaluate<string[]>(cutOff), []);
+		},
+		{ width: 900, height: 600 },
+	);
+	await withWindow(
+		t,
+		"set=small&moreClasses=20",
+		async (page) => {
+			await openHydrology(page);
+			await openMenu(page, byText(".chat-row", "What is base flow"));
+			await moveTo(page);
+			assert.deepEqual(await page.evaluate<{ top: number; bottom: number }>("(() => { const r = document.querySelector('.popup').getBoundingClientRect(); return { top: r.top, bottom: innerHeight - r.bottom }; })()"), { top: 8, bottom: 8 });
+			assert.deepEqual(await page.evaluate<number[]>("[...new Set([...document.querySelectorAll('.popup .menu-item')].map((e) => e.offsetHeight))]"), [28], "the rows scroll instead of shrinking");
+			await page.click(byText(".popup .menu-item", "Seminar 20"));
+			await page.waitFor(`${q(".toast-text")}?.textContent.includes('Seminar 20')`);
+		},
+		smallest,
+	);
+});
+
 test("a settled reply's entrance animation does not replay on a minute tick", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=6", async (page) => {
 		await page.evaluate(`(() => { window.__entrances = 0; document.addEventListener('animationstart', (e) => { if (e.target.closest?.('[data-enter^=answer-]')) window.__entrances++; }, true); })()`);
@@ -509,6 +551,81 @@ test("keyboard focus returns to Next page after the page it asked for loads and 
 		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${next}`), true, "Next page has focus again once it is enabled");
 	}),
 );
+
+test("in a narrow window the Map keeps its topic names and the class list's button, and the source reader's Close stays inside the window", { skip }, async (t: TestContext) => {
+	await withWindow(
+		t,
+		"set=small",
+		async (page) => {
+			await openMapTopic(page);
+			const sizeTo = async (width: number): Promise<void> => {
+				await page.send("Emulation.setDeviceMetricsOverride", { ...smallest, width, deviceScaleFactor: 2, mobile: false });
+				await page.waitFor(`innerWidth === ${String(width)}`);
+			};
+			const listWidth = `${q(".sidebar")}.offsetWidth`;
+			const shortestName = "Math.min(...[...document.querySelectorAll('.topic-row .label')].map((e) => e.offsetWidth))";
+			const rowHeights = "[...document.querySelectorAll('.topic-row')].map((e) => e.offsetHeight)";
+			await sizeTo(990);
+			assert.ok(await page.evaluate<boolean>(`${q(".topic-row .span")}.offsetWidth > 0 && ${q(".topic-row .mini-bar")}.offsetWidth === 56`), "a row with room keeps its pages and its bar");
+			const oneLine = await page.evaluate<number[]>(rowHeights);
+			for (const width of [931, 880, 800, smallest.width]) {
+				await sizeTo(width);
+				assert.equal(await page.evaluate<number>(listWidth), 212, `at ${String(width)}px the class list stays beside the Map`);
+				const name = await page.evaluate<number>(shortestName);
+				assert.ok(name >= 100, `at ${String(width)}px a topic name has only ${String(name)}px`);
+				assert.deepEqual(await page.evaluate<number[]>(rowHeights), oneLine, `at ${String(width)}px every topic's row stays on one line`);
+				const kept = await page.evaluate<string[]>("['mini-bar', 'span'].filter((part) => document.querySelector(`.topic-row .${part}`).getClientRects().length > 0)");
+				assert.deepEqual(kept, width >= 880 ? ["span"] : [], `at ${String(width)}px a row drops its bar first, then its pages`);
+				for (const shown of [0, 212]) {
+					await page.click(q("[aria-label='Show or hide sidebar']"));
+					assert.ok(await page.waitUntil(`${listWidth} === ${String(shown)}`), `at ${String(width)}px the button ${shown === 0 ? "hides" : "shows"} the class list on the Map`);
+				}
+			}
+			const mark = await page.evaluate<Box>(`(() => { const r = ${q(".topic-row .link-mark")}.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`);
+			const tip = await tooltipBox(page, ".topic-row .link-mark");
+			assert.ok(tip.left < mark.right && tip.right > mark.left, `a link mark's tooltip (${String(tip.left)} to ${String(tip.right)}) sits under its mark (${String(mark.left)} to ${String(mark.right)})`);
+			const across = `${q(".map-screen .scroll")}.scrollWidth`;
+			const marked = await page.evaluate<number>(across);
+			await page.evaluate("document.querySelectorAll('.link-mark').forEach((e) => { e.remove(); })");
+			assert.equal(marked, await page.evaluate<number>(across), "a link mark's tooltip does not make the Map scroll sideways");
+			const unlinked = await page.evaluate<number>(shortestName);
+			assert.ok(unlinked >= 100, `the name of a topic with no link mark has only ${String(unlinked)}px`);
+		},
+		smallest,
+	);
+	await withWindow(
+		t,
+		"set=small&replies=3",
+		async (page) => {
+			await openChat(page, 3);
+			await page.click(q("[aria-label='New class']"));
+			await page.waitFor(q("input[name=name]"));
+			await page.click(q(".replies > li .cite"));
+			await page.waitFor(q(".source-panel .back"));
+			await page.evaluate("Promise.all(document.querySelector('.source-panel').getAnimations({ subtree: true }).map((a) => a.finished))");
+			for (const width of [901, 920, 931, 932]) {
+				await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 2, mobile: false });
+				await page.waitFor(`innerWidth === ${String(width)}`);
+				assert.ok(await page.evaluate<boolean>(`${q(".source-panel")}.getBoundingClientRect().right <= innerWidth`), `at ${String(width)}px the reader ends inside the window`);
+			}
+			await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('new-class'); })");
+			await page.waitFor(`document.activeElement === ${q("input[name=name]")}`);
+			const columns = "[...document.querySelectorAll('.sidebar, .content > *')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => [r.left, r.right])";
+			assert.deepEqual(await page.evaluate<number[][]>(columns), [[0, 212], [212, 572], [572, 932]], "at 932px an open source stays beside the class list while a class is named");
+			await page.send("Emulation.setDeviceMetricsOverride", { ...smallest, deviceScaleFactor: 2, mobile: false });
+			await page.waitFor(`innerWidth === ${String(smallest.width)}`);
+			assert.deepEqual(await page.evaluate<number[][]>(columns), [[0, 212], [212, smallest.width]], "in a small window the open source steps aside while a class is named");
+			await page.key("Escape", "Escape", 27);
+			await page.waitFor(`${q("input[name=name]")} === null`);
+			assert.deepEqual(await page.evaluate<number[][]>(columns), [[0, 400], [400, smallest.width]], "and it is back once the name field closes");
+			await page.evaluate(`(() => { const data = new DataTransfer(); data.items.add(new File([""], "week-1.pdf")); ${q(".app")}.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: data })); })()`);
+			await page.waitFor(q(".drop-card"));
+			const centre = await page.evaluate<number>(`(() => { const r = ${q(".drop-card")}.getBoundingClientRect(); return r.left + r.width / 2; })()`);
+			assert.ok(Math.abs(centre - smallest.width / 2) < 1, `the drop message is centred at ${String(centre)}px, not in the middle of the window, once the class list is out of the way`);
+		},
+		{ width: 920, height: 800 },
+	);
+});
 
 test("an element that comes or goes beside a same-tag sibling leaves its neighbours alone: the error banner, a tab change, another topic, the Undo notice and a drop", { skip }, async (t: TestContext) => {
 	await withWindow(t, "set=small&replies=12", async (page) => {

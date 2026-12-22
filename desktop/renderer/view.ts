@@ -1969,11 +1969,13 @@ function menuView(now: Workspace): Node | false {
 	if (menu === undefined) {
 		return false;
 	}
+	const items = menuItems(now, menu);
+	const room = Math.max(190, items.length * 29 + 24);
 	return withBehaviour(
 		h(
 			"div",
 			{ class: "menu-scrim", "data-self-click": "true" },
-			withBehaviour(h("div", { class: "popup", role: "menu", "aria-label": "Actions", style: `left: min(${String(Math.round(menu.x))}px, calc(100vw - 232px)); top: min(${String(Math.round(menu.y))}px, calc(100vh - 190px))`, "data-enter": `menu-${String(menu.moving)}` }, ...menuItems(now, menu)), {
+			withBehaviour(h("div", { class: "popup", role: "menu", "aria-label": "Actions", style: `left: min(${String(Math.round(menu.x))}px, calc(100vw - 232px)); top: min(${String(Math.round(menu.y))}px, max(8px, calc(100vh - ${String(room)}px)))`, "data-enter": `menu-${String(menu.moving)}` }, ...items), {
 				keys: { Escape: { message: { kind: "menu-close" } } },
 			}),
 		),
@@ -2011,7 +2013,7 @@ export function view(now: Workspace): Node {
 			: chosen !== undefined && tab === "map" && keyedIf(`topic-panel-${chosen}`, topicDetail(now, chosen));
 	return h(
 		"div",
-		{ class: "app", "data-sidebar": now.sidebar ? "open" : "closed", "data-panel": panelAsk || panelFile ? "open" : "closed" },
+		{ class: "app", "data-sidebar": now.sidebar ? "open" : "closed", "data-panel": (panelAsk || panelFile) && !now.making ? "open" : "closed" },
 		sidebar(now),
 		h(
 			"div",

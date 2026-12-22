@@ -1380,7 +1380,7 @@ function reader(now: Workspace, className: string, reply: number, citation: Cita
 	const source = cached?.shown === "source" || cached?.shown === "missing" ? cached : undefined;
 	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, opened: undefined };
 	return {
-		workspace: { ...now, reading, returnTo: undefined, tab },
+		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
 		requests: source === undefined ? [{ call: "openSource", className, passageId: citation.passageId }] : [],
 	};
 }
@@ -1886,7 +1886,7 @@ function apply(now: Workspace, message: Message): Step {
 		case "made": {
 			const { view } = message;
 			if (view.shown === "problem") {
-				return { workspace: { ...now, refusedName: view.message } };
+				return now.making ? { workspace: { ...now, refusedName: view.message } } : toasted(now, view.message);
 			}
 			if (view.shown === "stopped") {
 				return { workspace: { ...now, trouble: view.message } };
@@ -2114,7 +2114,7 @@ function apply(now: Workspace, message: Message): Step {
 			}
 			const page = Math.max(1, Math.min(message.page, file.pageCount));
 			return {
-				workspace: { ...now, menu: undefined, viewing: { className: chosen, id: file.id, file: file.filename, page, view: undefined } },
+				workspace: { ...now, menu: undefined, making: false, viewing: { className: chosen, id: file.id, file: file.filename, page, view: undefined } },
 				requests: [{ call: "readPage", className: chosen, fileId: file.id, page }],
 			};
 		}
@@ -2136,7 +2136,8 @@ function apply(now: Workspace, message: Message): Step {
 }
 
 export function update(now: Workspace, message: Message): Step {
-	const applied = apply(now, message);
+	const next = apply(now, message);
+	const applied = next.workspace.tab === now.tab ? next : { ...next, workspace: { ...next.workspace, making: false } };
 	const step = signedOutIn(message) ? { ...applied, workspace: { ...applied.workspace, claude: { state: "signed-out" } as const } } : applied;
 	const left =
 		(listeningNow(step.workspace) || step.workspace.voice?.phase === "finishing") &&

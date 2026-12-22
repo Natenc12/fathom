@@ -146,6 +146,7 @@ const classNames =
 	set === "big"
 		? ["Hydrology", "Cell Biology", "Medieval Trade", "Organic Chemistry", "Microeconomics", "Field Methods", "Soil Physics", "Climate Models", "Statistics", "Ecology"]
 		: ["Hydrology", "Cell Biology", "Medieval Trade"];
+classNames.push(...Array.from({ length: Number(params.get("moreClasses") ?? "0") }, (_, i) => `Seminar ${String(i + 1)}`));
 const fileCounts: Record<string, number> = { Hydrology: set === "big" ? 30 : 3, "Cell Biology": 1, "Medieval Trade": 0 };
 const chatCounts: Record<string, number> = { Hydrology: set === "big" ? 40 : 3, "Cell Biology": 2, "Medieval Trade": 0 };
 const chatsIn = (name: string): number => chatCounts[name] ?? 1;

@@ -242,6 +242,29 @@ test("refused class name: the store's refusal shows beside the name field, not a
 	assert.match(texts(only(withClass(view(stopped), "banner"))), /The tutor stopped\./);
 });
 
+test("refused class name, field closed: a refusal that comes back after Esc, or after a citation, a file, another tab, another class or Home was opened, shows in a passing notice", () => {
+	const message = "A class called 'Hydrology' already exists; choose another name.";
+	const answered = afterAnswers(given.grounded);
+	const asked = run(answered, { kind: "making", open: true }, { kind: "make", name: "Hydrology" }).workspace;
+	const refused: Message = { kind: "made", view: { shown: "problem", message } };
+	const beside = run(asked, refused).workspace;
+	assert.equal(texts(only(withClass(view(beside), "refused"))), message);
+	assert.equal(beside.toast, undefined);
+	const elsewhere: Record<string, Message[]> = {
+		"a citation": [{ kind: "open", reply: 0, citation: given.grounded.citations[0] ?? assert.fail("the answer cites nothing") }],
+		"another tab": [{ kind: "tab", tab: "files" }],
+		"a file": [{ kind: "tab", tab: "files" }, { kind: "open-file", id: "d-1c0a", page: 1 }],
+		"another class": [{ kind: "pick", className: "Medieval Trade" }],
+		Home: [{ kind: "home" }],
+		Esc: [{ kind: "making", open: false }],
+	};
+	for (const [what, messages] of Object.entries(elsewhere)) {
+		const shown = view(run(asked, ...messages, refused).workspace);
+		assert.deepEqual(withClass(shown, "toast-text").map(texts), [message], what);
+		assert.deepEqual(withClass(shown, "make"), [], what);
+	}
+});
+
 test("class list problem (old intent): a library that cannot list its classes shows the helper's words on Home, apart from the search warning", () => {
 	const words = "There is no library at /Users/someone/Fathom Data/library.sqlite3.";
 	const broken = run(opening, { kind: "classes", view: { shown: "problem", message: words } }).workspace;
@@ -2289,6 +2312,42 @@ test("map (review): the side panel stays out until the map has a topic, so it ne
 	const failed = run(waiting, { kind: "mapped", className: given.hydrology, ticket: 1, view: { shown: "problem", message: "The map could not be read." } }).workspace;
 	assert.equal(withClass(view(failed), "topic-panel").length, 0);
 	assert.equal(withClass(view(onMap().workspace), "topic-panel").length, 1);
+});
+
+test("map (narrow window): the class list stays beside the topic panel and makes room only for a source opened from the Map, and a row's label says the pages that a narrow row leaves out", () => {
+	const map = onMap().workspace;
+	assert.equal(withClass(view(map), "topic-panel").length, 1);
+	assert.equal(view(map).attrs["data-panel"], "closed");
+	const tile = withClass(view(map), "page-tile")[0] ?? assert.fail("the topic shows no page");
+	const reading = run(map, clicked(tile)).workspace;
+	assert.equal(reading.tab, "map");
+	assert.equal(view(reading).attrs["data-panel"], "open");
+	assert.equal(view(run(reading, { kind: "making", open: true }).workspace).attrs["data-panel"], "closed", "the class list holds the new class's name field");
+	assert.equal(view(run(reading, { kind: "back" }).workspace).attrs["data-panel"], "closed");
+	assert.equal(topicRowNamed(map, "Base flow").attrs["aria-label"], "Base flow, slides 7–12, linked to another file");
+});
+
+test("new class (narrow window): opening a source, a file or another tab closes the name field, so the class list makes room for what opened", () => {
+	const naming = (now: Workspace): Workspace => {
+		const open = run(now, { kind: "making", open: true }).workspace;
+		assert.equal(view(open).attrs["data-panel"], "closed");
+		return open;
+	};
+	const answered = afterAnswers(given.grounded);
+	const cite: Message = { kind: "open", reply: 0, citation: given.grounded.citations[0] ?? assert.fail("the answer cites nothing") };
+	const file: Message = { kind: "open-file", id: "d-1c0a", page: 1 };
+	const files: Message = { kind: "tab", tab: "files" };
+	const ask: Message = { kind: "tab", tab: "ask" };
+	const opened: Record<string, Workspace> = {
+		"a citation": run(naming(answered), cite).workspace,
+		"a file": run(naming(run(inHydrology, files).workspace), file).workspace,
+		"back to the tab with an open source": run(naming(run(answered, cite, files).workspace), ask).workspace,
+		"a drop, back to the tab with an open file": run(naming(run(inHydrology, files, file, ask).workspace), { kind: "drop", paths: ["/tmp/week-1.pdf"] }).workspace,
+	};
+	for (const [what, now] of Object.entries(opened)) {
+		assert.equal(now.making, false, what);
+		assert.equal(view(now).attrs["data-panel"], "open", what);
+	}
 });
 
 test("deleting a chat hides it at once, asks the library to delete only after the hold, and Undo before that deletes nothing (brief: Undo after every delete)", () => {
