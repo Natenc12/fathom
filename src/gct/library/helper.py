@@ -265,9 +265,6 @@ class Helper:
         self._write = send
         self._clock = clock
         self._claude_state = claude_state
-        # The window asks for the status at start and on every return to it, for Claude's
-        # sign-in. Reading the search model hashes about 90 MB, so it is read once per helper:
-        # a model installed while the app runs shows after the app is opened again.
         self._search_problem = functools.cache(model.problem)
         self._declined: set[str] = set()
         self._writing = threading.Lock()
@@ -276,9 +273,6 @@ class Helper:
         self._stops: set[str | int] = set()
 
     def serve(self, lines: BinaryIO) -> None:
-        # The window checks Claude's sign-in at start and whenever it regains focus. That check
-        # runs a program for up to 20 seconds, so it has its own worker: it neither waits behind
-        # an ask nor holds the next one up.
         with (
             ThreadPoolExecutor(max_workers=1) as worker,
             ThreadPoolExecutor(max_workers=1) as checker,
@@ -317,8 +311,6 @@ class Helper:
         self._reply_to(request.id, reply, io.StringIO())
 
     def _answer_status(self, request: _Request) -> None:
-        # Not through handle(): its quiet-PDF-log wrapper saves and restores a shared logger
-        # level, which two threads entering at once would leave silenced.
         try:
             reply = self._status(request, io.StringIO())
         except Exception:

@@ -16,7 +16,9 @@ Two front doors to the same library code.
 
 - The bridge starts the helper and sends it operations. The helper answers them in the same
   order, one at a time, except two that never wait: stopping an import, and the status, which
-  has its own worker because its Claude sign-in check can take up to 20 seconds.
+  has its own worker because its Claude sign-in check can take up to 20 seconds. The status
+  leaves out the quieting of the PDF reader's log that the other operations run inside: that log
+  level is shared, and two threads saving and restoring it out of order would leave it silenced.
 - The helper calls the import, search, Grounder, review and map code, and the library file; the
   Terminal command calls the same functions.
 - Model choice is made in one place: the command reads the provider setting, and an unset setting

@@ -161,6 +161,27 @@ def test_sign_in_runs_with_the_environment_answering_uses(tmp_path: Path, monkey
     assert (tmp_path / "seen").read_text().splitlines() == ["no-key", "1 1"]
 
 
+INPUT_SEEN = """
+import select, sys
+ready = select.select([sys.stdin], [], [], 1)[0]
+seen = "open" if not ready else "written" if sys.stdin.buffer.read1(1) else "ended"
+open(sys.argv[1], "w").write(seen)
+"""
+
+
+def test_sign_in_runs_the_program_with_its_input_held_open_and_nothing_written(
+    tmp_path: Path, monkeypatch, fathom
+):
+    """#418's plan: the sign-in runs Claude's program with its input held open."""
+    program = stand_in(
+        tmp_path, f'exec "{sys.executable}" -I -c \'{INPUT_SEEN}\' "{tmp_path}/input"'
+    )
+    monkeypatch.setattr(sign_in, "claude_program", lambda: program)
+
+    assert sign_in.main(fathom) == 0
+    assert (tmp_path / "input").read_text() == "open"
+
+
 def test_sign_in_with_no_program_starts_nothing(monkeypatch, fathom):
     started: list[object] = []
     monkeypatch.setattr(sign_in, "claude_program", lambda: None)
