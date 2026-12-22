@@ -842,6 +842,52 @@ test("sign-in to Claude (issue #418's plan): on the real page, signed out leads 
 	}),
 );
 
+test("class names typed one after another while the library is busy are asked for one by one, not joined, also when + is pressed between them", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate("window.__names = []; tutor.addClass = (name) => { __names.push(name); return new Promise(() => undefined); }");
+		const plus = q("[aria-label='New class']");
+		const send = async (name: string): Promise<void> => {
+			await page.type(name);
+			await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+		};
+		await page.click(plus);
+		await send("Biology");
+		await send("Physics");
+		await page.click(plus);
+		await send("Chemistry");
+		assert.deepEqual(await page.evaluate("__names"), ["Biology", "Physics", "Chemistry"]);
+	}),
+);
+
+test("a long question that fails goes back in the message box with the reason, and the Sign in to Claude button when signed out, on screen above it", { skip }, async (t: TestContext) => {
+	const hidden: string[] = [];
+	for (const size of [{ width: 1100, height: 720 }, { width: 760, height: 520 }]) {
+		for (const [failure, shown] of [["busy", ".replies .state-error"], ["signed out", ".claude-needed .primary-small"]] as const) {
+			await withWindow(
+				t,
+				`set=small&replies=6&askDelay=20${failure === "signed out" ? "&askSignedOut=1" : ""}`,
+				async (page) => {
+					if (failure === "busy") {
+						await page.evaluate(`tutor.ask = () => Promise.resolve({ shown: "problem", message: "Claude is busy. Ask again in a minute." })`);
+					}
+					await openChat(page, 6);
+					const question = "What drives base flow in late summer? ".repeat(24).trim();
+					await page.click(q("textarea[name=question]"));
+					await page.type(question);
+					await page.key("Enter", "Enter", 13);
+					await page.waitFor(q(shown));
+					assert.equal(await page.evaluate<string>(`${q("textarea[name=question]")}.value`), question);
+					const place = await page.evaluate<{ top: number; bottom: number; above: number; below: number }>(`(() => { const chat = ${q("#scroll")}.getBoundingClientRect(); const e = ${q(shown)}.getBoundingClientRect(); return { top: e.top, bottom: e.bottom, above: chat.top, below: chat.bottom }; })()`);
+					if (place.above - place.top >= 1 || place.bottom - place.below >= 1) hidden.push(`${failure} at ${String(size.width)}x${String(size.height)}: ${JSON.stringify(place)}`);
+				},
+				size,
+			);
+		}
+	}
+	assert.deepEqual(hidden, [], "the reason and the button are inside the visible chat");
+});
+
 test("sign-in to Claude (issue #418's plan): on the real page, a question that fails because Claude is signed out offers Sign in to Claude, then Ask again sends it once more", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=1&claude=ready&askSignedOut=1&askDelay=20", async (page) => {
 		await openHydrology(page);

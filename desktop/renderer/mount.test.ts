@@ -306,6 +306,131 @@ test("look (goal): the window asks for its saved look at opening, and the look r
 	assert.deepEqual(wording(dark), ["Switch to the dark lookView"]);
 });
 
+function submitName(root: FakeElement, field: "name" | "rename", text: string): void {
+	const box = root.querySelector(`[name="${field}"]`);
+	assert.ok(box, `no ${field} box is drawn`);
+	box.value = text;
+	root.querySelectorAll("form").find((each) => each.all().includes(box))?.fire("submit");
+}
+
+const renameHydrology: Message = { kind: "rename-start", target: { kind: "class", name: given.hydrology } };
+const renameNotes: Message = { kind: "rename-start", target: { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" } };
+
+test("class and file names (review): a name refused for a new class, a class or a file is still in its box beside the reason, was there while the library was asked, and can be sent again", () => {
+	const refusal = { shown: "problem", message: "Choose another name." } as const;
+	const asked: { field: "name" | "rename"; opens: Message[]; refused: Message }[] = [
+		{ field: "name", opens: [{ kind: "making", open: true }], refused: { kind: "made", view: refusal } },
+		{ field: "rename", opens: [renameHydrology], refused: { kind: "renamed-class", name: given.hydrology, view: refusal } },
+		{ field: "rename", opens: [{ kind: "tab", tab: "files" }, renameNotes], refused: { kind: "renamed-file", className: given.hydrology, id: "d-1c0a", view: refusal } },
+	];
+	for (const { field, opens, refused } of asked) {
+		const { dispatch, root, sent } = started();
+		opens.forEach(dispatch);
+		submitName(root, field, "Fall Hydrology 2026");
+		assert.equal(root.querySelector(`[name="${field}"]`)?.value, "Fall Hydrology 2026", refused.kind);
+
+		dispatch(refused);
+		assert.ok(root.textContent.includes("Choose another name."), refused.kind);
+		assert.equal(root.querySelector(`[name="${field}"]`)?.value, "Fall Hydrology 2026", refused.kind);
+
+		const before = sent.length;
+		submitName(root, field, "Fall Hydrology 2026");
+		assert.equal(sent.length, before + 1, refused.kind);
+	}
+});
+
+test("class and file names (review): Enter pressed again before a class's new name is answered sends nothing more, and after a refusal the same name can be sent again", () => {
+	const { dispatch, root, sent } = started();
+	const renames = (): number => sent.filter((each) => each.call === "renameClass").length;
+	dispatch(renameHydrology);
+	submitName(root, "rename", "Rivers");
+	submitName(root, "rename", "Rivers");
+	assert.equal(renames(), 1);
+
+	dispatch({ kind: "renamed-class", name: given.hydrology, view: { shown: "problem", message: "A class called 'Rivers' already exists; choose another name." } });
+	submitName(root, "rename", "Rivers");
+	assert.equal(renames(), 2);
+});
+
+test("class and file names (review): Enter pressed again before a new class's name is answered asks once, while another name is still asked, and once it is answered the same name can be sent again", () => {
+	const { dispatch, root, sent } = started();
+	const made = (): string[] => sent.flatMap((each) => (each.call === "addClass" ? [each.name] : []));
+	dispatch({ kind: "making", open: true });
+	submitName(root, "name", "Rivers");
+	submitName(root, "name", "Rivers ");
+	assert.deepEqual(made(), ["Rivers"]);
+
+	const refused: Message = { kind: "made", view: { shown: "problem", message: "A class called 'Rivers' already exists; choose another name." } };
+	dispatch(refused);
+	submitName(root, "name", "Rivers");
+	submitName(root, "name", "Rivers 2");
+	submitName(root, "name", "Rivers 2");
+	assert.deepEqual(made(), ["Rivers", "Rivers", "Rivers 2"]);
+
+	dispatch(refused);
+	dispatch({ kind: "made", view: { shown: "made", name: "Rivers 2", classes: given.library } });
+	dispatch({ kind: "making", open: true });
+	submitName(root, "name", "Rivers 2");
+	assert.deepEqual(made(), ["Rivers", "Rivers", "Rivers 2", "Rivers 2"]);
+});
+
+test("class and file names (review): the next class name typed replaces the one sent before it, while a name just refused can be added to", () => {
+	const making: Message = { kind: "making", open: true };
+	const refused: Message = { kind: "made", view: { shown: "problem", message: "A class called 'Rivers' already exists; choose another name." } };
+	const cases: { steps: (string | Message)[]; asks: string[]; left: string }[] = [
+		{ steps: ["Rivers", "Soil", "Oceans"], asks: ["Rivers", "Soil", "Oceans"], left: "Oceans" },
+		{ steps: ["Rivers", making, "Soil"], asks: ["Rivers", "Soil"], left: "Soil" },
+		{ steps: ["Rivers", "Soil", "Rivers", "Oceans"], asks: ["Rivers", "Soil", "Oceans"], left: "Oceans" },
+		{ steps: ["Rivers", refused, " 2"], asks: ["Rivers", "Rivers 2"], left: "Rivers 2" },
+		{ steps: ["Rivers", refused, making, "Soil"], asks: ["Rivers", "Soil"], left: "Soil" },
+		{ steps: ["Rivers", "Soil", refused, "Oceans"], asks: ["Rivers", "Soil", "Oceans"], left: "Oceans" },
+	];
+	for (const { steps, asks, left } of cases) {
+		const { dispatch, root, sent } = started();
+		dispatch(making);
+		for (const step of steps) {
+			const box = root.querySelector('[name="name"]');
+			assert.ok(box);
+			if (typeof step === "string") {
+				submitName(root, "name", box.value.slice(0, box.selectionStart) + step + box.value.slice(box.selectionEnd));
+			} else {
+				dispatch(step);
+			}
+		}
+		assert.deepEqual(sent.flatMap((each) => (each.call === "addClass" ? [each.name] : [])), asks);
+		assert.equal(root.querySelector('[name="name"]')?.value, left);
+	}
+});
+
+test("class and file names (review): a name refused while the next is being typed, or after its own cursor was moved, leaves the cursor where it is", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "making", open: true });
+	submitName(root, "name", "Rivers");
+	const box = root.querySelector('[name="name"]');
+	assert.ok(box);
+	for (const [typed, at] of [["So", 1], ["Rivers", 3]] as const) {
+		box.value = typed;
+		box.setSelectionRange(at, at);
+		dispatch({ kind: "made", view: { shown: "problem", message: "Choose another name." } });
+		assert.deepEqual([box.value, box.selectionStart, box.selectionEnd], [typed, at, at]);
+	}
+});
+
+test("class and file names (review): choosing Rename on a second file opens a box of its own, not the one holding the name typed for the first", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "tab", tab: "files" });
+	dispatch(renameNotes);
+	const first = root.querySelector('[name="rename"]');
+	assert.ok(first);
+	first.value = "week-1.pdf";
+
+	dispatch({ kind: "rename-start", target: { kind: "file", className: given.hydrology, id: "d-9f42", filename: "groundwater-week-5.pptx" } });
+	const second = root.querySelector('[name="rename"]');
+	assert.ok(second);
+	assert.equal(second.getAttribute("value"), "groundwater-week-5.pptx");
+	assert.notEqual(second.value, "week-1.pdf");
+});
+
 test("search (goal): choosing the Ask row with nothing typed leaves the cursor in the question box", () => {
 	const { dispatch, root } = started();
 	dispatch({ kind: "search", open: true });
@@ -597,6 +722,168 @@ test("question box (goal): a question sent from the box does not come back after
 		assert.equal(questionField(open.root)?.value, "", mode);
 		assert.deepEqual(askCalls(open.sent), ["What is base flow?"], mode);
 	}
+});
+
+test("question box (review): a question that failed is back in the box, grown to fit it, still there after opening another chat, and Enter sends it again", () => {
+	for (const failed of [given.askProblem, { shown: "stopped", message: "Fathom stopped working." }] as const) {
+		const open = started();
+		typeQuestion(open.root, "What is base flow?").fire("keydown", { key: "Enter" });
+		const box = questionField(open.root);
+		assert.ok(box);
+		assert.equal(box.value, "");
+
+		Object.assign(box, { scrollHeight: 105 });
+		open.dispatch({ kind: "asked", view: failed });
+		assert.equal(questionField(open.root)?.value, "What is base flow?", failed.shown);
+		assert.equal(questionField(open.root)?.style.height, "105px", failed.shown);
+		open.dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+		open.dispatch({ kind: "fresh" });
+		assert.equal(questionField(open.root)?.value, "What is base flow?", failed.shown);
+
+		questionField(open.root)?.fire("keydown", { key: "Enter" });
+		assert.deepEqual(askCalls(open.sent), ["What is base flow?", "What is base flow?"], failed.shown);
+		assert.equal(questionField(open.root)?.value, "", failed.shown);
+	}
+});
+
+test("question box (review): a failed question does not replace words typed while it was being answered, and a practice problem that failed puts nothing in the box", () => {
+	for (const [typed, left] of [["And quick flow?", "And quick flow?"], ["  ", "What is base flow?"]] as const) {
+		const typing = started();
+		typeQuestion(typing.root, "What is base flow?").fire("keydown", { key: "Enter" });
+		typeQuestion(typing.root, typed);
+		typing.dispatch({ kind: "asked", view: given.askProblem });
+		assert.equal(questionField(typing.root)?.value, left);
+	}
+
+	const practising = started();
+	practising.dispatch({ kind: "asked", view: given.answered(given.solvedExample) });
+	practising.dispatch({ kind: "practice", reply: 0 });
+	assert.equal(askCalls(practising.sent).length, 1);
+	practising.dispatch({ kind: "asked", view: given.askProblem });
+	assert.equal(questionField(practising.root)?.value, "");
+});
+
+test("question box (review): a question that fails after another class, or Home, was opened is not put in the box there, and Enter there asks nothing", () => {
+	for (const away of [{ kind: "pick", className: given.cellBiology }, { kind: "home" }] satisfies Message[]) {
+		const { dispatch, root, sent } = started();
+		typeQuestion(root, "What is base flow?").fire("keydown", { key: "Enter" });
+		dispatch(away);
+		dispatch({ kind: "asked", view: given.askProblem });
+		dispatch({ kind: "pick", className: given.cellBiology });
+
+		assert.equal(questionField(root)?.value, "", away.kind);
+		questionField(root)?.fire("keydown", { key: "Enter" });
+		assert.deepEqual(askCalls(sent), ["What is base flow?"], away.kind);
+	}
+});
+
+const micOn: Message[] = [{ kind: "listen" }, { kind: "heard", heard: { heard: "listening" } }];
+const spoken = (final: boolean): Message => ({ kind: "heard", heard: { heard: "text", text: "In rivers", final } });
+
+function pressAskAgain(root: FakeElement): void {
+	const button = root.querySelectorAll("button").find((each) => each.textContent === "Ask again");
+	assert.ok(button, "no Ask again button is drawn");
+	button.fire("click");
+}
+
+test("question box (review): Ask again, after signing in, takes the failed question out of the box, also with the microphone on, and keeps words spoken or typed there", () => {
+	const askedAgain = (typed: string, meanwhile: Message[] = []): Opened => {
+		const open = started();
+		typeQuestion(open.root, "What is base flow?").fire("keydown", { key: "Enter" });
+		open.dispatch({ kind: "asked", view: { shown: "problem", message: "Claude isn't signed in on this Mac.", signedOut: true } });
+		typeQuestion(open.root, typed);
+		open.dispatch({ kind: "status", view: { shown: "ready", claude: { state: "ready", email: "you@example.com", plan: "max" } } });
+		meanwhile.forEach(open.dispatch);
+		pressAskAgain(open.root);
+		assert.deepEqual(askCalls(open.sent), ["What is base flow?", "What is base flow?"]);
+		return open;
+	};
+
+	assert.equal(questionField(askedAgain("What is base flow?").root)?.value, "");
+	assert.equal(questionField(askedAgain("What is base flow? ").root)?.value, "");
+	assert.equal(questionField(askedAgain("And quick flow?").root)?.value, "And quick flow?");
+
+	const listening = askedAgain("What is base flow?", micOn);
+	assert.equal(questionField(listening.root)?.value, "");
+	listening.dispatch(spoken(true));
+	assert.ok(!questionBox(listening.root).includes("What is base flow?"));
+
+	const speaking = askedAgain("What is base flow?", [...micOn, spoken(false)]);
+	assert.equal(questionField(speaking.root)?.value, "What is base flow? In rivers");
+	speaking.dispatch({ kind: "heard", heard: { heard: "stopped" } });
+	awayAndBack(speaking, "map");
+	assert.equal(questionField(speaking.root)?.value, "What is base flow? In rivers");
+});
+
+test("question box (review): Ask again on an answer that could not be checked takes a question that failed out of the box, in Answer now, in Guide me and with the microphone on, and keeps words spoken after it", () => {
+	const flagged = { ...given.flagged, question: "How is it measured?", understoodAs: "How is base flow measured?" };
+	const cases: { meanwhile: Message[]; left: string; asks: string }[] = [
+		{ meanwhile: [], left: "", asks: "How is it measured?" },
+		{ meanwhile: [{ kind: "mode", mode: "guide" }], left: "", asks: "How is base flow measured?" },
+		{ meanwhile: micOn, left: "", asks: "How is it measured?" },
+		{ meanwhile: [...micOn, spoken(false)], left: "How is it measured? In rivers", asks: "How is it measured?" },
+	];
+	for (const { meanwhile, left, asks } of cases) {
+		const { dispatch, root, sent } = started();
+		dispatch({ kind: "asked", view: given.answered(flagged) });
+		pressAskAgain(root);
+		dispatch({ kind: "asked", view: given.askProblem });
+		assert.equal(questionField(root)?.value, "How is it measured?");
+
+		meanwhile.forEach(dispatch);
+		pressAskAgain(root);
+		assert.equal(questionField(root)?.value, left);
+		awayAndBack({ dispatch, root }, "map");
+		assert.equal(questionField(root)?.value, left);
+		assert.deepEqual(askCalls(sent), ["How is it measured?", asks]);
+	}
+});
+
+test("question box (review): asking the failed question again from search takes it out of the box, while another question or a practice problem leaves it there", () => {
+	const searched = (query: string): string | undefined => {
+		const { dispatch, root, sent } = started();
+		typeQuestion(root, "What is base flow?").fire("keydown", { key: "Enter" });
+		dispatch({ kind: "asked", view: given.askProblem });
+		dispatch({ kind: "search", open: true });
+		dispatch({ kind: "typed", query });
+		dispatch({ kind: "choose" });
+		assert.deepEqual(askCalls(sent), ["What is base flow?", query.trim()]);
+		return questionField(root)?.value;
+	};
+	assert.equal(searched("What is base flow? "), "");
+	assert.equal(searched("What is quick flow?"), "What is base flow?");
+
+	const practising = started();
+	practising.dispatch({ kind: "asked", view: given.answered(given.solvedExample) });
+	typeQuestion(practising.root, given.solvedExample.question);
+	practising.dispatch({ kind: "practice", reply: 0 });
+	assert.deepEqual(askCalls(practising.sent), [given.solvedExample.question]);
+	assert.equal(questionField(practising.root)?.value, given.solvedExample.question);
+});
+
+test("question box (review): deleting a class takes its failed question with it, but never out of a box already open in another class, and leaves other words there", () => {
+	const remove = (name: string): Message => ({ kind: "remove", target: { kind: "class", name } });
+	const leftAfterDelete = (typed: string, meanwhile: Message[]): string | undefined => {
+		const { dispatch, root, sent } = started();
+		typeQuestion(root, "What is base flow?").fire("keydown", { key: "Enter" });
+		dispatch({ kind: "asked", view: given.askProblem });
+		typeQuestion(root, typed);
+		[remove(given.hydrology), ...meanwhile].forEach(dispatch);
+		const id = sent.flatMap((each) => (each.call === "hold" ? [each.id] : [])).at(-1);
+		assert.ok(id !== undefined);
+		dispatch({ kind: "expired", id });
+		dispatch({ kind: "removed", id, view: { shown: "done" } });
+		if (questionField(root) === null) {
+			dispatch({ kind: "pick", className: "Medieval Trade" });
+		}
+		return questionField(root)?.value;
+	};
+
+	assert.equal(leftAfterDelete("What is base flow?", []), "");
+	assert.equal(leftAfterDelete("What is base flow? ", []), "");
+	assert.equal(leftAfterDelete("What is base flow?", [{ kind: "pick", className: given.cellBiology }]), "What is base flow?");
+	assert.equal(leftAfterDelete("What is base flow?", [{ kind: "undo" }, remove(given.cellBiology)]), "What is base flow?");
+	assert.equal(leftAfterDelete("And quick flow?", []), "And quick flow?");
 });
 
 test("question box (goal): typing records the text without redrawing the page, and a suggestion filled with Tab is kept like typed text", () => {
