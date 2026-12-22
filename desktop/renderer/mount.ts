@@ -82,11 +82,13 @@ interface DarkQuery {
 
 interface PageDocument {
 	readonly activeElement: PageElement | null;
+	readonly body?: PageElement | null;
 	readonly defaultView?: { matchMedia?: (query: string) => DarkQuery } | null;
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
 	createTextNode: (text: string) => PageText;
 	startViewTransition?: (change: () => void) => unknown;
+	getSelection?: () => { readonly isCollapsed: boolean } | null;
 }
 
 export interface PageRoot extends PageElement {
@@ -553,6 +555,17 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "guideHow":
 			root.querySelector('[name="answer"]')?.focus({ preventScroll: true });
 			return;
+		case "guided":
+		case "stopGuide":
+		case "explain": {
+			const page = root.ownerDocument;
+			const nowhere = page.activeElement === null || page.activeElement === page.body;
+			const textSelected = page.getSelection?.()?.isCollapsed === false;
+			if (nowhere && !textSelected) {
+				(root.querySelector('.guide-free [name="answer"]') ?? root.querySelector('[name="question"]'))?.focus({ preventScroll: true });
+			}
+			return;
+		}
 		case "workOut":
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
 			return;
@@ -621,6 +634,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const slides = message !== undefined && message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
 		const page = root.ownerDocument;
 		const paint = (): void => {
+			if (message?.kind === "guided" && questionField() !== null) {
+				owed = undefined;
+			}
 			const held = page.activeElement;
 			draw(root, now, dispatch, message, drag);
 			if (owed?.getAttribute("disabled") === null) {
