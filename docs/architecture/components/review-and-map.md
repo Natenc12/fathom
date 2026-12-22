@@ -36,12 +36,16 @@ Two study aids built from one class's files.
   never reaches the person as a question. A passage with nothing worth asking is a proper reply and
   is not retried.
 - **Short references.** A question's reference passage is capped at 45 words.
+- **One question per passage.** Add to Review looks for the passage's saved question first, so
+  one already in Review costs no call to Claude.
 - **Map headings are kept only when they are real.** Short or generic titles are weak and are not
   used as links, and "(cont.)" suffixes are stripped, so one topic is not split across two headings.
 - **Only checked answers count as progress.** The map's pages cited and answers per topic, and the
   class list's pages cited, read citations only from fully or partly answered replies. An answer
   whose sources could not be checked keeps its citations in the library, but its pages do not count.
 - **Review is scoped to one class.** Its passages and questions never come from another class.
+  A chat moved from another class still opens its own sources, but their pages cannot be added to
+  this class's review.
 
 ## Code files
 

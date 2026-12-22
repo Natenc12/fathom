@@ -986,6 +986,18 @@ class Library:
             )
         return _passage(row)
 
+    def _own_passage(self, class_id: str, passage_id: str) -> int:
+        self.passage(class_id, passage_id)
+        row = self._connection.execute(
+            "SELECT passages.id FROM passages "
+            "JOIN documents ON documents.id = passages.document_id "
+            "WHERE passages.stable_id = ? AND documents.class_id = ?",
+            (passage_id, class_id),
+        ).fetchone()
+        if row is None:
+            raise UnknownPassageError("That page belongs to another class.")
+        return int(row[0])
+
     def document_to_draw(self) -> tuple[str, str, int] | None:
         with self._reading("The documents could not be listed"):
             row = self._connection.execute(
@@ -1431,17 +1443,14 @@ class Library:
     ) -> tuple[ReviewQuestion, bool]:
         with self._transaction("The review question was not saved"):
             self._refuse_unknown_class(class_id)
-            passage = self.passage(class_id, passage_id)
-            row = self._connection.execute(
-                "SELECT id FROM passages WHERE stable_id = ?", (passage.id,)
-            ).fetchone()
+            passage = self._own_passage(class_id, passage_id)
             cursor = self._connection.execute(
                 "INSERT OR IGNORE INTO review_questions (class_id, passage_id, question, "
                 "reference, written_by, source, created_on, due_on, streak) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
                 (
                     class_id,
-                    row[0],
+                    passage,
                     question,
                     reference,
                     written_by,
@@ -1455,6 +1464,14 @@ class Library:
                 "review_questions.class_id = ? AND passages.stable_id = ?", (class_id, passage_id)
             )
         return found[0], created
+
+    def review_question_on(self, class_id: str, passage_id: str) -> ReviewQuestion | None:
+        with self._reading("The review question could not be read"):
+            self._own_passage(class_id, passage_id)
+            found = self._review_where(
+                "review_questions.class_id = ? AND passages.stable_id = ?", (class_id, passage_id)
+            )
+        return found[0] if found else None
 
     def review_question(self, class_id: str, question_id: int) -> ReviewQuestion:
         with self._reading("The review question could not be read"):
@@ -1476,6 +1493,7 @@ class Library:
             "review_questions.due_on, review_questions.streak FROM review_questions "
             "JOIN passages ON passages.id = review_questions.passage_id "
             "JOIN documents ON documents.id = passages.document_id "
+            "AND documents.class_id = review_questions.class_id "
             f"WHERE {where} ORDER BY review_questions.due_on, review_questions.id",
             tuple(values),
         ).fetchall()
@@ -1573,7 +1591,12 @@ class Library:
                 due_days = [
                     date.fromisoformat(row[0])
                     for row in self._connection.execute(
-                        "SELECT due_on FROM review_questions WHERE class_id = ?", (found.id,)
+                        "SELECT review_questions.due_on FROM review_questions "
+                        "JOIN passages ON passages.id = review_questions.passage_id "
+                        "JOIN documents ON documents.id = passages.document_id "
+                        "AND documents.class_id = review_questions.class_id "
+                        "WHERE review_questions.class_id = ?",
+                        (found.id,),
                     )
                 ]
                 week = tuple(_week(due_days, today))
@@ -1587,6 +1610,7 @@ class Library:
                         "avg(min(review_questions.streak, 5)) FROM documents "
                         "LEFT JOIN passages ON passages.document_id = documents.id "
                         "LEFT JOIN review_questions ON review_questions.passage_id = passages.id "
+                        "AND review_questions.class_id = documents.class_id "
                         "WHERE documents.class_id = ? GROUP BY documents.id "
                         "ORDER BY documents.filename",
                         (found.id,),

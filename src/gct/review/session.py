@@ -128,6 +128,9 @@ def add(
     source: str,
     today: date,
 ) -> Added:
+    existing = library.review_question_on(class_id, passage_id)
+    if existing is not None:
+        return Added(existing, False, None)
     passage = library.passage(class_id, passage_id)
     drafted = write(passage.text, generator)
     if isinstance(drafted, Unwritten):
