@@ -923,6 +923,29 @@ test("missing source: a citation whose passage is gone says so and still names t
 	assert.match(texts(only(withClass(view(trouble), "source-panel"))), /The tutor lost touch with your library\./);
 });
 
+test("missing source: a passage that was gone when the chat was opened is asked for again on a click, so a file added back opens", () => {
+	const ahead = run(afterAnswers(given.partial), { kind: "peeked", view: given.page9Missing }).workspace;
+	const opened = run(ahead, clicked(only(cites(view(ahead)))));
+	assert.deepEqual(opened.requests, [{ call: "openSource", className: given.hydrology, passageId: given.partial.citations[0]?.passageId }]);
+	assert.match(texts(only(withClass(view(opened.workspace), "source-panel"))), /Opening page 9…/);
+});
+
+test("a page that came without its picture is asked for again when it is opened again from the Map or Review, and when a new answer cites it", () => {
+	const fromMap: Message = { kind: "openPage", file: "watershed-notes.pdf", unit: "page", page: 3, passage: given.notesPage3.passageId };
+	const fromReview: Message = { kind: "showPage", citation: given.notesPage3 };
+	const bare = run(inHydrology, fromMap, { kind: "source", view: given.page3 }, { kind: "back" }).workspace;
+	const drawn = run(bare, fromMap, { kind: "source", view: given.page3Pictured }, { kind: "back" }).workspace;
+	for (const open of [fromMap, fromReview]) {
+		assert.deepEqual(run(bare, open).requests, [{ call: "openSource", className: given.hydrology, passageId: given.notesPage3.passageId }]);
+		const again = run(drawn, open);
+		assert.deepEqual(again.requests, []);
+		assert.deepEqual(again.workspace.reading?.source, given.page3Pictured);
+	}
+	const ahead = (start: Workspace): string[] => run(start, { kind: "asked", view: given.answered(given.grounded) }).requests.flatMap((each) => (each.call === "peekSource" ? [each.passageId] : []));
+	assert.deepEqual(ahead(bare), [given.notesPage3.passageId, given.slide7.passageId]);
+	assert.deepEqual(ahead(drawn), [given.slide7.passageId]);
+});
+
 test("exact evidence: a source that arrives for a citation no longer open is not shown", () => {
 	const answered = afterAnswers(given.grounded);
 	const [first, second] = cites(view(answered));
@@ -2432,6 +2455,185 @@ test("a file can be renamed from its menu: the field shows the library's refusal
 	assert.equal(accepted.workspace.viewing?.file, "week1.pdf");
 	assert.ok(withClass(view(accepted.workspace), "file-name").some((each) => texts(each) === "week1.pdf"));
 	assert.ok(!withClass(view(accepted.workspace), "file-name").some((each) => texts(each) === "watershed-notes.pdf"));
+});
+
+function withSources(): Workspace {
+	return run(
+		afterAnswers(given.grounded),
+		{ kind: "mapped", className: given.hydrology, ticket: 1, view: given.hydrologyMap },
+		{ kind: "peeked", view: given.page3 },
+		{ kind: "peeked", view: given.slide7Source },
+	).workspace;
+}
+
+const renamedNotes: Message = { kind: "renamed-file", className: given.hydrology, id: "d-1c0a", view: { shown: "renamed", name: "week1.pdf" } };
+
+test("a renamed file takes its new name in the answers, the open source, the Guide me step and the map already loaded, and its pages still open at once (vision line 4)", () => {
+	const guiding = run(withSources(), { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: baseFlowStep }).workspace;
+	const [first] = cites(view(guiding));
+	assert.ok(first);
+	const reading = run(guiding, clicked(first)).workspace;
+	assert.deepEqual(reading.reading?.source, given.page3);
+
+	const renamed = run(reading, renamedNotes);
+	assert.deepEqual(renamed.requests, [{ call: "listClasses" }]);
+	const now = renamed.workspace;
+	assert.deepEqual(now.reading?.source, { ...given.page3, file: "week1.pdf" });
+	assert.equal(texts(only(withClass(view(now), "source-title"))), "week1.pdf");
+	for (const screen of [now, run(now, { kind: "back" }).workspace, run(now, { kind: "back" }, { kind: "tab", tab: "map" }).workspace]) {
+		assert.doesNotMatch(JSON.stringify(view(screen)), /watershed-notes\.pdf/);
+		assert.match(JSON.stringify(view(screen)), /week1\.pdf/);
+	}
+
+	const chat = run(now, { kind: "back" }).workspace;
+	const [notes, slides] = cites(view(chat));
+	assert.ok(notes && slides);
+	assert.equal(slides.attrs["aria-label"], "Source 2: groundwater-week-5.pptx, slide 7");
+	const map = chat.maps[given.hydrology]?.view;
+	assert.deepEqual(map?.shown === "map" && map.files.map((file) => file.filename), ["week1.pdf", "groundwater-week-5.pptx"]);
+	assert.deepEqual(run(chat, clicked(notes)).requests, []);
+	assert.deepEqual(run(chat, clicked(slides)).workspace.reading?.source, given.slide7Source);
+	labelled(view(chat), "Where this sits");
+
+	const fromMap = run(inHydrology, { kind: "openPage", file: "watershed-notes.pdf", unit: "page", page: 3, passage: given.notesPage3.passageId }, { kind: "source", view: given.page3 }, renamedNotes).workspace;
+	assert.equal(texts(only(withClass(view(fromMap), "source-title"))), "week1.pdf");
+	const [next, ...others] = run(fromMap, { kind: "stepPage", by: 1 }).requests;
+	assert.ok(next?.call === "drawPage" && others.length === 0);
+	assert.equal(next.page, 4);
+	assert.doesNotMatch(JSON.stringify(next), /watershed-notes\.pdf/);
+});
+
+test("renaming one of two files that share a name leaves the other's sources alone, and a click asks the library which file was cited", () => {
+	const listed = given.library.shown === "classes" ? given.library.classes : [];
+	const twins = listed.map((each) => (each.name === given.hydrology ? { ...each, files: each.files.flatMap((file) => (file.id === "d-1c0a" ? [file, { ...file, id: "d-twin" }] : [file])) } : each));
+	const both = run(withSources(), { kind: "classes", view: { shown: "classes", classes: twins } }).workspace;
+	const deleting = run(both, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "d-twin", filename: "watershed-notes.pdf" } }).workspace;
+	for (const before of [both, deleting]) {
+		const now: Workspace = run(before, renamedNotes).workspace;
+		const [notes, slides] = cites(only(withClass(view(now), "reply")));
+		assert.ok(notes && slides);
+		assert.equal(notes.attrs["aria-label"], "Source 1: watershed-notes.pdf, page 3");
+		assert.deepEqual(run(now, clicked(notes)).requests, [{ call: "openSource", className: given.hydrology, passageId: given.notesPage3.passageId }]);
+		assert.deepEqual(run(now, clicked(slides)).requests, []);
+	}
+});
+
+const citedInMovedChat = { ...given.page3, className: given.cellBiology };
+
+function movedIn(): Workspace {
+	const listed = given.library.shown === "classes" ? given.library.classes : [];
+	const twins = listed.map((each) => ({ ...each, files: each.files.map((file) => (file.id === "d-52b7" ? { ...file, filename: "watershed-notes.pdf" } : file)) }));
+	const moving = run(
+		afterAnswers(given.grounded),
+		{ kind: "classes", view: { shown: "classes", classes: twins } },
+		{ kind: "moved", from: given.hydrology, number: 4, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 2 } },
+	);
+	return run(
+		moving.workspace,
+		{ kind: "shown", className: given.cellBiology, ticket: lastTicket(moving.requests), view: { shown: "conversation", className: given.cellBiology, conversation: 2, replies: [given.grounded] } },
+		{ kind: "peeked", view: citedInMovedChat },
+	).workspace;
+}
+
+const renamedTwin: Message = { ...renamedNotes, className: given.cellBiology, id: "d-52b7" };
+
+test("a chat moved in from another class keeps the name of the file it cites when this class renames its own file of that name", () => {
+	const chat = movedIn();
+	const [first] = cites(view(chat));
+	assert.ok(first);
+	assert.deepEqual(run(chat, clicked(first), renamedTwin).workspace.reading?.source, citedInMovedChat);
+
+	const now = run(chat, renamedTwin).workspace;
+	const [notes] = cites(view(now));
+	assert.ok(notes);
+	assert.equal(notes.attrs["aria-label"], "Source 1: watershed-notes.pdf, page 3");
+	assert.deepEqual(run(now, clicked(notes)).requests, [{ call: "openSource", className: given.cellBiology, passageId: given.notesPage3.passageId }]);
+});
+
+const notesFile = { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" } as const;
+
+function withoutNotes(start: Workspace): { workspace: Workspace; requests: Request[] } {
+	const removed = run(start, { kind: "remove", target: notesFile });
+	const id = removed.workspace.ticket;
+	return run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } });
+}
+
+test("an answer that cited a deleted file keeps that file's name, in its open source too, when a new file of the same name is renamed", () => {
+	const answered = withSources();
+	const [first] = cites(view(answered));
+	assert.ok(first);
+	const listed = given.library.shown === "classes" ? given.library.classes : [];
+	const corrected = listed.map((each) => ({ ...each, files: each.files.map((file) => (file.id === "d-1c0a" ? { ...file, id: "d-new" } : file)) }));
+	const replaced = run(withoutNotes(run(answered, clicked(first)).workspace).workspace, { kind: "classes", view: { shown: "classes", classes: corrected } }).workspace;
+
+	const now = run(replaced, { ...renamedNotes, id: "d-new" }).workspace;
+	assert.equal(texts(only(withClass(view(now), "source-title"))), "watershed-notes.pdf");
+	assert.deepEqual(now.reading?.source, given.page3);
+	const [notes] = cites(only(withClass(view(run(now, { kind: "back" }).workspace), "reply")));
+	assert.ok(notes);
+	assert.equal(notes.attrs["aria-label"], "Source 1: watershed-notes.pdf, page 3");
+});
+
+test("a moved chat never takes the name of this class's own file once the file it cites was renamed or deleted, or its whole class was, and a click asks the library", () => {
+	const chat = movedIn();
+	const removed = run(chat, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
+	const withoutClass = run(removed, { kind: "expired", id: removed.ticket }, { kind: "removed", id: removed.ticket, view: { shown: "done" } }).workspace;
+	const renamed = run(chat, { ...renamedNotes, view: { shown: "renamed", name: "alpha.pdf" } }).workspace;
+	for (const before of [renamed, withoutNotes(chat).workspace, withoutClass]) {
+		for (const now of [before, run(before, renamedTwin).workspace]) {
+			const [notes] = cites(view(now));
+			assert.ok(notes);
+			assert.equal(notes.attrs["aria-label"], "Source 1: watershed-notes.pdf, page 3");
+			assert.deepEqual(run(now, clicked(notes)).requests, [{ call: "openSource", className: given.cellBiology, passageId: given.notesPage3.passageId }]);
+		}
+	}
+});
+
+test("renaming or deleting a file leaves a page open in another class alone, and the next click there asks the library, because a moved chat can cite the same file", () => {
+	const twin = { ...given.page3Pictured, className: given.cellBiology };
+	const held = run(withSources(), { kind: "peeked", view: twin }).workspace;
+	const reading = run(pick(held, given.cellBiology).workspace, { kind: "showPage", citation: given.notesPage3 }).workspace;
+	assert.deepEqual(reading.reading?.source, twin);
+	assert.deepEqual(run(reading, renamedNotes).workspace.reading, reading.reading);
+	assert.deepEqual(withoutNotes(reading).workspace.reading, reading.reading);
+	for (const after of [run(held, renamedNotes).workspace, withoutNotes(held).workspace]) {
+		const opened = run(pick(after, given.cellBiology).workspace, { kind: "showPage", citation: given.notesPage3 });
+		assert.deepEqual(opened.requests, [{ call: "openSource", className: given.cellBiology, passageId: given.notesPage3.passageId }]);
+	}
+});
+
+const notesPictures: Message = {
+	kind: "thumbed",
+	view: { shown: "thumbnails", className: given.hydrology, file: "watershed-notes.pdf", thumbnails: [1, 2, 3, 4].map((page) => ({ page, width: 4, height: 3, src: `data:OLD-${String(page)}` })) },
+};
+const askForNotesPictures: Request = { call: "thumbnails", className: given.hydrology, file: "watershed-notes.pdf", pages: [1, 2, 3, 4] };
+
+test("a deleted file takes its sources and its page pictures with it and the map is asked for again, so a new file of the same name shows its own pages", () => {
+	const drawn = run(withSources(), { kind: "tab", tab: "map" }, notesPictures).workspace;
+	const gone = withoutNotes(drawn);
+	assert.deepEqual(gone.requests, [{ call: "deleteFile", className: given.hydrology, fileId: "d-1c0a", id: gone.workspace.ticket }, { call: "listClasses" }, mapRequest(3)]);
+
+	const chat = run(gone.workspace, { kind: "tab", tab: "ask" }).workspace;
+	const [notes, slides] = cites(only(withClass(view(chat), "reply")));
+	assert.ok(notes && slides);
+	assert.deepEqual(run(chat, clicked(notes)).requests, [{ call: "openSource", className: given.hydrology, passageId: given.notesPage3.passageId }]);
+	assert.deepEqual(run(chat, clicked(slides)).requests, []);
+
+	const replaced = run(gone.workspace, { kind: "mapped", className: given.hydrology, ticket: 3, view: given.hydrologyMap });
+	assert.deepEqual(replaced.requests, [askForNotesPictures]);
+	assert.doesNotMatch(JSON.stringify(view(replaced.workspace)), /data:OLD/);
+});
+
+test("a renamed file leaves no page pictures under its old name, so a new file given that name shows its own pages, and this holds after the class was renamed too", () => {
+	const drawn = run(withSources(), { kind: "tab", tab: "map" }, notesPictures).workspace;
+	const renamed = run(drawn, renamedNotes).workspace;
+	const added = run(renamed, { kind: "tab", tab: "map" }, { kind: "mapped", className: given.hydrology, ticket: 3, view: given.hydrologyMap });
+	assert.deepEqual(added.requests.at(-1), askForNotesPictures);
+	assert.doesNotMatch(JSON.stringify(view(added.workspace)), /data:OLD/);
+
+	const rivers = run(drawn, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }, { ...renamedNotes, className: "Rivers" }).workspace;
+	assert.equal(Object.keys(rivers.thumbs).length, 0);
+	assert.deepEqual(Object.values(rivers.peeks).map((each) => each.file), ["week1.pdf", "groundwater-week-5.pptx"]);
 });
 
 test("Home reads the clock again whenever it is shown, so its greeting and times do not go stale (brief: Home greets by the time of day)", () => {

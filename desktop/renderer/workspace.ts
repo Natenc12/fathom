@@ -339,7 +339,7 @@ export interface Workspace {
 	review: ReviewState;
 	hint: number;
 	draft: string;
-	peeks: Readonly<Record<string, SourceView>>;
+	peeks: Readonly<Record<string, Extract<SourceView, { shown: "source" }>>>;
 	talks: Readonly<Record<string, Talk>>;
 	lists: Readonly<Record<string, Listing>>;
 	maps: Readonly<Record<string, Mapping>>;
@@ -633,7 +633,7 @@ export function unfinished(now: Workspace): boolean {
 function peeksFor(now: Workspace, className: string, replies: ({ citations: Citation[] } | undefined)[]): Request[] {
 	const wanted = new Set(replies.flatMap((reply) => reply?.citations ?? []).map((citation) => citation.passageId));
 	return [...wanted]
-		.filter((passageId) => now.peeks[peekKey(className, passageId)] === undefined)
+		.filter((passageId) => (now.peeks[peekKey(className, passageId)]?.picture ?? null) === null)
 		.map((passageId) => ({ call: "peekSource", className, passageId }));
 }
 
@@ -685,6 +685,10 @@ function shown(now: Workspace, className: string, ticket: number, view: Conversa
 	const cites = replies.some((reply) => reply.citations.length > 0);
 	const step: Step = { workspace: { ...now, trouble, talks: { ...now.talks, [className]: opened } }, requests: peeksFor(now, className, replies) };
 	return cites && now.maps[className] === undefined ? together(step, mapping(step.workspace, className)) : step;
+}
+
+function peeked(now: Workspace, view: SourceView): Workspace {
+	return view.shown === "source" ? { ...now, peeks: { ...now.peeks, [peekKey(view.className, view.passageId)]: view } } : now;
 }
 
 function opened(now: Workspace, view: SourceView): Workspace {
@@ -1047,10 +1051,16 @@ function forgotten(now: Workspace, className: string): Workspace {
 	};
 }
 
+function withoutPages(now: Workspace, className: string, filename: string): Workspace {
+	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([, view]) => view.file !== filename));
+	const thumbs = Object.fromEntries(Object.entries(now.thumbs).filter(([key]) => !key.startsWith(`${className}\u0000${filename}\u0000`)));
+	return { ...now, peeks, thumbs };
+}
+
 function without(now: Workspace, target: Target): Workspace {
 	const { classes } = now;
 	if (target.kind === "class") {
-		const gone = forgotten(now, target.name);
+		const gone = forgotten(filesOf(now, target.name).reduce((left, file) => withoutPages(left, target.name, file.filename), now), target.name);
 		return {
 			...gone,
 			classes: classes?.shown === "classes" ? { ...classes, classes: classes.classes.filter((each) => each.name !== target.name) } : classes,
@@ -1059,7 +1069,7 @@ function without(now: Workspace, target: Target): Workspace {
 	}
 	if (target.kind === "file") {
 		return {
-			...now,
+			...withoutPages(now, target.className, target.filename),
 			classes:
 				classes?.shown === "classes"
 					? { ...classes, classes: classes.classes.map((each) => (each.name === target.className ? { ...each, files: each.files.filter((file) => file.id !== target.id) } : each)) }
@@ -1127,6 +1137,24 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 		viewing: place(now.viewing),
 		pending: now.pending.map((held) => ({ ...held, target: retargeted(held.target, from, to) })),
 		toast: now.toast === undefined ? undefined : { ...now.toast, undo: reundo(now.toast.undo, from, to) },
+	};
+}
+
+function renamedFile(now: Workspace, className: string, from: string, to: string): Workspace {
+	const { reading } = now;
+	const talk = now.talks[className];
+	const guide = now.guides[className];
+	const map = now.maps[className];
+	const peeks = Object.fromEntries(Object.entries(now.peeks).map(([key, view]) => [key, key.startsWith(`${className}\u0000`) && view.file === from ? { ...view, file: to } : view]));
+	const named = (citation: Citation): Citation => (now.peeks[peekKey(className, citation.passageId)]?.file === from ? { ...citation, file: to } : citation);
+	const cited = <Held extends { citations: Citation[] }>(held: Held): Held => ({ ...held, citations: held.citations.map(named) });
+	return {
+		...now,
+		peeks,
+		talks: talk === undefined ? now.talks : { ...now.talks, [className]: { ...talk, replies: talk.replies.map((said) => ({ ...said, reply: cited(said.reply) })) } },
+		guides: guide?.step === undefined ? now.guides : { ...now.guides, [className]: { ...guide, step: cited(guide.step) } },
+		maps: map?.view?.shown === "map" ? { ...now.maps, [className]: { ...map, view: { ...map.view, files: map.view.files.map((file) => (file.filename === from ? { ...file, filename: to } : file)) } } } : now.maps,
+		reading: reading?.className === className ? { ...reading, citation: named(reading.citation), source: peeks[peekKey(className, reading.citation.passageId)] ?? reading.source } : reading,
 	};
 }
 
@@ -1376,8 +1404,8 @@ function unfoldedGuide(now: Workspace, className: string, reply: number, citatio
 }
 
 function reader(now: Workspace, className: string, reply: number, citation: Citation, tab: Tab): Step {
-	const cached = now.peeks[peekKey(className, citation.passageId)];
-	const source = cached?.shown === "source" || cached?.shown === "missing" ? cached : undefined;
+	const kept = now.peeks[peekKey(className, citation.passageId)];
+	const source = reply === -1 && kept?.picture === null ? undefined : kept;
 	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, opened: undefined };
 	return {
 		workspace: { ...now, reading, returnTo: undefined, tab },
@@ -1915,15 +1943,9 @@ function apply(now: Workspace, message: Message): Step {
 		case "asked":
 			return answered(now, message.view);
 		case "source":
-			return { workspace: opened(now, message.view) };
-		case "peeked": {
-			const { view } = message;
-			if (view.shown !== "source" && view.shown !== "missing") {
-				return { workspace: now };
-			}
-			const peeks = { ...now.peeks, [peekKey(view.className, view.passageId)]: view };
-			return { workspace: { ...now, peeks } };
-		}
+			return { workspace: opened(peeked(now, message.view), message.view) };
+		case "peeked":
+			return { workspace: peeked(now, message.view) };
 		case "listed": {
 			const { className, ticket, view } = message;
 			if (now.lists[className]?.newest !== ticket) {
@@ -2058,9 +2080,13 @@ function apply(now: Workspace, message: Message): Step {
 			if (view.shown === "problem") {
 				return renamingThis && now.renaming !== undefined ? { workspace: { ...now, renaming: { ...now.renaming, refused: view.message } } } : toasted(now, view.message);
 			}
+			const listed = now.classes?.shown === "classes" ? now.classes.classes : [];
+			const old = listed.find((each) => each.name === className)?.files.find((file) => file.id === id)?.filename;
+			const shared = listed.some((each) => each.files.some((file) => file.id !== id && file.filename === old));
+			const known = old === undefined ? now : withoutPages(shared ? now : renamedFile(now, className, old, view.name), className, old);
 			const classes = now.classes?.shown === "classes" ? { ...now.classes, classes: now.classes.classes.map((each) => (each.name === className ? { ...each, files: each.files.map((file) => (file.id === id ? { ...file, filename: view.name } : file)) } : each)) } : now.classes;
 			const viewing = now.viewing?.id === id && now.viewing.className === className ? { ...now.viewing, file: view.name } : now.viewing;
-			return { workspace: { ...now, classes, viewing, renaming: renamingThis ? undefined : now.renaming }, requests: [{ call: "listClasses" }] };
+			return { workspace: { ...known, classes, viewing, renaming: renamingThis ? undefined : now.renaming }, requests: [{ call: "listClasses" }] };
 		}
 		case "remove":
 			return removing(now, message.target);
@@ -2093,7 +2119,12 @@ function apply(now: Workspace, message: Message): Step {
 				return toasted(rest, message.view.message);
 			}
 			const gone = without(rest, held.target);
-			return held.target.kind === "chat" ? listing(gone, held.target.className) : { workspace: gone, requests: [{ call: "listClasses" }] };
+			if (held.target.kind === "chat") {
+				return listing(gone, held.target.className);
+			}
+			const listed: Step = { workspace: gone, requests: [{ call: "listClasses" }] };
+			const className = owner(held.target);
+			return gone.maps[className] === undefined ? listed : together(listed, mapping(gone, className));
 		}
 		case "move-chat": {
 			const { className, conversation, to } = message;
