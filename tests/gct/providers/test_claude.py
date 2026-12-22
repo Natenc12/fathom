@@ -19,9 +19,12 @@ from gct.grounder.answer import ERROR_KIND_PROVIDER_TERMINAL, GrounderState, ans
 from gct.providers import active, claude
 from gct.providers.base import TransientGenerationError
 from gct.providers.claude import (
+    BUSY,
     INSTALL_HINT,
     MISSING_PROGRAM,
+    NO_REASON,
     NOT_SIGNED_IN,
+    UNREACHABLE,
     ClaudeError,
     ClaudeGeneration,
     ClaudeNotInstalledError,
@@ -66,6 +69,10 @@ ROCKS = RetrievedChunk(
 
 def _init(**data):
     return sdk.SystemMessage(subtype="init", data={"apiKeySource": "none", **data})
+
+
+def _retry(status):
+    return sdk.SystemMessage(subtype="api_retry", data={"error_status": status})
 
 
 def _said(text, error=None):
@@ -253,6 +260,25 @@ def test_rate_limits_overload_and_server_errors_are_worth_the_one_retry(fake, sc
         ClaudeGeneration().generate(MESSAGES)
 
 
+@pytest.mark.parametrize(
+    ("text", "errors", "reason"),
+    [
+        ("You've hit your 5-hour limit · resets 7:50am", [], "You've hit your 5-hour limit"),
+        (None, ["Overloaded", "Try later"], "Overloaded; Try later"),
+        (None, [], NO_REASON),
+    ],
+    ids=["usage-limit", "errors-list", "no-reason"],
+)
+def test_an_error_that_ends_the_program_is_told_without_its_exit_code(fake, text, errors, reason):
+    ended = _result_error(text, status=429)
+    ended.errors = errors
+    fake(_init(), _result(text, is_error=True, status=429), ended)
+    with pytest.raises(TransientGenerationError) as caught:
+        ClaudeGeneration().generate(MESSAGES)
+    assert str(caught.value).startswith(f"Claude returned an error: {reason}")
+    assert "exit code" not in str(caught.value)
+
+
 def test_a_missing_or_expired_login_stops_with_how_to_sign_in(fake):
     not_logged_in = "Not logged in · Please run /login"
     fake(
@@ -323,6 +349,37 @@ def test_a_call_that_hangs_is_ended_at_the_time_limit_and_worth_the_one_retry(fa
     assert time.monotonic() - started < HANG_HARD_STOP_SECONDS
     assert stub.closed
     assert stub.folder_existed_at_close
+
+
+def test_with_no_connection_a_call_stops_after_four_tries_and_is_not_asked_again(fake):
+    stub = fake(_init(), *[_retry(None)] * 4, HANG)
+    started = time.monotonic()
+
+    result = answer("What is an aquifer?", [WATER], "owner", generator=ClaudeGeneration())
+
+    assert time.monotonic() - started < HANG_HARD_STOP_SECONDS
+    assert result.error.kind == ERROR_KIND_PROVIDER_TERMINAL
+    assert UNREACHABLE in result.error.message
+    assert len(stub.calls) == 1
+    assert stub.closed and stub.folder_existed_at_close
+
+
+@pytest.mark.parametrize(
+    "statuses",
+    [[None, None, None], [529, 529, 529, 529, 529], [None, None, None, 529, None]],
+    ids=["connection-came-back", "overload-passed", "mixed"],
+)
+def test_a_call_that_gets_through_on_a_later_try_is_answered(fake, statuses):
+    fake(_init(), *map(_retry, statuses), _result("ok"))
+    assert ClaudeGeneration().generate(MESSAGES) == "ok"
+
+
+@pytest.mark.parametrize("status", [429, 502, 503, 504, 529])
+def test_a_time_limit_spent_on_a_busy_claude_says_so_and_is_worth_the_one_retry(fake, status):
+    fake(_init(), _retry(status), HANG)
+    with pytest.raises(TransientGenerationError) as caught:
+        ClaudeGeneration(time_limit=0.2).generate(MESSAGES)
+    assert str(caught.value) == BUSY
 
 
 def test_each_call_gets_a_120_second_limit_by_default(fake, monkeypatch):
