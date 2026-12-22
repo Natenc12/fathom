@@ -466,6 +466,15 @@ test("ask: the question shows at once with a waiting line, the class and convers
 	assert.match(texts(second), /Your notes also mention a tracer method \[3\]\./);
 });
 
+test("citations: a bracketed number in the answer's own words, such as scores[1], stays as written, and only its citations become source buttons", () => {
+	const reply: SavedReply = { ...given.grounded, answer: "The second item is scores[1] and the third is scores[2] [1].\n\nLane [2] agrees [2].", plainBrackets: [0, 1, 3] };
+	const paragraphs = withClass(view(afterAnswers(reply)), "text");
+	const words = (paragraph: Node): string => paragraph.children.map((child) => (typeof child === "string" ? child : `<${texts(only(withClass(child, "cite")))}>`)).join("");
+	assert.deepEqual(paragraphs.map(words), ["The second item is scores[1] and the third is scores[2]<1>.", "Lane [2] agrees<2>."]);
+	const [copy] = run(afterAnswers(reply), { kind: "copy", reply: 0 }).requests;
+	assert.ok(copy?.call === "copy" && copy.text.startsWith(reply.answer));
+});
+
 test("answer paragraphs: an answer the helper sends in two paragraphs shows as two paragraphs, each keeping its citation links", () => {
 	const answer = only(nodes(view(afterAnswers(given.twoParagraphs)), (each) => each.tag === "article"));
 	const paragraphs = withClass(answer, "text");
@@ -1574,6 +1583,16 @@ test("worked example (review): a hidden step or answer holds no control the keyb
 	assert.match(texts(next), /^2Multiply the storage by the rate/);
 });
 
+test("worked example: a bracketed number in a step's own words stays as written, and only its source number is a button", () => {
+	const example: SavedReply["example"] = { kind: "example", problem: { text: "What does scores[1] give?", citations: [1] }, steps: [{ text: "Start scores[1] from zero.\n\nSo scores[1] is second.", citations: [1] }], answer: { text: "The second item.", citations: [1] } };
+	const shown = view(afterAnswers({ ...given.solvedExample, example }));
+	assert.equal(readable(only(withClass(shown, "worked-problem"))), "What does scores[1] give?1");
+	const [step] = withClass(shown, "worked-step");
+	assert.ok(step);
+	assert.deepEqual(withClass(step, "text").map(readable), ["Start scores[1] from zero.", "So scores[1] is second.1"]);
+	assert.equal(cites(step).length, 1);
+});
+
 test("worked example (review): a right answer unlocks the example it was checked for even when the student has moved to another chat before it came back", () => {
 	const now = afterAnswers(given.solvedExample);
 	const requested = run(now, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
@@ -1638,6 +1657,16 @@ test("Guide me: a hint is cited to its page with a hover preview, one short ques
 	assert.equal(texts(only(withClass(card, "guide-question"))), "Where does base flow come from?");
 	assert.deepEqual(withClass(card, "choice").map(texts), ["AGroundwater seeping in", "BLast night's rain"]);
 	assert.deepEqual(guideButtons(shown), ["AGroundwater seeping in", "BLast night's rain", "Give me a hint", "Stop guiding"]);
+});
+
+test("Guide me: a bracketed number in a hint's own words stays as written, beside the one that opens the source", () => {
+	const hint = "Look at what scores[1] picks out [1].";
+	const shown = run(started().workspace, { kind: "guided", view: { ...baseFlowStep, hint, plainBrackets: [0] } }).workspace;
+	const line = only(withClass(guideCard(shown), "hint"));
+	assert.equal(readable(line), "Look at what scores[1] picks out1.");
+	assert.equal(cites(line).length, 1);
+	const turns = run(shown, { kind: "anotherHint" }).requests.flatMap((each) => (each.call === "guide" ? each.turns : []));
+	assert.deepEqual(turns.map((each) => each.hint), [hint]);
 });
 
 test("Guide me: picking a choice sends it as the student's try with every earlier step, and after a try Explain it to me asks the ordinary cited answer to the first question and ends the session", () => {

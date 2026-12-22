@@ -406,14 +406,19 @@ function paragraphsOf(text: string): string[] {
 	return text.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== "");
 }
 
-function linked(now: Workspace, className: string, paragraph: string, citations: Citation[], index: number): Child[] {
-	return paragraph.split(/( *\[\d+\])/).map((piece, at) => {
-		if (at % 2 === 0) {
-			return piece;
-		}
-		const citation = citations.find((each) => `[${String(each.number)}]` === piece.trimStart());
-		return citation === undefined ? piece : citeButton(now, className, citation, index);
-	});
+function linked(now: Workspace, className: string, text: string, said: Pick<SavedReply, "plainBrackets" | "citations">, index: number): Child[][] {
+	let bracket = -1;
+	return paragraphsOf(text).map((paragraph) =>
+		paragraph.split(/( *\[\d+\])/).map((piece, at) => {
+			if (at % 2 === 0) {
+				return piece;
+			}
+			bracket += 1;
+			const plain = said.plainBrackets?.includes(bracket) ?? false;
+			const citation = plain ? undefined : said.citations.find((each) => `[${String(each.number)}]` === piece.trimStart());
+			return citation === undefined ? piece : citeButton(now, className, citation, index);
+		}),
+	);
 }
 
 function copiedNow(now: Workspace, className: string, index: number): boolean {
@@ -497,8 +502,10 @@ function actsRow(now: Workspace, className: string, index: number, reply: SavedR
 }
 
 function worked(now: Workspace, className: string, part: ExamplePart, reply: SavedReply, index: number, kind: string): Node[] {
-	const marked = `${part.text}${part.citations.map((number) => `[${String(number)}]`).join("")}`;
-	return paragraphsOf(marked).map((paragraph) => h("p", { class: kind }, ...linked(now, className, paragraph, reply.citations, index)));
+	const paragraphs = paragraphsOf(part.text);
+	const last = paragraphs.pop() ?? "";
+	const cited = part.citations.flatMap((number) => reply.citations.filter((each) => each.number === number));
+	return [...paragraphs.map((paragraph) => h("p", { class: kind }, paragraph)), h("p", { class: kind }, last, ...cited.map((each) => citeButton(now, className, each, index)))];
 }
 
 function tryBox(now: Workspace, className: string, index: number, unsaved: boolean): Node | false {
@@ -702,7 +709,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 					actsRow(now, className, index, reply),
 				]
 			: [
-				...paragraphsOf(reply.answer).map((paragraph) => h("p", { class: "text" }, ...linked(now, className, paragraph, reply.citations, index))),
+				...linked(now, className, reply.answer, reply, index).map((paragraph) => h("p", { class: "text" }, ...paragraph)),
 				sourcesRow(now, index, said, partly?.line, partly?.box),
 				partly === undefined && listed("Not covered by your files:", reply.gaps),
 				actsRow(now, className, index, reply),
@@ -928,7 +935,7 @@ function currentStep(now: Workspace, className: string, guided: Guided, step: Gu
 			"div",
 			{ class: "soft-panel guide-panel" },
 			h("div", { class: "guide-head" }, h("p", { class: "guide-question" }, step.question), howSwitch(guided)),
-			h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -(at + 1))),
+			h("p", { class: "text hint" }, ...linked(now, className, step.hint, step, -(at + 1)).flat()),
 			guided.how === "choose" ? choiceButtons(now, className, step) : freeResponse(now, className, guided),
 			h(
 				"div",

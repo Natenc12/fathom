@@ -5,6 +5,7 @@ import base64
 import functools
 import io
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -103,6 +104,7 @@ COVER_LENGTH = 240
 NOT_STARTED = "Not added: stopped before this file."
 STOPPED_READING = "Not added: stopped while reading this file."
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
+_BRACKETED = re.compile(r"\[(?:S(?P<ordinal>\d+)|[0-9]+)\]")
 
 
 class _BadRequest(Exception):
@@ -883,6 +885,7 @@ class Helper:
                 shown |= {
                     "shown": "hint",
                     "hint": cli._printable(result.hint, numbers),
+                    "plain_brackets": _plain_brackets(result.hint, numbers),
                     "citations": [
                         _citation(number, sources[label]) for label, number in numbers.items()
                     ],
@@ -1379,6 +1382,15 @@ def _citations(saved: Exchange) -> list[Message]:
     return [_citation(number, sources[label]) for label, number in numbers.items()]
 
 
+def _plain_brackets(prose: str, cited: Collection[str]) -> list[int]:
+    plain = [
+        found["ordinal"] is None
+        for found in _BRACKETED.finditer(cli._printable(prose, {}))
+        if found["ordinal"] is None or cli._label(found) in cited
+    ]
+    return [at for at, each in enumerate(plain) if each]
+
+
 def _example(saved: Exchange, numbered: list[Message]) -> Message | None:
     if saved.example is None:
         return None
@@ -1425,6 +1437,9 @@ def _exchange(saved: Exchange) -> Message:
         "example": example,
         "nothing_matched": saved.nothing_matched,
         "answer": prose,
+        "plain_brackets": _plain_brackets(
+            saved.answer or "", {each.label for each in saved.citations}
+        ),
         "citations": numbered,
         "unchecked_because": list(saved.unchecked_because),
         "sources": [

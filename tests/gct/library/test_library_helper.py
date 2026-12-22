@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import queue
+import re
 import sqlite3
 import subprocess
 import sys
@@ -815,6 +816,16 @@ class Failing:
         raise self.failure
 
 
+class Saying:
+    model_id = "saying"
+
+    def __init__(self, reply: str) -> None:
+        self.reply = reply
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        return self.reply
+
+
 def in_process(place: cli._Place, generator: Callable[[], Generation]) -> Callable[..., Reply]:
     written: list[str] = []
     helper = Helper(place, generator, written.append)
@@ -1192,6 +1203,65 @@ def test_two_citations_on_one_page_keep_their_own_passages(tmp_path: Path):
     assert [mark.split("\n", 1)[0] for mark in opened_marks] == [GAUGE_LOG[0], GAUGE_LOG[21]]
 
 
+def cited_numbers(text: object, plain_brackets: object) -> list[str]:
+    """The numbers the window turns into source buttons."""
+    assert isinstance(text, str) and isinstance(plain_brackets, list)
+    bracketed = re.findall(r"\[[0-9]+\]", text)
+    return [each for at, each in enumerate(bracketed) if at not in plain_brackets]
+
+
+@pytest.mark.parametrize(
+    ("written", "answer"),
+    [
+        (
+            "The second is scores[1] and the third is scores[2] [S1].\n\nA gauge is 5.4 m [S2].",
+            "The second is scores[1] and the third is scores[2] [1].\n\nA gauge is 5.4 m [2].",
+        ),
+        (
+            "Lane [2] says so [S2], and x = [1] [S1]. [10] is a list.",
+            "Lane [2] says so [1], and x = [1] [2]. [10] is a list.",
+        ),
+        (
+            "**[1]** and a[**2**] [S01]; [\u0662] and [S9] stay, as does b[3] [S2].",
+            "[1] and a[2] [1]; [\u0662] and [S9] stay, as does b[3] [2].",
+        ),
+        (
+            "Gauge 4 read 5.4 m [S1]. So did gauge 24 [S2].",
+            "Gauge 4 read 5.4 m [1]. So did gauge 24 [2].",
+        ),
+    ],
+)
+def test_a_saved_answer_tells_its_citations_from_the_bracketed_numbers_in_its_own_words(
+    written: str, answer: str, tmp_path: Path
+):
+    library, request = one_page_class(tmp_path, GAUGE_LOG)
+    _, [first, middle, _] = page_and_passages(library, "Hydrology")
+    with Library(library) as opened:
+        opened.save_exchange(
+            named(opened, "Hydrology").id,
+            Exchange(
+                asked_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+                question="Which gauges read 5.4 metres?",
+                state=GrounderState.GROUNDED,
+                answer=written,
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(
+                    SavedCitation("S1", "gauge-log.pdf", 1, first),
+                    SavedCitation("S2", "gauge-log.pdf", 1, middle),
+                ),
+                answered_by=StandInGeneration.model_id,
+            ),
+            conversation=None,
+        )
+
+    [shown] = result(request("show", **HYDROLOGY, number=1))["exchanges"]  # type: ignore[misc]
+
+    assert shown["answer"] == answer
+    assert cited_numbers(shown["answer"], shown["plain_brackets"]) == ["[1]", "[2]"]
+
+
 def test_a_cited_passage_opens_with_its_page_split_around_the_passage(tmp_path: Path):
     library, request = one_page_class(tmp_path, GAUGE_LOG)
     page, [_, middle, _] = page_and_passages(library, "Hydrology")
@@ -1314,6 +1384,22 @@ def test_a_guide_step_is_a_cited_hint_with_one_question_and_choices_and_saves_no
     assert step["choices"] == [PDF_PAGES[1], "Something the passage does not say"]
     with Library(tmp_path / "helper.sqlite3") as library:
         assert library.list_conversations(named(library, "Hydrology").id) == []
+
+
+def test_a_hint_tells_its_citation_from_a_bracketed_number_in_its_own_words(tmp_path: Path):
+    library, _ = one_page_class(tmp_path, GAUGE_LOG)
+    reply = (
+        "HINT: See what readings[1] is [S1], not readings[2].\nQUESTION: Which gauge is it?\n"
+        "CHOICE: Gauge 1\nCHOICE: Gauge 2\nCOVERAGE: complete"
+    )
+    request = in_process(cli._place(str(library)), lambda: Saying(reply))
+
+    step = result(
+        request("guide", **HYDROLOGY, question="Which gauge read 5.4?", move="next", turns=[])
+    )
+
+    assert step["hint"] == "See what readings[1] is [1], not readings[2]."
+    assert step["plain_brackets"] == [0, 2]
 
 
 def test_a_guide_step_for_something_the_files_do_not_cover_is_a_refusal_with_its_gaps(
