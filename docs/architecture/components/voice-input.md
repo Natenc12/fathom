@@ -26,6 +26,9 @@ the person falls silent. The words land in the Ask box; nothing is asked on the 
   button explains this instead of starting a listener.
 - **One session at a time.** Starting a new session ends the earlier one first, so two listeners never
   run at once.
+- **Typing takes over.** Typing in the question box stops a session that is on. Words heard after
+  that, including the last ones after a stop, are dropped, so they never replace what was typed.
+  (`desktop/renderer/workspace.ts`)
 - **Silence is not an error.** When the person says nothing, the listener stops quietly. Only real
   failures are reported.
 - **A stop has a grace period.** The bridge asks the listener to stop, waits three seconds, and only

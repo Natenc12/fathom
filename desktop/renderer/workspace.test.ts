@@ -1970,6 +1970,13 @@ test("voice input (brief): the question is asked only when it is sent, which als
 	assert.deepEqual(withClass(view(sentNow.workspace), "hear"), []);
 });
 
+test("voice input: pressing Practice problem while dictating stops the helper, as sending a question does", () => {
+	const dictating = listening(afterAnswers(given.solvedExample));
+	const practice = run(dictating, clicked(only(withClass(view(dictating), "practice-button"))));
+	assert.deepEqual(practice.requests.map((request) => request.call), ["stopListening", "ask"]);
+	assert.equal(practice.workspace.voice, undefined);
+});
+
 test("voice input (brief): when on-device recognition is unavailable the reason is shown in the box in plain words, the microphone stays, and pressing it tries again", () => {
 	const why = "This Mac cannot recognize speech without sending audio to Apple, so voice input is off.";
 	const pressed = run(inHydrology, clicked(micButton(inHydrology)));
@@ -3032,6 +3039,17 @@ test("sign-in to Claude (issue #418's plan): a question Claude could not answer 
 	const again = run(back, clicked(button(only(withClass(view(back), "claude-needed")), "Ask again")));
 	assert.deepEqual(again.requests, [{ call: "ask", className: given.hydrology, question: "How is base flow measured?", conversation: null }]);
 	assert.deepEqual(withClass(view(again.workspace), "claude-needed"), []);
+});
+
+test("sign-in to Claude: Ask again pressed while dictating stops the helper and asks about the same picked file", () => {
+	const ready = { state: "ready", email: "you@example.com", plan: "max" } as const;
+	const aimed = run(checkedAs(inHydrology, ready), { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const failed = run(ask(aimed, "How is base flow measured?").workspace, { kind: "asked", view: signedOutAnswer }).workspace;
+	const now = listening(checkedAs(failed, ready));
+	const again = run(now, clicked(button(view(now), "Ask again")));
+	assert.deepEqual(again.requests, [{ call: "stopListening" }, { call: "ask", className: given.hydrology, question: "How is base flow measured?", conversation: null, files: [notesId] }]);
+	assert.deepEqual(again.workspace.asking?.picked, ["watershed-notes.pdf"]);
+	assert.equal(again.workspace.voice, undefined);
 });
 
 test("sign-in to Claude (issue #418's plan): any other failed question keeps its own words and no sign-in button", () => {
