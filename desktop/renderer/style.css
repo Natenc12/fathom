@@ -1156,6 +1156,12 @@ kbd {
 	margin: 0;
 }
 
+.sources,
+.sources li,
+.source-pill {
+	max-width: 100%;
+}
+
 .source-pill {
 	display: flex;
 	align-items: center;
