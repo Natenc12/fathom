@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sqlite3
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
@@ -225,13 +226,22 @@ def test_an_answer_that_could_not_be_checked_changes_nothing(hydrology: tuple[Li
 def test_a_question_is_kept_once_per_page(hydrology: tuple[Library, str]):
     library, class_id = hydrology
     [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
+    unasked = Scripted()
 
-    again = session.add(
-        library, class_id, only.passage_id, StandInGeneration(), "s", "answer", TODAY
-    )
+    again = session.add(library, class_id, only.passage_id, unasked, "s", "answer", TODAY)
 
+    assert unasked.asked == 0
     assert again.created is False
     assert again.question is not None and again.question.id == only.id
+    assert library.add_review_question(
+        class_id,
+        only.passage_id,
+        question="At what rate?",
+        reference=SENTENCE,
+        written_by="s",
+        source="answer",
+        today=TODAY,
+    ) == (only, False)
     added = session.add(
         library,
         class_id,
@@ -242,6 +252,29 @@ def test_a_question_is_kept_once_per_page(hydrology: tuple[Library, str]):
         TODAY,
     )
     assert added.created is True
+
+
+def test_a_question_already_saved_about_a_page_of_another_class_is_neither_asked_nor_counted(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    page = library.passages_to_ask_about(class_id, 1)[0]
+    [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
+    misplaced = sqlite3.connect(library.path)
+    with misplaced:
+        misplaced.execute(
+            "INSERT INTO review_questions (class_id, passage_id, question, reference, written_by, "
+            "source, created_on, due_on, streak) SELECT ?, id, 'At what rate?', ?, 's', 'answer', "
+            "?, ?, 3 FROM passages WHERE stable_id = ?",
+            (geology, SENTENCE, TODAY.isoformat(), TODAY.isoformat(), page.id),
+        )
+    misplaced.close()
+
+    assert library.due_review_questions(geology, TODAY, 10) == []
+    assert library.due_review_questions(class_id, TODAY, 10) == []
+    for each in library.review_overviews(TODAY):
+        assert (each.due, each.next_on) == (0, None)
+        assert all((topic.questions, topic.strength) == (0, 0) for topic in each.topics)
 
 
 def test_answering_an_unknown_question_is_refused(hydrology: tuple[Library, str]):

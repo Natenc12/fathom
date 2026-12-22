@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 import gct.library.cli as cli
-from gct.library import Library, LibraryError
+from gct.library import Library, LibraryError, UnknownPassageError
 from gct.library.helper import Helper, _next_label
 from gct.providers.base import Generation, Message
 from gct.providers.claude import NOT_SIGNED_IN, WINDOW_NOT_SIGNED_IN, ClaudeNotSignedInError
@@ -171,6 +171,44 @@ def test_a_question_can_be_added_from_a_page_an_answer_cited(start_helper):
 
     assert (added["added"], again["added"]) == (True, False)
     assert overview(request, "Hydrology")["due"] == 1
+
+
+def test_adding_a_page_already_in_review_says_so_without_asking_claude(start_helper):
+    [card] = result(start_helper()("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+
+    again = start_helper(SignedOut)("review-add", **HYDROLOGY, passage=card["passage_id"])
+
+    assert result(again)["added"] is False
+
+
+def test_a_moved_chat_cannot_add_a_page_of_its_old_class_to_the_new_ones_review(
+    start_helper, hydrology_path
+):
+    request = start_helper()
+    asked = result(
+        request("ask", **HYDROLOGY, question="How much is the Tamsk Aquifer recharged each year?")
+    )
+    passage = asked["citations"][0]["passage_id"]  # type: ignore[index]
+    result(request("move-conversation", **HYDROLOGY, number=1, to="Geology"))
+
+    refused = start_helper(SignedOut)("review-add", **{"class": "Geology"}, passage=passage)
+
+    assert (refused["ok"], refused["error"]) == (False, "That page belongs to another class.")
+    with Library(hydrology_path) as library:
+        [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
+        assert library.passage(geology, passage).id == passage
+        with pytest.raises(UnknownPassageError):
+            library.add_review_question(
+                geology,
+                passage,
+                question="At what rate is the aquifer recharged?",
+                reference="About 85 millimetres per year.",
+                written_by="s",
+                source="answer",
+                today=START.date(),
+            )
+    assert overview(request, "Geology")["due"] == 0
+    assert [each["questions"] for each in overview(request, "Hydrology")["topics"]] == [0, 0]  # type: ignore[attr-defined, index]
 
 
 def test_checking_a_question_that_is_not_in_the_class_is_refused(start_helper):
