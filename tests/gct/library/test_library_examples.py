@@ -325,6 +325,46 @@ def test_checking_an_answer_while_claude_is_signed_out_reaches_the_window_as_sig
     assert reply["error_kind"] == "claude-signed-out"
 
 
+class BusyOnceThenTheLibraryBreaks(StandInGeneration):
+    def __init__(self, library: Path) -> None:
+        self.library = library
+        self.busy = True
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        if self.busy:
+            self.busy = False
+            raise TransientGenerationError("Claude did not answer within 120 seconds.")
+        damage = sqlite3.connect(self.library)
+        damage.execute("DROP TABLE passage_vectors")
+        damage.close()
+        return super().generate(messages)
+
+
+@pytest.mark.parametrize("mode", ["answer", "example"])
+def test_a_library_problem_after_claude_recovers_is_shown_as_the_library_problem(
+    call, library_path: Path, mode: str
+):
+    asked = result(call("ask", **HYDROLOGY, question="What is a spillway?")[1])
+    recovered = Calls(cli._place(str(library_path)))
+    recovered.helper = Helper(
+        cli._place(str(library_path)),
+        lambda: BusyOnceThenTheLibraryBreaks(library_path),
+        recovered.written.append,
+    )
+
+    reply = recovered(
+        "ask",
+        **HYDROLOGY,
+        question="How does it work?",
+        mode=mode,
+        conversation=asked["conversation"],
+    )[1]
+
+    assert reply["ok"] is False
+    assert "ERROR: no answer.\n\nThe class could not be searched" in str(reply["error"])
+    assert "120 seconds" not in str(reply["error"])
+
+
 def test_a_reply_number_past_the_end_of_the_chat_is_not_a_reply_to_check(call):
     asked = result(call("ask", **HYDROLOGY, question="sediment loss", mode="example")[1])
     where = {**HYDROLOGY, "conversation": asked["conversation"], "reply": 2}

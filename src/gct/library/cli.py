@@ -26,7 +26,7 @@ from gct.grounder.answer import (
     ReportStage,
 )
 from gct.ingest.parse import Read
-from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
+from gct.library.ask import ask, exchange
 from gct.library.importer import Imported, RefusalReason, Refused, import_file
 from gct.library.store import (
     Exchange,
@@ -659,8 +659,6 @@ def _print_failure(
         _print_understood(asked.understood_as, out)
     print(f"\n{failed.state.value}: {state_heading(failed.state)}", file=out)
     failure = failed.error.message if model.failure is None else said(model.failure)
-    if failed.error.kind == ERROR_KIND_REWRITE_UNUSABLE:
-        failure = failed.error.message
     print(f"\n{failure}", file=out)
     if asked.notice:
         print(f"\n{notice(asked.notice)}", file=out)
@@ -841,6 +839,7 @@ class _Watched:
         return self.model_id
 
     def generate(self, messages: Sequence[Message]) -> str:
+        self.failure = None
         try:
             return self._inner.generate(messages)
         except Exception as exc:
