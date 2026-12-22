@@ -118,6 +118,125 @@ test("selected text stays selected across an unrelated update", { skip }, (t: Te
 	}),
 );
 
+test("Guide me: after an answer, a choice, a hint, a try that fails, Stop guiding or Explain it to me, the next words can be typed without a click, also when Chrome reports no cursor change, as when another window is in front, and a cursor or selected text elsewhere stays where it is", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		const question = q("textarea[name=question]");
+		const answer = q(".guide-free textarea[name=answer]");
+		const act = (name: string): string => byText(".guide-act", name);
+		const typesInto = async (box: string, after: string): Promise<void> => {
+			await page.evaluate(`${box}.value = ""`);
+			await page.type("water");
+			assert.equal(await page.evaluate<string>(`${box}.value`), "water", `words typed after ${after}`);
+		};
+		const step = async (send: () => Promise<void>, whileWaiting?: () => Promise<void>): Promise<void> => {
+			await send();
+			await page.waitFor(`window.__reply !== undefined && ${q(".guide-card .waiting")} !== null`);
+			await whileWaiting?.();
+			await page.evaluate("(() => { __reply(); window.__reply = undefined; })()");
+			await page.waitFor(`${q(".guide-card")} !== null && ${q(".guide-card .waiting")} === null`);
+		};
+		const enter = (): Promise<void> => page.key("Enter", "Enter", 13);
+		const choose = (): Promise<void> => page.click(q(".choice"));
+		const selectEarlierAnswer = (): Promise<void> => page.evaluate("getSelection().selectAllChildren(document.querySelector('.replies > li .answer p.text'))");
+		const assertStillSelected = async (when: string): Promise<void> => {
+			assert.ok((await page.evaluate<string>("getSelection().toString()")).length > 100, `text selected while waiting stays selected when ${when}`);
+		};
+		const hideCursorChanges = (): Promise<void> => page.evaluate("window.addEventListener('focusin', window.__hide = (event) => { event.stopPropagation(); }, true)");
+		const showCursorChanges = (): Promise<void> => page.evaluate("window.removeEventListener('focusin', window.__hide, true)");
+		await page.evaluate(`(() => {
+			const hint = (className, step) => ({ shown: "hint", className, notice: null, hint: "Reread the page.", citations: [], question: "Step " + step, choices: ["Groundwater", "Rain"] });
+			tutor.guide = (className, question, move, turns) => new Promise((done) => { window.__reply = () => done(window.__fails ? { shown: "problem", message: "Claude is busy." } : hint(className, turns.length + 1)); });
+		})()`);
+		await openChat(page, 2);
+
+		await step(() => page.click(q("[aria-label='Guide me through this']")));
+		await typesInto(question, "Guide me through this");
+		await step(choose);
+		await typesInto(question, "a choice");
+		await page.click(q("[aria-label='Free response']"));
+		await page.type("rain");
+		await step(enter);
+		await typesInto(answer, "an answer sent with Enter");
+		await step(() => page.click(q(".guide-send")));
+		await typesInto(answer, "an answer sent with its arrow");
+		await step(() => page.click(act("Give me a hint")));
+		await typesInto(answer, "a hint");
+		await page.evaluate("window.__fails = true");
+		await step(() => page.click(q(".guide-send")));
+		assert.equal(await page.evaluate(`document.activeElement === ${answer} && ${answer}.value`), "water", "a try that fails leaves the cursor in the answer it kept");
+		await step(enter, selectEarlierAnswer);
+		await assertStillSelected("a try fails");
+		await page.evaluate("window.__fails = false");
+
+		await page.click(answer);
+		await step(enter, async () => {
+			await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('search'); })");
+			await page.type("hydro");
+		});
+		await page.type("logy");
+		assert.equal(await page.evaluate(`${q("input[name=query]")}.value`), "hydrology", "Search keeps the cursor when the next step arrives");
+		await page.key("Escape", "Escape", 27);
+		await page.click(answer);
+		await page.type("rain");
+		await step(enter, async () => {
+			await page.click(q("[aria-label='More for Cell Biology']"));
+			await page.click(byText(".popup .menu-item", "Rename"));
+			await page.type("Cells and ");
+		});
+		await page.type("tissues");
+		assert.equal(await page.evaluate(`${q("input[name=rename]")}.value`), "Cells and tissues", "a name being changed keeps the cursor when the next step arrives");
+		await page.key("Escape", "Escape", 27);
+
+		await page.click(answer);
+		await page.type("rain");
+		await step(enter, selectEarlierAnswer);
+		await assertStillSelected("the next step arrives");
+
+		await page.click(act("Stop guiding"));
+		await typesInto(question, "Stop guiding");
+		await step(() => page.click(q("[aria-label='Guide me through this']")), hideCursorChanges);
+		await showCursorChanges();
+		assert.ok(await page.evaluate<boolean>(`document.activeElement === ${question}`), "a step that arrives while Chrome reports no cursor change puts the cursor in the question box");
+		await step(choose);
+		await page.click(act("Explain it to me"));
+		await typesInto(question, "Explain it to me");
+	}),
+);
+
+test("keyboard focus returns to the button that was pressed also when a Guide me step arrives before what it asked for: Next page in Files, Try again on Home", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&claude=unknown", async (page) => {
+		const nextPage = q(".source-panel [aria-label='Next page']");
+		const tryAgain = q(".claude-foot.unknown .act");
+		const stepPending = q(".chat-row:disabled");
+		const stepArrivesFirst = async (startStep: string, leaveAsk: () => Promise<void>, button: string, name: string): Promise<void> => {
+			await page.click(q("[role=tab][aria-label=Ask]"));
+			await page.click(startStep);
+			await leaveAsk();
+			await page.evaluate("window.__answer = undefined");
+			await page.click(button);
+			await page.waitFor(`window.__answer !== undefined && ${button}.disabled && ${stepPending} !== null`);
+			await page.evaluate("__step()");
+			await page.waitFor(`${stepPending} === null`);
+			assert.ok(await page.evaluate<boolean>(`${button}.disabled`), `the step arrives while ${name} is still waiting`);
+			await page.evaluate("__answer()");
+			await page.waitFor(`!${button}.disabled`);
+			assert.ok(await page.evaluate<boolean>(`document.activeElement === ${button}`), `${name} has focus again once it is enabled`);
+		};
+		await openChat(page, 2);
+		await openFiles(page);
+		await page.click(q(".file-card"));
+		await page.waitFor(`${nextPage}?.disabled === false`);
+		await page.evaluate(`(() => {
+			const { readPage, status } = tutor;
+			tutor.readPage = (...asked) => new Promise((done) => { window.__answer = () => done(readPage(...asked)); });
+			tutor.status = () => new Promise((done) => { window.__answer = () => done(status()); });
+			tutor.guide = (className) => new Promise((done) => { window.__step = () => done({ shown: "hint", className, notice: null, hint: "Reread the page.", citations: [], question: "Which one?", choices: ["Groundwater", "Rain"] }); });
+		})()`);
+		await stepArrivesFirst(q("[aria-label='Guide me through this']"), () => openFiles(page), nextPage, "Next page");
+		await stepArrivesFirst(q(".choice"), () => page.click(byText(".nav-row", "Home")), tryAgain, "Try again");
+	}),
+);
+
 test("typed text, caret and focus stay in the question box while import steps arrive", { skip }, (t: TestContext) =>
 	withWindow(t, "set=big", async (page) => {
 		await startImport(page);
