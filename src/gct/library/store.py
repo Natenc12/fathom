@@ -175,12 +175,6 @@ class SavedFile:
 
 
 class MadeUp(StrEnum):
-    """The label a made-up practice problem is saved under (#417).
-
-    It is kept apart from the grounder's outcomes, which the eval scores: a practice problem is
-    not an answer from the student's files, and no grounder result carries this label.
-    """
-
     MADE_UP = "MADE_UP"
 
 
@@ -609,10 +603,6 @@ class Library:
         copy: Path | None = None
         upgraded: Upgrade | None = None
         try:
-            # An upgrade step may drop and rebuild a table that others point at; with foreign
-            # keys on, the drop would delete every row pointing at it. SQLite ignores this
-            # setting inside a transaction, so it is changed before the transaction begins, and
-            # the links are checked by hand before the upgrade is kept.
             self._connection.execute("PRAGMA foreign_keys = OFF")
             with (
                 ExitStack() as closed_after_the_transaction,

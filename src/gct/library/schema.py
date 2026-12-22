@@ -189,10 +189,6 @@ MADE_UP_CITES_NOTHING = """
     END
     """
 
-# SQLite cannot widen a CHECK in place, so messages is rebuilt. Rows keep their ids, so the
-# citations, understood_as, worked_examples and message_files rows that point at them still match;
-# that holds only because the upgrade runs this with foreign keys off, or dropping messages would
-# delete every one of those rows.
 MADE_UP_LABEL = (
     "CREATE TEMP TABLE messages_before_made_up AS SELECT * FROM messages",
     "DROP TABLE messages",
