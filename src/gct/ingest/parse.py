@@ -69,7 +69,7 @@ def parse_file(path: str | Path, *, read: Read | None = None) -> list[ParsedUnit
     else:
         raise ParseError("unsupported", f"unsupported file type: {suffix or '(none)'}")
 
-    units = _strip_nul(units)
+    units = _storable(units)
 
     if not units:
         raise ParseError("empty", f"no extractable text in {path.name}")
@@ -77,11 +77,12 @@ def parse_file(path: str | Path, *, read: Read | None = None) -> list[ParsedUnit
     return units
 
 
-def _strip_nul(units: list[ParsedUnit]) -> list[ParsedUnit]:
+def _storable(units: list[ParsedUnit]) -> list[ParsedUnit]:
     cleaned: list[ParsedUnit] = []
     for unit in units:
-        text = unit.text.replace("\x00", "")
-        if text.strip():
+        halves = unit.text.replace("\x00", "").encode("utf-16-le", "surrogatepass")
+        if halves.decode("utf-16-le", "ignore").strip():
+            text = halves.decode("utf-16-le", "replace")
             cleaned.append(
                 ParsedUnit(text=text, file=unit.file, page_or_slide=unit.page_or_slide)
                 if text != unit.text
@@ -114,16 +115,21 @@ def _opens_without_password(reader: PdfReader) -> bool:
 def _read_pdf(path: Path, read: Read) -> list[ParsedUnit]:
     try:
         reader = PdfReader(path)
-    except pypdf.errors.LimitReachedError:
+        if reader.is_encrypted and not _opens_without_password(reader):
+            raise ParseError("protected", f"{path.name} is password-protected")
+        total = len(reader.pages)
+    except (
+        ParseError,
+        pypdf.errors.LimitReachedError,
+        pypdf.errors.DependencyError,
+        OSError,
+        MemoryError,
+    ):
         raise
-    except pypdf.errors.PyPdfError as exc:
+    except Exception as exc:
         raise ParseError("unparseable", f"could not read PDF {path.name}: {exc}") from exc
 
-    if reader.is_encrypted and not _opens_without_password(reader):
-        raise ParseError("protected", f"{path.name} is password-protected")
-
     units: list[ParsedUnit] = []
-    total = len(reader.pages)
     for i, page in enumerate(reader.pages, start=1):
         try:
             text = page.extract_text() or ""
