@@ -30,8 +30,8 @@ pictures of pages and slides for the window.
   `Speaker notes:` heading, and one function splits the stored text at that heading. The notes passage
   keeps the heading as its first words, so the model reads it as notes, and it is marked as notes in the
   library. A slide with only notes has only the notes passage. In a passage's id, the slide's own
-  text takes position 0 and its notes position 1, so a slide without notes keeps the id it had when
-  slides were cut every 250 words.
+  text takes position 0 and its notes position 1, so a slide of 250 words or fewer without notes
+  keeps the id it had when slides were cut every 250 words.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.

@@ -133,8 +133,8 @@ class DocumentPage:
 
 
 def passage_part(filename: str, *, notes: bool, earlier: bool) -> Part | None:
-    """Which part of a slide a passage holds; None for a PDF page and for a passage cut before
-    library version 11, which may hold both."""
+    """Which part of a slide a passage holds; None for a PDF page and for a passage marked
+    earlier, which may hold some of both."""
     if earlier or not is_slide_deck(filename):
         return None
     return SPEAKER_NOTES if notes else SLIDE_TEXT
