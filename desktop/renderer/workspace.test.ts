@@ -2828,7 +2828,7 @@ test("a renamed file leaves no page pictures under its old name, so a new file g
 
 test("Home reads the clock again whenever it is shown, so its greeting and times do not go stale (brief: Home greets by the time of day)", () => {
 	const home = run(inHydrology, { kind: "home" });
-	assert.deepEqual(home.requests, [{ call: "readClock" }]);
+	assert.deepEqual(home.requests, [{ call: "readClock" }, { call: "reviewOverview" }]);
 	const later = run(home.workspace, { kind: "clock", clock: { at: 5, hour: 21 } }).workspace;
 	assert.deepEqual(later.clock, { at: 5, hour: 21 });
 });
