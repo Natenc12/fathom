@@ -2538,6 +2538,24 @@ test("a chat dragged to another class is moved at once, and Undo moves it back a
 	assert.deepEqual(run(loaded, { kind: "move-chat", className: given.hydrology, conversation: 2, to: given.hydrology }).requests, []);
 });
 
+test("a chat name the library refuses says why, and the old name comes back", () => {
+	const target = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
+	const sent = run(listedHydrology, { kind: "rename-start", target }, { kind: "rename", name: "x".repeat(153) });
+	const message = "Shorten the chat's name to 120 characters or fewer; this one has 153.";
+	const refused = run(sent.workspace, { kind: "renamed-chat", className: given.hydrology, view: { shown: "problem", message } });
+	const back = listed(refused.workspace, given.hydrology, lastTicket(refused.requests), given.hydrologyConversations);
+	assert.deepEqual(withClass(view(back), "toast").map(texts), [message]);
+	assert.equal(texts(past(view(back), 1)), texts(past(view(listedHydrology), 1)));
+});
+
+test("a chat move the library refuses says why, and the chat's class is listed again", () => {
+	const message = `The class ${given.cellBiology} no longer exists. It may have been renamed or deleted.`;
+	const refused = run(inHydrology, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "problem", message } });
+	const back = listed(refused.workspace, given.hydrology, lastTicket(refused.requests), given.hydrologyConversations);
+	assert.deepEqual(withClass(view(back), "toast").map(texts), [message]);
+	assert.equal(showsChat(back, given.hydrology, 1), true);
+});
+
 test("files dropped on the window go to the open class, unsupported ones are refused in words, and Stop asks the helper to stop the running import (brief: drop anywhere, Stop button)", () => {
 	const dropped = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf", "/a/readme.txt"] });
 	assert.deepEqual(dropped.requests.filter((each) => each.call === "importFiles"), [
