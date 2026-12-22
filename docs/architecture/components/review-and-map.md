@@ -28,10 +28,13 @@ Two study aids built from one class's files.
   right answer moves one step along; a miss brings the question back the next day, and the gaps start
   again from the first step. The daily goal is six questions, about five minutes in total.
 - **Spare passages.** The session keeps a few spare passages, in case a chosen one cannot make a
-  question.
+  question. A passage that gave no question is not sent to Claude again until the app restarts.
+- **Busy is not declined.** If Claude is still busy after one retry, writing stops, the window shows
+  Claude's reason, and the passage stays available for the next try.
 - **Strict reply formats.** The model must reply in the fixed shape (a verdict and a quote, or a
   question and an answer). A reply in the wrong shape gets one retry (two attempts in all), then is refused, so a broken reply
-  never reaches the person as a question.
+  never reaches the person as a question. A passage with nothing worth asking is a proper reply and
+  is not retried.
 - **Short references.** A question's reference passage is capped at 45 words.
 - **Map headings are kept only when they are real.** Short or generic titles are weak and are not
   used as links, and "(cont.)" suffixes are stripped, so one topic is not split across two headings.

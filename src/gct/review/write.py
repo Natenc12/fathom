@@ -38,6 +38,10 @@ class Written:
 @dataclass(frozen=True)
 class Unwritten:
     reason: str
+    busy: bool = False
+
+
+NOTHING_TO_ASK = Unwritten("the passage holds nothing worth asking")
 
 
 def squeezed(text: str) -> str:
@@ -53,7 +57,7 @@ def messages(passage: str) -> list[Message]:
 
 def judged(raw: str, passage: str) -> Written | Unwritten:
     if raw.strip() == "UNWRITABLE":
-        return Unwritten("the passage holds nothing worth asking")
+        return NOTHING_TO_ASK
     found = list(_LINE.finditer(raw))
     names = [each.group("name") for each in found]
     if names != ["QUESTION", "ANSWER"]:
@@ -71,15 +75,15 @@ def judged(raw: str, passage: str) -> Written | Unwritten:
 
 
 def write(passage: str, generator: Generation) -> Written | Unwritten:
-    reason = "the model was busy"
+    unwritten = Unwritten("the model was busy", busy=True)
     for _attempt in range(MAX_ATTEMPTS):
         try:
             raw = generator.generate(messages(passage))
         except TransientGenerationError as err:
-            reason = str(err)
+            unwritten = Unwritten(str(err), busy=True)
             continue
         verdict = judged(raw, passage)
-        if isinstance(verdict, Written):
+        if isinstance(verdict, Written) or verdict == NOTHING_TO_ASK:
             return verdict
-        reason = verdict.reason
-    return Unwritten(reason)
+        unwritten = verdict
+    return unwritten
