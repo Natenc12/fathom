@@ -156,6 +156,24 @@ async function pressWhileUpdating(page: WindowPage, selector: string, between: (
 	return under;
 }
 
+test("once a file's last page is read its bar moves and is never full, and keeps still for people who ask for less motion", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await startImport(page);
+		const lastPageRead = `(() => {
+			for (const listener of __harness.listeners.progress) listener({ step: "read", file: "/fictional/new-a.pdf", unit: "page", number: 1000, of: 1000, batch: 1 });
+			const bar = ${q(".file-card.loading .bar")}, fill = bar.firstElementChild;
+			const along = () => { const b = bar.getBoundingClientRect(), f = fill.getBoundingClientRect(); return [f.left - b.left, f.right - b.left].map((x) => Math.round((x / b.width) * 100)); };
+			const [moving] = fill.getAnimations();
+			if (moving === undefined) return [along()];
+			return [0, 1200].map((at) => { moving.currentTime = at; return along(); });
+		})()`;
+		assert.deepEqual(await page.evaluate<number[][]>(lastPageRead), [[0, 40], [60, 100]]);
+		await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+		assert.deepEqual(await page.evaluate<number[][]>(lastPageRead), [[0, 40]]);
+		await stopImport(page);
+	}),
+);
+
 const stopAdding = byText(".files-head .quiet-button", "Stop adding");
 const stopsOnFiles = "[...document.querySelectorAll('.files-screen button')].filter((b) => /^Stop/.test(b.getAttribute('aria-label') ?? b.textContent.trim())).length";
 const boxOf = (selector: string): string => `JSON.stringify((${selector}).getBoundingClientRect())`;

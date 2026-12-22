@@ -978,6 +978,14 @@ function holding(files: ShownFile[]): string {
 	return [counted(files.length, "file"), ...parts.map(([unit, count]) => counted(count, unit))].join(" \u00b7 ");
 }
 
+function holdingWhileAdding(now: Workspace, importing: Workspace["importing"]): (files: ShownFile[]) => string {
+	if (importing?.files === undefined || importing.steps.length === 0 || importing.result !== undefined) {
+		return holding;
+	}
+	const adding = now.stopping ? "Stopping\u2026" : `Adding ${String(importing.steps.length)} of ${counted(importing.files, "file")}`;
+	return (files) => (files.length === 0 ? adding : `${holding(files)} \u00b7 ${adding}`);
+}
+
 function conversation(now: Workspace, className: string): Node {
 	const { replies, opening, failed: notOpened } = talkOf(now, className);
 	const asking = now.asking?.className === className ? now.asking : undefined;
@@ -1101,12 +1109,13 @@ function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 function progressCard(now: Workspace, step: ImportStep): Node {
 	const name = step.file.split("/").pop() ?? step.file;
 	const done = step.step === "finished";
+	const allRead = step.step === "read" && step.number === step.of;
 	const fraction = step.step === "read" ? step.number / step.of : done ? 1 : 0;
-	const state = step.step === "read" ? `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}` : done ? "Added" : "Starting\u2026";
+	const state = allRead ? "Getting it ready to search\u2026" : step.step === "read" ? `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}` : done ? "Added" : "Starting\u2026";
 	return h(
 		"li",
 		{ class: `file-card loading${done ? " added" : ""}`, "aria-label": `${name}: ${state}` },
-		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }))),
+		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }))),
 	);
 }
 
@@ -1143,6 +1152,7 @@ function filesScreen(now: Workspace, className: string): Node {
 	const problems = importing?.steps.filter((step) => step.step === "finished" && (!step.imported || finishedWithNothingAdded(step))) ?? [];
 	const adding = unfinished(now);
 	const readingHere = result === undefined && (importing?.steps.length ?? 0) > 0;
+	const holding = holdingWhileAdding(now, importing);
 	const addTile = press("Add files", { kind: "add" }, { class: "file-card add-tile", ...(adding ? { disabled: "" } : {}) }, icon("plus", 18), h("span", {}, "Add files"), h("small", {}, "PDF or PowerPoint, or drop them anywhere"));
 	return h(
 		"section",

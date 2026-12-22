@@ -54,6 +54,7 @@
 	.worked-step[data-enter],
 	.class-toggle .icon[data-enter],
 	.tab-name[data-enter],
+	.fill.moving,
 	.waiting::before,
 	.working::before {
 		animation: none !important;
@@ -2234,6 +2235,17 @@ kbd {
 .file-card .bar {
 	grid-column: auto;
 	margin: 0 12px 12px;
+}
+
+.fill.moving {
+	width: 40%;
+	animation: along 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes along {
+	to {
+		transform: translateX(150%);
+	}
 }
 
 .shelf-add {
