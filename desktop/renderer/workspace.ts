@@ -1303,15 +1303,19 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 	return { workspace: step.review === now.review ? now : { ...now, review: step.review }, requests: step.requests };
 }
 
-function foldedSources(now: Workspace, className: string, reply: number, open: boolean): Workspace {
+function withSaid(now: Workspace, className: string, reply: number, change: (said: Said) => Said): Workspace {
 	const talk = talkOf(now, className);
 	const said = talk.replies[reply];
-	if (said === undefined || (said.sourcesOpen === true) === open) {
+	const changed = said === undefined ? undefined : change(said);
+	if (changed === undefined || changed === said) {
 		return now;
 	}
-	const changed: Said = { ...said, sourcesOpen: open };
 	const replies = talk.replies.map((each, at) => (at === reply ? changed : each));
 	return { ...now, talks: { ...now.talks, [className]: { ...talk, replies } } };
+}
+
+function foldedSources(now: Workspace, className: string, reply: number, open: boolean): Workspace {
+	return withSaid(now, className, reply, (said) => ((said.sourcesOpen === true) === open ? said : { ...said, sourcesOpen: open }));
 }
 
 function unfoldedGuide(now: Workspace, className: string, reply: number, citation: Citation): Workspace {
@@ -1591,18 +1595,8 @@ function apply(now: Workspace, message: Message): Step {
 			const said = talkOf(now, chosen).replies[message.reply];
 			return said === undefined ? { workspace: now } : { workspace: foldedSources(now, chosen, message.reply, said.sourcesOpen !== true) };
 		}
-		case "gaps": {
-			if (chosen === undefined) {
-				return { workspace: now };
-			}
-			const talk = talkOf(now, chosen);
-			const said = talk.replies[message.reply];
-			if (said === undefined) {
-				return { workspace: now };
-			}
-			const replies = talk.replies.map((each, at) => (at === message.reply ? { ...said, gapsOpen: said.gapsOpen !== true } : each));
-			return { workspace: { ...now, talks: { ...now.talks, [chosen]: { ...talk, replies } } } };
-		}
+		case "gaps":
+			return { workspace: chosen === undefined ? now : withSaid(now, chosen, message.reply, (said) => ({ ...said, gapsOpen: said.gapsOpen !== true })) };
 		case "back": {
 			const { reading } = now;
 			if (reading === undefined) {
