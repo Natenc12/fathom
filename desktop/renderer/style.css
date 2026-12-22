@@ -23,6 +23,8 @@
 	--ok: light-dark(#2f6f68, #73c4b9);
 	--wa: light-dark(#9a4a17, #f0a36b);
 	--wa-bg: light-dark(#fbeee4, rgba(240, 163, 107, 0.12));
+	--pa: light-dark(rgb(128, 94, 0), #e0bc5c);
+	--pa-bg: light-dark(rgb(252, 245, 214), rgba(224, 188, 92, 0.12));
 	--er: light-dark(#9b2c1f, #f4a496);
 	--er-bg: light-dark(#fbece8, #2a1a17);
 	--float: 0 8px 24px light-dark(rgba(20, 20, 15, 0.12), rgba(0, 0, 0, 0.4)), 0 0 0 1px var(--ln);
@@ -734,13 +736,11 @@ kbd {
 	color: var(--t2);
 }
 
-.state-partial,
 .state-integrity_flagged {
 	padding-left: 12px;
 	border-left: 3px solid var(--wa);
 }
 
-.state-partial .heading,
 .state-integrity_flagged .heading {
 	color: var(--wa);
 }
@@ -966,6 +966,50 @@ kbd {
 
 .sources-line[aria-expanded="true"] .icon {
 	transform: rotate(180deg);
+}
+
+.partly-line {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 4px;
+	height: 24px;
+	margin-left: 6px;
+	padding: 0 6px;
+	border-radius: 6px;
+	font-size: 13px;
+	font-weight: 500;
+	white-space: nowrap;
+	color: var(--pa);
+}
+
+.partly-line:hover {
+	filter: brightness(0.97);
+}
+
+.partly-line .icon {
+	flex: none;
+	transition: transform var(--fast) ease;
+}
+
+.partly-line[aria-expanded="true"] .icon {
+	transform: rotate(180deg);
+}
+
+.partly-box {
+	max-width: 100%;
+	padding: 8px 12px;
+	border-radius: 8px;
+	background: var(--pa-bg);
+	font-size: 12px;
+	line-height: 18px;
+	color: var(--t2);
+}
+
+.answer .partly-title {
+	margin: 0;
+	font-weight: 600;
+	color: var(--pa);
 }
 
 .sources {

@@ -153,6 +153,7 @@ export type Message =
 	| { kind: "resume"; conversation: number }
 	| { kind: "open"; reply: number; citation: Citation }
 	| { kind: "sources"; reply: number }
+	| { kind: "gaps"; reply: number }
 	| { kind: "back" }
 	| { kind: "stepPage"; by: 1 | -1 }
 	| { kind: "drew"; className: string; file: string; page: number; view: PictureView }
@@ -265,6 +266,7 @@ export interface Said {
 	reply: SavedReply;
 	unsaved: string | null;
 	sourcesOpen?: boolean;
+	gapsOpen?: boolean;
 }
 
 export interface Talk {
@@ -1318,15 +1320,19 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 	return { workspace: step.review === now.review ? now : { ...now, review: step.review }, requests: step.requests };
 }
 
-function foldedSources(now: Workspace, className: string, reply: number, open: boolean): Workspace {
+function withSaid(now: Workspace, className: string, reply: number, change: (said: Said) => Said): Workspace {
 	const talk = talkOf(now, className);
 	const said = talk.replies[reply];
-	if (said === undefined || (said.sourcesOpen === true) === open) {
+	const changed = said === undefined ? undefined : change(said);
+	if (changed === undefined || changed === said) {
 		return now;
 	}
-	const changed: Said = { ...said, sourcesOpen: open };
 	const replies = talk.replies.map((each, at) => (at === reply ? changed : each));
 	return { ...now, talks: { ...now.talks, [className]: { ...talk, replies } } };
+}
+
+function foldedSources(now: Workspace, className: string, reply: number, open: boolean): Workspace {
+	return withSaid(now, className, reply, (said) => ((said.sourcesOpen === true) === open ? said : { ...said, sourcesOpen: open }));
 }
 
 function unfoldedGuide(now: Workspace, className: string, reply: number, citation: Citation): Workspace {
@@ -1606,6 +1612,8 @@ function apply(now: Workspace, message: Message): Step {
 			const said = talkOf(now, chosen).replies[message.reply];
 			return said === undefined ? { workspace: now } : { workspace: foldedSources(now, chosen, message.reply, said.sourcesOpen !== true) };
 		}
+		case "gaps":
+			return { workspace: chosen === undefined ? now : withSaid(now, chosen, message.reply, (said) => ({ ...said, gapsOpen: said.gapsOpen !== true })) };
 		case "back": {
 			const { reading } = now;
 			if (reading === undefined) {
