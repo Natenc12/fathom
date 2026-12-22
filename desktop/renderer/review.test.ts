@@ -333,6 +333,40 @@ test("a question that cannot be written ends the review early with the reason, w
 	assert.match(texts(only(withClass(view(done.workspace), "done"))), / The tutor could not write the next question\./);
 });
 
+function countedDue(due: number): Message {
+	return { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due }] } } };
+}
+
+function finishedReview(topic?: QuizTopic): Workspace {
+	const begun = run(onReview.workspace, countedDue(11), { kind: "review", message: { kind: "begin", className: given.hydrology, ...(topic === undefined ? {} : { topic }) } });
+	const checking = run(
+		begun.workspace,
+		{ kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [first], total: 1, trouble: null } } },
+		{ kind: "review", message: { kind: "answer", answer: "groundwater" } },
+	);
+	const graded = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(first, "remembered", 3) } }).workspace;
+	return run(graded, clicked(button(view(graded), "See how it went"))).workspace;
+}
+
+function finishedWords(now: Workspace): string {
+	return texts(only(withClass(view(now), "done")));
+}
+
+test("a finished review with questions still due today says how many in place of the next review day, and is only done for today when none are", () => {
+	const more = run(finishedReview(), countedDue(5)).workspace;
+	assert.equal(finishedWords(more), "Done for now1 remembered. 5 more are due today.Back to AskBack to Review");
+	assert.equal(finishedWords(run(finishedReview(infiltration), countedDue(5)).workspace), finishedWords(more));
+	assert.equal(finishedWords(run(more, countedDue(1)).workspace), "Done for now1 remembered. 1 more is due today.Back to AskBack to Review");
+	assert.equal(finishedWords(run(more, countedDue(0)).workspace), "Done for today1 remembered. Next review Sunday, 4 questions.Back to AskBack to Review");
+
+	const back = run(more, clicked(button(view(more), "Back to Review"))).workspace;
+	button(view(back), "Start review");
+});
+
+test("until what is due has been counted again after the last answer, a finished review gives no old count or next review day", () => {
+	assert.equal(finishedWords(finishedReview()), "Done for today1 remembered.Back to AskBack to Review");
+});
+
 test("a next question that arrives after the review was ended or restarted is dropped", () => {
 	const { workspace, more } = afterFirstAnswer();
 	const ended = run(workspace, { kind: "review", message: { kind: "end" } }).workspace;
