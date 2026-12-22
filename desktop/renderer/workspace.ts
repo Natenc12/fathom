@@ -38,6 +38,7 @@ import type {
 	StatusView,
 	Thumbnail,
 	ThumbnailsView,
+	Trouble,
 	Unit,
 } from "./contract.ts";
 import { rank } from "./palette.ts";
@@ -961,6 +962,14 @@ function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo ==
 	return { workspace: { ...now, ticket: id, toast: { id, text, undo } }, requests: [{ call: "hold", id, ms }] };
 }
 
+function troubled(now: Workspace, view: Trouble): Step {
+	return view.shown === "stopped" ? { workspace: { ...now, trouble: view.message } } : toasted(now, view.message);
+}
+
+function listFailed(now: Workspace, view: Trouble): Step {
+	return now.classes?.shown === "classes" ? troubled(now, view) : { workspace: { ...now, classes: view } };
+}
+
 function joined(first: Step, then: Step): Step {
 	return { workspace: then.workspace, requests: [...(first.requests ?? []), ...(then.requests ?? [])] };
 }
@@ -1787,7 +1796,7 @@ function apply(now: Workspace, message: Message): Step {
 		case "previewed": {
 			const { reading } = now;
 			if (message.view.shown !== "done") {
-				return { workspace: { ...now, trouble: message.view.message } };
+				return troubled(now, message.view);
 			}
 			if (reading?.source?.shown !== "source" || reading.className !== message.className || reading.citation.passageId !== message.passageId) {
 				return { workspace: now };
@@ -1904,7 +1913,7 @@ function apply(now: Workspace, message: Message): Step {
 		case "askAgain":
 			return askAgain(now);
 		case "classes":
-			return { workspace: { ...now, classes: message.view }, requests: message.view.shown === "classes" ? [{ call: "reviewOverview" }] : [] };
+			return message.view.shown === "classes" ? { workspace: { ...now, classes: message.view }, requests: [{ call: "reviewOverview" }] } : listFailed(now, message.view);
 		case "launch": {
 			const step = listMissing(now);
 			return { workspace: unfolded(step.workspace), requests: step.requests ?? [] };
@@ -1917,7 +1926,12 @@ function apply(now: Workspace, message: Message): Step {
 			if (view.shown === "stopped") {
 				return { workspace: { ...now, trouble: view.message } };
 			}
-			return picked({ ...now, classes: view.classes }, view.name);
+			if (view.classes.shown === "classes") {
+				return picked({ ...now, classes: view.classes }, view.name);
+			}
+			const held = now.classes?.shown === "classes" ? { ...now.classes, classes: [...now.classes.classes, { name: view.name, files: [], pagesCited: 0 }] } : now.classes;
+			const failed = listFailed({ ...now, classes: held }, view.classes);
+			return joined(failed, picked(failed.workspace, view.name));
 		}
 		case "progress": {
 			const { importing } = now;
