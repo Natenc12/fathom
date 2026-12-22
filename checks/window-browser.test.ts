@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
@@ -11,6 +11,8 @@ import { browserMissing, chromePath, killOutright, processesNamingProfile, proce
 const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` : false;
 const browserHelper = pathToFileURL(path.join(import.meta.dirname, "window-browser", "browser.ts")).href;
 const browserQuitLimitMs = 60_000;
+const profileRemovalLimitMs = 2 * browserQuitLimitMs;
+const stayGoneMs = 5_000;
 const windowOpened = "window opened";
 
 const openWindowUntilStdinCloses = [
@@ -20,7 +22,7 @@ const openWindowUntilStdinCloses = [
 	`process.stdout.write(${JSON.stringify(`${windowOpened}\n`)});`,
 ].join("\n");
 
-test("a window's Chrome quits when the test process that opened it is killed before closing it", { skip }, async (t: TestContext) => {
+async function killTheTestProcessThatOpenedAWindow(t: TestContext, afterTheKill: (profile: string) => Promise<void>): Promise<void> {
 	const temp = scratchFolder(t, "window-lifetime-");
 	const opener = spawn(process.execPath, ["--input-type=module", "--eval", openWindowUntilStdinCloses], {
 		env: { ...process.env, TMPDIR: temp },
@@ -49,13 +51,37 @@ test("a window's Chrome quits when the test process that opened it is killed bef
 		assert.equal((await processesNamingProfile(profile)).filter((each) => each.isBrowser).length, 1, "Chrome's browser process runs for the open window");
 		opener.kill("SIGKILL");
 		await exited;
-		const outlived = await processesNamingProfileAfter(profile, browserQuitLimitMs, (each) => each.isBrowser);
-		assert.deepEqual(outlived, [], `Chrome's browser process outlived the killed test process that started it by ${String(browserQuitLimitMs / 1000)} seconds`);
+		await afterTheKill(profile);
 	} finally {
 		if (running()) opener.kill("SIGKILL");
 		for (const profile of chromeProfiles()) {
 			(await processesNamingProfile(profile)).forEach(killOutright);
 			await processesNamingProfileAfter(profile, browserQuitLimitMs);
+			await goneWithin(profile, profileRemovalLimitMs);
 		}
 	}
-});
+}
+
+async function goneWithin(folder: string, ms: number): Promise<boolean> {
+	const until = Date.now() + ms;
+	while (existsSync(folder) && Date.now() < until) {
+		await wait(100);
+	}
+	return !existsSync(folder);
+}
+
+test("a window's Chrome quits when the test process that opened it is killed before closing it", { skip }, (t: TestContext) =>
+	killTheTestProcessThatOpenedAWindow(t, async (profile) => {
+		const outlived = await processesNamingProfileAfter(profile, browserQuitLimitMs, (each) => each.isBrowser);
+		assert.deepEqual(outlived, [], `Chrome's browser process outlived the killed test process that started it by ${String(browserQuitLimitMs / 1000)} seconds`);
+	}),
+);
+
+test("a window's Chrome profile folder is removed once the test process that opened it is killed and its Chrome has quit", { skip }, (t: TestContext) =>
+	killTheTestProcessThatOpenedAWindow(t, async (profile) => {
+		assert.ok(await goneWithin(profile, profileRemovalLimitMs), `the killed test process's Chrome profile ${profile} was still there ${String(profileRemovalLimitMs / 1000)} seconds after the kill`);
+		assert.deepEqual(await processesNamingProfile(profile), [], "Chrome processes still named the profile when its folder was removed, so they can write it back");
+		await wait(stayGoneMs);
+		assert.equal(existsSync(profile), false, `the removed profile folder came back within ${String(stayGoneMs / 1000)} seconds`);
+	}),
+);

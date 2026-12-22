@@ -1,9 +1,11 @@
-import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { execFile, spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
+import type { Writable } from "node:stream";
 import type { TestContext } from "node:test";
 import { promisify } from "node:util";
 import { scratchFolder } from "../scratch.ts";
@@ -14,9 +16,12 @@ export const browserRequired = process.env["FATHOM_REQUIRE_BROWSER"] === "1";
 
 const rendererFolder = path.resolve(import.meta.dirname, "../../desktop/renderer");
 const bridgeFile = path.join(import.meta.dirname, "bridge.ts");
+const profileRemoverFile = path.join(import.meta.dirname, "profile-remover.ts");
 const chromeCeilingMs = 60_000;
 const updateCeilingMs = 20_000;
 const helperGraceMs = 5_000;
+const orphanedBrowserLimitMs = 10 * 60_000;
+const removerPollMs = 500;
 const processListLimitBytes = 64 * 1024 * 1024;
 const pageScript = '<script type="module" src="page.ts"></script>';
 const run = promisify(execFile);
@@ -93,11 +98,11 @@ export async function processesNamingProfile(profile: string): Promise<ChromePro
 		.map((line) => ({ pid: Number.parseInt(line, 10), isBrowser: !line.includes(" --type=") }));
 }
 
-export async function processesNamingProfileAfter(profile: string, ms: number, counted: (each: ChromeProcess) => boolean = () => true): Promise<ChromeProcess[]> {
+export async function processesNamingProfileAfter(profile: string, ms: number, counted: (each: ChromeProcess) => boolean = () => true, pollMs = 50): Promise<ChromeProcess[]> {
 	const until = Date.now() + ms;
 	let left = (await processesNamingProfile(profile)).filter(counted);
 	while (left.length > 0 && Date.now() < until) {
-		await wait(50);
+		await wait(pollMs);
 		left = (await processesNamingProfile(profile)).filter(counted);
 	}
 	return left;
@@ -117,6 +122,26 @@ async function untilNoChromeHelperWritesToProfile(profile: string): Promise<void
 	if (unkilled.length > 0) {
 		throw new Error(`Chrome processes ${unkilled.map(({ pid }) => pid).join(", ")} still use ${profile} after a kill`);
 	}
+}
+
+function removeProfile(profile: string): void {
+	rmSync(profile, { recursive: true, force: true });
+}
+
+export async function removeProfileOnceItsChromeHasQuit(profile: string): Promise<void> {
+	const browsers = await processesNamingProfileAfter(profile, orphanedBrowserLimitMs, (each) => each.isBrowser, removerPollMs);
+	if (browsers.length > 0) {
+		throw new Error(`Chrome's browser process ${browsers.map(({ pid }) => pid).join(", ")} still uses ${profile} ${String(orphanedBrowserLimitMs / 60_000)} minutes after its test process ended, so the profile stays`);
+	}
+	await untilNoChromeHelperWritesToProfile(profile);
+	removeProfile(profile);
+}
+
+async function removeProfileOnceThisProcessEnds(profile: string): Promise<ChildProcessByStdio<Writable, null, null>> {
+	const remover = spawn(process.execPath, [profileRemoverFile, profile], { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+	await once(remover, "spawn");
+	remover.unref();
+	return remover;
 }
 
 function driveWith(send: Send): WindowPage {
@@ -179,6 +204,7 @@ function startChromeThatQuitsWithThisProcess(chromeArguments: string[]): ChildPr
 
 export async function openWindow(t: Pick<TestContext, "after">, query: string, size = { width: 1280, height: 800 }): Promise<WindowPage & { close: () => Promise<void> }> {
 	const profile = scratchFolder(t, "window-chrome-");
+	const remover = await removeProfileOnceThisProcessEnds(profile);
 	const served = await serveRenderer();
 	const chrome = startChromeThatQuitsWithThisProcess(["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `--window-size=${String(size.width)},${String(size.height)}`, "about:blank"]);
 	const exited = new Promise<void>((done) => {
@@ -187,11 +213,16 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 		});
 	});
 	const stopBrowser = async (): Promise<void> => {
-		chrome.kill("SIGTERM");
-		await Promise.race([exited, wait(3000)]);
-		if (chrome.exitCode === null) chrome.kill("SIGKILL");
-		served.close();
-		await untilNoChromeHelperWritesToProfile(profile);
+		try {
+			chrome.kill("SIGTERM");
+			await Promise.race([exited, wait(3000)]);
+			if (chrome.exitCode === null) chrome.kill("SIGKILL");
+			served.close();
+			await untilNoChromeHelperWritesToProfile(profile);
+			removeProfile(profile);
+		} finally {
+			remover.stdin.destroy();
+		}
 	};
 	let socket: WebSocket | undefined;
 	const pendingReplies = new Map<number, (message: Reply) => void>();

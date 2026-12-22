@@ -69,5 +69,8 @@ it needs and draws what comes back.
   `desktop/renderer/workspace.test.ts`.
 - Browser checks: `checks/window-redraw.test.ts` drives the window in Google Chrome, hidden, with
   a stand-in bridge (`checks/window-browser/`). Each Chrome is tied to the test process that
-  started it and quits when that process ends, even when it is killed;
-  `checks/window-browser.test.ts` checks that. They skip without Chrome; CI fails instead.
+  started it and quits when that process ends, even when it is killed. A small helper started
+  beside each window (`checks/window-browser/profile-remover.ts`) removes that Chrome's profile
+  folder from the temp folder once the test process is gone and Chrome has quit, so a run killed
+  partway leaves no profile behind; it never stops Chrome's main process itself.
+  `checks/window-browser.test.ts` checks both. They skip without Chrome; CI fails instead.
