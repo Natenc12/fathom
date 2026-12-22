@@ -138,9 +138,12 @@ test("typed text, caret and focus stay in the question box while import steps ar
 	}),
 );
 
+const settledUnderPointer = (selector: string): string =>
+	`(() => { const t = ${selector}; if (!t) return false; const r = t.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!hit || !t.contains(hit)) return false; return document.getAnimations().every((a) => { const target = a.effect?.target; return !(target instanceof Element) || !(t.contains(target) || target.contains(t)) || a.playState === "finished"; }); })()`;
+
 async function pressWhileUpdating(page: WindowPage, selector: string, between: () => Promise<void>): Promise<string> {
 	await page.evaluate(`(${selector}).scrollIntoView({ block: "center" })`);
-	await page.waitFor(`(() => { const t = ${selector}; if (!t) return false; const r = t.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!hit || !t.contains(hit)) return false; return document.getAnimations().every((a) => { const target = a.effect?.target; return !(target instanceof Element) || !(t.contains(target) || target.contains(t)) || a.playState === "finished"; }); })()`);
+	await page.waitFor(settledUnderPointer(selector));
 	const at = await page.centreOf(selector);
 	const under = await page.evaluate<string>(`(() => { const e = document.elementFromPoint(${String(at.x)}, ${String(at.y)}); const b = e?.closest('button'); return b ? b.className + ' | ' + (b.getAttribute('aria-label') ?? b.textContent.trim()) : 'no button'; })()`);
 	await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y });
@@ -153,11 +156,20 @@ async function pressWhileUpdating(page: WindowPage, selector: string, between: (
 	return under;
 }
 
+const stopAdding = byText(".files-head .quiet-button", "Stop adding");
+const stopsOnFiles = "[...document.querySelectorAll('.files-screen button')].filter((b) => /^Stop/.test(b.getAttribute('aria-label') ?? b.textContent.trim())).length";
+const boxOf = (selector: string): string => `JSON.stringify((${selector}).getBoundingClientRect())`;
+const readingCard = (file: string): string => `[...document.querySelectorAll('.file-card.loading')].some((c) => c.getAttribute('aria-label').startsWith(${JSON.stringify(`${file}: Reading`)}))`;
+const finishFileThenWaitFor = (page: WindowPage, expression: string) => async (): Promise<void> => {
+	await page.evaluate("__harness.finishFileAfterNextPage = true");
+	await page.waitFor(expression);
+};
+
 test("a press on Undo or Stop lands when updates arrive between press and release", { skip }, async (t: TestContext) => {
 	await withWindow(t, "set=big", async (page) => {
 		await startImport(page);
 		await openFiles(page);
-		const under = await pressWhileUpdating(page, "[...document.querySelectorAll('.file-card.loading .stop')][0]", () => page.tick().then(() => undefined));
+		const under = await pressWhileUpdating(page, stopAdding, () => page.tick().then(() => undefined));
 		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1, `the Stop press reached the bridge exactly once (pressed on: ${under})`);
 		await page.waitFor("document.body.textContent.includes('Stopped.')");
 		await stopImport(page);
@@ -175,6 +187,60 @@ test("a press on Undo or Stop lands when updates arrive between press and releas
 		await pressWhileUpdating(page, q(".toast-undo"), () => page.tick().then(() => undefined));
 		assert.equal(await page.evaluate<number>(cellBiologyRows), rowsBefore, "the Undo press restored the deleted chat");
 		await stopImport(page);
+	});
+});
+
+test("Stop adding keeps its place while files finish, so a Stop held across a file's end stops the import (goal: a Stop press always stops the import)", { skip }, async (t: TestContext) => {
+	await withWindow(t, "set=big", async (page) => {
+		await startImport(page);
+		await page.waitFor(stopAdding);
+		const under = await pressWhileUpdating(page, stopAdding, finishFileThenWaitFor(page, readingCard("new-b.pdf")));
+		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1, `the Stop held while new-a.pdf finished reached the bridge exactly once (pressed on: ${under})`);
+		await page.waitFor("document.body.textContent.includes('Stopped.')");
+		assert.equal(await page.evaluate<string>(`${q(".files-head .note")}.textContent`), "Stopped. 1 of 2 files added.", "new-a.pdf was added, new-b.pdf was stopped and new-c.pdf never started");
+	});
+	await withWindow(t, "set=big", async (page) => {
+		await startImport(page);
+		await page.waitFor(stopAdding);
+		await page.evaluate(`window.__stopAtStart = ${stopAdding}`);
+		const boxAtStart = await page.evaluate<string>(boxOf(stopAdding));
+		for (const [finishing, next] of [["new-a.pdf", "new-b.pdf"], ["new-b.pdf", "new-c.pdf"]] as const) {
+			await finishFileThenWaitFor(page, readingCard(next))();
+			const seen = await page.evaluate<{ same: boolean; box: string; stops: number }>(`({ same: ${stopAdding} === window.__stopAtStart, box: ${boxOf(stopAdding)}, stops: ${stopsOnFiles} })`);
+			assert.deepEqual(seen, { same: true, box: boxAtStart, stops: 1 }, `after ${finishing} finished, the one Stop is the element and place it was when the import started`);
+		}
+		const chooserAsks = "__harness.calls.filter((c) => c.call === 'chooseFiles').length";
+		assert.equal(await page.evaluate<number>(chooserAsks), 1);
+		await pressWhileUpdating(page, stopAdding, finishFileThenWaitFor(page, "document.body.textContent.includes('3 of 3 files added.')"));
+		assert.equal(await page.evaluate<number>(chooserAsks), 1, "a Stop held while the import ended did not become a click on Add files, which opens the file chooser");
+		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 0);
+		assert.equal(await page.evaluate<boolean>(`${byText(".files-head .quiet-button", "Add files")}.disabled`), false, "Add files is back once the import ended");
+	});
+	await withWindow(t, "set=small", async (page) => {
+		const twelve = Array.from({ length: 12 }, (_, i) => `/fictional/new-${String(i + 1).padStart(2, "0")}.pdf`);
+		await page.evaluate(`__harness.refuseQuestions = true; __harness.chosen = ${JSON.stringify(twelve)}`);
+		await openHydrology(page);
+		await page.click(q("textarea[name=question]"));
+		await page.type("Who first described the water cycle");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(byText(".cover-button", "Add files that cover it"));
+		await page.click(byText(".cover-button", "Add files that cover it"));
+		await page.waitFor("__harness.progressSent >= 1");
+		const askStop = byText(".import-here .quiet-button", "Stop adding");
+		const read = (count: number): string => `document.body.textContent.includes('Adding files: ${String(count)} of 12 read')`;
+		await page.waitFor(settledUnderPointer(askStop));
+		await page.evaluate(`window.__stopAtStart = ${askStop}`);
+		const boxAtStart = await page.evaluate<string>(boxOf(askStop));
+		const typeOf = (selector: string): string => `(() => { const s = getComputedStyle(${q(selector)}); return [s.fontSize, s.fontWeight, s.color].join(" "); })()`;
+		assert.equal(await page.evaluate<string>(typeOf(".import-here .working > span > span > span")), await page.evaluate<string>(typeOf(".import-here .working > span")), "the file count reads in the same size, weight and colour as the words around it");
+		for (let finished = 1; finished <= 10; finished++) {
+			await finishFileThenWaitFor(page, read(finished))();
+			const seen = await page.evaluate<{ same: boolean; box: string }>(`({ same: ${askStop} === window.__stopAtStart, box: ${boxOf(askStop)} })`);
+			assert.deepEqual(seen, { same: true, box: boxAtStart }, `at ${String(finished)} of 12 read, Stop adding is the element and place it was at 0 of 12`);
+		}
+		const under = await pressWhileUpdating(page, askStop, finishFileThenWaitFor(page, read(11)));
+		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1, `the Stop adding under the unanswered question, held while its count went from 10 to 11 of 12, reached the bridge exactly once (pressed on: ${under})`);
+		await page.waitFor("document.body.textContent.includes('Stopped. 11 of 12 files added.')");
 	});
 });
 

@@ -580,7 +580,8 @@ function importHere(now: Workspace, className: string): Child {
 		return status("working", "Choose PDF or PowerPoint files to add\u2026");
 	}
 	const finished = importing.steps.filter((step) => step.step === "finished").length;
-	return h("div", { class: "import-here" }, status("working", `Adding files: ${String(finished)} of ${String(chosen)} read\u2026`), press("Stop", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, "Stop adding"));
+	const count = h("span", { class: "read-count", "data-widest": String(chosen) }, h("span", {}, String(finished)));
+	return h("div", { class: "import-here" }, h("p", { class: "working", role: "status" }, h("span", {}, "Adding files: ", count, ` of ${String(chosen)} read\u2026`)), press("Stop", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, "Stop adding"));
 }
 
 function refusalText(reply: SavedReply): string {
@@ -1022,7 +1023,6 @@ function progressCard(now: Workspace, step: ImportStep): Node {
 		"li",
 		{ class: `file-card loading${done ? " added" : ""}`, "aria-label": `${name}: ${state}` },
 		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }))),
-		!done && press("Stop", { kind: "stop" }, { class: "icon-button small stop", "aria-label": `Stop adding ${name}`, "data-tip": "Stop adding", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14)),
 	);
 }
 
@@ -1058,6 +1058,7 @@ function filesScreen(now: Workspace, className: string): Node {
 	const progress = result === undefined ? (importing?.steps.filter((step) => step.step !== "finished" || (step.imported && step.length !== null)) ?? []) : [];
 	const problems = importing?.steps.filter((step) => step.step === "finished" && (!step.imported || finishedWithNothingAdded(step))) ?? [];
 	const adding = unfinished(now);
+	const readingHere = result === undefined && (importing?.steps.length ?? 0) > 0;
 	const addTile = press("Add files", { kind: "add" }, { class: "file-card add-tile", ...(adding ? { disabled: "" } : {}) }, icon("plus", 18), h("span", {}, "Add files"), h("small", {}, "PDF or PowerPoint, or drop them anywhere"));
 	return h(
 		"section",
@@ -1072,7 +1073,9 @@ function filesScreen(now: Workspace, className: string): Node {
 					"div",
 					{ class: "files-head" },
 					h("div", { class: "files-title" }, h("h2", {}, "Files"), h("p", { class: "muted" }, holding(files), subtitleStatus(now, importing?.steps.length === 0 && result === undefined))),
-					press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files")),
+					readingHere
+						? keyed("stop-adding", press("Stop adding", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14), h("span", {}, "Stop adding")))
+						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files"))),
 				),
 				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), h("li", { class: "shelf-add" }, addTile)),
 				troubleNote(now),

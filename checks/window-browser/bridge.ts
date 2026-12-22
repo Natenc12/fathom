@@ -43,6 +43,8 @@ const harness = {
 	askDelay: Number(params.get("askDelay") ?? "300"),
 	importPageMs: 120,
 	importPagesPerFile: 1000,
+	finishFileAfterNextPage: false,
+	refuseQuestions: false,
 	holdThumbnails: false,
 	releaseThumbnails: (): void => {
 		harness.holdThumbnails = false;
@@ -215,6 +217,10 @@ const tutor = {
 				}
 				harness.progressSent++;
 				for (const listener of harness.listeners.progress) listener({ step: "read", file: path, unit: "page", number, of, batch });
+				if (harness.finishFileAfterNextPage) {
+					harness.finishFileAfterNextPage = false;
+					break;
+				}
 			}
 			for (const listener of harness.listeners.progress) listener({ step: "finished", file: path, imported: !stopped, message: stopped ? "Stopped" : "Added", length: stopped ? null : `${String(of)} pages`, batch });
 			done.push({ file: path, imported: !stopped, message: stopped ? "Stopped" : "Added" });
@@ -256,7 +262,8 @@ const tutor = {
 		log("ask", className, question, conversation, mode ?? null);
 		for (const listener of harness.listeners.stage) listener({ stage: "searching" });
 		await later(harness.askDelay, undefined);
-		return { shown: "answered", className, conversation: conversation ?? 999, notice: null, reply: { ...reply(className, 0), question } };
+		const refused = { state: "REFUSAL", heading: "not answered, because your files for this class do not cover it.", nothingMatched: true, answer: "", citations: [] };
+		return { shown: "answered", className, conversation: conversation ?? 999, notice: null, reply: { ...reply(className, 0), question, ...(harness.refuseQuestions ? refused : {}) } };
 	},
 	checkAnswer: () => ready({ shown: "checked", verdict: "correct", feedback: "Yes." }),
 	guide: () => ready({ shown: "problem", message: "Not in this harness." }),

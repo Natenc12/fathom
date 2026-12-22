@@ -2126,16 +2126,6 @@ kbd {
 	margin: 0 12px 12px;
 }
 
-.file-card .stop {
-	position: absolute;
-	right: 6px;
-	bottom: 12px;
-}
-
-.file-card.loading .file-meta small {
-	padding-right: 20px;
-}
-
 .shelf-add {
 	display: contents;
 }
@@ -4140,6 +4130,22 @@ button.page-tile:hover {
 
 .state-refusal .import-here .working {
 	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.state-refusal .import-here .read-count {
+	display: inline-grid;
+	justify-items: end;
+}
+
+.state-refusal .import-here .read-count::before {
+	content: attr(data-widest);
+	grid-area: 1 / 1;
+	visibility: hidden;
+}
+
+.state-refusal .import-here .read-count > span {
+	grid-area: 1 / 1;
 }
 
 .state-refusal .import-here .quiet-button {
