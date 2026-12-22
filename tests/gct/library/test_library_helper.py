@@ -1064,7 +1064,7 @@ def page_and_passages(library_path: Path, name: str) -> tuple[str, list[str]]:
         found = named(library, name)
         [document] = library.list_documents(found.id)
         [page] = library.document_pages(found.id, document.id)
-        passages = class_passages(library, found.id, document_id=None, model=None, dimensions=0)
+        passages = class_passages(library, found.id, model=None, dimensions=0)
     return page.text, [each.stable_id for each in passages]
 
 

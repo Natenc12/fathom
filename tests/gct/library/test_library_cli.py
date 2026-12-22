@@ -611,7 +611,7 @@ def handing_over_both_passages_of_page_one(
 ) -> Found:
     """Search hands over one passage per page (#334), so this hands over two passages of page 1
     and the one of page 3 directly."""
-    passages = class_passages(library, class_id, document_id=None, model=None, dimensions=0)
+    passages = class_passages(library, class_id, model=None, dimensions=0)
     chosen = [p for p in passages if p.page_or_slide == 1][:2] + [
         p for p in passages if p.page_or_slide == 3
     ]

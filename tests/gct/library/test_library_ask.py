@@ -184,7 +184,9 @@ def test_asking_one_document_cites_only_that_document(library: Library):
     _save(library, hydrology, "lecture-03.pdf", HYDROLOGY)
     second = _save(library, hydrology, "lecture-04.pdf", ["Base flow falls in a long drought."])
 
-    asked = ask(library, hydrology, "What is base flow?", generator=Recording(), document_id=second)
+    asked = ask(
+        library, hydrology, "What is base flow?", generator=Recording(), document_ids=[second]
+    )
 
     assert asked.result.state is GrounderState.GROUNDED
     assert {c.file for c in asked.result.citations} == {"lecture-04.pdf"}
@@ -276,7 +278,11 @@ def test_a_document_from_another_class_is_an_error_result(library: Library):
     elsewhere = _save(library, history, "week-02.pdf", HISTORY)
 
     asked = ask(
-        library, hydrology, "Who founded the League?", generator=Recording(), document_id=elsewhere
+        library,
+        hydrology,
+        "Who founded the League?",
+        generator=Recording(),
+        document_ids=[elsewhere],
     )
 
     assert asked.result.state is GrounderState.ERROR

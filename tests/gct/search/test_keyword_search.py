@@ -260,9 +260,9 @@ def test_limiting_to_one_document_returns_only_its_passages(library: Library):
     class_id = library.create_class("Hydrology").id
     wanted = _save(library, class_id, "lecture-01.pdf", ["Aquifers recharge.", "Rivers flow."])
     _save(library, class_id, "lecture-02.pdf", ["Aquifers recharge, aquifers, aquifers."])
-    found = search(library, class_id, "aquifers recharge", document_id=wanted, k=10)
+    found = search(library, class_id, "aquifers recharge", document_ids=[wanted], k=10)
     assert _places(found) == [("lecture-01.pdf", 1)]
-    assert search(library, class_id, "?", document_id=wanted) == []
+    assert search(library, class_id, "?", document_ids=[wanted]) == []
 
 
 def test_a_document_from_another_class_is_refused(library: Library):
@@ -270,9 +270,9 @@ def test_a_document_from_another_class_is_refused(library: Library):
     other = library.create_class("History").id
     elsewhere = _save(library, other, "lecture-01.pdf", ["Aquifers recharge."])
     with pytest.raises(UnknownDocumentError):
-        search(library, class_id, "aquifers", document_id=elsewhere)
+        search(library, class_id, "aquifers", document_ids=[elsewhere])
     with pytest.raises(UnknownDocumentError):
-        search(library, class_id, "?", document_id="no-such-document")
+        search(library, class_id, "?", document_ids=["no-such-document"])
 
 
 def test_an_unknown_class_is_refused_even_for_an_empty_question(library: Library):
@@ -326,11 +326,11 @@ def test_search_sees_changes_made_through_another_window(library: Library, hydro
     other = Library(library.path)
     try:
         doomed = _save(other, hydrology, "lecture-09.pdf", ["Aquifers in karst."])
-        found = search(library, hydrology, "karst aquifers", document_id=doomed)
+        found = search(library, hydrology, "karst aquifers", document_ids=[doomed])
         other.delete_document(hydrology, doomed)
         assert _places(found) == [("lecture-09.pdf", 1)]
         with pytest.raises(UnknownDocumentError):
-            search(library, hydrology, "karst aquifers", document_id=doomed)
+            search(library, hydrology, "karst aquifers", document_ids=[doomed])
     finally:
         other.close()
 

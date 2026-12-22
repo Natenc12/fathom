@@ -63,7 +63,6 @@ def class_passages(
     library: Library,
     class_id: str,
     *,
-    document_id: str | None,
     model: str | None,
     dimensions: int,
     document_ids: Collection[str] | None = None,
@@ -71,13 +70,6 @@ def class_passages(
     with _snapshot(library) as connection:
         if not connection.execute("SELECT 1 FROM classes WHERE id = ?", (class_id,)).fetchone():
             raise UnknownClassError("That class is not in this library; refresh the list.")
-        if (
-            document_id is not None
-            and not connection.execute(
-                "SELECT 1 FROM documents WHERE id = ? AND class_id = ?", (document_id, class_id)
-            ).fetchone()
-        ):
-            raise UnknownDocumentError("That document is not in this class; refresh the list.")
         if document_ids is not None:
             held = {
                 each

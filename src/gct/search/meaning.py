@@ -45,17 +45,12 @@ def prepare(library: Library, class_id: str, embedder: Embeds) -> int:
 
 
 def rank(
-    passages: Sequence[ClassPassage],
-    question: str,
-    embedder: Embeds,
-    *,
-    document_id: str | None = None,
+    passages: Sequence[ClassPassage], question: str, embedder: Embeds
 ) -> list[tuple[int, float]]:
     numbered = [
         (number, passage.vector)
         for number, passage in enumerate(passages)
         if passage.vector is not None
-        and (document_id is None or passage.document_id == document_id)
     ]
     if not numbered:
         return []
