@@ -4076,8 +4076,18 @@ button.page-tile:hover {
 }
 
 .state-refusal .import-here .count {
-	display: inline-block;
-	text-align: right;
+	display: inline-grid;
+	justify-items: end;
+}
+
+.state-refusal .import-here .count::before {
+	content: attr(data-widest);
+	grid-area: 1 / 1;
+	visibility: hidden;
+}
+
+.state-refusal .import-here .count > span {
+	grid-area: 1 / 1;
 }
 
 .state-refusal .import-here .quiet-button {
