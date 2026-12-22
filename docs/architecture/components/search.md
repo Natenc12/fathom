@@ -33,6 +33,8 @@ own. It always searches one class only.
 - **Only current passages are searched.** Passages a library update marked earlier stay for saved
   chats and review cards but are never ranked or prepared for search by meaning; see
   [library](library.md).
+- **Passages are prepared a few at a time.** The vectors for each few passages are saved before the
+  next few are made, so quitting partway loses little and the next question prepares only the rest.
 - **Missing model means keyword only, with a notice.** If the model is missing or fails its check,
   the answer still comes, using keyword search alone, with a notice that says so. The Terminal
   command adds the command that fetches the model; the window, which has no Terminal, does not. The
@@ -56,8 +58,8 @@ own. It always searches one class only.
   One thread per text was tried too: it used the least computing time, but under heavy load
   questions asked one after another took hundreds of milliseconds each, against a few with
   sleeping threads. Preparing many passages, as an import does, runs one text per core at once,
-  which made 40 long pages several times quicker to prepare on a busy Mac. The timings behind this
-  are in the pull request that made the change.
+  up to the eight it prepares in each step, which made 40 long pages several times quicker to
+  prepare on a busy Mac. The timings behind this are in the pull request that made the change.
 - **The score stays at the boundary.** A score is converted into "higher is better" where it is
   made, so every later step can rely on that. (Decisions 0017 and 0024.)
 

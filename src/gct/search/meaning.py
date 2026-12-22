@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from functools import cache
+from itertools import batched
 from pathlib import Path
 from typing import Protocol
 
@@ -18,6 +19,7 @@ class Embeds(Protocol):
 
 
 ModelLoader = Callable[[], Embeds]
+PASSAGES_PER_STEP = 8
 
 
 @cache
@@ -29,18 +31,24 @@ def load_model() -> Embeds:
     return _load(model.model_dir())
 
 
-def prepare(library: Library, class_id: str, embedder: Embeds) -> int:
+def prepare(
+    library: Library,
+    class_id: str,
+    embedder: Embeds,
+    stop: Callable[[], None] | None = None,
+) -> int:
     missing = library.unprepared_passages(class_id, model.NAME, model.DIMENSIONS)
-    if not missing:
-        return 0
-    vectors = embedder.embed([text for _, text in missing])
-    library.save_vectors(
-        model.NAME,
-        [
-            (passage_id, text, np.asarray(vector, dtype="<f4").tobytes())
-            for (passage_id, text), vector in zip(missing, vectors, strict=True)
-        ],
-    )
+    for step in batched(missing, PASSAGES_PER_STEP, strict=False):
+        vectors = embedder.embed([text for _, text in step])
+        library.save_vectors(
+            model.NAME,
+            [
+                (passage_id, text, np.asarray(vector, dtype="<f4").tobytes())
+                for (passage_id, text), vector in zip(step, vectors, strict=True)
+            ],
+        )
+        if stop is not None:
+            stop()
     return len(missing)
 
 

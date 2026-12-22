@@ -242,6 +242,27 @@ def test_an_import_with_the_model_missing_still_imports_and_the_first_question_p
     assert len(embedder.texts) == asked + 1, "only the question is embedded the second time"
 
 
+def test_preparing_cut_short_keeps_what_was_done_and_the_next_time_does_only_the_rest(library):
+    class BreaksOnTheSecondStep(Counting):
+        def embed(self, texts):
+            if self.texts:
+                raise model.ModelRunError("The search model did not run: it was cut short")
+            return super().embed(texts)
+
+    hydrology = library.create_class("Hydrology").id
+    pages = [f"Page {number} on base flow." for number in range(meaning.PASSAGES_PER_STEP * 2 + 1)]
+    units = [ParsedUnit(text, "notes.pdf", number) for number, text in enumerate(pages, start=1)]
+    library.save_document(hydrology, "notes.pdf", b"%PDF notes", len(pages), units)
+
+    with pytest.raises(model.ModelRunError):
+        meaning.prepare(library, hydrology, BreaksOnTheSecondStep())
+    again = Counting()
+    meaning.prepare(library, hydrology, again)
+
+    assert again.texts == pages[meaning.PASSAGES_PER_STEP :]
+    assert library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS) == []
+
+
 def test_the_first_question_prepares_only_its_own_class(library):
     history = course_class(library, "his-140")
     hydrology = course_class(library, "hyd-210")
