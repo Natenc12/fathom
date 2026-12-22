@@ -284,6 +284,112 @@ test("first question once written, each next written after an answer: Next waits
 	assert.deepEqual(withClass(view(arrived.workspace), "waiting"), []);
 });
 
+const aquifer: ReviewCard = { ...first, id: 13, question: "Fill in the missing word: An _____ is rock that holds and moves water.", file: "groundwater-week-5.pptx", unit: "slide", pageOrSlide: 4 };
+
+function asked(cards: ReviewCard[], total: number): Workspace {
+	return run(
+		onReview.workspace,
+		{ kind: "review", message: { kind: "begin", className: given.hydrology } },
+		{ kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards, total, trouble: null } } },
+	).workspace;
+}
+
+function answered(from: Workspace, card: ReviewCard): Workspace {
+	return run(from, { kind: "review", message: { kind: "answer", answer: "groundwater" } }, { kind: "review", message: { kind: "graded", ticket: 1, view: result(card, "remembered", 3) } }).workspace;
+}
+
+function deleting(from: Workspace): { waiting: Workspace; id: number } {
+	assert.ok(given.library.shown === "classes");
+	const file = given.library.classes.flatMap((each) => each.files).find((each) => each.filename === first.file);
+	assert.ok(file);
+	const waiting = run(from, { kind: "remove", target: { kind: "file", className: given.hydrology, id: file.id, filename: file.filename } }).workspace;
+	return { waiting, id: waiting.ticket };
+}
+
+function fileDeleted(from: Workspace): Workspace {
+	const { waiting, id } = deleting(from);
+	return run(waiting, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
+}
+
+function onScreen(now: Workspace): { count: string; question: string } {
+	const screen = only(withClass(view(now), "review-session"));
+	return { count: texts(only(withClass(screen, "r-count"))), question: texts(only(nodes(screen, (each) => each.tag === "h3"))) };
+}
+
+test("deleting a file takes its unanswered questions out of the review: it goes on with the next one, or closes when no other is waiting", () => {
+	const typing = run(asked([first, second, aquifer], 4), { kind: "review", message: { kind: "typed", answer: "ground" } }).workspace;
+	const next = fileDeleted(typing);
+	assert.deepEqual(onScreen(next), { count: "1 of 2", question: aquifer.question });
+	assert.equal(texts(only(nodes(view(next), (each) => each.attrs["name"] === "answer"))), "");
+	assert.deepEqual(run(next, { kind: "review", message: { kind: "answer", answer: null } }).requests, [{ call: "checkReview", className: given.hydrology, question: aquifer.id, answer: null, ticket: 1 }]);
+
+	const later = fileDeleted(run(asked([aquifer, first], 2), { kind: "review", message: { kind: "typed", answer: "aqui" } }).workspace);
+	assert.deepEqual(onScreen(later), { count: "1 of 1", question: aquifer.question });
+	assert.equal(texts(only(nodes(view(later), (each) => each.attrs["name"] === "answer"))), "aqui");
+
+	const none = fileDeleted(asked([first, second], 4));
+	assert.equal(none.review.session, undefined);
+	button(view(none), "Start review");
+});
+
+test("a review keeps a file's questions until the time to undo is over, after Undo or a deletion that failed, and when the file of that name was deleted from another class", () => {
+	const asking = asked([first, aquifer], 2);
+	const { waiting, id } = deleting(asking);
+	assert.equal(waiting.review, asking.review);
+	assert.equal(run(waiting, { kind: "undo" }, { kind: "expired", id }).workspace.review, asking.review);
+	assert.equal(run(waiting, { kind: "expired", id }, { kind: "removed", id, view: { shown: "problem", message: "The library is busy." } }).workspace.review, asking.review);
+	const elsewhere = run(asking, { kind: "remove", target: { kind: "file", className: given.cellBiology, id: "another", filename: first.file } }).workspace;
+	assert.equal(run(elsewhere, { kind: "expired", id: elsewhere.ticket }, { kind: "removed", id: elsewhere.ticket, view: { shown: "done" } }).workspace.review, asking.review);
+});
+
+test("a graded question stays when its file is deleted, with its result, and Next goes to a question from another file, writing one if there is none", () => {
+	const graded = fileDeleted(answered(asked([first, second, aquifer], 3), first));
+	assert.deepEqual(onScreen(graded), { count: "1 of 2", question: first.question });
+	assert.match(texts(only(withClass(view(graded), "feedback"))), /^Remembered/);
+	const next = run(graded, clicked(button(view(graded), "Next question"))).workspace;
+	assert.deepEqual(onScreen(next), { count: "2 of 2", question: aquifer.question });
+	assert.deepEqual(next.review.session?.results, ["remembered"]);
+
+	const last = fileDeleted(answered(asked([first, second], 2), first));
+	const done = run(last, clicked(button(view(last), "See how it went"))).workspace;
+	assert.match(texts(only(withClass(view(done), "done"))), /^Done for today1 remembered\./);
+
+	const more = fileDeleted(answered(asked([first, second], 3), first));
+	const writing = run(more, clicked(button(view(more), "Next question")));
+	assert.deepEqual(writing.requests, [{ call: "moreReview", className: given.hydrology, ticket: 1 }]);
+	assert.equal(texts(only(withClass(view(writing.workspace), "waiting"))), "Writing the next question…");
+	const written = run(writing.workspace, { kind: "review", message: { kind: "more", ticket: 1, view: { shown: "more", className: given.hydrology, card: aquifer, trouble: null } } }).workspace;
+	assert.deepEqual(onScreen(written), { count: "2 of 2", question: aquifer.question });
+});
+
+test("a question being checked when its file is deleted still shows its result, and goes to the next question if it can no longer be checked", () => {
+	const checking = fileDeleted(run(asked([first, aquifer], 2), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace);
+	assert.equal(texts(only(nodes(view(checking), (each) => each.tag === "button" && each.attrs["type"] === "submit"))), "Checking…");
+	assert.deepEqual(onScreen(checking), { count: "1 of 2", question: first.question });
+	const graded = run(checking, { kind: "review", message: { kind: "graded", ticket: 1, view: result(first, "remembered", 3) } }).workspace;
+	assert.match(texts(only(withClass(view(graded), "feedback"))), /^Remembered/);
+
+	const refused: Message = { kind: "review", message: { kind: "graded", ticket: 1, view: { shown: "problem", message: "That review question is not in this class; it may have been deleted." } } };
+	const next = run(checking, refused).workspace;
+	assert.deepEqual(onScreen(next), { count: "1 of 1", question: aquifer.question });
+	assert.deepEqual(withClass(view(next), "trouble"), []);
+	const only1 = fileDeleted(run(asked([first], 1), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace);
+	assert.equal(run(only1, refused).workspace.review.session, undefined);
+});
+
+test("a question still being written when a file is deleted is asked when it arrives, and one from that file that arrived before is not", () => {
+	const { workspace, more } = afterFirstAnswer();
+	const arrives = (card: ReviewCard): Message => ({ kind: "review", message: { kind: "more", ticket: more, view: { shown: "more", className: given.hydrology, card, trouble: null } } });
+	const pressed = run(workspace, clicked(button(view(workspace), "Next")));
+	assert.deepEqual(pressed.requests, []);
+	const waiting = fileDeleted(pressed.workspace);
+	assert.equal(texts(only(withClass(view(waiting), "waiting"))), "Writing the next question…");
+	assert.deepEqual(onScreen(run(waiting, arrives(aquifer)).workspace), { count: "2 of 2", question: aquifer.question });
+
+	const gone = fileDeleted(run(workspace, arrives(second)).workspace);
+	assert.equal(texts(button(view(gone), "See how it went")), "See how it went↵");
+});
+
 test("a question that cannot be written ends the review early with the reason, whether the student is waiting or not", () => {
 	const { workspace, more } = afterFirstAnswer();
 	const none: ReviewMoreView = { shown: "more", className: given.hydrology, card: null, trouble: "the passage holds nothing worth asking" };

@@ -41,7 +41,7 @@ import type {
 	Unit,
 } from "./contract.ts";
 import { rank } from "./palette.ts";
-import { busy, noReview, updateReview } from "./review.ts";
+import { busy, noReview, updateReview, withoutFile } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
 
@@ -1064,6 +1064,7 @@ function without(now: Workspace, target: Target): Workspace {
 				classes?.shown === "classes"
 					? { ...classes, classes: classes.classes.map((each) => (each.name === target.className ? { ...each, files: each.files.filter((file) => file.id !== target.id) } : each)) }
 					: classes,
+			review: withoutFile(now.review, target.className, target.filename),
 		};
 	}
 	const lost = `${target.className}\u0000${String(target.conversation)}\u0000`;

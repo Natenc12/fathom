@@ -720,6 +720,24 @@ test("quiz answer box (goal): the next question, one still being written when Ne
 	assert.equal(answerBox(held.root)?.value, "");
 });
 
+test("quiz answer box: deleting the file a question came from opens the next question with an empty box, and deleting another file keeps the typed answer", () => {
+	const otherFile: ReviewCard = { ...quickFlowQuestion, file: "groundwater-week-5.pptx", unit: "slide" };
+	const open = quizAsking([baseFlowQuestion, otherFile]);
+	const fileDeleted = (filename: string): void => {
+		open.dispatch({ kind: "remove", target: { kind: "file", className: given.hydrology, id: filename, filename } });
+		const id = open.sent.flatMap((each) => (each.call === "hold" ? [each.id] : [])).at(-1);
+		assert.ok(id !== undefined);
+		open.dispatch({ kind: "expired", id });
+		open.dispatch({ kind: "removed", id, view: { shown: "done" } });
+	};
+	typeAnswer(open.root, "groundwater");
+	fileDeleted("reading-list.pdf");
+	assert.equal(answerBox(open.root)?.value, "groundwater");
+	fileDeleted(baseFlowQuestion.file);
+	assert.equal(open.root.querySelector("h3")?.textContent, otherFile.question);
+	assert.equal(answerBox(open.root)?.value, "");
+});
+
 test("quiz answer box (goal): keeping a typed answer does not redraw the page on each key, so the box being typed in is never swapped for a new one", () => {
 	const open = quizAsking([baseFlowQuestion]);
 	const box = answerBox(open.root);
