@@ -1432,14 +1432,17 @@ function mapScreen(now: Workspace, className: string): Node {
 	);
 }
 
+function isCaughtUp(info: ReviewClass): boolean {
+	return info.due === 0 && info.topics.some((topic) => topic.questions > 0);
+}
+
 function reviewStart(now: Workspace, className: string): Node {
 	const info = now.review.overviews[className];
 	const files = filesOf(now, className).length;
 	if (info === undefined) {
 		return h("div", { class: "column wide" }, now.review.overviewProblem === undefined ? status("working", "Opening Review…") : status("trouble", now.review.overviewProblem));
 	}
-	const asked = info.topics.reduce((sum, topic) => sum + topic.questions, 0);
-	const caughtUp = info.due === 0 && asked > 0;
+	const caughtUp = isCaughtUp(info);
 	const heading = info.due > 0 ? "Today\u2019s review" : caughtUp ? "All caught up" : "Review";
 	const line =
 		files === 0
@@ -1543,16 +1546,17 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 	const info = now.review.overviews[session.className];
 	const back = total - good;
 	const empty = total === 0;
+	const caughtUp = empty && session.topic === undefined && session.message === undefined && info !== undefined && isCaughtUp(info);
 	const summary = empty
 		? session.topic !== undefined
 			? `Nothing on ${session.topic.title} is due today, and no new question could be written from its pages.`
-			: sentence(session.message ?? "There is nothing to review in this class yet.")
+			: sentence(caughtUp ? nextLine(info) : (session.message ?? "There is nothing to review in this class yet."))
 		: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`}${session.message === undefined ? "" : ` ${sentence(session.message)}`}`;
 	return h(
 		"div",
 		{ class: "done", "data-enter": `done-${String(session.ticket)}` },
 		reviewRing(session.results, total, [icon("check", 18)]),
-		h("h2", {}, empty ? "Nothing to review yet" : "Done for today"),
+		h("h2", {}, caughtUp ? "All caught up" : empty ? "Nothing to review yet" : "Done for today"),
 		h("p", { class: "muted" }, summary),
 		h(
 			"div",
