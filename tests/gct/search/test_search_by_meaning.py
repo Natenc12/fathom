@@ -35,14 +35,8 @@ QUESTIONS = [
     *load_questions(SYNTHETIC / "questions.jsonl"),
     *load_questions(SYNTHETIC / "search_questions.jsonl"),
 ]
-MISSING = (
-    "Search by meaning is off because the search model is not installed, so keyword search was "
-    "used. To turn it on, run: uv run python -m gct.search.model"
-)
-FAILED_CHECK = (
-    "Search by meaning is off because the search model failed its check, so keyword search was "
-    "used. To turn it on, run: uv run python -m gct.search.model"
-)
+MISSING = "This answer used keyword search only, because the search model is not installed."
+FAILED_CHECK = "This answer used keyword search only, because the search model failed its check."
 
 
 class Counting:
@@ -202,8 +196,9 @@ def test_a_model_that_does_not_run_falls_back_with_its_own_line(library):
 
     found = find(library, history, "Who founded the League?", load_model=Broken)
 
-    assert found.notice == (
-        "Search by meaning is off because the search model did not run, so keyword search was used."
+    assert (
+        found.notice
+        == "This answer used keyword search only, because the search model did not run."
     )
     assert found.passages == keyword.search(library, history, "Who founded the League?")
 
@@ -388,9 +383,7 @@ def test_needs_the_model_a_library_from_before_282_is_searchable_by_meaning_afte
         assert upgraded.check() == []
 
 
-DID_NOT_RUN = (
-    "Search by meaning is off because the search model did not run, so keyword search was used."
-)
+DID_NOT_RUN = "This answer used keyword search only, because the search model did not run."
 LEAGUE = "How often did the League council meet?"
 
 
@@ -449,8 +442,7 @@ def test_a_stored_vector_of_the_wrong_length_is_made_again_not_a_crash(library):
 
 
 NOT_PREPARED = (
-    "Search by meaning is off because this class's files could not be prepared for it, so keyword "
-    "search was used."
+    "This answer used keyword search only, because this class's files could not be prepared for it."
 )
 
 

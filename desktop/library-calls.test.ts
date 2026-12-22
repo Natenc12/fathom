@@ -71,7 +71,7 @@ const shownClasses = {
 };
 
 const keywordOnly =
-	"Search by meaning is off because the search model is not installed, so keyword search was used. To turn it on, run: uv run python -m gct.search.model";
+	"This answer used keyword search only, because the search model is not installed.";
 const standIn = "the free stand-in model (standin-quoted-sentence-v1), which does not really read";
 const baseFlowPassage = "05e0f7aa5da581dd9b27dc987e682ae5c019645ee23bcbaaa1b9bb16ff308f9f";
 const runoffTopic = { file: "watershed-notes.pdf", firstPage: 9, lastPage: 12 };
@@ -132,7 +132,7 @@ test("making a class writes it and a fresh list to the helper together, and answ
 
 test("a list the helper cannot give is an empty list for a new user, and the helper's own words for someone with a library", async () => {
 	const missing =
-		"There is no library at /Users/someone/tutor.sqlite3. Check the path, or make a new library with:\n  tutor add-class --library '/Users/someone/tutor.sqlite3' CLASS";
+		"There is no library at /Users/someone/tutor.sqlite3. Make a class to start a new one.";
 	const refused: Outcome = { reply: { ok: false, result: null, error: missing } };
 
 	const forNewUser = await new LibraryCalls(new StandInHelper(refused), () => true).listClasses();
@@ -249,7 +249,7 @@ test("an import with a refused file comes back done with each file's outcome, no
 
 test("an import into a class the library cannot find comes back with the helper's own words", async () => {
 	const helper = new StandInHelper();
-	const refusal = "There is no class called 'Geology' in this library. Its classes are: Hydrology.";
+	const refusal = "The class Geology no longer exists. It may have been renamed or deleted.";
 
 	const imported = new LibraryCalls(helper).importFiles("Geology", ["/a.pdf"], () => undefined);
 	await settled();
@@ -1227,7 +1227,7 @@ test("the course map turns the helper's topics and links into what the window sh
 	const gone = calls.courseMap("Rivers");
 	helper.answer(0, true, map);
 	helper.answer(1, true, { ...map, files: [{ ...map.files[0], topics: [{ ...topic, pages_cited: "1" }] }] });
-	helper.answer(2, false, undefined, "There is no class called Rivers.");
+	helper.answer(2, false, undefined, "The class Rivers no longer exists. It may have been renamed or deleted.");
 
 	assert.deepEqual(helper.sent[0]?.fields, { op: "map", class: "Hydrology" });
 	assert.deepEqual(await good, {
@@ -1244,7 +1244,7 @@ test("the course map turns the helper's topics and links into what the window sh
 		links: [{ from: "0-0", to: "1-0", page: 2 }],
 	});
 	assert.deepEqual(await noPages, { shown: "problem", message: unfinished });
-	assert.deepEqual(await gone, { shown: "problem", message: "There is no class called Rivers." });
+	assert.deepEqual(await gone, { shown: "problem", message: "The class Rivers no longer exists. It may have been renamed or deleted." });
 });
 
 test("page pictures for a topic come back as WebP data the window can draw, and a picture that is not base64 WebP data is refused", async () => {

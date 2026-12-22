@@ -586,7 +586,11 @@ export function wantsWords(now: Workspace, heard: Heard): boolean {
 
 export function cannotAsk(now: Workspace, className: string): boolean {
 	const talk = talkOf(now, className);
-	return now.asking !== undefined || talk.opening !== undefined || talk.failed !== undefined;
+	return now.asking !== undefined || talk.opening !== undefined || talk.failed !== undefined || noFiles(now, className);
+}
+
+export function noFiles(now: Workspace, className: string): boolean {
+	return now.classes?.shown === "classes" && now.classes.classes.some((each) => each.name === className) && filesOf(now, className).length === 0;
 }
 
 function withProgress(steps: ImportStep[], progress: ImportStep): ImportStep[] {

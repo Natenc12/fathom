@@ -41,6 +41,7 @@ from gct.library.store import (
     UnknownPassageError,
 )
 from gct.providers.base import Generation
+from gct.providers.claude import PART_MISSING, ClaudeNotInstalledError
 from gct.review import session
 from gct.review.check import Unchecked
 from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
@@ -319,7 +320,9 @@ class Helper:
         try:
             with cli._pdf_reader_quiet():
                 return run(request, notices)
-        except (cli._Stop, LibraryError) as exc:
+        except cli._Stop as exc:
+            return _Reply(ok=False, error=exc.window)
+        except LibraryError as exc:
             return _Reply(ok=False, error=str(exc))
 
     def _operations(self) -> dict[str, Callable[[_Request, io.StringIO], _Reply]]:
@@ -419,7 +422,7 @@ class Helper:
             except Exception:
                 if model.failure is None:
                     raise
-                return _Reply(ok=False, error=str(model.failure))
+                return _Reply(ok=False, error=_said(model.failure))
         return _Reply(
             result={
                 "class": target.name,
@@ -450,7 +453,7 @@ class Helper:
             except Exception:
                 if model.failure is None:
                     raise
-                return _Reply(ok=False, error=str(model.failure))
+                return _Reply(ok=False, error=_said(model.failure))
         return _Reply(
             result={
                 "class": target.name,
@@ -476,7 +479,7 @@ class Helper:
             except Exception:
                 if model.failure is None:
                     raise
-                return _Reply(ok=False, error=str(model.failure))
+                return _Reply(ok=False, error=_said(model.failure))
             asked = library.review_question(target.id, number)
         if isinstance(result, Unchecked):
             return _Reply(
@@ -519,7 +522,7 @@ class Helper:
             except Exception:
                 if model.failure is None:
                     raise
-                return _Reply(ok=False, error=str(model.failure))
+                return _Reply(ok=False, error=_said(model.failure))
         if added.trouble is not None:
             return _Reply(
                 ok=False,
@@ -627,7 +630,13 @@ class Helper:
         length = None
         try:
             imported, message, length = cli._import_one(
-                library, target, path, read=read, missing=_no_chosen_file, stop=check
+                library,
+                target,
+                path,
+                read=read,
+                missing=_no_chosen_file,
+                stop=check,
+                incomplete=_cannot_open,
             )
         except _StoppedReading:
             imported, message = False, STOPPED_READING
@@ -658,7 +667,7 @@ class Helper:
             match result:
                 case Failed():
                     printed = io.StringIO()
-                    cli._print_failure(asked, result, model, printed)
+                    cli._print_failure(asked, result, model, printed, said=_said, notice=str)
                     return _Reply(ok=False, error=printed.getvalue().strip())
                 case Grounded() | Partial() | Refusal() | IntegrityFlagged():
                     pass
@@ -703,7 +712,7 @@ class Helper:
             )
             if isinstance(asked.result, Failed):
                 printed = io.StringIO()
-                cli._print_failure(asked, asked.result, model, printed)
+                cli._print_failure(asked, asked.result, model, printed, said=_said, notice=str)
                 return _Reply(ok=False, error=printed.getvalue().strip())
             saved = example_exchange(
                 asked,
@@ -756,7 +765,10 @@ class Helper:
             generator=model,
         )
         if isinstance(judged, Failed):
-            return _Reply(ok=False, error=str(model.failure or judged.error.message))
+            failure = model.failure
+            return _Reply(
+                ok=False, error=judged.error.message if failure is None else _said(failure)
+            )
         return _Reply(result={"verdict": judged.verdict, "feedback": judged.feedback})
 
     def _guide(self, request: _Request, notices: io.StringIO) -> _Reply:
@@ -801,8 +813,9 @@ class Helper:
             )
             result = step.result
             if isinstance(result, Failed):
+                failure = model.failure
                 return _Reply(
-                    ok=False, error=model.failure and str(model.failure) or result.error.message
+                    ok=False, error=result.error.message if failure is None else _said(failure)
                 )
             shown: Message = {
                 "class": target.name,
@@ -1229,6 +1242,17 @@ def _card(each: ReviewQuestion) -> Message:
         "page_or_slide": each.page_or_slide,
         "passage_id": each.passage_id,
     }
+
+
+def _said(failure: Exception) -> str:
+    return PART_MISSING if isinstance(failure, ClaudeNotInstalledError) else str(failure)
+
+
+def _cannot_open(name: str) -> str:
+    return (
+        f"Fathom could not open {name} because part of Fathom is missing; the file itself is "
+        "fine. Build the app again, then add the file."
+    )
 
 
 def _no_chosen_file(file: Path) -> str:

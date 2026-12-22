@@ -26,8 +26,9 @@ keeps the best few, at most one per page. It always searches one class only.
 - **One passage per page.** Only the best passage from each page is kept, so one dense page cannot
   fill every slot.
 - **Missing model means keyword only, with a notice.** If the model is missing or fails its check,
-  the answer still comes, using keyword search alone, and the window shows a notice with the command
-  to fetch the model. The notice is never hidden.
+  the answer still comes, using keyword search alone, with a notice that says so. The Terminal
+  command adds the command that fetches the model; the window, which has no Terminal, does not. The
+  notice is never hidden.
 - **Retrieval is always scoped to one class.** A search never sees another class's passages.
 - **A question can be limited to picked files.** When the person picks files in the message box, only
   those files' passages are ranked, so the best few come from them alone; a file from another class is

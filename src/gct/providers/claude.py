@@ -57,6 +57,9 @@ MISSING_PROGRAM = (
     "The Claude program that comes with the Claude Agent SDK could not be found. In the project "
     "folder run `uv sync --extra claude --reinstall-package claude-agent-sdk`, then try again."
 )
+PART_MISSING = (
+    "Part of Fathom is missing, so it could not ask Claude. Build the app again, then try again."
+)
 NOT_SIGNED_IN = (
     "Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, "
     "sign in with /login, then try again."

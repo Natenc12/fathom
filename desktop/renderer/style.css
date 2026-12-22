@@ -1155,6 +1155,19 @@ kbd {
 	font-size: 11px;
 }
 
+.empty .empty-lead {
+	max-width: 22rem;
+	margin: 6px 0 12px;
+	color: var(--t2);
+	font-size: 12.5px;
+	line-height: 18px;
+}
+
+.empty .empty-drop {
+	margin-top: 6px;
+	font-size: 11px;
+}
+
 @keyframes pulse {
 	50% {
 		opacity: 0.35;

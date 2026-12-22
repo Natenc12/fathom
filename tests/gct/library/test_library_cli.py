@@ -32,7 +32,7 @@ from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.claude import INSTALL_HINT, NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
 from gct.sandbox import sandbox
-from gct.search.combined import Found
+from gct.search.combined import KEYWORD_ONLY, Found
 from gct.search.passages import class_passages
 
 HYDROLOGY_PAGES = [
@@ -463,8 +463,8 @@ def test_ask_says_plainly_when_nothing_in_the_files_matched(run, hydrology: Path
         "\n"
         "Nothing in your files for this class matched this question.\n"
         "\n"
-        "Search by meaning is off because the search model is not installed, so keyword search "
-        "was used. To turn it on, run: uv run python -m gct.search.model\n"
+        "This answer used keyword search only, because the search model is not installed. To "
+        "turn search by meaning on, run: uv run python -m gct.search.model\n"
         "\n"
         f"Conversation 1. To ask a follow-up: {follow_up(hydrology, 1)}\n",
         "",
@@ -493,7 +493,7 @@ def test_needs_the_model_a_question_of_only_filler_words_reaches_the_model_with_
     assert "(lecture-03.pdf, p.1)\n" + HYDROLOGY_PAGES[0] in prompt
     assert out.startswith("\nREFUSAL:")
     assert "Nothing in your files" not in out
-    assert "Search by meaning is off" not in out
+    assert KEYWORD_ONLY not in out
 
 
 def test_with_the_model_missing_a_question_of_only_filler_words_shows_the_fallback_line(
@@ -507,8 +507,8 @@ def test_with_the_model_missing_a_question_of_only_filler_words_shows_the_fallba
         "\n"
         "Nothing in your files for this class matched this question.\n"
         "\n"
-        "Search by meaning is off because the search model is not installed, so keyword search "
-        "was used. To turn it on, run: uv run python -m gct.search.model\n"
+        "This answer used keyword search only, because the search model is not installed. To "
+        "turn search by meaning on, run: uv run python -m gct.search.model\n"
         "\n"
         f"Conversation 1. To ask a follow-up: {follow_up(hydrology, 1)}\n",
         "",
@@ -524,7 +524,7 @@ def test_needs_the_model_an_uncovered_question_is_refused_with_no_fallback_line(
     assert code == 0
     assert out.startswith("\nREFUSAL:")
     assert "Nothing in your files" not in out
-    assert "Search by meaning is off" not in out
+    assert KEYWORD_ONLY not in out
 
 
 def test_ask_prints_what_a_partial_answer_leaves_out(run, hydrology: Path):

@@ -356,7 +356,7 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
     ]
 
 
-def test_a_failed_request_gets_the_terminals_message_and_the_helper_answers_the_next(
+def test_a_failed_request_gets_the_windows_words_and_the_helper_answers_the_next(
     start, course: tuple[Path, Path], tmp_path: Path
 ):
     pdf, _ = course
@@ -377,8 +377,11 @@ def test_a_failed_request_gets_the_terminals_message_and_the_helper_answers_the_
         files=["nope"],
     )[1]
     assert unknown_example["ok"] is False
-    assert unknown["error"] == err.strip()
-    assert unknown["error"] == (
+    assert (
+        unknown["error"]
+        == "The class Geology no longer exists. It may have been renamed or deleted."
+    )
+    assert err.strip() == (
         "There is no class called 'Geology' in this library. Its classes are: Hydrology."
     )
 
@@ -568,8 +571,7 @@ def in_process(place: cli._Place, generator: Callable[[], Generation]) -> Callab
 
 
 KEYWORD_ONLY_MISSING = (
-    "Search by meaning is off because the search model is not installed, so keyword search was "
-    "used. To turn it on, run: uv run python -m gct.search.model"
+    "This answer used keyword search only, because the search model is not installed."
 )
 HYDROLOGY_LISTED = [
     {
@@ -624,8 +626,11 @@ def test_signed_out_without_the_search_model_the_helper_adds_the_keyword_notice(
 
     assert code == 1
     assert failed["ok"] is False
-    assert failed["error"] == out.strip()
     assert failed["error"] == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING}"
+    assert out.strip() == (
+        f"ERROR: no answer.\n\n{NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING} To turn search by "
+        "meaning on, run: uv run python -m gct.search.model"
+    )
     assert without_identity(result(listed)["classes"]) == HYDROLOGY_LISTED
 
 
@@ -967,8 +972,7 @@ def test_a_passage_from_another_class_is_missing(tmp_path: Path):
     assert {key: unknown[key] for key in ("ok", "result", "error")} == {
         "ok": False,
         "result": {},
-        "error": "There is no class called 'Botany' in this library. Its classes are: Geology, "
-        "Hydrology.",
+        "error": "The class Botany no longer exists. It may have been renamed or deleted.",
     }
 
 

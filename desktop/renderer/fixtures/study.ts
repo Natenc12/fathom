@@ -156,7 +156,7 @@ export function answered(reply: SavedReply, conversation = 4): AskView {
 export const notSaved: AskView = {
 	shown: "unsaved",
 	className: hydrology,
-	notice: "Search by meaning is off, so keyword search was used.",
+	notice: "This answer used keyword search only, because the search model is not installed.",
 	reply: grounded,
 	message: "The answer could not be saved to your library. It is shown here, but it will not be kept.",
 };
@@ -164,7 +164,7 @@ export const notSaved: AskView = {
 export const askProblem: AskView = {
 	shown: "problem",
 	message:
-		"ERROR: no answer.\n\nClaude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.\n\nSearch by meaning is off because the search model is not installed, so keyword search was used. To turn it on, run: uv run python -m gct.search.model",
+		"ERROR: no answer.\n\nClaude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.\n\nThis answer used keyword search only, because the search model is not installed.",
 };
 
 export const page3: SourceView = {
@@ -325,7 +325,7 @@ export const cellBiologyConversation1: ConversationView = {
 
 export const noConversation: ConversationView = {
 	shown: "problem",
-	message: "There is no conversation 4 in Hydrology. See its conversations with:\n  uv run tutor conversations Hydrology",
+	message: "This chat is no longer in Hydrology. It may have been deleted or moved to another class.",
 };
 
 const sedimentPage2: Citation = {

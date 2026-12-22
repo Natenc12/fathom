@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
@@ -633,7 +633,8 @@ const modes: { mode: Mode; name: string; line: string; tile: IconName }[] = [
 
 function composer(now: Workspace, className: string): Node {
 	const trying = now.guides[className]?.step !== undefined;
-	const hints = trying || now.mode === "guide" ? [] : hintsFor(now, className);
+	const empty = noFiles(now, className);
+	const hints = trying || empty || now.mode === "guide" ? [] : hintsFor(now, className);
 	const suggestion = hints.length === 0 ? undefined : hints[now.hint % hints.length];
 	const blocked = cannotAsk(now, className);
 	const field = withBehaviour(
@@ -643,9 +644,10 @@ function composer(now: Workspace, className: string): Node {
 				name: "question",
 				rows: "1",
 				...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
-				placeholder: listeningNow(now) ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${className}`),
+				placeholder: empty ? `Add a file first, then ask about ${className}` : listeningNow(now) ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${className}`),
 				"aria-label": "Your question",
 				"data-grow": "true",
+				...(empty ? { disabled: "" } : {}),
 			},
 			now.draft,
 		),
@@ -890,7 +892,17 @@ function conversation(now: Workspace, className: string): Node {
 			h(
 				"div",
 				{ class: "column" },
-				empty && h("div", { class: "empty" }, h("span", { class: "empty-mark classed", style: `--swatch: ${colourOf(className)}`, "aria-hidden": "true" }), h("h2", {}, className), h("p", { class: "summary" }, holding(filesOf(now, className)))),
+				empty &&
+					h(
+						"div",
+						{ class: "empty" },
+						h("span", { class: "empty-mark classed", style: `--swatch: ${colourOf(className)}`, "aria-hidden": "true" }),
+						h("h2", {}, className),
+						h("p", { class: "summary" }, holding(filesOf(now, className))),
+						noFiles(now, className) && h("p", { class: "empty-lead" }, "Add the PDF and PowerPoint files for this class. Fathom answers only from them."),
+						noFiles(now, className) && press("Add files", { kind: "add" }, { class: "primary-small", ...(unfinished(now) ? { disabled: "" } : {}) }),
+						noFiles(now, className) && h("p", { class: "empty-drop" }, "or drop them anywhere on this window"),
+					),
 				h(
 					"ol",
 					{ class: "replies" },
