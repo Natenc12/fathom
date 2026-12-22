@@ -378,15 +378,16 @@ const tutor = {
 			picture: withPictures ? { src: pageSrc(file, Number(page)), width: 850, height: 1100, marks: [{ left: 0.1, top: 0.29, right: 0.9, bottom: 0.34 }] } : null,
 		});
 	},
-	pagePicture: (className: string, file: string, page: number) => {
-		log("pagePicture", className, file, page);
-		if (file === deckFile) {
+	pagePicture: (className: string, passageId: string, page: number) => {
+		log("pagePicture", className, passageId, page);
+		if (deckSources[passageId] !== undefined) {
 			return later(5, { shown: "picture", picture: { src: slideSrc(page), width: 1000, height: 750, marks: [] } });
 		}
+		const file = /^p-(.*)-\d+$/.exec(passageId)?.[1] ?? "";
 		return later(5, { shown: "picture", picture: { src: pageSrc(file, page), width: 850, height: 1100, marks: [] } });
 	},
-	openInPreview: (className: string, file: string, page: number) => {
-		log("openInPreview", className, file, page);
+	openInPreview: (className: string, passageId: string, page: number) => {
+		log("openInPreview", className, passageId, page);
 		return ready({ shown: "done" });
 	},
 	courseMap: (className: string) => {

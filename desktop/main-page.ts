@@ -270,14 +270,14 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isText(passageId)
 				? library.openSource(className, passageId)
 				: refused("Opening a source needs a class name and a passage ID."),
-		[channels.pagePicture]: (_event, className, file, page) =>
-			isText(className) && isText(file) && isPageNumber(page)
-				? library.pagePicture(className, file, page)
-				: refused("Showing a page picture needs a class name, a file name and a page number."),
-		[channels.openInPreview]: (_event, className, file, page) =>
-			isText(className) && isText(file) && isPageNumber(page)
-				? library.openInPreview(className, file, page)
-				: refused("Opening in Preview needs a class name, a file name and a page number."),
+		[channels.pagePicture]: (_event, className, passageId, page) =>
+			isText(className) && isText(passageId) && isPageNumber(page)
+				? library.pagePicture(className, passageId, page)
+				: refused("Showing a page picture needs a class name, a passage ID and a page number."),
+		[channels.openInPreview]: (_event, className, passageId, page) =>
+			isText(className) && isText(passageId) && isPageNumber(page)
+				? library.openInPreview(className, passageId, page)
+				: refused("Opening in Preview needs a class name, a passage ID and a page number."),
 		[channels.courseMap]: (_event, className) =>
 			isText(className) ? library.courseMap(className) : refused("Showing the course map needs a class name."),
 		[channels.thumbnails]: (_event, className, file, pages) =>

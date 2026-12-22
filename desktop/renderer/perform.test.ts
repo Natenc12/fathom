@@ -100,6 +100,16 @@ test("map (review): a thumbnails request reaches the bridge with its file and pa
 	assert.deepEqual(messages, [{ kind: "thumbed", view: trouble("thumbnails") }]);
 });
 
+test("source reader: Next page and Open in Preview reach the bridge with the open passage and page, and each reply comes back for that passage", async () => {
+	const at = { className: "Hydrology", passageId: "p1", page: 4 };
+	const drawn = await perform({ call: "drawPage", ...at });
+	assert.deepEqual(drawn.seen, [{ method: "pagePicture", args: ["Hydrology", "p1", 4] }]);
+	assert.deepEqual(drawn.messages, [{ kind: "drew", ...at, view: trouble("pagePicture") }]);
+	const opened = await perform({ call: "openInPreview", ...at });
+	assert.deepEqual(opened.seen, [{ method: "openInPreview", args: ["Hydrology", "p1", 4] }]);
+	assert.deepEqual(opened.messages, [{ kind: "previewed", ...at, view: trouble("openInPreview") }]);
+});
+
 test("worked example (review): Check sends the saved position to the bridge and the verdict comes back for the reply's index on screen", async () => {
 	const { seen, messages } = await perform({ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, at: 1, answer: "0.2 million" });
 	assert.deepEqual(seen, [{ method: "checkAnswer", args: ["Hydrology", 4, 2, "0.2 million"] }]);

@@ -419,7 +419,7 @@ test("source reader (AS-14): the cited words lead, the page picture follows with
 		await page.waitFor("document.querySelector('.source-body .reader-hint') !== null");
 		const calls = await page.evaluate<unknown[][]>("__harness.calls.filter((c) => c.call === 'pagePicture' || c.call === 'openInPreview').map((c) => [c.call, ...c.args])");
 		assert.deepEqual(calls.map((each) => each[0]), ["pagePicture", "openInPreview"]);
-		assert.deepEqual(calls[1]?.slice(2), [opened.title, cited + 1]);
+		assert.deepEqual(calls[1]?.slice(2), [`p-${opened.title}-${String(cited)}`, cited + 1]);
 		const hint = await page.evaluate<{ text: string; after: string }>("({ text: document.querySelector('.reader-hint').textContent, after: document.querySelector('.reader-hint').previousElementSibling.className })");
 		assert.deepEqual(hint, { text: `Opened in Preview. Go to page ${String(cited + 1)}.`, after: "pager" });
 	}),

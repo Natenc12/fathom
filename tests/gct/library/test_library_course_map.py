@@ -20,6 +20,7 @@ from PIL import Image
 from reportlab.pdfgen import canvas
 
 from gct.grounder.answer import GrounderState
+from gct.ingest.parse import ParsedUnit
 from gct.library import cli, course_map
 from gct.library.course_map import CourseMap, MapFile, MapPage
 from gct.library.helper import Helper
@@ -346,6 +347,13 @@ def ask(
         )
 
 
+def passage_on(library: Path, filename: str, page: int) -> str:
+    with Library(library) as opened:
+        [found] = opened.list_classes()
+        [document] = [d for d in opened.list_documents(found.id) if d.filename == filename]
+        return opened.page_passages(found.id)[document.id][page]
+
+
 def mapped(helper: Callable[..., Reply]) -> dict[str, object]:
     reply = helper("map", **{"class": "Hydrology"})
     assert reply["ok"] is True, reply["error"]
@@ -544,7 +552,8 @@ def test_numbered_files_come_in_natural_order_not_text_order(
 def test_a_whole_page_picture_comes_with_no_marks_for_any_page_of_the_file(
     helper: Callable[..., Reply], hydrology: Path
 ):
-    reply = helper("page-picture", **{"class": "Hydrology"}, file="1-infiltration.pdf", page=2)
+    cited = passage_on(hydrology, "1-infiltration.pdf", 1)
+    reply = helper("page-picture", **{"class": "Hydrology"}, passage=cited, page=2)
 
     assert reply["ok"] is True, reply["error"]
     result = reply["result"]
@@ -561,7 +570,8 @@ def test_a_whole_page_picture_comes_with_no_marks_for_any_page_of_the_file(
 def test_a_page_picture_for_a_page_the_file_lacks_is_refused_calmly(
     helper: Callable[..., Reply], hydrology: Path
 ):
-    reply = helper("page-picture", **{"class": "Hydrology"}, file="1-infiltration.pdf", page=99)
+    cited = passage_on(hydrology, "1-infiltration.pdf", 1)
+    reply = helper("page-picture", **{"class": "Hydrology"}, passage=cited, page=99)
 
     assert reply["ok"] is False
     assert reply["error"] == "That page could not be drawn."
@@ -570,7 +580,8 @@ def test_a_page_picture_for_a_page_the_file_lacks_is_refused_calmly(
 def test_open_in_preview_hands_over_a_read_only_copy_of_the_whole_original_pdf(
     helper: Callable[..., Reply], hydrology: Path, opened: list[Opened]
 ):
-    reply = helper("preview", **{"class": "Hydrology"}, file="1-infiltration.pdf", page=3)
+    cited = passage_on(hydrology, "1-infiltration.pdf", 1)
+    reply = helper("preview", **{"class": "Hydrology"}, passage=cited, page=3)
 
     assert reply["ok"] is True, reply["error"]
     assert [(each.name, each.in_preview, each.writable) for each in opened] == [
@@ -579,13 +590,68 @@ def test_open_in_preview_hands_over_a_read_only_copy_of_the_whole_original_pdf(
     assert opened[0].data == (hydrology.parent / "1-infiltration.pdf").read_bytes()
 
 
-def test_open_in_preview_for_a_file_not_in_the_class_is_refused(
+def test_open_in_preview_for_a_passage_not_in_the_class_is_refused(
     helper: Callable[..., Reply], hydrology: Path, opened: list[Opened]
 ):
-    reply = helper("preview", **{"class": "Hydrology"}, file="nope.pdf", page=1)
+    reply = helper("preview", **{"class": "Hydrology"}, passage="nope", page=1)
 
     assert reply["ok"] is False
+    assert reply["error"] == "That passage is not in this class; it may have been deleted."
     assert opened == []
+
+
+def shows_the_file(
+    helper: Callable[..., Reply], opened: list[Opened], class_name: str, passage: str, file: Path
+) -> None:
+    here = {"class": class_name, "passage": passage}
+    source = helper("source", **here)["result"]
+    assert isinstance(source, dict)
+    drawn = helper("page-picture", **here, page=source["page_or_slide"])
+    preview = helper("preview", **here, page=1)
+
+    assert drawn["ok"] is True, drawn["error"]
+    assert isinstance(drawn["result"], dict)
+    assert drawn["result"]["picture"]["data"] == source["picture"]["data"]
+    assert preview["ok"] is True, preview["error"]
+    assert (opened[-1].name, opened[-1].data) == (source["file"], file.read_bytes())
+
+
+def test_page_pictures_and_preview_come_from_the_cited_file_when_two_share_its_name(
+    helper: Callable[..., Reply], tmp_path: Path, opened: list[Opened]
+):
+    assert helper("add-class", name="Hydrology")["ok"] is True
+    cited: list[tuple[str, Path]] = []
+    with Library(tmp_path / "map.sqlite3") as library:
+        [hydro] = library.list_classes()
+        for name, texts in [("old", INFILTRATION[:2]), ("new", INFILTRATION[3:])]:
+            file = write_pdf(tmp_path / f"{name}.pdf", texts)
+            units = [ParsedUnit(text, "syllabus.pdf", n) for n, text in enumerate(texts, 1)]
+            saved = library.save_document(
+                hydro.id, "syllabus.pdf", file.read_bytes(), len(texts), units
+            ).document
+            cited.append((library.page_passages(hydro.id)[saved.id][1], file))
+
+    for passage, file in cited:
+        shows_the_file(helper, opened, "Hydrology", passage, file)
+    newest, _ = cited[1]
+    last = helper("page-picture", **{"class": "Hydrology"}, passage=newest, page=3)
+    assert last["ok"] is True, last["error"]
+
+
+def test_a_moved_chats_page_pictures_and_preview_come_from_the_file_it_cites(
+    helper: Callable[..., Reply], hydrology: Path, tmp_path: Path, opened: list[Opened]
+):
+    ask(hydrology, [("1-infiltration.pdf", 2)], "How does capacity decay?")
+    cited = passage_on(hydrology, "1-infiltration.pdf", 2)
+    assert helper("add-class", name="Geology")["ok"] is True
+    assert helper("move-conversation", **{"class": "Hydrology"}, number=1, to="Geology")["ok"]
+
+    shows_the_file(helper, opened, "Geology", cited, tmp_path / "1-infiltration.pdf")
+
+    (tmp_path / "geology").mkdir()
+    own = write_pdf(tmp_path / "geology" / "1-infiltration.pdf", RUNOFF)
+    assert helper("import", **{"class": "Geology"}, files=[str(own)])["ok"] is True
+    shows_the_file(helper, opened, "Geology", cited, tmp_path / "1-infiltration.pdf")
 
 
 def test_the_mac_opener_that_exits_with_a_failure_is_reported_so_the_reader_can_say_so(
@@ -628,8 +694,11 @@ def test_a_file_the_mac_will_not_open_is_reported_and_only_a_pdf_is_said_to_need
     assert helper("add-class", name="Hydrology")["ok"] is True
     assert helper("import", **{"class": "Hydrology"}, files=[str(slides), str(notes)])["ok"]
 
-    deck_reply = helper("preview", **{"class": "Hydrology"}, file="refused-slides.pptx", page=1)
-    pdf_reply = helper("preview", **{"class": "Hydrology"}, file="refused-notes.pdf", page=1)
+    library = tmp_path / "map.sqlite3"
+    deck_cited = passage_on(library, "refused-slides.pptx", 1)
+    pdf_cited = passage_on(library, "refused-notes.pdf", 1)
+    deck_reply = helper("preview", **{"class": "Hydrology"}, passage=deck_cited, page=1)
+    pdf_reply = helper("preview", **{"class": "Hydrology"}, passage=pdf_cited, page=1)
 
     assert (deck_reply["ok"], deck_reply["error"]) == (False, "The file could not be opened.")
     assert (pdf_reply["ok"], pdf_reply["error"]) == (

@@ -484,8 +484,8 @@ test("the preload gives the page only the forty-two named calls, each on its own
 	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", []);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
-	await bridge["pagePicture"]?.("Hydrology", "watershed-notes.pdf", 4);
-	await bridge["openInPreview"]?.("Hydrology", "watershed-notes.pdf", 3);
+	await bridge["pagePicture"]?.("Hydrology", baseFlowPassage, 4);
+	await bridge["openInPreview"]?.("Hydrology", baseFlowPassage, 3);
 	await bridge["courseMap"]?.("Hydrology");
 	await bridge["thumbnails"]?.("Hydrology", "watershed-notes.pdf", [3, 4]);
 	await bridge["reviewOverview"]?.();
@@ -525,8 +525,8 @@ test("the preload gives the page only the forty-two named calls, each on its own
 		["tutor:guide", "Hydrology", "What is base flow?", "next", []],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
-		["tutor:page-picture", "Hydrology", "watershed-notes.pdf", 4],
-		["tutor:open-in-preview", "Hydrology", "watershed-notes.pdf", 3],
+		["tutor:page-picture", "Hydrology", baseFlowPassage, 4],
+		["tutor:open-in-preview", "Hydrology", baseFlowPassage, 3],
 		["tutor:course-map", "Hydrology"],
 		["tutor:thumbnails", "Hydrology", "watershed-notes.pdf", [3, 4]],
 		["tutor:review-overview"],
@@ -1014,17 +1014,17 @@ test("stepping the reader asks the helper for one page's picture, with no marks,
 	const calls = new LibraryCalls(helper);
 	const picture = { mime: "image/webp", width: 1000, height: 1294, data: "UklGRhoAAABXRUJQ", marks: [] };
 
-	const drawn = calls.pagePicture("Hydrology", "hydrology-notes.pdf", 4);
-	const opened = calls.openInPreview("Hydrology", "hydrology-notes.pdf", 3);
-	const refused = calls.pagePicture("Hydrology", "hydrology-notes.pdf", 99);
+	const drawn = calls.pagePicture("Hydrology", baseFlowPassage, 4);
+	const opened = calls.openInPreview("Hydrology", baseFlowPassage, 3);
+	const refused = calls.pagePicture("Hydrology", baseFlowPassage, 99);
 	helper.answer(0, true, { class: "Hydrology", file: "hydrology-notes.pdf", page_or_slide: 4, picture });
 	helper.answer(1, true, { class: "Hydrology", file: "hydrology-notes.pdf", page_or_slide: 3 });
 	helper.answer(2, false, {}, "That page could not be drawn.");
 
 	assert.deepEqual(helper.sent.map((each) => each.fields), [
-		{ op: "page-picture", class: "Hydrology", file: "hydrology-notes.pdf", page: 4 },
-		{ op: "preview", class: "Hydrology", file: "hydrology-notes.pdf", page: 3 },
-		{ op: "page-picture", class: "Hydrology", file: "hydrology-notes.pdf", page: 99 },
+		{ op: "page-picture", class: "Hydrology", passage: baseFlowPassage, page: 4 },
+		{ op: "preview", class: "Hydrology", passage: baseFlowPassage, page: 3 },
+		{ op: "page-picture", class: "Hydrology", passage: baseFlowPassage, page: 99 },
 	]);
 	assert.deepEqual(await drawn, {
 		shown: "picture",
@@ -1144,8 +1144,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.guide]: ["Hydrology", "What is base flow?", "next", []],
 		[channels.showConversation]: ["Hydrology", 1],
 		[channels.openSource]: ["Hydrology", baseFlowPassage],
-		[channels.pagePicture]: ["Hydrology", "watershed-notes.pdf", 4],
-		[channels.openInPreview]: ["Hydrology", "watershed-notes.pdf", 3],
+		[channels.pagePicture]: ["Hydrology", baseFlowPassage, 4],
+		[channels.openInPreview]: ["Hydrology", baseFlowPassage, 3],
 		[channels.courseMap]: ["Hydrology"],
 		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, 4]],
 		[channels.reviewOverview]: [],
@@ -1180,7 +1180,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.guide]: ["Hydrology", "What is base flow?", "gentle", "next", []],
 		[channels.showConversation]: ["Hydrology", 1.5],
 		[channels.openSource]: ["Hydrology", 7],
-		[channels.pagePicture]: ["Hydrology", "watershed-notes.pdf", 0],
+		[channels.pagePicture]: ["Hydrology", baseFlowPassage, 0],
 		[channels.openInPreview]: ["Hydrology", 7, 3],
 		[channels.courseMap]: [null],
 		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, "4"]],
@@ -1246,8 +1246,8 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "guide", class: "Hydrology", question: "What is base flow?", move: "next", turns: [] },
 			{ op: "show", class: "Hydrology", number: 1 },
 			{ op: "source", class: "Hydrology", passage: baseFlowPassage },
-			{ op: "page-picture", class: "Hydrology", file: "watershed-notes.pdf", page: 4 },
-			{ op: "preview", class: "Hydrology", file: "watershed-notes.pdf", page: 3 },
+			{ op: "page-picture", class: "Hydrology", passage: baseFlowPassage, page: 4 },
+			{ op: "preview", class: "Hydrology", passage: baseFlowPassage, page: 3 },
 			{ op: "map", class: "Hydrology" },
 			{ op: "thumbnails", class: "Hydrology", file: "watershed-notes.pdf", pages: [3, 4] },
 			{ op: "review" },
