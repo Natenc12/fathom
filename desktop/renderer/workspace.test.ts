@@ -220,7 +220,7 @@ test("empty class on Ask (issue #418): it says what to add, its Add files button
 	const filed = run(empty, { kind: "classes", view: { shown: "classes", classes } }).workspace;
 	const ready = only(nodes(view(filed), (each) => each.tag === "textarea"));
 	assert.equal(ready.attrs["disabled"], undefined);
-	assert.notEqual(ready.attrs["placeholder"], "Add a file first, then ask about Medieval Trade");
+	assert.equal(ready.attrs["placeholder"], "What are the main ideas in hanseatic league?");
 	assert.deepEqual(withClass(view(filed), "empty-lead"), []);
 	assert.deepEqual(ask(filed, "Why did the Hanseatic League decline?").requests.map((each) => each.call), ["ask"]);
 	assert.equal(only(nodes(view(inHydrology), (each) => each.tag === "textarea")).attrs["disabled"], undefined);
@@ -813,8 +813,11 @@ test("suggested next question (brief): the empty box shows a grey suggestion fro
 	assert.equal(box(run(next, { kind: "hint", step: 1 }).workspace).attrs["placeholder"], "What are the main ideas in watershed notes?");
 	assert.equal(box(run(inHydrology, { kind: "hint", step: -1 }).workspace).attrs["placeholder"], "What are the main ideas in groundwater?");
 
-	const none = run(pick(loaded, "Medieval Trade").workspace);
-	assert.equal(box(none.workspace).attrs["placeholder"], "Add a file first, then ask about Medieval Trade");
+	const listed = given.library.shown === "classes" ? given.library.classes : [];
+	const week3 = { id: "d-4b19", filename: "week-3.pdf", length: "9 pages", unit: "page" as const, pageCount: 9, addedAt: null, firstPage: "Week 3 The Champagne fairs" };
+	const unnamed = run(loaded, { kind: "classes", view: { shown: "classes", classes: listed.map((each) => (each.name === "Medieval Trade" ? { ...each, files: [week3] } : each)) } }).workspace;
+	const none = run(pick(unnamed, "Medieval Trade").workspace);
+	assert.equal(box(none.workspace).attrs["placeholder"], "Ask about Medieval Trade");
 	assert.equal(box(none.workspace).keys?.["Tab"] === undefined ? false : Object.keys(box(none.workspace).keys?.["Tab"] ?? {}).length, 0);
 });
 

@@ -442,8 +442,7 @@ def test_a_stored_vector_of_the_wrong_length_is_made_again_not_a_crash(library):
 
 
 NOT_PREPARED = (
-    "Search by meaning is off because this class's files could not be prepared for it, so keyword "
-    "search was used."
+    "This answer used keyword search only, because this class's files could not be prepared for it."
 )
 
 
