@@ -8,6 +8,8 @@ wrong, which a real model would never produce on demand.
 
 from __future__ import annotations
 
+import pytest
+
 from gct.grounder.answer import Failed, GrounderState, IntegrityFlagged, Refusal
 from gct.grounder.example import (
     MAX_STEPS,
@@ -201,6 +203,80 @@ def test_the_same_answer_written_with_other_punctuation_is_correct_without_askin
     assert model.call_count == 0
 
 
+@pytest.mark.parametrize(
+    ("expected", "given"),
+    [
+        ("-5 m/s", "\u22125 m/s"),
+        ("5\u201310", "5-10"),
+        ("(1, 2)", "(1,2)"),
+        ("(3, -5)", "(3,\u22125)"),
+        ("1,500.50 m", "1500.5 m"),
+    ],
+)
+def test_a_minus_sign_or_spacing_typed_another_way_is_correct_without_asking(
+    expected, given, scripted
+):
+    model = scripted()
+
+    judged = check_answer("p", expected, given, generator=model)
+
+    assert not isinstance(judged, Failed)
+    assert judged.verdict == "correct"
+    assert model.call_count == 0
+
+
+@pytest.mark.parametrize(
+    ("expected", "given"),
+    [
+        ("\u22125 m/s", "5 m/s"),
+        ("a + b", "a \u2212 b"),
+        ("x > 5", "x < 5"),
+        ("x ≥ 3", "x ≤ 3"),
+        ("3/4", "3 4"),
+        ("1:2", "1 2"),
+        ("(3, -5)", "(3 - 5)"),
+        ("3, √2", "3√2"),
+        ("√2", "2"),
+        ("50%", "50"),
+        ("5!", "5"),
+        ("x²", "x"),
+        ("x^2 + 3", "x + 2^3"),
+        ("5 × 10⁻³ mol", "5 × 10³ mol"),
+        ("6.02 × 10²³", "6.02 × 10²⁴"),
+        ("12345678901234567", "12345678901234568"),
+        (".5", "5"),
+        ("50 m", "5 m"),
+        ("12", "1,2"),
+        ("{1, 2, 3, ...}", "{1, 2, 3}"),
+        ("[1 2; 3 4]", "[1 2 3 4]"),
+        ("12 μg", "12 g"),
+        ("5 mW", "5 MW"),
+        ("5 mbar", "5 Mbar"),
+        ("Bb", "BB"),
+        ("AaBb", "AABB"),
+        ("Aabbcc", "aabbcc"),
+        ("AaBbCcDd", "AABBCCDD"),
+        ("p ∧ q", "p ∨ q"),
+        ("¬P", "P"),
+        ("f'(x)", "f(x)"),
+        ("__init__", "init"),
+        ("β", "α"),
+        ("Вода", "Огонь"),
+        ("水", "火"),
+    ],
+)
+def test_an_answer_that_differs_by_a_sign_a_symbol_or_a_letter_is_judged_not_waved_through(
+    expected, given, scripted
+):
+    model = scripted("VERDICT: not yet\nFEEDBACK: Look at the last step again.")
+
+    judged = check_answer("p", expected, given, generator=model)
+
+    assert not isinstance(judged, Failed)
+    assert judged.verdict == "not yet"
+    assert model.call_count == 1
+
+
 def test_a_wrong_answer_gets_a_nudge_and_never_the_correct_answer(scripted):
     model = scripted("VERDICT: not yet\nFEEDBACK: Look at step 2 again.")
 
@@ -231,6 +307,22 @@ def test_a_nudge_that_states_the_result_is_replaced_even_when_the_answer_is_a_wh
     assert not isinstance(judged, Failed)
     assert judged.verdict == "not yet"
     assert "0.2" not in judged.feedback
+
+
+@pytest.mark.parametrize(
+    ("expected", "nudge"),
+    [("x = -5", "It should be \u22125, not 5."), ("x = \u22125", "You should get -5.")],
+)
+def test_a_nudge_that_states_a_negative_result_is_replaced_whichever_minus_sign_it_uses(
+    expected, nudge, scripted
+):
+    model = scripted(f"VERDICT: not yet\nFEEDBACK: {nudge}")
+
+    judged = check_answer("p", expected, "7", generator=model)
+
+    assert not isinstance(judged, Failed)
+    assert judged.verdict == "not yet"
+    assert "5" not in judged.feedback
 
 
 def test_a_nudge_that_names_only_a_step_number_is_kept_when_the_answer_has_other_numbers(scripted):

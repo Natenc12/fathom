@@ -381,8 +381,12 @@ type Verdict = Literal["correct", "not yet"]
 
 _VERDICT = re.compile(r"^\s*VERDICT\s*:\s*(?P<verdict>correct|not yet)\s*$", re.I | re.M)
 _FEEDBACK = re.compile(r"^\s*FEEDBACK\s*:\s*(?P<feedback>.+?)\s*$", re.I | re.M)
-_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+_NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _WORD = re.compile(r"[a-z]+")
+_TOKEN = re.compile(
+    r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d*\.?\d+|[^\W\d_]+|\.{2,}|,(?=\s*[^\w\s])|[^\w\s,.]|_"
+)
+_LONG_WORD = 7
 _NEXT_STEP_HINT = "Not quite. Read the steps again and see where yours differs."
 
 
@@ -390,6 +394,19 @@ _NEXT_STEP_HINT = "Not quite. Read the steps again and see where yours differs."
 class Judged:
     verdict: Verdict
     feedback: str
+
+
+def _tokens(text: str) -> list[str]:
+    found: list[str] = []
+    for token in _TOKEN.findall(text.replace("\u2212", "-").replace("\u2013", "-")):
+        if token[-1].isdecimal():
+            number = token.replace(",", "")
+            found.append(number.rstrip("0").rstrip(".") if "." in number else number)
+        elif len(token) >= _LONG_WORD and token.istitle():
+            found.append(token.lower())
+        else:
+            found.append(token)
+    return found
 
 
 def _normal(text: str) -> str:
@@ -410,7 +427,7 @@ def _gives_away(expected: str, hint: str) -> bool:
 def check_answer(
     problem: str, expected: str, given: str, *, generator: Generation
 ) -> Judged | Failed:
-    if _normal(given) == _normal(expected):
+    if _tokens(given) == _tokens(expected):
         return Judged("correct", "")
     messages: list[Message] = [
         {"role": "system", "content": _JUDGE_PROMPT},
