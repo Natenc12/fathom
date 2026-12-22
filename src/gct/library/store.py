@@ -31,6 +31,10 @@ class LibraryError(Exception):
     pass
 
 
+class LibraryUnavailableError(LibraryError):
+    pass
+
+
 class NotALibraryError(LibraryError):
     pass
 
@@ -352,6 +356,20 @@ def _os_cause(exc: OSError) -> str:
     return f"{exc.strerror or exc}; try again"
 
 
+_PASSING_CODES = (
+    sqlite3.SQLITE_BUSY,
+    sqlite3.SQLITE_LOCKED,
+    sqlite3.SQLITE_READONLY,
+    sqlite3.SQLITE_FULL,
+)
+
+
+def _library_error(failure: str, exc: sqlite3.Error) -> LibraryError:
+    passing = getattr(exc, "sqlite_errorcode", 0) & 0xFF in _PASSING_CODES
+    kind = LibraryUnavailableError if passing else LibraryError
+    return kind(f"{failure}: {_cause(exc)}.")
+
+
 def _unused_copy_path(library: Path, version: int) -> Path:
     stem = f"{library.stem}.before-upgrade-to-v{version}"
     candidate = library.with_name(f"{stem}{library.suffix}")
@@ -660,7 +678,7 @@ class Library:
                 if self._connection.in_transaction:
                     self._connection.execute("ROLLBACK")
         except sqlite3.Error as exc:
-            raise LibraryError(f"{failure}: {_cause(exc)}.") from exc
+            raise _library_error(failure, exc) from exc
 
     def _refuse_taken_name(self, name: str, *, except_id: str | None = None) -> None:
         taken = self._connection.execute(
@@ -706,7 +724,7 @@ class Library:
         try:
             yield
         except sqlite3.Error as exc:
-            raise LibraryError(f"{failure}: {_cause(exc)}.") from exc
+            raise _library_error(failure, exc) from exc
 
     def _refuse_unknown_class(self, class_id: str) -> None:
         if self._connection.execute("SELECT 1 FROM classes WHERE id = ?", (class_id,)).fetchone():

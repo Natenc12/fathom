@@ -4,7 +4,7 @@ from pathlib import Path
 
 from gct.ingest import pictures
 from gct.ingest.pictures import PagePicture
-from gct.library.store import Library, LibraryError
+from gct.library.store import Library, LibraryError, LibraryUnavailableError
 
 PAGES_PER_STEP = 12
 
@@ -35,6 +35,8 @@ def _step(library: Library, document_id: str, filename: str, pages: list[int]) -
         if not library.pages_without_pictures(document_id):
             library.save_pictures(document_id, [], {}, state="drawn")
         return True
+    except LibraryUnavailableError:
+        raise
     except LibraryError:
         library.save_pictures(document_id, [], {}, state="drawing", skipped=pages)
         return False
