@@ -64,6 +64,66 @@ const stopImport = async (page: WindowPage): Promise<void> => {
 const progressSent = (page: WindowPage): Promise<number> => page.evaluate<number>("__harness.progressSent");
 const scrollOf = (page: WindowPage, selector: string): Promise<number> => page.evaluate<number>(`${q(selector)}.scrollTop`);
 
+const onlyWeekOneAskedAndHalfwayDownTheMap = `void (tutor.courseMap = ((drawn) => async (className) => {
+	const map = await drawn(className);
+	const [weekOne, ...others] = map.files;
+	const files = others.map((file) => ({ ...file, topics: file.topics.map((topic) => ({ ...topic, questions: 0 })) }));
+	return { ...map, files: [...files.slice(0, 15), weekOne, ...files.slice(15)] };
+})(tutor.courseMap))`;
+const markedTopic = (page: WindowPage): Promise<{ topic: string; inView: boolean; offCentre: number; scrolled: number }> =>
+	page.evaluate(`(() => {
+		const row = ${q(".topic-row[aria-current]")};
+		const list = ${q(".map-screen .scroll")};
+		const [r, l] = [row.getBoundingClientRect(), list.getBoundingClientRect()];
+		return { topic: row.querySelector(".label").textContent, inView: r.top > l.top - 1 && r.bottom < l.bottom + 1, offCentre: Math.round(Math.abs((r.top + r.bottom - l.top - l.bottom) / 2)), scrolled: list.scrollTop };
+	})()`);
+
+test("Where this sits opens the Map with the answer's topic in the middle of the list, and coming back to the Map tab shows that topic again", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big&replies=2", async (page) => {
+		await page.evaluate(onlyWeekOneAskedAndHalfwayDownTheMap);
+		await openChat(page, 2);
+		const sits = q('.replies > li:last-child [aria-label="Where this sits"]');
+		await page.waitFor(sits);
+		await page.click(sits);
+		const opened = await markedTopic(page);
+		assert.equal(opened.topic, "hydrology-week-01 topic 1");
+		assert.ok(opened.offCentre <= 1, `the topic is in the middle of the list, not ${String(opened.offCentre)}px from it`);
+		await page.click(q("[role=tab][aria-label=Ask]"));
+		await page.click(q("[role=tab][aria-label=Map]"));
+		const again = await markedTopic(page);
+		assert.equal(again.topic, "hydrology-week-01 topic 1");
+		assert.equal(again.inView, true, "the topic is in view after coming back to the Map");
+	}),
+);
+
+test("the Map's first visit shows its marked topic as soon as the topics arrive, then stays where it is scrolled to by hand; a linked topic scrolls only when its row is out of view", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big", async (page) => {
+		await page.evaluate(onlyWeekOneAskedAndHalfwayDownTheMap);
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label=Map]"));
+		await page.waitFor(q(".topic-row"));
+		const first = await markedTopic(page);
+		assert.equal(first.topic, "hydrology-week-01 topic 1");
+		assert.equal(first.inView, true, "the marked topic is in view on the first visit");
+
+		await page.evaluate(`${q(".map-screen .scroll")}.scrollTop = 200`);
+		await page.click(q("[role=tab][aria-label=Map]"));
+		await page.waitFor("__harness.calls.filter((each) => each.call === 'courseMap').length === 2");
+		await page.wait(200);
+		await page.tick();
+		assert.equal(await scrollOf(page, ".map-screen .scroll"), 200, "a map read again leaves the list where it was scrolled to");
+
+		await page.click(byText(".link-row", "hydrology-week-01 topic 3"));
+		const linked = await markedTopic(page);
+		assert.equal(linked.topic, "hydrology-week-01 topic 3");
+		assert.equal(linked.inView, true, "a linked topic's row is brought into view");
+		await page.click(byText(".link-row", "hydrology-week-01 topic 2"));
+		const beside = await markedTopic(page);
+		assert.equal(beside.topic, "hydrology-week-01 topic 2");
+		assert.equal(beside.scrolled, linked.scrolled, "a row already in view does not move");
+	}),
+);
+
 test("scroll positions survive an unrelated update in the chat, Files, source page, class list and Map topic panel", { skip }, async (t: TestContext) => {
 	const areas: { name: string; selector: string; arrange: (page: WindowPage) => Promise<void> }[] = [
 		{ name: "chat", selector: "#scroll", arrange: openChat },
