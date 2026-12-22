@@ -49,6 +49,8 @@ export interface Rect {
 
 interface PageElement {
 	scrollHeight?: number;
+	clientWidth?: number;
+	clientLeft?: number;
 	value?: string;
 	style?: { animationDelay: string; height: string };
 	setSelectionRange?: (start: number, end: number, direction: Direction) => void;
@@ -171,8 +173,9 @@ export function placePreview(target: unknown): void {
 	if (preview === null || chip === undefined || room === undefined || size === undefined) {
 		return;
 	}
+	const visibleRight = frame?.clientWidth === undefined ? room.right : room.left + (frame.clientLeft ?? 0) + frame.clientWidth;
 	const centred = chip.left + chip.width / 2 - size.width / 2;
-	const left = Math.max(room.left + previewGap, Math.min(centred, room.right - previewGap - size.width));
+	const left = Math.max(room.left + previewGap, Math.min(centred, visibleRight - previewGap - size.width));
 	const fitsBelow = chip.bottom + previewGap + size.height <= room.bottom;
 	preview.setAttribute("style", `--nudge: ${String(Math.round(left - centred))}px`);
 	preview.setAttribute("data-side", fitsBelow ? "below" : "above");

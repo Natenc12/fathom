@@ -651,3 +651,46 @@ test("sign-in to Claude (issue #418's plan): on the real page, a question that f
 		]);
 	}),
 );
+
+const edgeChip = "window.__edgeChip";
+const pickEdgeChip = `${edgeChip} = [...document.querySelectorAll('#conversation .cite-wrap')].sort((a, b) => b.querySelector('.preview').getBoundingClientRect().right - a.querySelector('.preview').getBoundingClientRect().right)[0]`;
+const conversationArea = `(() => { const s = ${q("#conversation .scroll")}; const r = s.getBoundingClientRect(); return { left: r.left, visibleRight: r.left + s.clientLeft + s.clientWidth, scrollLeft: s.scrollLeft, scrollTop: s.scrollTop, roomBelow: s.scrollHeight - s.clientHeight - s.scrollTop }; })()`;
+
+test("hidden source previews (goal): in a narrow window and beside an open source, a sideways swipe leaves the Ask conversation in place, and a preview shown at its right edge appears whole", { skip }, async (t: TestContext) => {
+	const layouts = [
+		{ name: "800x700 window", size: { width: 800, height: 700 }, arrange: (page: WindowPage) => openChat(page) },
+		{ name: "1040x1024 window with a source open", size: { width: 1040, height: 1024 }, arrange: openCitation },
+	];
+	for (const layout of layouts) {
+		await withWindow(
+			t,
+			"set=big&replies=12",
+			async (page) => {
+				await layout.arrange(page);
+				await page.waitFor("!document.documentElement.matches(':active-view-transition')");
+				await page.evaluate(`Promise.all((${q(".source-panel")}?.getAnimations({ subtree: true }) ?? []).map((a) => a.finished)).then(() => true)`);
+				await page.evaluate(`${pickEdgeChip}; ${edgeChip}.scrollIntoView({ block: "center" })`);
+				const area = await page.evaluate<{ left: number; visibleRight: number; scrollLeft: number; scrollTop: number; roomBelow: number }>(conversationArea);
+				const reach = await page.evaluate<number>(`${edgeChip}.querySelector('.preview').getBoundingClientRect().right`);
+				assert.ok(reach > area.visibleRight, `${layout.name}: a hidden preview reaches past the conversation's right edge (${String(reach)} past ${String(area.visibleRight)}), the case this check covers`);
+
+				const middle = { x: (area.left + area.visibleRight) / 2, y: layout.size.height / 2 };
+				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX: 200, deltaY: 0 });
+				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX: 0, deltaY: area.roomBelow > 0 ? 200 : -200 });
+				await page.waitFor(`${q("#conversation .scroll")}.scrollTop !== ${String(area.scrollTop)}`);
+				assert.equal(await page.evaluate<number>(`${q("#conversation .scroll")}.scrollLeft`), 0, `${layout.name}: the sideways swipe left the conversation in place, and the swipe after it scrolled it up or down`);
+
+				await page.evaluate(`${edgeChip}.scrollIntoView({ block: "center" })`);
+				const chip = await page.centreOf(`${edgeChip}.querySelector('.cite')`);
+				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...chip });
+				await page.waitFor(`getComputedStyle(${edgeChip}.querySelector('.preview')).visibility === 'visible'`);
+				await page.evaluate(`Promise.all(${edgeChip}.querySelector('.preview').getAnimations().map((a) => a.finished)).then(() => true)`);
+				const shown = await page.evaluate<{ left: number; right: number; where: string }>(`(() => { const p = ${edgeChip}.querySelector('.preview'); const r = p.getBoundingClientRect(); return { left: r.left, right: r.right, where: p.querySelector('.preview-where').textContent }; })()`);
+				const visible = await page.evaluate<{ left: number; visibleRight: number }>(conversationArea);
+				assert.ok(shown.where.length > 0, `${layout.name}: the shown preview names its source`);
+				assert.ok(shown.left >= visible.left && shown.right <= visible.visibleRight, `${layout.name}: the shown preview (${String(shown.left)} to ${String(shown.right)}) sits whole inside the conversation's visible width (${String(visible.left)} to ${String(visible.visibleRight)})`);
+			},
+			layout.size,
+		);
+	}
+});

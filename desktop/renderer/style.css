@@ -717,6 +717,11 @@ kbd {
 	overscroll-behavior: contain;
 }
 
+/* A hidden source preview keeps its box, so one near the conversation's right edge would let a sideways swipe shift the whole conversation. placePreview keeps a shown preview inside the conversation's visible width, so cutting the sideways overflow hides no part of one. */
+.chat > .scroll {
+	overflow-x: hidden;
+}
+
 .column {
 	--column-end: 32px;
 	max-width: calc(var(--column) + 56px);

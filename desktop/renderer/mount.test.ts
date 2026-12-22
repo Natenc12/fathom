@@ -240,10 +240,10 @@ function rect(left: number, right: number, top: number, bottom: number): Rect {
 	return { left, right, top, bottom, width: right - left, height: bottom - top };
 }
 
-function placedBeside(chip: Rect, conversation: Rect): Map<string, string> {
+function placedBeside(chip: Rect, conversation: Rect, visibleWidth?: number): Map<string, string> {
 	const set = new Map<string, string>();
 	const preview = { getBoundingClientRect: () => rect(0, 250, 0, 123.4), setAttribute: (name: string, value: string) => set.set(name, value) };
-	const frame = { getBoundingClientRect: () => conversation };
+	const frame = { getBoundingClientRect: () => conversation, ...(visibleWidth === undefined ? {} : { clientWidth: visibleWidth, clientLeft: 0 }) };
 	const wrap = {
 		getBoundingClientRect: () => chip,
 		querySelector: (selector: string) => (selector === ".preview" ? preview : null),
@@ -259,6 +259,13 @@ test("citation preview (approved preview): the preview opens centred under its c
 	assert.deepEqual([...placedBeside(rect(547.1, 568.1, 152, 176), wholeChat)], [["style", "--nudge: 0px"], ["data-side", "below"]]);
 	assert.deepEqual([...placedBeside(rect(287.3, 308.3, 200, 224), besideSource)], [["style", "--nudge: 47px"], ["data-side", "below"]]);
 	assert.deepEqual([...placedBeside(rect(592, 613, 416.2, 440.2), wholeChat)], [["style", "--nudge: 0px"], ["data-side", "above"]]);
+});
+
+test("citation preview (goal): beside a scroll bar the Mac always shows, a preview at the conversation's right edge slides clear of the bar instead of under it", () => {
+	const narrowChatBox = rect(212, 800, 52, 606);
+	const widthBesideItsBar = 573;
+	const chipAtItsRightEdge = rect(700.484375, 719.484375, 315.1875, 342.1875);
+	assert.deepEqual([...placedBeside(chipAtItsRightEdge, narrowChatBox, widthBesideItsBar)], [["style", "--nudge: -58px"], ["data-side", "below"]]);
 });
 
 test("copy (goal): the Copy button keeps the cursor while it says Copied, and goes back to Copy by itself", () => {
