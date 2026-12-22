@@ -164,7 +164,7 @@ class _Parsed:
 def _parse(raw: str) -> _Parsed:
     markers = list(_MARKER_RE.finditer(raw))
     fields: dict[str, list[str]] = {}
-    for found, following in zip(markers, [*markers[1:], None], strict=True):
+    for found, following in zip(markers, [*markers, None][1:], strict=True):
         text = raw[found.end() : following.start() if following else len(raw)].strip()
         fields.setdefault(found.group("label").upper(), []).append(text)
     coverages = fields.get("COVERAGE", [])
