@@ -143,10 +143,10 @@ export const flagged: SavedReply = {
 	...savedReply,
 	question: "What is a losing stream?",
 	state: "INTEGRITY_FLAGGED",
-	heading: "the answer's sources could not be checked, so do not rely on it.",
-	answer: "A losing stream gives water to the ground beneath its bed [1].",
-	citations: [notesPage3],
-	uncheckedBecause: ["cited label(s) S4 were not in the 3 sources provided"],
+	heading: "not shown, because it could not be checked against your files.",
+	answer: "",
+	citations: [],
+	uncheckedBecause: ["cited label(s) [S4] were not in the 3 sources provided"],
 };
 
 export function answered(reply: SavedReply, conversation = 4): AskView {

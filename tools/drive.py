@@ -45,6 +45,7 @@ LEAGUE = "Who founded the Ostren League?"
 UNCITED = "The base flow of a river is fed by groundwater.\nCOVERAGE: complete"
 DECLINED = "COVERAGE: gaps: what feeds the base flow of a river"
 HALF = "The base flow of a river is fed by groundwater [S1].\nCOVERAGE: gaps: how fast it moves"
+NOT_SHOWN = "not shown, because it could not be checked against your files."
 
 _SOURCE = re.compile(r"^  \[\d+(?:, \d+)*\] (?P<where>.+)$", re.M)
 
@@ -162,8 +163,10 @@ class Drive:
 
     def uncited(self) -> None:
         printed = self.run("ask", HYDROLOGY, COVERED, model=lambda: Scripted(UNCITED))
-        if not printed.startswith("INTEGRITY_FLAGGED:") or _SOURCE.search(printed):
-            raise StepFailed(f"Expected an unchecked answer with no sources, got:\n{printed}")
+        unchecked = UNCITED.partition("\n")[0]
+        shown = printed.startswith(f"INTEGRITY_FLAGGED: {NOT_SHOWN}")
+        if not shown or unchecked in printed or _SOURCE.search(printed):
+            raise StepFailed(f"Expected a notice in place of the unchecked answer, got:\n{printed}")
 
     def declined(self) -> None:
         printed = self.run("ask", HYDROLOGY, COVERED, model=lambda: Scripted(DECLINED))
@@ -223,7 +226,7 @@ def drive(out: TextIO | None = None) -> int:
                 ("ask a question only the PDF's last page answers", car.ask_last_page),
                 ("ask a question this class does not cover", car.ask_uncovered),
                 ("ask a question the slides cover", car.ask_slides),
-                ("refuse to vouch for an answer with no citations", car.uncited),
+                ("show a notice, not the text, of an answer with no citations", car.uncited),
                 ("show a model that declines as a refusal", car.declined),
                 ("print what a half-covered answer leaves out", car.half_covered),
                 ("check the library", car.check_library),

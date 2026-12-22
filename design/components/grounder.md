@@ -143,6 +143,7 @@ REFUSAL (ADR 0016).
   reported alongside `grounded_pass_rate`. The `state→outcome` map lives in `gct.eval.scoring`, not
   in the Grounder.
 - **Display:** a GROUNDED answer and an INTEGRITY_FLAGGED one must never look alike (ADR 0015).
-  Today the `tutor` command prints INTEGRITY_FLAGGED under the heading "the answer's sources could
-  not be checked, so do not rely on it" and lists why. The desktop screen is planned
-  ([#216](https://github.com/Natenc12/grounded-class-tutor/issues/216)).
+  The `tutor` command and the window do not show an INTEGRITY_FLAGGED answer's text, as the vision's
+  trust principle says: the command prints the heading "not shown, because it could not be checked
+  against your files." and lists why, and the window shows a "Not checked" notice with an "Ask
+  again" button.

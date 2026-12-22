@@ -87,6 +87,7 @@ const icons = {
 	upload: "M8 11V3M4.5 6.5L8 3l3.5 3.5M3 13h10",
 	uploadTray: "M8 2v8M11.3 5.3 8 2 4.7 5.3M14 10v2.7a1.3 1.3 0 0 1-1.3 1.3H3.3A1.3 1.3 0 0 1 2 12.7V10",
 	undo: "M5.5 4L3 6.5 5.5 9M3 6.5h6a3.5 3.5 0 0 1 0 7H6",
+	redo: "M13.5 8a5.5 5.5 0 1 1-1.6-3.9L13.5 5.5M13.5 2.5v3h-3",
 	prev: "M9.5 3.5l-4 4.5 4 4.5",
 	external: "M9 3h4v4M13 3 7.5 8.5M11 9.5V13H3V5h3.5",
 	next: "M6.5 3.5l4 4.5-4 4.5",
@@ -632,6 +633,11 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 				press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
 				now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === index && now.addedFrom.question === reply.question && importHere(now, className),
 			]
+		: reply.state === "INTEGRITY_FLAGGED"
+			? [
+					h("p", { class: "text" }, "This answer could not be checked against your files, so it is not shown. Your files may still cover it. Try asking again."),
+					press("Ask again", { kind: "askAgain", question: reply.question }, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again"),
+				]
 		: reply.example !== null
 			? [
 					exampleView(now, className, reply, reply.example, index, unsaved !== null),
@@ -641,7 +647,6 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 				]
 			: [
 				...paragraphsOf(reply.answer).map((paragraph) => h("p", { class: "text" }, ...linked(now, className, paragraph, reply.citations, index))),
-				listed("Why it could not be checked:", reply.uncheckedBecause),
 				sourcesRow(now, index, said, partly?.line, partly?.box),
 				partly === undefined && listed("Not covered by your files:", reply.gaps),
 				actsRow(now, className, index, reply),
@@ -653,7 +658,11 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 		h(
 			"article",
 			{ class: `answer state-${reply.state.toLowerCase()}`, ...(fresh ? { "data-enter": `answer-${className}-${String(index)}-${reply.question}` } : {}) },
-			reply.state === "REFUSAL" ? h("p", { class: "not-answered" }, "Not answered") : reply.state !== "GROUNDED" && partly === undefined && h("p", { class: "heading" }, reply.heading),
+			reply.state === "REFUSAL"
+				? h("p", { class: "not-answered" }, "Not answered")
+				: reply.state === "INTEGRITY_FLAGGED"
+					? h("p", { class: "not-checked" }, "Not checked")
+					: reply.state !== "GROUNDED" && partly === undefined && h("p", { class: "heading" }, reply.heading),
 			...found,
 			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
 		),

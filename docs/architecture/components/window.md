@@ -35,8 +35,11 @@ it needs and draws what comes back.
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
   "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
-  not cover, and starts closed. An unchecked answer keeps its amber heading and bar, so it still
-  looks unlike a checked or a partly answered one.
+  not cover, and starts closed. An answer whose citations could not be checked is not shown, as the
+  vision says: a grey "Not checked" line, a plain sentence that it could not be checked against the
+  files, and an "Ask again" button that sends the same question again in the same chat, in the mode
+  the message box shows. Its text, sources and the reasons it failed are not drawn, so it still looks
+  unlike a checked or a partly answered reply.
 - **Citations must render inline.** Citations are the trust surface, so they are drawn beside the text
   they support. A non-visual check cannot prove this, so the live run is the check.
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not

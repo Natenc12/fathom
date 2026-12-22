@@ -736,28 +736,29 @@ kbd {
 	color: var(--t2);
 }
 
-.state-integrity_flagged {
-	padding-left: 12px;
-	border-left: 3px solid var(--wa);
-}
-
-.state-integrity_flagged .heading {
-	color: var(--wa);
-}
-
-.answer .not-answered {
+.answer .not-answered,
+.answer .not-checked {
 	margin: 0 0 4px;
 	font-size: 13px;
 	line-height: 20px;
 	font-weight: 500;
+}
+
+.answer .not-answered {
 	color: light-dark(rgb(178, 34, 34), #f4a496);
 }
 
-.state-refusal .text {
+.answer .not-checked {
+	color: var(--t2);
+}
+
+.state-refusal .text,
+.state-integrity_flagged .text {
 	margin: 4px 0 0;
 }
 
-.cover-button {
+.cover-button,
+.again-button {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -774,11 +775,13 @@ kbd {
 	cursor: pointer;
 }
 
-.cover-button:hover:not(:disabled) {
+.cover-button:hover:not(:disabled),
+.again-button:hover:not(:disabled) {
 	background: var(--hv);
 }
 
-.cover-button:disabled {
+.cover-button:disabled,
+.again-button:disabled {
 	opacity: 0.5;
 	cursor: default;
 }
