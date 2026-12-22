@@ -648,11 +648,8 @@ def _helper_with(library_path: Path, model: StandInGeneration) -> Calls:
     return calls
 
 
-def test_a_follow_up_reads_only_the_practice_turn_as_made_up_with_the_approved_rule(
-    library_path: Path,
-):
-    """#417, the owner's ruling: mark practice made up when a follow-up reads it. The owner
-    approved rule 6's wording on the plan before the build."""
+def test_a_follow_up_reads_only_the_practice_turn_as_made_up_with_rule_6(library_path: Path):
+    """#417, the owner's ruling: mark practice made up when a follow-up reads it."""
     model = LakePractice()
     call = _helper_with(library_path, model)
     first = result(call("ask", **HYDROLOGY, question="sediment loss", mode="example")[1])
