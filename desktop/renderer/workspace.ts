@@ -30,7 +30,9 @@ import type {
 	RenamedView,
 	SavedReply,
 	ShownFile,
+	SourcePicture,
 	SourceView,
+	PictureView,
 	StatusView,
 	Thumbnail,
 	ThumbnailsView,
@@ -100,6 +102,8 @@ export type Request =
 	| { call: "courseMap"; className: string; ticket: number }
 	| { call: "thumbnails"; className: string; file: string; pages: number[] }
 	| { call: "copy"; text: string; reply: number }
+	| { call: "drawPage"; className: string; file: string; page: number }
+	| { call: "openInPreview"; className: string; file: string; page: number }
 	| { call: "look" }
 	| { call: "setLook"; choice: LookChoice }
 	| { call: "stopImport" }
@@ -150,6 +154,11 @@ export type Message =
 	| { kind: "open"; reply: number; citation: Citation }
 	| { kind: "sources"; reply: number }
 	| { kind: "back" }
+	| { kind: "stepPage"; by: 1 | -1 }
+	| { kind: "drew"; className: string; file: string; page: number; view: PictureView }
+	| { kind: "copyQuote" }
+	| { kind: "preview" }
+	| { kind: "previewed"; className: string; file: string; page: number; view: DoneView }
 	| { kind: "modes"; open: boolean }
 	| { kind: "adding"; open: Adding | undefined }
 	| { kind: "aim"; className: string; id: string }
@@ -324,7 +333,7 @@ export interface Workspace {
 	batch: number;
 	importing: { className: string; batch: number; steps: ImportStep[]; result: ImportView | undefined } | undefined;
 	addedFrom: { batch: number; reply: number; question: string; files: number | undefined } | undefined;
-	reading: (Place & { source: SourceView | undefined }) | undefined;
+	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
 	trouble: string | undefined;
@@ -422,6 +431,10 @@ function exampleText(reply: SavedReply): string {
 	]
 		.filter((part) => part !== "")
 		.join("\n");
+}
+
+export function citedWords(text: string): string {
+	return text.replace(/\s+/g, " ").trim();
 }
 
 export function copyable(reply: SavedReply): boolean {
@@ -1328,7 +1341,7 @@ function unfoldedGuide(now: Workspace, className: string, reply: number, citatio
 function reader(now: Workspace, className: string, reply: number, citation: Citation, tab: Tab): Step {
 	const cached = now.peeks[peekKey(className, citation.passageId)];
 	const source = cached?.shown === "source" || cached?.shown === "missing" ? cached : undefined;
-	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source };
+	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, opened: undefined };
 	return {
 		workspace: { ...now, reading, returnTo: undefined, tab },
 		requests: source === undefined ? [{ call: "openSource", className, passageId: citation.passageId }] : [],
@@ -1597,6 +1610,51 @@ function apply(now: Workspace, message: Message): Step {
 			const { className, conversation, reply, citation } = reading;
 			const returnTo = { className, conversation, reply, citation };
 			return { workspace: { ...now, chosen: className, reading: undefined, returnTo } };
+		}
+		case "stepPage": {
+			const { reading } = now;
+			if (reading?.source?.shown !== "source") {
+				return { workspace: now };
+			}
+			const page = Math.min(Math.max(reading.page + message.by, 1), reading.source.pageCount);
+			if (page === reading.page) {
+				return { workspace: now };
+			}
+			const known = page === reading.source.pageOrSlide || reading.drawn[page] !== undefined;
+			return {
+				workspace: { ...now, reading: { ...reading, page, opened: undefined } },
+				requests: known ? [] : [{ call: "drawPage", className: reading.className, file: reading.source.file, page }],
+			};
+		}
+		case "drew": {
+			const { reading } = now;
+			const { view } = message;
+			if (view.shown === "stopped") {
+				return { workspace: { ...now, trouble: view.message } };
+			}
+			if (reading?.source?.shown !== "source" || reading.className !== message.className || reading.source.file !== message.file) {
+				return { workspace: now };
+			}
+			const drawn = { ...reading.drawn, [message.page]: view.shown === "picture" ? view.picture : view.message };
+			return { workspace: { ...now, reading: { ...reading, drawn } } };
+		}
+		case "copyQuote": {
+			const { reading } = now;
+			return reading?.source?.shown === "source" ? { workspace: now, requests: [{ call: "copy", text: citedWords(reading.source.marked), reply: -1 }] } : { workspace: now };
+		}
+		case "preview": {
+			const { reading } = now;
+			return reading?.source?.shown === "source" ? { workspace: now, requests: [{ call: "openInPreview", className: reading.className, file: reading.source.file, page: reading.page }] } : { workspace: now };
+		}
+		case "previewed": {
+			const { reading } = now;
+			if (message.view.shown !== "done") {
+				return { workspace: { ...now, trouble: message.view.message } };
+			}
+			if (reading?.source?.shown !== "source" || reading.className !== message.className || reading.source.file !== message.file) {
+				return { workspace: now };
+			}
+			return { workspace: { ...now, reading: { ...reading, opened: message.page } } };
 		}
 		case "modes":
 			return message.open === now.modes ? { workspace: now } : { workspace: { ...now, modes: message.open, adding: undefined } };

@@ -24,6 +24,16 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				},
 			);
 			return;
+		case "drawPage":
+			void tutor.pagePicture(request.className, request.file, request.page).then((view) => {
+				reply({ kind: "drew", className: request.className, file: request.file, page: request.page, view });
+			});
+			return;
+		case "openInPreview":
+			void tutor.openInPreview(request.className, request.file, request.page).then((view) => {
+				reply({ kind: "previewed", className: request.className, file: request.file, page: request.page, view });
+			});
+			return;
 		case "look":
 			void tutor.look().then((view) => {
 				reply({ kind: "looked", view });

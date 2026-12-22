@@ -566,7 +566,7 @@ test("source panel (brief): a citation opens its page beside the answer, by clas
 	assert.equal(cites(waiting)[0]?.attrs["aria-pressed"], "true");
 
 	const shown = only(withClass(view(run(opened.workspace, { kind: "source", view: given.page3 }).workspace), "source-panel"));
-	assert.equal(texts(only(withClass(shown, "where"))), "Page 3 of 12 · lines 4–6");
+	assert.equal(texts(only(withClass(shown, "where"))), "Page 3 of 12");
 	const rows = withClass(shown, "row");
 	assert.deepEqual(rows.map((row) => texts(only(withClass(row, "n")))), ["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
 	assert.deepEqual(rows.map((row) => texts(only(withClass(row, "t")))), [
@@ -587,7 +587,7 @@ test("source panel (brief): a citation opens its page beside the answer, by clas
 	);
 
 	const slide = run(answered, clicked(only(cites(view(answered)).filter((each) => texts(each) === "2"))), { kind: "source", view: given.slide7Source }).workspace;
-	assert.equal(texts(only(withClass(view(slide), "where"))), "Slide 7 of 18 · lines 1–3");
+	assert.equal(texts(only(withClass(view(slide), "where"))), "Slide 7 of 18");
 });
 
 test("page picture (vision line 4): a PDF page's picture carries one mark per line of the cited passage, a slide's picture carries none, and a source without a picture shows only its text", () => {
@@ -602,7 +602,7 @@ test("page picture (vision line 4): a PDF page's picture carries one mark per li
 		withClass(figure, "passage-mark").map((each) => each.attrs["style"]),
 		["left: 11.90%; top: 30.00%; width: 68.10%; height: 1.00%", "left: 11.90%; top: 32.00%; width: 75.40%; height: 1.00%"],
 	);
-	assert.equal(withClass(pdf, "row").length, 9);
+	assert.equal(withClass(pdf, "row").length, 0);
 
 	const slide = open(given.slide7Pictured, "2");
 	assert.equal(withClass(slide, "page-picture").length, 1);
@@ -611,6 +611,145 @@ test("page picture (vision line 4): a PDF page's picture carries one mark per li
 	assert.equal(withClass(pdf, "picture-note").length, 0);
 
 	assert.equal(withClass(open(given.page3), "page-picture").length, 0);
+});
+
+function readingPictured(source: typeof given.page3 = given.page3Pictured, chip = "1"): { workspace: Workspace; requests: Request[] } {
+	const answered = afterAnswers(given.grounded);
+	return run(answered, clicked(only(cites(view(answered)).filter((each) => texts(each) === chip))), { kind: "source", view: source });
+}
+
+const drawnPage = (page: number): Message => ({
+	kind: "drew",
+	className: given.hydrology,
+	file: "watershed-notes.pdf",
+	page,
+	view: { shown: "picture", picture: { src: `data:image/webp;base64,PAGE${String(page)}`, width: 1000, height: 1294, marks: [] } },
+});
+
+test("source reader (AS-14): the panel leads with the file, the place and the cited words alone as a quote, then where it sits and the page picture, with a pager reading 3 / 12", () => {
+	const panel = only(withClass(view(readingPictured().workspace), "source-panel"));
+	assert.equal(texts(only(withClass(panel, "source-title"))), "watershed-notes.pdf");
+	assert.equal(texts(only(withClass(panel, "where"))), "Page 3 of 12");
+	assert.equal(
+		texts(only(withClass(panel, "cited-quote"))),
+		"Base flow is the part of stream flow that comes from groundwater seeping into the channel, not from recent rain or snowmelt.",
+	);
+	assert.equal(texts(only(withClass(panel, "reader-label"))), "Where it sits on page 3");
+	assert.equal(texts(only(withClass(panel, "counter"))), "3 / 12");
+	labelled(panel, "Copy quote");
+	labelled(panel, "Open in Preview");
+	assert.equal(labelled(panel, "Previous page").attrs["disabled"], undefined);
+
+	const slide = only(withClass(view(readingPictured(given.slide7Pictured, "2").workspace), "source-panel"));
+	assert.equal(texts(only(withClass(slide, "reader-label"))), "Where it sits on slide 7");
+	assert.equal(texts(only(withClass(slide, "counter"))), "7 / 18");
+	labelled(slide, "Next slide");
+
+	const plain = only(withClass(view(readingPictured(given.page3).workspace), "source-panel"));
+	assert.equal(withClass(plain, "pager").length, 0);
+	assert.equal(withClass(plain, "reader-label").length, 0);
+	assert.equal(withClass(plain, "cited-quote").length, 1);
+	assert.equal(withClass(plain, "row").length, 9);
+});
+
+test("source reader (AS-14): Next asks for page 4 once, shows its picture with no mark and 4 / 12, Previous goes back to the cited page's marked picture without asking again, and the ends of the file stop", () => {
+	const reading = readingPictured();
+	const next = run(reading.workspace, clicked(labelled(only(withClass(view(reading.workspace), "source-panel")), "Next page")));
+	assert.deepEqual(next.requests, [{ call: "drawPage", className: "Hydrology", file: "watershed-notes.pdf", page: 4 }]);
+	const waiting = only(withClass(view(next.workspace), "source-panel"));
+	assert.equal(texts(only(withClass(waiting, "counter"))), "4 / 12");
+	assert.match(texts(waiting), /Drawing page 4…/);
+	assert.equal(texts(only(withClass(waiting, "where"))), "Page 3 of 12");
+
+	const shown = only(withClass(view(run(next.workspace, drawnPage(4)).workspace), "source-panel"));
+	assert.equal(only(nodes(only(withClass(shown, "page-picture")), (each) => each.tag === "img")).attrs["src"], "data:image/webp;base64,PAGE4");
+	assert.equal(withClass(shown, "passage-mark").length, 0);
+	assert.equal(texts(only(withClass(shown, "cited-quote"))).startsWith("Base flow is the part"), true);
+
+	const back = run(next.workspace, drawnPage(4), { kind: "stepPage", by: -1 });
+	assert.deepEqual(back.requests, []);
+	const cited = only(withClass(view(back.workspace), "source-panel"));
+	assert.equal(texts(only(withClass(cited, "counter"))), "3 / 12");
+	assert.equal(withClass(cited, "passage-mark").length, 2);
+
+	const again = run(back.workspace, { kind: "stepPage", by: 1 });
+	assert.deepEqual(again.requests, []);
+
+	const first = run(reading.workspace, { kind: "stepPage", by: -1 }, { kind: "stepPage", by: -1 });
+	assert.deepEqual(first.requests.map((each) => (each.call === "drawPage" ? each.page : undefined)), [2, 1]);
+	const atStart = only(withClass(view(first.workspace), "source-panel"));
+	assert.equal(texts(only(withClass(atStart, "counter"))), "1 / 12");
+	assert.equal(labelled(atStart, "Previous page").attrs["disabled"], "");
+	assert.deepEqual(run(first.workspace, { kind: "stepPage", by: -1 }).requests, []);
+	const toEnd = run(reading.workspace, ...Array.from({ length: 12 }, (): Message => ({ kind: "stepPage", by: 1 })));
+	assert.equal(texts(only(withClass(only(withClass(view(toEnd.workspace), "source-panel")), "counter"))), "12 / 12");
+	assert.equal(labelled(only(withClass(view(toEnd.workspace), "source-panel")), "Next page").attrs["disabled"], "");
+});
+
+test("source reader (AS-14): a page that cannot be drawn says so in the picture's place and keeps the pager; a picture that arrives after the reader closed is dropped", () => {
+	const reading = readingPictured();
+	const stepped = run(reading.workspace, { kind: "stepPage", by: 1 }, { kind: "drew", className: given.hydrology, file: "watershed-notes.pdf", page: 4, view: { shown: "problem", message: "That page could not be drawn." } });
+	const panel = only(withClass(view(stepped.workspace), "source-panel"));
+	assert.match(texts(panel), /That page could not be drawn\./);
+	assert.equal(texts(only(withClass(panel, "counter"))), "4 / 12");
+	assert.equal(withClass(panel, "page-picture").length, 0);
+
+	const closed = run(reading.workspace, { kind: "stepPage", by: 1 }, { kind: "back" }, drawnPage(4));
+	assert.equal(closed.workspace.reading, undefined);
+});
+
+test("source reader (AS-14, whole-file Preview): Copy sends the cited words alone to the clipboard and shows Copied; Open in Preview asks for the file at the page on show, then names the page to go to until the reader steps", () => {
+	const reading = readingPictured();
+	const panel = only(withClass(view(reading.workspace), "source-panel"));
+	const copy = run(reading.workspace, clicked(labelled(panel, "Copy quote")));
+	assert.deepEqual(copy.requests, [
+		{ call: "copy", text: "Base flow is the part of stream flow that comes from groundwater seeping into the channel, not from recent rain or snowmelt.", reply: -1 },
+	]);
+	const copied = run(copy.workspace, { kind: "copied", reply: -1, ok: true }).workspace;
+	assert.equal(labelled(only(withClass(view(copied), "source-panel")), "Copy quote").attrs["data-tip"], "Copied");
+
+	const stepped = run(reading.workspace, { kind: "stepPage", by: 1 }, drawnPage(4));
+	const preview = run(stepped.workspace, clicked(labelled(only(withClass(view(stepped.workspace), "source-panel")), "Open in Preview")));
+	assert.deepEqual(preview.requests, [{ call: "openInPreview", className: "Hydrology", file: "watershed-notes.pdf", page: 4 }]);
+	const hintOf = (now: Workspace): string[] => withClass(only(withClass(view(now), "source-panel")), "reader-hint").map(texts);
+	assert.deepEqual(hintOf(preview.workspace), []);
+
+	const previewed = (view: Extract<Message, { kind: "previewed" }>["view"], file = "watershed-notes.pdf"): Message => ({ kind: "previewed", className: given.hydrology, file, page: 4, view });
+	const opened = run(preview.workspace, previewed({ shown: "done" })).workspace;
+	assert.equal(opened.trouble, undefined);
+	assert.deepEqual(hintOf(opened), ["Opened in Preview. Go to page 4."]);
+	assert.deepEqual(hintOf(run(opened, { kind: "stepPage", by: 1 }).workspace), []);
+
+	const refused = run(preview.workspace, previewed({ shown: "problem", message: "The file could not be opened in Preview." })).workspace;
+	assert.equal(refused.trouble, "The file could not be opened in Preview.");
+	assert.deepEqual(hintOf(refused), []);
+	assert.deepEqual(hintOf(run(preview.workspace, previewed({ shown: "done" }, "groundwater-week-5.pptx")).workspace), []);
+
+	const deck = readingPictured(given.slide7Pictured, "2").workspace;
+	const slides = run(deck, clicked(labelled(only(withClass(view(deck), "source-panel")), "Open file")));
+	assert.deepEqual(slides.requests, [{ call: "openInPreview", className: "Hydrology", file: "groundwater-week-5.pptx", page: 7 }]);
+	const slideOpened = run(slides.workspace, { kind: "previewed", className: given.hydrology, file: "groundwater-week-5.pptx", page: 7, view: { shown: "done" } }).workspace;
+	assert.deepEqual(hintOf(slideOpened), ["Opened. Go to slide 7."]);
+});
+
+test("source reader (AS-09, AS-10): the header carries the real source number as a grey tag, from an answer or a Guide me hint, and no tag when the page was opened from Review or the Map with no number", () => {
+	const tagOf = (now: Workspace): string[] => withClass(only(withClass(view(now), "source-panel")), "source-tag").map(texts);
+
+	assert.deepEqual(tagOf(readingPictured().workspace), ["1"]);
+	assert.deepEqual(tagOf(readingPictured(given.slide7Pictured, "2").workspace), ["2"]);
+
+	const guiding = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const fromHint = run(guiding, clicked(only(cites(guideCard(guiding)))), { kind: "source", view: given.page3 });
+	assert.ok((fromHint.workspace.reading?.reply ?? 0) < 0, "a Guide me hint opens its source under a negative reply index");
+	assert.deepEqual(tagOf(fromHint.workspace), ["1"]);
+
+	const noNumber = { number: 0, passageId: "p-7f3a91", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3 } as const;
+	const fromReview = run(inHydrology, { kind: "showPage", citation: noNumber }, { kind: "source", view: given.page3 });
+	assert.equal(fromReview.workspace.reading?.citation.number, 0);
+	assert.deepEqual(tagOf(fromReview.workspace), []);
+	const fromMap = run(inHydrology, { kind: "openPage", file: "watershed-notes.pdf", unit: "page", page: 3, passage: "p-7f3a91" }, { kind: "source", view: given.page3 });
+	assert.deepEqual(tagOf(fromMap.workspace), []);
+	assert.equal(texts(only(withClass(only(withClass(view(fromMap.workspace), "source-panel")), "source-title"))), "watershed-notes.pdf");
 });
 
 test("citation preview (brief): every chip carries its file and page, and the cited words once the page was read ahead of the click, and a read-ahead page opens at once", () => {
@@ -2555,4 +2694,17 @@ test("answer actions (AS-07): the minute-by-minute time sits outside the live re
 	assert.equal(nodes(only(live), (each) => each.attrs["class"] === "asked-at").length, 0);
 	const copied = run(now, { kind: "copied", reply: 0, ok: true }).workspace;
 	assert.equal(texts(only(nodes(only(withClass(view(copied), "answer-acts")), (each) => each.attrs["aria-live"] === "polite"))), "Copied");
+});
+
+test("source reader (AS-14): a page that failed to draw after the reader moved on is filed under the page that was asked for, not the one on show", () => {
+	const reading = readingPictured();
+	const late = run(
+		reading.workspace,
+		{ kind: "stepPage", by: 1 },
+		{ kind: "stepPage", by: 1 },
+		{ kind: "drew", className: given.hydrology, file: "watershed-notes.pdf", page: 4, view: { shown: "problem", message: "That page could not be drawn." } },
+	);
+	assert.equal(late.workspace.reading?.page, 5);
+	assert.equal(late.workspace.reading.drawn[5], undefined);
+	assert.equal(late.workspace.reading.drawn[4], "That page could not be drawn.");
 });

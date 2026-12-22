@@ -22,6 +22,7 @@ import type {
 	GuideTurn,
 	GuideView,
 	DoneView,
+	PictureView,
 	ImportedFile,
 	ImportStep,
 	ImportView,
@@ -505,6 +506,11 @@ function sourceView(outcome: Outcome): SourceView {
 		: failed(outcome);
 }
 
+function pictureView(outcome: Outcome): PictureView {
+	const picture = sourcePicture(answered(outcome)?.["picture"]);
+	return picture === null ? failed(outcome) : { shown: "picture", picture };
+}
+
 function mapPage(found: unknown): MapPage | undefined {
 	if (!isRecord(found)) {
 		return undefined;
@@ -912,6 +918,14 @@ export class LibraryCalls {
 
 	async openSource(className: string, passageId: string): Promise<SourceView> {
 		return sourceView(await this.#helper.request({ op: "source", class: className, passage: passageId }));
+	}
+
+	async pagePicture(className: string, file: string, page: number): Promise<PictureView> {
+		return pictureView(await this.#helper.request({ op: "page-picture", class: className, file, page }));
+	}
+
+	async openInPreview(className: string, file: string, page: number): Promise<DoneView> {
+		return doneView(await this.#helper.request({ op: "preview", class: className, file, page }));
 	}
 }
 

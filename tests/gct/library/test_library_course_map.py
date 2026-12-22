@@ -8,9 +8,12 @@ import io
 import itertools
 import json
 import sqlite3
+import stat
+import tempfile
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 from PIL import Image
@@ -261,13 +264,38 @@ def write_pdf(path: Path, pages_text: Sequence[str]) -> Path:
     return path
 
 
+class Opened(NamedTuple):
+    data: bytes
+    name: str
+    in_preview: bool
+    writable: bool
+
+
 @pytest.fixture
-def helper(tmp_path: Path, monkeypatch) -> Callable[..., Reply]:
+def opened() -> list[Opened]:
+    return []
+
+
+@pytest.fixture
+def helper(tmp_path: Path, monkeypatch, opened: list[Opened]) -> Callable[..., Reply]:
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.delenv(cli.LIBRARY_ENV, raising=False)
     monkeypatch.setenv(active.PROVIDERS_ENV, active.STANDIN)
     written: list[str] = []
-    running = Helper(cli._place(str(tmp_path / "map.sqlite3")), StandInGeneration, written.append)
+
+    def stand_in_for_the_mac(path: Path, in_preview: bool) -> None:
+        if path.name.startswith("refused-"):
+            raise OSError("the Mac would not open it")
+        writable = path.stat().st_mode & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH) != 0
+        opened.append(Opened(path.read_bytes(), path.name, in_preview, writable))
+
+    running = Helper(
+        cli._place(str(tmp_path / "map.sqlite3")),
+        StandInGeneration,
+        written.append,
+        opener=stand_in_for_the_mac,
+    )
     numbers = itertools.count(1)
 
     def request(op: str, **fields: object) -> Reply:
@@ -485,3 +513,100 @@ def test_numbered_files_come_in_natural_order_not_text_order(
         "Lecture 2.pdf",
         "Lecture 10.pdf",
     ]
+
+
+def test_a_whole_page_picture_comes_with_no_marks_for_any_page_of_the_file(
+    helper: Callable[..., Reply], hydrology: Path
+):
+    reply = helper("page-picture", **{"class": "Hydrology"}, file="1-infiltration.pdf", page=2)
+
+    assert reply["ok"] is True, reply["error"]
+    result = reply["result"]
+    assert isinstance(result, dict)
+    assert result["page_or_slide"] == 2
+    picture = result["picture"]
+    assert picture["marks"] == []
+    drawn = Image.open(io.BytesIO(base64.b64decode(picture["data"])))
+    assert drawn.format == "WEBP"
+    assert (drawn.width, drawn.height) == (picture["width"], picture["height"])
+    assert drawn.width == 1000
+
+
+def test_a_page_picture_for_a_page_the_file_lacks_is_refused_calmly(
+    helper: Callable[..., Reply], hydrology: Path
+):
+    reply = helper("page-picture", **{"class": "Hydrology"}, file="1-infiltration.pdf", page=99)
+
+    assert reply["ok"] is False
+    assert reply["error"] == "That page could not be drawn."
+
+
+def test_open_in_preview_hands_over_a_read_only_copy_of_the_whole_original_pdf(
+    helper: Callable[..., Reply], hydrology: Path, opened: list[Opened]
+):
+    reply = helper("preview", **{"class": "Hydrology"}, file="1-infiltration.pdf", page=3)
+
+    assert reply["ok"] is True, reply["error"]
+    assert [(each.name, each.in_preview, each.writable) for each in opened] == [
+        ("1-infiltration.pdf", True, False)
+    ]
+    assert opened[0].data == (hydrology.parent / "1-infiltration.pdf").read_bytes()
+
+
+def test_open_in_preview_for_a_file_not_in_the_class_is_refused(
+    helper: Callable[..., Reply], hydrology: Path, opened: list[Opened]
+):
+    reply = helper("preview", **{"class": "Hydrology"}, file="nope.pdf", page=1)
+
+    assert reply["ok"] is False
+    assert opened == []
+
+
+def test_the_mac_opener_that_exits_with_a_failure_is_reported_so_the_reader_can_say_so(
+    tmp_path: Path, monkeypatch
+):
+    import subprocess
+
+    from gct.library import helper as helper_module
+
+    ran: list[list[str]] = []
+
+    options: list[dict[str, object]] = []
+
+    def failing(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        ran.append(command)
+        options.append(kwargs)
+        return subprocess.CompletedProcess(command, 1)
+
+    monkeypatch.setattr(helper_module.subprocess, "run", failing)
+
+    with pytest.raises(OSError):
+        helper_module._open_on_the_mac(tmp_path / "a.pdf", True)
+
+    assert ran == [["/usr/bin/open", "-a", "Preview", str(tmp_path / "a.pdf")]]
+    assert options[0]["stdin"] == subprocess.DEVNULL
+    assert options[0]["stdout"] == subprocess.DEVNULL
+
+
+def test_a_file_the_mac_will_not_open_is_reported_and_only_a_pdf_is_said_to_need_preview(
+    helper: Callable[..., Reply], tmp_path: Path
+):
+    from pptx import Presentation
+
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    slide.shapes.add_textbox(0, 0, 3000000, 500000).text_frame.text = "Aquifers"
+    slides = tmp_path / "refused-slides.pptx"
+    deck.save(str(slides))
+    notes = write_pdf(tmp_path / "refused-notes.pdf", INFILTRATION)
+    assert helper("add-class", name="Hydrology")["ok"] is True
+    assert helper("import", **{"class": "Hydrology"}, files=[str(slides), str(notes)])["ok"]
+
+    deck_reply = helper("preview", **{"class": "Hydrology"}, file="refused-slides.pptx", page=1)
+    pdf_reply = helper("preview", **{"class": "Hydrology"}, file="refused-notes.pdf", page=1)
+
+    assert (deck_reply["ok"], deck_reply["error"]) == (False, "The file could not be opened.")
+    assert (pdf_reply["ok"], pdf_reply["error"]) == (
+        False,
+        "The file could not be opened in Preview.",
+    )

@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
@@ -88,6 +88,7 @@ const icons = {
 	uploadTray: "M8 2v8M11.3 5.3 8 2 4.7 5.3M14 10v2.7a1.3 1.3 0 0 1-1.3 1.3H3.3A1.3 1.3 0 0 1 2 12.7V10",
 	undo: "M5.5 4L3 6.5 5.5 9M3 6.5h6a3.5 3.5 0 0 1 0 7H6",
 	prev: "M9.5 3.5l-4 4.5 4 4.5",
+	external: "M9 3h4v4M13 3 7.5 8.5M11 9.5V13H3V5h3.5",
 	next: "M6.5 3.5l4 4.5-4 4.5",
 	bubble: "M6.2 13.1A5.8 5.8 0 1 0 3.2 10.5L2 14z",
 	compass: "M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM10.5 5.5 9 9l-3.5 1.5L7 7z",
@@ -316,7 +317,7 @@ function header(now: Workspace): Node {
 
 function preview(now: Workspace, className: string, citation: Citation): Node {
 	const peek = now.peeks[peekKey(className, citation.passageId)];
-	const excerpt = peek?.shown === "source" ? peek.marked.replace(/\s+/g, " ").trim() : undefined;
+	const excerpt = peek?.shown === "source" ? citedWords(peek.marked) : undefined;
 	return h(
 		"span",
 		{ class: "preview", role: "tooltip" },
@@ -398,9 +399,12 @@ const actGlyphs = {
 	guide: [h("path", { d: "m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" }), h("circle", { cx: "12", cy: "12", r: "10" })],
 } as const;
 
+function actGlyph(glyph: keyof typeof actGlyphs, size: number): Node {
+	return h("svg", { viewBox: "0 0 24 24", width: String(size), height: String(size), fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" }, ...actGlyphs[glyph]);
+}
+
 function actButton(name: string, click: Message, glyph: keyof typeof actGlyphs, attrs: Readonly<Record<string, string>> = {}): Node {
-	const drawing = h("svg", { viewBox: "0 0 24 24", width: "14", height: "14", fill: "none", stroke: "currentColor", "stroke-width": "1.75", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" }, ...actGlyphs[glyph]);
-	return press(name, click, { "aria-label": name, "data-tip": name, "data-tip-above": "", ...attrs }, drawing);
+	return press(name, click, { "aria-label": name, "data-tip": name, "data-tip-above": "", ...attrs }, actGlyph(glyph, 14));
 }
 
 export function askedWords(iso: string, now: Workspace): string {
@@ -1611,29 +1615,57 @@ function markedLines(source: { before: string; marked: string; after: string }):
 	return { rows, first: Math.min(...marked), last: Math.max(...marked) };
 }
 
-function placeOf(citation: Citation, source: SourceView | undefined): string {
+function headline(citation: Citation, source: SourceView | undefined): string {
 	if (source?.shown !== "source") {
 		return where(citation);
 	}
-	const { first, last } = markedLines(source);
-	const lines = first === last ? `line ${String(first)}` : `lines ${String(first)}–${String(last)}`;
-	const span = Number.isFinite(first) ? ` · ${lines}` : "";
-	return `${source.unit === "slide" ? "Slide" : "Page"} ${String(source.pageOrSlide)} of ${String(source.pageCount)}${span}`;
+	return `${source.unit === "slide" ? "Slide" : "Page"} ${String(source.pageOrSlide)} of ${String(source.pageCount)}`;
 }
 
-function pagePicture(picture: SourcePicture, citation: Citation, unit: Unit): Node {
+function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: number, cited: boolean): Node {
 	const percent = (fraction: number): string => `${(fraction * 100).toFixed(2)}%`;
 	return h(
 		"figure",
 		{ class: "page-picture", style: `aspect-ratio: ${String(picture.width)} / ${String(picture.height)}` },
-		h("img", { src: picture.src, width: String(picture.width), height: String(picture.height), alt: `The ${unit} that ${citation.file} cites, ${where(citation)}`, decoding: "sync" }),
+		h("img", { src: picture.src, width: String(picture.width), height: String(picture.height), alt: cited ? `The ${unit} that ${file} cites, ${unit} ${String(page)}` : `${unit[0]?.toUpperCase() ?? ""}${unit.slice(1)} ${String(page)} of ${file}`, decoding: "sync" }),
 		...picture.marks.map((mark) =>
 			h("span", { class: "passage-mark", style: `left: ${percent(mark.left)}; top: ${percent(mark.top)}; width: ${percent(mark.right - mark.left)}; height: ${percent(mark.bottom - mark.top)}`, "aria-hidden": "true" }),
 		),
 	);
 }
 
-function sourceBody(className: string, citation: Citation, source: SourceView): Node {
+function inPreview(file: string): boolean {
+	return file.toLowerCase().endsWith(".pdf");
+}
+
+function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
+	const { page } = reading;
+	const noun = source.unit === "slide" ? "slide" : "page";
+	const opener = inPreview(source.file) ? "Open in Preview" : "Open file";
+	return h(
+		"div",
+		{ class: "pager" },
+		iconButton("prev", `Previous ${noun}`, { kind: "stepPage", by: -1 }, page <= 1 ? { disabled: "" } : {}),
+		h("span", { class: "counter", "aria-live": "polite" }, `${String(page)} / ${String(source.pageCount)}`),
+		iconButton("next", `Next ${noun}`, { kind: "stepPage", by: 1 }, page >= source.pageCount ? { disabled: "" } : {}),
+		h("span", { class: "spacer" }),
+		iconButton("external", opener, { kind: "preview" }),
+	);
+}
+
+function pictureOf(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
+	const { page } = reading;
+	const cited = page === source.pageOrSlide;
+	const shown = cited ? source.picture : (reading.drawn[page] ?? null);
+	if (typeof shown === "object" && shown !== null) {
+		return pagePicture(shown, source.file, source.unit, page, cited);
+	}
+	const size = source.picture === null ? "" : `aspect-ratio: ${String(source.picture.width)} / ${String(source.picture.height)}`;
+	return h("div", { class: "picture-wait", role: "status", style: size }, shown ?? `Drawing ${source.unit} ${String(page)}…`);
+}
+
+function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, source: SourceView): Node {
+	const { className, citation } = reading;
 	if (source.shown === "missing") {
 		const cited = `Cited from ${citation.file}, ${where(citation)}.`;
 		return h("div", { class: "missing" }, h("p", {}, source.message), h("p", { class: "muted" }, cited));
@@ -1642,39 +1674,48 @@ function sourceBody(className: string, citation: Citation, source: SourceView): 
 		return status("trouble", source.message);
 	}
 	const { rows, first, last } = markedLines(source);
+	const copied = now.copied?.className === className && now.copied.reply === -1;
+	const pictured = source.picture !== null;
+	const noun = source.unit === "slide" ? "slide" : "page";
 	return h(
 		"div",
 		{ class: "source-body", "data-enter": `source-${className}-${citation.passageId}` },
-		source.picture !== null && pagePicture(source.picture, citation, source.unit),
-		source.picture !== null && source.unit === "slide" && h("p", { class: "picture-note" }, "A slide is one passage, so its picture carries no mark."),
-		h(
-			"div",
-			{ class: "page" },
-			...rows.map((row) =>
-				h(
-					"div",
-					{ class: row.number >= first && row.number <= last ? "row marked" : "row" },
-					h("span", { class: "n", "aria-hidden": "true" }, String(row.number)),
-					h("span", { class: "t" }, ...row.pieces.map((piece) => (piece.marked ? h("mark", {}, piece.text) : piece.text))),
+		h("blockquote", { class: "cited-quote" }, citedWords(source.marked)),
+		h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
+		pictured && h("p", { class: "reader-label" }, reading.page === source.pageOrSlide ? `Where it sits on ${noun} ${String(source.pageOrSlide)}` : `${noun[0]?.toUpperCase() ?? ""}${noun.slice(1)} ${String(reading.page)}`),
+		pictured && pictureOf(reading, source),
+		pictured && source.unit === "slide" && reading.page === source.pageOrSlide && h("p", { class: "picture-note" }, "A slide is one passage, so its picture carries no mark."),
+		pictured && pager(reading, source),
+		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
+		!pictured &&
+			h(
+				"div",
+				{ class: "page" },
+				...rows.map((row) =>
+					h(
+						"div",
+						{ class: row.number >= first && row.number <= last ? "row marked" : "row" },
+						h("span", { class: "n", "aria-hidden": "true" }, String(row.number)),
+						h("span", { class: "t" }, ...row.pieces.map((piece) => (piece.marked ? h("mark", {}, piece.text) : piece.text))),
+					),
 				),
 			),
-		),
 	);
 }
 
-function evidence(reading: NonNullable<Workspace["reading"]>): Node {
-	const { className, citation, source } = reading;
+function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): Node {
+	const { citation, source } = reading;
 	return withBehaviour(
 		h(
 			"aside",
-			{ class: "source-panel", id: "evidence", "aria-label": "Source" },
+			{ class: "source-panel reader", id: "evidence", "aria-label": "Source" },
 			h(
 				"div",
 				{ class: "source-head" },
-				h("div", { class: "source-name" }, h("b", { class: "source-title" }, citation.file), h("small", { class: source?.shown === "source" ? "where" : "place" }, placeOf(citation, source))),
+				h("div", { class: "source-name" }, h("div", { class: "source-line" }, h("b", { class: "source-title" }, citation.file), citation.number > 0 && h("span", { class: "source-tag", "aria-label": `Source ${String(citation.number)}` }, String(citation.number))), h("small", { class: source?.shown === "source" ? "where" : "place" }, headline(citation, source))),
 				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
-			h("div", { class: "source-scroll" }, source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(className, citation, source)),
+			h("div", { class: "source-scroll" }, source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(now, reading, source)),
 		),
 		{ keys: { Escape: { message: { kind: "back" } } } },
 	);
@@ -1844,7 +1885,7 @@ export function view(now: Workspace): Node {
 	const panelAsk = reading !== undefined && chosen !== undefined && (tab === "ask" || tab === "map" || tab === "review");
 	const panelFile = viewing !== undefined && chosen !== undefined && tab === "files";
 	const beside = panelAsk
-		? keyed(`source-${reading.className}-${reading.citation.passageId}`, evidence(reading))
+		? keyed(`source-${reading.className}-${reading.citation.passageId}`, evidence(now, reading))
 		: panelFile
 			? keyed(`file-${viewing.id}`, viewer(viewing))
 			: chosen !== undefined && tab === "map" && keyedIf(`topic-panel-${chosen}`, topicDetail(now, chosen));

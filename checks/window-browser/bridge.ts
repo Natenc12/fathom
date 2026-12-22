@@ -26,6 +26,13 @@ const set = params.get("set") ?? "small";
 const replyCount = Number(params.get("replies") ?? "4");
 
 const heldThumbnails: (() => void)[] = [];
+const withPictures = params.get("pictures") === "1";
+
+function pageSrc(file: string, page: number): string {
+	const lines = Array.from({ length: 9 }, (_, i) => `<rect x="85" y="${String(330 + i * 60)}" width="${String(i % 4 === 3 ? 420 : 680)}" height="14" rx="4" fill="#d8d8d2"/>`).join("");
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="850" height="1100" viewBox="0 0 850 1100"><rect width="850" height="1100" fill="#fff"/><text x="85" y="140" font-family="Georgia" font-size="40" font-weight="700" fill="#222">${file} · page ${String(page)}</text>${lines}</svg>`;
+	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
 
 const harness = {
 	calls: [] as Call[],
@@ -272,8 +279,16 @@ const tutor = {
 			before: text.slice(0, 60).join("\n") + "\n",
 			marked: text[60] ?? "",
 			after: "\n" + text.slice(61).join("\n"),
-			picture: null,
+			picture: withPictures ? { src: pageSrc(file, Number(page)), width: 850, height: 1100, marks: [{ left: 0.1, top: 0.29, right: 0.9, bottom: 0.34 }] } : null,
 		});
+	},
+	pagePicture: (className: string, file: string, page: number) => {
+		log("pagePicture", className, file, page);
+		return later(5, { shown: "picture", picture: { src: pageSrc(file, page), width: 850, height: 1100, marks: [] } });
+	},
+	openInPreview: (className: string, file: string, page: number) => {
+		log("openInPreview", className, file, page);
+		return ready({ shown: "done" });
 	},
 	courseMap: (className: string) => {
 		log("courseMap", className);

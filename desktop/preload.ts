@@ -24,6 +24,7 @@ import type {
 	ReviewStartView,
 	MovedView,
 	PageView,
+	PictureView,
 	RenamedView,
 	SourceView,
 	StatusView,
@@ -60,6 +61,8 @@ const checkAnswer: Channels["checkAnswer"] = "tutor:check-answer";
 const guide: Channels["guide"] = "tutor:guide";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
 const openSource: Channels["openSource"] = "tutor:open-source";
+const pagePicture: Channels["pagePicture"] = "tutor:page-picture";
+const openInPreview: Channels["openInPreview"] = "tutor:open-in-preview";
 const courseMap: Channels["courseMap"] = "tutor:course-map";
 const thumbnails: Channels["thumbnails"] = "tutor:thumbnails";
 const reviewOverview: Channels["reviewOverview"] = "tutor:review-overview";
@@ -137,6 +140,8 @@ const bridge: TutorBridge = {
 		ipcRenderer.invoke(showConversation, className, conversation) as Promise<ConversationView>,
 	openSource: (className, passageId) =>
 		ipcRenderer.invoke(openSource, className, passageId) as Promise<SourceView>,
+	pagePicture: (className, file, page) => ipcRenderer.invoke(pagePicture, className, file, page) as Promise<PictureView>,
+	openInPreview: (className, file, page) => ipcRenderer.invoke(openInPreview, className, file, page) as Promise<DoneView>,
 	courseMap: (className) => ipcRenderer.invoke(courseMap, className) as Promise<MapView>,
 	thumbnails: (className, file, pages) =>
 		ipcRenderer.invoke(thumbnails, className, file, pages) as Promise<ThumbnailsView>,

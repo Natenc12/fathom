@@ -2387,6 +2387,33 @@ li.chat-item {
 	font-weight: 600;
 }
 
+.source-line {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.source-line .source-title {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+
+.source-tag {
+	flex: none;
+	display: inline-grid;
+	place-items: center;
+	min-width: 15px;
+	height: 15px;
+	padding: 0 4px;
+	border-radius: 4px;
+	font-size: 10.5px;
+	line-height: 1;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+	color: var(--t1);
+	background: var(--tag-on-bg);
+}
+
 .source-name small {
 	display: block;
 	overflow: hidden;
@@ -2603,6 +2630,74 @@ mark {
 .acts button:hover {
 	background: var(--hv);
 	color: var(--t1);
+}
+
+.cited-quote {
+	margin: 0;
+	padding-left: 12px;
+	border-left: 3px solid rgb(232, 183, 60);
+	font-size: 15px;
+	line-height: 24px;
+	color: var(--t1);
+	user-select: text;
+}
+
+.quote-actions {
+	display: flex;
+	margin: 8px 0 0 -6px;
+}
+
+.reader-label {
+	margin: 20px 0 8px;
+	font-size: 12px;
+	line-height: 16px;
+	font-weight: 500;
+	color: var(--t3);
+}
+
+.pager {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	margin: 8px 0 0 -6px;
+}
+
+.pager .counter {
+	font-size: 12px;
+	color: var(--t3);
+	font-variant-numeric: tabular-nums;
+}
+
+.pager .spacer {
+	flex: 1;
+}
+
+.pager [data-tip]::after {
+	top: auto;
+	bottom: calc(100% + 6px);
+}
+
+.pager > [data-tip]:first-child::after {
+	left: 0;
+	transform: none;
+}
+
+.pager > [data-tip]:last-child::after {
+	left: auto;
+	right: 0;
+	transform: none;
+}
+
+.reader-hint {
+	margin: 6px 0 0;
+	font-size: 12px;
+	line-height: 16px;
+	color: var(--t3);
+}
+
+.pager button:disabled {
+	opacity: 0.35;
+	pointer-events: none;
 }
 
 .page-picture {
@@ -3993,4 +4088,49 @@ button.page-tile:hover {
 	padding: 3px 10px;
 	font-size: 13px;
 	line-height: 20px;
+}
+
+.source-panel.reader {
+	flex-basis: 360px;
+	width: 360px;
+}
+
+.reader .source-head {
+	align-items: flex-start;
+	padding: 24px 18px 16px 24px;
+	border-bottom: 0;
+}
+
+.reader .source-title {
+	font-size: 15px;
+	line-height: 24px;
+	letter-spacing: -0.01em;
+}
+
+.reader .source-scroll {
+	padding: 0 24px 24px;
+}
+
+.reader .page {
+	margin: 20px -24px 0;
+}
+
+.reader .page-picture {
+	margin: 0;
+}
+
+.reader .picture-note {
+	margin: 6px 0 0;
+}
+
+.picture-wait {
+	display: grid;
+	place-items: center;
+	padding: 16px;
+	border: 1px solid var(--ln);
+	border-radius: 6px;
+	background: var(--s2);
+	font-size: 12.5px;
+	text-align: center;
+	color: var(--t3);
 }
