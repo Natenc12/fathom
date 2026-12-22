@@ -24,6 +24,7 @@ const orphanedBrowserLimitMs = 10 * 60_000;
 const removerPollMs = 500;
 const processListLimitBytes = 64 * 1024 * 1024;
 const pageScript = '<script type="module" src="page.ts"></script>';
+const keepThePageShownWhileTheDisplaySleeps = "--disable-backgrounding-occluded-windows";
 const run = promisify(execFile);
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
@@ -206,7 +207,7 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 	const profile = scratchFolder(t, "window-chrome-");
 	const remover = await removeProfileOnceThisProcessEnds(profile);
 	const served = await serveRenderer();
-	const chrome = startChromeThatQuitsWithThisProcess(["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `--window-size=${String(size.width)},${String(size.height)}`, "about:blank"]);
+	const chrome = startChromeThatQuitsWithThisProcess(["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, `--window-size=${String(size.width)},${String(size.height)}`, "about:blank"]);
 	const exited = new Promise<void>((done) => {
 		chrome.once("exit", () => {
 			done();
