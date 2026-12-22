@@ -72,9 +72,7 @@ const waitingTestLastsMs = 120_000;
 
 const stoppedTestMustEndWithinMs = waitingTestLastsMs / 4;
 
-const runThatSwallowsTheStopClosesNoSoonerThanMs = waitingTestLastsMs - waitingTestMustSayReadyWithinMs;
-
-const stoppedRunMustCloseWithinMs = runThatSwallowsTheStopClosesNoSoonerThanMs / 2;
+const stoppedRunMustCloseWithinMs = waitingTestLastsMs / 4;
 
 const waitsForever = `test("makes a folder, says it is ready, then waits", async () => {
 	mkdirSync(path.join(tmpdir(), "made-before-the-stop"));
