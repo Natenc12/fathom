@@ -51,6 +51,8 @@ interface PageElement {
 	scrollHeight?: number;
 	value?: string;
 	style?: { animationDelay: string; height: string };
+	readonly selectionStart?: number | null;
+	readonly selectionEnd?: number | null;
 	setSelectionRange?: (start: number, end: number, direction: Direction) => void;
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
@@ -111,15 +113,13 @@ function later(clock: Clock, ms: number, run: () => void): void {
 const svgTags = new Set(["svg", "g", "path", "circle", "rect", "line"]);
 const svgSpace = "http://www.w3.org/2000/svg";
 
-const clearedOnSend: Partial<Record<Message["kind"], string>> = { send: "question", make: "name", rename: "rename" };
-
 const reviewStarts = new Set(["begin", "next", "end"]);
 
 function clearedBy(message: Message): string | undefined {
 	if (message.kind === "review") {
 		return reviewStarts.has(message.message.kind) ? "answer" : undefined;
 	}
-	return clearedOnSend[message.kind];
+	return message.kind === "send" ? "question" : undefined;
 }
 
 function pageShowsAlready(message: Message): boolean {
@@ -650,9 +650,25 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			now = step.workspace;
 			const dictationEnded = takesWords(previous) && now.voice?.phase !== previous.voice?.phase;
 			redraw(dispatch, message);
-			const shown = dictationEnded ? questionField()?.value : undefined;
+			const shown = dictationEnded && questionField()?.value !== previous.draft ? questionField()?.value : undefined;
 			if (shown !== undefined) {
 				now = update(now, { kind: "draft", question: shown }).workspace;
+			}
+			const field = questionField();
+			if (field?.value === previous.draft && now.draft !== previous.draft) {
+				field.value = now.draft;
+				spokenOver = spacedForSpeech(now.draft);
+				grow(field);
+				if (message.kind === "asked") {
+					root.querySelector(".replies > li:last-child .answer")?.scrollIntoView({ block: "nearest" });
+				}
+			}
+			const nameBox = root.querySelector('[name="name"]');
+			const end = nameBox?.value?.length ?? 0;
+			if (message.kind === "make" || (previous.refusedName !== undefined && now.refusedName === undefined)) {
+				nameBox?.setSelectionRange?.(0, end, "none");
+			} else if (message.kind === "made" && now.namesSent.length === 0 && nameBox?.selectionStart === 0 && nameBox.selectionEnd === end) {
+				nameBox.setSelectionRange?.(end, end, "none");
 			}
 		}
 		if (message.kind === "copied" && message.ok) {

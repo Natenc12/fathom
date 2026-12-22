@@ -1078,7 +1078,7 @@ function renamingFile(now: Workspace, className: string, id: string): boolean {
 function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 	const target: Target = { kind: "file", className, id: file.id, filename: file.filename };
 	if (renamingFile(now, className, file.id)) {
-		return h("li", { class: "file-card editing" }, renameField(`Rename ${file.filename}`, file.filename, now.renaming?.refused));
+		return keyed(`renaming-${file.id}`, h("li", { class: "file-card editing" }, renameField(`Rename ${file.filename}`, file.filename, now.renaming?.refused)));
 	}
 	const added = addedOn(file.addedAt, now);
 	return keyed(`file-${file.id}`, withBehaviour(

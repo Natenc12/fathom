@@ -355,6 +355,7 @@ export interface Workspace {
 	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
+	namesSent: string[];
 	trouble: string | undefined;
 	claude: ClaudeView | undefined;
 	checking: boolean;
@@ -365,7 +366,7 @@ export interface Workspace {
 	clock: Clock | undefined;
 	launched: boolean;
 	menu: Menu | undefined;
-	renaming: { target: Target; refused: string | undefined } | undefined;
+	renaming: { target: Target; refused: string | undefined; sendable?: true } | undefined;
 	pending: Pending[];
 	toast: Toast | undefined;
 	viewing: Viewing | undefined;
@@ -411,6 +412,7 @@ export const opening: Workspace = {
 	reading: undefined,
 	returnTo: undefined,
 	refusedName: undefined,
+	namesSent: [],
 	trouble: undefined,
 	claude: undefined,
 	checking: false,
@@ -653,7 +655,8 @@ function answered(now: Workspace, asked: AskView): Step {
 	if (view.shown === "problem" || view.shown === "stopped") {
 		if (now.asking !== undefined) {
 			const signedOut = view.shown === "problem" && view.signedOut === true ? { signedOut: true as const } : {};
-			return { workspace: { ...now, asking: undefined, failedAsk: { ...now.asking, message: view.message, ...signedOut } } };
+			const draft = now.asking.className === now.chosen && now.draft.trim() === "" && now.asking.mode !== "practice" ? now.asking.question : now.draft;
+			return { workspace: { ...now, asking: undefined, failedAsk: { ...now.asking, message: view.message, ...signedOut }, draft } };
 		}
 		return { workspace: view.shown === "stopped" ? { ...now, trouble: view.message } : now };
 	}
@@ -1039,6 +1042,7 @@ function forgotten(now: Workspace, className: string): Workspace {
 		thumbs,
 		worked: workedKept(now.worked, (key) => key.startsWith(`${className}\u0000`)),
 		guides: named(now.guides),
+		draft: now.chosen === undefined && now.failedAsk?.className === className && now.failedAsk.question === now.draft.trim() ? "" : now.draft,
 		review: {
 			...review,
 			overviews: named(review.overviews),
@@ -1445,6 +1449,20 @@ function signedOutIn(message: Message): boolean {
 }
 
 function apply(now: Workspace, message: Message): Step {
+	const name = message.kind === "make" ? message.name.trim() : "";
+	if (now.namesSent.includes(name)) {
+		return { workspace: { ...now, refusedName: undefined } };
+	}
+	const namesSent = message.kind === "made" ? now.namesSent.slice(1) : name === "" ? now.namesSent : [...now.namesSent, name];
+	const step = stepFor(namesSent === now.namesSent ? now : { ...now, namesSent }, message);
+	const { asking } = step.workspace;
+	const typed = step.workspace.draft.trim();
+	const asksNow = now.asking === undefined && asking !== undefined && asking.mode !== "practice";
+	const inBox = asking?.question === typed || ("question" in message && message.question === typed);
+	return asksNow && inBox ? { ...step, workspace: { ...step.workspace, draft: "" } } : step;
+}
+
+function stepFor(now: Workspace, message: Message): Step {
 	const { chosen } = now;
 	switch (message.kind) {
 		case "pick":
@@ -1998,7 +2016,7 @@ function apply(now: Workspace, message: Message): Step {
 			if (busyWith(now, owner(target))) {
 				return { workspace: { ...now, menu: undefined } };
 			}
-			return { workspace: { ...now, menu: undefined, sidebar: true, renaming: { target, refused: undefined }, expanded: target.kind === "chat" ? { ...now.expanded, [target.className]: true } : now.expanded } };
+			return { workspace: { ...now, menu: undefined, sidebar: true, renaming: { target, refused: undefined, sendable: true }, expanded: target.kind === "chat" ? { ...now.expanded, [target.className]: true } : now.expanded } };
 		}
 		case "rename-cancel":
 			return now.renaming === undefined ? { workspace: now } : { workspace: { ...now, renaming: undefined } };
@@ -2011,6 +2029,9 @@ function apply(now: Workspace, message: Message): Step {
 			const { target } = renaming;
 			if (next === "" || next === nameOf(now, target)) {
 				return { workspace: { ...now, renaming: undefined } };
+			}
+			if (target.kind === "class" && renaming.sendable !== true) {
+				return { workspace: now };
 			}
 			if (target.kind === "class") {
 				const flushed = commitPending(now);
@@ -2033,7 +2054,7 @@ function apply(now: Workspace, message: Message): Step {
 			}
 			if (view.shown === "problem") {
 				return now.renaming?.target.kind === "class" && now.renaming.target.name === from
-					? { workspace: { ...now, renaming: { ...now.renaming, refused: view.message } } }
+					? { workspace: { ...now, renaming: { ...now.renaming, refused: view.message, sendable: true } } }
 					: toasted(now, view.message);
 			}
 			const renamed = remapped({ ...now, renaming: undefined }, from, view.name);
