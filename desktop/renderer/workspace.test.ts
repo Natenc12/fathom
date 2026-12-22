@@ -200,6 +200,53 @@ test("class creation (brief): the plus in the sidebar opens a name field, a name
 	assert.equal(texts(only(withClass(view(made), "empty"))), "Soil ScienceNo files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add filesor drop them anywhere on this window");
 });
 
+const baltic = "/Users/someone/baltic-towns.pdf";
+
+function onAsk(now: Workspace, className = "Medieval Trade"): { block: string; box: string | undefined; off: boolean } {
+	const shown = view(run(pick(now, className).workspace, { kind: "tab", tab: "ask" }).workspace);
+	const box = only(nodes(shown, (each) => each.tag === "textarea"));
+	return { block: texts(only(withClass(shown, "empty"))), box: box.attrs["placeholder"], off: box.attrs["disabled"] === "" };
+}
+
+function addingTheFirst(): Workspace {
+	const picking = addFiles(pick(loaded, "Medieval Trade").workspace).workspace;
+	return run(picking, { kind: "chose", paths: [baltic] }, { kind: "progress", progress: { batch: 1, step: "read", file: baltic, unit: "page", number: 2, of: 12 } }).workspace;
+}
+
+const nothingAddedYet = {
+	block: "Medieval TradeNo files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add filesor drop them anywhere on this window",
+	box: "Add a file first, then ask about Medieval Trade",
+	off: true,
+};
+const addingNow = {
+	block: "Medieval TradeAdding files…Once this finishes, you can ask about what was added. The Files tab shows how far it is.",
+	box: "You can ask once adding finishes",
+	off: true,
+};
+
+test("first files on Ask: while a class's first files are being added it says so and when asking opens, and not to add a file first; choosing files, or adding them to another class, changes nothing", () => {
+	assert.deepEqual(onAsk(addFiles(pick(loaded, "Medieval Trade").workspace).workspace), nothingAddedYet);
+	assert.deepEqual(onAsk(addingTheFirst()), addingNow);
+
+	const elsewhere = run(addFiles(inHydrology).workspace, ...given.mixedImport.map((progress): Message => ({ kind: "progress", progress }))).workspace;
+	assert.deepEqual(onAsk(elsewhere), nothingAddedYet);
+	assert.equal(onAsk(elsewhere, given.hydrology).block, "Hydrology2 files · 12 pages · 18 slides");
+});
+
+test("first files on Ask: after Stop it says Stopping, not Adding files, until the adding has ended", () => {
+	const stopping = run(addingTheFirst(), { kind: "stop" }).workspace;
+	assert.deepEqual(onAsk(stopping), { ...addingNow, block: addingNow.block.replace("Adding files…", "Stopping…") });
+});
+
+test("first files on Ask: when the adding ends with nothing added, it asks for a file again", () => {
+	const message = "baltic-towns.pdf cannot be opened.";
+	const adding = run(addingTheFirst(), { kind: "progress", progress: { batch: 1, step: "finished", file: baltic, imported: false, message, length: null } }).workspace;
+	assert.deepEqual(onAsk(adding), addingNow);
+	const ended = run(adding, { kind: "imported", view: { shown: "done", className: "Medieval Trade", files: [{ file: baltic, imported: false, message }], stopped: false } }, { kind: "classes", view: given.library }).workspace;
+	assert.deepEqual(onAsk(ended), nothingAddedYet);
+	assert.equal(button(only(withClass(view(run(ended, { kind: "tab", tab: "ask" }).workspace), "empty")), "Add files").attrs["disabled"], undefined);
+});
+
 test("empty class on Ask (issue #418): it says what to add, its Add files button adds files as the + menu does, and the box stays off until a file is in", () => {
 	const empty = pick(loaded, "Medieval Trade").workspace;
 	const shown = view(empty);

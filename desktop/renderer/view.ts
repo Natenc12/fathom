@@ -737,6 +737,10 @@ const modes: { mode: Mode; name: string; line: string; tile: IconName }[] = [
 	{ mode: "example", name: "Worked example", line: "Step by step from a solved problem in your files", tile: "book" },
 ];
 
+function addingFirst(now: Workspace, className: string): boolean {
+	return noFiles(now, className) && unfinished(now) && now.importing?.className === className && now.importing.steps.length > 0;
+}
+
 function composer(now: Workspace, className: string): Node {
 	const trying = now.guides[className]?.step !== undefined;
 	const empty = noFiles(now, className);
@@ -750,7 +754,7 @@ function composer(now: Workspace, className: string): Node {
 				name: "question",
 				rows: "1",
 				...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
-				placeholder: empty ? `Add a file first, then ask about ${className}` : listeningNow(now) ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${className}`),
+				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${className}` : listeningNow(now) ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${className}`),
 				"aria-label": "Your question",
 				"data-grow": "true",
 				...(empty ? { disabled: "" } : {}),
@@ -988,6 +992,8 @@ function conversation(now: Workspace, className: string): Node {
 	const { replies, opening, failed: notOpened } = talkOf(now, className);
 	const asking = now.asking?.className === className ? now.asking : undefined;
 	const failed = now.failedAsk?.className === className ? now.failedAsk : undefined;
+	const adding = addingFirst(now, className);
+	const bare = noFiles(now, className) && !adding;
 	const empty = replies.length === 0 && !asking && now.guides[className] === undefined && !failed && opening === undefined && notOpened === undefined;
 	return h(
 		"section",
@@ -1004,10 +1010,11 @@ function conversation(now: Workspace, className: string): Node {
 						{ class: "empty" },
 						h("span", { class: "empty-mark classed", style: `--swatch: ${colourOf(className)}`, "aria-hidden": "true" }),
 						h("h2", {}, className),
-						h("p", { class: "summary" }, holding(filesOf(now, className))),
-						noFiles(now, className) && h("p", { class: "empty-lead" }, "Add the PDF and PowerPoint files for this class. Fathom answers only from them."),
-						noFiles(now, className) && press("Add files", { kind: "add" }, { class: "primary-small", ...(unfinished(now) ? { disabled: "" } : {}) }),
-						noFiles(now, className) && h("p", { class: "empty-drop" }, "or drop them anywhere on this window"),
+						h("p", { class: "summary" }, adding ? (now.stopping ? "Stopping…" : "Adding files…") : holding(filesOf(now, className))),
+						adding && h("p", { class: "empty-lead" }, "Once this finishes, you can ask about what was added. The Files tab shows how far it is."),
+						bare && h("p", { class: "empty-lead" }, "Add the PDF and PowerPoint files for this class. Fathom answers only from them."),
+						bare && press("Add files", { kind: "add" }, { class: "primary-small", ...(unfinished(now) ? { disabled: "" } : {}) }),
+						bare && h("p", { class: "empty-drop" }, "or drop them anywhere on this window"),
 					),
 				h(
 					"ol",
