@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { smallest } from "../desktop/window-state.ts";
 import { browserMissing, browserRequired, chromePath, withWindow, type WindowPage } from "./window-browser/browser.ts";
 
 const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` : false;
@@ -582,26 +583,68 @@ test("an update with 80 replies is timed (measurement only, no threshold)", { sk
 	}),
 );
 
-test("the Ask conversation and its message box are 600px wide and line up, as the approved Ask board draws them", { skip }, (t: TestContext) =>
-	withWindow(
-		t,
-		"set=big&replies=12",
-		async (page) => {
-			await openChat(page);
-			const edges = await page.evaluate<{ conversation: { left: number; width: number }; messageBox: { left: number; width: number }; scrollBar: number }>(
-				`(() => { const edges = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, width: r.width }; }; const scroll = document.querySelector("#conversation .scroll"); return { conversation: edges("#conversation ol.replies"), messageBox: edges("#conversation .composer .box"), scrollBar: scroll.offsetWidth - scroll.clientWidth }; })()`,
-			);
-			assert.equal(edges.conversation.width, 600, "the conversation is 600px wide");
-			assert.equal(edges.messageBox.width, 600, "the message box is 600px wide");
-			assert.equal(
-				edges.conversation.left,
-				edges.messageBox.left - edges.scrollBar / 2,
-				"the message box lines up with the conversation, apart from half of a scroll bar the Mac always shows, which narrows only the conversation's scroll area",
-			);
-		},
-		{ width: 1040, height: 1024 },
-	),
-);
+interface Edges {
+	left: number;
+	right: number;
+}
+interface AskEdges {
+	conversation: Edges;
+	messageBox: Edges;
+	scrollBarRoom: number;
+}
+const askEdges = (page: WindowPage): Promise<AskEdges> =>
+	page.evaluate<AskEdges>(
+		`(() => { const edges = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, right: r.right }; }; const scroll = ${q("#conversation .scroll")}; return { conversation: edges("#conversation ol.replies"), messageBox: edges("#conversation .composer .box"), scrollBarRoom: scroll.offsetWidth - scroll.clientWidth }; })()`,
+	);
+const nextFrame = (page: WindowPage): Promise<void> => page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))");
+const boardWindow = { width: 1040, height: 1024 };
+const chatWiderThanItsCappedColumnByLessThanTwoScrollBars = 880;
+const sizes = [chatWiderThanItsCappedColumnByLessThanTwoScrollBars, smallest.width];
+const hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved = `(() => { const style = document.createElement("style"); style.id = "no-scroll-bars"; style.textContent = "* { scrollbar-width: none; }"; document.head.append(style); })()`;
+
+for (const scrollBars of ["always", "when-scrolling"] as const) {
+	const shown = scrollBars === "always" ? "always, as with a mouse attached" : "only while scrolling";
+	test(`the Ask conversation and its message box share left and right edges at every window size, with scroll bars shown ${shown}`, { skip }, (t: TestContext) =>
+		withWindow(
+			t,
+			"set=big&replies=12",
+			async (page) => {
+				await openChat(page);
+				const lined = async (where: string): Promise<AskEdges> => {
+					await nextFrame(page);
+					const edges = await askEdges(page);
+					assert.deepEqual(edges.messageBox, edges.conversation, `${where}: the message box has the conversation's left and right edges`);
+					return edges;
+				};
+				const atBoard = await lined(`the approved board's ${String(boardWindow.width)}px window`);
+				assert.equal(atBoard.conversation.right - atBoard.conversation.left, 600, "the conversation and its message box are 600px wide, as the approved Ask board draws them");
+				if (scrollBars === "always") {
+					assert.ok(atBoard.scrollBarRoom > 0, "the chat's scroll bar takes room beside the conversation, as on a Mac that always shows scroll bars");
+				} else {
+					assert.equal(atBoard.scrollBarRoom, 0, "the chat's scroll bar takes no room, as on a Mac that shows scroll bars only while scrolling");
+				}
+				for (const width of sizes) {
+					await page.send("Emulation.setDeviceMetricsOverride", { width, height: boardWindow.height, deviceScaleFactor: 2, mobile: false });
+					await lined(`a ${String(width)}px window`);
+				}
+				if (scrollBars === "always") {
+					await page.evaluate(hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved);
+					const switched = await lined(`a ${String(smallest.width)}px window after its scroll bars stop taking room`);
+					assert.equal(switched.scrollBarRoom, 0, "the chat's scroll bar no longer takes room");
+					await page.evaluate(`document.getElementById("no-scroll-bars").remove()`);
+					const back = await lined(`a ${String(smallest.width)}px window after its scroll bars take room again`);
+					assert.ok(back.scrollBarRoom > 0, "the chat's scroll bar takes room again");
+				}
+				await page.send("Emulation.setDeviceMetricsOverride", { ...boardWindow, deviceScaleFactor: 2, mobile: false });
+				await page.click(q(".replies > li .cite"));
+				await page.waitFor("document.querySelector('.source-scroll .row.marked') !== null");
+				await lined(`a ${String(boardWindow.width)}px window with a source open beside the chat`);
+			},
+			boardWindow,
+			scrollBars,
+		),
+	);
+}
 
 const textOf = (page: WindowPage, selector: string): Promise<string | null> => page.evaluate<string | null>(`${q(selector)}?.textContent ?? null`);
 const signInCalls = (page: WindowPage): Promise<string[]> =>

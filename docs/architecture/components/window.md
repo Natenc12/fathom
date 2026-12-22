@@ -97,7 +97,9 @@ it needs and draws what comes back.
   started it and quits when that process ends, even when it is killed. A small helper started
   beside each window (`checks/window-browser/profile-remover.ts`) removes that Chrome's profile
   folder from the temp folder once the test process is gone and Chrome has quit, so a run killed
-  partway leaves no profile behind; it never stops Chrome's main process itself.
+  partway leaves no profile behind; it never stops Chrome's main process itself. A check can start
+  its Chrome with scroll bars always shown or shown only while scrolling, as on a Mac with or
+  without a mouse, whatever the Mac running it is set to.
   `checks/window-browser.test.ts` checks both. Chrome starts with
   `--disable-backgrounding-occluded-windows`, so its page stays visible, and keeps answering, when
   the Mac's display turns off mid-run. They skip without Chrome; CI fails instead.
