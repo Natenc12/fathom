@@ -238,7 +238,7 @@ export type Message =
 	| { kind: "drop"; paths: string[] }
 	| { kind: "stop" }
 	| { kind: "addHere"; reply: number; question: string }
-	| { kind: "askAgain"; question: string; understoodAs: string | null };
+	| { kind: "reask"; question: string; understoodAs: string | null };
 
 export type Voice =
 	| { phase: "starting" }
@@ -1663,7 +1663,7 @@ function apply(now: Workspace, message: Message): Step {
 			}
 			return plainAsk(withoutGuide(now, chosen), chosen, question);
 		}
-		case "askAgain": {
+		case "reask": {
 			if (chosen === undefined || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
