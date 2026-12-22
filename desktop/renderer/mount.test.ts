@@ -460,6 +460,59 @@ test("voice input (review): after Esc or a second press the session's last words
 	assert.equal(questionBox(root), "Explain What is base flow?");
 });
 
+test("voice input: a word corrected after stopping stays corrected when the helper's last words arrive, and pressing the microphone again adds after it", () => {
+	const { dispatch, root, sent } = startedListening("");
+	dispatch({ kind: "heard", heard: { heard: "text", text: "What is bass flow", final: false } });
+	dispatch({ kind: "listen" });
+	sent.length = 0;
+
+	const box = typeQuestion(root, "What is base flow");
+	assert.deepEqual(sent, []);
+	dispatch(heardFinal("What is bass flow"));
+	assert.equal(questionField(root), box);
+	assert.equal(box.value, "What is base flow");
+
+	dispatch({ kind: "listen" });
+	dispatch({ kind: "heard", heard: { heard: "listening" } });
+	dispatch({ kind: "heard", heard: { heard: "text", text: "in summer", final: false } });
+	assert.equal(box.value, "What is base flow in summer");
+	assert.deepEqual(sent, ["startListening"]);
+});
+
+test("voice input: typing while the microphone is starting or on stops it once, and nothing heard after that replaces what was typed", () => {
+	for (const on of [false, true]) {
+		const { dispatch, root, sent } = started();
+		dispatch({ kind: "listen" });
+		if (on) {
+			dispatch({ kind: "heard", heard: { heard: "listening" } });
+			dispatch({ kind: "heard", heard: { heard: "text", text: "What is base flow", final: false } });
+		}
+		sent.length = 0;
+
+		const typed = `${questionBox(root)} in week 2`;
+		typeQuestion(root, typed);
+		typeQuestion(root, `${typed}?`);
+		assert.deepEqual(sent, [{ call: "stopListening" }]);
+		assert.equal(root.querySelector("[data-meter]"), null);
+
+		dispatch({ kind: "heard", heard: { heard: "listening" } });
+		dispatch({ kind: "heard", heard: { heard: "text", text: "What is base flow really", final: false } });
+		dispatch(heardFinal("What is base flow, really?"));
+		assert.equal(questionBox(root), `${typed}?`);
+	}
+});
+
+test("voice input: after a stop with nothing said, the first typed letter takes the box out of its dictation look", () => {
+	const { dispatch, root } = startedListening("");
+	dispatch({ kind: "listen" });
+	assert.equal(questionField(root)?.getAttribute("class"), "hearing");
+
+	const box = typeQuestion(root, "W");
+	assert.equal(questionField(root), box);
+	assert.equal(box.value, "W");
+	assert.equal(box.getAttribute("class"), null);
+});
+
 test("keys (review fix): Cmd-Enter still sends a question from the Ask box and the review answer box", () => {
 	const { dispatch, root, sent } = started();
 	const question = root.querySelector('[name="question"]');

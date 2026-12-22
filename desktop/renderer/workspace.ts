@@ -605,6 +605,10 @@ export function listeningNow(now: Workspace): boolean {
 	return now.voice?.phase === "starting" || now.voice?.phase === "listening";
 }
 
+export function hearing(now: Workspace): boolean {
+	return listeningNow(now) || now.voice?.phase === "finishing";
+}
+
 export function wantsWords(now: Workspace, heard: Heard): boolean {
 	if (heard.heard !== "text") {
 		return false;
@@ -1343,18 +1347,21 @@ function fresh(now: Workspace, className: string): Step {
 	return known ? { workspace: base } : listing(base, className);
 }
 
-function plainAsk(now: Workspace, className: string, question: string): Step {
+function asks(now: Workspace, className: string, question: string, mode: ExampleMode | undefined, files = aimedFiles(now, className)): Step {
 	const { conversation } = talkOf(now, className);
-	const mode: ExampleMode | null = now.mode === "example" ? "example" : null;
-	const aimed = aimedFiles(now, className);
-	const asking = { className, question, stage: { stage: "searching" } as const, late: false, ...(mode === null ? {} : { mode }), ...(aimed.length === 0 ? {} : { picked: aimed.map((file) => file.filename) }) };
+	const asking = { className, question, stage: { stage: "searching" } as const, late: false, ...(mode === undefined ? {} : { mode }), ...(files.length === 0 ? {} : { picked: files.map((file) => file.filename) }) };
 	return {
-		workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, adding: undefined, voice: undefined, mode: mode ?? "answer" },
+		workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, adding: undefined, voice: undefined },
 		requests: [
-			...(listeningNow(now) ? [{ call: "stopListening" } as const] : []),
-			{ call: "ask", className, question, conversation, ...(mode === null ? {} : { mode }), ...(aimed.length === 0 ? {} : { files: aimed.map((file) => file.id) }) },
+			...stopsListening(now),
+			{ call: "ask", className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files.length === 0 ? {} : { files: files.map((file) => file.id) }) },
 		],
 	};
+}
+
+function plainAsk(now: Workspace, className: string, question: string): Step {
+	const mode = now.mode === "example" ? "example" : undefined;
+	return asks({ ...now, mode: mode ?? "answer" }, className, question, mode);
 }
 
 function heard(now: Workspace, what: Heard): Workspace {
@@ -1453,15 +1460,8 @@ function askAgain(now: Workspace): Step {
 	if (chosen === undefined || failed?.className !== chosen || cannotAsk(now, chosen)) {
 		return { workspace: now };
 	}
-	const { conversation } = talkOf(now, chosen);
 	const picked = failed.picked ?? [];
-	const files = filesOf(now, chosen).filter((file) => picked.includes(file.filename)).map((file) => file.id);
-	const { question, mode } = failed;
-	const asking = { className: chosen, question, stage: { stage: "searching" } as const, late: false, ...(mode === undefined ? {} : { mode }), ...(picked.length === 0 ? {} : { picked }) };
-	return {
-		workspace: { ...now, asking, failedAsk: undefined, note: undefined },
-		requests: [{ call: "ask", className: chosen, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files.length === 0 ? {} : { files }) }],
-	};
+	return asks(now, chosen, failed.question, failed.mode, filesOf(now, chosen).filter((file) => picked.includes(file.filename)));
 }
 
 function signedOutIn(message: Message): boolean {
@@ -1572,13 +1572,7 @@ function apply(now: Workspace, message: Message): Step {
 			if (chosen === undefined || conversation === null || question === undefined || question.example === null || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			const topic = question.understoodAs ?? question.question;
-			const aimed = aimedFiles(now, chosen);
-			const asking = { className: chosen, question: topic, stage: { stage: "searching" } as const, late: false, mode: "practice" as const, ...(aimed.length === 0 ? {} : { picked: aimed.map((file) => file.filename) }) };
-			return {
-				workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, adding: undefined },
-				requests: [{ call: "ask", className: chosen, question: topic, conversation, mode: "practice", ...(aimed.length === 0 ? {} : { files: aimed.map((file) => file.id) }) }],
-			};
+			return asks(now, chosen, question.understoodAs ?? question.question, "practice");
 		}
 		case "showPage":
 			return chosen === undefined ? { workspace: now } : reader(now, chosen, -1, message.citation, now.tab);
@@ -1707,8 +1701,10 @@ function apply(now: Workspace, message: Message): Step {
 			const sent = now.guides[chosen]?.step !== undefined ? apply(now, { kind: "say", text: question }) : now.mode === "guide" ? apply(now, { kind: "guideStart", question }) : plainAsk(now, chosen, question);
 			return sent.workspace === now ? sent : { ...sent, workspace: { ...sent.workspace, draft: "" } };
 		}
-		case "draft":
-			return { workspace: message.question === now.draft ? now : { ...now, draft: message.question } };
+		case "draft": {
+			const drafted = message.question === now.draft ? now : { ...now, draft: message.question };
+			return hearing(now) ? { workspace: { ...drafted, voice: undefined }, requests: stopsListening(now) } : { workspace: drafted };
+		}
 		case "fresh": {
 			const className = message.className ?? chosen;
 			if (className === undefined || askingIn(now, className)) {
@@ -2172,7 +2168,7 @@ export function update(now: Workspace, message: Message): Step {
 	const applied = apply(now, message);
 	const step = signedOutIn(message) ? { ...applied, workspace: { ...applied.workspace, claude: { state: "signed-out" } as const } } : applied;
 	const left =
-		(listeningNow(step.workspace) || step.workspace.voice?.phase === "finishing") &&
+		hearing(step.workspace) &&
 		(step.workspace.chosen !== now.chosen ||
 			step.workspace.tab !== now.tab ||
 			(step.workspace.reading !== undefined && now.reading === undefined) ||

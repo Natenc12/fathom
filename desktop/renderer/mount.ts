@@ -1,6 +1,6 @@
 import { view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { listeningNow, opening, update, wantsWords } from "./workspace.ts";
+import { hearing, listeningNow, opening, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -124,12 +124,8 @@ function clearedBy(message: Message): string | undefined {
 	return clearedOnSend[message.kind];
 }
 
-function pageShowsAlready(message: Message): boolean {
-	return message.kind === "draft" || (message.kind === "review" && message.message.kind === "typed");
-}
-
-function takesWords(now: Workspace): boolean {
-	return now.voice?.phase === "listening" || now.voice?.phase === "finishing";
+function pageShowsAlready(now: Workspace, message: Message): boolean {
+	return (message.kind === "draft" && !hearing(now)) || (message.kind === "review" && message.message.kind === "typed");
 }
 
 interface Around {
@@ -657,7 +653,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			return;
 		}
-		if (pageShowsAlready(message)) {
+		if (pageShowsAlready(now, message)) {
 			now = update(now, message).workspace;
 			return;
 		}
@@ -666,11 +662,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (step.workspace !== now) {
 			const previous = now;
 			now = step.workspace;
-			const dictationEnded = takesWords(previous) && now.voice?.phase !== previous.voice?.phase;
+			const dictationEnded = hearing(previous) && now.voice?.phase !== previous.voice?.phase;
 			redraw(dispatch, message);
 			const shown = dictationEnded ? questionField()?.value : undefined;
 			if (shown !== undefined) {
-				now = update(now, { kind: "draft", question: shown }).workspace;
+				now = { ...now, draft: shown };
 			}
 		}
 		if (message.kind === "copied" && message.ok) {
