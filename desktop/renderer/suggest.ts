@@ -27,7 +27,7 @@ function stem(filename: string): string {
 }
 
 function subjectOf(filename: string): string {
-	const words = stem(filename).replace(/\b(week|lecture|lec|session|class|part)\s*\d+\b/gi, " ");
+	const words = stem(filename).replace(/( \(\d+\))+$/, "").replace(/\b(week|lecture|lec|session|class|part)\s*\d+\b/gi, " ");
 	return clean(words.replace(/^\d+\s+/, "").replace(/\s+\d+$/, ""));
 }
 

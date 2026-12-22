@@ -541,6 +541,33 @@ def test_numbered_files_come_in_natural_order_not_text_order(
     ]
 
 
+def test_a_new_version_under_the_same_name_has_its_own_name_pages_and_topics(
+    helper: Callable[..., Reply], tmp_path: Path
+):
+    versions = {"last year": INFILTRATION[:2], "this year": RUNOFF[:3]}
+    assert helper("add-class", name="Hydrology")["ok"] is True
+    for folder, texts in versions.items():
+        (tmp_path / folder).mkdir()
+        file = str(write_pdf(tmp_path / folder / "Lecture 5.pdf", texts))
+        assert helper("import", **{"class": "Hydrology"}, files=[file])["ok"] is True
+
+    files = mapped(helper)["files"]
+
+    assert isinstance(files, list)
+    assert {each["filename"]: each["page_count"] for each in files} == {
+        "Lecture 5.pdf": 2,
+        "Lecture 5 (2).pdf": 3,
+    }
+    topics = [topic["id"] for each in files for topic in each["topics"]]
+    assert len(set(topics)) == len(topics)
+    for each in files:
+        reply = thumbnails(helper, file=each["filename"], pages=[1, 2, 3])
+        result = reply["result"]
+        assert isinstance(result, dict)
+        drawn = [picture["page"] for picture in result["thumbnails"]]
+        assert drawn == list(range(1, each["page_count"] + 1))
+
+
 def test_a_whole_page_picture_comes_with_no_marks_for_any_page_of_the_file(
     helper: Callable[..., Reply], hydrology: Path
 ):

@@ -177,7 +177,8 @@ def _import(
             f"{_units(kind.max_units, kind.unit)} per file. {kind.split}",
         )
     try:
-        saved = library.save_document(class_id, name, original, count, units)
+        free = _free_name(library, class_id, name)
+        saved = library.save_document(class_id, free, original, count, units)
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
     except DocumentContentError as exc:
@@ -196,6 +197,15 @@ def _import(
             _drop(library, class_id, imported)
             raise
     return imported
+
+
+def _free_name(library: Library, class_id: str, name: str) -> str:
+    taken = {each.filename.lower() for each in library.list_documents(class_id)}
+    path, free, number = Path(name), name, 2
+    while free.lower() in taken:
+        free = f"{path.stem} ({number}){path.suffix}"
+        number += 1
+    return free
 
 
 def _drop(library: Library, class_id: str, imported: Imported) -> None:

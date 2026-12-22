@@ -227,6 +227,33 @@ def test_importing_the_same_file_twice_gives_one_document(library, biology, file
     assert library.check() == []
 
 
+def test_a_different_file_with_a_name_already_in_the_class_gets_the_next_number(
+    library, biology, files
+):
+    old, new, shouted = files / "last year", files / "this year", files / "capitals"
+    for folder in (old, new, shouted):
+        folder.mkdir()
+    paths = [
+        write_pdf(old / "Lecture 5.pdf", ["Mitochondria make ATP"]),
+        write_pdf(new / "Lecture 5.pdf", ["Mitochondria make ATP", "Ribosomes make protein"]),
+        write_pdf(shouted / "LECTURE 5.PDF", ["Stomata open in light"]),
+        write_pdf(files / "Cells.pdf", ["Osmosis moves water"]),
+        new / "Lecture 5.pdf",
+    ]
+
+    results = [import_file(library, biology, path) for path in paths]
+
+    assert [result.message for result in results] == [
+        "Imported Lecture 5.pdf (1 page).",
+        "Imported Lecture 5 (2).pdf (2 pages).",
+        "Imported LECTURE 5 (3).PDF (1 page).",
+        "Imported Cells.pdf (1 page).",
+        "Lecture 5 (2).pdf is already in this class, so nothing was added.",
+    ]
+    assert len(library.list_documents(biology)) == 4
+    assert library.check() == []
+
+
 def test_the_same_file_can_go_into_two_classes(library, biology, files):
     chemistry = library.create_class("Chemistry").id
     path = write_pdf(files / "Cells.pdf", ["Mitochondria make ATP"])

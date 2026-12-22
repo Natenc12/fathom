@@ -47,6 +47,11 @@ pictures of pages and slides for the window.
   saved after a stop request is removed again.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
+- **A new file never takes a name its class already has.** The course map and other parts of the
+  window find a file by its name, so a different file with a taken name, whatever its capitals, is
+  saved with the next free number: `Lecture 5 (2).pdf`, then `(3)`. The same file added again is
+  recognised by its contents and adds nothing. A class that already holds two files of one name keeps
+  both names until one is renamed.
 
 ## Code files
 
