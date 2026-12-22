@@ -2647,6 +2647,10 @@ mark {
 	color: var(--wa);
 }
 
+.missing .quiet-button {
+	margin: 8px 0 4px;
+}
+
 .scrim {
 	position: fixed;
 	inset: 0;
