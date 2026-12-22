@@ -1660,6 +1660,13 @@ test("Guide me: picking a choice sends it as the student's try with every earlie
 	assert.equal(texts(only(withClass(past, "guide-step"))), "Step 1 · Where does base flow come from?");
 	assert.equal(texts(only(withClass(past, "guide-said"))), "Last night's rain");
 
+	const third = run(tried, clicked(button(guideCard(tried), "Give me a hint")), { kind: "guided", view: baseFlowStep }).workspace;
+	assert.deepEqual(run(third, clicked(choiceAt(third, 0))).requests.flatMap((request) => (request.call === "guide" ? request.turns : [])), [
+		{ hint: baseFlowStep.hint, question: baseFlowStep.question, said: "Last night's rain" },
+		{ hint: nextStep.hint, question: nextStep.question, said: null },
+		{ hint: baseFlowStep.hint, question: baseFlowStep.question, said: "Groundwater seeping in" },
+	]);
+
 	const explained = run(tried, clicked(button(guideCard(tried), "Explain it to me")));
 	assert.deepEqual(explained.requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null }]);
 	assert.equal(withClass(view(explained.workspace), "guide-card").length, 0);

@@ -1,24 +1,13 @@
+import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, ShownClass, ShownFile, TutorBridge } from "../../desktop/renderer/contract.ts";
+
 declare const location: { readonly search: string };
 
-type Listener = (value: unknown) => void;
+type Listener<Value> = (value: Value) => void;
+type SameCalls = { [Call in keyof TutorBridge]: (...given: Parameters<TutorBridge[Call]>) => unknown };
 interface Call {
 	call: string;
 	args: unknown[];
 	at: number;
-}
-interface FakeFile {
-	id: string;
-	filename: string;
-	length: string;
-	unit: "page" | "slide";
-	pageCount: number;
-	addedAt: string;
-	firstPage: string;
-}
-interface FakeClass {
-	name: string;
-	files: FakeFile[];
-	pagesCited: number;
 }
 
 const params = new URLSearchParams(location.search);
@@ -67,7 +56,7 @@ function slideSrc(slide: number): string {
 
 const harness = {
 	calls: [] as Call[],
-	listeners: { progress: [] as Listener[], stage: [] as Listener[], command: [] as Listener[], heard: [] as Listener[], stopped: [] as Listener[] },
+	listeners: { progress: [] as Listener<ImportProgress>[], stage: [] as Listener<AskStage>[], command: [] as Listener<string>[], heard: [] as Listener<Heard>[], stopped: [] as Listener<string>[] },
 	tick: (): void => {
 		throw new Error("the window's minute clock was not captured: the stand-in only runs ticks the window sets on a 60-second timer");
 	},
@@ -128,7 +117,7 @@ const sentences = [
 const sentence = (n: number): string => sentences[n % sentences.length] ?? "";
 const paragraph = (n: number, k: number): string => Array.from({ length: k }, (_, i) => sentence(n + i)).join(" ");
 
-const fileAt = (name: string, i: number): FakeFile => ({
+const fileAt = (name: string, i: number): ShownFile => ({
 	id: `d-${name.slice(0, 3).toLowerCase()}-${String(i)}`,
 	filename: `${name.toLowerCase().replaceAll(" ", "-")}-week-${String(i + 1).padStart(2, "0")}.${i % 4 === 3 ? "pptx" : "pdf"}`,
 	length: i % 4 === 3 ? "14 slides" : "12 pages",
@@ -138,7 +127,7 @@ const fileAt = (name: string, i: number): FakeFile => ({
 	firstPage: `Week ${String(i + 1)}: ${sentence(i)} ${sentence(i + 1)}`,
 });
 
-function filesFor(name: string, count: number): FakeFile[] {
+function filesFor(name: string, count: number): ShownFile[] {
 	return Array.from({ length: count }, (_, i) => fileAt(name, i));
 }
 
@@ -150,8 +139,8 @@ const fileCounts: Record<string, number> = { Hydrology: set === "big" ? 30 : 3, 
 const chatCounts: Record<string, number> = { Hydrology: set === "big" ? 40 : 3, "Cell Biology": 2, "Medieval Trade": 0 };
 const chatsIn = (name: string): number => chatCounts[name] ?? 1;
 
-const classes: FakeClass[] = classNames.map((name) => ({ name, files: filesFor(name, fileCounts[name] ?? 2), pagesCited: name === "Hydrology" ? 9 : 0 }));
-const chats: Record<string, { number: number; startedAt: string; questions: number; firstQuestion: string; title: null; lastAskedAt: string }[]> = Object.fromEntries(
+const classes: ShownClass[] = classNames.map((name) => ({ name, files: filesFor(name, fileCounts[name] ?? 2), pagesCited: name === "Hydrology" ? 9 : 0 }));
+const chats: Record<string, ConversationSummary[]> = Object.fromEntries(
 	classNames.map((name, c) => [
 		name,
 		Array.from({ length: chatsIn(name) }, (_, i) => ({
@@ -264,7 +253,7 @@ const tutor = {
 		harness.finishSignIn("cancelled");
 		return ready(undefined);
 	},
-	onCommand: (listener: Listener) => {
+	onCommand: (listener: Listener<string>) => {
 		harness.listeners.command.push(listener);
 	},
 	look: () => ready({ choice: "system", shown: "light" }),
@@ -312,10 +301,10 @@ const tutor = {
 		}
 		return { shown: "done", className, files: done, stopped: stopping() };
 	},
-	onImportProgress: (listener: Listener) => {
+	onImportProgress: (listener: Listener<ImportProgress>) => {
 		harness.listeners.progress.push(listener);
 	},
-	onAskStage: (listener: Listener) => {
+	onAskStage: (listener: Listener<AskStage>) => {
 		harness.listeners.stage.push(listener);
 	},
 	pathsOfDropped: () => harness.dropped,
@@ -340,7 +329,7 @@ const tutor = {
 		log("listConversations", className);
 		return later(5, { shown: "conversations", className, conversations: structuredClone(chats[className] ?? []) });
 	},
-	ask: async (className: string, question: string, conversation: number | null, mode: string | null) => {
+	ask: async (className: string, question: string, conversation: number | null, mode?: ExampleMode) => {
 		log("ask", className, question, conversation, mode ?? null);
 		for (const listener of harness.listeners.stage) listener({ stage: "searching" });
 		await later(harness.askDelay, undefined);
@@ -413,14 +402,14 @@ const tutor = {
 	moreReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	checkReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	addReview: () => ready({ shown: "problem", message: "Not in this harness." }),
-	onHelperStopped: (listener: Listener) => {
+	onHelperStopped: (listener: Listener<string>) => {
 		harness.listeners.stopped.push(listener);
 	},
 	startListening: () => ready(undefined),
 	stopListening: () => ready(undefined),
-	onHeard: (listener: Listener) => {
+	onHeard: (listener: Listener<Heard>) => {
 		harness.listeners.heard.push(listener);
 	},
-};
+} satisfies SameCalls;
 
 Object.assign(globalThis, { tutor, __harness: harness });

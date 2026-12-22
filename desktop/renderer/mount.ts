@@ -13,7 +13,6 @@ interface PageEvent {
 	readonly clientX?: number;
 	readonly clientY?: number;
 	readonly relatedTarget?: unknown;
-	readonly button?: number;
 	readonly dataTransfer?: Transfer | null;
 	preventDefault: () => void;
 }

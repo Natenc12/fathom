@@ -392,10 +392,10 @@ function conversationsView(outcome: Outcome): ConversationsView {
 }
 
 function guideView(outcome: Outcome): GuideView {
-	if ("stopped" in outcome || !outcome.reply.ok || !isRecord(outcome.reply.result)) {
+	const result = answered(outcome);
+	if (result === undefined) {
 		return failed(outcome);
 	}
-	const result = outcome.reply.result;
 	const { class: className, notice, shown } = result;
 	if (!isText(className) || !isTextOrNull(notice)) {
 		return failed(outcome);
@@ -867,7 +867,7 @@ export class LibraryCalls {
 
 	async checkAnswer(className: string, conversation: number, reply: number, answer: string): Promise<CheckView> {
 		const outcome = await this.#helper.request({ op: "check-answer", class: className, conversation, reply, answer });
-		const result = "reply" in outcome && outcome.reply.ok && isRecord(outcome.reply.result) ? outcome.reply.result : undefined;
+		const result = answered(outcome);
 		const verdict = result?.["verdict"];
 		const feedback = result?.["feedback"];
 		return (verdict === "correct" || verdict === "not yet") && isText(feedback) ? { shown: "checked", verdict, feedback } : failed(outcome);
@@ -928,11 +928,8 @@ export class LibraryCalls {
 
 	async fillPictures(pause: () => Promise<void> = pauseForOthers): Promise<void> {
 		for (;;) {
-			const outcome = await this.#helper.request({ op: "pictures" });
-			if ("stopped" in outcome || !outcome.reply.ok || !isRecord(outcome.reply.result)) {
-				return;
-			}
-			if (outcome.reply.result["remaining"] === 0) {
+			const result = answered(await this.#helper.request({ op: "pictures" }));
+			if (result === undefined || result["remaining"] === 0) {
 				return;
 			}
 			await pause();

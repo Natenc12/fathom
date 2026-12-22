@@ -271,7 +271,6 @@ export interface Guided {
 	typed: string;
 	sourcesOpen: boolean;
 	question: string;
-	done: GuideTurn[];
 	shown: { step: GuideHint; said: string | null }[];
 	step: GuideHint | undefined;
 	ended: Exclude<GuideView, GuideHint | { shown: "problem" } | { shown: "stopped" }> | undefined;
@@ -508,8 +507,12 @@ function closedFor(now: Workspace, className: string): Workspace {
 	return { ...withoutGuide(now, className), reading: undefined, returnTo: undefined, failedAsk, note, hint: 0 };
 }
 
+function turnOf({ step, said }: Guided["shown"][number]): GuideTurn {
+	return { hint: step.hint, question: step.question, said };
+}
+
 export function triedOnce(guided: Guided): boolean {
-	return guided.done.some((turn) => turn.said !== null) || (guided.pending?.said ?? null) !== null;
+	return guided.shown.some((turn) => turn.said !== null) || (guided.pending?.said ?? null) !== null;
 }
 
 function guideRequest(className: string, guided: Guided, move: GuideMove, turns: GuideTurn[]): Request {
@@ -529,7 +532,7 @@ function guideStep(now: Workspace, className: string, guided: Guided, pending: {
 	if (step === undefined) {
 		return { workspace: now };
 	}
-	const turns = [...guided.done, { hint: step.hint, question: step.question, said: pending.said }];
+	const turns = [...guided.shown, { step, said: pending.said }].map(turnOf);
 	const guides = { ...now.guides, [className]: { ...guided, pending, failed: undefined } };
 	return {
 		workspace: { ...now, guides, asking: guideAsking(className, pending.said ?? "Another hint"), modes: false, adding: undefined, voice: undefined },
@@ -551,16 +554,12 @@ function guided(now: Workspace, view: GuideView): Step {
 		const guides = { ...now.guides, [className]: { ...current, pending: undefined, failed: view.message } };
 		return { workspace: { ...now, asking: undefined, guides, trouble: view.shown === "stopped" ? view.message : now.trouble } };
 	}
-	const done =
-		current.step !== undefined && current.pending !== undefined
-			? [...current.done, { hint: current.step.hint, question: current.step.question, said: current.pending.said }]
-			: current.done;
 	const note = view.notice === null ? undefined : { className, text: view.notice };
 	const shown = current.step !== undefined && current.pending !== undefined ? [...current.shown, { step: current.step, said: current.pending.said }] : current.shown;
 	const next: Guided =
 		view.shown === "hint"
-			? { ...current, typed: "", sourcesOpen: false, done, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
-			: { ...current, done, shown, step: undefined, ended: view, pending: undefined, failed: undefined };
+			? { ...current, typed: "", sourcesOpen: false, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
+			: { ...current, shown, step: undefined, ended: view, pending: undefined, failed: undefined };
 	return { workspace: { ...now, asking: undefined, note, guides: { ...now.guides, [className]: next } }, requests: peeksFor(now, className, [view.shown === "hint" ? view : undefined]) };
 }
 
@@ -568,7 +567,7 @@ export function askingIn(now: Workspace, className: string): boolean {
 	return now.asking?.className === className;
 }
 
-function counted(count: number, noun: string): string {
+export function plural(count: number, noun: string): string {
 	return `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
 }
 
@@ -585,7 +584,7 @@ export function waitingLine(now: Workspace, className: string): string {
 			return "Reading your follow-up…";
 		case "searching": {
 			const files = asking.picked?.length ?? (asking.guide === true ? now.guides[className]?.files?.length : undefined) ?? filesOf(now, className).length;
-			return files === 0 ? "Looking through your files…" : `Looking through your ${counted(files, "file")}…`;
+			return files === 0 ? "Looking through your files…" : `Looking through your ${plural(files, "file")}…`;
 		}
 		case "writing":
 			return asking.guide === true ? "Writing a hint…" : asking.mode === "example" ? "Writing the example…" : asking.mode === "practice" ? "Writing the practice problem…" : "Writing the answer…";
@@ -593,7 +592,7 @@ export function waitingLine(now: Workspace, className: string): string {
 			if (asking.guide === true) {
 				return "Checking the hint…";
 			}
-			return asking.stage.citations === null || asking.stage.citations === 0 ? "Checking the answer…" : `Checking ${counted(asking.stage.citations, "citation")}…`;
+			return asking.stage.citations === null || asking.stage.citations === 0 ? "Checking the answer…" : `Checking ${plural(asking.stage.citations, "citation")}…`;
 	}
 }
 
@@ -1215,11 +1214,15 @@ function moved(now: Workspace, message: Extract<Message, { kind: "moved" }>): St
 	return joined(step, toasted(step.workspace, text, undo));
 }
 
+export function dropTarget(now: Workspace): string | undefined {
+	const names = classNamed(now);
+	return now.chosen ?? (names.length === 1 ? names[0] : undefined);
+}
+
 function dropped(now: Workspace, paths: string[]): Step {
 	const supported = paths.filter(isSupported);
 	const skipped = paths.length - supported.length;
-	const names = classNamed(now);
-	const target = now.chosen ?? (names.length === 1 ? names[0] : undefined);
+	const target = dropTarget(now);
 	const base: Workspace = { ...now, dropping: false };
 	if (target === undefined) {
 		return toasted(base, "Open a class first, then drop files on the window to add them to it.");
@@ -1591,7 +1594,7 @@ function apply(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const aimed = aimedFiles(now, chosen);
-			const started: Guided = { ...(aimed.length === 0 ? {} : { files: aimed.map((file) => file.id) }), fromAnswer: message.fromAnswer === true, how: "choose", typed: "", sourcesOpen: false, question, done: [], shown: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
+			const started: Guided = { ...(aimed.length === 0 ? {} : { files: aimed.map((file) => file.id) }), fromAnswer: message.fromAnswer === true, how: "choose", typed: "", sourcesOpen: false, question, shown: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
 			return {
 				workspace: {
 					...now,
