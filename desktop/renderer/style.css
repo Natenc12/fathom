@@ -614,6 +614,7 @@ kbd {
 }
 
 .chat {
+	--column: 37.5rem;
 	min-width: 360px;
 }
 
