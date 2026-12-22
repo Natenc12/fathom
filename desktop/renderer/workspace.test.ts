@@ -960,6 +960,7 @@ test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar
 	);
 	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, undefined, undefined]);
 	assert.equal(items[0]?.attrs["aria-checked"], "true");
+	assert.deepEqual(items.map((each) => withClass(each, "tick").length), [1, 0, 0], "the chosen mode's tick carries the class that colours it");
 	assert.deepEqual(withClass(view(run(menu, clicked(items[0])).workspace), "menu"), []);
 });
 function newChat(node: Node): Node {
@@ -977,6 +978,14 @@ test("history (vision 6, #347): picking a class asks for that class's chats and 
 		"Chat: What is base flow?",
 	]);
 	assert.deepEqual(withClass(shown, "chat-row").map((each) => each.attrs["aria-current"]), [undefined, undefined, undefined]);
+});
+
+test("a … button's hint is the one word More, and its name for a screen reader says what it is for, on a chat, a file and a class card", () => {
+	const files = run(listedHydrology, { kind: "tab", tab: "files" }).workspace;
+	const [hydrologyCard] = withClass(view(loaded), "class-card");
+	assert.ok(hydrologyCard);
+	const buttons = [labelled(view(files), "More for What is base flow?"), labelled(view(files), "More for watershed-notes.pdf"), labelled(hydrologyCard, `More for ${given.hydrology}`)];
+	assert.deepEqual(buttons.map((each) => each.attrs["data-tip"]), ["More", "More", "More"]);
 });
 
 test("history (vision 6): a class with no saved chats says so and still offers a new chat, and a list the library cannot give shows its words", () => {
@@ -2725,6 +2734,7 @@ test("asking about specific files (AS-11): a picked file shows as a tag above th
 	const listing = run(inHydrology, { kind: "adding", open: "files" }).workspace;
 	assert.deepEqual(withClass(only(withClass(view(listing), "menu")), "menu-item").map(texts), ["watershed-notes.pdf12 pages", "groundwater-week-5.pptx18 slides"]);
 	const picked = run(listing, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	assert.deepEqual(withClass(only(withClass(view(picked), "menu")), "menu-item").map((each) => withClass(each, "tick").length), [1, 0]);
 	const tag = only(withClass(view(picked), "aim"));
 	assert.equal(texts(tag), "watershed-notes.pdf");
 

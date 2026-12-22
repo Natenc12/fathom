@@ -131,7 +131,7 @@ kbd {
 }
 
 :focus-visible {
-	outline: 2px solid color-mix(in srgb, var(--ac) 55%, transparent);
+	outline: 2px solid var(--ac-text);
 	outline-offset: 1px;
 }
 
@@ -282,6 +282,10 @@ kbd {
 	overflow-x: hidden;
 	overflow-y: auto;
 	overscroll-behavior: contain;
+}
+
+.tree :focus-visible {
+	outline-offset: -2px;
 }
 
 .class-row {
@@ -443,6 +447,7 @@ kbd {
 }
 
 [data-tip]:hover:not(:disabled)::after,
+.menu-item[data-tip]:hover::after,
 [data-tip]:focus-visible::after {
 	opacity: 1;
 	transition-delay: 400ms;
@@ -463,7 +468,14 @@ kbd {
 	transform: none;
 }
 
-.tab[aria-selected="true"]::after {
+.chat-item [data-tip]::after {
+	top: 50%;
+	right: calc(100% + 6px);
+	transform: translateY(-50%);
+}
+
+.tab[aria-selected="true"]::after,
+.plus-button[aria-expanded="true"]::after {
 	display: none;
 }
 
@@ -1514,6 +1526,13 @@ kbd {
 	color: var(--t1);
 }
 
+.plus-button[data-tip]::after {
+	top: auto;
+	bottom: calc(100% + 6px);
+	left: 0;
+	transform: none;
+}
+
 .menu-item:disabled {
 	opacity: 0.5;
 	cursor: default;
@@ -1662,11 +1681,10 @@ kbd {
 .menu-item:hover:not(:disabled),
 .menu-item:focus-visible {
 	background: var(--ac-tint);
-	outline: 0;
 }
 
-.menu-item:disabled {
-	opacity: 1;
+.menu-item:focus-visible {
+	outline-offset: -2px;
 }
 
 .actions {
@@ -1888,12 +1906,18 @@ kbd {
 	height: 2px;
 	border-radius: 1px;
 	background: var(--ln);
-	overflow: hidden;
+}
+
+.bar[data-tip]::before {
+	content: "";
+	position: absolute;
+	inset: -8px 0;
 }
 
 .fill {
 	display: block;
 	height: 100%;
+	border-radius: inherit;
 	background: var(--ac);
 }
 
@@ -1989,11 +2013,11 @@ kbd {
 	border: 1px solid var(--ln);
 	border-radius: 12px;
 	background: var(--sf);
-	overflow: hidden;
 	transition: transform var(--base) var(--eo), border-color var(--fast) ease, background-color var(--fast) ease;
 }
 
 .class-card:hover {
+	z-index: 1;
 	transform: translateY(var(--lift));
 	border-color: var(--ln-strong);
 }
@@ -2003,12 +2027,14 @@ kbd {
 	flex: 1;
 	flex-direction: column;
 	min-width: 0;
+	border-radius: 11px;
 	text-align: left;
 }
 
 .card-cover {
 	display: block;
 	height: 64px;
+	border-radius: 11px 11px 0 0;
 	background: linear-gradient(135deg, var(--swatch), color-mix(in srgb, var(--swatch) 55%, var(--sf)));
 }
 
@@ -2102,6 +2128,7 @@ kbd {
 }
 
 .file-card:hover:not(.loading) {
+	z-index: 1;
 	transform: translateY(var(--lift));
 }
 
@@ -2408,6 +2435,13 @@ li.chat-item {
 
 .popup .menu-item:disabled {
 	color: var(--t3);
+	opacity: 1;
+}
+
+.popup .menu-item[data-tip]::after {
+	top: 50%;
+	left: calc(100% + 10px);
+	transform: translateY(-50%);
 }
 
 .popup .menu-item.danger {
@@ -2458,6 +2492,11 @@ li.chat-item {
 
 .toast-undo:hover {
 	background: rgba(255, 255, 255, 0.22);
+}
+
+.toast-undo:focus-visible,
+.class-card .more:focus-visible {
+	outline-color: currentColor;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -3660,7 +3699,7 @@ button.page-tile:hover {
 .big-button kbd {
 	font: inherit;
 	font-size: 11px;
-	opacity: 0.75;
+	color: inherit;
 }
 
 .quiet-button {
@@ -3879,11 +3918,6 @@ button.page-tile:hover {
 	color: var(--t1);
 	font: inherit;
 	resize: none;
-}
-
-.q-card textarea:focus-visible {
-	outline: 2px solid var(--ac);
-	outline-offset: 1px;
 }
 
 .q-card textarea[readonly] {
@@ -4178,11 +4212,6 @@ button.page-tile:hover {
 	background: var(--sf);
 	color: var(--t1);
 	font: 15px/24px var(--font);
-}
-
-.tryi:focus-visible {
-	outline: 2px solid var(--ac);
-	outline-offset: 1px;
 }
 
 .try .check-button {
