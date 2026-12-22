@@ -343,12 +343,14 @@ class _Timebase(ctypes.Structure):
 
 
 def seconds_waiting_for_a_processor() -> float:
-    """How long this process has been ready to run with no processor free for it, so far.
+    """About how long this process has been ready to run with no processor free for it, so far.
 
     macOS counts the time a process is runnable, which includes the time it runs, so the time it
-    ran is taken off. Its counters are in Mach ticks, not nanoseconds. Off macOS this reads zero
-    and a test timed with it keeps the plain wall clock: CI's Linux check runs on a machine of its
-    own.
+    ran is taken off. Its counters are in Mach ticks, not nanoseconds. It brings a thread's
+    runnable time up to date only when the thread is switched in, wakes or ends its 10 ms time
+    slice, while the time run is current, so a reading can fall short by up to one slice. Off
+    macOS this reads zero and a test timed with it keeps the plain wall clock: CI's Linux check
+    runs on a machine of its own.
     """
     if sys.platform != "darwin":
         return 0.0
@@ -373,8 +375,9 @@ def test_the_source_opens_in_under_150_ms(tmp_path: Path):
     # A busy Mac can keep a ready opening queued for a free processor for over half a second,
     # which says nothing about the code, so that queue time is taken off. Time spent working,
     # sleeping, or waiting on a lock or the disk still counts. The queue is read outside the clock
-    # and for the whole process, so a wait at the edges or by another thread can only make an
-    # opening look faster, never slower.
+    # and for the whole process, so a wait at the edges or by another thread makes an opening look
+    # faster. Each reading can lag by one 10 ms time slice, so an opening can also read up to about
+    # 10 ms slower than its own time: openings take about 5 ms, well inside the 150 ms bound.
     times = []
     for passage in cited[::3]:
         queued = seconds_waiting_for_a_processor()
