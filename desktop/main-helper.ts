@@ -238,6 +238,11 @@ function exampleBody(found: unknown): ExampleBody | null | undefined {
 	return { kind, problem, steps, answer };
 }
 
+function plainBracketsIn(found: Record<string, unknown>): { plainBrackets?: number[] } | undefined {
+	const listed = found["plain_brackets"] === undefined ? [] : shownList(found["plain_brackets"], (each) => (isWholeNumber(each) ? each : undefined));
+	return listed === undefined ? undefined : listed.length === 0 ? {} : { plainBrackets: listed };
+}
+
 function savedReply(found: unknown): SavedReply | undefined {
 	if (!isRecord(found)) {
 		return undefined;
@@ -251,6 +256,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		nothing_matched: nothingMatched,
 		answer,
 	} = found;
+	const plainBrackets = plainBracketsIn(found);
 	const citations = shownList(found["citations"], citation);
 	const gaps = texts(found["gaps"]);
 	const uncheckedBecause = texts(found["unchecked_because"]);
@@ -265,6 +271,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		!isText(heading) ||
 		typeof nothingMatched !== "boolean" ||
 		!isText(answer) ||
+		plainBrackets === undefined ||
 		citations === undefined ||
 		gaps === undefined ||
 		uncheckedBecause === undefined ||
@@ -280,6 +287,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		heading,
 		nothingMatched,
 		answer,
+		...plainBrackets,
 		citations,
 		gaps,
 		uncheckedBecause,
@@ -411,16 +419,18 @@ function guideView(outcome: Outcome): GuideView {
 	const { hint, question } = result;
 	const citations = shownList(result["citations"], citation);
 	const choices = texts(result["choices"]);
+	const plainBrackets = plainBracketsIn(result);
 	if (
 		shown !== "hint" ||
 		!isText(hint) ||
 		!isText(question) ||
 		citations === undefined ||
-		choices === undefined
+		choices === undefined ||
+		plainBrackets === undefined
 	) {
 		return failed(outcome);
 	}
-	return { shown, className, notice, hint, citations, question, choices };
+	return { shown, className, notice, hint, citations, question, choices, ...plainBrackets };
 }
 
 function askView(outcome: Outcome): AskView {

@@ -54,6 +54,12 @@ it needs and draws what comes back.
   the library update, which the helper names no part, reads as it did (vision line 4, ruling 5).
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
+- **Only a citation becomes a source button.** The helper numbers an answer's citations, so `[S1]`
+  reaches the window as `[1]`, which looks the same as an index the answer wrote, such as
+  `scores[1]`. So the helper also sends `plain_brackets`: the places, counted from 0 among the
+  bracketed numbers in the text, that are the answer's own words. The window leaves those as text.
+  The helper works this out from the saved text each time, so chats saved earlier are drawn the
+  same way. (`src/gct/library/helper.py`, `desktop/renderer/view.ts`)
 - **Elements that come and go, or move, carry a key.** The page is patched in place, matching
   unkeyed elements by tag and position. An element that appears beside a same-tag sibling, or a
   list whose items move, needs a key in `view.ts`, or it takes over the sibling's element and

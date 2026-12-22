@@ -1334,6 +1334,19 @@ test("a guide step goes to the helper with its move and earlier steps, reports t
 	});
 });
 
+test("an answer and a hint bring the window which bracketed numbers are their own words, and a list that breaks the contract is refused", async () => {
+	const answering = (fields: Record<string, unknown>): LibraryCalls => new LibraryCalls(new StandInHelper({ reply: { ok: true, result: { conversation: 1, class: "Hydrology", notice: null, ...fields }, error: null } }));
+	const asked = await answering({ ...baseFlowExchange, answer: "flows[1] is base flow [1].", plain_brackets: [0] }).ask("Hydrology", "What is base flow?", null);
+	assert.deepEqual(asked, { shown: "answered", className: "Hydrology", conversation: 1, notice: null, reply: { ...baseFlowReply, answer: "flows[1] is base flow [1].", plainBrackets: [0] } });
+
+	const hint = await answering({ ...baseFlowHint, hint: "See flows[1] [1].", plain_brackets: [0] }).guide("Hydrology", "What is base flow?", "next", []);
+	assert.ok(hint.shown === "hint");
+	assert.deepEqual([hint.hint, hint.plainBrackets], ["See flows[1] [1].", [0]]);
+
+	assert.equal((await answering({ ...baseFlowExchange, plain_brackets: ["0"] }).ask("Hydrology", "What is base flow?", null)).shown, "problem");
+	assert.equal((await answering({ ...baseFlowHint, plain_brackets: null }).guide("Hydrology", "What is base flow?", "next", [])).shown, "problem");
+});
+
 test("a guide step the files do not cover comes back as a refusal with its gaps, an unchecked one with its reasons, and a failed one as the helper's words", async () => {
 	const refusal = new LibraryCalls(new StandInHelper({ reply: { ok: true, result: { class: "Hydrology", notice: null, shown: "refusal", gaps: ["volcanoes"], unchecked_because: [] }, error: null } }));
 	assert.deepEqual(await refusal.guide("Hydrology", "Why do volcanoes erupt?", "next", []), { shown: "refusal", className: "Hydrology", notice: null, gaps: ["volcanoes"] });

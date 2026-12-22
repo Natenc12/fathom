@@ -103,6 +103,7 @@ export interface SavedReply {
 	heading: string;
 	nothingMatched: boolean;
 	answer: string;
+	plainBrackets?: number[];
 	citations: Citation[];
 	gaps: string[];
 	uncheckedBecause: string[];
@@ -144,6 +145,7 @@ export interface GuideHint {
 	className: string;
 	notice: string | null;
 	hint: string;
+	plainBrackets?: number[];
 	citations: Citation[];
 	question: string;
 	choices: string[];
