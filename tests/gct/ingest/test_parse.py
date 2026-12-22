@@ -380,6 +380,37 @@ class TestTerminalFailures:
 
         assert exc_info.value.reason == "unparseable"
 
+    def test_a_pdf_that_breaks_while_its_pages_are_counted_is_unparseable(self, pdf_factory):
+        path = pdf_factory("cut-short.pdf", ["Page one content"])
+        whole = path.read_bytes()
+        assert whole.count(b"/Pages 6 0 R") == 1
+        path.write_bytes(whole.replace(b"/Pages 6 0 R", b"/Pages 9 0 R"))
+
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+
+        assert exc_info.value.reason == "unparseable"
+
+    def test_a_pdf_with_a_broken_encryption_key_is_unparseable(self, pdf_factory):
+        """pypdf raises a plain ValueError for this one, not one of its own errors."""
+        path = pdf_factory("reading.pdf", ["Page one content"])
+        writer = PdfWriter(clone_from=path)
+        writer.encrypt(user_password="", owner_password="prof", algorithm="RC4-128")
+        writer.write(path)
+        whole = path.read_bytes()
+        assert whole.count(b"/Length 128") == 1
+        path.write_bytes(whole.replace(b"/Length 128", b"/Length 008"))
+
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+
+        assert exc_info.value.reason == "unparseable"
+        assert isinstance(exc_info.value.__cause__, ValueError)
+
+    def test_a_pdf_that_is_not_there_is_not_called_damaged(self, tmp_path):
+        with pytest.raises(FileNotFoundError):
+            parse_file(tmp_path / "moved.pdf")
+
     def test_unparseable_pptx(self, tmp_path):
         path = tmp_path / "corrupt.pptx"
         path.write_bytes(b"this is not a real pptx file")
@@ -683,6 +714,76 @@ class TestNulSanitization:
 
         # The existing `empty` terminal, not a new failure kind (ADR 0020's taxonomy is closed).
         assert excinfo.value.reason == "empty"
+
+
+def _pdf_with_character_map(path, page_texts, character_map):
+    """A PDF whose font says what each character code in `character_map` (hex) stands for."""
+    writer = PdfWriter()
+    named = {f"{ord(letter):02X}": f"{ord(letter):04X}" for letter in " abcdefghijklmnopqrstuvwxyz"}
+    entries = [f"<{code}> <{target}>" for code, target in (named | character_map).items()]
+    character_map_stream = DecodedStreamObject()
+    character_map_stream.set_data(
+        "\n".join(
+            [
+                "begincmap",
+                "1 begincodespacerange",
+                "<00> <FF>",
+                "endcodespacerange",
+                f"{len(entries)} beginbfchar",
+                *entries,
+                "endbfchar",
+                "endcmap",
+            ]
+        ).encode()
+    )
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+            NameObject("/ToUnicode"): writer._add_object(character_map_stream),
+        }
+    )
+    fonts = DictionaryObject({NameObject("/F1"): writer._add_object(font)})
+    for text in page_texts:
+        page = writer.add_blank_page(width=612, height=792)
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): fonts})
+        stream = DecodedStreamObject()
+        stream.set_data(f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode())
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+    return path
+
+
+class TestHalvedCharacters:
+    """A symbol above U+FFFF is two halves in UTF-16, and a PDF font can list them one by one.
+    The library cannot store half a character, so one of these used to refuse the whole file."""
+
+    def test_a_symbol_stored_as_two_halves_is_joined(self, tmp_path):
+        path = _pdf_with_character_map(
+            tmp_path / "darcy.pdf", ["the flux is AB times"], {"41": "D835", "42": "DC00"}
+        )
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "the flux is \U0001d400 times"
+
+    @pytest.mark.parametrize("half", ["D835", "DC00"])
+    def test_half_a_symbol_becomes_the_unreadable_character_mark(self, tmp_path, half):
+        path = _pdf_with_character_map(
+            tmp_path / "darcy.pdf", ["A flux is A times A"], {"41": half}
+        )
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "\ufffd flux is \ufffd times \ufffd"
+
+    def test_a_page_of_only_halves_is_dropped_like_an_empty_page(self, tmp_path):
+        path = _pdf_with_character_map(
+            tmp_path / "darcy.pdf", ["first", "A AA", "third"], {"41": "D835"}
+        )
+
+        assert [(u.text, u.page_or_slide) for u in parse_file(path)] == [("first", 1), ("third", 3)]
 
 
 def _pdf_with_compressed_page(path, decoded_size):

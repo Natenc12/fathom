@@ -364,6 +364,34 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
     ]
 
 
+def test_a_damaged_pdf_is_named_and_the_files_after_it_are_still_added(start, tmp_path: Path):
+    before, broken, after = (
+        write_pdf(tmp_path / f"{name}.pdf", [f"{name} the storm, base flow rises."])
+        for name in ("Before", "Broken", "After")
+    )
+    whole = broken.read_bytes()
+    assert whole.count(b"/Pages 6 0 R") == 1
+    broken.write_bytes(whole.replace(b"/Pages 6 0 R", b"/Pages 9 0 R"))
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    reply = helper.request("import", **HYDROLOGY, files=[str(before), str(broken), str(after)])[1]
+
+    refused = (
+        "Broken.pdf could not be read. It may be damaged, only partly downloaded, or not really a "
+        "PDF. Download it again, or open it and save a fresh copy, then import that."
+    )
+    assert reply["error"] == refused
+    assert reply["result"] == {
+        "class": "Hydrology",
+        "files": [
+            {"file": str(before), "imported": True, "message": "Imported Before.pdf (1 page)."},
+            {"file": str(broken), "imported": False, "message": refused},
+            {"file": str(after), "imported": True, "message": "Imported After.pdf (1 page)."},
+        ],
+    }
+
+
 def test_a_failed_request_gets_the_windows_words_and_the_helper_answers_the_next(
     start, course: tuple[Path, Path], tmp_path: Path
 ):
