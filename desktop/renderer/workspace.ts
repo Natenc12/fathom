@@ -1190,7 +1190,8 @@ function removing(now: Workspace, target: Target): Step {
 function moved(now: Workspace, message: Extract<Message, { kind: "moved" }>): Step {
 	const { view, from, number, undoing } = message;
 	if (view.shown === "problem") {
-		return joined(toasted(now, view.message), listing(now, from));
+		const told = toasted(now, view.message);
+		return joined(told, listing(told.workspace, from));
 	}
 	if (view.shown === "stopped") {
 		return { workspace: { ...now, trouble: view.message } };
@@ -2047,7 +2048,11 @@ function apply(now: Workspace, message: Message): Step {
 			if (view.shown === "stopped") {
 				return { workspace: { ...now, trouble: view.message } };
 			}
-			return view.shown === "problem" ? joined(toasted(now, view.message), listing(now, className)) : { workspace: now };
+			if (view.shown === "problem") {
+				const told = toasted(now, view.message);
+				return joined(told, listing(told.workspace, className));
+			}
+			return { workspace: now };
 		}
 		case "renamed-file": {
 			const { view, className, id } = message;
