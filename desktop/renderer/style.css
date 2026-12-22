@@ -331,6 +331,12 @@ kbd {
 	opacity: 1;
 }
 
+/* The name makes room for the row's two buttons only while they show. */
+.class-row:hover .label,
+.class-row:has(.icon-button:focus-visible) .label {
+	max-width: calc(100% - 76px);
+}
+
 .swatch {
 	flex: none;
 	width: 8px;
@@ -1668,6 +1674,7 @@ kbd {
 .menu-item .name {
 	display: block;
 	font-weight: 500;
+	overflow-wrap: anywhere;
 }
 
 .menu-item small {
@@ -2398,6 +2405,10 @@ li.chat-item {
 	text-align: left;
 	color: var(--t1);
 	transition: background-color var(--fast) ease;
+}
+
+.popup .menu-item .label {
+	white-space: nowrap;
 }
 
 .popup .menu-item:hover:not(:disabled),

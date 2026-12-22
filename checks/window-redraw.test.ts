@@ -539,6 +539,70 @@ const openFile = async (page: WindowPage): Promise<void> => {
 };
 const pageWidth = "({ window: innerWidth, html: document.documentElement.scrollWidth, body: document.body.scrollWidth })";
 
+const longClass = "Hydrology and Water Resources Engineering for Drylands and Deltas";
+const makeClass = async (page: WindowPage, name: string): Promise<void> => {
+	await page.click(q("[aria-label='New class']"));
+	await page.waitFor(q(".make input"));
+	await page.type(name);
+	await page.evaluate(`${q(".make")}.requestSubmit()`);
+	await page.waitFor(`${q(".make")} === null && ${byText(".class-toggle", name)} !== undefined`);
+};
+
+test("a long class name stops before its row's buttons while they show, and in Move to another class it keeps to its own line and says the whole name on hover", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		const names = ["Organic Chemistry II", longClass];
+		for (const name of names) await makeClass(page, name);
+		for (const name of names) {
+			const toggle = byText(".class-toggle", name);
+			const room = `(() => { const row = ${toggle}.closest(".class-row"); return row.querySelector(".more .icon").getBoundingClientRect().left - row.querySelector(".label").getBoundingClientRect().right; })()`;
+			const buttons = `getComputedStyle(${toggle}.closest(".class-row").querySelector(".more")).opacity`;
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await page.centreOf(toggle)) });
+			await page.waitFor(`${buttons} === '1'`);
+			assert.ok((await page.evaluate<number>(room)) >= 0, `${name} runs into the ... button under the pointer`);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 700, y: 400 });
+			await page.waitFor(`${buttons} === '0'`);
+			assert.ok((await page.evaluate<number>(room)) < 0, `${name} takes the buttons' room while they are hidden`);
+			await page.evaluate(`${toggle}.focus()`);
+			await page.key("Tab", "Tab", 9);
+			await page.waitFor(`${buttons} === '1'`);
+			assert.ok((await page.evaluate<number>(room)) >= 0, `${name} runs into the ... button the keyboard is on`);
+		}
+		await page.click(q(".chat-item .more"));
+		await page.click(byText(".popup .menu-item", "Move to another class"));
+		await page.waitFor(q(".popup .menu-title"));
+		const rows = await page.evaluate<{ name: string; title: string; spills: boolean }[]>(
+			"[...document.querySelectorAll('.popup .menu-item')].map((e) => ({ name: e.textContent, title: e.title, spills: e.querySelector('.label').offsetHeight > e.offsetHeight }))",
+		);
+		assert.ok(rows.some((row) => row.name === longClass));
+		assert.deepEqual(rows, rows.map(({ name }) => ({ name, title: name, spills: false })));
+	}),
+);
+
+test("long file names that start the same can be told apart: Files says the whole name on hover and the + menu's list shows it, and an open file's page shows beside a long class name", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const names = ["CEE_461_Spring_2026_Lecture_01_Base_flow.pdf", "CEE_461_Spring_2026_Lecture_02_Aquifers.pdf"];
+		await makeClass(page, longClass);
+		await page.evaluate(`Object.assign(__harness, { importPagesPerFile: 1, chosen: ${JSON.stringify(names.map((name) => `/fictional/${name}`))} })`);
+		await page.click(q("[role=tab][aria-label=Files]"));
+		await page.click(q(".files-head .quiet-button"));
+		await page.waitFor("document.querySelectorAll('button.file-open').length === 2");
+		assert.deepEqual(await page.evaluate<string[]>("[...document.querySelectorAll('.file-name')].map((e) => e.title)"), names);
+		await page.click(q(".file-open"));
+		const where = q(".source-name .where");
+		await page.waitFor(`${where}?.textContent.includes("Page 1 of 12")`);
+		const line = await page.evaluate<{ pageEnds: number; ends: number; cut: boolean }>(
+			`(() => { const line = ${where}; const page = document.createRange(); const at = line.textContent.indexOf("Page 1 of 12"); page.setStart(line.firstChild, at); page.setEnd(line.firstChild, at + 12); return { pageEnds: page.getBoundingClientRect().right, ends: line.getBoundingClientRect().right, cut: line.scrollWidth > line.clientWidth }; })()`,
+		);
+		assert.ok(line.cut && line.pageEnds < line.ends, `the page ends at ${String(line.pageEnds)}px, but its line is cut at ${String(line.ends)}px`);
+		await page.click(q("[role=tab][aria-label=Ask]"));
+		await page.click(q(".plus-button"));
+		await page.click(byText(".menu-item", "Ask about specific files"));
+		await page.waitFor(q(".menu.files .menu-item"));
+		assert.deepEqual(await page.evaluate<string[]>("[...document.querySelectorAll('.menu.files .label')].filter((e) => e.scrollWidth <= e.clientWidth).map((e) => e.querySelector('.name').textContent)"), names);
+	}),
+);
+
 test("the side panel's Close tooltip (goal: with a source open, hovering Close shows Close Esc whole inside the window, and the page is no wider than the window)", { skip }, async (t: TestContext) => {
 	const size = { width: 1040, height: 1024 };
 	const panels = [
