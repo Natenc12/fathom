@@ -3,12 +3,14 @@
 Opening only reads the stamp and the list of tables, so it stays fast. `check()` is the explicit,
 slower look: SQLite's own integrity check, rows whose parent is missing (possible only from a
 writer that left foreign keys off), and whether the keyword-search index still matches the
-passages it was built from.
+passages it was built from. SQLite can give up partway through a file whose bytes are damaged;
+what it found before that is still reported.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -74,3 +76,45 @@ def test_an_orphan_written_with_foreign_keys_off_is_reported(library: Library, l
     careless.close()
 
     assert library.check() == ["A row in documents points at a classes row that does not exist."]
+
+
+@pytest.mark.parametrize("table", ["classes", "passages"])
+def test_damaged_bytes_are_reported_with_what_was_found_before_them(
+    library: Library, library_path: Path, document_id, damage, table: str
+):
+    library.close()
+    damage(library_path, table)
+
+    with Library(library_path) as damaged:
+        *found, last = damaged.check()
+
+    assert last == (
+        "The check stopped early: the library file is damaged; restore it from a backup."
+    )
+    assert found
+    assert all(problem.startswith("SQLite integrity check: ") for problem in found)
+
+
+def test_damage_met_while_looking_for_missing_parents_keeps_what_was_found(
+    library: Library, library_path: Path, class_id: str, add_document, damage
+):
+    """SQLite ends its own check after 100 problems, and a damaged table with more pages than that
+    gives as many, so the look for missing parents is what stops. It reads conversations before
+    passages. There are two orphans because Python's sqlite3 drops the last row before an error."""
+    add_document(class_id, ["Rivers carry water. " * 400] * 50)
+    library.close()
+    careless = sqlite3.connect(library_path, isolation_level=None)
+    careless.execute(
+        "INSERT INTO conversations (class_id, number) "
+        "VALUES ('no-such-class', 1), ('no-such-class', 2)"
+    )
+    careless.close()
+    damage(library_path, "passages")
+
+    with Library(library_path) as damaged:
+        *found, last = damaged.check()
+
+    assert last == (
+        "The check stopped early: the library file is damaged; restore it from a backup."
+    )
+    assert "A row in conversations points at a classes row that does not exist." in found

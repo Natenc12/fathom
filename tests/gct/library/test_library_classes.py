@@ -8,7 +8,13 @@ from __future__ import annotations
 
 import pytest
 
-from gct.library import ClassNameError, Library, LibraryClass, UnknownClassError
+from gct.library import (
+    ClassNameError,
+    Library,
+    LibraryClass,
+    LibraryError,
+    UnknownClassError,
+)
 
 
 def test_created_classes_are_listed_by_name(library: Library):
@@ -78,6 +84,14 @@ def test_rename_refuses_a_blank_name(library: Library):
         library.rename_class(hydrology.id, " ")
 
     assert library.list_classes() == [hydrology]
+
+
+def test_a_stored_name_that_is_not_text_is_a_plain_message(library: Library, raw_connection):
+    library.create_class("Hydrology")
+    raw_connection.execute("UPDATE classes SET name = CAST(x'ff' AS TEXT)")
+
+    with pytest.raises(LibraryError, match="could not be listed: something went wrong; try again"):
+        library.list_classes()
 
 
 def test_rename_and_delete_of_an_unknown_class_are_refused(library: Library):

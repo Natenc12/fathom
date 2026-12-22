@@ -211,6 +211,18 @@ def test_a_file_that_is_not_a_library_is_refused_and_left_alone(tmp_path: Path):
     assert pdf.read_bytes() == before
 
 
+def test_a_damaged_list_of_classes_is_a_plain_message(run, library: Path, damage):
+    run("add-class", "Hydrology")
+    damage(library, "classes")
+
+    code, _, err = run("list")
+
+    assert code == 1
+    assert err == (
+        "The classes could not be listed: the library file is damaged; restore it from a backup.\n"
+    )
+
+
 def test_a_library_open_in_another_window_is_a_plain_message(run, library: Path, monkeypatch):
     run("add-class", "Hydrology")
     monkeypatch.setattr(cli, "Library", functools.partial(Library, timeout=0.05))
