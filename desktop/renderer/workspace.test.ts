@@ -5,7 +5,7 @@ import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
 import { aimedFiles, noFiles, opening, paletteResults, refusalReason, update, wantsWords } from "./workspace.ts";
-import type { Message, Request, Workspace } from "./workspace.ts";
+import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
 
@@ -2562,6 +2562,36 @@ test("a class cannot be renamed or deleted while an example's answer is being ch
 	assert.equal(notRenamed.renaming, undefined);
 	const idle = run(now, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }).workspace;
 	assert.notEqual(idle.renaming, undefined);
+});
+
+const waitForClass = "Wait for this class to finish what it is doing, then try again.";
+
+test("while files are being added to a class, Rename on it, its chats and its files closes the menu and says to wait, the words Delete uses", () => {
+	const adding = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }).workspace;
+	const targets: Target[] = [
+		{ kind: "class", name: given.hydrology },
+		{ kind: "chat", className: given.hydrology, conversation: 2 },
+		{ kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" },
+	];
+	for (const target of targets) {
+		const menu = run(adding, { kind: "menu", target, x: 10, y: 10 }).workspace;
+		for (const words of ["Rename", "Delete"]) {
+			const refused = run(menu, clicked(only(withClass(view(menu), "menu-item").filter((each) => texts(each) === words)))).workspace;
+			assert.equal(refused.toast?.text, waitForClass, `${words} on a busy ${target.kind}`);
+			assert.equal(refused.menu, undefined);
+			assert.equal(refused.renaming, undefined);
+		}
+	}
+});
+
+test("a chat is not moved out of a class that is answering a question, or into one, and the window says to wait", () => {
+	const answering = run(inHydrology, { kind: "ask", question: "Where does base flow come from?" }).workspace;
+	for (const [from, to] of [[given.hydrology, given.cellBiology], [given.cellBiology, given.hydrology]] as const) {
+		const refused = run(answering, { kind: "move-chat", className: from, conversation: 1, to });
+		assert.equal(refused.workspace.toast?.text, waitForClass, `moved from ${from} to ${to}`);
+		assert.deepEqual(refused.requests.filter((each) => each.call !== "hold"), []);
+	}
+	assert.equal(run(answering, { kind: "move-chat", className: given.hydrology, conversation: 1, to: given.hydrology }).workspace.toast, undefined);
 });
 
 const longNames = [

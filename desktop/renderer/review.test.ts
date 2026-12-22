@@ -308,6 +308,41 @@ test("a next question that arrives after the review was ended or restarted is dr
 	assert.deepEqual(late.requests, []);
 });
 
+const cellBiology: ReviewClass = { ...hydrology, name: given.cellBiology };
+
+function toCellBiology(from: Workspace): Workspace {
+	const both: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [hydrology, cellBiology] } } };
+	return run(from, both, { kind: "pick", className: given.cellBiology }, { kind: "tab", tab: "review" }).workspace;
+}
+
+test("Start review in a second class starts it while the first class's questions are still being written, and the first class's late reply is dropped", () => {
+	const writing = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology } }).workspace;
+	const there = toCellBiology(writing);
+	const begun = run(there, clicked(button(view(there), "Start review")));
+	assert.deepEqual(begun.requests, [{ call: "startReview", className: given.cellBiology, ticket: 2 }]);
+	assert.equal(texts(only(withClass(view(begun.workspace), "waiting"))), "Writing questions from your pages…");
+	assert.deepEqual(run(begun.workspace, { kind: "review", message: { kind: "begin", className: given.cellBiology } }).requests, []);
+
+	const late = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [first], total: 2, trouble: null } } });
+	assert.equal(late.workspace.review, begun.workspace.review);
+	const asking = run(late.workspace, { kind: "review", message: { kind: "started", ticket: 2, view: { shown: "started", className: given.cellBiology, cards: [second], total: 1, trouble: null } } }).workspace;
+	assert.equal(asking.review.session?.className, given.cellBiology);
+	assert.equal(texts(only(nodes(view(asking), (each) => each.tag === "h3"))), second.question);
+});
+
+test("Start review in a second class while an answer in the first is being checked says to wait, so the first class's grade is still shown", () => {
+	const checking = run(started(onReview.workspace), { kind: "review", message: { kind: "answer", answer: "groundwater" } });
+	const there = toCellBiology(checking.workspace);
+	const pressed = run(there, clicked(button(view(there), "Start review")));
+	assert.deepEqual(pressed.requests.filter((each) => each.call !== "hold"), []);
+	assert.equal(pressed.workspace.toast?.text, "Wait for your answer in Hydrology to be checked, then try again.");
+
+	const graded = run(pressed.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(first, "remembered", 3) } }, { kind: "reviewTab", className: given.hydrology }).workspace;
+	assert.match(texts(only(withClass(view(graded), "feedback"))), /^Remembered · back in 3 days/);
+	const back = toCellBiology(graded);
+	assert.deepEqual(run(back, clicked(button(view(back), "Start review"))).requests, [{ call: "startReview", className: given.cellBiology, ticket: 2 }]);
+});
+
 test("a class where nothing can be written says so in a plain sentence, never the writer's reason", () => {
 	const begun = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology } });
 	const none = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [], total: 0, trouble: "the reply was not one QUESTION line and one ANSWER line" } } });
