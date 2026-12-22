@@ -157,13 +157,50 @@ def test_accents_and_non_english_letters_are_searchable(library: Library):
     assert _places(search(library, class_id, "Was ist ein Cafe?", k=1)) == [("kurs.pdf", 3)]
 
 
+def test_a_word_the_index_splits_is_matched_whole_and_in_order(library: Library):
+    """SQLite cuts a word at some letters (New Tai Lue vowels) that Python keeps inside one."""
+    class_id = library.create_class("Hydrology").id
+    _save(library, class_id, "notes.pdf", ["base\u19b0flow", "flow\u19b0base", "base", "flow"])
+    assert _places(search(library, class_id, "base\u19b0flow")) == [("notes.pdf", 1)]
+    assert _places(search(library, class_id, "flow\u19b0base")) == [("notes.pdf", 2)]
+
+
 def test_a_very_long_question_still_searches(library: Library, hydrology: str):
     question = " ".join(f"filler{n}" for n in range(20_000)) + " evapotranspiration?"
     assert _places(search(library, hydrology, question, k=1)) == [("lecture-03.pdf", 4)]
 
 
+def test_a_question_ten_times_longer_is_about_ten_times_the_work(
+    library: Library, hydrology: str, monkeypatch: pytest.MonkeyPatch
+):
+    """Counts SQLite's own steps, not seconds, so a busy machine cannot change the result."""
+    steps = 0
+
+    def step() -> None:
+        nonlocal steps
+        steps += 1
+
+    connect = keyword.sqlite3.connect
+
+    def counted(*args: object, **kwargs: object) -> sqlite3.Connection:
+        connection = connect(*args, **kwargs)
+        connection.set_progress_handler(step, 100)
+        return connection
+
+    monkeypatch.setattr(keyword.sqlite3, "connect", counted)
+
+    def work(words: int) -> int:
+        nonlocal steps
+        steps = 0
+        search(library, hydrology, " ".join(f"filler{n}" for n in range(words)))
+        return steps
+
+    assert 0 < work(1_000) < 20 * work(100)
+
+
 @pytest.mark.parametrize(
-    "question", ["?", "", "   ", "!!! ...", "What is this?", "I A", "Who are they and why?", "_ __"]
+    "question",
+    ["?", "", "   ", "!!! ...", "What is this?", "I A", "Who are they and why?", "_ __", "\u19b0"],
 )
 def test_a_question_with_no_searchable_words_finds_nothing(
     library: Library, hydrology: str, question: str

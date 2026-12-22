@@ -68,7 +68,10 @@ def rank(
         )
         index.executemany("INSERT INTO asked (rowid, word) VALUES (?, ?)", list(enumerate(words)))
         lengths = dict(index.execute("SELECT doc, count(*) FROM class_tokens GROUP BY doc"))
-        counts = [_occurrences(index, number) for number in range(len(words))]
+        terms: list[list[str]] = [[] for _ in words]
+        for word, term in index.execute("SELECT doc, term FROM asked_tokens ORDER BY doc, offset"):
+            terms[word].append(term)
+        counts = [_occurrences(index, word_terms) for word_terms in terms]
     except sqlite3.Error as exc:
         raise LibraryError(
             "The class could not be searched; try again, and run a check if it keeps happening."
@@ -78,15 +81,13 @@ def rank(
 
     pages = len({passage.page for passage in passages})
     average = sum(lengths.values()) / len(passages)
-    rarities = [_rarity(pages, len({passages[n].page for n in count})) for count in counts]
     scores: dict[int, float] = {}
-    for number in sorted({n for count in counts for n in count}):
-        squeeze = _K1 * (1 - _B + _B * lengths[number] / average)
-        score = 0.0
-        for rarity, count in zip(rarities, counts, strict=True):
-            found = float(count.get(number, 0))
-            score += rarity * ((found * (_K1 + 1.0)) / (found + squeeze))
-        scores[number] = score
+    for count in counts:
+        rarity = _rarity(pages, len({passages[n].page for n in count}))
+        for number, found in count.items():
+            squeeze = _K1 * (1 - _B + _B * lengths[number] / average)
+            score = rarity * ((found * (_K1 + 1.0)) / (found + squeeze))
+            scores[number] = scores.get(number, 0.0) + score
     return [
         (number, scores[number])
         for number in sorted(scores, key=lambda n: (-scores[n], n))
@@ -94,13 +95,7 @@ def rank(
     ]
 
 
-def _occurrences(index: sqlite3.Connection, word_number: int) -> dict[int, int]:
-    terms = [
-        term
-        for (term,) in index.execute(
-            "SELECT term FROM asked_tokens WHERE doc = ? ORDER BY offset", (word_number,)
-        )
-    ]
+def _occurrences(index: sqlite3.Connection, terms: Sequence[str]) -> dict[int, int]:
     if not terms:
         return {}
     places = [
@@ -121,10 +116,6 @@ def _rarity(pages: int, pages_with_word: int) -> float:
 
 def has_words(question: str) -> bool:
     return bool(_WORD.search(comparable(question)))
-
-
-def _expression(question: str) -> str:
-    return " OR ".join(f'"{word}"' for word in _words(question))
 
 
 def _words(question: str) -> list[str]:

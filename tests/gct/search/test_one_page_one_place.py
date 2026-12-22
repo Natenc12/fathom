@@ -181,7 +181,7 @@ def fts5_bm25(texts: list[str], question: str) -> list[tuple[int, float]]:
     index.executemany("INSERT INTO t (rowid, search_text) VALUES (?, ?)", enumerate(texts))
     rows = index.execute(
         "SELECT rowid, bm25(t) FROM t WHERE t MATCH ? ORDER BY bm25(t), rowid",
-        (keyword._expression(question),),
+        (" OR ".join(f'"{word}"' for word in keyword._words(question)),),
     ).fetchall()
     index.close()
     return [(rowid, -score) for rowid, score in rows]
