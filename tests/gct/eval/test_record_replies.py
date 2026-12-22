@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 import gct.grounder.answer
+from gct.providers import claude
 from gct.providers.base import TransientGenerationError
 from gct.providers.claude import NOT_SIGNED_IN, ClaudeGeneration
 from gct.providers.replay import Recording
@@ -266,7 +267,7 @@ def test_a_full_disk_mid_run_stops_plainly_and_keeps_what_was_saved(replies, mon
 
 @pytest.mark.usefixtures("normal_checkout")
 def test_claude_not_signed_in_stops_before_asking_anything(replies, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(command, "_claude_program", lambda: fake_claude_program(tmp_path, False))
+    monkeypatch.setattr(claude, "claude_program", lambda: fake_claude_program(tmp_path, False))
     monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
 
     assert command.main([]) == 1
@@ -276,7 +277,7 @@ def test_claude_not_signed_in_stops_before_asking_anything(replies, tmp_path, mo
 
 @pytest.mark.usefixtures("normal_checkout")
 def test_claude_without_its_program_stops_before_asking_anything(replies, monkeypatch, capsys):
-    monkeypatch.setattr(command, "_claude_program", lambda: None)
+    monkeypatch.setattr(claude, "claude_program", lambda: None)
     monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
 
     assert command.main([]) == 1
@@ -287,7 +288,7 @@ def test_claude_without_its_program_stops_before_asking_anything(replies, monkey
 def test_claude_signed_in_says_it_uses_the_plan_waits_for_enter_and_records(
     replies, tmp_path, monkeypatch, capsys
 ):
-    monkeypatch.setattr(command, "_claude_program", lambda: fake_claude_program(tmp_path, True))
+    monkeypatch.setattr(claude, "claude_program", lambda: fake_claude_program(tmp_path, True))
     monkeypatch.setattr(
         ClaudeGeneration, "generate", lambda self, messages: StandInGeneration().generate(messages)
     )
@@ -306,7 +307,7 @@ def test_claude_signed_in_says_it_uses_the_plan_waits_for_enter_and_records(
 
 @pytest.mark.usefixtures("normal_checkout")
 def test_claude_cancelled_at_the_prompt_asks_nothing(replies, tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(command, "_claude_program", lambda: fake_claude_program(tmp_path, True))
+    monkeypatch.setattr(claude, "claude_program", lambda: fake_claude_program(tmp_path, True))
     monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
 
     def cancel(prompt):
@@ -324,7 +325,7 @@ def test_unexpected_output_from_the_login_check_says_what_to_do(
     replies, tmp_path, monkeypatch, capsys
 ):
     program = fake_claude_program(tmp_path, "Welcome! Something unexpected happened.")
-    monkeypatch.setattr(command, "_claude_program", lambda: program)
+    monkeypatch.setattr(claude, "claude_program", lambda: program)
     monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
 
     assert command.main([]) == 1
@@ -338,7 +339,7 @@ def test_login_json_without_the_logged_in_field_is_not_called_signed_out(
     replies, tmp_path, monkeypatch, capsys
 ):
     program = fake_claude_program(tmp_path, '{"signedIn": true, "authMethod": "claude.ai"}')
-    monkeypatch.setattr(command, "_claude_program", lambda: program)
+    monkeypatch.setattr(claude, "claude_program", lambda: program)
     monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
 
     assert command.main([]) == 1
@@ -355,7 +356,7 @@ def test_from_a_sandbox_it_stops_before_the_login_check_unless_claude_is_named(
     if written is not None:
         monkeypatch.setenv("GCT_PROVIDERS", written)
     checked: list[str] = []
-    monkeypatch.setattr(command, "_claude_program", lambda: checked.append("login") or None)
+    monkeypatch.setattr(claude, "claude_program", lambda: checked.append("login") or None)
     monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
 
     assert command.main([]) == 1
@@ -373,7 +374,7 @@ def test_from_a_sandbox_with_claude_named_it_goes_on_to_the_login_check(
     replies, fake_sandbox, tmp_path, monkeypatch, capsys
 ):
     monkeypatch.setenv("GCT_PROVIDERS", "claude")
-    monkeypatch.setattr(command, "_claude_program", lambda: fake_claude_program(tmp_path, False))
+    monkeypatch.setattr(claude, "claude_program", lambda: fake_claude_program(tmp_path, False))
     monkeypatch.setattr(ClaudeGeneration, "generate", never_called)
 
     assert command.main([]) == 1

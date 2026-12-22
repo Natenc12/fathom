@@ -48,6 +48,14 @@ it needs and draws what comes back.
 - **A class with no files cannot be asked.** Fathom answers only from a class's own files, so an
   empty class shows what to add and an Add files button that does what the + menu's Add files
   does, and its question box stays off until a file is in (issue #418).
+- **Claude's sign-in state is always in view.** The sidebar foot says Claude ready with the
+  account's email, Not signed in with Sign in, Signing in…, or Couldn't check with Try again. While
+  Claude is signed out, a banner offers Sign in to Claude. A question that failed because Claude is
+  signed out shows that block in the chat instead of the banner, and offers Ask again once Claude
+  is ready. The window checks again when it regains focus, and after a sign-in ends well. It shows
+  "Signed in to Claude. Fathom is ready to answer." only once that check says ready. Nothing shows
+  when Claude is not the one answering, as in a development run with the stand-in.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **Only the window's own files are served.** The app's own list of served files decides what the
   page can load, and a test pins that every module loaded at run time is on it.
   (`desktop/main-page.ts`, `desktop/served-paths.test.ts`)

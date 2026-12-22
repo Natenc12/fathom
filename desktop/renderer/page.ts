@@ -11,6 +11,7 @@ declare const document: {
 declare const tutor: TutorBridge;
 
 declare const navigator: { clipboard: { writeText: (text: string) => Promise<void> } };
+declare const window: { addEventListener: (type: "focus", listener: () => void) => void };
 declare function setInterval(run: () => void, ms: number): unknown;
 
 const clockNow = (): Message => ({ kind: "clock", clock: { at: Date.now(), hour: new Date().getHours() } });
@@ -52,5 +53,8 @@ if (root !== null) {
 	});
 	tutor.onHelperStopped((message) => {
 		dispatch({ kind: "stopped", message });
+	});
+	window.addEventListener("focus", () => {
+		dispatch({ kind: "focused" });
 	});
 }

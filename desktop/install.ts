@@ -2,8 +2,10 @@ import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "no
 import path from "node:path";
 import { isNewUserWithNoLibrary, type HelperCommand } from "./main-helper.ts";
 import { listenerFile, speechFolder, type ListenerSource } from "./main-listen.ts";
+import type { SignInCommand } from "./main-sign-in.ts";
 
 export const helperModule = "gct.library.helper";
+export const signInModule = "gct.providers.sign_in";
 export const bundledPython = ["python", "bin", "python3"] as const;
 export const bundledModels = "models";
 export const appFolder = "app";
@@ -20,6 +22,7 @@ export interface Setup {
 	readonly name: string;
 	readonly title: string;
 	readonly helper: HelperCommand;
+	readonly signIn: SignInCommand;
 	readonly isNewUser: () => boolean;
 	readonly listener: () => ListenerSource;
 }
@@ -76,6 +79,12 @@ export function developmentSetup(repositoryRoot: string, environment: Environmen
 		helper: {
 			command: "uv",
 			args: ["run", "--project", repositoryRoot, "python", "-m", helperModule],
+			cwd: repositoryRoot,
+			env: environment,
+		},
+		signIn: {
+			command: "uv",
+			args: ["run", "--project", repositoryRoot, "python", "-m", signInModule],
 			cwd: repositoryRoot,
 			env: environment,
 		},
@@ -149,6 +158,12 @@ export function packagedSetup(resources: string, environment: Environment, home:
 			args: ["-I", "-B", "-m", helperModule],
 			cwd: home,
 			env: { ...environment, [modelFolderVariable]: models },
+		},
+		signIn: {
+			command: python,
+			args: ["-I", "-B", "-m", signInModule],
+			cwd: home,
+			env: environment,
 		},
 	};
 }

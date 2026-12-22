@@ -12,7 +12,7 @@ import gct.library.cli as cli
 from gct.library import Library, LibraryError
 from gct.library.helper import Helper, _next_label
 from gct.providers.base import Generation, Message
-from gct.providers.claude import NOT_SIGNED_IN, ClaudeNotSignedInError
+from gct.providers.claude import NOT_SIGNED_IN, WINDOW_NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
 from gct.review import session
 
@@ -154,7 +154,8 @@ def test_a_review_without_a_signed_in_model_says_so_and_saves_nothing(start_help
 
     failed = request("review-start", **HYDROLOGY)
 
-    assert (failed["ok"], failed["error"]) == (False, NOT_SIGNED_IN)
+    assert (failed["ok"], failed["error"]) == (False, WINDOW_NOT_SIGNED_IN)
+    assert failed["error_kind"] == "claude-signed-out"
     assert overview(request, "Hydrology")["topics"][0]["questions"] == 0  # type: ignore[index]
 
 

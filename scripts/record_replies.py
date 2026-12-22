@@ -13,10 +13,7 @@ again carries on. The finished file is replaced only when the new recording is c
 from __future__ import annotations
 
 import argparse
-import json
 import os
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -269,36 +266,17 @@ def _claude():
     return ClaudeGeneration(model=DEFAULT_MODEL)
 
 
-def _claude_program() -> str | None:
-    import claude_agent_sdk
-
-    bundled = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
-    return str(bundled) if bundled.is_file() else shutil.which("claude")
-
-
 def _check_signed_in() -> None:
-    from gct.providers.claude import CLI_ENV, LOGIN_OVERRIDES, MISSING_PROGRAM, NOT_SIGNED_IN
+    from gct.providers import claude
 
-    program = _claude_program()
+    program = claude.claude_program()
     if program is None:
-        raise Stop(MISSING_PROGRAM)
-    environment = {k: v for k, v in os.environ.items() if k not in LOGIN_OVERRIDES} | CLI_ENV
+        raise Stop(claude.MISSING_PROGRAM)
     print("Checking the Claude login on this Mac...", flush=True)
-    try:
-        finished = subprocess.run(
-            [program, "auth", "status", "--json"],
-            capture_output=True,
-            text=True,
-            env=environment,
-            timeout=LOGIN_CHECK_SECONDS,
-            check=False,
-        )
-        signed_in = json.loads(finished.stdout).get("loggedIn")
-    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError) as err:
-        raise Stop(LOGIN_UNKNOWN) from err
-    if signed_in is False:
-        raise Stop(f"{NOT_SIGNED_IN} Nothing was asked.")
-    if signed_in is not True:
+    found = claude.signed_in_state(program, time_limit=LOGIN_CHECK_SECONDS)
+    if found.state == "signed-out":
+        raise Stop(f"{claude.NOT_SIGNED_IN} Nothing was asked.")
+    if found.state != "ready":
         raise Stop(LOGIN_UNKNOWN)
 
 

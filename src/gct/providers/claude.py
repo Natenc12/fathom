@@ -4,18 +4,23 @@ import asyncio
 import json
 import logging
 import os
+import shutil
+import subprocess
 import tempfile
 import threading
 from collections.abc import Awaitable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing, contextmanager
-from typing import Any, Protocol, runtime_checkable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal, Protocol, runtime_checkable
 
 from gct.providers.base import Message, TransientGenerationError
 
 MODEL_ENV = "GCT_CLAUDE_MODEL"
 DEFAULT_MODEL = "sonnet"
 TIME_LIMIT_SECONDS = 120.0
+STATUS_SECONDS = 20.0
 
 LOGIN_OVERRIDES = (
     "ANTHROPIC_API_KEY",
@@ -64,6 +69,10 @@ NOT_SIGNED_IN = (
     "Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, "
     "sign in with /login, then try again."
 )
+WINDOW_NOT_SIGNED_IN = (
+    "Claude is not signed in on this Mac, or its sign-in has expired. Sign in to Claude, then try "
+    "again."
+)
 NO_ANSWER = "Claude finished without writing an answer."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
@@ -92,6 +101,13 @@ class ClaudeNotSignedInError(ClaudeError):
     pass
 
 
+@dataclass(frozen=True)
+class SignInState:
+    state: Literal["ready", "signed-out", "unknown"]
+    email: str | None = None
+    plan: str | None = None
+
+
 @runtime_checkable
 class _Closable(Protocol):
     def aclose(self) -> Awaitable[object]: ...
@@ -103,6 +119,51 @@ def sdk_installed() -> bool:
     except ImportError:
         return False
     return True
+
+
+def claude_program() -> str | None:
+    try:
+        import claude_agent_sdk
+    except ImportError:
+        return None
+    bundled = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
+    return str(bundled) if bundled.is_file() else shutil.which("claude")
+
+
+def claude_environment() -> dict[str, str]:
+    kept = {name: value for name, value in os.environ.items() if name not in LOGIN_OVERRIDES}
+    return kept | CLI_ENV
+
+
+def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> SignInState:
+    if program is None:
+        return SignInState("unknown")
+    try:
+        finished = subprocess.run(
+            [program, "auth", "status", "--json"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            env=claude_environment(),
+            timeout=time_limit,
+            check=False,
+        )
+        reply = json.loads(finished.stdout)
+    except OSError, subprocess.TimeoutExpired, ValueError:
+        return SignInState("unknown")
+    if not isinstance(reply, dict):
+        return SignInState("unknown")
+    signed_in = reply.get("loggedIn")
+    if signed_in is False:
+        return SignInState("signed-out")
+    if signed_in is not True:
+        return SignInState("unknown")
+    email, plan = reply.get("email"), reply.get("subscriptionType")
+    return SignInState(
+        "ready",
+        email=email if isinstance(email, str) else None,
+        plan=plan if isinstance(plan, str) else None,
+    )
 
 
 @contextmanager

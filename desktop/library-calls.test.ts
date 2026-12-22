@@ -16,6 +16,8 @@ interface Sent {
 	answer: (outcome: Outcome) => void;
 }
 
+const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
+
 class StandInHelper {
 	readonly sent: Sent[] = [];
 	readonly #answerAtOnce: Outcome | undefined;
@@ -142,20 +144,61 @@ test("a list the helper cannot give is an empty list for a new user, and the hel
 	assert.deepEqual(forExistingUser, { shown: "problem", message: missing });
 });
 
-test("the status call asks the helper about search alone, says ready when nothing is wrong, and shows the helper's words when search is not ready or the helper stopped", async () => {
+test("the status call asks the helper once, says ready when nothing is wrong, and shows the helper's words when search is not ready or the helper stopped", async () => {
 	const ready = new StandInHelper();
 	const check = new LibraryCalls(ready, () => false).status();
-	ready.answer(0, true, { search_problem: null });
-	assert.deepEqual(await check, { shown: "ready" });
+	ready.answer(0, true, { search_problem: null, claude: null });
+	assert.deepEqual(await check, { shown: "ready", claude: { state: "unused" } });
 	assert.deepEqual(ready.sent.map((each) => each.fields), [{ op: "status" }]);
 
 	const noSearch = "Fathom cannot search your files by meaning yet, because its search model is missing or damaged. Questions may miss pages until it is installed again.";
-	const notReady: Outcome = { reply: { ok: true, result: { search_problem: noSearch }, error: null } };
-	assert.deepEqual(await new LibraryCalls(new StandInHelper(notReady)).status(), { shown: "problem", message: noSearch });
+	const notReady: Outcome = { reply: { ok: true, result: { search_problem: noSearch, claude: null }, error: null } };
+	assert.deepEqual(await new LibraryCalls(new StandInHelper(notReady)).status(), { shown: "problem", message: noSearch, claude: { state: "unused" } });
 
 	const refused: Outcome = { reply: { ok: false, result: null, error: "The helper could not check." } };
-	assert.deepEqual(await new LibraryCalls(new StandInHelper(refused)).status(), { shown: "problem", message: "The helper could not check." });
-	assert.deepEqual(await new LibraryCalls(new StandInHelper({ stopped: stoppedWorking })).status(), { shown: "stopped", message: stoppedWorking });
+	assert.deepEqual(await new LibraryCalls(new StandInHelper(refused)).status(), { shown: "problem", message: "The helper could not check.", claude: { state: "unknown" } });
+	assert.deepEqual(await new LibraryCalls(new StandInHelper({ stopped: stoppedWorking })).status(), { shown: "stopped", message: stoppedWorking, claude: { state: "unknown" } });
+});
+
+test("sign-in to Claude (issue #418's plan): the status call passes on Claude's sign-in state, keeping the email and plan when ready and calling anything it cannot read unknown", async () => {
+	const said = async (claude: unknown): Promise<unknown> => {
+		const reply: Outcome = { reply: { ok: true, result: { search_problem: null, claude }, error: null } };
+		return (await new LibraryCalls(new StandInHelper(reply)).status()).claude;
+	};
+
+	assert.deepEqual(await said({ state: "ready", email: "you@example.com", plan: "max" }), { state: "ready", email: "you@example.com", plan: "max" });
+	assert.deepEqual(await said({ state: "ready", email: null, plan: null }), { state: "ready", email: null, plan: null });
+	assert.deepEqual(await said({ state: "signed-out" }), { state: "signed-out" });
+	assert.deepEqual(await said({ state: "unknown" }), { state: "unknown" });
+	assert.deepEqual(await said({ state: "logged-in" }), { state: "unknown" });
+	assert.deepEqual(await said(undefined), { state: "unknown" });
+	assert.deepEqual(await said(null), { state: "unused" });
+});
+
+test("sign-in to Claude (issue #418's plan): a helper failure marked as Claude being signed out reaches the window in the window's own words, and any other failure keeps the helper's words", async () => {
+	const terminalWords = "Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.";
+	const standInProcess = `
+		const lines = require("node:readline").createInterface({ input: process.stdin });
+		lines.on("line", (line) => {
+			const { id, op } = JSON.parse(line);
+			const reply = op === "guide"
+				? { type: "reply", ok: false, result: null, error: "Claude stopped before it finished." }
+				: { type: "reply", ok: false, result: null, error: "ERROR: no answer.\\n\\n" + ${JSON.stringify(terminalWords)}, error_kind: "claude-signed-out" };
+			process.stdout.write(JSON.stringify({ id, ...reply }) + "\\n");
+		});
+	`;
+	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname, env: process.env }, () => undefined);
+	try {
+		const calls = new LibraryCalls(helper);
+		const signedOut = { shown: "problem", message: "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.", signedOut: true };
+
+		assert.deepEqual(await calls.ask("Hydrology", "What is base flow?", null, () => undefined), signedOut);
+		assert.deepEqual(await calls.checkAnswer("Hydrology", 1, 0, "0.2 million"), signedOut);
+		assert.deepEqual(await calls.startReview("Hydrology", null), signedOut);
+		assert.deepEqual(await calls.guide("Hydrology", "What is base flow?", "next", [], () => undefined), { shown: "problem", message: "Claude stopped before it finished." });
+	} finally {
+		await helper.stop();
+	}
 });
 
 test("a class the library refuses comes back with the helper's own words", async () => {
@@ -361,7 +404,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the thirty-nine named calls, each on its own channel", async () => {
+test("the preload gives the page only the forty-two named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -390,6 +433,7 @@ test("the preload gives the page only the thirty-nine named calls, each on its o
 		"addClass",
 		"addReview",
 		"ask",
+		"cancelSignIn",
 		"checkAnswer",
 		"checkReview",
 		"chooseFiles",
@@ -420,6 +464,8 @@ test("the preload gives the page only the thirty-nine named calls, each on its o
 		"reviewOverview",
 		"setLook",
 		"showConversation",
+		"signIn",
+		"signInAgain",
 		"startListening",
 		"startReview",
 		"status",
@@ -450,6 +496,9 @@ test("the preload gives the page only the thirty-nine named calls, each on its o
 	await bridge["checkReview"]?.("Hydrology", 4, null);
 	await bridge["addReview"]?.("Hydrology", baseFlowPassage);
 	await bridge["status"]?.();
+	await bridge["signIn"]?.();
+	await bridge["signInAgain"]?.();
+	await bridge["cancelSignIn"]?.();
 	await bridge["look"]?.();
 	await bridge["setLook"]?.("dark");
 	await bridge["startListening"]?.();
@@ -488,6 +537,9 @@ test("the preload gives the page only the thirty-nine named calls, each on its o
 		["tutor:check-review", "Hydrology", 4, null],
 		["tutor:add-review", "Hydrology", baseFlowPassage],
 		["tutor:status"],
+		["tutor:sign-in"],
+		["tutor:sign-in-again"],
+		["tutor:cancel-sign-in"],
 		["tutor:look"],
 		["tutor:set-look", "dark"],
 		["tutor:start-listening"],
@@ -994,16 +1046,36 @@ test("every page call is refused from any other page or with malformed arguments
 			return { choice, shown: choice === "light" ? "light" : "dark" };
 		},
 	};
-	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve(["/a.pdf"]), appearance, {
-		start: () => {
-			voiced.push("start");
-			return Promise.resolve();
+	const signIns: string[] = [];
+	const calls = pageCalls(
+		new LibraryCalls(helper),
+		() => Promise.resolve(["/a.pdf"]),
+		appearance,
+		{
+			start: () => {
+				voiced.push("start");
+				return Promise.resolve();
+			},
+			stop: () => {
+				voiced.push("stop");
+				return Promise.resolve();
+			},
 		},
-		stop: () => {
-			voiced.push("stop");
-			return Promise.resolve();
+		{
+			start: () => {
+				signIns.push("start");
+				return Promise.resolve("cancelled");
+			},
+			again: () => {
+				signIns.push("again");
+				return Promise.resolve();
+			},
+			cancel: () => {
+				signIns.push("cancel");
+				return Promise.resolve();
+			},
 		},
-	});
+	);
 	const wellFormed: Record<string, unknown[]> = {
 		[channels.listClasses]: [],
 		[channels.addClass]: ["Hydrology"],
@@ -1025,6 +1097,9 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.checkReview]: ["Hydrology", 3, null],
 		[channels.addReview]: ["Hydrology", baseFlowPassage],
 		[channels.status]: [],
+		[channels.signIn]: [],
+		[channels.signInAgain]: [],
+		[channels.cancelSignIn]: [],
 		[channels.look]: [],
 		[channels.setLook]: ["light"],
 		[channels.startListening]: [],
@@ -1084,6 +1159,7 @@ test("every page call is refused from any other page or with malformed arguments
 	assert.deepEqual(helper.ops(), []);
 	assert.deepEqual(looks, []);
 	assert.deepEqual(voiced, []);
+	assert.deepEqual(signIns, []);
 
 	for (const [channel, call] of Object.entries(calls)) {
 		void call(from("tutor://app/"), ...(wellFormed[channel] ?? []));
@@ -1092,6 +1168,7 @@ test("every page call is refused from any other page or with malformed arguments
 	await settled();
 	assert.deepEqual(looks, ["light"]);
 	assert.deepEqual(voiced, ["start", "stop"]);
+	assert.deepEqual(signIns, ["start", "again", "cancel"]);
 	assert.deepEqual(
 		helper.sent.map((each) => each.fields),
 		[
@@ -1151,7 +1228,7 @@ test("Quiz me on a map topic (goal): Review's start and next-question calls reac
 	const helper = new StandInHelper({ stopped: stoppedWorking });
 	const page: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
 	const unused = { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (): LookView => ({ choice: "dark", shown: "dark" }) };
-	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() });
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn);
 	const start = calls[channels.startReview];
 	const more = calls[channels.moreReview];
 	assert.ok(start && more);
@@ -1268,7 +1345,7 @@ test("page pictures for a topic come back as WebP data the window can draw, and 
 test("moving a chat back passes the original number as want only when asked, a whole number only is accepted, and a rename of a file answers with the new filename", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
-	const page = pageCalls(calls, () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }) }, { start: () => Promise.resolve(), stop: () => Promise.resolve() });
+	const page = pageCalls(calls, () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }) }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn);
 	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
 	const move = page[channels.moveConversation];
 	assert.ok(move);
@@ -1302,7 +1379,7 @@ test("moving a chat back passes the original number as want only when asked, a w
 test("asking about picked files (AS-11): the file IDs go to the helper as files, a question with none sends no files field, and a file list that is not text is refused", async () => {
 	const helper = new StandInHelper({ stopped: stoppedWorking });
 	const from = (url: string): PageEvent => ({ senderFrame: { url }, sender: { isDestroyed: () => false, send: () => undefined } });
-	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (choice: LookChoice): LookView => ({ choice, shown: "dark" }) }, { start: () => Promise.resolve(), stop: () => Promise.resolve() });
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (choice: LookChoice): LookView => ({ choice, shown: "dark" }) }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn);
 	const ask = calls[channels.ask];
 	assert.ok(ask);
 

@@ -65,6 +65,24 @@ test("the built app starts its own Python with its own search model and keeps ev
 	assert.equal(setup.isNewUser, isNewUserWithNoLibrary);
 });
 
+test("sign-in to Claude (issue #418's plan): the sign-in runs as its own Python module beside the helper, with uv in development and the app's own isolated Python when built", (t) => {
+	const checkout = path.join(someonesHome, "fathom");
+	const { resources } = installed(t, "Fathom.app", "app");
+
+	assert.deepEqual(developmentSetup(checkout, conflictingShell).signIn, {
+		command: "uv",
+		args: ["run", "--project", checkout, "python", "-m", "gct.providers.sign_in"],
+		cwd: checkout,
+		env: conflictingShell,
+	});
+	assert.deepEqual(packagedSetup(resources, conflictingShell, someonesHome).signIn, {
+		command: path.join(resources, "python", "bin", "python3"),
+		args: ["-I", "-B", "-m", "gct.providers.sign_in"],
+		cwd: someonesHome,
+		env: conflictingShell,
+	});
+});
+
 test("a built app that does not say which app it is refuses to start", (t) => {
 	const unmarked = installed(t, "Fathom.app", undefined).resources;
 	const unknown = installed(t, "Fathom.app", "pro").resources;

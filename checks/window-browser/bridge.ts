@@ -24,6 +24,8 @@ interface FakeClass {
 const params = new URLSearchParams(location.search);
 const set = params.get("set") ?? "small";
 const replyCount = Number(params.get("replies") ?? "4");
+const signedInAs = { state: "ready", email: "you@example.com", plan: "max" };
+const claudeStates: Record<string, unknown> = { ready: signedInAs, "signed-out": { state: "signed-out" }, unknown: { state: "unknown" }, unused: { state: "unused" } };
 
 const heldThumbnails: (() => void)[] = [];
 const withPictures = params.get("pictures") === "1";
@@ -56,6 +58,16 @@ const harness = {
 	dropped: [] as string[],
 	stopCalls: 0,
 	progressSent: 0,
+	claude: claudeStates[params.get("claude") ?? "unused"] ?? { state: "unused" },
+	askSignedOut: params.get("askSignedOut") === "1",
+	signInEnds: [] as ((end: string) => void)[],
+	finishSignIn: (end: string): void => {
+		if (end === "signed-in") {
+			harness.claude = signedInAs;
+			harness.askSignedOut = false;
+		}
+		for (const finish of harness.signInEnds.splice(0)) finish(end);
+	},
 };
 
 const realSetInterval = globalThis.setInterval;
@@ -181,7 +193,25 @@ function mapOf(className: string) {
 }
 
 const tutor = {
-	status: () => ready({ shown: "ready" }),
+	status: () => {
+		log("status");
+		return ready({ shown: "ready", claude: harness.claude });
+	},
+	signIn: () => {
+		log("signIn");
+		return new Promise((resolve) => {
+			harness.signInEnds.push(resolve);
+		});
+	},
+	signInAgain: () => {
+		log("signInAgain");
+		return ready(undefined);
+	},
+	cancelSignIn: () => {
+		log("cancelSignIn");
+		harness.finishSignIn("cancelled");
+		return ready(undefined);
+	},
 	onCommand: (listener: Listener) => {
 		harness.listeners.command.push(listener);
 	},
@@ -262,6 +292,9 @@ const tutor = {
 		log("ask", className, question, conversation, mode ?? null);
 		for (const listener of harness.listeners.stage) listener({ stage: "searching" });
 		await later(harness.askDelay, undefined);
+		if (harness.askSignedOut) {
+			return { shown: "problem", message: "Fathom couldn\u2019t answer: Claude isn\u2019t signed in on this Mac, or its sign-in has expired.", signedOut: true };
+		}
 		const refused = { state: "REFUSAL", heading: "not answered, because your files for this class do not cover it.", nothingMatched: true, answer: "", citations: [] };
 		return { shown: "answered", className, conversation: conversation ?? 999, notice: null, reply: { ...reply(className, 0), question, ...(harness.refuseQuestions ? refused : {}) } };
 	},

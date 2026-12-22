@@ -6,7 +6,7 @@ A Mac study app that answers from your own course materials. Every answer cites 
 
 Fathom is a personal project, built for its owner's own use on his own Mac and his own Claude subscription. It is not a service, and it does not offer Claude to anyone else.
 
-Answers come from Claude through the Claude Agent SDK, using the Claude login already on the Mac. Fathom has no sign-in screen of its own and needs no API key.
+Answers come from Claude through the Claude Agent SDK, using the Claude login on the Mac. Fathom has no account of its own and needs no API key; when Claude is not signed in, it opens Claude's own sign-in in your browser.
 
 The repository is public. If you build or run the code, you do so on your own responsibility, with your own account. This is a statement of intended use, not legal advice.
 
@@ -40,7 +40,7 @@ In the app you can:
 - switch between the light and dark look from Cmd-K, or follow the Mac's setting;
 - ask by voice with the microphone button. Voice works only in the built app, and the first press asks for microphone and speech recognition permission. Recognition runs on the Mac and never falls back to a server.
 
-The built app keeps its library in `~/tutor.sqlite3`, a single file that holds your classes and their files. Answers search that library, then come from Claude on this Mac's login. Each question uses your Claude plan's limits. If the login is missing or has expired, the app says how to sign in.
+The built app keeps its library in `~/tutor.sqlite3`, a single file that holds your classes and their files. Answers search that library, then come from Claude on this Mac's login. Each question uses your Claude plan's limits. The sidebar shows whether Claude is signed in. If the login is missing or has expired, Sign in to Claude opens Claude's own sign-in page in your browser, with no Terminal needed.
 
 ## Run from source (for developers)
 

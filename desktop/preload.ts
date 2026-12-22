@@ -26,6 +26,7 @@ import type {
 	PageView,
 	PictureView,
 	RenamedView,
+	SignInEnd,
 	SourceView,
 	StatusView,
 	ThumbnailsView,
@@ -72,6 +73,9 @@ const checkReview: Channels["checkReview"] = "tutor:check-review";
 const addReview: Channels["addReview"] = "tutor:add-review";
 const helperStopped: Channels["helperStopped"] = "tutor:helper-stopped";
 const status: Channels["status"] = "tutor:status";
+const signIn: Channels["signIn"] = "tutor:sign-in";
+const signInAgain: Channels["signInAgain"] = "tutor:sign-in-again";
+const cancelSignIn: Channels["cancelSignIn"] = "tutor:cancel-sign-in";
 const command: Channels["command"] = "tutor:command";
 const look: Channels["look"] = "tutor:look";
 const setLook: Channels["setLook"] = "tutor:set-look";
@@ -82,6 +86,9 @@ const bridgeName: typeof sharedBridgeName = "tutor";
 
 const bridge: TutorBridge = {
 	status: () => ipcRenderer.invoke(status) as Promise<StatusView>,
+	signIn: () => ipcRenderer.invoke(signIn) as Promise<SignInEnd>,
+	signInAgain: () => ipcRenderer.invoke(signInAgain) as Promise<void>,
+	cancelSignIn: () => ipcRenderer.invoke(cancelSignIn) as Promise<void>,
 	onCommand: (listener) => {
 		ipcRenderer.on(command, (_event, name: unknown) => {
 			if (typeof name === "string") {

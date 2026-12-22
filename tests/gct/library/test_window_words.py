@@ -20,7 +20,12 @@ import gct.library.cli as cli
 from gct.library.helper import Helper
 from gct.providers import active
 from gct.providers.base import Generation, Message
-from gct.providers.claude import MISSING_PROGRAM, ClaudeNotInstalledError
+from gct.providers.claude import (
+    MISSING_PROGRAM,
+    NOT_SIGNED_IN,
+    ClaudeNotInstalledError,
+    ClaudeNotSignedInError,
+)
 from gct.providers.standin import StandInGeneration
 
 COMMAND_MARKS = ("uv ", "Terminal", "/login", "python -m", "`")
@@ -158,6 +163,15 @@ def test_no_error_or_notice_the_helper_sends_the_window_names_a_command(
         window("program missing, check", "check-answer", **saved, answer="0.2 million"),
         window("program missing, review", "review-start", **HYDROLOGY),
         window("program missing, more", "review-more", **HYDROLOGY),
+    ]
+    window.model = lambda: Failing(ClaudeNotSignedInError(NOT_SIGNED_IN))
+    refused += [
+        window("signed out", "ask", **HYDROLOGY, question=QUESTION),
+        window("signed out, example", "ask", **HYDROLOGY, question=QUESTION, mode="example"),
+        window("signed out, guide", "guide", **HYDROLOGY, question=QUESTION, move="hint", turns=[]),
+        window("signed out, check", "check-answer", **saved, answer="0.2 million"),
+        window("signed out, review", "review-start", **HYDROLOGY),
+        window("signed out, more", "review-more", **HYDROLOGY),
     ]
     monkeypatch.setenv(active.PROVIDERS_ENV, active.CLAUDE)
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", None)
