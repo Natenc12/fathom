@@ -503,12 +503,13 @@ kbd {
 	white-space: nowrap;
 }
 
+/* A long chat title gives way first: the class name stays whole up to 60% of their line. */
 .crumb .title,
 .crumb .class-name {
 	flex: 0 1 auto;
 	font-weight: 600;
 	font-size: 13.5px;
-	min-width: 0;
+	min-width: calc-size(max-content, min(size, 60%));
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -1475,7 +1476,7 @@ kbd {
 	position: absolute;
 	top: 0;
 	left: 0;
-	right: -8px;
+	right: 0;
 	display: none;
 	align-items: center;
 	height: 21px;
