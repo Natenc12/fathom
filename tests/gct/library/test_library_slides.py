@@ -248,6 +248,7 @@ def rewind(path: Path, version: int) -> None:
                             chunk.text,
                         ),
                     )
+        connection.execute("DROP TRIGGER made_up_cites_nothing")
         connection.execute("DROP TABLE notes_passages")
         connection.execute("DROP TABLE earlier_passages")
         if version < 10:
