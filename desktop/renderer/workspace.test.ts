@@ -645,6 +645,34 @@ test("page picture (vision line 4): a PDF page's picture carries one mark per li
 	assert.equal(withClass(open(given.page3), "page-picture").length, 0);
 });
 
+test("speaker notes (ruling 5, vision line 4, #419): with no slide picture ready, a notes source still carries its Speaker notes label above the quote, then the slide's text with only the notes lines marked", () => {
+	const answered = afterAnswers(given.fromSpeakerNotes);
+	const reading = run(answered, clicked(only(cites(view(answered)).filter((each) => texts(each) === "2"))), { kind: "source", view: given.slide7NotesSource }).workspace;
+	const body = only(withClass(view(reading), "source-body"));
+	assert.deepEqual(
+		body.children.map((each) => (typeof each === "string" ? each : (each.attrs["class"] ?? "").split(" ")[0])),
+		["part-label", "cited-quote", "quote-actions", "page"],
+	);
+	assert.equal(texts(only(withClass(body, "part-label"))), "Speaker notes");
+	assert.equal(texts(only(withClass(body, "cited-quote"))), "Show the August gauge record: the river never ran dry, because groundwater kept feeding it all month.");
+	assert.deepEqual(withClass(body, "marked").map((row) => texts(only(withClass(row, "t")))), [
+		"Show the August gauge record: the river never ran dry,",
+		"because groundwater kept feeding it all month.",
+	]);
+});
+
+test("speaker notes (ruling 5, vision line 4, #419): copying an answer lists a notes source as slide 7 · speaker notes", () => {
+	const now = afterAnswers(given.fromSpeakerNotes);
+	const copy = only(nodes(view(now), (each) => each.tag === "button" && each.attrs["aria-label"] === "Copy"));
+	assert.deepEqual(run(now, clicked(copy)).requests, [
+		{
+			call: "copy",
+			reply: 0,
+			text: "Groundwater seeping into the channel keeps a river running between storms [1]. The August gauge record shows the river never ran dry [2].\n\nSources:\n[1] watershed-notes.pdf, page 3\n[2] groundwater-week-5.pptx, slide 7 · speaker notes",
+		},
+	]);
+});
+
 function readingPictured(source: typeof given.page3 = given.page3Pictured, chip = "1"): { workspace: Workspace; requests: Request[] } {
 	const answered = afterAnswers(given.grounded);
 	return run(answered, clicked(only(cites(view(answered)).filter((each) => texts(each) === chip))), { kind: "source", view: source });

@@ -79,6 +79,15 @@ export const slide7: Citation = {
 	pageOrSlide: 7,
 };
 
+export const slide7Notes: Citation = {
+	number: 2,
+	passageId: "p-c20e45",
+	file: "groundwater-week-5.pptx",
+	unit: "slide",
+	pageOrSlide: 7,
+	part: "notes",
+};
+
 export const notesPage9: Citation = {
 	number: 1,
 	passageId: "p-0b9d12",
@@ -115,6 +124,15 @@ export const twoParagraphs: SavedReply = {
 	answer:
 		"Base flow is the part of stream flow that comes from groundwater seeping into the channel, not from recent rain or snowmelt [1].\n\nQuick flow is the fast response to a storm: it rises and falls within hours or days [1]. Between storms, groundwater keeps the river running [2].",
 	citations: [notesPage3, slide7],
+};
+
+export const fromSpeakerNotes: SavedReply = {
+	...savedReply,
+	question: "What keeps a river running in a dry summer?",
+	state: "GROUNDED",
+	heading: "answered from your files.",
+	answer: "Groundwater seeping into the channel keeps a river running between storms [1]. The August gauge record shows the river never ran dry [2].",
+	citations: [notesPage3, slide7Notes],
 };
 
 export const partial: SavedReply = {
@@ -209,6 +227,15 @@ export const slide7Source: SourceView = {
 	marked: "Why rivers keep running\n•  Groundwater feeds the stream between storms\n•  Base flow carries rivers through dry weeks",
 	after: "",
 	picture: null,
+};
+
+export const slide7NotesSource: SourceView = {
+	...slide7Source,
+	passageId: slide7Notes.passageId,
+	part: "notes",
+	before: "Why rivers keep running\n•  Groundwater feeds the stream between storms\n•  Base flow carries rivers through dry weeks\n\nSpeaker notes:\n",
+	marked: "Show the August gauge record: the river never ran dry,\nbecause groundwater kept feeding it all month.",
+	after: "",
 };
 
 export const slide7Pictured: SourceView = {

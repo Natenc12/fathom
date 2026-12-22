@@ -435,8 +435,11 @@ export function talkOf(now: Workspace, className: string): Talk {
 	return now.talks[className] ?? newConversation;
 }
 
+export const speakerNotes = "speaker notes";
+
 export function where(citation: Citation): string {
-	return `${citation.unit} ${String(citation.pageOrSlide)}`;
+	const place = `${citation.unit} ${String(citation.pageOrSlide)}`;
+	return citation.part === "notes" ? `${place} · ${speakerNotes}` : place;
 }
 
 export const madeUp = "Made up by Claude, not from your files";

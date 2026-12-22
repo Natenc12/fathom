@@ -93,6 +93,7 @@ export type {
 	ReviewTopic,
 	MovedView,
 	PageView,
+	Part,
 	PictureView,
 	RenamedView,
 	SavedReply,

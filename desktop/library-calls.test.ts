@@ -913,6 +913,45 @@ test("an opened source comes back split around its passage; a missing one keeps 
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
 
+test("speaker notes (ruling 5, vision line 4, #419): citations and an opened source keep the part the helper names, slide text or speaker notes, and a passage from before the library update, which the helper names no part, keeps none", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const deck = "Lecture 07 Groundwater.pptx";
+	const notesPassage = "e47f80bf098e78da091e41ecfdb19b2bdc125248406007d94f71a14c29c96e67";
+	const slidePassage = "3bb3ea500194ba2cfbda1e2ddfde6b7e01d4bbf6fb4392e3f1cc08979c0b9151";
+	const earlierPassage = "82da739713e9231b04cf80eb1bdd4d74a8e7f56ef80fe403463d1a76badc2e48";
+	const cite = (number: number, passage: string, slide: number, part: string | null) => ({ number, label: `S${String(number)}`, passage_id: passage, file: deck, unit: "slide", page_or_slide: slide, part });
+	const answer = "Edrin draws from the unconfined aquifer. [1] It is open to the surface. [2] Both lie under the town. [3]";
+	const aquifers = "Aquifers\nAn aquifer is rock or sediment that holds water and lets it move.";
+	const notes = "Ask the class which kind of aquifer the town of Edrin draws from.";
+	const source = { class: "Hydrology", file: deck, unit: "slide", page_or_slide: 2, page_count: 5, picture: null };
+
+	const shown = calls.showConversation("Hydrology", 1);
+	const openedNotes = calls.openSource("Hydrology", notesPassage);
+	const openedSlide = calls.openSource("Hydrology", slidePassage);
+	const openedEarlier = calls.openSource("Hydrology", earlierPassage);
+	helper.answer(0, true, {
+		class: "Hydrology",
+		conversation: 1,
+		exchanges: [{ ...baseFlowExchange, answer, citations: [cite(1, notesPassage, 2, "notes"), cite(2, slidePassage, 2, "slide"), cite(3, earlierPassage, 2, null)], sources: [{ numbers: [1, 2, 3], file: deck, unit: "slide", page_or_slide: 2 }] }],
+	});
+	helper.answer(1, true, { ...source, passage: notesPassage, part: "notes", before: `${aquifers}\n\nSpeaker notes:\n`, marked: notes, after: "" });
+	helper.answer(2, true, { ...source, passage: slidePassage, part: "slide", before: "", marked: aquifers, after: `\n\nSpeaker notes:\n${notes}` });
+	helper.answer(3, true, { ...source, passage: earlierPassage, part: null, before: "", marked: `${aquifers}\n\nSpeaker notes:\n${notes}`, after: "" });
+
+	const onSlide = (number: number, passageId: string, pageOrSlide: number) => ({ number, passageId, file: deck, unit: "slide", pageOrSlide });
+	assert.deepEqual(await shown, {
+		shown: "conversation",
+		className: "Hydrology",
+		conversation: 1,
+		replies: [{ ...baseFlowReply, answer, citations: [{ ...onSlide(1, notesPassage, 2), part: "notes" }, { ...onSlide(2, slidePassage, 2), part: "slide" }, onSlide(3, earlierPassage, 2)] }],
+	});
+	const opened = { shown: "source", className: "Hydrology", file: deck, unit: "slide", pageOrSlide: 2, pageCount: 5, picture: null };
+	assert.deepEqual(await openedNotes, { ...opened, passageId: notesPassage, part: "notes", before: `${aquifers}\n\nSpeaker notes:\n`, marked: notes, after: "" });
+	assert.deepEqual(await openedSlide, { ...opened, passageId: slidePassage, part: "slide", before: "", marked: aquifers, after: `\n\nSpeaker notes:\n${notes}` });
+	assert.deepEqual(await openedEarlier, { ...opened, passageId: earlierPassage, before: "", marked: `${aquifers}\n\nSpeaker notes:\n${notes}`, after: "" });
+});
+
 test("an opened source carries its page picture and the boxes marking the passage; a picture that breaks the contract is dropped and the text still opens", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);

@@ -367,6 +367,80 @@ test("source reader (AS-14): the cited words lead, the page picture follows with
 	}),
 );
 
+test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 2 · speaker notes in the sources list; its reader names the notes in the header and in a label above the quote, and says why its slide's picture carries no mark; slide text and a passage from before the library update read as before", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=1&pictures=1&deck=1", async (page) => {
+		await openChat(page, 1);
+		const press = async (selector: string): Promise<void> => {
+			await page.evaluate(`(${selector}).scrollIntoView({ block: "nearest" })`);
+			await page.waitFor(settledUnderPointer(selector));
+			await page.click(selector);
+		};
+		await press(q(".replies > li .sources-line"));
+		await page.waitFor("document.querySelectorAll('.sources .source-pill').length === 3");
+		const pills = await page.evaluate<{ place: string; label: string }[]>("[...document.querySelectorAll('.sources .source-pill')].map((e) => ({ place: e.querySelector('.pill-place').textContent, label: e.getAttribute('aria-label') }))");
+		assert.deepEqual(pills, [
+			{ place: "slide 2 · speaker notes", label: "Source 1: Lecture 07 Groundwater.pptx, slide 2 · speaker notes" },
+			{ place: "slide 2", label: "Source 2: Lecture 07 Groundwater.pptx, slide 2" },
+			{ place: "slide 4", label: "Source 3: Lecture 07 Groundwater.pptx, slide 4" },
+		]);
+
+		const reader = async (pill: number, passage: string): Promise<{ where: string; order: string[]; texts: Record<string, string | null>; marks: number; labelAboveQuote: boolean | null }> => {
+			await press(`document.querySelectorAll('.sources .source-pill')[${String(pill)}]`);
+			await page.waitFor(`document.querySelector('.source-body')?.dataset.enter.endsWith('-${passage}') && document.querySelector('.source-body .page-picture img') !== null`);
+			return page.evaluate(`(() => {
+				const body = document.querySelector('.source-body');
+				const text = (name) => body.querySelector('.' + name)?.textContent ?? null;
+				const label = body.querySelector('.part-label')?.getBoundingClientRect();
+				const quote = body.querySelector('.cited-quote').getBoundingClientRect();
+				return {
+					where: document.querySelector('.source-name .where').textContent,
+					order: [...body.children].map((e) => e.className.split(' ')[0]),
+					texts: { label: text('part-label'), quote: text('cited-quote'), picture: text('reader-label'), note: text('picture-note') },
+					marks: body.querySelectorAll('.passage-mark').length,
+					labelAboveQuote: label === undefined ? null : label.bottom <= quote.top && label.left === quote.left,
+				};
+			})()`);
+		};
+
+		const notes = await reader(0, "p-deck-2-notes");
+		assert.equal(notes.where, "Slide 2 of 5 · speaker notes");
+		assert.deepEqual(notes.order, ["part-label", "cited-quote", "quote-actions", "reader-label", "page-picture", "picture-note", "pager"]);
+		assert.deepEqual(notes.texts, {
+			label: "Speaker notes",
+			quote: "Ask the class which kind of aquifer the town of Edrin draws from. It is the unconfined one under the river terrace, which is why its wells fall quickly in a dry summer. The confined aquifer lies deeper, under the Marl clay, and the county keeps it in reserve for drought years. Point out on the map that the clay thins towards the north, where the two aquifers almost meet.",
+			picture: "The slide these notes belong to",
+			note: "Speaker notes are not on the slide, so its picture carries no mark.",
+		});
+		assert.equal(notes.marks, 0);
+		assert.equal(notes.labelAboveQuote, true, "the Speaker notes label sits directly above the quote");
+
+		await press(q(".pager button[aria-label='Next slide']"));
+		await page.waitFor("document.querySelector('.pager .counter').textContent === '3 / 5' && document.querySelector('.page-picture img') !== null");
+		const stepped = await page.evaluate<{ picture: string; notes: number; where: string }>("({ picture: document.querySelector('.reader-label').textContent, notes: document.querySelectorAll('.picture-note').length, where: document.querySelector('.source-name .where').textContent })");
+		assert.deepEqual(stepped, { picture: "Slide 3", notes: 0, where: "Slide 2 of 5 · speaker notes" });
+
+		const slide = await reader(1, "p-deck-2-slide");
+		assert.equal(slide.where, "Slide 2 of 5");
+		assert.deepEqual(slide.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "picture-note", "pager"]);
+		assert.deepEqual(slide.texts, {
+			label: null,
+			quote: "Aquifers An aquifer is rock or sediment that holds water and lets it move. A confined aquifer sits between two layers that water cannot pass. An unconfined aquifer is open to the surface through the soil above it.",
+			picture: "Where it sits on slide 2",
+			note: "A slide is one passage, so its picture carries no mark.",
+		});
+
+		const earlier = await reader(2, "p-deck-4-earlier");
+		assert.equal(earlier.where, "Slide 4 of 5");
+		assert.deepEqual(earlier.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "picture-note", "pager"]);
+		assert.deepEqual(earlier.texts, {
+			label: null,
+			quote: "Wells A well is screened where it meets the aquifer it is meant to draw from. A cone of depression forms around a pumping well as the water table falls. Speaker notes: Bring the logger chart from the Edrin terrace well.",
+			picture: "Where it sits on slide 4",
+			note: "A slide is one passage, so its picture carries no mark.",
+		});
+	}),
+);
+
 test("keyboard focus returns to Next page after the page it asked for loads and the button comes back", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openFiles(page);
