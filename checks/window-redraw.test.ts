@@ -349,12 +349,16 @@ test("the Ask conversation and its message box are 600px wide and line up, as th
 		"set=big&replies=12",
 		async (page) => {
 			await openChat(page);
-			const edges = await page.evaluate<{ conversation: { left: number; width: number }; messageBox: { left: number; width: number } }>(
-				`(() => { const edges = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, width: r.width }; }; return { conversation: edges("#conversation ol.replies"), messageBox: edges("#conversation .composer .box") }; })()`,
+			const edges = await page.evaluate<{ conversation: { left: number; width: number }; messageBox: { left: number; width: number }; scrollBar: number }>(
+				`(() => { const edges = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, width: r.width }; }; const scroll = document.querySelector("#conversation .scroll"); return { conversation: edges("#conversation ol.replies"), messageBox: edges("#conversation .composer .box"), scrollBar: scroll.offsetWidth - scroll.clientWidth }; })()`,
 			);
 			assert.equal(edges.conversation.width, 600, "the conversation is 600px wide");
 			assert.equal(edges.messageBox.width, 600, "the message box is 600px wide");
-			assert.equal(edges.messageBox.left, edges.conversation.left, "the message box lines up with the conversation");
+			assert.equal(
+				edges.conversation.left,
+				edges.messageBox.left - edges.scrollBar / 2,
+				"the message box lines up with the conversation, apart from half of a scroll bar the Mac always shows, which narrows only the conversation's scroll area",
+			);
 		},
 		{ width: 1040, height: 1024 },
 	),
