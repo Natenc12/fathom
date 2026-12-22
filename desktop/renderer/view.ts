@@ -580,7 +580,8 @@ function importHere(now: Workspace, className: string): Child {
 		return status("working", "Choose PDF or PowerPoint files to add\u2026");
 	}
 	const finished = importing.steps.filter((step) => step.step === "finished").length;
-	return h("div", { class: "import-here" }, status("working", `Adding files: ${String(finished)} of ${String(chosen)} read\u2026`), press("Stop", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, "Stop adding"));
+	const count = h("span", { class: "count", style: `min-width: ${String(String(chosen).length)}ch` }, String(finished));
+	return h("div", { class: "import-here" }, h("p", { class: "working", role: "status" }, h("span", {}, "Adding files: ", count, ` of ${String(chosen)} read\u2026`)), press("Stop", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, "Stop adding"));
 }
 
 function refusalText(reply: SavedReply): string {

@@ -4072,6 +4072,12 @@ button.page-tile:hover {
 
 .state-refusal .import-here .working {
 	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.state-refusal .import-here .count {
+	display: inline-block;
+	text-align: right;
 }
 
 .state-refusal .import-here .quiet-button {

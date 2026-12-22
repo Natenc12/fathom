@@ -215,7 +215,8 @@ test("Stop adding keeps its place while files finish, so a Stop held across a fi
 		assert.equal(await page.evaluate<boolean>(`${byText(".files-head .quiet-button", "Add files")}.disabled`), false, "Add files is back once the import ended");
 	});
 	await withWindow(t, "set=small", async (page) => {
-		await page.evaluate("__harness.refuseQuestions = true; __harness.chosen = ['/fictional/new-a.pdf', '/fictional/new-b.pdf', '/fictional/new-c.pdf']");
+		const eleven = Array.from({ length: 11 }, (_, i) => `/fictional/new-${String(i + 1).padStart(2, "0")}.pdf`);
+		await page.evaluate(`__harness.refuseQuestions = true; __harness.chosen = ${JSON.stringify(eleven)}`);
 		await openHydrology(page);
 		await page.click(q("textarea[name=question]"));
 		await page.type("Who first described the water cycle");
@@ -224,9 +225,17 @@ test("Stop adding keeps its place while files finish, so a Stop held across a fi
 		await page.click(byText(".cover-button", "Add files that cover it"));
 		await page.waitFor("__harness.progressSent >= 1");
 		const askStop = byText(".import-here .quiet-button", "Stop adding");
-		const under = await pressWhileUpdating(page, askStop, finishFileThenWaitFor(page, "document.body.textContent.includes('Adding files: 1 of 3 read')"));
-		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1, `the Stop adding under the unanswered question, held while new-a.pdf finished, reached the bridge exactly once (pressed on: ${under})`);
-		await page.waitFor("document.body.textContent.includes('Stopped. 1 of 2 files added.')");
+		const read = (count: number): string => `document.body.textContent.includes('Adding files: ${String(count)} of 11 read')`;
+		await page.evaluate(`window.__stopAtStart = ${askStop}`);
+		const boxAtStart = await page.evaluate<string>(boxOf(askStop));
+		for (let finished = 1; finished <= 9; finished++) {
+			await finishFileThenWaitFor(page, read(finished))();
+			const seen = await page.evaluate<{ same: boolean; box: string }>(`({ same: ${askStop} === window.__stopAtStart, box: ${boxOf(askStop)} })`);
+			assert.deepEqual(seen, { same: true, box: boxAtStart }, `at ${String(finished)} of 11 read, Stop adding is the element and place it was at 0 of 11`);
+		}
+		const under = await pressWhileUpdating(page, askStop, finishFileThenWaitFor(page, read(10)));
+		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1, `the Stop adding under the unanswered question, held while its count went from 9 to 10 of 11, reached the bridge exactly once (pressed on: ${under})`);
+		await page.waitFor("document.body.textContent.includes('Stopped. 10 of 11 files added.')");
 	});
 });
 
