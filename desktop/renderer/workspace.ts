@@ -1450,7 +1450,7 @@ function apply(now: Workspace, message: Message): Step {
 		case "pick":
 			return picked(now, message.className);
 		case "home":
-			return { workspace: { ...now, chosen: undefined, reading: undefined, returnTo: undefined, viewing: undefined, palette: undefined, menu: undefined, modes: false, adding: undefined, making: false, tab: "ask" }, requests: [{ call: "readClock" }] };
+			return { workspace: { ...now, chosen: undefined, reading: undefined, returnTo: undefined, viewing: undefined, palette: undefined, menu: undefined, modes: false, adding: undefined, making: false, tab: "ask" }, requests: [{ call: "readClock" }, { call: "reviewOverview" }] };
 		case "fold": {
 			const open = now.expanded[message.className] === true;
 			return open && message.className === chosen
@@ -1480,7 +1480,8 @@ function apply(now: Workspace, message: Message): Step {
 		}
 		case "reviewTab": {
 			const into = picked(now, message.className);
-			return { workspace: { ...into.workspace, tab: "review" }, requests: [...(into.requests ?? []), { call: "reviewOverview" }] };
+			const review = now.review.session?.phase === "done" ? { ...now.review, session: undefined } : now.review;
+			return { workspace: { ...into.workspace, review, tab: "review" }, requests: [...(into.requests ?? []), { call: "reviewOverview" }] };
 		}
 		case "review":
 			return withReview(now, message.message);

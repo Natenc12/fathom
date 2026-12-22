@@ -206,6 +206,39 @@ test("Home (brief): shows the due count and one Review button that opens the cla
 	assert.deepEqual(withClass(view(none), "due-today"), []);
 });
 
+function reviewButton(home: Workspace): Node {
+	return only(nodes(only(withClass(view(home), "due-today")), (each) => each.tag === "button"));
+}
+
+test("Home asks what is due each time it opens, so its count is right after answering part of a review", () => {
+	const home = run(afterFirstAnswer().workspace, { kind: "home" });
+	assert.ok(home.requests.some((each) => each.call === "reviewOverview"));
+	const counted = run(home.workspace, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 1 }] } } }).workspace;
+	assert.equal(texts(only(withClass(view(counted), "due-today"))), "1 question due todayReview 1");
+});
+
+test("Home's Review button after a finished review opens the start screen, not the old result; a review still going on stays", () => {
+	const { workspace: going, more } = afterFirstAnswer();
+	const fromHome = (now: Workspace): Workspace => {
+		const home = run(now, { kind: "home" }).workspace;
+		return run(home, clicked(reviewButton(home))).workspace;
+	};
+	assert.equal(fromHome(going).review.session, going.review.session);
+
+	const done = run(going, { kind: "review", message: { kind: "next" } }, { kind: "review", message: { kind: "more", ticket: more, view: { shown: "more", className: given.hydrology, card: null, trouble: null } } }).workspace;
+	assert.equal(done.review.session?.phase, "done");
+	assert.equal(texts(only(withClass(view(fromHome(done)), "rv-text"))), "Today’s review2 questions · about 2 minutesStart review");
+});
+
+test("Home counts only the classes it lists: a deleted class leaves the total at once, and Undo brings it back", () => {
+	const both = run(loaded, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [hydrology, { ...hydrology, name: "Cell Biology", due: 1 }] } } }).workspace;
+	assert.equal(texts(only(withClass(view(both), "due-today"))), "3 questions due todayReview 3");
+	const removed = run(both, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
+	assert.equal(texts(only(withClass(view(removed), "due-today"))), "1 question due todayReview 1");
+	assert.equal(reviewButton(removed).attrs["aria-label"], "Review 1 due question in Cell Biology");
+	assert.equal(texts(only(withClass(view(run(removed, { kind: "undo" }).workspace), "due-today"))), "3 questions due todayReview 3");
+});
+
 test("an answer adds a question to Review: the button asks once, then says added or already there", () => {
 	const answered = run(run(loaded, { kind: "pick", className: given.hydrology }).workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace;
 	const add = actionIcon(view(answered), "Add to Review");

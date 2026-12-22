@@ -87,10 +87,6 @@ export function dueIn(review: ReviewState, className: string): number {
 	return review.overviews[className]?.due ?? 0;
 }
 
-export function totalDue(review: ReviewState): number {
-	return Object.values(review.overviews).reduce((sum, each) => sum + each.due, 0);
-}
-
 export function busy(session: ReviewSession | undefined): boolean {
 	return session?.phase === "starting" || session?.phase === "checking";
 }
