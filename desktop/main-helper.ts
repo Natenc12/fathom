@@ -741,6 +741,25 @@ export async function chosenFiles(show: (options: OpenDialogOptions) => Picked):
 	return chosen.canceled ? [] : chosen.filePaths;
 }
 
+interface Quitting {
+	on: (event: "will-quit", listener: (event: { preventDefault: () => void }) => void) => unknown;
+	quit: () => void;
+}
+
+export function stopOnceWindowsClose(app: Quitting, stop: () => Promise<unknown>): void {
+	let stopped = false;
+	app.on("will-quit", (event) => {
+		if (stopped) {
+			return;
+		}
+		event.preventDefault();
+		void stop().then(() => {
+			stopped = true;
+			app.quit();
+		});
+	});
+}
+
 const pauseForOthers = (): Promise<void> =>
 	new Promise((resolve) => {
 		setTimeout(resolve, 50);

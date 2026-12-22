@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
-import { chosenFiles, Helper, LibraryCalls, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
+import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
 import { notOurPage, pageCalls, type PageEvent } from "./main-page.ts";
-import { bridgeName, channels, type AskStage, type ImportProgress, type ImportStep, type LookChoice, type LookView, type SavedReply } from "./preload-bridge.ts";
+import { bridgeName, channels, type AskStage, type DoneView, type ImportProgress, type ImportStep, type LookChoice, type LookView, type SavedReply } from "./preload-bridge.ts";
 
 type Progress = Record<string, unknown>;
 
@@ -383,6 +384,50 @@ test("the helper process gets exactly the settings it is given, none of the wind
 	} finally {
 		await helper.stop();
 	}
+});
+
+test("on quit the helper stops only after the window has closed, so a delete the window sends as it closes is done", async () => {
+	const standInProcess = `
+		const lines = require("node:readline").createInterface({ input: process.stdin });
+		lines.on("line", (line) => {
+			const { id } = JSON.parse(line);
+			process.stdout.write(JSON.stringify({ id, type: "reply", ok: true, result: {}, error: null }) + "\\n");
+		});
+	`;
+	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname, env: process.env }, () => undefined);
+	const library = new LibraryCalls(helper);
+	const events = new EventEmitter();
+	const goesAhead = (event: string): boolean => {
+		let ahead = true;
+		events.emit(event, {
+			preventDefault: () => {
+				ahead = false;
+			},
+		});
+		return ahead;
+	};
+	const steps: string[] = [];
+	let deleted: Promise<DoneView> | undefined;
+	await new Promise<void>((ended) => {
+		const quit = (): void => {
+			if (!goesAhead("before-quit")) {
+				return;
+			}
+			deleted ??= library.deleteFile("Hydrology", "d1");
+			if (goesAhead("will-quit")) {
+				steps.push("quit");
+				ended();
+			}
+		};
+		stopOnceWindowsClose({ on: (event, listener) => events.on(event, listener), quit }, async () => {
+			await helper.stop();
+			steps.push("helper stopped");
+		});
+		quit();
+	});
+
+	assert.deepEqual(await deleted, { shown: "done" });
+	assert.deepEqual(steps, ["helper stopped", "quit"]);
 });
 
 test("the file picker asks for one or more PDF and PowerPoint files, and a cancel chooses none", async () => {

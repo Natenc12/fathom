@@ -11,7 +11,7 @@ declare const document: {
 declare const tutor: TutorBridge;
 
 declare const navigator: { clipboard: { writeText: (text: string) => Promise<void> } };
-declare const window: { addEventListener: (type: "focus", listener: () => void) => void };
+declare const window: { addEventListener: (type: "beforeunload" | "focus", listener: () => void) => void };
 declare function setInterval(run: () => void, ms: number): unknown;
 
 const clockNow = (): Message => ({ kind: "clock", clock: { at: Date.now(), hour: new Date().getHours() } });
@@ -39,6 +39,9 @@ if (root !== null) {
 	setInterval(() => {
 		dispatch(clockNow());
 	}, 60_000);
+	window.addEventListener("beforeunload", () => {
+		dispatch({ kind: "closing" });
+	});
 	tutor.onImportProgress((progress) => {
 		dispatch({ kind: "progress", progress });
 	});
