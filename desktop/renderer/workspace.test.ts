@@ -1289,39 +1289,113 @@ test("search (prototype): the sidebar button and the box say Search or ask, and 
 });
 
 function stepRows(now: Workspace): Node[] {
-	return withClass(view(now), "stp");
+	return withClass(view(now), "track-step");
 }
 
-function unlocked(now: Workspace): string[] {
-	return stepRows(now).filter((each) => each.attrs["class"] === "stp dn").map((each) => texts(each));
+function marks(now: Workspace): string[] {
+	return stepRows(now).map((each) => each.attrs["class"] ?? "");
 }
 
-test("worked example (brief, prototype): the problem and step 1 show at once, later steps and the answer wait blurred in place, and each press unlocks one more", () => {
+function shownSteps(now: Workspace): string[] {
+	return stepRows(now)
+		.filter((each) => each.attrs["class"] === "track-step is-shown")
+		.map((each) => texts(each));
+}
+
+function workingOut(now: Workspace, at = 0): Workspace {
+	const opener = withClass(view(now), "work-out")[at];
+	assert.ok(opener, "there is no Work it out yourself button");
+	return run(now, clicked(opener)).workspace;
+}
+
+function readable(node: Child): string {
+	return typeof node === "string" ? node : node.attrs["role"] === "tooltip" ? "" : node.children.map(readable).join("");
+}
+
+const allShown = ["track-step is-shown", "track-step is-shown", "track-step is-shown", "track-step is-shown"];
+
+test("worked example (brief, AS-16): the problem and step 1 show at once, later steps and the answer wait on the tracker as hollow circles with grey bars and none of their words, and each press shows one more, naming the next step", () => {
 	let now = afterAnswers(given.solvedExample);
-	assert.equal(stepRows(now).length, 5);
-	assert.deepEqual(stepRows(now).map((each) => each.attrs["class"]), ["stp dn", "stp dn", "stp lk", "stp lk", "stp lk"]);
-	assert.match(unlocked(now)[1] ?? "", /^1Write the loss rate as a fraction/);
-	assert.ok(stepRows(now).slice(2).every((each) => each.attrs["inert"] === ""));
-	assert.equal(texts(only(withClass(view(now), "reveal"))), "Show next step");
+	assert.deepEqual(marks(now), ["track-step is-shown", "track-step is-hidden", "track-step is-hidden", "track-step is-answer"]);
+	assert.deepEqual(
+		stepRows(now).map((each) => texts(only(withClass(each, "track-dot")))),
+		["1", "2", "3", "="],
+	);
+	assert.match(shownSteps(now)[0] ?? "", /^1Write the loss rate as a fraction/);
+	assert.equal(stepRows(now).filter((each) => withClass(each, "worked-bar").length === 1).length, 3);
+	assert.doesNotMatch(texts(view(now)), /Multiply the storage|The product is 0\.2 million|loses 0\.2 million cubic metres each year/);
+	assert.equal(texts(only(withClass(view(now), "reveal"))), "Show step 2");
 
 	now = run(now, clicked(only(withClass(view(now), "reveal")))).workspace;
-	assert.equal(unlocked(now).length, 3);
-	now = run(now, { kind: "reveal", reply: 0 }).workspace;
-	assert.equal(unlocked(now).length, 4);
-	assert.equal(texts(only(withClass(view(now), "reveal"))), "Show the answer");
-	assert.equal(stepRows(now)[4]?.attrs["class"], "stp lk");
+	assert.deepEqual(marks(now), ["track-step is-shown", "track-step is-shown", "track-step is-hidden", "track-step is-answer"]);
+	assert.deepEqual(
+		stepRows(now).map((each) => each.attrs["data-line"]),
+		["solid", "dashed", "dashed", "none"],
+	);
+	assert.equal(texts(only(withClass(view(now), "reveal"))), "Show step 3");
 
-	now = run(now, { kind: "reveal", reply: 0 }).workspace;
-	assert.deepEqual(stepRows(now).map((each) => each.attrs["class"]), ["stp dn", "stp dn", "stp dn", "stp dn", "stp dn"]);
-	const last = stepRows(now)[4];
-	assert.ok(last);
-	assert.match(texts(last), /0\.2 million cubic metres each year/);
+	now = run(now, clicked(only(withClass(view(now), "reveal")))).workspace;
+	assert.deepEqual(marks(now), ["track-step is-shown", "track-step is-shown", "track-step is-shown", "track-step is-answer"]);
+	assert.equal(texts(only(withClass(view(now), "reveal"))), "Show the answer");
+
+	now = run(now, clicked(only(withClass(view(now), "reveal")))).workspace;
+	assert.deepEqual(marks(now), allShown);
+	assert.deepEqual(
+		stepRows(now).map((each) => each.attrs["data-line"]),
+		["solid", "solid", "solid", "none"],
+	);
+	assert.match(texts(stepRows(now)[3] ?? only([])), /The reservoir loses 0\.2 million cubic metres each year\./);
 	assert.equal(withClass(view(now), "reveal").length, 0);
 });
 
-test("worked example (prototype): the header names the topic, the cited file and page and the step count", () => {
-	const header = texts(only(withClass(view(afterAnswers(given.solvedExample)), "exh")));
-	assert.equal(header, "Worked example · How much storage a reservoir loses to sedimentProblem from storage-lecture-4.pdf, page 2 · 3 steps · every step cited");
+test("worked example (AS-16): the top line reads Worked example and the step count, naming no topic or file, and the file is named once, in the sources line", () => {
+	const reply = only(withClass(view(afterAnswers(given.solvedExample)), "reply"));
+	assert.equal(texts(only(withClass(reply, "worked-top"))), "Worked example · 3 steps");
+	assert.equal(readable(reply).split("storage-lecture-4.pdf").length - 1, 1);
+	assert.match(texts(only(withClass(reply, "sources-line"))), /storage-lecture-4\.pdf/);
+});
+
+test("worked example (AS-16): the problem sits on the shared soft panel with its source number, between the top line and the tracker", () => {
+	const worked = only(withClass(view(afterAnswers(given.solvedExample)), "worked"));
+	assert.deepEqual(
+		worked.children.map((each) => (typeof each === "string" ? each : each.attrs["class"])),
+		["worked-top", "soft-panel worked-problem", "track", "worked-acts"],
+	);
+	const panel = only(withClass(worked, "soft-panel"));
+	assert.equal(readable(panel), "The Kell Reservoir holds 40 million cubic metres and loses 0.5 percent of its storage each year. How much is lost in one year?1");
+	assert.equal(cites(panel).length, 1);
+});
+
+test("worked example (AS-16): under the steps, Show step N is the main button, Work it out yourself opens the answer box with Check, and the quiet Show the answer shows every step and the answer at once", () => {
+	const now = afterAnswers(given.solvedExample);
+	const acts = only(withClass(view(now), "worked-acts"));
+	assert.deepEqual(acts.children.map(texts), ["Show step 2", "Work it out yourself", "Show the answer"]);
+	assert.ok(only(withClass(acts, "reveal")).attrs["class"]?.split(" ").includes("main-button"));
+	assert.equal(withClass(view(now), "try-form").length, 0);
+
+	const opened = workingOut(now);
+	assert.equal(withClass(view(opened), "work-out").length, 0);
+	const form = only(withClass(view(opened), "try-form"));
+	assert.equal(only(nodes(form, (each) => each.tag === "input")).attrs["name"], "answer-0");
+	assert.equal(texts(only(withClass(form, "check-button"))), "Check");
+
+	const all = run(now, clicked(only(withClass(view(now), "show-answer")))).workspace;
+	assert.deepEqual(marks(all), allShown);
+	assert.equal(withClass(view(all), "reveal").length, 0);
+	assert.equal(withClass(view(all), "show-answer").length, 0);
+
+	const last = run(now, { kind: "reveal", reply: 0 }, { kind: "reveal", reply: 0 }).workspace;
+	assert.deepEqual(only(withClass(view(last), "worked-acts")).children.map(texts), ["Show the answer", "Work it out yourself"]);
+});
+
+test("worked example (AS-16): the sources line follows the steps, then Practice problem with its made-up note, with no Written by line", () => {
+	const article = only(nodes(view(afterAnswers(given.solvedExample)), (each) => each.tag === "article"));
+	assert.deepEqual(
+		article.children.map((each) => (typeof each === "string" ? each : (each.attrs["class"] ?? "").split(" ")[0])),
+		["worked", "sources-fold", "practice-row", "answer-acts"],
+	);
+	assert.equal(texts(only(withClass(article, "practice-row"))), "Practice problemMade up by Claude, no page to check it against");
+	assert.doesNotMatch(texts(article), /Written by/);
 });
 
 test("worked example (brief): the mode menu choice sends the example mode with the question, and Answer now goes back to a plain ask", () => {
@@ -1332,7 +1406,7 @@ test("worked example (brief): the mode menu choice sends the example mode with t
 });
 
 test("worked example (brief): Check sends the typed answer with the reply's position in the saved chat, a blank answer sends nothing, and a second press while waiting sends nothing", () => {
-	const now = afterAnswers(given.solvedExample);
+	const now = workingOut(afterAnswers(given.solvedExample));
 	assert.deepEqual(run(now, { kind: "check", reply: 0, answer: "   " }).requests, []);
 
 	const first = run(now, sent(only(withClass(view(now), "try-form")), { "answer-0": " 0.2 million " }));
@@ -1344,11 +1418,11 @@ test("worked example (brief): Check sends the typed answer with the reply's posi
 test("worked example (review): after an unsaved reply, Check counts only saved replies, and on the unsaved example itself Check is off, steps still unlock and nothing is sent", () => {
 	const unsavedExample: Message = { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: given.solvedExample, message: "The answer could not be saved to your library." } };
 	const start = run(inHydrology, unsavedExample).workspace;
-	const lone = view(start);
+	const lone = view(workingOut(start));
 	assert.equal(only(withClass(lone, "check-button")).attrs["disabled"], "");
 	assert.deepEqual(run(start, { kind: "check", reply: 0, answer: "0.2 million" }).requests, []);
 	const stepped = run(start, clicked(only(withClass(lone, "reveal")))).workspace;
-	assert.equal(unlocked(stepped).length, 3);
+	assert.equal(shownSteps(stepped).length, 2);
 
 	const saved = run(start, { kind: "asked", view: given.answered(given.solvedExample, 4) }).workspace;
 	assert.deepEqual(run(saved, { kind: "check", reply: 1, answer: "0.2 million" }).requests, [
@@ -1365,30 +1439,36 @@ test("worked example (brief, prototype): a right answer unlocks every step and t
 
 	const wrong = after({ ...base, view: { shown: "checked", verdict: "not yet", feedback: "Look at step 2 again." } });
 	assert.match(tryText(wrong), /Not yet\. Look at step 2 again\./);
-	assert.equal(unlocked(wrong).length, 2);
+	assert.equal(shownSteps(wrong).length, 1);
 	assert.match(tryText(after({ ...base, view: { shown: "problem", message: "The tutor could not check that." } })), /The tutor could not check that\./);
 
 	const right = after({ ...base, view: { shown: "checked", verdict: "correct", feedback: "" } });
 	assert.match(tryText(right), /That is right\./);
-	assert.equal(unlocked(right).length, 5);
+	assert.deepEqual(marks(right), allShown);
 	assert.equal(withClass(view(right), "try-form").length, 0);
 	assert.equal(withClass(view(right), "reveal").length, 0);
+	assert.equal(withClass(view(right), "work-out").length, 0);
 });
 
-test("practice problem (brief, prototype): it is a dashed Try one more card marked as made up by Claude, with no citations or sources, and it repeats no question", () => {
+test("practice problem (brief, AS-16): it is a Try one more example on the same tracker, marked as made up by Claude, with no citations or sources, and it repeats no question", () => {
 	const shown = view(afterAnswers(given.practiceProblem));
-	assert.equal(texts(only(withClass(shown, "exh"))), "Try one moreMade up by Claude, not from your files · no page to check it against");
-	assert.ok(only(withClass(shown, "worked")).attrs["class"]?.includes("made-up"));
+	assert.equal(texts(only(withClass(shown, "worked-top"))), "Try one more · 1 step");
+	assert.equal(texts(only(withClass(shown, "made-up-label"))), "Made up by Claude, not from your files · no page to check it against");
+	assert.ok(only(withClass(shown, "worked")).attrs["class"]?.split(" ").includes("made-up"));
 	assert.equal(cites(shown).length, 0);
 	assert.equal(withClass(shown, "sources-fold").length, 0);
 	assert.equal(withClass(shown, "practice-button").length, 0);
 	assert.equal(withClass(shown, "question").length, 0);
-	assert.deepEqual(withClass(shown, "stp").map((each) => each.attrs["class"]), ["stp dn", "stp lk", "stp lk"]);
+	assert.deepEqual(
+		withClass(shown, "track-step").map((each) => each.attrs["class"]),
+		["track-step is-hidden", "track-step is-answer"],
+	);
+	assert.equal(texts(only(withClass(shown, "reveal"))), "Show step 1");
 });
 
 test("practice problem (review): Practice problem asks in practice mode with the topic the example was understood as, so a follow-up keeps its subject", () => {
 	const followUp: SavedReply = { ...given.solvedExample, question: "and for recharge?", understoodAs: "How much recharge does the aquifer get?" };
-	const asked = run(afterAnswers(followUp), { kind: "practice", reply: 0 });
+	const asked = run(afterAnswers(followUp), clicked(only(withClass(view(afterAnswers(followUp)), "practice-button"))));
 	assert.deepEqual(asked.requests, [{ call: "ask", className: "Hydrology", question: "How much recharge does the aquifer get?", conversation: 4, mode: "practice" }]);
 	assert.equal(asked.workspace.asking?.mode, "practice");
 
@@ -1397,14 +1477,18 @@ test("practice problem (review): Practice problem asks in practice mode with the
 	assert.equal(withClass(view(afterAnswers(given.solvedExample)), "made-up-label").length, 0);
 });
 
-test("worked example (review): a locked step or answer holds no control the keyboard can reach, and unlocking one drops its lock", () => {
+test("worked example (review): a hidden step or answer holds no control the keyboard can reach and none of its words, and showing one brings its words and source number", () => {
 	const now = afterAnswers(given.solvedExample);
-	const locked = stepRows(now).filter((each) => each.attrs["class"] === "stp lk");
-	assert.equal(locked.length, 3);
-	assert.ok(locked.every((each) => each.attrs["inert"] === ""));
-	assert.ok(stepRows(now).filter((each) => each.attrs["class"] === "stp dn").every((each) => each.attrs["inert"] === undefined));
-	const next = stepRows(run(now, { kind: "reveal", reply: 0 }).workspace);
-	assert.equal(next.filter((each) => each.attrs["inert"] === "").length, 2);
+	const hidden = stepRows(now).filter((each) => each.attrs["class"] !== "track-step is-shown");
+	assert.deepEqual(
+		hidden.map((each) => texts(each)),
+		["2Step 2, not shown yet", "3Step 3, not shown yet", "=Answer, not shown yet"],
+	);
+	assert.ok(hidden.every((each) => nodes(each, (node) => node.tag === "button").length === 0));
+	const next = stepRows(run(now, { kind: "reveal", reply: 0 }).workspace)[1];
+	assert.ok(next);
+	assert.equal(cites(next).length, 1);
+	assert.match(texts(next), /^2Multiply the storage by the rate/);
 });
 
 test("worked example (review): a right answer unlocks the example it was checked for even when the student has moved to another chat before it came back", () => {
@@ -1414,8 +1498,7 @@ test("worked example (review): a right answer unlocks the example it was checked
 	const back = run(elsewhere, { kind: "checked", className: "Hydrology", conversation: 4, reply: 0, view: { shown: "checked", verdict: "correct", feedback: "" } }).workspace;
 	const opening = run(back, { kind: "resume", conversation: 4 });
 	const reopened = run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.hydrology, conversation: 4, replies: [given.solvedExample] } }).workspace;
-	assert.equal(stepRows(reopened).length, 5);
-	assert.equal(stepRows(reopened).filter((each) => each.attrs["class"] === "stp lk").length, 0);
+	assert.deepEqual(marks(reopened), allShown);
 });
 
 const baseFlowStep: GuideHint = {

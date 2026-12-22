@@ -310,6 +310,8 @@ test("worked example (review): with an example and a practice problem on screen,
 	const open = started();
 	open.dispatch({ kind: "asked", view: given.answered(given.solvedExample) });
 	open.dispatch({ kind: "asked", view: given.answered(given.practiceProblem) });
+	open.dispatch({ kind: "workOut", reply: 0 });
+	open.dispatch({ kind: "workOut", reply: 1 });
 	const boxes = (): FakeElement[] => open.root.querySelectorAll("input").filter((each) => each.getAttribute("class")?.split(" ").includes("tryi") === true);
 	assert.equal(boxes().length, 2);
 	assert.notEqual(boxes()[0]?.getAttribute("name"), boxes()[1]?.getAttribute("name"));
@@ -787,4 +789,15 @@ test("Guide me (AS-15): pressing the pencil puts the cursor in the answer box, s
 	dispatch({ kind: "guideHow", how: "write" });
 
 	assert.equal(focused(root)?.getAttribute("name"), "answer");
+});
+
+test("worked example (AS-16): pressing Work it out yourself puts the cursor in that example's answer box", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "asked", view: given.answered(given.solvedExample) });
+	dispatch({ kind: "asked", view: given.answered(given.solvedExample) });
+	assert.equal(root.querySelector('[name="answer-1"]'), null);
+
+	dispatch({ kind: "workOut", reply: 1 });
+
+	assert.equal(focused(root)?.getAttribute("name"), "answer-1");
 });

@@ -552,6 +552,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "guideHow":
 			root.querySelector('[name="answer"]')?.focus({ preventScroll: true });
 			return;
+		case "workOut":
+			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
+			return;
 		case "choose":
 			focusWhatOpened(false);
 			return;

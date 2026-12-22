@@ -134,7 +134,8 @@ export type Message =
 	| { kind: "chose"; paths: string[] }
 	| { kind: "ask"; question: string }
 	| { kind: "mode"; mode: Mode }
-	| { kind: "reveal"; reply: number }
+	| { kind: "reveal"; reply: number; all?: true }
+	| { kind: "workOut"; reply: number }
 	| { kind: "check"; reply: number; answer: string }
 	| { kind: "checked"; className: string; conversation: number; reply: number; view: CheckView }
 	| { kind: "practice"; reply: number }
@@ -242,6 +243,7 @@ export interface Attempt {
 export interface Worked {
 	revealed: number;
 	attempt: Attempt | undefined;
+	trying: boolean;
 }
 
 export type GuideHow = "choose" | "write";
@@ -1260,7 +1262,7 @@ export function workedKey(className: string, conversation: number | null, reply:
 }
 
 export function workedOf(now: Workspace, className: string, reply: number): Worked {
-	return now.worked[workedKey(className, talkOf(now, className).conversation, reply)] ?? { revealed: 0, attempt: undefined };
+	return now.worked[workedKey(className, talkOf(now, className).conversation, reply)] ?? { revealed: 0, attempt: undefined, trying: false };
 }
 
 function fresh(now: Workspace, className: string): Step {
@@ -1402,8 +1404,16 @@ function apply(now: Workspace, message: Message): Step {
 			}
 			const key = workedKey(chosen, talkOf(now, chosen).conversation, message.reply);
 			const here = workedOf(now, chosen, message.reply);
-			const revealed = Math.min(here.revealed + 1, found.steps.length + 1);
+			const revealed = message.all === true ? found.steps.length + 1 : Math.min(here.revealed + 1, found.steps.length + 1);
 			return { workspace: { ...now, worked: { ...now.worked, [key]: { ...here, revealed } } } };
+		}
+		case "workOut": {
+			const found = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply.example;
+			if (chosen === undefined || found === null || found === undefined) {
+				return { workspace: now };
+			}
+			const key = workedKey(chosen, talkOf(now, chosen).conversation, message.reply);
+			return { workspace: { ...now, worked: { ...now.worked, [key]: { ...workedOf(now, chosen, message.reply), trying: true } } } };
 		}
 		case "check": {
 			const given = message.answer.trim();

@@ -445,7 +445,10 @@ function worked(now: Workspace, className: string, part: ExamplePart, reply: Sav
 }
 
 function tryBox(now: Workspace, className: string, index: number, unsaved: boolean): Node | false {
-	const { attempt } = workedOf(now, className, index);
+	const { attempt, trying } = workedOf(now, className, index);
+	if (!trying && attempt === undefined) {
+		return false;
+	}
 	const pending = attempt !== undefined && attempt.view === undefined;
 	const view = attempt?.view;
 	const right = view?.shown === "checked" && view.verdict === "correct";
@@ -465,9 +468,8 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 				h(
 					"form",
 					{ class: "try-form" },
-					h("label", { for: `try-${String(index)}` }, "or work out the answer yourself:"),
 					h("input", { name: `answer-${String(index)}`, id: `try-${String(index)}`, class: "tryi", placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(unsaved ? { disabled: "" } : {}) }),
-					h("button", { type: "submit", class: "check-button", ...(pending || unsaved ? { disabled: "" } : {}) }, pending ? "Checking…" : "Check"),
+					h("button", { type: "submit", class: "main-button check-button", ...(pending || unsaved ? { disabled: "" } : {}) }, pending ? "Checking…" : "Check"),
 				),
 				{ submit: (fields) => ({ kind: "check", reply: index, answer: fields[`answer-${String(index)}`] ?? "" }) },
 			),
@@ -475,47 +477,62 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 	);
 }
 
-function row(locked: boolean, mark: string, current: boolean, key: string, body: Node[]): Node {
-	return h(
-		"li",
-		{ class: `stp ${locked ? "lk" : "dn"}`, ...(locked ? { inert: "" } : {}), ...(!locked && current ? { "data-enter": key } : {}) },
-		h("span", { class: "step-number", "aria-hidden": "true" }, mark),
-		h("div", { class: "step-body" }, ...body),
-	);
+function workedStep(now: Workspace, className: string, reply: SavedReply, index: number, part: ExamplePart, label: string, shown: boolean, entering: string | undefined): TrackStep {
+	const answer = label === "=";
+	if (!shown) {
+		return {
+			mark: answer ? "answer" : "hidden",
+			label,
+			body: h("div", { class: "worked-step" }, h("span", { class: "sr-only" }, answer ? "Answer, not shown yet" : `Step ${label}, not shown yet`), h("span", { class: "worked-bar", "aria-hidden": "true" })),
+		};
+	}
+	return {
+		mark: "shown",
+		label,
+		body: h("div", { class: `worked-step${answer ? " worked-answer" : ""}`, ...(entering === undefined ? {} : { "data-enter": entering }) }, answer && h("span", { class: "sr-only" }, "Answer: "), ...worked(now, className, part, reply, index, "text")),
+	};
 }
 
 function exampleView(now: Workspace, className: string, reply: SavedReply, example: ExampleBody, index: number, unsaved: boolean): Node {
 	const made = example.kind === "practice";
 	const total = example.steps.length;
-	const { revealed, attempt } = workedOf(now, className, index);
+	const { revealed, attempt, trying } = workedOf(now, className, index);
 	const solved = attempt?.view?.shown === "checked" && attempt.view.verdict === "correct";
 	const shown = solved ? total + 1 : Math.min((made ? 0 : 1) + revealed, total + 1);
-	const place = reply.citations.find((each) => each.number === example.problem.citations[0]);
-	const topic = (reply.understoodAs ?? reply.question).trim();
-	const title = made ? "Try one more" : `Worked example · ${topic.charAt(0).toUpperCase()}${topic.slice(1)}`;
-	const small = made
-		? [h("small", { class: "made-up-label" }, icon("warning", 13), `${madeUp} · no page to check it against`)]
-		: [h("small", {}, `${place === undefined ? "Problem" : `Problem from ${place.file}, ${where(place)}`} · ${String(total)} ${total === 1 ? "step" : "steps"} · every step cited`)];
-	const next = shown < total ? "Show next step" : "Show the answer";
+	const count = `${String(total)} ${total === 1 ? "step" : "steps"}`;
+	const next = shown < total ? `Show step ${String(shown + 1)}` : "Show the answer";
 	const key = `${className}-${String(index)}`;
+	const steps = [
+		...example.steps.map((step, at) => workedStep(now, className, reply, index, step, String(at + 1), at < shown, at === shown - 1 && at > 0 ? `step-${key}-${String(at)}` : undefined)),
+		workedStep(now, className, reply, index, example.answer, "=", shown > total, shown > total ? `answer-${key}` : undefined),
+	];
 	return h(
 		"div",
-		{ class: `worked ex ${made ? "made-up" : "from-files"}` },
-		h("div", { class: "exh" }, h("b", {}, title), ...small),
-		h(
-			"ol",
-			{ class: "worked-steps", "aria-label": made ? "Practice problem and steps" : "Problem and steps" },
-			row(false, "?", false, `problem-${key}`, worked(now, className, example.problem, reply, index, "text")),
-			...example.steps.map((step, at) => row(at >= shown, String(at + 1), at === shown - 1 && at > 0, `step-${key}-${String(at)}`, worked(now, className, step, reply, index, "text"))),
-			row(shown <= total, "=", shown > total, `answer-${key}`, [h("p", { class: "kicker" }, "Answer"), ...worked(now, className, example.answer, reply, index, "text")]),
-		),
+		{ class: `worked ${made ? "made-up" : "from-files"}` },
+		h("p", { class: "worked-top" }, `${made ? "Try one more" : "Worked example"} · ${count}`),
+		made && h("p", { class: "made-up-label" }, icon("warning", 13), `${madeUp} · no page to check it against`),
+		h("div", { class: "soft-panel worked-problem" }, ...worked(now, className, example.problem, reply, index, "text")),
+		tracker(steps, false),
 		h(
 			"div",
-			{ class: "exf" },
-			shown <= total && press(next, { kind: "reveal", reply: index }, { class: "reveal" }, next),
-			tryBox(now, className, index, unsaved),
+			{ class: "worked-acts" },
+			shown <= total && press(next, { kind: "reveal", reply: index }, { class: "main-button reveal" }, next),
+			!solved && !trying && attempt === undefined && press("Work it out yourself", { kind: "workOut", reply: index }, { class: "outline-button work-out" }, icon("pencil", 14), "Work it out yourself"),
+			shown < total && press("Show the answer", { kind: "reveal", reply: index, all: true }, { class: "quiet-word-button show-answer" }, "Show the answer"),
 		),
-		!made && h("div", { class: "acts" }, press("Practice problem", { kind: "practice", reply: index }, { class: "practice-button", "aria-label": "Practice problem, made up by Claude", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("example", 13), "Practice problem")),
+		tryBox(now, className, index, unsaved),
+	);
+}
+
+function practiceRow(now: Workspace, className: string, reply: SavedReply, index: number): Child {
+	return (
+		reply.example?.kind === "example" &&
+		h(
+			"div",
+			{ class: "practice-row" },
+			press("Practice problem", { kind: "practice", reply: index }, { class: "outline-button practice-button", "aria-label": "Practice problem, made up by Claude", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("plus", 14), "Practice problem"),
+			h("span", { class: "practice-note" }, "Made up by Claude, no page to check it against"),
+		)
 	);
 }
 
@@ -601,8 +618,8 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 			? [
 					exampleView(now, className, reply, reply.example, index, unsaved !== null),
 					sourcesRow(now, index, said),
+					practiceRow(now, className, reply, index),
 					actsRow(now, className, index, reply),
-					h("p", { class: "muted" }, `Written by ${reply.answeredBy}.`),
 				]
 			: [
 				...paragraphsOf(reply.answer).map((paragraph) => h("p", { class: "text" }, ...linked(now, className, paragraph, reply.citations, index))),
@@ -824,7 +841,7 @@ function currentStep(now: Workspace, className: string, guided: Guided, step: Gu
 		label: String(at + 1),
 		body: h(
 			"div",
-			{ class: "guide-panel" },
+			{ class: "soft-panel guide-panel" },
 			h("div", { class: "guide-head" }, h("p", { class: "guide-question" }, step.question), howSwitch(guided)),
 			h("p", { class: "text hint" }, ...linked(now, className, step.hint, step.citations, -(at + 1))),
 			guided.how === "choose" ? choiceButtons(now, className, step) : freeResponse(now, className, guided),
