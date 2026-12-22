@@ -34,6 +34,7 @@ export interface ReviewSession {
 	graded: Graded | undefined;
 	message: string | undefined;
 	typed: string;
+	outdated: ReviewClass | undefined;
 }
 
 export interface ReviewState {
@@ -150,6 +151,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 				graded: undefined,
 				message: undefined,
 				typed: "",
+				outdated: undefined,
 			};
 			return {
 				review: { ...now, ticket, session: started },
@@ -208,6 +210,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 						phase: "graded",
 						graded: view,
 						results: [...session.results, view.outcome],
+						outdated: now.overviews[session.className],
 						message: undefined,
 						fetching: session.fetching || asking,
 					},
