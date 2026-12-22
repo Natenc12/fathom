@@ -161,6 +161,64 @@ def test_a_practice_problem_is_marked_made_up_cites_nothing_and_sits_after_the_e
     assert [each["example"]["kind"] for each in shown["exchanges"]] == ["example", "practice"]
 
 
+def shown_in_terminal(library_path: Path, number: object, capsys) -> str:
+    capsys.readouterr()
+    argv = ["--library", str(library_path), "show", "Hydrology", str(number)]
+    assert cli.main(argv, generator=StandInGeneration) == 0
+    return capsys.readouterr().out
+
+
+def test_terminal_shows_a_saved_example_with_its_steps_its_answer_and_their_sources(
+    call, library_path: Path, capsys
+):
+    reply = (
+        "PROBLEM: How much storage is lost? [S2]\n"
+        "STEP 1: Write the **loss rate** as a fraction. [S2]\n"
+        "STEP 2: Multiply the storage by the rate. [S1][S2]\n"
+        "ANSWER: 0.2 million cubic metres. [S1]"
+    )
+    call.helper = Helper(
+        cli._place(str(library_path)), lambda: Scripted(reply), call.written.append
+    )
+    question = "sediment loss from a reservoir, and a spillway round a dam"
+    asked = result(call("ask", **HYDROLOGY, question=question, mode="example")[1])
+
+    out = shown_in_terminal(library_path, asked["conversation"], capsys)
+
+    first, second = (each["page_or_slide"] for each in asked["citations"])
+    assert {first, second} == {1, 2}
+    assert (
+        "\nGROUNDED: answered from your files.\n"
+        "\nHow much storage is lost? [1]\n"
+        "\nStep 1. Write the loss rate as a fraction. [1]\n"
+        "\nStep 2. Multiply the storage by the rate. [2] [1]\n"
+        "\nAnswer: 0.2 million cubic metres. [2]\n"
+        "\nSources:\n"
+        f"  [1] lectures.pdf, page {first}\n"
+        f"  [2] lectures.pdf, page {second}\n"
+    ) in out
+
+
+def test_terminal_shows_a_saved_practice_problem_with_its_steps_and_answer_marked_made_up(
+    call, library_path: Path, capsys
+):
+    asked = result(call("ask", **HYDROLOGY, question="sediment loss", mode="practice")[1])
+    example = asked["example"]
+    assert isinstance(example, dict) and example["steps"]
+
+    out = shown_in_terminal(library_path, asked["conversation"], capsys)
+
+    steps = [
+        f"Step {number}. {each['text']}" for number, each in enumerate(example["steps"], start=1)
+    ]
+    told = [example["problem"]["text"], *steps, f"Answer: {example['answer']['text']}"]
+    assert (
+        "\nMADE UP: made up by Claude, not from your files.\n\n"
+        + "\n\n".join(told)
+        + "\n\nAnswered by "
+    ) in out
+
+
 def test_a_right_answer_is_correct_and_a_wrong_one_is_not_yet_and_never_gives_the_answer_away(call):
     asked = result(call("ask", **HYDROLOGY, question="sediment loss", mode="example")[1])
     where = {**HYDROLOGY, "conversation": asked["conversation"], "reply": 1}

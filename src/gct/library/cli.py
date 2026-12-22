@@ -110,7 +110,6 @@ Your class tutor: ask questions of your own course files and get answers with th
   {PROG} list                                     see your classes and their files
   {PROG} check                                    check the library is sound
 
-Your library is {DEFAULT_LIBRARY} unless you add --library PATH.
 Keep the question in quotes. Without them, a question ending in ? gets 'no matches found'
 from Terminal before the tutor runs.
 More about one command: {PROG} ask --help
@@ -193,6 +192,11 @@ def main(
     err = err or sys.stderr
     if not argv:
         print(OVERVIEW, file=out, end="")
+        print(
+            f"Your library is {_place(None).path}. To use another, add --library PATH or set "
+            f"{LIBRARY_ENV}.",
+            file=out,
+        )
         try:
             print(PROVIDER_LINES[provider()], file=out)
         except _Stop as exc:
@@ -256,11 +260,18 @@ def _plain(mistake: _Usage) -> str:
     return f"{message[:1].upper()}{message[1:]}."
 
 
+def _path(text: str) -> Path:
+    try:
+        return Path(text).expanduser()
+    except RuntimeError:
+        return Path(text)
+
+
 def _place(typed: str | None) -> _Place:
     if typed is not None:
-        return _Place(Path(typed).expanduser(), typed=True)
+        return _Place(_path(typed), typed=True)
     chosen = os.environ.get(LIBRARY_ENV, "").strip() or DEFAULT_LIBRARY
-    return _Place(Path(chosen).expanduser(), typed=False)
+    return _Place(_path(chosen), typed=False)
 
 
 def _add_library_option(parser: argparse.ArgumentParser) -> None:
@@ -268,7 +279,7 @@ def _add_library_option(parser: argparse.ArgumentParser) -> None:
         "--library",
         metavar="PATH",
         default=argparse.SUPPRESS,
-        help=f"use this library file instead of {DEFAULT_LIBRARY}",
+        help=f"use this library file instead of the one {LIBRARY_ENV} names or {DEFAULT_LIBRARY}",
     )
 
 
@@ -307,7 +318,7 @@ def _parser() -> argparse.ArgumentParser:
     importing.add_argument(
         "files",
         nargs="+",
-        type=lambda text: Path(text).expanduser(),
+        type=_path,
         metavar="FILE",
         help="one or more files; you can drag a file from Finder onto Terminal",
     )
@@ -686,6 +697,8 @@ def _print_exchange(saved: Exchange, out: TextIO) -> None:
         print("\nNothing in your files for this class matched this question.", file=out)
         return
     prose, places = _shown(saved)
+    if saved.example is not None:
+        prose = _example_text(saved)
     if prose:
         print(f"\n{prose}", file=out)
     if saved.unchecked_because:
@@ -702,6 +715,17 @@ def _print_exchange(saved: Exchange, out: TextIO) -> None:
         for gap in saved.gaps:
             print(f"  {_shortened(gap)}", file=out)
     print(f"\nAnswered by {saved.answered_by}.", file=out)
+
+
+def _example_text(saved: Exchange) -> str:
+    numbers = _numbers(saved.answer or "", {each.label: each for each in saved.citations})
+    problem, *steps, answer = [
+        _printable(text, numbers)
+        + "".join(f" [{numbers[label]}]" for label in labels if label in numbers)
+        for text, labels in saved.example_parts()
+    ]
+    numbered = [f"Step {number}. {step}" for number, step in enumerate(steps, start=1)]
+    return "\n\n".join([problem, *numbered, f"Answer: {answer}"])
 
 
 def _shown(saved: Exchange) -> tuple[str, dict[tuple[str, int], list[int]]]:

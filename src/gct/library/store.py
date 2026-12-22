@@ -188,6 +188,13 @@ class Exchange:
     example: str | None = None
     picked: tuple[SavedFile, ...] = ()
 
+    def example_parts(self) -> list[tuple[str, list[str]]]:
+        if self.example is None:
+            return []
+        saved = json.loads(self.example)
+        parts = [saved["problem"], *saved["steps"], saved["answer"]]
+        return [(part["text"], part["labels"]) for part in parts]
+
 
 @dataclass(frozen=True)
 class ConversationSummary:
