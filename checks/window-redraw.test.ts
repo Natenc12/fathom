@@ -567,6 +567,47 @@ test("an element that comes or goes beside a same-tag sibling leaves its neighbo
 	});
 });
 
+test("in the header a long chat title is cut before the class name, which stays whole up to 60% of their line, and neither reaches the tabs", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=1",
+		async (page) => {
+			await openChat(page, 1);
+			const longTitle = "How is a rating curve built when the stage record has gaps in it?";
+			const longName = "Introduction to the Comparative Political Economy of the Middle East and North Africa";
+			const header = (name: string, title: string) =>
+				page.evaluate<{ whole: boolean; share: number; titleWidth: number; titleEnds: number; tabsStart: number }>(
+					`(() => { const [line, name, title, tabs] = [".crumb", ".class-name", ".chat-name", ".tabs"].map((each) => document.querySelector(".head " + each)); name.textContent = ${JSON.stringify(name)}; title.textContent = ${JSON.stringify(title)}; const box = (e) => e.getBoundingClientRect(); return { whole: name.scrollWidth <= name.clientWidth, share: box(name).width / box(line).width, titleWidth: box(title).width, titleEnds: box(title).right, tabsStart: box(tabs).left }; })()`,
+				);
+			assert.equal((await header("Introduction to Organic Chemistry", "New chat")).whole, true, "a class name longer than 60% of the line is whole beside a short chat title");
+			for (const width of [1100, 900, 760]) {
+				await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 2, mobile: false });
+				await page.waitFor(`innerWidth === ${String(width)}`);
+				const short = await header("Hydrology", longTitle);
+				const long = await header(longName, longTitle);
+				const seen = `in a ${String(width)}px window: ${JSON.stringify({ short, long })}`;
+				assert.ok(short.whole, `Hydrology is whole beside a long chat title ${seen}`);
+				assert.ok(short.share < long.share, `Hydrology leaves the chat title the room it does not need, rather than always taking 60% ${seen}`);
+				assert.ok(!long.whole && Math.abs(long.share - 0.6) < 0.01, `a very long class name is cut at 60% of the line ${seen}`);
+				assert.ok([short, long].every((each) => each.titleWidth > 40 && each.titleEnds < each.tabsStart), `the start of the chat title shows, and it ends before the tabs ${seen}`);
+			}
+		},
+		{ width: 1100, height: 800 },
+	),
+);
+
+test("the Tab hint beside a cut suggestion ends where the question box's text ends, not on the box's edge", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.waitFor(q(".ghost"));
+		const ends = await page.evaluate<{ cut: boolean; hint: number; text: number }>(
+			`(() => { const words = ${q(".ghost-text")}; words.textContent = "What are the main ideas in " + "groundwater and base flow, ".repeat(8) + "?"; const right = (e) => e.getBoundingClientRect().right; return { cut: words.scrollWidth > words.clientWidth, hint: right(${q(".tab-hint")}), text: right(${q("textarea[name=question]")}) }; })()`,
+		);
+		assert.ok(ends.cut, "the suggestion is too long for the box");
+		assert.equal(ends.hint, ends.text);
+	}),
+);
+
 test("an update with 80 replies is timed (measurement only, no threshold)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=80", async (page) => {
 		await openChat(page, 80);
