@@ -4,7 +4,7 @@ import type { ConversationSummary, ConversationsView, GuideHint, ImportProgress,
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, opening, paletteResults, refusalReason, update, wantsWords } from "./workspace.ts";
+import { aimedFiles, noFiles, opening, paletteResults, refusalReason, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -212,6 +212,7 @@ test("empty class on Ask (issue #418): it says what to add, its Add files button
 	const fromButton = run(empty, clicked(button(block, "Add files")));
 	assert.deepEqual(fromButton.requests, [{ call: "chooseFiles" }]);
 	assert.deepEqual(fromButton.workspace.importing, run(menu, clicked(fromMenu)).workspace.importing);
+	assert.equal(button(only(withClass(view(fromButton.workspace), "empty")), "Add files").attrs["disabled"], "");
 
 	const hansa = { id: "d-7e10", filename: "hanseatic-league.pdf", length: "12 pages", unit: "page" as const, pageCount: 12, addedAt: "2026-12-16T15:00:00+00:00", firstPage: "The Hanseatic League Lecture 9 Merchant towns of the Baltic joined to protect their trade." };
 	const listed = given.library.shown === "classes" ? given.library.classes : [];
@@ -223,6 +224,7 @@ test("empty class on Ask (issue #418): it says what to add, its Add files button
 	assert.deepEqual(withClass(view(filed), "empty-lead"), []);
 	assert.deepEqual(ask(filed, "Why did the Hanseatic League decline?").requests.map((each) => each.call), ["ask"]);
 	assert.equal(only(nodes(view(inHydrology), (each) => each.tag === "textarea")).attrs["disabled"], undefined);
+	assert.equal(noFiles(opening, "Medieval Trade"), false);
 });
 
 test("refused class name: the store's refusal shows beside the name field, not as an alert over the class, and clears on the next make or pick", () => {
