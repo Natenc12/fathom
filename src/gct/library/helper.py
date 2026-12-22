@@ -1268,8 +1268,6 @@ def _marked(page: str, passage: Passage) -> tuple[int, int]:
 
 
 def _where_it_starts(page: str, passage: Passage) -> tuple[int, int]:
-    """The word a passage should start near, and how many of its first words are the notes
-    heading, which is left out of the marked words (ruling 5)."""
     if passage.part == SPEAKER_NOTES:
         return len(split_slide(page)[0].split()), len(NOTES_HEADING.split())
     if passage.part == SLIDE_TEXT:

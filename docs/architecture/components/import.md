@@ -27,11 +27,14 @@ pictures of pages and slides for the window.
 - **A slide's own text is one whole passage; its speaker notes are another.** This is vision line 4
   and the owner's ruling 5 in #419: a slide's picture carries no mark, so the cited text must be the
   whole slide, however long. The reader stores a slide's notes after its own text under a
-  `Speaker notes:` heading, and one function splits the stored text at that heading. The notes passage
-  keeps the heading as its first words, so the model reads it as notes, and it is marked as notes in the
-  library. A slide with only notes has only the notes passage. In a passage's id, the slide's own
-  text takes position 0 and its notes position 1, so a slide of 250 words or fewer without notes
-  keeps the id it had when slides were cut every 250 words.
+  `Speaker notes:` heading, and one function splits the stored text at that heading. A slide's own
+  lines are never blank, so the notes begin at the first blank line followed by the heading; the one
+  stored text this misreads is a slide without notes whose first line is the heading itself, which
+  reads as notes. The notes passage keeps the heading as its first words, so the model reads it as
+  notes, and it is marked as notes in the library. A slide with only notes has only the notes
+  passage. In a passage's id, the slide's own text takes position 0 and its notes position 1, so a
+  slide of 250 words or fewer without notes keeps the id it had when slides were cut every 250
+  words.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.

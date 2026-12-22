@@ -46,7 +46,6 @@ class ClassPassage:
 
     @property
     def place(self) -> tuple[str, int, bool]:
-        """A slide's own text and its speaker notes are two places on one page (ruling 5)."""
         return (self.document_id, self.page_or_slide, self.notes)
 
     def chunk(self, score: float) -> RetrievedChunk:

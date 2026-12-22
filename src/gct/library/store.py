@@ -133,8 +133,6 @@ class DocumentPage:
 
 
 def passage_part(filename: str, *, notes: bool, earlier: bool) -> Part | None:
-    """Which part of a slide a passage holds; None for a PDF page and for a passage marked
-    earlier, which may hold some of both."""
     if earlier or not is_slide_deck(filename):
         return None
     return SPEAKER_NOTES if notes else SLIDE_TEXT
@@ -428,8 +426,6 @@ def _slide_cut(class_id: str, sha256: str, page: int, text: str) -> list[_Cut]:
 def _insert_passages(
     connection: sqlite3.Connection, document_id: str, page: int, cut: Sequence[_Cut], first: int
 ) -> None:
-    """Saves a slide's passages; `first` is the stored ordinal to start from, which only has to
-    keep each page's ordinals apart and may differ from the position inside the id."""
     for ordinal, each in enumerate(cut, start=first):
         connection.execute(
             "INSERT INTO passages "
@@ -450,12 +446,6 @@ def _mark_notes(connection: sqlite3.Connection, stable_id: str) -> None:
 
 
 def _recut_slide_decks(connection: sqlite3.Connection) -> None:
-    """Library version 11: each slide's own text is one passage and its notes another.
-
-    Cuts every slide again from the text stored when it was read. A passage that comes out the
-    same is kept as it is; the slide's other passages stay, marked earlier, so saved citations
-    and review questions still open them.
-    """
     decks = [
         row
         for row in connection.execute("SELECT id, class_id, sha256, filename FROM documents")

@@ -37,10 +37,11 @@ shape.
   a new version needs a new step, an entry and a test. A step is SQL statements; the step to version
   11 also runs one Python step in the same transaction, which cuts every slide deck again.
 - **Version 11 cuts decks again and deletes nothing.** Each slide is cut again from the text stored
-  when it was read, so no file is opened and the stored text never changes. A passage that comes
-  out the same stays as it is, with its id and its search-by-meaning vector. A changed slide gets
-  new passages, numbered after its old ones, and its old passages stay, marked earlier, so a saved
-  citation or review card that points at one still opens it with the same words marked.
+  when it was read, so no file is opened and the stored text never changes. A passage that comes out
+  the same stays as it is, with its id and its search-by-meaning vector. A changed slide gets new
+  passages, stored after its old ones whatever their position in the id, and its old passages stay,
+  marked earlier, so a saved citation or review card that points at one still opens it with the same
+  words marked.
 - **One definition of current.** Passages marked earlier are left out of both search rankings, of
   preparing search by meaning, of picking passages for review questions and of the course map. That
   rule is written once, in the schema module, and every one of those reads uses it. Review also

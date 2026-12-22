@@ -153,12 +153,6 @@ def slide_text(own: str, notes: str) -> str:
 
 
 def split_slide(stored: str) -> tuple[str, str]:
-    """A slide's stored text as (its own text, its notes from the heading on, or "").
-
-    The slide's own lines are never empty, so the first blank line followed by the heading is
-    where `slide_text` put the notes. The one text this cannot tell apart is a slide without
-    notes whose first line is the heading itself; it reads as notes.
-    """
     if stored.startswith(_NOTES_START):
         return "", stored
     at = stored.find(_NOTES_BREAK)
