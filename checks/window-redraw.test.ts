@@ -342,3 +342,20 @@ test("an update with 80 replies is timed (measurement only, no threshold)", { sk
 		assert.ok(Number.isFinite(median));
 	}),
 );
+
+test("the Ask conversation and its message box are 600px wide and line up, as the approved Ask board draws them", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=big&replies=12",
+		async (page) => {
+			await openChat(page);
+			const edges = await page.evaluate<{ conversation: { left: number; width: number }; messageBox: { left: number; width: number } }>(
+				`(() => { const edges = (s) => { const r = document.querySelector(s).getBoundingClientRect(); return { left: r.left, width: r.width }; }; return { conversation: edges("#conversation ol.replies"), messageBox: edges("#conversation .composer .box") }; })()`,
+			);
+			assert.equal(edges.conversation.width, 600, "the conversation is 600px wide");
+			assert.equal(edges.messageBox.width, 600, "the message box is 600px wide");
+			assert.equal(edges.messageBox.left, edges.conversation.left, "the message box lines up with the conversation");
+		},
+		{ width: 1040, height: 1024 },
+	),
+);
