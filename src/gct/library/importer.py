@@ -125,24 +125,28 @@ def import_file(
         imported = _import(library, class_id, Path(path), read, stop)
     except _Refusal as refusal:
         return refusal.refused
-    if stop is not None:
-        try:
-            stop()
-        except BaseException:
-            _drop(library, class_id, imported)
-            raise
-    _prepare_for_search_by_meaning(library, class_id, load_model)
+
+    def check() -> None:
+        if stop is not None:
+            try:
+                stop()
+            except BaseException:
+                _drop(library, class_id, imported)
+                raise
+
+    check()
+    _prepare_for_search_by_meaning(library, class_id, load_model, check)
     return imported
 
 
 def _prepare_for_search_by_meaning(
-    library: Library, class_id: str, load_model: ModelLoader | None
+    library: Library, class_id: str, load_model: ModelLoader | None, stop: Callable[[], None]
 ) -> None:
     from gct.search import meaning
     from gct.search.model import ModelError
 
     try:
-        meaning.prepare(library, class_id, (load_model or meaning.load_model)())
+        meaning.prepare(library, class_id, (load_model or meaning.load_model)(), stop)
     except ModelError, LibraryError:
         pass
 

@@ -44,7 +44,8 @@ pictures of pages and slides for the window.
 - **Slow parsing never runs on the window's path.** Parsing runs in the helper, so the window stays
   responsive.
 - **The copy is checked before parsing.** The importer works on a checked copy of the file, and a file
-  saved after a stop request is removed again.
+  saved after a stop request is removed again. The importer looks for a stop after each page it reads
+  and between the steps of drawing pictures and preparing passages for meaning search.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
 - **A new file never takes a name its class already has.** The course map and other parts of the
