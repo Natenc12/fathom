@@ -167,6 +167,15 @@ def test_a_pptx_keeps_its_real_slide_numbers_across_blank_slides(
     assert library.check() == []
 
 
+def test_a_word_after_a_line_break_in_a_slide_is_found(library, biology, files, raw_connection):
+    path = write_pptx(files / "Week 1.pptx", ["Introduction to\vHydrology"])
+
+    assert isinstance(import_file(library, biology, path), Imported)
+
+    (hit,) = search(raw_connection, "hydrology")
+    assert library.passage(biology, hit).text == "Introduction to Hydrology"
+
+
 @pytest.mark.parametrize("algorithm", ["RC4-128", "AES-128", "AES-256"])
 def test_a_reading_with_copy_or_print_restrictions_imports(
     library, biology, files, raw_connection, algorithm

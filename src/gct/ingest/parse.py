@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pypdf.errors
 from pptx import Presentation
-from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.oxml import parse_xml
+from pptx.shapes.group import GroupShape
 from pypdf import PdfReader, apply_configuration, get_configuration
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
@@ -161,9 +161,31 @@ def split_slide(stored: str) -> tuple[str, str]:
     return stored[:at], stored[at + 2 :]
 
 
+def slide_shapes(slide):
+    _unwrap_shapes(slide.shapes._spTree)
+    return slide.shapes
+
+
+def _unwrap_shapes(tree) -> None:
+    for element in list(tree):
+        if element.tag == f"{_MC}AlternateContent":
+            for version in element:
+                _unwrap_shapes(version)
+                shapes = [each for each in version if each.tag in _SHAPE_TAGS]
+                if shapes:
+                    for shape in shapes:
+                        element.addprevious(shape)
+                    break
+            tree.remove(element)
+        elif element.tag == f"{_P}contentPart":
+            tree.remove(element)
+        elif element.tag == f"{_P}grpSp":
+            _unwrap_shapes(element)
+
+
 def _iter_shapes(shapes):
     for shape in shapes:
-        if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+        if isinstance(shape, GroupShape):
             yield from _iter_shapes(shape.shapes)
         else:
             yield shape
@@ -254,15 +276,23 @@ def _check_declared_sizes(path: Path, parts: list[zipfile.ZipInfo]) -> None:
 
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _DGM = "{http://schemas.openxmlformats.org/drawingml/2006/diagram}"
+_MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+_P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 _R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 _DGM_LAYOUT_POINTS = {"parTrans", "sibTrans", "pres", "doc"}
+_SHAPE_TAGS = {f"{_P}{name}" for name in ("sp", "grpSp", "graphicFrame", "cxnSp", "pic")}
+
+
+def paragraph_text(paragraph) -> str:
+    parts = paragraph._p.iterchildren(f"{_A}r", f"{_A}br")
+    return "".join(" " if part.tag == f"{_A}br" else part.text for part in parts)
 
 
 def _frame_lines(text_frame) -> list[str]:
     lines = []
     for paragraph in text_frame.paragraphs:
-        line = "".join(run.text for run in paragraph.runs)
-        if line:
+        line = paragraph_text(paragraph)
+        if line.strip():
             lines.append(line)
     return lines
 
@@ -326,7 +356,8 @@ def _smartart_lines(shape) -> list[str]:
         if point.get("type", "node") in _DGM_LAYOUT_POINTS:
             continue
         for paragraph in point.iterfind(f"{_DGM}t/{_A}p"):
-            line = "".join(t.text or "" for t in paragraph.iter(f"{_A}t"))
+            parts = paragraph.iter(f"{_A}t", f"{_A}br")
+            line = "".join(" " if part.tag == f"{_A}br" else part.text or "" for part in parts)
             if line.strip():
                 lines.append(line)
     return lines
@@ -340,7 +371,7 @@ def _parse_pptx(path: Path, read: Read) -> list[ParsedUnit]:
         try:
             lines = []
             graphic_lines = []
-            for shape in _iter_shapes(slide.shapes):
+            for shape in _iter_shapes(slide_shapes(slide)):
                 if shape.has_text_frame:
                     lines.extend(_frame_lines(shape.text_frame))
                 else:

@@ -20,6 +20,8 @@ from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml import parse_xml
 from pptx.shapes.graphfrm import GraphicFrame
 
+from gct.ingest.parse import paragraph_text, slide_shapes
+
 PICTURE_WIDTH = 1000
 MAX_PICTURE_SIDE = 2000
 WEBP_QUALITY = 80
@@ -417,7 +419,7 @@ def _paint_slide(image: Image.Image, slide, frame: _Frame) -> None:
         _paint_shapes(image, draw, _decorations(master), frame)
     if shows_template:
         _paint_shapes(image, draw, _decorations(layout), frame)
-    _paint_shapes(image, draw, slide.shapes, frame)
+    _paint_shapes(image, draw, slide_shapes(slide), frame)
 
 
 def _decorations(part) -> list:
@@ -436,7 +438,11 @@ def _paint_shape(image: Image.Image, draw: ImageDraw.ImageDraw, shape, frame: _F
     if shape.left is None or shape.top is None or shape.width is None or shape.height is None:
         return
     x0, y0, x1, y1 = frame.box(shape.left, shape.top, shape.width, shape.height)
-    kind = shape.shape_type
+    try:
+        kind = shape.shape_type
+    except NotImplementedError:
+        _paint_frame_text(draw, shape.text_frame, (x0, y0, x1, y1), frame, 18, inset=7, shape=shape)
+        return
     if kind == MSO_SHAPE_TYPE.GROUP:
         _paint_group(image, draw, shape, frame)
         return
@@ -646,7 +652,7 @@ def _paint_frame_text(
     centred: bool = False,
     middle: bool = False,
 ) -> None:
-    paragraphs = [(each, "".join(run.text for run in each.runs)) for each in text_frame.paragraphs]
+    paragraphs = [(each, paragraph_text(each)) for each in text_frame.paragraphs]
     if not any(text for _, text in paragraphs):
         return
     width = max(10.0, box[2] - box[0] - 2 * inset)
@@ -748,7 +754,7 @@ def _layout(
         colour = _run_colour(run, palette)
         font = _font(size, bold)
         line_height = size * 1.25
-        if not text:
+        if not text.strip():
             top += line_height
             continue
         bullet = _bullet(paragraph, shape, level, bulleted)
