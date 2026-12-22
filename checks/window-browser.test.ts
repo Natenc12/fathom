@@ -12,6 +12,7 @@ const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` 
 const browserHelper = pathToFileURL(path.join(import.meta.dirname, "window-browser", "browser.ts")).href;
 const browserQuitLimitMs = 60_000;
 const profileRemovalLimitMs = 2 * browserQuitLimitMs;
+const stayGoneMs = 5_000;
 const windowOpened = "window opened";
 
 const openWindowUntilStdinCloses = [
@@ -79,5 +80,8 @@ test("a window's Chrome quits when the test process that opened it is killed bef
 test("a window's Chrome profile folder is removed once the test process that opened it is killed and its Chrome has quit", { skip }, (t: TestContext) =>
 	killTheTestProcessThatOpenedAWindow(t, async (profile) => {
 		assert.ok(await goneWithin(profile, profileRemovalLimitMs), `the killed test process's Chrome profile ${profile} was still there ${String(profileRemovalLimitMs / 1000)} seconds after the kill`);
+		assert.deepEqual(await processesNamingProfile(profile), [], "Chrome processes still named the profile when its folder was removed, so they can write it back");
+		await wait(stayGoneMs);
+		assert.equal(existsSync(profile), false, `the removed profile folder came back within ${String(stayGoneMs / 1000)} seconds`);
 	}),
 );
