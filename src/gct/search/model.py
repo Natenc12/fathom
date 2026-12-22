@@ -6,6 +6,7 @@ import sys
 import tempfile
 import urllib.request
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
@@ -213,7 +214,15 @@ def quietly[T](action: Callable[[], T]) -> T:
 def _start_session(model: bytes) -> onnxruntime.InferenceSession:
     import onnxruntime
 
-    return onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"])
+    # One thread per run. onnxruntime's default pool splits each step of a run across a thread per
+    # core, and its threads spin while they wait for each other, so on a busy Mac a run waits for
+    # its slowest thread. Timed there, the pool used four to five times the computing time of one
+    # thread and still answered later. Several texts run side by side instead, in `Embedder.embed`.
+    options = onnxruntime.SessionOptions()
+    options.intra_op_num_threads = 1
+    return onnxruntime.InferenceSession(
+        model, sess_options=options, providers=["CPUExecutionProvider"]
+    )
 
 
 class Embedder:
@@ -230,11 +239,19 @@ class Embedder:
         if isinstance(texts, str):
             raise TypeError("Pass a list of texts, not one string.")
         result = np.zeros((len(texts), DIMENSIONS), dtype=np.float32)
-        for row, text in enumerate(texts):
-            try:
-                result[row] = self._embed_one(text)
-            except Exception as exc:
-                raise ModelRunError(f"The search model did not run: {exc}") from exc
+        at_once = min(len(texts), os.process_cpu_count() or 1)
+        try:
+            if at_once <= 1:
+                for row, text in enumerate(texts):
+                    result[row] = self._embed_one(text)
+            else:
+                # Each text is its own one-thread run, so a run held up on a busy Mac delays only
+                # its own text. onnxruntime lets several threads run one session at once.
+                with ThreadPoolExecutor(max_workers=at_once) as pool:
+                    for row, vector in enumerate(pool.map(self._embed_one, texts)):
+                        result[row] = vector
+        except Exception as exc:
+            raise ModelRunError(f"The search model did not run: {exc}") from exc
         return result
 
     def _embed_one(self, text: str) -> npt.NDArray[np.float32]:

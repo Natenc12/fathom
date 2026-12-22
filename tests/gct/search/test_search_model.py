@@ -14,6 +14,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -177,6 +179,38 @@ def test_needs_the_model_a_text_gives_the_same_numbers_alone_or_in_a_batch(embed
     assert together.shape == (2, model.DIMENSIONS)
     assert np.array_equal(together, alone)
     assert np.allclose(np.linalg.norm(together, axis=1), 1.0, atol=1e-5)
+
+
+LONG_PAGE = " ".join(["Groundwater feeds the base flow of a river between storms."] * 30)
+
+
+def test_needs_the_model_one_text_is_worked_out_on_the_asking_thread_alone(embedder):
+    embedder.embed([LONG_PAGE])
+    process_started, thread_started = time.process_time(), time.thread_time()
+
+    for _ in range(5):
+        embedder.embed([LONG_PAGE])
+
+    # Process time counts every thread; thread time only the asking one. Other threads working
+    # or spinning on the run, as onnxruntime's default pool does, would push the first far ahead.
+    assert time.process_time() - process_started < 1.5 * (time.thread_time() - thread_started)
+
+
+def test_needs_the_model_several_texts_are_worked_out_side_by_side(embedder, monkeypatch):
+    import onnxruntime
+
+    texts = [f"{LONG_PAGE} Page {number}." for number in range(4)]
+    alone = np.vstack([embedder.embed([text]) for text in texts])
+    two_running = threading.Barrier(2, timeout=60)
+    run = onnxruntime.InferenceSession.run
+
+    def run_beside_another(session, *arguments, **named):
+        two_running.wait()
+        return run(session, *arguments, **named)
+
+    monkeypatch.setattr(onnxruntime.InferenceSession, "run", run_beside_another)
+
+    assert np.array_equal(embedder.embed(texts), alone)
 
 
 def test_needs_the_model_closer_meanings_score_higher(embedder):
