@@ -1886,6 +1886,8 @@ function searchPalette(now: Workspace): Node | false {
 			keys: {
 				ArrowDown: { message: { kind: "move", step: 1 } },
 				ArrowUp: { message: { kind: "move", step: -1 } },
+				Tab: { message: { kind: "move", step: 1 } },
+				"Shift+Tab": { message: { kind: "move", step: -1 } },
 				Escape: { message: { kind: "search", open: false } },
 				Enter: { message: { kind: "choose" } },
 			},

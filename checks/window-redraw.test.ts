@@ -495,6 +495,24 @@ test("the source panel slides in and out with its view transition", { skip }, (t
 	}),
 );
 
+test("Search keeps the keyboard: Tab moves the selected row, Cmd-K again keeps the typed words and their list, and Esc closes it", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const seen = (): Promise<{ typed: string; focused: boolean; rows: string[]; selected: number }> => page.evaluate(`(() => { const field = ${q("input[name=query]")}; const rows = [...document.querySelectorAll('#palette-results [role=option]')]; return { typed: field.value, focused: document.activeElement === field, rows: rows.map((row) => row.querySelector('.label').textContent), selected: rows.findIndex((row) => row.getAttribute('aria-selected') === 'true') }; })()`);
+		await openSearch(page);
+		await page.type("class");
+		const typed = await seen();
+		assert.ok(typed.rows.length > 2, "the typed words match more than two rows");
+		await page.key("Tab", "Tab", 9);
+		await page.key("Tab", "Tab", 9);
+		assert.deepEqual(await seen(), { ...typed, focused: true, selected: 2 });
+		await page.key("Tab", "Tab", 9, 8);
+		await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('search'); })");
+		assert.deepEqual(await seen(), { ...typed, focused: true, selected: 1 });
+		await page.key("Escape", "Escape", 27);
+		assert.equal(await page.evaluate<boolean>(`${q(".palette")} === null`), true, "Esc still closes Search");
+	}),
+);
+
 interface Box {
 	left: number;
 	right: number;

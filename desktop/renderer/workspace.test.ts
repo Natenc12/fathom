@@ -361,6 +361,23 @@ test("menu commands (brief): each command the Mac menu sends does its page actio
 	}
 });
 
+test("menu commands: Search chosen again while it is open keeps the list and the row that go with the typed words, and starts empty once it was closed", () => {
+	const search = { kind: "command", command: "search" } satisfies Message;
+	const typed = run(inHydrology, search, { kind: "typed", query: "class" }, { kind: "move", step: 1 }).workspace;
+	const again = run(typed, search).workspace;
+	assert.deepEqual(again.palette, { query: "class", selected: 1 });
+	assert.deepEqual(paletteResults(again), paletteResults(typed));
+	assert.deepEqual(run(again, { kind: "search", open: false }, search).workspace.palette, { query: "", selected: 0 });
+});
+
+test("menu commands: every command closes an open row menu, and one with nothing to do leaves the window as it was", () => {
+	const menu = run(inHydrology, { kind: "menu", target: { kind: "class", name: given.hydrology }, x: 10, y: 10 }).workspace;
+	for (const command of ["home", "search", "new-chat", "new-class", "add-files", "tab-ask", "tab-files", "tab-review", "tab-map", "focus-question", "toggle-sidebar", "back"]) {
+		assert.deepEqual(withClass(view(run(menu, { kind: "command", command }).workspace), "popup"), [], command);
+	}
+	assert.equal(run(inHydrology, { kind: "command", command: "back" }).workspace, inHydrology);
+});
+
 test("search (brief): Cmd-K lists actions, classes and chats, typing narrows them, the arrows move and choosing opens the match, and Escape closes it", () => {
 	const open = run(listedHydrology, { kind: "search", open: true }).workspace;
 	const labels = (now: Workspace): string[] => withClass(view(now), "palette").flatMap((each) => nodes(each, (item) => item.attrs["role"] === "option").map((item) => texts(only(withClass(item, "label")))));
