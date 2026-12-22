@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import re
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from gct.contracts import RetrievedChunk
 from gct.library.store import Library, LibraryError
@@ -44,11 +44,13 @@ def search(
     question: str,
     *,
     k: int = DEFAULT_K,
-    document_id: str | None = None,
+    document_ids: Collection[str] | None = None,
 ) -> list[RetrievedChunk]:
     check_k(k)
-    passages = class_passages(library, class_id, document_id=document_id, model=None, dimensions=0)
-    ranked = rank(passages, question, document_id=document_id)
+    passages = class_passages(
+        library, class_id, model=None, dimensions=0, document_ids=document_ids
+    )
+    ranked = rank(passages, question)
     return [passages[index].chunk(score) for index, score in ranked[:k]]
 
 
@@ -57,9 +59,7 @@ def check_k(k: int) -> None:
         raise ValueError("Ask for at least one passage.")
 
 
-def rank(
-    passages: Sequence[ClassPassage], question: str, *, document_id: str | None = None
-) -> list[tuple[int, float]]:
+def rank(passages: Sequence[ClassPassage], question: str) -> list[tuple[int, float]]:
     words = _words(question)
     if not words or not passages:
         return []
@@ -101,8 +101,7 @@ def rank(
             scores[number] = scores.get(number, 0.0) + score
     return [
         (number, scores[number])
-        for number in sorted(scores, key=lambda n: (-scores[n], n))
-        if document_id is None or passages[number].document_id == document_id
+        for number in sorted(scores, key=lambda number: (-scores[number], number))
     ]
 
 

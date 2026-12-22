@@ -64,7 +64,6 @@ def ask(
     *,
     generator: Generation,
     earlier: Sequence[Exchange] = (),
-    document_id: str | None = None,
     document_ids: Collection[str] | None = None,
     k: int = DEFAULT_K,
     load_model: ModelLoader = meaning.load_model,
@@ -87,7 +86,6 @@ def ask(
             class_id,
             searched,
             k=k,
-            document_id=document_id,
             document_ids=document_ids,
             load_model=load_model,
         )

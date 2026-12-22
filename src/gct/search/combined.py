@@ -36,7 +36,6 @@ def find(
     question: str,
     *,
     k: int = DEFAULT_K,
-    document_id: str | None = None,
     document_ids: Collection[str] | None = None,
     load_model: ModelLoader = meaning.load_model,
 ) -> Found:
@@ -44,7 +43,6 @@ def find(
     passages = class_passages(
         library,
         class_id,
-        document_id=document_id,
         model=model.NAME,
         dimensions=model.DIMENSIONS,
         document_ids=document_ids,
@@ -72,16 +70,15 @@ def find(
         passages = class_passages(
             library,
             class_id,
-            document_id=document_id,
             model=model.NAME,
             dimensions=model.DIMENSIONS,
             document_ids=document_ids,
         )
-    by_words = keyword.rank(passages, question, document_id=document_id)
+    by_words = keyword.rank(passages, question)
     if embedder is None:
         return Found(_one_per_page(passages, by_words, k), notice)
     try:
-        by_meaning = meaning.rank(passages, question, embedder, document_id=document_id)
+        by_meaning = meaning.rank(passages, question, embedder)
     except model.ModelError:
         notice = keyword_only_notice("the search model did not run")
         return Found(_one_per_page(passages, by_words, k), notice)

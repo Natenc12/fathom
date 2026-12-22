@@ -487,9 +487,7 @@ def test_a_recut_deck_has_the_current_passages_a_fresh_import_gives(
         class_id = hydrology(library)
         recut = [
             (each.stable_id, each.text)
-            for each in class_passages(
-                library, class_id, document_id=None, model=None, dimensions=0
-            )
+            for each in class_passages(library, class_id, model=None, dimensions=0)
         ]
     again = tmp_path / "again.sqlite3"
     shutil.copy(imported, again)
@@ -501,9 +499,7 @@ def test_a_recut_deck_has_the_current_passages_a_fresh_import_gives(
     with Library(again) as library:
         fresh = [
             (each.stable_id, each.text)
-            for each in class_passages(
-                library, class_id, document_id=None, model=None, dimensions=0
-            )
+            for each in class_passages(library, class_id, model=None, dimensions=0)
         ]
 
     assert len(recut) == 8

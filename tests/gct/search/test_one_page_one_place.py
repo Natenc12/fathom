@@ -86,7 +86,7 @@ def test_a_long_page_takes_one_place_and_the_short_pages_get_the_rest(library, l
 
     found = find(library, class_id, "What is an aquifer?", k=3, load_model=load_model).passages
 
-    assert len(class_passages(library, class_id, document_id=None, model=None, dimensions=0)) == 5
+    assert len(class_passages(library, class_id, model=None, dimensions=0)) == 5
     assert sorted(places(found)) == [("notes.pdf", 1), ("notes.pdf", 2), ("reader.pdf", 1)]
 
 
@@ -202,7 +202,7 @@ def test_where_every_page_is_one_passage_scores_are_sqlites_own_bm25(library, sl
                 len(course_file.pages),
                 course_file.units(),
             )
-    passages = class_passages(library, class_id, document_id=None, model=None, dimensions=0)
+    passages = class_passages(library, class_id, model=None, dimensions=0)
     assert len({(p.document_id, p.page_or_slide) for p in passages}) == len(passages)
 
     for q in QUESTIONS:
