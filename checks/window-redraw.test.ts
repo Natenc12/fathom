@@ -324,6 +324,64 @@ test("the source panel slides in and out with its view transition", { skip }, (t
 	}),
 );
 
+interface Box {
+	left: number;
+	right: number;
+	top: number;
+	bottom: number;
+}
+
+async function tooltipBox(page: WindowPage, selector: string): Promise<Box> {
+	const { root } = (await page.send("DOM.getDocument", { depth: 0 })) as { root: { nodeId: number } };
+	const { nodeId } = (await page.send("DOM.querySelector", { nodeId: root.nodeId, selector })) as { nodeId: number };
+	const { node } = (await page.send("DOM.describeNode", { nodeId })) as { node: { pseudoElements?: { pseudoType: string; backendNodeId: number }[] } };
+	const tip = node.pseudoElements?.find((each) => each.pseudoType === "after");
+	assert.ok(tip, `${selector} draws a tooltip`);
+	const { model } = (await page.send("DOM.getBoxModel", { backendNodeId: tip.backendNodeId })) as { model: { border: number[] } };
+	const xs = model.border.filter((_, at) => at % 2 === 0);
+	const ys = model.border.filter((_, at) => at % 2 === 1);
+	return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+}
+
+const openFile = async (page: WindowPage): Promise<void> => {
+	await openFiles(page);
+	await page.click(q(".file-card"));
+	await page.waitFor(`${q(".source-panel .source-body")} !== null`);
+};
+const pageWidth = "({ window: innerWidth, html: document.documentElement.scrollWidth, body: document.body.scrollWidth })";
+
+test("the side panel's Close tooltip (goal: with a source open, hovering Close shows Close Esc whole inside the window, and the page is no wider than the window)", { skip }, async (t: TestContext) => {
+	const size = { width: 1040, height: 1024 };
+	const panels = [
+		{ name: "source", query: "set=big&replies=12", closeSelector: ".source-panel .back[aria-label='Close source']", arrange: openCitation },
+		{ name: "file", query: "set=small", closeSelector: ".source-panel .back[aria-label='Close file']", arrange: openFile },
+	];
+	for (const panel of panels) {
+		await withWindow(
+			t,
+			panel.query,
+			async (page) => {
+				const close = q(panel.closeSelector);
+				await panel.arrange(page);
+				await page.waitFor("!document.documentElement.matches(':active-view-transition')");
+				await page.evaluate(`Promise.all(${q(".source-panel")}.getAnimations({ subtree: true }).map((a) => a.finished)).then(() => true)`);
+				const noWider = { window: size.width, html: size.width, body: size.width };
+				assert.deepEqual(await page.evaluate(pageWidth), noWider, `${panel.name} open: the page is no wider than the window before the hover`);
+
+				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await page.centreOf(close)) });
+				await page.waitFor(`getComputedStyle(${close}, '::after').opacity === '1'`);
+				assert.equal(await page.evaluate<string>(`getComputedStyle(${close}, '::after').content`), '"Close  Esc"');
+				const tip = await tooltipBox(page, panel.closeSelector);
+				const button = await page.evaluate<Box>(`(() => { const r = ${close}.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`);
+				assert.ok(tip.left >= 0 && tip.right <= size.width, `${panel.name} open: the Close tooltip (${String(tip.left)} to ${String(tip.right)}) sits whole inside the ${String(size.width)}px window`);
+				assert.ok(tip.top >= button.bottom && tip.left < button.right && tip.right > button.left, `${panel.name} open: the tooltip shows under its Close button`);
+				assert.deepEqual(await page.evaluate(pageWidth), noWider, `${panel.name} open: the page is no wider than the window while the tooltip shows`);
+			},
+			size,
+		);
+	}
+});
+
 test("source reader (AS-14): the cited words lead, the page picture follows with its highlight, Next swaps in the next page's picture and the counter, and Open in Preview names the file and page, then says which page to go to", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
 		await openChat(page, 3);

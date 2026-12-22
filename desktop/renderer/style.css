@@ -456,7 +456,8 @@ kbd {
 
 .sidebar .section-head [data-tip]::after,
 .tree [data-tip]::after,
-.head-actions [data-tip]::after {
+.head-actions [data-tip]::after,
+.source-head .back[data-tip]::after {
 	left: auto;
 	right: 0;
 	transform: none;
