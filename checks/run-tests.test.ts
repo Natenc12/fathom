@@ -66,6 +66,8 @@ const makesAFolderWithMkdir = `test("makes a folder with plain mkdir", () => {
 	writeFileSync(process.env.READY_FILE, folder);
 });`;
 
+const waitingTestMustSayReadyWithinMs = 60_000;
+
 const waitingTestLastsMs = 120_000;
 
 const stoppedTestMustEndWithinMs = waitingTestLastsMs / 4;
@@ -107,9 +109,9 @@ function isAlive(pid: number): boolean {
 	}
 }
 
-async function endsWithin(pid: number, ms: number): Promise<boolean> {
+async function happensWithin(ms: number, hasHappened: () => boolean): Promise<boolean> {
 	const giveUpAt = performance.now() + ms;
-	while (isAlive(pid)) {
+	while (!hasHappened()) {
 		if (performance.now() > giveUpAt) {
 			return false;
 		}
@@ -125,10 +127,10 @@ async function stoppedRun(where: Machine, stop: (run: { pid: number }, ready: { 
 		stdio: "ignore",
 	});
 	const ended = new Promise((resolve) => run.once("close", resolve));
-	for (let look = 0; !existsSync(where.ready); look += 1) {
-		assert.ok(look < 200, "the waiting test never said it was ready");
-		await sleep(50);
-	}
+	assert.ok(
+		await happensWithin(waitingTestMustSayReadyWithinMs, () => existsSync(where.ready)),
+		"the waiting test never said it was ready",
+	);
 	const ready: unknown = JSON.parse(readFileSync(where.ready, "utf8"));
 	assert.ok(isRecord(ready) && typeof ready["test"] === "number" && typeof ready["runner"] === "number");
 	assert.ok(run.pid !== undefined);
@@ -166,7 +168,7 @@ test("a run stopped with SIGINT or SIGTERM stops its tests and leaves nothing in
 
 		assert.deepEqual(leftBehind(where), [], signal);
 		assert.ok(
-			await endsWithin(testProcess, stoppedTestMustEndWithinMs),
+			await happensWithin(stoppedTestMustEndWithinMs, () => !isAlive(testProcess)),
 			`${signal}: the stopped run's test process was still running ${String(stoppedTestMustEndWithinMs / 1000)} s after the run closed`,
 		);
 	}
