@@ -46,6 +46,16 @@ own. It always searches one class only.
   vector from another model is made again with the current model and overwrites the old one. Decision
   0018 asked for a loud failure instead; the app re-makes the vector, and the rule against mixing
   models still holds.
+- **The model's threads sleep while they wait, and several texts run side by side.** onnxruntime
+  splits each step of the model across a thread per core. By default those threads spin while they
+  wait for each other, so on a busy Mac they hold processors the other threads need: timed under
+  heavy load, they used three to four times the computing time of threads that sleep, and answered
+  later. With spinning turned off, a question still uses every core and stays quick on a busy Mac.
+  One thread per text was tried too: it used the least computing time, but under heavy load
+  questions asked one after another took hundreds of milliseconds each, against a few with
+  sleeping threads. Preparing many passages, as an import does, runs one text per core at once,
+  which made 40 long pages several times quicker to prepare on a busy Mac. The timings behind this
+  are in the pull request that made the change.
 - **The score stays at the boundary.** A score is converted into "higher is better" where it is
   made, so every later step can rely on that. (Decisions 0017 and 0024.)
 

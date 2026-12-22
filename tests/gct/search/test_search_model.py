@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -177,6 +178,32 @@ def test_needs_the_model_a_text_gives_the_same_numbers_alone_or_in_a_batch(embed
     assert together.shape == (2, model.DIMENSIONS)
     assert np.array_equal(together, alone)
     assert np.allclose(np.linalg.norm(together, axis=1), 1.0, atol=1e-5)
+
+
+LONG_PAGE = " ".join(["Groundwater feeds the base flow of a river between storms."] * 30)
+
+
+def test_needs_the_model_its_threads_sleep_while_they_wait_instead_of_spinning(embedder):
+    options = embedder._session.get_session_options()
+
+    assert options.get_session_config_entry("session.intra_op.allow_spinning") == "0"
+
+
+def test_needs_the_model_several_texts_are_worked_out_side_by_side(embedder, monkeypatch):
+    import onnxruntime
+
+    texts = [f"Page {number}. {LONG_PAGE}" for number in range(4)]
+    alone = np.vstack([embedder.embed([text]) for text in texts])
+    two_running = threading.Barrier(2, timeout=60)
+    run = onnxruntime.InferenceSession.run
+
+    def run_beside_another(session, *arguments, **named):
+        two_running.wait()
+        return run(session, *arguments, **named)
+
+    monkeypatch.setattr(onnxruntime.InferenceSession, "run", run_beside_another)
+
+    assert np.array_equal(embedder.embed(texts), alone)
 
 
 def test_needs_the_model_closer_meanings_score_higher(embedder):

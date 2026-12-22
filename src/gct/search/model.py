@@ -6,6 +6,7 @@ import sys
 import tempfile
 import urllib.request
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
@@ -213,7 +214,11 @@ def quietly[T](action: Callable[[], T]) -> T:
 def _start_session(model: bytes) -> onnxruntime.InferenceSession:
     import onnxruntime
 
-    return onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"])
+    options = onnxruntime.SessionOptions()
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    return onnxruntime.InferenceSession(
+        model, sess_options=options, providers=["CPUExecutionProvider"]
+    )
 
 
 class Embedder:
@@ -230,11 +235,17 @@ class Embedder:
         if isinstance(texts, str):
             raise TypeError("Pass a list of texts, not one string.")
         result = np.zeros((len(texts), DIMENSIONS), dtype=np.float32)
-        for row, text in enumerate(texts):
-            try:
-                result[row] = self._embed_one(text)
-            except Exception as exc:
-                raise ModelRunError(f"The search model did not run: {exc}") from exc
+        at_once = min(len(texts), os.process_cpu_count() or 1)
+        try:
+            if at_once <= 1:
+                for row, text in enumerate(texts):
+                    result[row] = self._embed_one(text)
+            else:
+                with ThreadPoolExecutor(max_workers=at_once) as pool:
+                    for row, vector in enumerate(pool.map(self._embed_one, texts)):
+                        result[row] = vector
+        except Exception as exc:
+            raise ModelRunError(f"The search model did not run: {exc}") from exc
         return result
 
     def _embed_one(self, text: str) -> npt.NDArray[np.float32]:
