@@ -71,9 +71,11 @@ it needs and draws what comes back.
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
 - `desktop/renderer/review.ts`: the review questions screen.
 - `desktop/renderer/suggest.ts`: suggested questions.
-- `desktop/renderer/palette.ts`: the colours of the answer states.
+- `desktop/renderer/palette.ts`: the command palette's search ranking, which orders its entries by
+  how well they match what the person types.
 - `desktop/renderer/contract.ts`: the type of the bridge's object, written out for the window.
-- `desktop/renderer/style.css`: the app's look.
+- `desktop/renderer/style.css`: the app's look, the colours of the answer states included: the
+  colour variables at the top of the file and the rules that colour the answer states.
 - `desktop/renderer/fixtures/study.ts`: sample data for tests.
 - Tests: `desktop/renderer/mount.test.ts`, `desktop/renderer/pacing.test.ts`,
   `desktop/renderer/palette.test.ts`, `desktop/renderer/perform.test.ts`,
