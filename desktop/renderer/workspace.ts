@@ -350,7 +350,7 @@ export interface Workspace {
 	failedAsk: { className: string; question: string; message: string; signedOut?: true; mode?: ExampleMode; picked?: string[] } | undefined;
 	note: { className: string; text: string } | undefined;
 	batch: number;
-	importing: { className: string; batch: number; steps: ImportStep[]; result: ImportView | undefined } | undefined;
+	importing: { className: string; batch: number; files?: number; steps: ImportStep[]; result: ImportView | undefined } | undefined;
 	addedFrom: { batch: number; reply: number; question: string; files: number | undefined } | undefined;
 	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
@@ -1286,7 +1286,7 @@ function dropped(now: Workspace, paths: string[]): Step {
 		return toasted(base, "Files are still being added. Stop them or wait before dropping more.");
 	}
 	const batch = now.batch + 1;
-	const importing = { className: target, batch, steps: [], result: undefined };
+	const importing = { className: target, batch, files: supported.length, steps: [], result: undefined };
 	const started: Workspace = {
 		...base,
 		batch,
@@ -1642,6 +1642,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			const { importing } = now;
 			if (importing === undefined) {
 				return { workspace: now };
+			}
+			if (importing.files === undefined) {
+				return apply({ ...now, importing: { ...importing, files: message.paths.length } }, message);
 			}
 			const { className, batch } = importing;
 			const fromRefusal = now.addedFrom?.batch === batch ? now.addedFrom : undefined;

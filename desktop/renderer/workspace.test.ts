@@ -466,6 +466,42 @@ test("files tab (brief): Add files imports into the chosen class, cancelling the
 	assert.match(texts(view(refused.workspace)), /The library file is locked by another program\./);
 });
 
+test("files being added: the Files heading counts through the files chosen or dropped, beside what the class already holds, until the adding ends", () => {
+	const [towns, ports, slides] = ["/Users/someone/baltic-towns.pdf", "/Users/someone/ports.pdf", "/Users/someone/week-2.pptx"] as const;
+	const heading = (now: Workspace, className: string): string => texts(only(withClass(view(run(pick(now, className).workspace, { kind: "tab", tab: "files" }).workspace), "files-title")));
+	const started = (file: string): Message => ({ kind: "progress", progress: { batch: 1, step: "started", file } });
+	const ended = (file: string, imported: boolean): Message => ({ kind: "progress", progress: { batch: 1, step: "finished", file, imported, message: "", length: imported ? "6 pages" : null } });
+
+	const first = run(addFiles(pick(loaded, "Medieval Trade").workspace).workspace, { kind: "chose", paths: [towns, ports, slides] }, started(towns)).workspace;
+	assert.equal(heading(first, "Medieval Trade"), "FilesAdding 1 of 3 files");
+	assert.equal(heading(first, given.hydrology), "Files2 files · 12 pages · 18 slides", "another class's heading keeps to its own files");
+	assert.equal(heading(run(first, ended(towns, true)).workspace, "Medieval Trade"), "FilesAdding 1 of 3 files", "a file that is in does not bring back No files yet");
+	const third = run(first, ended(towns, true), started(ports), ended(ports, false), started(slides)).workspace;
+	assert.equal(heading(third, "Medieval Trade"), "FilesAdding 3 of 3 files", "a refused file counts as one gone through");
+
+	const stopping = run(third, { kind: "stop" }).workspace;
+	assert.equal(heading(stopping, "Medieval Trade"), "FilesStopping…");
+	const files = [{ file: towns, imported: true, message: "" }, { file: ports, imported: false, message: "" }, { file: slides, imported: false, message: "" }];
+	const stopped = run(stopping, { kind: "imported", view: { shown: "done", stopped: true, className: "Medieval Trade", files } }).workspace;
+	assert.match(heading(stopped, "Medieval Trade"), /Stopped\. 1 of 3 files added\.$/);
+	assert.doesNotMatch(heading(stopped, "Medieval Trade"), /Adding/);
+
+	const dropped = run(inHydrology, { kind: "drop", paths: [towns, "/Users/someone/notes.txt", slides] }, started(towns)).workspace;
+	assert.equal(heading(dropped, given.hydrology), "Files2 files · 12 pages · 18 slides · Adding 1 of 2 files", "a dropped file that cannot be added is not counted");
+});
+
+test("a file whose last page is read says it is getting ready to search, with no full bar, until it is in", () => {
+	const lab = "/Users/student/Course files/rivers-lab.pdf";
+	const read = (number: number): Message => ({ kind: "progress", progress: { batch: 1, step: "read", file: lab, unit: "page", number, of: 6 } });
+	const shown = (now: Workspace): { says: string; bar: Record<string, string> } => {
+		const card = only(withClass(view(now), "loading"));
+		return { says: texts(card), bar: only(withClass(card, "fill")).attrs };
+	};
+	const almost = run(addFiles(inHydrology).workspace, { kind: "chose", paths: [lab] }, read(5)).workspace;
+	assert.deepEqual(shown(almost), { says: "rivers-lab.pdfReading page 5 of 6", bar: { class: "fill", style: "width: 83%" } });
+	assert.deepEqual(shown(run(almost, read(6)).workspace), { says: "rivers-lab.pdfGetting it ready to search…", bar: { class: "fill moving" } });
+});
+
 test("re-added file: a file already in the class shows the tutor's words, not Added, and is not counted as added", () => {
 	const notes = "/Users/student/Course files/watershed-notes.pdf";
 	const lab = "/Users/student/Course files/rivers-lab.pdf";
