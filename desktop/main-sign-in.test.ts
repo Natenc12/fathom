@@ -6,6 +6,12 @@ import { scratchFolder } from "../checks/scratch.ts";
 import { ClaudeSignIn, type SignInCommand } from "./main-sign-in.ts";
 
 function standIn(t: TestContext, script: string): { how: SignInCommand; started: () => number[] } {
+	let started = (): number[] => [];
+	t.after(() => {
+		for (const pid of started().filter(alive)) {
+			process.kill(pid, "SIGKILL");
+		}
+	});
 	const folder = scratchFolder(t, "sign-in-");
 	const record = path.join(folder, "started");
 	const prelude = `
@@ -18,18 +24,13 @@ function standIn(t: TestContext, script: string): { how: SignInCommand; started:
 		console.log("If the browser didn't open, visit: https://claude.ai/oauth/authorize?code=true&client_id=stand-in&response_type=code");
 		process.stdout.write("Paste code here if prompted > ");
 	`;
-	const started = (): number[] => {
+	started = (): number[] => {
 		try {
 			return readFileSync(record, "utf8").trim().split("\n").filter(Boolean).map(Number);
 		} catch {
 			return [];
 		}
 	};
-	t.after(() => {
-		for (const pid of started().filter(alive)) {
-			process.kill(pid, "SIGKILL");
-		}
-	});
 	return { how: { command: process.execPath, args: ["-e", prelude + script], cwd: folder, env: process.env }, started };
 }
 
@@ -118,6 +119,24 @@ test("sign-in to Claude (issue #418's plan): Cancel ends the whole process group
 	await gone(grandchild);
 	assert.equal(alive(program), false);
 	assert.equal(alive(grandchild), false);
+});
+
+test("sign-in to Claude (issue #418's plan): Cancel and quitting end a program that ignores the polite stop, and return only once the whole group is gone", { timeout: 30_000 }, async (t) => {
+	const { how, started } = standIn(
+		t,
+		`require("node:child_process").spawn(process.execPath, ["-e", "process.on('SIGTERM', () => undefined); require('node:fs').appendFileSync(process.argv[1], process.pid + '\\\\n'); setInterval(() => undefined, 60000);", record], { stdio: "ignore" });
+		wait();`,
+	);
+	const signIn = new ClaudeSignIn(how);
+
+	const ended = signIn.start();
+	const [program, stubborn] = await startedOnce(started, 2);
+	await signIn.stop();
+
+	assert.equal(await ended, "cancelled");
+	assert.ok(program !== undefined && stubborn !== undefined);
+	assert.equal(alive(program), false);
+	assert.equal(alive(stubborn), false);
 });
 
 test("sign-in to Claude (issue #418's plan): Open the page again ends the running sign-in and starts a fresh one, and the window still hears how the sign-in ends", { timeout: 30_000 }, async (t) => {

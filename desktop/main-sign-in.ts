@@ -34,6 +34,31 @@ function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
 	}
 }
 
+function groupGone(child: ChildProcess): boolean {
+	if (child.pid === undefined) {
+		return true;
+	}
+	try {
+		process.kill(-child.pid, 0);
+		return false;
+	} catch (error) {
+		return error instanceof Error && "code" in error && error.code === "ESRCH";
+	}
+}
+
+function groupEnds(child: ChildProcess, within: number): Promise<boolean> {
+	const giveUp = Date.now() + within;
+	return new Promise((resolve) => {
+		const check = setInterval(() => {
+			const gone = groupGone(child);
+			if (gone || Date.now() >= giveUp) {
+				clearInterval(check);
+				resolve(gone);
+			}
+		}, 50);
+	});
+}
+
 export class ClaudeSignIn {
 	readonly #how: SignInCommand;
 	readonly #limit: number;
@@ -137,10 +162,10 @@ export class ClaudeSignIn {
 
 	async #kill(attempt: Attempt): Promise<void> {
 		signalGroup(attempt.child, "SIGTERM");
-		const kill = setTimeout(() => {
+		if (!(await groupEnds(attempt.child, graceBeforeKill))) {
 			signalGroup(attempt.child, "SIGKILL");
-		}, graceBeforeKill);
+			await groupEnds(attempt.child, graceBeforeKill);
+		}
 		await attempt.ended;
-		clearTimeout(kill);
 	}
 }
