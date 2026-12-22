@@ -511,6 +511,33 @@ def test_a_rewrite_the_same_as_the_follow_up_is_not_kept(
     assert generator.sent[1][-1]["content"].endswith("QUESTION\nWhat is the base flow of a river?")
 
 
+@pytest.mark.parametrize(
+    "follow_up",
+    [
+        "What is base flow in this code?\nflow = rain\n  base = groundwater",
+        "What is the base flow of a river?\n\nWhere is recharge slow?",
+        "Question: What is the base flow of a river?",
+    ],
+)
+def test_a_follow_up_with_several_lines_or_a_label_that_comes_back_unchanged_is_asked_as_typed(
+    library: Library, classes: tuple[str, str], follow_up
+):
+    hydrology, _ = classes
+    generator = Rewriting(follow_up)
+
+    asked = ask(
+        library,
+        hydrology,
+        follow_up,
+        generator=generator,
+        earlier=[_earlier("What is groundwater recharge?")],
+    )
+
+    assert asked.result.state is GrounderState.GROUNDED
+    assert asked.understood_as is None
+    assert generator.sent[1][-1]["content"].endswith(f"QUESTION\n{follow_up}")
+
+
 class Busy(Recording):
     def generate(self, messages: Sequence[Message]) -> str:
         self.sent.append(list(messages))
