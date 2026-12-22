@@ -671,11 +671,6 @@ def _made_up(saved: Exchange) -> bool:
 
 
 def _as_shown(saved: Exchange) -> Exchange:
-    """The exchange as the window and the Terminal may show it.
-
-    An answer whose citations cannot be checked is not shown (the vision's trust principle), so
-    only its state and the reasons it failed the check are left. The saved row keeps its text.
-    """
     if saved.state is not GrounderState.INTEGRITY_FLAGGED:
         return saved
     return replace(saved, answer=None, citations=(), gaps=(), example=None)

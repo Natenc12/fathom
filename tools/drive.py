@@ -226,7 +226,7 @@ def drive(out: TextIO | None = None) -> int:
                 ("ask a question only the PDF's last page answers", car.ask_last_page),
                 ("ask a question this class does not cover", car.ask_uncovered),
                 ("ask a question the slides cover", car.ask_slides),
-                ("show a notice, not the text, of an answer with no citations", car.uncited),
+                ("refuse to vouch for an answer with no citations", car.uncited),
                 ("show a model that declines as a refusal", car.declined),
                 ("print what a half-covered answer leaves out", car.half_covered),
                 ("check the library", car.check_library),
