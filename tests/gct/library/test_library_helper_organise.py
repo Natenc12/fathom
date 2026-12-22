@@ -22,7 +22,7 @@ from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import Box, PagePicture
 from gct.library import Library, importer, pictures
-from gct.library.helper import COVER_LENGTH, NOT_STARTED, OPERATIONS, STOPPED_READING, Helper
+from gct.library.helper import COVER_LENGTH, NOT_STARTED, STOPPED_READING, Helper
 from gct.library.store import Exchange, SavedCitation
 from gct.providers import active
 from gct.providers.standin import StandInGeneration
@@ -109,7 +109,11 @@ def seeded(path: Path) -> dict[str, str]:
     return {"notes": notes.id, "long": long.id}
 
 
-def test_every_new_operation_is_listed():
+def test_every_new_operation_is_listed(
+    request_: Callable[..., Reply], capsys: pytest.CaptureFixture[str]
+):
+    assert request_("no-such-operation")["ok"] is False
+    listed = capsys.readouterr().err.split("The operations are ")[1].strip().rstrip(".")
     assert {
         "rename-class",
         "delete-class",
@@ -120,7 +124,7 @@ def test_every_new_operation_is_listed():
         "page",
         "rename-file",
         "stop-import",
-    } <= set(OPERATIONS)
+    } <= set(listed.split(", "))
 
 
 def test_the_list_gives_each_class_its_cited_page_count_and_each_file_its_cover_and_date(

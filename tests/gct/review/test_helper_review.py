@@ -149,6 +149,28 @@ def test_an_answer_that_gets_the_point_is_remembered_and_returns_in_three_days(
     assert (right["outcome"], right["days"]) == ("remembered", 3)
 
 
+def test_the_next_question_a_check_and_an_added_page_each_say_claude_is_signed_out(
+    start_helper, hydrology_path
+):
+    [card] = result(start_helper()("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+    with Library(hydrology_path) as library:
+        [hydrology] = [each.id for each in library.list_classes() if each.name == "Hydrology"]
+        [unasked] = library.passages_to_ask_about(hydrology, 1)
+    request = start_helper(SignedOut)
+
+    failed = [
+        request("review-more", **HYDROLOGY),
+        request("review-check", **HYDROLOGY, question=card["id"], answer="a guess to judge"),
+        request("review-add", **HYDROLOGY, passage=unasked.id),
+    ]
+
+    assert [(each["ok"], each["error"], each["error_kind"]) for each in failed] == [
+        (False, WINDOW_NOT_SIGNED_IN, "claude-signed-out")
+    ] * 3
+    [first, second] = overview(request, "Hydrology")["topics"]  # type: ignore[misc]
+    assert first["questions"] + second["questions"] == 1
+
+
 def test_a_review_without_a_signed_in_model_says_so_and_saves_nothing(start_helper):
     request = start_helper(SignedOut)
 

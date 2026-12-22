@@ -29,7 +29,8 @@ Two front doors to the same library code.
 ## Key decisions and why
 
 - **One operation table.** Every operation the window can ask for is named in one table. An unknown
-  name is refused with the list of names, so a typo does not fail silently.
+  name is refused: the window gets the general "not finished" words, and the helper's error output
+  lists the names in that table.
 - **The status says whether Claude is signed in.** Its reply holds `search_problem` and `claude`:
   `null` when Claude is not the chosen model, or `{"state": "ready", "email", "plan"}`,
   `{"state": "signed-out"}` or `{"state": "unknown"}` from the check on the

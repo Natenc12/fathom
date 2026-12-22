@@ -8,6 +8,7 @@ from typing import Literal
 from gct.contracts import RetrievedChunk
 from gct.grounder.answer import (
     _EMPH,
+    _LABEL_RE,
     ERROR_KIND_PROVIDER_TERMINAL,
     ERROR_KIND_PROVIDER_TRANSIENT,
     MAX_GENERATION_ATTEMPTS,
@@ -177,9 +178,6 @@ def _parse(raw: str) -> _Parsed:
         coverage_markers=len(coverages),
         answer_lines=len(fields.get("ANSWER", [])),
     )
-
-
-_LABEL_RE = re.compile(r"\[S(?P<ordinal>\d+)\]")
 
 
 def _ordinals(text: str) -> list[int]:

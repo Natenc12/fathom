@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from gct.grounder import answer as grounder
-from gct.grounder.answer import GrounderState, Refusal
+from gct.grounder.answer import Failed, GrounderState, Refusal
 from gct.ingest.parse import ParsedUnit
 from gct.library import Exchange, Library, rewrite
 from gct.library import ask as library_ask
@@ -27,6 +27,7 @@ from gct.library.ask import (
     ask,
     ask_example,
 )
+from gct.library.guided import guided_step
 from gct.providers.base import Message, TransientGenerationError
 from gct.providers.standin import StandInGeneration
 
@@ -283,6 +284,27 @@ def test_a_document_from_another_class_is_an_error_result(library: Library):
     assert asked.result.error is not None
     assert asked.result.error.kind == ERROR_KIND_UNKNOWN_DOCUMENT
     assert asked.retrieval_ran is False
+
+
+def test_a_guided_step_names_an_unknown_class_or_file_the_way_an_answer_does(library: Library):
+    hydrology = library.create_class("Hydrology").id
+    history = library.create_class("History").id
+    _save(library, hydrology, "lecture-03.pdf", HYDROLOGY)
+    elsewhere = _save(library, history, "week-02.pdf", HISTORY)
+    generator = Recording()
+
+    other_file = guided_step(
+        library, hydrology, "What is base flow?", generator=generator, document_ids=[elsewhere]
+    )
+    library.delete_class(hydrology)
+    gone = guided_step(library, hydrology, "What is base flow?", generator=generator)
+
+    assert isinstance(other_file.result, Failed)
+    assert other_file.result.error.kind == ERROR_KIND_UNKNOWN_DOCUMENT
+    assert isinstance(gone.result, Failed)
+    assert gone.result.error.kind == ERROR_KIND_UNKNOWN_CLASS
+    assert "refresh the list" in gone.result.error.message
+    assert (other_file.retrieved, gone.retrieved, generator.sent) == ([], [], [])
 
 
 def test_a_library_file_that_is_gone_is_an_error_result(tmp_path: Path):
