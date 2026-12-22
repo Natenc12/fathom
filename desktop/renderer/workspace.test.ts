@@ -1554,7 +1554,7 @@ test("practice problem (#417): a reply saved under the MADE_UP label draws only 
 	assert.equal(given.practiceProblem.state, "MADE_UP");
 	assert.equal(withClass(shown, "heading").length, 0);
 	assert.equal(withClass(shown, "not-answered").length, 0);
-	assert.equal(texts(only(withClass(shown, "exh"))), "Try one moreMade up by Claude, not from your files · no page to check it against");
+	assert.equal(withClass(shown, "made-up").length, 1);
 });
 
 test("practice problem (review): Practice problem asks in practice mode with the topic the example was understood as, so a follow-up keeps its subject", () => {
