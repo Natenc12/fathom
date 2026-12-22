@@ -25,7 +25,8 @@ own. It always searches one class only.
 
 - **Two rankings, combined.** Keyword search finds exact terms; meaning search finds passages that
   say the same thing in other words. Each contributes by rank, not by raw score, so neither dominates
-  because of its scale.
+  because of its scale. Both compare text in one Unicode form (NFKC), because PDFs often join letters
+  such as fi into one character; the passage itself keeps the text as extracted.
 - **One passage per page, and a slide's notes are a place of their own.** Only the best passage
   from each page is kept, so one dense page cannot fill every slot. A slide's own text and its
   speaker notes count as two places, so both can reach the Grounder, as they could when they shared
@@ -49,7 +50,8 @@ own. It always searches one class only.
   refused. Answer now, Worked example (with its Practice problem) and Guide me all take the same list. A saved answer remembers the files it was limited to, so a reopened
   answer names them; answers saved before library version 10 name none.
 - **The model is pinned and checked.** A fixed revision and checksums mean the model that searched a
-  class is the one that was checked. A damaged file is refused, not used.
+  class is the one that was checked. A file that is damaged or cannot be read fails the check and is
+  refused, not used.
 - **Two models are never mixed in one ranking.** Each stored vector records the model that made it. A
   vector from another model is made again with the current model and overwrites the old one. Decision
   0018 asked for a loud failure instead; the app re-makes the vector, and the rule against mixing

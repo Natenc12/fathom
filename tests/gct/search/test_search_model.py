@@ -111,6 +111,22 @@ def test_fetch_replaces_a_damaged_file_already_on_disk(tmp_path, stand_in):
     assert (folder / "model.onnx").read_bytes() == good[model.url(pins[0])]
 
 
+def test_fetch_replaces_a_file_already_on_disk_that_cannot_be_read(tmp_path, stand_in, monkeypatch):
+    pins, good = stand_in
+    folder = model.model_dir(tmp_path)
+    folder.mkdir(parents=True)
+    (folder / "model.onnx").write_bytes(b"on a bad patch of the disk")
+
+    def refused(path: Path) -> bytes:
+        raise OSError(5, "Input/output error", str(path))
+
+    with monkeypatch.context() as damaged_disk:
+        damaged_disk.setattr(Path, "read_bytes", refused)
+        assert model.fetch(tmp_path, opener=_Server(good)) == ["model.onnx", "tokenizer.json"]
+
+    assert (folder / "model.onnx").read_bytes() == good[model.url(pins[0])]
+
+
 def test_load_refuses_a_file_whose_fingerprint_does_not_match_and_never_loads_it(
     tmp_path, stand_in, monkeypatch
 ):
@@ -204,6 +220,20 @@ def test_needs_the_model_several_texts_are_worked_out_side_by_side(embedder, mon
     monkeypatch.setattr(onnxruntime.InferenceSession, "run", run_beside_another)
 
     assert np.array_equal(embedder.embed(texts), alone)
+
+
+@pytest.mark.parametrize(
+    ("extracted", "plain"),
+    [
+        ("in\ufb01ltration of e\ufb03cient \ufb02ow", "infiltration of efficient flow"),
+        ("\U0001d465 = \U0001d434\U0001d461", "x = At"),
+    ],
+    ids=["joined letters", "styled maths letters"],
+)
+def test_needs_the_model_letters_a_pdf_joins_or_styles_are_read_as_plain_ones(
+    embedder, extracted, plain
+):
+    assert np.array_equal(embedder.embed([extracted]), embedder.embed([plain]))
 
 
 def test_needs_the_model_closer_meanings_score_higher(embedder):

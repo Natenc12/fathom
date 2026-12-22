@@ -16,6 +16,7 @@ import numpy.typing as npt
 from tokenizers import Tokenizer
 
 from gct.sandbox import library_refusal, sandbox
+from gct.text_forms import comparable
 
 if TYPE_CHECKING:
     import onnxruntime
@@ -138,6 +139,8 @@ def _read_checked(pinned: PinnedFile, folder: Path) -> bytes:
             f"The search model is not at {folder}. Fetch it with "
             "`uv run python -m gct.search.model`."
         ) from None
+    except OSError as exc:
+        raise ModelCheckError(f"{path} could not be read: {exc}") from exc
     _check(pinned, data, str(path))
     return data
 
@@ -249,7 +252,7 @@ class Embedder:
         return result
 
     def _embed_one(self, text: str) -> npt.NDArray[np.float32]:
-        encoding = self._tokenizer.encode(text)
+        encoding = self._tokenizer.encode(comparable(text))
         (tokens,) = self._session.run(
             ["last_hidden_state"],
             {
