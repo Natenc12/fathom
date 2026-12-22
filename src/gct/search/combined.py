@@ -12,9 +12,7 @@ from gct.search.passages import ClassPassage, class_passages
 
 FUSION_CONSTANT = 60
 
-KEYWORD_ONLY = "Search by meaning is off"
-
-_FETCH = "To turn it on, run: uv run python -m gct.search.model"
+KEYWORD_ONLY = "This answer used keyword search only"
 
 
 @dataclass(frozen=True)
@@ -24,7 +22,12 @@ class Found:
 
 
 def keyword_only_notice(reason: str) -> str:
-    return f"{KEYWORD_ONLY} because {reason}, so keyword search was used."
+    return f"{KEYWORD_ONLY}, because {reason}."
+
+
+MODEL_MISSING = keyword_only_notice("the search model is not installed")
+MODEL_FAILED_CHECK = keyword_only_notice("the search model failed its check")
+NEEDS_THE_MODEL = frozenset({MODEL_MISSING, MODEL_FAILED_CHECK})
 
 
 def find(
@@ -55,9 +58,9 @@ def find(
         embedder = load_model()
         prepared = meaning.prepare(library, class_id, embedder)
     except model.ModelMissingError:
-        notice = f"{keyword_only_notice('the search model is not installed')} {_FETCH}"
+        notice = MODEL_MISSING
     except model.ModelCheckError:
-        notice = f"{keyword_only_notice('the search model failed its check')} {_FETCH}"
+        notice = MODEL_FAILED_CHECK
     except UnknownClassError:
         raise
     except LibraryError:

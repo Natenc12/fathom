@@ -192,7 +192,36 @@ test("class creation (brief): the plus in the sidebar opens a name field, a name
 	}).workspace;
 	assert.equal(made.chosen, "Soil Science");
 	assert.deepEqual(withClass(view(made), "make"), []);
-	assert.equal(texts(only(withClass(view(made), "empty"))), "Soil ScienceNo files yet");
+	assert.equal(texts(only(withClass(view(made), "empty"))), "Soil ScienceNo files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add filesor drop them anywhere on this window");
+});
+
+test("empty class on Ask (issue #418): it says what to add, its Add files button adds files as the + menu does, and the box stays off until a file is in", () => {
+	const empty = pick(loaded, "Medieval Trade").workspace;
+	const shown = view(empty);
+	const block = only(withClass(shown, "empty"));
+	assert.equal(texts(block), "Medieval TradeNo files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add filesor drop them anywhere on this window");
+	const box = only(nodes(shown, (each) => each.tag === "textarea"));
+	assert.equal(box.attrs["placeholder"], "Add a file first, then ask about Medieval Trade");
+	assert.equal(box.attrs["disabled"], "");
+	assert.equal(sendButton(empty).attrs["disabled"], "");
+	assert.deepEqual(ask(empty, "Why did the Hanseatic League decline?").requests, []);
+
+	const menu = run(empty, clicked(labelled(shown, "Add or choose files"))).workspace;
+	const fromMenu = only(withClass(view(menu), "menu-item").filter((each) => texts(each).startsWith("Add files")));
+	assert.equal(fromMenu.attrs["disabled"], undefined);
+	const fromButton = run(empty, clicked(button(block, "Add files")));
+	assert.deepEqual(fromButton.requests, [{ call: "chooseFiles" }]);
+	assert.deepEqual(fromButton.workspace.importing, run(menu, clicked(fromMenu)).workspace.importing);
+
+	const hansa = { id: "d-7e10", filename: "hanseatic-league.pdf", length: "12 pages", unit: "page" as const, pageCount: 12, addedAt: "2026-12-16T15:00:00+00:00", firstPage: "The Hanseatic League Lecture 9 Merchant towns of the Baltic joined to protect their trade." };
+	const classes = given.library.classes.map((each) => (each.name === "Medieval Trade" ? { ...each, files: [hansa] } : each));
+	const filed = run(empty, { kind: "classes", view: { shown: "classes", classes } }).workspace;
+	const ready = only(nodes(view(filed), (each) => each.tag === "textarea"));
+	assert.equal(ready.attrs["disabled"], undefined);
+	assert.notEqual(ready.attrs["placeholder"], "Add a file first, then ask about Medieval Trade");
+	assert.deepEqual(withClass(view(filed), "empty-lead"), []);
+	assert.deepEqual(ask(filed, "Why did the Hanseatic League decline?").requests.map((each) => each.call), ["ask"]);
+	assert.equal(only(nodes(view(inHydrology), (each) => each.tag === "textarea")).attrs["disabled"], undefined);
 });
 
 test("refused class name: the store's refusal shows beside the name field, not as an alert over the class, and clears on the next make or pick", () => {
@@ -466,7 +495,7 @@ test("partial, refusal and unchecked states: partly answered and unchecked repli
 	assert.match(texts(unchecked), /Why it could not be checked:cited label\(s\) S4 were not in the 3 sources provided/);
 
 	const unsaved = view(run(inHydrology, { kind: "asked", view: given.notSaved }).workspace);
-	assert.match(texts(unsaved), /Search by meaning is off, so keyword search was used\./);
+	assert.match(texts(unsaved), /This answer used keyword search only, because the search model is not installed\./);
 	assert.match(texts(unsaved), /The answer could not be saved to your library\./);
 });
 
@@ -543,7 +572,7 @@ test("failed ask: the helper's failure block shows once, in its own paragraphs, 
 	assert.deepEqual(failed.children.map(texts), [
 		"ERROR: no answer.",
 		"Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.",
-		"Search by meaning is off because the search model is not installed, so keyword search was used. To turn it on, run: uv run python -m gct.search.model",
+		"This answer used keyword search only, because the search model is not installed.",
 	]);
 	assert.equal(texts(only(withClass(shown, "replies"))).split("no answer.").length, 2);
 	assert.equal(sendButton(failedAsk).attrs["disabled"], undefined);
@@ -782,7 +811,7 @@ test("suggested next question (brief): the empty box shows a grey suggestion fro
 	assert.equal(box(run(inHydrology, { kind: "hint", step: -1 }).workspace).attrs["placeholder"], "What are the main ideas in groundwater?");
 
 	const none = run(pick(loaded, "Medieval Trade").workspace);
-	assert.equal(box(none.workspace).attrs["placeholder"], "Ask about Medieval Trade");
+	assert.equal(box(none.workspace).attrs["placeholder"], "Add a file first, then ask about Medieval Trade");
 	assert.equal(box(none.workspace).keys?.["Tab"] === undefined ? false : Object.keys(box(none.workspace).keys?.["Tab"] ?? {}).length, 0);
 });
 
@@ -1206,13 +1235,9 @@ test("search (goal): typing a question and pressing Enter on the Ask row asks it
 	assert.equal(rows(run(asked.workspace, { kind: "search", open: true }).workspace).some((label) => label.startsWith("Ask Hydrology")), false);
 });
 
-test("search (goal): from Home each class offers its own Ask row, and choosing one opens that class and asks there", () => {
+test("search (goal): from Home each class with files offers its own Ask row, and choosing one opens that class and asks there", () => {
 	const typed = searching(loaded, "what is aquifer yield");
-	assert.deepEqual(rows(typed), [
-		"Ask Hydrology: \u201cwhat is aquifer yield\u201d",
-		"Ask Medieval Trade: \u201cwhat is aquifer yield\u201d",
-		"Ask Cell Biology: \u201cwhat is aquifer yield\u201d",
-	]);
+	assert.deepEqual(rows(typed), ["Ask Hydrology: \u201cwhat is aquifer yield\u201d", "Ask Cell Biology: \u201cwhat is aquifer yield\u201d"]);
 	const asked = chooseRow(typed, "Ask Cell Biology: \u201cwhat is aquifer yield\u201d");
 	assert.equal(asked.workspace.chosen, "Cell Biology");
 	assert.ok(asked.requests.some((request) => request.call === "ask" && request.className === "Cell Biology" && request.question === "what is aquifer yield"));
@@ -1273,7 +1298,8 @@ test("search (review): two cited passages on one page give one Open row, and man
 	assert.deepEqual(rows(open).filter((label) => label.startsWith("Open ")), ["Open watershed-notes.pdf, page 3"]);
 
 	const names = Array.from({ length: 15 }, (_, at) => `Class ${String(at)}`);
-	const many = run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name) => ({ name, pagesCited: 0, files: [] })) } }).workspace;
+	const notes = { id: "d-3a61", filename: "week-1-notes.pdf", length: "4 pages", unit: "page" as const, pageCount: 4, addedAt: null, firstPage: "Week 1 notes" };
+	const many = run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name) => ({ name, pagesCited: 0, files: [{ ...notes, id: `${notes.id}-${name}` }] })) } }).workspace;
 	const asking = searching(many, "what is a hydrograph");
 	assert.equal(paletteResults(asking).length, 4);
 	assert.equal(paletteResults(run(many, { kind: "search", open: true }).workspace).length, 12);

@@ -31,6 +31,11 @@ Two front doors to the same library code.
 - **The provider setting decides which model answers.** An unset setting means Claude, except in a
   git worktree, where a run stops unless the setting names Claude. The full rule is on the
   [Claude link](claude-link.md) page.
+- **The window's words name no command.** The window has no Terminal (issue #418), so a refusal
+  or notice the helper sends it says what to do in the app instead: build the app again, add a
+  file, make a class. Where the Terminal command shares the failure it keeps its own words, with
+  the command to type. The Claude sign-in failure is the one message that still names Terminal.
+  `tests/gct/library/test_window_words.py` reads every other error and notice for a command.
 - **Limits are named constants.** Thumbnail, pacing and interrupt limits are named constants. The
   thumbnail limit is also written in the bridge, so a change must touch both.
 
@@ -42,4 +47,4 @@ Two front doors to the same library code.
 - Tests: `tests/gct/library/test_library_helper.py`, `tests/gct/library/test_library_helper_organise.py`,
   `tests/gct/library/test_library_cli.py`, `tests/gct/library/test_library_ask.py`,
   `tests/gct/library/test_library_check.py`, `tests/gct/library/test_library_conversations.py`,
-  `tests/gct/library/test_library_examples.py`.
+  `tests/gct/library/test_library_examples.py`, `tests/gct/library/test_window_words.py`.

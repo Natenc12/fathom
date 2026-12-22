@@ -41,6 +41,9 @@ it needs and draws what comes back.
   unkeyed elements by tag and position. An element that appears beside a same-tag sibling, or a
   list whose items move, needs a key in `view.ts`, or it takes over the sibling's element and
   its scroll position. (`desktop/renderer/mount.ts`)
+- **A class with no files cannot be asked.** Fathom answers only from a class's own files, so an
+  empty class shows what to add and an Add files button that does what the + menu's Add files
+  does, and its question box stays off until a file is in (issue #418).
 - **Only the window's own files are served.** The app's own list of served files decides what the
   page can load, and a test pins that every module loaded at run time is on it.
   (`desktop/main-page.ts`, `desktop/served-paths.test.ts`)

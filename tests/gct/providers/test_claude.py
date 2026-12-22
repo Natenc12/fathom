@@ -393,8 +393,12 @@ def test_gct_providers_claude_refuses_to_start_without_the_sdk(monkeypatch):
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", None)
 
     assert not claude.sdk_installed()
-    with pytest.raises(cli._Stop, match="uv sync --extra claude"):
+    with pytest.raises(cli._Stop, match="uv sync --extra claude") as caught:
         cli.selected_generator()
+    assert caught.value.window == (
+        "Part of Fathom is missing, so it could not ask Claude. Build the app again, then try "
+        "again."
+    )
 
 
 def test_a_real_claude_answer_on_this_macs_login_is_cited(live_claude_generator):

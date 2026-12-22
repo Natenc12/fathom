@@ -28,13 +28,14 @@ from gct.grounder.answer import (
 )
 from gct.ingest.parse import Read
 from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
-from gct.library.importer import Imported, import_file
+from gct.library.importer import Imported, RefusalReason, Refused, import_file
 from gct.library.store import Exchange, Library, LibraryClass, LibraryError, SavedCitation
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
 from gct.providers.base import Generation, Message
-from gct.providers.claude import INSTALL_HINT, ClaudeGeneration, sdk_installed
+from gct.providers.claude import INSTALL_HINT, PART_MISSING, ClaudeGeneration, sdk_installed
 from gct.providers.standin import StandInGeneration
 from gct.sandbox import claude_unrequested, sandbox
+from gct.search.combined import NEEDS_THE_MODEL
 
 PROG = "uv run tutor"
 LIBRARY_ENV = "GCT_LIBRARY"
@@ -44,6 +45,7 @@ INTERRUPTED = 130
 LONGEST_GAP = 160
 LONGEST_FIRST_QUESTION = 70
 COMMANDS = "add-class, import, ask, conversations, show, list and check"
+FETCH_THE_MODEL = "To turn search by meaning on, run: uv run python -m gct.search.model"
 QUOTES_WHY = (
     "Keep the question in quotes. Without them, a question ending in ? gets 'no matches found' "
     "from Terminal before the tutor runs."
@@ -116,7 +118,9 @@ More about one command: {PROG} ask --help
 
 
 class _Stop(Exception):
-    pass
+    def __init__(self, message: str, *, window: str | None = None) -> None:
+        super().__init__(message)
+        self.window = message if window is None else window
 
 
 class _Usage(Exception):
@@ -165,7 +169,7 @@ def selected_generator() -> Generation:
     choice = provider()
     if choice == CLAUDE:
         if not sdk_installed():
-            raise _Stop(INSTALL_HINT)
+            raise _Stop(INSTALL_HINT, window=PART_MISSING)
         return ClaudeGeneration()
     return StandInGeneration()
 
@@ -370,7 +374,8 @@ def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
     if not place.path.exists():
         raise _Stop(
             f"There is no library at {place.path}. Check the path, or make a new library with:\n"
-            f"  {_command('add-class', place, 'CLASS')}"
+            f"  {_command('add-class', place, 'CLASS')}",
+            window=f"There is no library at {place.path}. Make a class to start a new one.",
         )
     with _opened(place, out) as library:
         yield library
@@ -390,10 +395,12 @@ def _class(library: Library, place: _Place, name: str) -> LibraryClass:
     ):
         if len(matches) == 1:
             return matches[0]
+    gone = f"The class {wanted} no longer exists. It may have been renamed or deleted."
     if not classes:
         raise _Stop(
             f"There is no class called {name!r}; this library has no classes yet. Make one with:\n"
-            f"  {_command('add-class', place, name)}"
+            f"  {_command('add-class', place, name)}",
+            window=gone,
         )
     names = ", ".join(found.name for found in classes)
     alike = [found.name for found in classes if found.name.casefold() == wanted.casefold()]
@@ -407,7 +414,7 @@ def _class(library: Library, place: _Place, name: str) -> LibraryClass:
     spaced = [found for found in classes if found.name.casefold().startswith(prefix)]
     if spaced:
         message += f'\nA class name with spaces needs quotes around it, like "{spaced[0].name}".'
-    raise _Stop(message)
+    raise _Stop(message, window=gone)
 
 
 def _unit(filename: str) -> str:
@@ -490,6 +497,7 @@ def _import_one(
     read: Read | None = None,
     missing: Callable[[Path], str] = _no_typed_file,
     stop: Callable[[], None] | None = None,
+    incomplete: Callable[[str], str] | None = None,
 ) -> tuple[bool, str, str | None]:
     if file.is_dir():
         return (
@@ -501,6 +509,12 @@ def _import_one(
     if not file.exists():
         return False, missing(file), None
     outcome = import_file(library, target.id, file, read=read, stop=stop)
+    if (
+        incomplete is not None
+        and isinstance(outcome, Refused)
+        and outcome.reason is RefusalReason.INSTALL_INCOMPLETE
+    ):
+        return False, incomplete(file.name), None
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document
@@ -544,12 +558,14 @@ def _earlier(
     if not re.search(r"[^\W_]", question):
         raise _Stop(
             "Type a question after the class name, for example:\n"
-            f"  {_command('ask', place, target.name, 'What is base flow?')}"
+            f"  {_command('ask', place, target.name, 'What is base flow?')}",
+            window="Type a question with words in it.",
         )
     if not library.list_documents(target.id):
+        nothing = f"The class {target.name} has no files yet, so there is nothing to answer from."
         raise _Stop(
-            f"The class {target.name} has no files yet, so there is nothing to answer from. "
-            f"Add one with:\n  {_command('import', place, target.name, 'FILE')}"
+            f"{nothing} Add one with:\n  {_command('import', place, target.name, 'FILE')}",
+            window=f"{nothing} Add a PDF or PowerPoint file to it first.",
         )
     if conversation is None:
         return []
@@ -594,14 +610,20 @@ def _refuse_unknown_conversation(
     numbers = {found.number for found in library.list_conversations(target.id)}
     if number in numbers:
         return
+    gone = (
+        f"This chat is no longer in {target.name}. It may have been deleted or moved to another "
+        "class."
+    )
     if not numbers:
         raise _Stop(
             f"There is no conversation {number} in {target.name}; it has no conversations yet. "
-            f"Start one with:\n  {_command('ask', place, target.name, 'QUESTION')}"
+            f"Start one with:\n  {_command('ask', place, target.name, 'QUESTION')}",
+            window=gone,
         )
     raise _Stop(
         f"There is no conversation {number} in {target.name}. See its conversations with:\n"
-        f"  {_command('conversations', place, target.name)}"
+        f"  {_command('conversations', place, target.name)}",
+        window=gone,
     )
 
 
@@ -610,19 +632,29 @@ def _print_understood(understood_as: str | None, out: TextIO) -> None:
         print(f"Understood as: {understood_as}", file=out)
 
 
+def _with_fetch(notice: str) -> str:
+    return f"{notice} {FETCH_THE_MODEL}" if notice in NEEDS_THE_MODEL else notice
+
+
 def _print_failure(
-    asked: AskResult | ExampleAsked, failed: Failed, model: _Watched, out: TextIO
+    asked: AskResult | ExampleAsked,
+    failed: Failed,
+    model: _Watched,
+    out: TextIO,
+    *,
+    said: Callable[[Exception], str] = str,
+    notice: Callable[[str], str] = _with_fetch,
 ) -> None:
     if asked.understood_as is not None:
         print("", file=out)
         _print_understood(asked.understood_as, out)
     print(f"\n{failed.state.value}: {state_heading(failed.state)}", file=out)
-    failure = model.failure or failed.error.message
+    failure = failed.error.message if model.failure is None else said(model.failure)
     if failed.error.kind == ERROR_KIND_REWRITE_UNUSABLE:
         failure = failed.error.message
     print(f"\n{failure}", file=out)
     if asked.notice:
-        print(f"\n{asked.notice}", file=out)
+        print(f"\n{notice(asked.notice)}", file=out)
 
 
 def _print_answer(saved: Exchange, notice: str | None, out: TextIO) -> None:
@@ -631,7 +663,7 @@ def _print_answer(saved: Exchange, notice: str | None, out: TextIO) -> None:
         _print_understood(saved.understood_as, out)
     _print_exchange(saved, out)
     if notice:
-        print(f"\n{notice}", file=out)
+        print(f"\n{_with_fetch(notice)}", file=out)
 
 
 def _made_up(saved: Exchange) -> bool:
