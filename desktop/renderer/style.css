@@ -3140,8 +3140,8 @@ mark {
 	display: flex;
 	align-items: center;
 	gap: 12px;
-	height: 44px;
-	padding: 0 14px;
+	min-height: 44px;
+	padding: 7px 14px;
 	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
 	border-radius: 10px;
 	background: var(--sf);
