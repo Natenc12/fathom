@@ -72,6 +72,10 @@ const waitingTestLastsMs = 120_000;
 
 const stoppedTestMustEndWithinMs = waitingTestLastsMs / 4;
 
+const runThatSwallowsTheStopClosesNoSoonerThanMs = waitingTestLastsMs - waitingTestMustSayReadyWithinMs;
+
+const stoppedRunMustCloseWithinMs = runThatSwallowsTheStopClosesNoSoonerThanMs / 2;
+
 const waitsForever = `test("makes a folder, says it is ready, then waits", async () => {
 	mkdirSync(path.join(tmpdir(), "made-before-the-stop"));
 	writeFileSync(process.env.READY_FILE + ".part", JSON.stringify({ test: process.pid, runner: process.ppid }));
@@ -120,13 +124,33 @@ async function happensWithin(ms: number, hasHappened: () => boolean): Promise<bo
 	return true;
 }
 
-async function stoppedRun(where: Machine, stop: (run: { pid: number }, ready: { test: number; runner: number }) => void): Promise<void> {
+function killIfRunning(pid: number): void {
+	try {
+		process.kill(pid, "SIGKILL");
+	} catch (error) {
+		if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) {
+			throw error;
+		}
+	}
+}
+
+async function stoppedRun(
+	where: Machine,
+	stopName: string,
+	stop: (run: { pid: number }, ready: { test: number; runner: number }) => void,
+): Promise<void> {
 	const run = spawn(process.execPath, [runTests, fixture(where, "waits", waitsForever)], {
 		cwd: repositoryRoot,
 		env: environment(where),
 		stdio: "ignore",
 	});
-	const ended = new Promise((resolve) => run.once("close", resolve));
+	let closed = false;
+	const ended = new Promise<void>((resolve) =>
+		run.once("close", () => {
+			closed = true;
+			resolve();
+		}),
+	);
 	assert.ok(
 		await happensWithin(waitingTestMustSayReadyWithinMs, () => existsSync(where.ready)),
 		"the waiting test never said it was ready",
@@ -135,7 +159,16 @@ async function stoppedRun(where: Machine, stop: (run: { pid: number }, ready: { 
 	assert.ok(isRecord(ready) && typeof ready["test"] === "number" && typeof ready["runner"] === "number");
 	assert.ok(run.pid !== undefined);
 	stop({ pid: run.pid }, { test: ready["test"], runner: ready["runner"] });
+	if (await happensWithin(stoppedRunMustCloseWithinMs, () => closed)) {
+		return;
+	}
+	for (const pid of [run.pid, ready["runner"], ready["test"]]) {
+		killIfRunning(pid);
+	}
 	await ended;
+	assert.fail(
+		`${stopName}: the run was still running ${String(stoppedRunMustCloseWithinMs / 1000)} s after it was stopped. A stopped run must stop its tests and close, not wait for them to end on their own.`,
+	);
 }
 
 test("a folder a test makes with plain mkdir in the temp folder is gone after the run", (t) => {
@@ -161,7 +194,7 @@ test("a run stopped with SIGINT or SIGTERM stops its tests and leaves nothing in
 		const where = machine(t);
 		let testProcess = 0;
 
-		await stoppedRun(where, (run, ready) => {
+		await stoppedRun(where, signal, (run, ready) => {
 			testProcess = ready.test;
 			process.kill(run.pid, signal);
 		});
@@ -177,7 +210,7 @@ test("a run stopped with SIGINT or SIGTERM stops its tests and leaves nothing in
 test("a run killed outright leaves its folder, and the next run deletes it", async (t) => {
 	const where = machine(t);
 
-	await stoppedRun(where, (run, ready) => {
+	await stoppedRun(where, "SIGKILL", (run, ready) => {
 		for (const pid of [run.pid, ready.runner, ready.test]) {
 			process.kill(pid, "SIGKILL");
 		}
