@@ -22,7 +22,7 @@ from gct.grounder.example import MADE_UP
 from gct.library import Library, schema
 from gct.library.helper import Helper
 from gct.providers.base import Message, TransientGenerationError
-from gct.providers.claude import NOT_SIGNED_IN, ClaudeNotSignedInError
+from gct.providers.claude import NOT_SIGNED_IN, WINDOW_NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
 
 LECTURE = [
@@ -305,7 +305,7 @@ def test_checking_an_answer_while_claude_is_signed_out_reaches_the_window_as_sig
         "check-answer", **HYDROLOGY, conversation=asked["conversation"], reply=1, answer="3"
     )[1]
 
-    assert (reply["ok"], reply["error"]) == (False, NOT_SIGNED_IN)
+    assert (reply["ok"], reply["error"]) == (False, WINDOW_NOT_SIGNED_IN)
     assert reply["error_kind"] == "claude-signed-out"
 
 

@@ -47,6 +47,7 @@ from gct.providers.active import CLAUDE
 from gct.providers.base import Generation
 from gct.providers.claude import (
     PART_MISSING,
+    WINDOW_NOT_SIGNED_IN,
     ClaudeNotInstalledError,
     ClaudeNotSignedInError,
     SignInState,
@@ -1291,7 +1292,11 @@ def _card(each: ReviewQuestion) -> Message:
 
 
 def _said(failure: Exception) -> str:
-    return PART_MISSING if isinstance(failure, ClaudeNotInstalledError) else str(failure)
+    if isinstance(failure, ClaudeNotInstalledError):
+        return PART_MISSING
+    if isinstance(failure, ClaudeNotSignedInError):
+        return WINDOW_NOT_SIGNED_IN
+    return str(failure)
 
 
 def _cannot_open(name: str) -> str:

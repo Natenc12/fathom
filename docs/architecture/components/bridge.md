@@ -55,7 +55,7 @@ its menu, and remembers where the window was.
   output, so no sign-in code or token passes through it. (`desktop/main-sign-in.ts`)
 - **Claude being signed out is a kind of failure, not only words.** The helper marks such a
   failure, and the bridge turns it into the window's own sentence with a flag the window uses to
-  offer Sign in. The helper's text, which the Terminal command shows, keeps its own words.
+  offer Sign in, whatever the helper's text says.
 
 ## Code files
 

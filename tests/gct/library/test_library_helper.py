@@ -36,6 +36,7 @@ from gct.providers import active
 from gct.providers.base import Generation, Message
 from gct.providers.claude import (
     NOT_SIGNED_IN,
+    WINDOW_NOT_SIGNED_IN,
     ClaudeError,
     ClaudeNotSignedInError,
     SignInState,
@@ -882,7 +883,9 @@ def test_signed_out_without_the_search_model_the_helper_adds_the_keyword_notice(
 
     assert code == 1
     assert failed["ok"] is False
-    assert failed["error"] == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING}"
+    assert failed["error"] == (
+        f"ERROR: no answer.\n\n{WINDOW_NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING}"
+    )
     assert out.strip() == (
         f"ERROR: no answer.\n\n{NOT_SIGNED_IN}\n\n{KEYWORD_ONLY_MISSING} To turn search by "
         "meaning on, run: uv run python -m gct.search.model"
@@ -893,12 +896,13 @@ def test_signed_out_without_the_search_model_the_helper_adds_the_keyword_notice(
 def test_signed_out_with_the_search_model_the_helper_says_only_the_sign_in_words(
     search_model, course: tuple[Path, Path], tmp_path: Path
 ):
+    """#418: the window's words name no command, and the Terminal command keeps its own."""
     failed, code, out, listed = _signed_out(course, tmp_path)
 
     assert code == 1
     assert failed["ok"] is False
-    assert failed["error"] == out.strip()
-    assert failed["error"] == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}"
+    assert failed["error"] == f"ERROR: no answer.\n\n{WINDOW_NOT_SIGNED_IN}"
+    assert out.strip() == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}"
     assert without_identity(result(listed)["classes"]) == HYDROLOGY_LISTED
 
 
@@ -931,7 +935,7 @@ def test_a_signed_out_claude_reaches_the_window_as_its_own_kind_of_failure(
 
     assert failed["ok"] is False
     assert failed["error_kind"] == "claude-signed-out"
-    assert NOT_SIGNED_IN in str(failed["error"])
+    assert WINDOW_NOT_SIGNED_IN in str(failed["error"])
 
 
 def test_any_other_failure_carries_no_kind(course: tuple[Path, Path], tmp_path: Path):

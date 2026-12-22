@@ -69,6 +69,10 @@ NOT_SIGNED_IN = (
     "Claude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, "
     "sign in with /login, then try again."
 )
+WINDOW_NOT_SIGNED_IN = (
+    "Claude is not signed in on this Mac, or its sign-in has expired. Sign in to Claude, then try "
+    "again."
+)
 NO_ANSWER = "Claude finished without writing an answer."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
