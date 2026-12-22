@@ -250,6 +250,31 @@ test("class list problem (old intent): a library that cannot list its classes sh
 	assert.deepEqual(withClass(view(withSearch), "banner").map(texts), ["Search is not ready."]);
 });
 
+test("class list refresh: when a later list fails, the classes and files stay on show, and a passing notice says why, or the banner when the tutor stopped", () => {
+	const before = run(inHydrology, { kind: "tab", tab: "files" }).workspace;
+	const onShow = (now: Workspace): string[] => [texts(only(withClass(view(now), "tree"))), ...withClass(view(now), "file-name").map(texts)];
+	assert.match(onShow(before).join(" "), /Medieval Trade.*watershed-notes\.pdf/);
+
+	const problem = run(before, { kind: "classes", view: { shown: "problem", message: "The library is busy." } });
+	assert.deepEqual(onShow(problem.workspace), onShow(before));
+	assert.equal(texts(only(withClass(view(problem.workspace), "toast"))), "The library is busy.");
+	assert.deepEqual(withClass(view(problem.workspace), "banner"), []);
+	assert.deepEqual(problem.requests.map((each) => each.call), ["hold"], "the notice never goes away");
+
+	const stopped = run(before, { kind: "classes", view: { shown: "stopped", message: "The tutor stopped." } });
+	assert.deepEqual(onShow(stopped.workspace), onShow(before));
+	assert.equal(texts(only(withClass(view(stopped.workspace), "banner"))), "The tutor stopped.");
+	assert.deepEqual(stopped.requests, []);
+});
+
+test("class list refresh: a class made while the list fails opens beside the classes already on show, and the notice says why", () => {
+	const made = run(inHydrology, { kind: "made", view: { shown: "made", name: "Soil Science", classes: { shown: "problem", message: "The library is busy." } } });
+	assert.equal(made.workspace.chosen, "Soil Science");
+	assert.deepEqual(withClass(view(made.workspace), "class-toggle").map((each) => texts(only(withClass(each, "label")))), ["Hydrology", "Medieval Trade", "Cell Biology", "Soil Science"]);
+	assert.equal(texts(only(withClass(view(made.workspace), "toast"))), "The library is busy.");
+	assert.deepEqual(made.requests.map((each) => each.call), ["hold", "listConversations"]);
+});
+
 test("header (brief): the open tab shows its name, the other tabs only have a tooltip with their shortcut", () => {
 	const ask = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Ask"));
 	const files = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Files"));
@@ -804,7 +829,10 @@ test("source reader (AS-14, whole-file Preview): Copy sends the cited words alon
 	assert.deepEqual(hintOf(run(opened, { kind: "stepPage", by: 1 }).workspace), []);
 
 	const refused = run(preview.workspace, previewed({ shown: "problem", message: "The file could not be opened in Preview." })).workspace;
-	assert.equal(refused.trouble, "The file could not be opened in Preview.");
+	assert.equal(refused.toast?.text, "The file could not be opened in Preview.");
+	assert.equal(refused.trouble, undefined, "a one-off failure left a banner that nothing takes away");
+	const helperStopped = run(preview.workspace, previewed({ shown: "stopped", message: "The tutor stopped." })).workspace;
+	assert.equal(helperStopped.trouble, "The tutor stopped.");
 	assert.deepEqual(hintOf(refused), []);
 	assert.deepEqual(hintOf(run(preview.workspace, previewed({ shown: "done" }, "groundwater-week-5.pptx")).workspace), []);
 
