@@ -50,8 +50,12 @@ QUOTES_WHY = (
     "Keep the question in quotes. Without them, a question ending in ? gets 'no matches found' "
     "from Terminal before the tutor runs."
 )
+_CODE_OR_NAME = re.compile(r"(?s:```.*?```)|`++[^`\n]++`++|__\w+__")
+_POWER = r"[\w)\]}]\*\*(?=[-\u2212]?(?:\.?\d|\())"
 _BOLD = re.compile(
-    r"\*\*(?=\S)(?P<stars>.+?)(?<=\S)\*\*|(?<!\w)__(?=\S)(?P<underscores>.+?)(?<=\S)__(?!\w)"
+    rf"{_POWER}|\*\*(?=\S)(?P<stars>(?:{_POWER}|(?!\*\*).)++(?=\*\*(?!\w))"
+    r"|[^\s*]++|(?<![A-Za-z\d)\]}]\*\*)(?:(?!\*\*).)++(?!\*\*\d))(?<=\S)\*\*"
+    r"|(?<!\w)__(?=\S)(?P<underscores>(?:(?!__).)++)(?<=\S)__(?!\w)"
 )
 
 
@@ -737,8 +741,10 @@ def _edited(text: str, edits: Sequence[tuple[int, int, str]]) -> str:
 def _printable(prose: str, numbers: dict[str, int]) -> str:
     labels = len(_LABEL_RE.findall(prose))
     unbolded: list[tuple[int, int, str]] = []
-    for found in _BOLD.finditer(prose):
-        start, end = found.span("stars" if found["stars"] is not None else "underscores")
+    for found in _BOLD.finditer(_CODE_OR_NAME.sub(lambda kept: "x" * len(kept[0]), prose)):
+        if found.lastgroup is None:
+            continue
+        start, end = found.span(found.lastgroup)
         marks = [(found.start(), start, ""), (end, found.end(), "")]
         if len(_LABEL_RE.findall(_edited(prose, [*unbolded, *marks]))) == labels:
             unbolded += marks

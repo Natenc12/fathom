@@ -297,6 +297,21 @@ test("a settled reply's entrance animation does not replay on a minute tick", { 
 	}),
 );
 
+test("code in a question and its answer keeps its lines and indentation", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const question = "What does this loop do?\nfor x in scores:\n    total += x";
+		const answer = "for x in scores:\n    if x > 1:\n        total += x\n    count += 1";
+		await page.evaluate(`__harness.answer = ${JSON.stringify(answer)}`);
+		await openHydrology(page);
+		await page.click(q("textarea[name=question]"));
+		await page.type(question);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".replies .answer .text"));
+		assert.equal(await page.evaluate<string>(`${q(".replies .question")}.innerText`), question);
+		assert.equal(await page.evaluate<string>(`${q(".replies .answer .text")}.innerText`), answer);
+	}),
+);
+
 test("Cmd-K opens the search field (the same command the native menu sends)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openChat(page, 3);
