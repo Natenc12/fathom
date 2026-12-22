@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import ctypes
+import gc
 import io
 import itertools
 import json
@@ -20,6 +21,7 @@ import sqlite3
 import statistics
 import sys
 import time
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 
@@ -733,6 +735,31 @@ def test_one_page_that_will_not_draw_does_not_cost_the_others(
     ]
     assert library.pages_without_pictures(document.id) == []
     assert library.picture_state(document.id) == "drawn"
+
+
+def test_a_deck_leaves_memory_after_each_step_of_drawing_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """python-pptx's objects refer to each other, so a deck opened for one step stays in memory,
+    with every image in it, until Python collects such loops. Collecting is off here so that only
+    the drawing itself can let the deck go."""
+    deck = write_deck(tmp_path / "recession.pptx").read_bytes()
+    real = drawing.Presentation
+    opened: list[weakref.ref] = []
+
+    def open_deck(source: io.BytesIO):
+        presentation = real(source)
+        opened.append(weakref.ref(presentation.part.package))
+        return presentation
+
+    monkeypatch.setattr(drawing, "Presentation", open_deck)
+    gc.disable()
+    try:
+        for slide in (1, 2):
+            assert len(drawing.draw_pages(deck, ".pptx", [slide]).pictures) == 1
+            assert [each() for each in opened] == [None] * slide
+    finally:
+        gc.enable()
 
 
 def test_a_page_whose_passages_cannot_be_placed_keeps_its_picture_without_a_mark(
