@@ -35,6 +35,10 @@ own. It always searches one class only.
   the answer still comes, using keyword search alone, with a notice that says so. The Terminal
   command adds the command that fetches the model; the window, which has no Terminal, does not. The
   notice is never hidden.
+- **Contractions are small words too.** Keyword search leaves out words like "what" and "is", so it
+  leaves out "what's", "don't" and "we're" whole. Split at the apostrophe, "what's" would leave an
+  "s" that matches every "river's" in the class, and "don't" a "don" and a "t". A possessive ("the
+  river's") and a name in capitals ("the WHO's") are still searched.
 - **Retrieval is always scoped to one class.** A search never sees another class's passages.
 - **A question can be limited to picked files.** When the person picks files in the message box, only
   those files' passages are ranked, so the best few come from them alone; a file from another class is
