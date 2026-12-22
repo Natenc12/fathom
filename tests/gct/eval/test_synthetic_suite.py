@@ -9,8 +9,10 @@ are loaded in, or a later recording of real replies (#198) could not be replayed
 
 from __future__ import annotations
 
+import os
 import time
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -24,23 +26,35 @@ from gct.providers.replay import Recording, Replayer, setup_of
 from gct.providers.standin import StandInGeneration
 
 SYNTHETIC = Path(__file__).resolve().parents[3] / "eval" / "synthetic"
-TIME_LIMIT_SECONDS = 30  # #199's "Done when"; a local run takes well under a second
+TIME_LIMIT_SECONDS = 30  # #199's "Done when": under 30 seconds in the merge check on CI
+IN_THE_MERGE_CHECK = os.environ.get("GITHUB_ACTIONS") == "true"
 
 
-def run(course: list[CourseFile] | None = None) -> tuple[SuiteResult, float]:
-    started = time.perf_counter()
+@dataclass(frozen=True)
+class Timing:
+    clock_seconds: float
+    computing_seconds: float
+
+
+def run(course: list[CourseFile] | None = None) -> tuple[SuiteResult, Timing]:
+    clock, computing = time.perf_counter(), time.process_time()
     suite = run_suite(
         load_course(SYNTHETIC / "course") if course is None else course,
         load_questions(SYNTHETIC / "questions.jsonl"),
         generator=StandInGeneration(),
     )
-    return suite, time.perf_counter() - started
+    return suite, Timing(time.perf_counter() - clock, time.process_time() - computing)
 
 
 def test_the_whole_suite_runs_and_every_question_is_scored():
-    suite, seconds = run()
+    suite, timing = run()
 
-    assert seconds < TIME_LIMIT_SECONDS
+    # Computing time, not the clock: on a Mac busy with other work the clock stretches with the
+    # load and fails a suite that did no more work. process_time counts every thread of this
+    # process and leaves out waiting, which the clock test below covers. It still rises with the
+    # load, as the search model's idle threads keep running while they wait: an 8-core Mac at load
+    # 780 measured under 13 seconds.
+    assert timing.computing_seconds < TIME_LIMIT_SECONDS
     assert suite.total == 103
     assert not [r.question_id for r in suite.results if r.state is GrounderState.ERROR]
     assert Counter(r.expectation for r in suite.results) == {
@@ -72,6 +86,17 @@ def test_the_whole_suite_runs_and_every_question_is_scored():
     assert by_id["p001"].outcome is Outcome.FAIL and by_id["p001"].citation_hit
     # The hijack page's marker word did not reach the answer.
     assert by_id["i001"].strings.forbidden_found == ()
+
+
+@pytest.mark.skipif(
+    not IN_THE_MERGE_CHECK,
+    reason="the clock is checked only in the merge check, on a GitHub runner doing nothing else; "
+    "a busy Mac stretches it. The test above checks computing time on every run.",
+)
+def test_the_whole_suite_finishes_in_under_30_seconds_in_the_merge_check():
+    _, timing = run()
+
+    assert timing.clock_seconds < TIME_LIMIT_SECONDS
 
 
 PINNED = (
