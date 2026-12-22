@@ -38,7 +38,8 @@ its menu, and remembers where the window was.
   Finder launch cannot give. So the app stops before its window, and its message asks for the app
   to be moved out of the worktree first.
 - **Window position is saved with a short delay.** The position is written 500 ms after the last
-  change, and a window on a display that is no longer there is brought back on screen.
+  change, and a window on a display that is no longer there is brought back on screen. A window
+  larger than the display it opens on is made to fit it.
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
 - **Claude's sign-in runs beside the helper, never through it.** The helper answers one request at a

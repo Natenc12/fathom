@@ -58,9 +58,30 @@ export function onSomeDisplay(bounds: Rectangle, displays: readonly Rectangle[])
 	});
 }
 
+function shared(bounds: Rectangle, area: Rectangle): number {
+	const width = Math.min(bounds.x + bounds.width, area.x + area.width) - Math.max(bounds.x, area.x);
+	const height = Math.min(bounds.y + bounds.height, area.y + area.height) - Math.max(bounds.y, area.y);
+	return Math.max(width, 0) * Math.max(height, 0);
+}
+
+function fittedTo(bounds: Rectangle, displays: readonly Rectangle[]): Rectangle {
+	const area = displays.reduce((most, each) => (shared(bounds, each) > shared(bounds, most) ? each : most));
+	const width = Math.min(bounds.width, area.width);
+	const height = Math.min(bounds.height, area.height);
+	if (width === bounds.width && height === bounds.height) {
+		return bounds;
+	}
+	return {
+		x: Math.min(Math.max(bounds.x, area.x), area.x + area.width - width),
+		y: Math.min(Math.max(bounds.y, area.y), area.y + area.height - height),
+		width,
+		height,
+	};
+}
+
 export function restoredState(text: string | undefined, displays: readonly Rectangle[]): WindowState | undefined {
 	const state = text === undefined ? undefined : parsedState(text);
-	return state !== undefined && onSomeDisplay(state.bounds, displays) ? state : undefined;
+	return state !== undefined && onSomeDisplay(state.bounds, displays) ? { ...state, bounds: fittedTo(state.bounds, displays) } : undefined;
 }
 
 export function stateFile(folder: string): string {
