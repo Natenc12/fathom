@@ -45,6 +45,7 @@ import type {
 	ReviewTopic,
 	MovedView,
 	PageView,
+	Part,
 	RenamedView,
 	SavedReply,
 	ShownClass,
@@ -131,6 +132,10 @@ function isUnit(value: unknown): value is Unit {
 	return value === "page" || value === "slide";
 }
 
+function partOf(value: unknown): { part?: Part } {
+	return value === "slide" || value === "notes" ? { part: value } : {};
+}
+
 function isAnswerState(value: unknown): value is AnswerState {
 	return answerStates.includes(value);
 }
@@ -202,9 +207,9 @@ function citation(found: unknown): Citation | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { number, passage_id: passageId, file, unit, page_or_slide: pageOrSlide } = found;
+	const { number, passage_id: passageId, file, unit, page_or_slide: pageOrSlide, part } = found;
 	return isWholeNumber(number) && isText(passageId) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide)
-		? { number, passageId, file, unit, pageOrSlide }
+		? { number, passageId, file, unit, pageOrSlide, ...partOf(part) }
 		: undefined;
 }
 
@@ -504,6 +509,7 @@ function sourceView(outcome: Outcome): SourceView {
 		unit,
 		page_or_slide: pageOrSlide,
 		page_count: pageCount,
+		part,
 		before,
 		marked,
 		after,
@@ -518,7 +524,7 @@ function sourceView(outcome: Outcome): SourceView {
 		isText(before) &&
 		isText(marked) &&
 		isText(after)
-		? { shown: "source", className, passageId, file, unit, pageOrSlide, pageCount, before, marked, after, picture: sourcePicture(picture) }
+		? { shown: "source", className, passageId, file, unit, pageOrSlide, pageCount, ...partOf(part), before, marked, after, picture: sourcePicture(picture) }
 		: failed(outcome);
 }
 

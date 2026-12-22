@@ -42,6 +42,12 @@ it needs and draws what comes back.
   unlike a checked or a partly answered reply.
 - **Citations must render inline.** Citations are the trust surface, so they are drawn beside the text
   they support. A non-visual check cannot prove this, so the live run is the check.
+- **Speaker notes say so wherever they are cited.** A slide's notes are not on the slide, so a
+  source that is speaker notes reads "slide N · speaker notes" in the sources list, in the copied
+  answer and in the source reader's header. The reader puts a "Speaker notes" label above the quote,
+  calls the picture "The slide these notes belong to" and says its picture carries no mark because
+  notes are not on the slide. Slide text keeps "A slide is one passage", and a passage from before
+  the library update, which the helper names no part, reads as it did (vision line 4, ruling 5).
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
 - **Elements that come and go, or move, carry a key.** The page is patched in place, matching

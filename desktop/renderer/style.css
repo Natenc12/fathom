@@ -2790,6 +2790,19 @@ mark {
 	color: var(--t1);
 }
 
+.part-label {
+	width: fit-content;
+	margin: 0 0 8px;
+	padding: 2px 6px;
+	border-radius: 4px;
+	background: var(--ac-tint);
+	color: var(--ac-text);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: normal;
+	letter-spacing: 0.02em;
+}
+
 .cited-quote {
 	margin: 0;
 	padding-left: 12px;

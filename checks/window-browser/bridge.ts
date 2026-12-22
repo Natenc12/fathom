@@ -29,10 +29,39 @@ const claudeStates: Record<string, unknown> = { ready: signedInAs, "signed-out":
 
 const heldThumbnails: (() => void)[] = [];
 const withPictures = params.get("pictures") === "1";
+const withDeck = params.get("deck") === "1";
 
 function pageSrc(file: string, page: number): string {
 	const lines = Array.from({ length: 9 }, (_, i) => `<rect x="85" y="${String(330 + i * 60)}" width="${String(i % 4 === 3 ? 420 : 680)}" height="14" rx="4" fill="#d8d8d2"/>`).join("");
 	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="850" height="1100" viewBox="0 0 850 1100"><rect width="850" height="1100" fill="#fff"/><text x="85" y="140" font-family="Georgia" font-size="40" font-weight="700" fill="#222">${file} · page ${String(page)}</text>${lines}</svg>`;
+	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+const deckFile = "Lecture 07 Groundwater.pptx";
+const deckSlides: Record<number, string[]> = {
+	1: ["Lecture 07 Groundwater", "Hydrology 210, spring term"],
+	2: [
+		"Aquifers",
+		"An aquifer is rock or sediment that holds water and lets it move.",
+		"A confined aquifer sits between two layers that water cannot pass.",
+		"An unconfined aquifer is open to the surface through the soil above it.",
+	],
+	3: ["Recharge", "Recharge is the water that crosses the water table and joins the aquifer."],
+	4: ["Wells", "A well is screened where it meets the aquifer it is meant to draw from.", "A cone of depression forms around a pumping well as the water table falls."],
+	5: ["Summary", "Recharge, storage and discharge balance over a year."],
+};
+const aquiferNotes =
+	"Ask the class which kind of aquifer the town of Edrin draws from. It is the unconfined one under the river terrace, which is why its wells fall quickly in a dry summer. The confined aquifer lies deeper, under the Marl clay, and the county keeps it in reserve for drought years. Point out on the map that the clay thins towards the north, where the two aquifers almost meet.";
+const slideWords = (slide: number): string => (deckSlides[slide] ?? []).join("\n");
+const deckSources: Record<string, { pageOrSlide: number; part?: string; before: string; marked: string; after: string }> = {
+	"p-deck-2-notes": { pageOrSlide: 2, part: "notes", before: `${slideWords(2)}\n\nSpeaker notes:\n`, marked: aquiferNotes, after: "" },
+	"p-deck-2-slide": { pageOrSlide: 2, part: "slide", before: "", marked: slideWords(2), after: `\n\nSpeaker notes:\n${aquiferNotes}` },
+	"p-deck-4-earlier": { pageOrSlide: 4, before: "", marked: `${slideWords(4)}\n\nSpeaker notes:\nBring the logger chart from the Edrin terrace well.`, after: "" },
+};
+
+function slideSrc(slide: number): string {
+	const lines = (deckSlides[slide] ?? []).map((line, i) => `<text x="60" y="${String(i === 0 ? 110 : 150 + i * 44)}" font-family="Arial" font-size="${i === 0 ? "44" : "24"}" font-weight="${i === 0 ? "700" : "400"}" fill="#202020">${line}</text>`).join("");
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="750" viewBox="0 0 1000 750"><rect width="1000" height="750" fill="#fff"/>${lines}</svg>`;
 	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
@@ -138,7 +167,31 @@ const chats: Record<string, { number: number; startedAt: string; questions: numb
 
 const cite = (n: number, file: string, page: number) => ({ number: n, passageId: `p-${file}-${String(page)}`, file, unit: "page", pageOrSlide: page });
 
+function deckReply(i: number) {
+	return {
+		question: `Question ${String(i + 1)}: Which aquifer does the town of Edrin draw from?`,
+		askedAt: iso(now - (replyCount - i) * 60_000),
+		understoodAs: null,
+		state: "GROUNDED",
+		heading: "From your files",
+		nothingMatched: false,
+		answer: "Edrin draws from the unconfined aquifer under the river terrace. [1] An unconfined aquifer is open to the surface through the soil above it. [2] Wells there are screened where they meet that aquifer. [3]",
+		citations: [
+			{ number: 1, passageId: "p-deck-2-notes", file: deckFile, unit: "slide", pageOrSlide: 2, part: "notes" },
+			{ number: 2, passageId: "p-deck-2-slide", file: deckFile, unit: "slide", pageOrSlide: 2, part: "slide" },
+			{ number: 3, passageId: "p-deck-4-earlier", file: deckFile, unit: "slide", pageOrSlide: 4 },
+		],
+		gaps: [],
+		uncheckedBecause: [],
+		answeredBy: "stand-in",
+		example: null,
+	};
+}
+
 function reply(className: string, i: number) {
+	if (withDeck) {
+		return deckReply(i);
+	}
 	const files = classes.find((each) => each.name === className)?.files ?? [];
 	const file = files[0]?.filename ?? "notes.pdf";
 	const second = files[1]?.filename ?? file;
@@ -305,6 +358,10 @@ const tutor = {
 	},
 	openSource: (className: string, passageId: string) => {
 		log("openSource", className, passageId);
+		const cited = deckSources[passageId];
+		if (cited !== undefined) {
+			return later(5, { shown: "source", className, passageId, file: deckFile, unit: "slide", pageCount: 5, ...cited, picture: withPictures ? { src: slideSrc(cited.pageOrSlide), width: 1000, height: 750, marks: [] } : null });
+		}
 		const [, file = "", page = "1"] = /^p-(.*)-(\d+)$/.exec(passageId) ?? [];
 		const text = pageText(file, Number(page)).split("\n");
 		return later(5, {
@@ -323,6 +380,9 @@ const tutor = {
 	},
 	pagePicture: (className: string, file: string, page: number) => {
 		log("pagePicture", className, file, page);
+		if (file === deckFile) {
+			return later(5, { shown: "picture", picture: { src: slideSrc(page), width: 1000, height: 750, marks: [] } });
+		}
 		return later(5, { shown: "picture", picture: { src: pageSrc(file, page), width: 850, height: 1100, marks: [] } });
 	},
 	openInPreview: (className: string, file: string, page: number) => {

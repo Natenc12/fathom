@@ -1,5 +1,7 @@
 export type Unit = "page" | "slide";
 
+export type Part = "slide" | "notes";
+
 export interface ShownFile {
 	id: string;
 	filename: string;
@@ -76,6 +78,7 @@ export interface Citation {
 	file: string;
 	unit: Unit;
 	pageOrSlide: number;
+	part?: Part;
 }
 
 export interface ExamplePart {
@@ -181,6 +184,7 @@ export type SourceView =
 			unit: Unit;
 			pageOrSlide: number;
 			pageCount: number;
+			part?: Part;
 			before: string;
 			marked: string;
 			after: string;
