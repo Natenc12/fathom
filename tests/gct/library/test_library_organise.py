@@ -117,6 +117,7 @@ def _version_5_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]
             schema.DOCUMENT_ADDED,
             schema.CONVERSATION_TITLES,
             schema.MESSAGE_FILES,
+            *schema.SLIDE_PASSAGES,
         )
         before_6.setattr(
             schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later)
@@ -213,6 +214,8 @@ def _version_6_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     try:
         connection.execute("DROP TABLE document_added")
         connection.execute("DROP TABLE message_files")
+        connection.execute("DROP TABLE notes_passages")
+        connection.execute("DROP TABLE earlier_passages")
         connection.commit()
     finally:
         connection.close()
@@ -303,6 +306,8 @@ def _version_7_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     try:
         connection.execute("DROP TABLE document_added")
         connection.execute("DROP TABLE message_files")
+        connection.execute("DROP TABLE notes_passages")
+        connection.execute("DROP TABLE earlier_passages")
         connection.commit()
     finally:
         connection.close()
@@ -378,6 +383,8 @@ def _version_8_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     try:
         connection.execute("DROP TABLE document_added")
         connection.execute("DROP TABLE message_files")
+        connection.execute("DROP TABLE notes_passages")
+        connection.execute("DROP TABLE earlier_passages")
         connection.commit()
     finally:
         connection.close()

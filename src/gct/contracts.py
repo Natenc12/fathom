@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from gct.grounder.answer import GrounderResult
     from gct.grounder.example import ExampleResult
+
+
+Part = Literal["slide", "notes"]
+SLIDE_TEXT: Part = "slide"
+SPEAKER_NOTES: Part = "notes"
 
 
 @dataclass(frozen=True)
@@ -15,6 +20,7 @@ class RetrievedChunk:
     file: str
     page_or_slide: int
     score: float
+    part: Part | None = None
 
 
 @dataclass(frozen=True)

@@ -524,6 +524,8 @@ def _without_added_dates(path: Path) -> None:
     try:
         connection.execute("DROP TABLE document_added")
         connection.execute("DROP TABLE message_files")
+        connection.execute("DROP TABLE notes_passages")
+        connection.execute("DROP TABLE earlier_passages")
         connection.commit()
     finally:
         connection.close()

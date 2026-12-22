@@ -226,15 +226,7 @@ def exchange(
         nothing_matched=not asked.retrieved,
         gaps=tuple(gaps),
         unchecked_because=tuple(reasons),
-        citations=tuple(
-            SavedCitation(
-                label=citation.label,
-                file=citation.file,
-                page_or_slide=citation.page_or_slide,
-                passage_id=citation.chunk_id,
-            )
-            for citation in cited
-        ),
+        citations=saved_citations(cited, asked.retrieved),
         answered_by=answered_by,
         understood_as=asked.understood_as,
         picked=picked,
@@ -259,15 +251,7 @@ def example_exchange(
                 nothing_matched=False,
                 gaps=(),
                 unchecked_because=(),
-                citations=tuple(
-                    SavedCitation(
-                        label=citation.label,
-                        file=citation.file,
-                        page_or_slide=citation.page_or_slide,
-                        passage_id=citation.chunk_id,
-                    )
-                    for citation in result.citations
-                ),
+                citations=saved_citations(result.citations, asked.retrieved),
                 answered_by=answered_by,
                 understood_as=asked.understood_as,
                 example=json.dumps(_payload(result)),
@@ -285,6 +269,22 @@ def example_exchange(
             raise ValueError("A failed request has nothing to save")
         case _:
             assert_never(result)
+
+
+def saved_citations(
+    cited: Sequence[Citation], retrieved: Sequence[RetrievedChunk]
+) -> tuple[SavedCitation, ...]:
+    parts = {chunk.chunk_id: chunk.part for chunk in retrieved}
+    return tuple(
+        SavedCitation(
+            label=citation.label,
+            file=citation.file,
+            page_or_slide=citation.page_or_slide,
+            passage_id=citation.chunk_id,
+            part=parts.get(citation.chunk_id),
+        )
+        for citation in cited
+    )
 
 
 def _payload(result: Worked | Practice) -> dict[str, object]:

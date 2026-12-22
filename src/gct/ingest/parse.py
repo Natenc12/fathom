@@ -54,13 +54,17 @@ class ParsedUnit:
     page_or_slide: int
 
 
+def is_slide_deck(filename: str) -> bool:
+    return Path(filename).suffix.lower() == ".pptx"
+
+
 def parse_file(path: str | Path, *, read: Read | None = None) -> list[ParsedUnit]:
     path = Path(path)
     read = read or _unread
     suffix = path.suffix.lower()
     if suffix == ".pdf":
         units = _parse_pdf(path, read)
-    elif suffix == ".pptx":
+    elif is_slide_deck(path.name):
         units = _parse_pptx(path, read)
     else:
         raise ParseError("unsupported", f"unsupported file type: {suffix or '(none)'}")
@@ -135,7 +139,26 @@ def _read_pdf(path: Path, read: Read) -> list[ParsedUnit]:
     return units
 
 
-_NOTES_MARKER = "Speaker notes:"
+NOTES_HEADING = "Speaker notes:"
+_NOTES_START = f"{NOTES_HEADING}\n"
+_NOTES_BREAK = f"\n\n{_NOTES_START}"
+
+
+def slide_text(own: str, notes: str) -> str:
+    if not notes.strip():
+        return own
+    if not own.strip():
+        return f"{_NOTES_START}{notes}"
+    return f"{own}{_NOTES_BREAK}{notes}"
+
+
+def split_slide(stored: str) -> tuple[str, str]:
+    if stored.startswith(_NOTES_START):
+        return "", stored
+    at = stored.find(_NOTES_BREAK)
+    if at < 0:
+        return stored, ""
+    return stored[:at], stored[at + 2 :]
 
 
 def _iter_shapes(shapes):
@@ -333,9 +356,7 @@ def _parse_pptx(path: Path, read: Read) -> list[ParsedUnit]:
         except Exception:
             notes = ""
 
-        if notes.strip():
-            parts = [p for p in (text, f"{_NOTES_MARKER}\n{notes}") if p.strip()]
-            text = "\n\n".join(parts)
+        text = slide_text(text, notes)
 
         read(i, len(slides))
         if text.strip():

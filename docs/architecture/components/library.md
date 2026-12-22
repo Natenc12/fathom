@@ -33,8 +33,24 @@ shape.
 - **The file name is stored once, on the document.** Stored passages carry no file name; search reads it from the document. The name travels with each search result and with each saved citation, so a citation shown on screen needs no extra lookup.
 - **A document is either fully there or not there.** Its record, pages and passages are written in one
   transaction, so a partial import never shows up in search.
-- **Versions 2 to 8 upgrade; version 1 is refused.** The upgrade chain is listed in one place, and
-  a new version needs a new step, an entry and a test.
+- **Versions 2 to 10 upgrade; version 1 is refused.** The upgrade chain is listed in one place, and
+  a new version needs a new step, an entry and a test. A step is SQL statements; the step to version
+  11 also runs one Python step in the same transaction, which cuts every slide deck again.
+- **Version 11 cuts decks again and deletes nothing.** Each slide is cut again from the text stored
+  when it was read, so no file is opened and the stored text never changes. A passage that comes out
+  the same stays as it is, with its id and its search-by-meaning vector. A changed slide gets new
+  passages, stored after its old ones whatever their position in the id, and its old passages stay,
+  marked earlier, so a saved citation or review card that points at one still opens it with the same
+  words marked.
+- **One definition of current.** Passages marked earlier are left out of both search rankings, of
+  preparing search by meaning, of picking passages for review questions and of the course map. That
+  rule is written once, in the schema module, and every one of those reads uses it. Review also
+  skips a slide that already has a question on one of its earlier passages, so it never writes a
+  near-copy of that question.
+- **A passage knows whether it is slide text or notes.** Notes passages are marked in their own
+  table. Answers, saved chats and the source reply give each slide passage's part, slide text or
+  speaker notes, and give none for a PDF page or an earlier passage. An opened notes passage is
+  marked from the first word after its heading.
 
 ## Code files
 
@@ -46,4 +62,5 @@ shape.
 - Tests: `tests/gct/library/test_library_open.py`, `tests/gct/library/test_library_upgrade.py`,
   `tests/gct/library/test_library_writes.py`, `tests/gct/library/test_library_rules.py`,
   `tests/gct/library/test_library_classes.py`, `tests/gct/library/test_library_documents.py`,
-  `tests/gct/library/test_library_document_failures.py`, `tests/gct/library/test_library_organise.py`.
+  `tests/gct/library/test_library_document_failures.py`, `tests/gct/library/test_library_organise.py`,
+  `tests/gct/library/test_library_slides.py`.

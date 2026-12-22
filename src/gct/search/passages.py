@@ -6,18 +6,26 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 from gct.contracts import RetrievedChunk
-from gct.library.store import Library, LibraryError, UnknownClassError, UnknownDocumentError
+from gct.library import schema
+from gct.library.store import (
+    Library,
+    LibraryError,
+    UnknownClassError,
+    UnknownDocumentError,
+    passage_part,
+)
 
-_CLASS_PASSAGES = """
+_CLASS_PASSAGES = f"""
     SELECT passages.stable_id, passages.text, passages.search_text, documents.id,
-        documents.filename, passages.page_or_slide, passage_vectors.vector
+        documents.filename, passages.page_or_slide, passage_vectors.vector, {schema.IS_NOTES}
     FROM passages
     JOIN documents ON documents.id = passages.document_id
     LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id
         AND passage_vectors.model = :model
         AND length(passage_vectors.vector) = :size
-    WHERE documents.class_id = :class_id
-    ORDER BY documents.filename, documents.sha256, passages.page_or_slide, passages.ordinal
+    WHERE documents.class_id = :class_id AND {schema.CURRENT}
+    ORDER BY documents.filename, documents.sha256, passages.page_or_slide, {schema.IS_NOTES},
+        passages.ordinal
 """
 
 
@@ -30,10 +38,15 @@ class ClassPassage:
     filename: str
     page_or_slide: int
     vector: bytes | None
+    notes: bool = False
 
     @property
     def page(self) -> tuple[str, int]:
         return (self.document_id, self.page_or_slide)
+
+    @property
+    def place(self) -> tuple[str, int, bool]:
+        return (self.document_id, self.page_or_slide, self.notes)
 
     def chunk(self, score: float) -> RetrievedChunk:
         return RetrievedChunk(
@@ -42,6 +55,7 @@ class ClassPassage:
             file=self.filename,
             page_or_slide=self.page_or_slide,
             score=score,
+            part=passage_part(self.filename, notes=self.notes, earlier=False),
         )
 
 
@@ -76,10 +90,17 @@ def class_passages(
         rows = connection.execute(
             _CLASS_PASSAGES, {"class_id": class_id, "model": model, "size": 4 * dimensions}
         )
-        found = [ClassPassage(*row) for row in rows]
+        found = [_class_passage(row) for row in rows]
         if document_ids is None:
             return found
         return [each for each in found if each.document_id in set(document_ids)]
+
+
+def _class_passage(row: tuple[str, str, str, str, str, int, bytes | None, int]) -> ClassPassage:
+    stable_id, text, search_text, document_id, filename, page, vector, notes = row
+    return ClassPassage(
+        stable_id, text, search_text, document_id, filename, page, vector, notes=bool(notes)
+    )
 
 
 @contextmanager

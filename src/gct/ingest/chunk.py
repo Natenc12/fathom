@@ -2,12 +2,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from gct.ingest.parse import ParsedUnit
+from gct.ingest.parse import NOTES_HEADING, ParsedUnit, split_slide
 
 CHUNK_SIZE_WORDS = 250
 CHUNK_OVERLAP_WORDS = 40
 
 assert 0 <= CHUNK_OVERLAP_WORDS < CHUNK_SIZE_WORDS, "overlap must be in [0, size)"
+
+SLIDE_TEXT_POSITION = 0
+SPEAKER_NOTES_POSITION = 1
 
 
 @dataclass(frozen=True)
@@ -62,3 +65,20 @@ def _word_windows(n_words: int, size: int, overlap: int) -> list[tuple[int, int]
         start += stride
 
     return windows
+
+
+@dataclass(frozen=True)
+class SlidePassage:
+    position: int
+    text: str
+    notes: bool
+
+
+def cut_slide(stored: str) -> list[SlidePassage]:
+    own, notes = split_slide(stored)
+    cut: list[SlidePassage] = []
+    if own.split():
+        cut.append(SlidePassage(SLIDE_TEXT_POSITION, " ".join(own.split()), notes=False))
+    if len(notes.split()) > len(NOTES_HEADING.split()):
+        cut.append(SlidePassage(SPEAKER_NOTES_POSITION, " ".join(notes.split()), notes=True))
+    return cut

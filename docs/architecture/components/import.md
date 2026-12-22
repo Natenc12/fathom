@@ -5,8 +5,9 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 ## What it does
 
 Turns a PDF or PowerPoint file into passages the search can find and the Grounder can cite. It
-reads each page or slide, splits the text into passages of a few hundred words, notes where each
-one came from, saves them to the library, and draws pictures of pages and slides for the window.
+reads each page or slide, cuts a PDF page into passages of a few hundred words and a slide into its
+own text and its speaker notes, notes where each one came from, saves them to the library, and draws
+pictures of pages and slides for the window.
 
 ## How it connects
 
@@ -20,9 +21,20 @@ one came from, saves them to the library, and draws pictures of pages and slides
 
 - **Every passage knows its file and page.** Each passage sits within one page or slide. This
   is the citation's source, so a passage that spans two pages is never made.
-- **Chunks are a few hundred words, with a short overlap.** The size is a starting value. The
-  chunking strategy is tuned against the eval, not guessed, because it is the largest quality lever
-  in retrieval.
+- **PDF passages are a few hundred words, with a short overlap.** A PDF page is cut into
+  250-word passages that overlap by 40. The size is a starting value. The chunking strategy is tuned
+  against the eval, not guessed, because it is the largest quality lever in retrieval.
+- **A slide's own text is one whole passage; its speaker notes are another.** This is vision line 4
+  and the owner's ruling 5 in #419: a slide's picture carries no mark, so the cited text must be the
+  whole slide, however long. The reader stores a slide's notes after its own text under a
+  `Speaker notes:` heading, and one function splits the stored text at that heading. A slide's own
+  lines are never blank, so the notes begin at the first blank line followed by the heading; the one
+  stored text this misreads is a slide without notes whose first line is the heading itself, which
+  reads as notes. The notes passage keeps the heading as its first words, so the model reads it as
+  notes, and it is marked as notes in the library. A slide with only notes has only the notes
+  passage. In a passage's id, the slide's own text takes position 0 and its notes position 1, so a
+  slide of 250 words or fewer without notes keeps the id it had when slides were cut every 250
+  words.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.
@@ -39,10 +51,12 @@ one came from, saves them to the library, and draws pictures of pages and slides
 ## Code files
 
 - `src/gct/library/importer.py`: the import pipeline and its refusals.
-- `src/gct/ingest/parse.py`: reads PDF and PowerPoint files, with their size limits.
-- `src/gct/ingest/chunk.py`: splits the text into passages, with the word counts.
+- `src/gct/ingest/parse.py`: reads PDF and PowerPoint files, with their size limits, and splits a
+  slide's stored text at its notes heading.
+- `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
+  its own text and its notes.
 - `src/gct/ingest/pictures.py`: draws pages and slides as images.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
-  `tests/gct/library/test_library_pictures.py`.
+  `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_slides.py`.

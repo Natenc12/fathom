@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 10
+VERSION = 11
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (
@@ -160,6 +160,25 @@ MESSAGE_FILES = """
     ) STRICT, WITHOUT ROWID
     """
 
+SLIDE_PASSAGES = (
+    """
+    CREATE TABLE notes_passages (
+        passage_id INTEGER PRIMARY KEY REFERENCES passages (id) ON DELETE CASCADE
+    ) STRICT
+    """,
+    """
+    CREATE TABLE earlier_passages (
+        passage_id INTEGER PRIMARY KEY REFERENCES passages (id) ON DELETE CASCADE
+    ) STRICT
+    """,
+)
+
+IS_NOTES = "EXISTS (SELECT 1 FROM notes_passages WHERE notes_passages.passage_id = passages.id)"
+IS_EARLIER = (
+    "EXISTS (SELECT 1 FROM earlier_passages WHERE earlier_passages.passage_id = passages.id)"
+)
+CURRENT = f"NOT {IS_EARLIER}"
+
 UPGRADES: Mapping[int, tuple[str, ...]] = {
     2: (PASSAGE_VECTORS,),
     3: CONVERSATIONS,
@@ -169,6 +188,7 @@ UPGRADES: Mapping[int, tuple[str, ...]] = {
     7: (WORKED_EXAMPLES,),
     8: (DOCUMENT_ADDED, CONVERSATION_TITLES),
     9: (MESSAGE_FILES,),
+    10: SLIDE_PASSAGES,
 }
 
 STATEMENTS = (
@@ -255,4 +275,5 @@ STATEMENTS = (
     DOCUMENT_ADDED,
     CONVERSATION_TITLES,
     MESSAGE_FILES,
+    *SLIDE_PASSAGES,
 )

@@ -19,12 +19,14 @@ from typing import BinaryIO, TextIO, assert_never
 
 from PIL import Image
 
+from gct.contracts import SLIDE_TEXT, SPEAKER_NOTES
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
 from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
+from gct.ingest.parse import NOTES_HEADING, split_slide
 from gct.library import cli, course_map, pictures
-from gct.library.ask import ask_example, example_exchange, exchange
+from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
     Document,
@@ -830,28 +832,14 @@ class Helper:
             }
             if isinstance(result, GuideHint):
                 sources = {
-                    c.label: SavedCitation(
-                        label=c.label,
-                        file=c.file,
-                        page_or_slide=c.page_or_slide,
-                        passage_id=c.chunk_id,
-                    )
-                    for c in result.citations
+                    each.label: each for each in saved_citations(result.citations, step.retrieved)
                 }
                 numbers = cli._numbers(result.hint, sources)
                 shown |= {
                     "shown": "hint",
                     "hint": cli._printable(result.hint, numbers),
                     "citations": [
-                        {
-                            "number": number,
-                            "label": label,
-                            "passage_id": sources[label].passage_id,
-                            "file": sources[label].file,
-                            "unit": cli._unit(sources[label].file),
-                            "page_or_slide": sources[label].page_or_slide,
-                        }
-                        for label, number in numbers.items()
+                        _citation(number, sources[label]) for label, number in numbers.items()
                     ],
                     "question": result.question,
                     "choices": result.choices,
@@ -1027,6 +1015,7 @@ class Helper:
                 "file": passage.filename,
                 "unit": cli._unit(passage.filename),
                 "page_or_slide": passage.page_or_slide,
+                "part": passage.part,
                 "page_count": page_count,
                 "before": page.text[:start],
                 "marked": page.text[start:end],
@@ -1297,24 +1286,35 @@ def _marked(page: str, passage: Passage) -> tuple[int, int]:
     ]
     if not found:
         raise LookupError(f"Passage {passage.id} is not among the words of its page.")
-    first = min(found, key=lambda at: abs(at - passage.ordinal * PASSAGE_STRIDE))
-    return spans[first][0], spans[first + len(wanted) - 1][1]
+    near, heading = _where_it_starts(page, passage)
+    first = min(found, key=lambda at: abs(at - near))
+    return spans[first + heading][0], spans[first + len(wanted) - 1][1]
+
+
+def _where_it_starts(page: str, passage: Passage) -> tuple[int, int]:
+    if passage.part == SPEAKER_NOTES:
+        return len(split_slide(page)[0].split()), len(NOTES_HEADING.split())
+    if passage.part == SLIDE_TEXT:
+        return 0, 0
+    return passage.ordinal * PASSAGE_STRIDE, 0
+
+
+def _citation(number: int, citation: SavedCitation) -> Message:
+    return {
+        "number": number,
+        "label": citation.label,
+        "passage_id": citation.passage_id,
+        "file": citation.file,
+        "unit": cli._unit(citation.file),
+        "page_or_slide": citation.page_or_slide,
+        "part": citation.part,
+    }
 
 
 def _citations(saved: Exchange) -> list[Message]:
     sources = {citation.label: citation for citation in saved.citations}
     numbers = cli._numbers(saved.answer or "", sources)
-    return [
-        {
-            "number": number,
-            "label": label,
-            "passage_id": sources[label].passage_id,
-            "file": sources[label].file,
-            "unit": cli._unit(sources[label].file),
-            "page_or_slide": sources[label].page_or_slide,
-        }
-        for label, number in numbers.items()
-    ]
+    return [_citation(number, sources[label]) for label, number in numbers.items()]
 
 
 def _example(saved: Exchange, numbered: list[Message]) -> Message | None:
