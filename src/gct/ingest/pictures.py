@@ -6,6 +6,7 @@ import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
+from itertools import pairwise
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -151,10 +152,22 @@ def _draw_pdf(original: bytes, pages: Sequence[int], passages: Sequence[WantedPa
     return drawn
 
 
-def _comparable_characters(text: str) -> list[tuple[str, int]]:
+def _page_characters(text_page: pdfium.PdfTextPage) -> list[str]:
+    codes = [
+        pdfium_raw.FPDFText_GetUnicode(text_page.raw, index)
+        for index in range(text_page.count_chars())
+    ]
+    characters = [chr(code) for code in codes]
+    for index, (high, low) in enumerate(pairwise(codes)):
+        if 0xD800 <= high < 0xDC00 <= low < 0xE000:
+            characters[index] = chr(0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00))
+    return characters
+
+
+def _comparable_characters(text: Sequence[str]) -> list[tuple[str, int]]:
     folded: list[tuple[str, int]] = []
     for at, character in enumerate(text):
-        if character.isspace() or not character.isprintable():
+        if character.isspace() or not character.isprintable() or character in "-\ufffd":
             continue
         for piece in unicodedata.normalize("NFKC", character).casefold():
             if not piece.isspace():
@@ -199,10 +212,7 @@ def _place_on_page(
         return {}
     text_page = page.get_textpage()
     try:
-        count = text_page.count_chars()
-        text = text_page.get_text_range(0, count)
-        if len(text) != count:
-            return {}
+        text = _page_characters(text_page)
         letters = _comparable_characters(text)
         flat = "".join(letter for letter, _ in letters)
         indexes = [index for _, index in letters]
@@ -236,7 +246,7 @@ def _to_device(
 def _boxes(
     page: pdfium.PdfPage,
     text_page: pdfium.PdfTextPage,
-    text: str,
+    text: Sequence[str],
     span: tuple[int, int],
     width: int,
     height: int,
