@@ -11,8 +11,6 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pptx import Presentation
-from pypdf import PdfReader
 from pypdf.errors import DependencyError
 
 from gct.ingest.parse import ParsedUnit, ParseError, Read, parse_file
@@ -79,7 +77,6 @@ class _Kind:
     max_units: int
     split: str
     too_long: str
-    count: Callable[[Path], int]
 
 
 _KINDS = {
@@ -91,7 +88,6 @@ _KINDS = {
         too_long="{name} has a page too detailed for the tutor to read: it unpacks to more than "
         "16 MB. Make a fresh copy with File > Print > Save as PDF, or split off the pages you "
         "need, and import that.",
-        count=lambda path: len(PdfReader(path).pages),
     ),
     ".pptx": _Kind(
         noun="PowerPoint file",
@@ -101,7 +97,6 @@ _KINDS = {
         too_long="{name} is too big for the tutor once unpacked: the limits are 1 GB in all, "
         "512 MB for any one picture or video, and 10,000 slides, pictures and other pieces. "
         "Remove large videos or pictures, or split the deck, and import it again.",
-        count=lambda path: len(Presentation(str(path)).slides),
     ),
 }
 
@@ -172,14 +167,7 @@ def _import(
         snapshot = Path(folder) / name
         snapshot.write_bytes(original)
         with _installed(name):
-            units = _parse(snapshot, kind, read)
-            count = kind.count(snapshot)
-    if count > kind.max_units:
-        raise _Refusal(
-            RefusalReason.TOO_MANY_PAGES,
-            f"{name} has {_units(count, kind.unit)}, and the tutor takes up to "
-            f"{_units(kind.max_units, kind.unit)} per file. {kind.split}",
-        )
+            count, units = _parse(snapshot, kind, read)
     try:
         free = _free_name(library, class_id, name)
         saved = library.save_document(class_id, free, original, count, units)
@@ -293,13 +281,28 @@ def _installed(name: str) -> Iterator[None]:
         ) from exc
 
 
-def _parse(snapshot: Path, kind: _Kind, read: Read | None) -> list[ParsedUnit]:
+def _parse(snapshot: Path, kind: _Kind, read: Read | None) -> tuple[int, list[ParsedUnit]]:
     name = snapshot.name
+    count = 0
+
+    def read_within_limit(number: int, total: int) -> None:
+        nonlocal count
+        count = total
+        if total > kind.max_units:
+            raise _Refusal(
+                RefusalReason.TOO_MANY_PAGES,
+                f"{name} has {_units(total, kind.unit)}, and the tutor takes up to "
+                f"{_units(kind.max_units, kind.unit)} per file. {kind.split}",
+            )
+        if read is not None:
+            read(number, total)
+
     try:
-        return parse_file(snapshot, read=read)
+        units = parse_file(snapshot, read=read_within_limit)
     except ParseError as exc:
         reason = RefusalReason(exc.reason)
         raise _Refusal(reason, _parse_message(reason, name, kind)) from exc
+    return count, units
 
 
 def _parse_message(reason: RefusalReason, name: str, kind: _Kind) -> str:

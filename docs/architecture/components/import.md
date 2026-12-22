@@ -39,8 +39,9 @@ pictures of pages and slides for the window.
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
-  cap: the ceiling refuses oversize input before any work is done. The exact numbers have been revised
-  since the first design; the principle stands.
+  cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
+  it is read, and its number of pages or slides as soon as the first one has been read. The exact
+  numbers have been revised since the first design; the principle stands.
 - **Slow parsing never runs on the window's path.** Parsing runs in the helper, so the window stays
   responsive.
 - **A deck leaves memory after each step of drawing.** Pictures are drawn twelve pages at a time, and

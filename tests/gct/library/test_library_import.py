@@ -6,6 +6,7 @@ each refusal test starts from a library that already holds one document and chec
 
 from __future__ import annotations
 
+import dataclasses
 import errno
 import io
 import os
@@ -457,6 +458,60 @@ def test_a_file_that_cannot_be_used_is_refused_and_changes_nothing(
     assert library.check() == []
 
 
+@pytest.mark.parametrize(("name", "write"), [("Cells.pdf", write_pdf), ("Week 3.pptx", write_pptx)])
+def test_a_file_over_the_page_limit_is_refused_without_being_read_through(
+    library, biology, files, monkeypatch, name, write
+):
+    import gct.library.importer as importer
+
+    kind = importer._KINDS[Path(name).suffix]
+    monkeypatch.setitem(importer._KINDS, Path(name).suffix, dataclasses.replace(kind, max_units=2))
+    parsed: list[int] = []
+    shown: list[int] = []
+
+    def watched(path, *, read):
+        def each(number, total):
+            parsed.append(number)
+            read(number, total)
+
+        return parse.parse_file(path, read=each)
+
+    monkeypatch.setattr(importer, "parse_file", watched)
+
+    def import_pages(count):
+        path = write(files / name, [f"Osmosis {n}" for n in range(count)])
+        return import_file(library, biology, path, read=lambda number, _total: shown.append(number))
+
+    refused = import_pages(3)
+
+    assert isinstance(refused, Refused)
+    assert refused.reason is RefusalReason.TOO_MANY_PAGES
+    assert (parsed, shown) == ([1], [])
+    assert library.list_documents(biology) == []
+
+    assert isinstance(import_pages(2), Imported)
+    assert shown == [1, 2]
+
+
+@pytest.mark.parametrize(("name", "write"), [("Cells.pdf", write_pdf), ("Week 3.pptx", write_pptx)])
+def test_the_working_copy_is_not_opened_again_to_count_its_pages(
+    library, biology, files, monkeypatch, name, write
+):
+    import gct.library.importer as importer
+
+    def read_then_remove(path, *, read):
+        units = parse.parse_file(path, read=read)
+        path.unlink()
+        return units
+
+    monkeypatch.setattr(importer, "parse_file", read_then_remove)
+
+    result = import_file(library, biology, write(files / name, [None, "Osmosis", None]))
+
+    assert isinstance(result, Imported)
+    assert result.document.page_count == 3
+
+
 def test_an_unreadable_file_is_refused(library, biology, files, library_with_a_document):
     if os.geteuid() == 0:
         pytest.skip("root can read any file")
@@ -550,7 +605,12 @@ def test_text_that_cannot_be_stored_is_a_plain_refusal(library, biology, files, 
 
     path = write_pdf(files / "Garbled.pdf", ["Mitochondria make ATP"])
     garbled = [parse.ParsedUnit(text="broken \ud800 font", file="Garbled.pdf", page_or_slide=1)]
-    monkeypatch.setattr(importer, "parse_file", lambda _path, read=None: garbled)
+
+    def garbled_file(_path, *, read):
+        read(1, 1)
+        return garbled
+
+    monkeypatch.setattr(importer, "parse_file", garbled_file)
 
     result = import_file(library, biology, path)
 
