@@ -365,10 +365,10 @@ function header(now: Workspace): Node {
 	const actions = h(
 		"div",
 		{ class: "head-actions" },
-		chosen !== undefined && iconButton("compose", "New chat  ⌘N", { kind: "fresh" }, { "aria-label": "New chat", ...(askingIn(now, chosen) ? { disabled: "" } : {}) }),
+		keyedIf("new-chat", chosen !== undefined && iconButton("compose", "New chat  ⌘N", { kind: "fresh" }, { "aria-label": "New chat", ...(askingIn(now, chosen) ? { disabled: "" } : {}) })),
 		iconButton("sidebar", "Show or hide sidebar", { kind: "sidebar" }, { "aria-pressed": String(now.sidebar) }),
 	);
-	return h("header", { class: "head" }, crumb, tabBar, actions);
+	return h("header", { class: "head" }, crumb, keyedIf("tabs", tabBar), actions);
 }
 
 function preview(now: Workspace, className: string, citation: Citation): Node {
@@ -863,7 +863,7 @@ function composer(now: Workspace, className: string): Node {
 			{ class: "composer" },
 			h("div", { class: "box" }, aims, keyed("field", h("div", { class: "field" }, field, listening && hearing, !listening && suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")))), heard, keyed("box-row", h("div", { class: "box-row" }, h("div", { class: "lead" }, plus, mode), h("div", { class: "actions" }, mic, send)))),
 		),
-		{ keys: listening ? { Escape: { message: { kind: "unlisten" } } } : adding !== undefined ? { Escape: { message: { kind: "adding", open: undefined } } } : {}, submit: (fields) => ({ kind: "send", question: fields["question"] ?? "" }) },
+		{ keys: listening ? { Escape: { message: { kind: "unlisten" } } } : adding !== undefined ? { Escape: { message: { kind: "adding", open: undefined } } } : now.modes ? { Escape: { message: { kind: "modes", open: false } } } : {}, submit: (fields) => ({ kind: "send", question: fields["question"] ?? "" }) },
 	);
 }
 
@@ -1017,7 +1017,7 @@ function conversation(now: Workspace, className: string): Node {
 						"div",
 						{ class: "empty" },
 						h("span", { class: "empty-mark classed", style: `--swatch: ${colourOf(className)}`, "aria-hidden": "true" }),
-						h("h2", {}, className),
+						h("h2", noFiles(now, className) ? { tabindex: "-1" } : {}, className),
 						h("p", { class: "summary" }, adding ? (now.stopping ? "Stopping…" : "Adding files…") : holding(filesOf(now, className))),
 						adding && h("p", { class: "empty-lead" }, "Once this finishes, you can ask about what was added. The Files tab shows how far it is."),
 						bare && h("p", { class: "empty-lead" }, "Add the PDF and PowerPoint files for this class. Fathom answers only from them."),
@@ -1618,11 +1618,11 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 				{ class: "r-top" },
 				pips(session),
 				h("span", { class: "r-count" }, `${String(session.at + 1)} of ${String(session.total)}`),
-				iconButton("close", "End review  Esc", { kind: "review", message: { kind: "end" } }, { "aria-label": "End review", ...(busy(session) ? { disabled: "" } : {}) }),
+				iconButton("close", now.reading === undefined ? "End review  Esc" : "End review", { kind: "review", message: { kind: "end" } }, { "aria-label": "End review", ...(busy(session) ? { disabled: "" } : {}) }),
 			),
 			questionCard(session),
 		),
-		{ keys: { Escape: { message: { kind: "review", message: { kind: "end" } } } } },
+		{ keys: { Escape: { message: now.reading === undefined ? { kind: "review", message: { kind: "end" } } : { kind: "back" } } } },
 	);
 }
 

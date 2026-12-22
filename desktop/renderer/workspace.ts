@@ -1619,7 +1619,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "sidebar":
 			return { workspace: { ...now, sidebar: !now.sidebar } };
 		case "making":
-			return { workspace: { ...now, making: message.open, palette: undefined, refusedName: undefined, sidebar: message.open ? true : now.sidebar } };
+			return { workspace: { ...now, making: message.open, palette: undefined, menu: undefined, refusedName: undefined, sidebar: message.open ? true : now.sidebar } };
 		case "make": {
 			const name = message.name.trim();
 			const cleared = { ...now, refusedName: undefined };
