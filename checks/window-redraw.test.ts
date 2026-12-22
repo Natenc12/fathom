@@ -153,11 +153,20 @@ async function pressWhileUpdating(page: WindowPage, selector: string, between: (
 	return under;
 }
 
+const stopAdding = byText(".files-head .quiet-button", "Stop adding");
+const stopsOnFiles = "[...document.querySelectorAll('.files-screen button')].filter((b) => /^Stop/.test(b.getAttribute('aria-label') ?? b.textContent.trim())).length";
+const boxOf = (selector: string): string => `JSON.stringify((${selector}).getBoundingClientRect())`;
+const readingCard = (file: string): string => `[...document.querySelectorAll('.file-card.loading')].some((c) => c.getAttribute('aria-label').startsWith(${JSON.stringify(`${file}: Reading`)}))`;
+const finishFileThenWaitFor = (page: WindowPage, expression: string) => async (): Promise<void> => {
+	await page.evaluate("__harness.finishFileAfterNextPage = true");
+	await page.waitFor(expression);
+};
+
 test("a press on Undo or Stop lands when updates arrive between press and release", { skip }, async (t: TestContext) => {
 	await withWindow(t, "set=big", async (page) => {
 		await startImport(page);
 		await openFiles(page);
-		const under = await pressWhileUpdating(page, "[...document.querySelectorAll('.file-card.loading .stop')][0]", () => page.tick().then(() => undefined));
+		const under = await pressWhileUpdating(page, stopAdding, () => page.tick().then(() => undefined));
 		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1, `the Stop press reached the bridge exactly once (pressed on: ${under})`);
 		await page.waitFor("document.body.textContent.includes('Stopped.')");
 		await stopImport(page);
@@ -175,6 +184,49 @@ test("a press on Undo or Stop lands when updates arrive between press and releas
 		await pressWhileUpdating(page, q(".toast-undo"), () => page.tick().then(() => undefined));
 		assert.equal(await page.evaluate<number>(cellBiologyRows), rowsBefore, "the Undo press restored the deleted chat");
 		await stopImport(page);
+	});
+});
+
+test("Stop adding keeps its place while files finish, so a Stop held across a file's end stops the import (goal: a Stop press always stops the import)", { skip }, async (t: TestContext) => {
+	await withWindow(t, "set=big", async (page) => {
+		await startImport(page);
+		await page.waitFor(stopAdding);
+		await page.evaluate(`window.__stopAtStart = ${stopAdding}`);
+		const under = await pressWhileUpdating(page, stopAdding, finishFileThenWaitFor(page, readingCard("new-b.pdf")));
+		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1, `the Stop held while new-a.pdf finished reached the bridge exactly once (pressed on: ${under})`);
+		await page.waitFor("document.body.textContent.includes('Stopped.')");
+		assert.equal(await page.evaluate<string>(`${q(".files-head .note")}.textContent`), "Stopped. 1 of 2 files added.", "new-a.pdf was added, new-b.pdf was stopped and new-c.pdf never started");
+	});
+	await withWindow(t, "set=big", async (page) => {
+		await startImport(page);
+		await page.waitFor(stopAdding);
+		await page.evaluate(`window.__stopAtStart = ${stopAdding}`);
+		const boxAtStart = await page.evaluate<string>(boxOf(stopAdding));
+		for (const [finishing, next] of [["new-a.pdf", "new-b.pdf"], ["new-b.pdf", "new-c.pdf"]] as const) {
+			await finishFileThenWaitFor(page, readingCard(next))();
+			const seen = await page.evaluate<{ same: boolean; box: string; stops: number }>(`({ same: ${stopAdding} === window.__stopAtStart, box: ${boxOf(stopAdding)}, stops: ${stopsOnFiles} })`);
+			assert.deepEqual(seen, { same: true, box: boxAtStart, stops: 1 }, `after ${finishing} finished, the one Stop is the element and place it was when the import started`);
+		}
+		const chooserAsks = "__harness.calls.filter((c) => c.call === 'chooseFiles').length";
+		assert.equal(await page.evaluate<number>(chooserAsks), 1);
+		await pressWhileUpdating(page, stopAdding, finishFileThenWaitFor(page, "document.body.textContent.includes('3 of 3 files added.')"));
+		assert.equal(await page.evaluate<number>(chooserAsks), 1, "a Stop held while the import ended did not become a click on Add files, which opens the file chooser");
+		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 0);
+		assert.equal(await page.evaluate<boolean>(`${byText(".files-head .quiet-button", "Add files")}.disabled`), false, "Add files is back once the import ended");
+	});
+	await withWindow(t, "set=small", async (page) => {
+		await page.evaluate("__harness.refuseQuestions = true; __harness.chosen = ['/fictional/new-a.pdf', '/fictional/new-b.pdf', '/fictional/new-c.pdf']");
+		await openHydrology(page);
+		await page.click(q("textarea[name=question]"));
+		await page.type("Who first described the water cycle");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(byText(".cover-button", "Add files that cover it"));
+		await page.click(byText(".cover-button", "Add files that cover it"));
+		await page.waitFor("__harness.progressSent >= 1");
+		const askStop = byText(".import-here .quiet-button", "Stop adding");
+		const under = await pressWhileUpdating(page, askStop, finishFileThenWaitFor(page, "document.body.textContent.includes('Adding files: 1 of 3 read')"));
+		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1, `the Stop adding under the unanswered question, held while new-a.pdf finished, reached the bridge exactly once (pressed on: ${under})`);
+		await page.waitFor("document.body.textContent.includes('Stopped. 1 of 2 files added.')");
 	});
 });
 
