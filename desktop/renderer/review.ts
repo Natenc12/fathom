@@ -21,7 +21,6 @@ export interface QuizTopic {
 export type ReviewPhase = "starting" | "asking" | "checking" | "graded" | "writing" | "done" | "failed";
 
 export interface ReviewSession {
-	where: "tab" | "chat";
 	className: string;
 	topic: QuizTopic | undefined;
 	ticket: number;
@@ -55,7 +54,7 @@ export const noReview: ReviewState = {
 
 export type ReviewMessage =
 	| { kind: "overview"; view: ReviewOverviewView }
-	| { kind: "begin"; className: string; where: "tab" | "chat"; topic?: QuizTopic }
+	| { kind: "begin"; className: string; topic?: QuizTopic }
 	| { kind: "started"; ticket: number; view: ReviewStartView }
 	| { kind: "typed"; answer: string }
 	| { kind: "answer"; answer: string | null }
@@ -138,7 +137,6 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			}
 			const ticket = now.ticket + 1;
 			const started: ReviewSession = {
-				where: message.where,
 				className: message.className,
 				topic: message.topic,
 				ticket,

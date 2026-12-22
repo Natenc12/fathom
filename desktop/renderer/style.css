@@ -1434,6 +1434,11 @@ kbd {
 	color: var(--ac-text);
 }
 
+.mode-menu .menu-item[aria-checked="true"] .tile {
+	background: var(--s2);
+	color: var(--t2);
+}
+
 .menu-item .label {
 	flex: 1;
 	white-space: normal;
@@ -3652,10 +3657,6 @@ button.page-tile:hover {
 
 .done .q-actions {
 	margin-top: 14px;
-}
-
-.quiz {
-	margin: 12px 0;
 }
 
 .due-today {
