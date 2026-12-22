@@ -103,7 +103,6 @@ export interface SavedReply {
 	citations: Citation[];
 	gaps: string[];
 	uncheckedBecause: string[];
-	answeredBy: string;
 	example: ExampleBody | null;
 	pickedFiles?: string[];
 }
@@ -145,7 +144,6 @@ export interface GuideHint {
 	citations: Citation[];
 	question: string;
 	choices: string[];
-	answeredBy: string;
 }
 
 export type GuideView =

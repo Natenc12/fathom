@@ -245,7 +245,6 @@ function savedReply(found: unknown): SavedReply | undefined {
 		heading,
 		nothing_matched: nothingMatched,
 		answer,
-		answered_by: answeredBy,
 	} = found;
 	const citations = shownList(found["citations"], citation);
 	const gaps = texts(found["gaps"]);
@@ -264,8 +263,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		citations === undefined ||
 		gaps === undefined ||
 		uncheckedBecause === undefined ||
-		pickedFiles === undefined ||
-		!isText(answeredBy)
+		pickedFiles === undefined
 	) {
 		return undefined;
 	}
@@ -280,7 +278,6 @@ function savedReply(found: unknown): SavedReply | undefined {
 		citations,
 		gaps,
 		uncheckedBecause,
-		answeredBy,
 		example,
 		...(pickedFiles.length === 0 ? {} : { pickedFiles }),
 	};
@@ -406,20 +403,19 @@ function guideView(outcome: Outcome): GuideView {
 		const reasons = texts(result["unchecked_because"]);
 		return reasons === undefined ? failed(outcome) : { shown, className, notice, reasons };
 	}
-	const { hint, question, answered_by: answeredBy } = result;
+	const { hint, question } = result;
 	const citations = shownList(result["citations"], citation);
 	const choices = texts(result["choices"]);
 	if (
 		shown !== "hint" ||
 		!isText(hint) ||
 		!isText(question) ||
-		!isText(answeredBy) ||
 		citations === undefined ||
 		choices === undefined
 	) {
 		return failed(outcome);
 	}
-	return { shown, className, notice, hint, citations, question, choices, answeredBy };
+	return { shown, className, notice, hint, citations, question, choices };
 }
 
 function askView(outcome: Outcome): AskView {
