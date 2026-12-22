@@ -12,6 +12,7 @@ from gct.library.store import (
     LibraryError,
     UnknownClassError,
     UnknownDocumentError,
+    _cause,
     passage_part,
 )
 
@@ -105,7 +106,7 @@ def _class_passage(row: tuple[str, str, str, str, str, int, bytes | None, int]) 
 
 @contextmanager
 def _snapshot(library: Library) -> Iterator[sqlite3.Connection]:
-    failure = "The class could not be searched; try again, and run a check if it keeps happening."
+    failure = "The class could not be searched"
     try:
         connection = sqlite3.connect(
             library.path.absolute().as_uri() + "?mode=rw",
@@ -114,12 +115,12 @@ def _snapshot(library: Library) -> Iterator[sqlite3.Connection]:
             isolation_level=None,
         )
     except sqlite3.Error as exc:
-        raise LibraryError(failure) from exc
+        raise LibraryError(f"{failure}: {_cause(exc)}.") from exc
     try:
         connection.execute("PRAGMA query_only = ON")
         connection.execute("BEGIN")
         yield connection
     except sqlite3.Error as exc:
-        raise LibraryError(failure) from exc
+        raise LibraryError(f"{failure}: {_cause(exc)}.") from exc
     finally:
         connection.close()

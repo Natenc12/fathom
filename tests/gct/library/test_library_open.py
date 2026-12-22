@@ -4,8 +4,8 @@ this version's library is refused with a clear error and left exactly as it was 
 A file is never reset or rewritten to make it fit. An older version is brought forward only by
 the upgrade steps in `schema.UPGRADES` (test_library_upgrade.py); with none written yet, an older
 version is refused here like any other mismatch. The realistic failures are a file that is not a
-library (a PDF renamed `.sqlite3`, another app's database), one made by a newer tutor, and one
-whose tables are not the expected ones.
+library (a PDF renamed `.sqlite3`, another app's database), one made by a newer tutor, one whose
+tables are not the expected ones, and a library cut short by a copy or a sync that did not finish.
 """
 
 from __future__ import annotations
@@ -82,6 +82,33 @@ def test_a_pdf_renamed_as_a_library_is_refused_and_left_untouched(library_path: 
     error = _refuses_untouched(library_path, NotALibraryError)
 
     assert "not a class library" in str(error)
+
+
+def test_a_library_cut_short_is_called_damaged_and_left_untouched(library_path: Path):
+    with Library(library_path) as library:
+        library.create_class("Hydrology")
+    library_path.write_bytes(library_path.read_bytes()[:-4096])
+
+    error = _refuses_untouched(library_path, LibraryError)
+
+    assert not isinstance(error, NotALibraryError)
+    assert str(error) == (
+        f"Could not open {library_path}: the library file is damaged; restore it from a backup."
+    )
+
+
+def test_a_library_whose_tables_cannot_be_read_is_called_damaged_and_left_untouched(
+    library_path: Path, damage
+):
+    """The stamp still reads here; the comparison of the tables is what meets the damage."""
+    Library(library_path).close()
+    damage(library_path, "passages_fts_config")
+
+    error = _refuses_untouched(library_path, LibraryError)
+
+    assert str(error) == (
+        f"Could not open {library_path}: the library file is damaged; restore it from a backup."
+    )
 
 
 def test_another_apps_database_is_refused_and_left_untouched(library_path: Path):
@@ -233,8 +260,9 @@ def test_a_closed_library_cannot_be_used(library_path: Path):
 
     library.close()
 
-    with pytest.raises(sqlite3.ProgrammingError):
-        library.list_classes()
+    for use in (library.list_classes, library.check):
+        with pytest.raises(sqlite3.ProgrammingError):
+            use()
 
 
 def _everything(folder: Path) -> list[str]:

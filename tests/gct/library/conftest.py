@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -82,6 +82,24 @@ def _add_document(
             )
     connection.execute("COMMIT")
     return document_id
+
+
+@pytest.fixture
+def damage() -> Callable[[Path, str], None]:
+    """Overwrite the first page of one table in a library file, as a failing disk would."""
+
+    def overwrite(path: Path, table: str) -> None:
+        connection = sqlite3.connect(path)
+        size = connection.execute("PRAGMA page_size").fetchone()[0]
+        page = connection.execute(
+            "SELECT rootpage FROM sqlite_schema WHERE type = 'table' AND name = ?", (table,)
+        ).fetchone()[0]
+        connection.close()
+        with path.open("r+b") as file:
+            file.seek((page - 1) * size)
+            file.write(b"\xff" * size)
+
+    return overwrite
 
 
 @pytest.fixture

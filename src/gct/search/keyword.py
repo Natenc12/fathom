@@ -71,7 +71,8 @@ def rank(
         counts = [_occurrences(index, number) for number in range(len(words))]
     except sqlite3.Error as exc:
         raise LibraryError(
-            "The class could not be searched; try again, and run a check if it keeps happening."
+            "The class could not be searched; try again, and if it keeps happening, quit and open "
+            "the app again."
         ) from exc
     finally:
         index.close()

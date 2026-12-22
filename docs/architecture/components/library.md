@@ -22,7 +22,9 @@ shape.
 
 - **Refuse what it cannot read, and say what to do.** A file from a newer app is refused with a
   message to update the app. A file older than any known upgrade step is refused with a message to
-  create a new library and import the files again. Nothing is changed in either case.
+  create a new library and import the files again. When SQLite says the file is damaged, for example
+  because a copy was cut short, the message says so and says to restore it from a backup. Nothing is
+  changed in any of these cases.
 - **Upgrades are all or nothing, and copied first.** Each step runs in one transaction, so a failing
   step undoes the earlier steps too. The file is copied before any step runs, and the copy is never
   overwritten.

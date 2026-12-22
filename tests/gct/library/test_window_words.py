@@ -2,13 +2,15 @@
 
 The window has no Terminal. Each request below meets one of the refusals or notices the helper can
 send it, the ones that named a command before included, and every error, notice and file message
-in what comes back is read for a command to type.
+in what comes back is read for a command to type, or for a check of the library, which only the
+Terminal can run.
 """
 
 from __future__ import annotations
 
 import itertools
 import json
+import sqlite3
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -27,8 +29,9 @@ from gct.providers.claude import (
     ClaudeNotSignedInError,
 )
 from gct.providers.standin import StandInGeneration
+from gct.search import keyword
 
-COMMAND_MARKS = ("uv ", "Terminal", "/login", "python -m", "`")
+COMMAND_MARKS = ("uv ", "Terminal", "/login", "python -m", "`", "run a check")
 LECTURE = [
     "Lecture 4: Worked example, sediment loss",
     "Problem: The Kell Reservoir holds 40 million cubic metres and loses 0.5 percent of its",
@@ -95,6 +98,10 @@ class Window:
         return reply
 
 
+def unread(*_: object) -> dict[int, int]:
+    raise sqlite3.OperationalError("disk I/O error")
+
+
 def _words(found: object) -> list[str]:
     if isinstance(found, list):
         return [said for each in found for said in _words(each)]
@@ -109,7 +116,7 @@ def _words(found: object) -> list[str]:
 
 
 def test_no_error_or_notice_the_helper_sends_the_window_names_a_command(
-    tmp_path: Path, no_search_model, monkeypatch
+    tmp_path: Path, no_search_model, monkeypatch, damage
 ):
     import pypdf._encryption as encryption
     from pypdf._crypt_providers import _fallback
@@ -188,6 +195,13 @@ def test_no_error_or_notice_the_helper_sends_the_window_names_a_command(
         window("SDK missing, review", "review-start", **HYDROLOGY),
     ]
 
+    window.model = StandInGeneration
+    with monkeypatch.context() as patched:
+        patched.setattr(keyword, "_occurrences", unread)
+        refused.append(window("search failed", "ask", **HYDROLOGY, question=QUESTION))
+    damage(tmp_path / "library.sqlite3", "passages")
+    refused.append(window("library damaged", "ask", **HYDROLOGY, question=QUESTION))
+
     assert [reply["ok"] for reply in refused] == [False] * len(refused)
     assert [reply["ok"] for reply in noticed] == [True] * len(noticed)
     assert all(isinstance(reply["result"], dict) and reply["result"]["notice"] for reply in noticed)
@@ -200,6 +214,10 @@ def test_no_error_or_notice_the_helper_sends_the_window_names_a_command(
         if any(mark in said for mark in COMMAND_MARKS)
     }
     assert named == {}
+    assert window.heard["library damaged"] == [
+        "ERROR: no answer.\n\nThe class could not be searched: the library file is damaged; "
+        "restore it from a backup."
+    ]
 
 
 @pytest.fixture(autouse=True)

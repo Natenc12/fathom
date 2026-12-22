@@ -321,7 +321,13 @@ def _expected_shape(statements: tuple[str, ...]) -> Shape:
         connection.close()
 
 
+def _is_damaged(exc: sqlite3.Error) -> bool:
+    return getattr(exc, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_CORRUPT
+
+
 def _cause(exc: sqlite3.Error) -> str:
+    if _is_damaged(exc):
+        return "the library file is damaged; restore it from a backup"
     text = str(exc).lower()
     if "locked" in text or "busy" in text:
         return "another window is using the library; close it and try again"
@@ -329,7 +335,7 @@ def _cause(exc: sqlite3.Error) -> str:
         return "the library file is read-only; make it writable and try again"
     if "disk is full" in text:
         return "the disk is full; free some space and try again"
-    return "something went wrong; try again, and run a check if it keeps happening"
+    return "something went wrong; try again, and if it keeps happening, quit and open the app again"
 
 
 def _os_cause(exc: OSError) -> str:
@@ -548,10 +554,12 @@ class Library:
     def _prepare(self) -> None:
         try:
             stamp = self._stamp()
-        except sqlite3.OperationalError as exc:
-            raise LibraryError(f"Could not open {self.path}: {_cause(exc)}.") from exc
         except sqlite3.DatabaseError as exc:
-            raise NotALibraryError(f"{self.path} is not a class library; choose another.") from exc
+            if exc.sqlite_errorcode == sqlite3.SQLITE_NOTADB:
+                raise NotALibraryError(
+                    f"{self.path} is not a class library; choose another."
+                ) from exc
+            raise LibraryError(f"Could not open {self.path}: {_cause(exc)}.") from exc
         if stamp == (0, 0, True):
             with self._transaction(f"Could not create a library at {self.path}"):
                 stamp = self._stamp()
@@ -574,7 +582,9 @@ class Library:
         ):
             self._upgrade(version)
             return
-        if version != schema.VERSION or not self._has_expected_shape():
+        with self._reading(f"Could not open {self.path}"):
+            expected = version == schema.VERSION and self._has_expected_shape()
+        if not expected:
             raise OutdatedLibraryError(
                 f"{self.path} was made by an earlier build of the tutor and cannot be opened; "
                 "create a new library and import your course files again."
@@ -656,9 +666,10 @@ class Library:
         return created
 
     def list_classes(self) -> list[LibraryClass]:
-        rows = self._connection.execute(
-            "SELECT id, name FROM classes ORDER BY name COLLATE NOCASE, name, id"
-        )
+        with self._reading("The classes could not be listed"):
+            rows = self._connection.execute(
+                "SELECT id, name FROM classes ORDER BY name COLLATE NOCASE, name, id"
+            ).fetchall()
         return [LibraryClass(id=row[0], name=row[1]) for row in rows]
 
     def rename_class(self, class_id: str, name: str) -> LibraryClass:
@@ -682,6 +693,8 @@ class Library:
     def _reading(self, failure: str) -> Iterator[None]:
         try:
             yield
+        except sqlite3.ProgrammingError:
+            raise
         except sqlite3.Error as exc:
             raise LibraryError(f"{failure}: {_cause(exc)}.") from exc
 
@@ -1582,16 +1595,13 @@ class Library:
         return overviews
 
     def check(self) -> list[str]:
+        problems: list[str] = []
         try:
-            problems = [
-                f"SQLite integrity check: {row[0]}"
-                for row in self._connection.execute("PRAGMA integrity_check")
-                if row[0] != "ok"
-            ]
-            problems += [
-                f"A row in {table} points at a {parent} row that does not exist."
-                for table, _, parent, _ in self._connection.execute("PRAGMA foreign_key_check")
-            ]
+            for (found,) in self._connection.execute("PRAGMA integrity_check"):
+                if found != "ok":
+                    problems.append(f"SQLite integrity check: {found}")
+            for table, _, parent, _ in self._connection.execute("PRAGMA foreign_key_check"):
+                problems.append(f"A row in {table} points at a {parent} row that does not exist.")
             try:
                 self._connection.execute(
                     "INSERT INTO passages_fts (passages_fts, rank) VALUES ('integrity-check', 1)"
@@ -1602,4 +1612,8 @@ class Library:
                 problems.append("The keyword-search index does not match the passages.")
         except sqlite3.OperationalError as exc:
             raise LibraryError(f"The check could not run: {_cause(exc)}.") from exc
+        except sqlite3.DatabaseError as exc:
+            if not _is_damaged(exc):
+                raise
+            problems.append(f"The check stopped early: {_cause(exc)}.")
         return problems
