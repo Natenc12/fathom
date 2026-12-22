@@ -64,11 +64,11 @@ def understood(reply: str, follow_up: str) -> str | None:
     lines = [line for line in reply.splitlines() if line.strip()]
     if not lines:
         raise UnusableRewrite(EMPTY)
+    if reply.split() == follow_up.split():
+        return None
     if len(lines) > 1:
         raise UnusableRewrite(SEVERAL_LINES)
     rewritten = " ".join(lines[0].split())
     if _LABEL_RE.match(rewritten):
         raise UnusableRewrite(LABELLED)
-    if rewritten == " ".join(follow_up.split()):
-        return None
     return rewritten
