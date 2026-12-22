@@ -410,6 +410,19 @@ test("one import at a time: while a file choice or import is unfinished, Add fil
 	assert.deepEqual(run(done, { kind: "add" }).requests, [{ call: "chooseFiles" }]);
 });
 
+test("an import that ended says so only in the class it was for: another class's Files tab shows no count and no error", () => {
+	const filesTab = (now: Workspace, className: string): Node => view(run(pick(now, className).workspace, { kind: "tab", tab: "files" }).workspace);
+	const picking = addFiles(inHydrology).workspace;
+
+	const done = run(picking, { kind: "imported", view: given.mixedImportDone }).workspace;
+	assert.equal(texts(only(withClass(filesTab(done, "Medieval Trade"), "files-title"))), "FilesNo files yet");
+	assert.match(texts(only(withClass(filesTab(done, given.hydrology), "files-title"))), /1 of 2 files added\.$/);
+
+	const failed = run(picking, { kind: "imported", view: { shown: "problem", message: "The disk is full." } }).workspace;
+	assert.doesNotMatch(texts(filesTab(failed, "Medieval Trade")), /The disk is full\./);
+	assert.match(texts(filesTab(failed, given.hydrology)), /The disk is full\./);
+});
+
 test("ask: the waiting line names the stage the helper reports, counts its citations, says it is still working after a long wait, and ignores stages once nothing is waiting", () => {
 	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
 	const asking = ask(inHydrology, "What is base flow?").workspace;
@@ -2372,6 +2385,26 @@ test("a file opens on its first page in the source panel, clamped to its page co
 	assert.equal(opened.workspace.viewing?.file, "watershed-notes.pdf");
 });
 
+test("a file left open in one class stays off another class's Files tab, however that class was reached, and is still open on return", () => {
+	const reading = run(listedHydrology, { kind: "tab", tab: "files" }, { kind: "open-file", id: "d-1c0a", page: 1 }).workspace;
+	assert.equal(withClass(view(reading), "source-panel").length, 1);
+
+	const moved: Message = { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 5 } };
+	const ways: [string, Workspace][] = [
+		["the plus beside it", run(reading, { kind: "fresh", className: given.cellBiology }).workspace],
+		["one of its chats", run(reading, { kind: "chat", className: given.cellBiology, conversation: 1 }).workspace],
+		["moving the open chat to it", run(reading, { kind: "chat", className: given.hydrology, conversation: 1 }, { kind: "shown", className: given.hydrology, ticket: reading.ticket + 1, view: given.hydrologyConversation1 }, moved).workspace],
+	];
+	for (const [way, there] of ways) {
+		assert.equal(there.chosen, given.cellBiology, way);
+		const files = run(there, { kind: "tab", tab: "files" }).workspace;
+		assert.equal(withClass(view(files), "source-panel").length, 0, way);
+		assert.equal(view(files).attrs["data-panel"], "closed", way);
+		const back = run(files, { kind: "fresh", className: given.hydrology }, { kind: "tab", tab: "files" }).workspace;
+		assert.equal(withClass(view(back), "source-panel").length, 1, way);
+	}
+});
+
 test("a class refused a new name keeps the rename field open with the library's words, and an accepted name replaces the old one everywhere (brief: rename classes)", () => {
 	const renaming = run(loaded, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
 	assert.deepEqual(renaming.requests, [{ call: "renameClass", name: given.hydrology, to: "Rivers" }]);
@@ -2533,6 +2566,45 @@ test("a class deleted from the Map tab takes its map, its chosen topic and its p
 	assert.deepEqual(gone.maps, {});
 	assert.deepEqual(gone.topics, {});
 	assert.deepEqual(gone.thumbs, {});
+});
+
+test("a class deleted takes its failed question, its search note, its picked files, its last import and its open file with it, so a new class of the same name starts clean (brief: remove classes)", () => {
+	const deleted = (now: Workspace, name: string): Workspace => {
+		const removed = run(now, { kind: "remove", target: { kind: "class", name } });
+		const id = removed.workspace.ticket;
+		return run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
+	};
+	const remade = (now: Workspace): Workspace => {
+		const classes = { shown: "classes" as const, classes: [{ name: given.hydrology, pagesCited: 0, files: [] }] };
+		return run(deleted(now, given.hydrology), { kind: "made", view: { shown: "made", name: given.hydrology, classes } }).workspace;
+	};
+	const imported = run(addFiles(inHydrology).workspace, { kind: "imported", view: given.mixedImportDone }, { kind: "aim", className: given.hydrology, id: "d-1c0a" }, { kind: "tab", tab: "ask" }).workspace;
+	const asking = ask(imported, "What is base flow?").workspace;
+	const failed = run(asking, { kind: "asked", view: given.askProblem }).workspace;
+	const noted = run(asking, { kind: "asked", view: given.notSaved }).workspace;
+	assert.match(texts(view(failed)), /What is base flow\?.*Claude is not signed in/s);
+	assert.match(texts(view(noted)), /This answer used keyword search only/);
+
+	const afterFailure = remade(failed);
+	assert.doesNotMatch(texts(view(afterFailure)), /What is base flow\?|Claude is not signed in/);
+	assert.doesNotMatch(texts(view(remade(noted))), /This answer used keyword search only/);
+	assert.equal(texts(only(withClass(view(run(afterFailure, { kind: "tab", tab: "files" }).workspace), "files-title"))), "FilesNo files yet");
+	for (const field of ["aimed", "talks", "lists", "expanded"] as const) {
+		assert.ok(!(given.hydrology in deleted(noted, given.hydrology)[field]), field);
+		assert.ok(given.hydrology in deleted(noted, "Medieval Trade")[field], field);
+	}
+
+	const openFile = run(inHydrology, { kind: "tab", tab: "files" }, { kind: "open-file", id: "d-1c0a", page: 1 }).workspace;
+	const elsewhere = run(openFile, { kind: "fresh", className: given.cellBiology }).workspace;
+	const renamed = run(deleted(elsewhere, given.hydrology), { kind: "renamed-class", name: given.cellBiology, view: { shown: "renamed", name: given.hydrology } }, { kind: "tab", tab: "files" }).workspace;
+	assert.equal(renamed.chosen, given.hydrology);
+	assert.equal(withClass(view(renamed), "source-panel").length, 0);
+
+	const otherGone = deleted(failed, "Medieval Trade");
+	assert.match(texts(view(otherGone)), /What is base flow\?.*Claude is not signed in/s);
+	assert.match(texts(view(run(otherGone, { kind: "tab", tab: "files" }).workspace)), /1 of 2 files added\./);
+	assert.match(texts(view(deleted(noted, "Medieval Trade"))), /This answer used keyword search only/);
+	assert.equal(withClass(view(deleted(openFile, "Medieval Trade")), "source-panel").length, 1);
 });
 
 function revealedExample(): { now: Workspace; conversation: number } {

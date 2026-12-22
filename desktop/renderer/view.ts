@@ -646,8 +646,8 @@ function importHere(now: Workspace, className: string): Child {
 		return false;
 	}
 	if (importing.result !== undefined) {
-		const summary = importSummary(now);
-		return summary === false ? troubleNote(now) : summary;
+		const summary = importSummary(importing);
+		return summary === false ? troubleNote(importing) : summary;
 	}
 	const chosen = now.addedFrom?.files;
 	if (chosen === undefined) {
@@ -1110,25 +1110,25 @@ function progressCard(now: Workspace, step: ImportStep): Node {
 	);
 }
 
-function troubleNote(now: Workspace): Child {
-	const result = now.importing?.result;
+function troubleNote(importing: Workspace["importing"]): Child {
+	const result = importing?.result;
 	return result !== undefined && result.shown !== "done" && status("trouble", result.message);
 }
 
-function subtitleStatus(now: Workspace, choosing: boolean): Child {
-	const summary = importSummary(now);
+function subtitleStatus(importing: Workspace["importing"], choosing: boolean): Child {
+	const summary = importSummary(importing);
 	if (summary !== false) {
 		return h("span", {}, " \u00b7 ", summary);
 	}
 	return choosing && h("span", {}, " \u00b7 ", h("span", { class: "working", role: "status" }, "Choose PDF or PowerPoint files to add\u2026"));
 }
 
-function importSummary(now: Workspace): Child {
-	const result = now.importing?.result;
+function importSummary(importing: Workspace["importing"]): Child {
+	const result = importing?.result;
 	if (result?.shown !== "done") {
 		return false;
 	}
-	const unchanged = (now.importing?.steps ?? []).filter(finishedWithNothingAdded).map((step) => step.file);
+	const unchanged = (importing?.steps ?? []).filter(finishedWithNothingAdded).map((step) => step.file);
 	const added = result.files.filter((file) => file.imported && !unchanged.includes(file.file)).length;
 	const total = result.files.length;
 	const counts = `${String(added)} of ${String(total)} ${total === 1 ? "file" : "files"} added.`;
@@ -1156,13 +1156,13 @@ function filesScreen(now: Workspace, className: string): Node {
 				h(
 					"div",
 					{ class: "files-head" },
-					h("div", { class: "files-title" }, h("h2", {}, "Files"), h("p", { class: "muted" }, holding(files), subtitleStatus(now, importing?.steps.length === 0 && result === undefined))),
+					h("div", { class: "files-title" }, h("h2", {}, "Files"), h("p", { class: "muted" }, holding(files), subtitleStatus(importing, importing?.steps.length === 0 && result === undefined))),
 					readingHere
 						? keyed("stop-adding", press("Stop adding", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14), h("span", {}, "Stop adding")))
 						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files"))),
 				),
 				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), h("li", { class: "shelf-add" }, addTile)),
-				troubleNote(now),
+				troubleNote(importing),
 				problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems.map((step) => (step.step === "finished" ? fileRow(step.imported ? "unchanged" : "failed", step.file, step.message) : false))),
 				files.length === 0 && progress.length === 0 && importing === undefined && h("p", { class: "muted shelf-note" }, "PDF and PowerPoint files. Fathom reads them page by page. You can also drop them anywhere on this window."),
 			),
@@ -2003,7 +2003,7 @@ export function view(now: Workspace): Node {
 	const main =
 		chosen === undefined ? homeScreen(now) : tab === "files" ? filesScreen(now, chosen) : tab === "review" ? reviewScreen(now, chosen) : tab === "map" ? mapScreen(now, chosen) : conversation(now, chosen);
 	const panelAsk = reading !== undefined && chosen !== undefined && (tab === "ask" || tab === "map" || tab === "review");
-	const panelFile = viewing !== undefined && chosen !== undefined && tab === "files";
+	const panelFile = viewing !== undefined && viewing.className === chosen && tab === "files";
 	const beside = panelAsk
 		? keyed(`source-${reading.className}-${reading.citation.passageId}`, evidence(now, reading))
 		: panelFile
