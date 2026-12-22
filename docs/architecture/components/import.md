@@ -43,6 +43,10 @@ pictures of pages and slides for the window.
   since the first design; the principle stands.
 - **Slow parsing never runs on the window's path.** Parsing runs in the helper, so the window stays
   responsive.
+- **A deck leaves memory after each step of drawing.** Pictures are drawn twelve pages at a time, and
+  each step opens the deck again. python-pptx's objects refer to each other, so an opened deck, with
+  every image in it, would stay in memory until Python next looked for such loops. Each step asks for
+  that before it ends.
 - **The copy is checked before parsing.** The importer works on a checked copy of the file, and a file
   saved after a stop request is removed again.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a

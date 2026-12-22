@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ctypes
+import gc
 import io
 import unicodedata
 from collections.abc import Iterator, Mapping, Sequence
@@ -107,7 +108,9 @@ def draw_pages(
     if suffix == ".pdf":
         return _draw_pdf(original, pages, passages)
     if suffix == ".pptx":
-        return Drawn(_draw_slides(original, pages), {})
+        slides = _draw_slides(original, pages)
+        gc.collect()
+        return Drawn(slides, {})
     raise ValueError(f"cannot draw a {suffix or 'file without an ending'}")
 
 
