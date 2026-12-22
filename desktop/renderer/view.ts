@@ -1090,7 +1090,7 @@ function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 				{ kind: "open-file", id: file.id, page: 1 },
 				{ class: "file-open", "aria-label": `Open ${file.filename}`, "aria-pressed": String(now.viewing?.id === file.id) },
 				coverPicture(file.unit, file.firstPage),
-				h("span", { class: "file-meta" }, h("b", { class: "file-name" }, file.filename), h("small", {}, [typeOf(file.filename), file.length, added].filter((part) => part !== undefined).join(" \u00b7 "))),
+				h("span", { class: "file-meta" }, h("b", { class: "file-name", title: file.filename }, file.filename), h("small", {}, [typeOf(file.filename), file.length, added].filter((part) => part !== undefined).join(" \u00b7 "))),
 			),
 			moreButton(`More for ${file.filename}`, target),
 		),
@@ -1926,7 +1926,7 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 			h(
 				"div",
 				{ class: "source-head" },
-				h("div", { class: "source-name" }, h("b", { class: "source-title" }, viewing.file), h("small", { class: "where" }, `${viewing.className} \u00b7 ${where}`)),
+				h("div", { class: "source-name" }, h("b", { class: "source-title" }, viewing.file), h("small", { class: "where" }, `${where} \u00b7 ${viewing.className}`)),
 				step(-1, "Previous page", "prev"),
 				step(1, "Next page", "next"),
 				press("Close file", { kind: "close-file" }, { class: "icon-button back", "aria-label": "Close file", "data-tip": "Close  Esc" }, icon("close", 16)),
@@ -1945,7 +1945,7 @@ function menuItems(now: Workspace, menu: NonNullable<Workspace["menu"]>): Node[]
 		const others = classNamed(now).filter((name) => name !== target.className);
 		return [
 			h("p", { class: "menu-title" }, "Move to"),
-			...others.map((name, at) => press(name, { kind: "move-chat", className: target.className, conversation: target.conversation, to: name }, { class: "menu-item", role: "menuitem", ...(at === 0 ? { "data-autofocus": "true" } : {}) }, swatch(name), h("span", { class: "label" }, name))),
+			...others.map((name, at) => press(name, { kind: "move-chat", className: target.className, conversation: target.conversation, to: name }, { class: "menu-item", role: "menuitem", title: name, ...(at === 0 ? { "data-autofocus": "true" } : {}) }, swatch(name), h("span", { class: "label" }, name))),
 		];
 	}
 	switch (target.kind) {
