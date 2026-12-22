@@ -382,6 +382,33 @@ test("the side panel's Close tooltip (goal: with a source open, hovering Close s
 	}
 });
 
+test("a Guide me choice grows with its words: beside an open source every line stays clear of its button's edges and no two choices overlap, and a one-line choice stays 44px high", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=1",
+		async (page) => {
+			const longest = "Rain that soaked into the ground weeks ago and now seeps slowly into the stream.";
+			await page.evaluate(`(() => { tutor.guide = async (className) => ({ shown: "hint", className, notice: null, hint: "Reread the notes.", citations: [], question: "What feeds a stream?", choices: ${JSON.stringify([longest, "Rain", longest])} }); })()`);
+			await openChat(page, 1);
+			await page.click(q(".replies > li .cite"));
+			await page.waitFor(q(".source-panel"));
+			await page.evaluate(`${q('[aria-label="Guide me through this"]')}.click()`);
+			await page.waitFor(q(".choice"));
+			await page.evaluate(`Promise.all(${q(".guide-card")}.getAnimations().map((a) => a.finished)).then(() => true)`);
+			const choices = await page.evaluate<{ height: number; words: number; above: number; below: number; gap: number }[]>(
+				`[...document.querySelectorAll(".choice")].map((each) => { const box = (e) => e.getBoundingClientRect(); const button = box(each); const words = box(each.querySelector("span")); const before = each.previousElementSibling; return { height: button.height, words: words.height, above: words.top - button.top, below: button.bottom - words.bottom, gap: before === null ? 8 : button.top - box(before).bottom }; })`,
+			);
+			const seen = JSON.stringify(choices);
+			assert.equal(choices.length, 3);
+			assert.ok((choices[0]?.words ?? 0) > 60, `the longest choice needs three lines or more here: ${seen}`);
+			assert.ok(choices.every(({ above, below }) => above >= 6 && below >= 6), `every choice's words stay clear of the top and bottom of its button: ${seen}`);
+			assert.ok(choices.every(({ gap }) => gap > 0), `each choice starts below the one before it: ${seen}`);
+			assert.equal(choices[1]?.height, 44, "a one-line choice is 44px high");
+		},
+		{ width: 932, height: 800 },
+	),
+);
+
 test("source reader (AS-14): the cited words lead, the page picture follows with its highlight, Next swaps in the next page's picture and the counter, and Open in Preview names the file and page, then says which page to go to", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
 		await openChat(page, 3);
