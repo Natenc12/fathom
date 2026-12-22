@@ -384,6 +384,74 @@ test("typed text, caret and focus stay in the question box while import steps ar
 	}),
 );
 
+test("the Undo notice stays clear of the question box, its open menu, the chat rows, their menu and the last answer's buttons, Undo works with search open, a question can be typed and sent while it shows, a file dragged in covers the open menu, and on Files the notice rests at the bottom of the window", { skip }, async (t: TestContext) => {
+	for (const size of [
+		{ width: 1280, height: 800 },
+		{ width: 760, height: 620 },
+	]) {
+		await withWindow(
+			t,
+			"set=small&replies=3",
+			async (page) => {
+				const edges = (): Promise<{ notice: number; noticeEnds: number; noticeLeft: number; sidebarRight: number; box: number; buttonsEnd: number }> =>
+					page.evaluate(`(() => { const box = (e) => e.getBoundingClientRect(); return { notice: box(${q(".toast")}).top, noticeEnds: box(${q(".toast")}).bottom, noticeLeft: box(${q(".toast")}).left, sidebarRight: box(${q(".sidebar")}).right, box: box(${q(".composer .box")}).top, buttonsEnd: box(${q(".replies > li:last-child .answer-acts button")}).bottom }; })()`);
+				const inWindow = `in a ${String(size.width)}px window`;
+				await openChat(page, 3);
+				await page.evaluate("(() => { const wait = setTimeout; window.setTimeout = (run, ms) => wait(run, ms === 7000 ? 60000 : ms); })()");
+				await page.evaluate(`${byText(".chat-row", "How is a rating curve")}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 200 }))`);
+				await page.waitFor(q(".popup"));
+				await page.click(byText(".popup .menu-item", "Delete"));
+				await page.waitFor(q(".toast-undo"));
+				await page.evaluate(`(() => { ${q(".toast-text")}.textContent = "hydrology-week-01-groundwater-and-the-water-cycle.pdf was removed, so questions search all files again"; ${q("#scroll")}.scrollTop = 1e6; return Promise.all(${q(".toast")}.getAnimations().map((each) => each.finished)).then(() => true); })()`);
+				const first = await edges();
+				assert.ok(first.noticeEnds <= first.box, `the notice ends above the question box ${inWindow}: ${JSON.stringify(first)}`);
+				assert.ok(first.notice >= first.buttonsEnd, `a long notice starts below the last answer's buttons ${inWindow}: ${JSON.stringify(first)}`);
+				assert.ok(first.noticeLeft >= first.sidebarRight, `a long notice leaves the chat rows and their More buttons clear ${inWindow}: ${JSON.stringify(first)}`);
+
+				await page.evaluate(`${byText(".chat-row", "What is base flow")}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 160, clientY: innerHeight - 20 }))`);
+				await page.waitFor(q(".popup"));
+				assert.equal(await page.evaluate<boolean>(`(() => { const item = ${byText(".popup .menu-item", "Delete")}; const r = item.getBoundingClientRect(); return item.contains(document.elementFromPoint(r.right - 8, (r.top + r.bottom) / 2)); })()`), true, `Delete in a low chat row's menu lies over the notice ${inWindow}`);
+				await page.key("Escape", "Escape", 27);
+				await page.waitFor(`${q(".popup")} === null`);
+
+				await openSearch(page);
+				await page.waitFor(q(".scrim"));
+				assert.equal(await page.evaluate<boolean>(`(() => { const undo = ${q(".toast-undo")}; const r = undo.getBoundingClientRect(); return undo.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)); })()`), true, `Undo can be pressed with search open ${inWindow}`);
+				await page.key("Escape", "Escape", 27);
+				await page.waitFor(`${q(".scrim")} === null`);
+
+				await page.click(q(".mode-button"));
+				await page.waitFor(q(".mode-menu"));
+				assert.equal(await page.evaluate<boolean>(`(() => { const r = ${q(".toast")}.getBoundingClientRect(); return document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest(".mode-menu") !== null; })()`), true, `the open mode menu lies over the notice ${inWindow}`);
+				const drag = (type: string): string => `(() => { const dataTransfer = new DataTransfer(); dataTransfer.items.add(new File([], "new-a.pdf")); document.body.firstElementChild.dispatchEvent(new DragEvent(${JSON.stringify(type)}, { bubbles: true, cancelable: true, dataTransfer })); })()`;
+				await page.evaluate(drag("dragenter"));
+				await page.waitFor(q(".drop-overlay"));
+				assert.equal(await page.evaluate<boolean>(`(() => { const r = ${q(".mode-menu")}.getBoundingClientRect(); ${q(".drop-overlay")}.style.pointerEvents = "auto"; return document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest(".drop-overlay") !== null; })()`), true, `a file dragged in shows its drop card over the open mode menu ${inWindow}`);
+				await page.evaluate(drag("dragleave"));
+				await page.waitFor(`${q(".drop-overlay")} === null`);
+				await page.click(q(".mode-button"));
+
+				await page.click(q("textarea[name=question]"));
+				await page.type("Where does base flow\ncome from in\nlate summer?");
+				const grown = await edges();
+				assert.ok(grown.box < first.box, `the question box grew ${inWindow}`);
+				assert.ok(grown.noticeEnds <= grown.box, `the notice ends above a question three lines long ${inWindow}: ${JSON.stringify(grown)}`);
+
+				await page.click(q(".replies > li:last-child .cite"));
+				await page.waitFor(`${q(".source-scroll .row.marked")} !== null && !document.documentElement.matches(':active-view-transition')`);
+				await page.click(q(".composer .send"));
+				assert.equal(await page.evaluate<unknown>("__harness.calls.find((each) => each.call === 'ask')?.args[1]"), "Where does base flow\ncome from in\nlate summer?", `Send works beside an open source ${inWindow}`);
+				assert.equal(await page.evaluate<boolean>(`${q(".toast-undo")} !== null`), true, `the notice still showed when Send was pressed ${inWindow}`);
+
+				await page.click(q("[role=tab][aria-label=Files]"));
+				await page.waitFor(q(".files-screen .scroll"));
+				assert.equal(await page.evaluate<number>(`Math.round(innerHeight - ${q(".toast")}.getBoundingClientRect().bottom)`), 20, `with no question box the notice rests 20px above the bottom of the window ${inWindow}`);
+			},
+			size,
+		);
+	}
+});
+
 const settledUnderPointer = (selector: string): string =>
 	`(() => { const t = ${selector}; if (!t) return false; const r = t.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!hit || !t.contains(hit)) return false; return document.getAnimations().every((a) => { const target = a.effect?.target; return !(target instanceof Element) || !(t.contains(target) || target.contains(t)) || a.playState === "finished"; }); })()`;
 
