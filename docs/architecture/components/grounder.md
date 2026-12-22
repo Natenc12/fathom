@@ -32,7 +32,8 @@ follow the same rule of saying what is invented and what is from the files.
   (Decision 0008.)
 - **Answer what is supported; refuse only when nothing is.** A question the materials cover in part
   gets a cited answer for that part, and the gaps are named. A full refusal is the case where nothing
-  is supported. (Decision 0008.)
+  is supported. (Decision 0008.) The window lists the gaps under a "Partly answered" line (see the
+  window page).
 - **A citation is a claim of support.** One label both grounds a claim and resolves to a citation. The
   coverage line is always written, and a parse failure is flagged, never read as grounded. (Decision
   0014.)

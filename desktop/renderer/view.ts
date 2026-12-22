@@ -585,8 +585,25 @@ function refusalText(reply: SavedReply): string {
 	return reply.nothingMatched ? `${reason} Nothing in ${picked > 0 ? pickedFilesWords(picked) : "them"} matched the question.` : reason;
 }
 
+function partlyAnswered(said: Said, index: number): { line: Child[]; box: Child[] } {
+	const open = said.gapsOpen === true;
+	const line = press(
+		"Partly answered",
+		{ kind: "gaps", reply: index },
+		{ class: "partly-line", "aria-expanded": String(open), "aria-label": "Partly answered from your files" },
+		h("span", {}, "Partly answered"),
+		icon("down", 14),
+	);
+	const box = keyedIf(
+		`gaps-${String(index)}`,
+		open && h("div", { class: "partly-box" }, h("p", { class: "partly-title" }, "Not covered by your files"), h("ul", {}, ...said.reply.gaps.map((gap) => h("li", {}, gap)))),
+	);
+	return { line: [line], box: [box] };
+}
+
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
+	const partly = reply.state === "PARTIAL" && reply.example === null ? partlyAnswered(said, index) : undefined;
 	const found: Child[] = reply.state === "REFUSAL"
 		? [
 				h("p", { class: "text" }, refusalText(reply)),
@@ -603,8 +620,8 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 			: [
 				...paragraphsOf(reply.answer).map((paragraph) => h("p", { class: "text" }, ...linked(now, className, paragraph, reply.citations, index))),
 				listed("Why it could not be checked:", reply.uncheckedBecause),
-				sourcesRow(now, index, said),
-				listed("Not covered by your files:", reply.gaps),
+				sourcesRow(now, index, said, partly?.line, partly?.box),
+				partly === undefined && listed("Not covered by your files:", reply.gaps),
 				actsRow(now, className, index, reply),
 			];
 	return keyed(`reply-${className}-${String(index)}`, h(
@@ -614,7 +631,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 		h(
 			"article",
 			{ class: `answer state-${reply.state.toLowerCase()}`, ...(fresh ? { "data-enter": `answer-${className}-${String(index)}-${reply.question}` } : {}) },
-			reply.state === "REFUSAL" ? h("p", { class: "not-answered" }, "Not answered") : reply.state !== "GROUNDED" && h("p", { class: "heading" }, reply.heading),
+			reply.state === "REFUSAL" ? h("p", { class: "not-answered" }, "Not answered") : reply.state !== "GROUNDED" && partly === undefined && h("p", { class: "heading" }, reply.heading),
 			...found,
 			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
 		),

@@ -450,16 +450,16 @@ test("answer paragraphs: an answer the helper sends in two paragraphs shows as t
 	]);
 });
 
-test("partial, refusal and unchecked states: partly answered and unchecked replies show the helper's heading and the terminal's sentences; a refusal uses the window's own words", () => {
+test("partial, refusal and unchecked states: an unchecked reply shows the helper's heading and the terminal's sentences, a partly answered reply shows the window's Partly answered line in place of a heading (AS-06), and a refusal uses the window's own words (AS-12)", () => {
 	const shown = view(afterAnswers(given.grounded, given.partial, given.refusal, given.flagged));
 	const [grounded, partly, refused, unchecked] = nodes(shown, (each) => each.tag === "article");
 	assert.ok(grounded && partly && refused && unchecked);
 	const label = (answer: Node): string => texts(answer.children[0] ?? "");
 
 	assert.deepEqual(grounded.children.map(texts).filter((words) => words.includes("answered from your files")), []);
-	assert.equal(label(partly), "partly answered from your files; some of the question is not covered.");
+	assert.deepEqual(partly.children.map(texts).filter((words) => words.includes("answered from your files")), []);
+	assert.equal(texts(only(withClass(partly, "partly-line"))), "Partly answered");
 	assert.doesNotMatch(texts(partly), /Understood as/);
-	assert.match(texts(partly), /Not covered by your files:Which instruments are used to measure base flow in the field\./);
 	assert.equal(texts(refused), "Not answeredYour files for this class do not cover this. Nothing in them matched the question.Add files that cover it");
 	assert.deepEqual(cites(refused), []);
 	assert.equal(label(unchecked), "the answer's sources could not be checked, so do not rely on it.");
@@ -2328,6 +2328,66 @@ test("sources line (AS-08): a number in the answer text opens the reader and unf
 test("sources line (AS-08): an answer with no sources, such as a refusal or a practice problem, has no sources row", () => {
 	assert.deepEqual(withClass(view(afterAnswers(given.refusal)), "sources-fold"), []);
 	assert.deepEqual(withClass(view(afterAnswers(given.practiceProblem)), "sources-fold"), []);
+});
+
+const uncovered = ["Which instruments are used to measure base flow in the field.", "How often the stream gauges are read."];
+const partlyTwice: SavedReply = { ...given.partial, gaps: uncovered };
+
+function partlyOf(answer: Node): { line: Node; box: Node | undefined } {
+	return { line: only(withClass(answer, "partly-line")), box: withClass(answer, "partly-box")[0] };
+}
+
+function answers(now: Workspace): Node[] {
+	return nodes(view(now), (each) => each.tag === "article");
+}
+
+test("partly answered (AS-06): a partly covered answer has no heading or uncovered list around its text, and Partly answered closes its sources row, closed; a fully covered answer has none", () => {
+	const [covered, partly] = answers(afterAnswers(given.grounded, partlyTwice));
+	assert.ok(covered && partly);
+	assert.deepEqual(withClass(partly, "heading"), []);
+	assert.deepEqual(withClass(partly, "listed"), []);
+	assert.deepEqual(only(withClass(partly, "sources-top")).children.map((child) => typeof child === "string" ? child : child.attrs["class"]), ["sources-line", "partly-line"]);
+	const { line, box } = partlyOf(partly);
+	assert.equal(texts(line), "Partly answered");
+	assert.equal(line.attrs["aria-expanded"], "false");
+	assert.equal(box, undefined);
+	assert.doesNotMatch(texts(partly), /Not covered|instruments|gauges/);
+	assert.deepEqual(withClass(covered, "partly-line"), []);
+	assert.deepEqual(withClass(covered, "partly-box"), []);
+});
+
+test("partly answered (AS-06): clicking it lists each uncovered point on its own line under the row, and clicking again hides them", () => {
+	const closed = afterAnswers(partlyTwice);
+	const opened = run(closed, clicked(partlyOf(only(answers(closed))).line)).workspace;
+	const { line, box } = partlyOf(only(answers(opened)));
+	assert.equal(line.attrs["aria-expanded"], "true");
+	assert.ok(box);
+	assert.equal(texts(only(withClass(box, "partly-title"))), "Not covered by your files");
+	assert.deepEqual(nodes(box, (each) => each.tag === "li").map(texts), uncovered);
+	const closedAgain = run(opened, clicked(line)).workspace;
+	assert.equal(partlyOf(only(answers(closedAgain))).line.attrs["aria-expanded"], "false");
+	assert.equal(partlyOf(only(answers(closedAgain))).box, undefined);
+});
+
+test("partly answered (AS-06): each answer opens on its own, and the uncovered points and the sources fold open and close apart, sources first", () => {
+	const both = afterAnswers(given.partial, partlyTwice);
+	const [first] = answers(both);
+	assert.ok(first);
+	const opened = run(both, clicked(partlyOf(first).line)).workspace;
+	assert.deepEqual(answers(opened).map((answer) => partlyOf(answer).line.attrs["aria-expanded"]), ["true", "false"]);
+
+	const foldOf = (now: Workspace): (string | undefined)[] => only(withClass(answers(now)[0] ?? first, "sources-fold")).children.map((child) => (typeof child === "string" ? child : child.attrs["class"]));
+	const withSources = run(opened, clicked(only(withClass(answers(opened)[0] ?? first, "sources-line")))).workspace;
+	assert.deepEqual(foldOf(withSources), ["sources-top", "sources", "partly-box"]);
+	const sourcesClosed = run(withSources, clicked(only(withClass(answers(withSources)[0] ?? first, "sources-line")))).workspace;
+	assert.deepEqual(foldOf(sourcesClosed), ["sources-top", "partly-box"]);
+	const gapsClosed = run(withSources, clicked(partlyOf(answers(withSources)[0] ?? first).line)).workspace;
+	assert.deepEqual(foldOf(gapsClosed), ["sources-top", "sources"]);
+
+	const [number] = cites(answers(both)[0] ?? first);
+	assert.ok(number);
+	const reading = run(both, clicked(number)).workspace;
+	assert.deepEqual(foldOf(reading), ["sources-top", "sources"], "a number in the text opens the sources fold, not the uncovered points");
 });
 
 const notesId = "d-1c0a";

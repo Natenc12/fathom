@@ -149,6 +149,7 @@ export type Message =
 	| { kind: "resume"; conversation: number }
 	| { kind: "open"; reply: number; citation: Citation }
 	| { kind: "sources"; reply: number }
+	| { kind: "gaps"; reply: number }
 	| { kind: "back" }
 	| { kind: "modes"; open: boolean }
 	| { kind: "adding"; open: Adding | undefined }
@@ -256,6 +257,7 @@ export interface Said {
 	reply: SavedReply;
 	unsaved: string | null;
 	sourcesOpen?: boolean;
+	gapsOpen?: boolean;
 }
 
 export interface Talk {
@@ -1588,6 +1590,18 @@ function apply(now: Workspace, message: Message): Step {
 			}
 			const said = talkOf(now, chosen).replies[message.reply];
 			return said === undefined ? { workspace: now } : { workspace: foldedSources(now, chosen, message.reply, said.sourcesOpen !== true) };
+		}
+		case "gaps": {
+			if (chosen === undefined) {
+				return { workspace: now };
+			}
+			const talk = talkOf(now, chosen);
+			const said = talk.replies[message.reply];
+			if (said === undefined) {
+				return { workspace: now };
+			}
+			const replies = talk.replies.map((each, at) => (at === message.reply ? { ...said, gapsOpen: said.gapsOpen !== true } : each));
+			return { workspace: { ...now, talks: { ...now.talks, [chosen]: { ...talk, replies } } } };
 		}
 		case "back": {
 			const { reading } = now;

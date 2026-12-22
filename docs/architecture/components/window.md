@@ -33,6 +33,10 @@ it needs and draws what comes back.
   button opens the Files screen's file picker and shows the import under that refusal, so the person
   stays in their chat. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
+  The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
+  "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
+  not cover, and starts closed. An unchecked answer keeps its amber heading and bar, so it still
+  looks unlike a checked or a partly answered one.
 - **Citations must render inline.** Citations are the trust surface, so they are drawn beside the text
   they support. A non-visual check cannot prove this, so the live run is the check.
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
