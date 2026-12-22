@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
+import { smallest } from "../desktop/window-state.ts";
 import { browserMissing, browserRequired, chromePath, withWindow, type WindowPage } from "./window-browser/browser.ts";
 
 const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` : false;
@@ -365,6 +366,29 @@ test("source reader (AS-14): the cited words lead, the page picture follows with
 		const hint = await page.evaluate<{ text: string; after: string }>("({ text: document.querySelector('.reader-hint').textContent, after: document.querySelector('.reader-hint').previousElementSibling.className })");
 		assert.deepEqual(hint, { text: `Opened in Preview. Go to page ${String(cited + 1)}.`, after: "pager" });
 	}),
+);
+
+test("speaker notes (vision line 4): in the smallest window a notes source keeps its label in view beside a long file name", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=1&pictures=1&notes=1",
+		async (page) => {
+			await openChat(page, 1);
+			await page.click("[...document.querySelectorAll('.replies .cite')].find((e) => e.textContent === '2')");
+			await page.waitFor("document.querySelector('.source-scroll .page-picture') !== null");
+			await page.wait(700);
+			const shown = await page.evaluate<{ where: string; place: string; past: number }>(`(() => {
+				const place = document.querySelector('.source-pill[aria-pressed=true] .pill-place');
+				return {
+					where: document.querySelector('.source-name .where').textContent,
+					place: place.textContent,
+					past: Math.max(0, place.getBoundingClientRect().right - document.querySelector('.replies').getBoundingClientRect().right),
+				};
+			})()`);
+			assert.deepEqual(shown, { where: "Slide 4 of 12 \u00b7 Speaker notes", place: "slide 4, speaker notes", past: 0 });
+		},
+		smallest,
+	),
 );
 
 test("keyboard focus returns to Next page after the page it asked for loads and the button comes back", { skip }, (t: TestContext) =>

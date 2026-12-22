@@ -29,6 +29,7 @@ const claudeStates: Record<string, unknown> = { ready: signedInAs, "signed-out":
 
 const heldThumbnails: (() => void)[] = [];
 const withPictures = params.get("pictures") === "1";
+const citesNotes = params.get("notes") === "1";
 
 function pageSrc(file: string, page: number): string {
 	const lines = Array.from({ length: 9 }, (_, i) => `<rect x="85" y="${String(330 + i * 60)}" width="${String(i % 4 === 3 ? 420 : 680)}" height="14" rx="4" fill="#d8d8d2"/>`).join("");
@@ -136,7 +137,9 @@ const chats: Record<string, { number: number; startedAt: string; questions: numb
 	]),
 );
 
-const cite = (n: number, file: string, page: number) => ({ number: n, passageId: `p-${file}-${String(page)}`, file, unit: "page", pageOrSlide: page });
+const cite = (n: number, file: string, page: number) => ({ number: n, passageId: `p-${file}-${String(page)}`, file, unit: "page", pageOrSlide: page, part: null });
+const notesDeck = "hydrology-midterm-review-all-lectures-combined.pptx";
+const citeNotes = (n: number, slide: number) => ({ ...cite(n, notesDeck, slide), unit: "slide", part: "notes" });
 
 function reply(className: string, i: number) {
 	const files = classes.find((each) => each.name === className)?.files ?? [];
@@ -150,7 +153,7 @@ function reply(className: string, i: number) {
 		heading: "From your files",
 		nothingMatched: false,
 		answer: `${paragraph(i, 3)} [1]\n\n${paragraph(i + 3, 3)} [2]\n\n${paragraph(i + 5, 2)} [1]`,
-		citations: [cite(1, file, (i % 10) + 1), cite(2, second, ((i + 3) % 10) + 1)],
+		citations: [cite(1, file, (i % 10) + 1), citesNotes ? citeNotes(2, ((i + 3) % 10) + 1) : cite(2, second, ((i + 3) % 10) + 1)],
 		gaps: [],
 		uncheckedBecause: [],
 		answeredBy: "stand-in",
@@ -313,8 +316,9 @@ const tutor = {
 			className,
 			passageId,
 			file,
-			unit: "page",
+			unit: file === notesDeck ? "slide" : "page",
 			pageOrSlide: Number(page),
+			part: file === notesDeck ? "notes" : null,
 			pageCount: 12,
 			before: text.slice(0, 60).join("\n") + "\n",
 			marked: text[60] ?? "",

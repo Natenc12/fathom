@@ -69,6 +69,7 @@ export const notesPage3: Citation = {
 	file: "watershed-notes.pdf",
 	unit: "page",
 	pageOrSlide: 3,
+	part: null,
 };
 
 export const slide7: Citation = {
@@ -77,6 +78,14 @@ export const slide7: Citation = {
 	file: "groundwater-week-5.pptx",
 	unit: "slide",
 	pageOrSlide: 7,
+	part: "slide",
+};
+
+export const slide7Notes: Citation = {
+	...slide7,
+	number: 3,
+	passageId: "p-e81b56",
+	part: "notes",
 };
 
 export const notesPage9: Citation = {
@@ -85,6 +94,7 @@ export const notesPage9: Citation = {
 	file: "watershed-notes.pdf",
 	unit: "page",
 	pageOrSlide: 9,
+	part: null,
 };
 
 const savedReply = {
@@ -174,6 +184,7 @@ export const page3: SourceView = {
 	file: notesPage3.file,
 	unit: "page",
 	pageOrSlide: 3,
+	part: null,
 	pageCount: 12,
 	before: "3  Stream flow and its parts\n\nA hydrograph shows a stream's discharge over time.\n",
 	marked:
@@ -204,6 +215,7 @@ export const slide7Source: SourceView = {
 	file: slide7.file,
 	unit: "slide",
 	pageOrSlide: 7,
+	part: "slide",
 	pageCount: 18,
 	before: "",
 	marked: "Why rivers keep running\n•  Groundwater feeds the stream between storms\n•  Base flow carries rivers through dry weeks",
@@ -214,6 +226,14 @@ export const slide7Source: SourceView = {
 export const slide7Pictured: SourceView = {
 	...slide7Source,
 	picture: { src: tinyWebp, width: 1000, height: 750, marks: [] },
+};
+
+export const slide7NotesPictured: SourceView = {
+	...slide7Pictured,
+	passageId: slide7Notes.passageId,
+	part: "notes",
+	before: "Why rivers keep running\n•  Groundwater feeds the stream between storms\n•  Base flow carries rivers through dry weeks\nSpeaker notes:\n",
+	marked: "The midterm asks why the river still runs in August.",
 };
 
 export const page9Missing: SourceView = {
@@ -299,6 +319,7 @@ const membranePage4: Citation = {
 	file: "cell-structure.pdf",
 	unit: "page",
 	pageOrSlide: 4,
+	part: null,
 };
 
 export const membrane: SavedReply = {
@@ -334,6 +355,7 @@ const sedimentPage2: Citation = {
 	file: "storage-lecture-4.pdf",
 	unit: "page",
 	pageOrSlide: 2,
+	part: null,
 };
 
 export const solvedExample: SavedReply = {

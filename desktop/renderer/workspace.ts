@@ -436,7 +436,7 @@ export function talkOf(now: Workspace, className: string): Talk {
 }
 
 export function where(citation: Citation): string {
-	return `${citation.unit} ${String(citation.pageOrSlide)}`;
+	return `${citation.unit} ${String(citation.pageOrSlide)}${citation.part === "notes" ? ", speaker notes" : ""}`;
 }
 
 export const madeUp = "Made up by Claude, not from your files";
@@ -1960,7 +1960,7 @@ function apply(now: Workspace, message: Message): Step {
 		}
 		case "openPage": {
 			const { file, unit, page, passage } = message;
-			return update(now, { kind: "open", reply: -1, citation: { number: 0, passageId: passage, file, unit, pageOrSlide: page } });
+			return update(now, { kind: "open", reply: -1, citation: { number: 0, passageId: passage, file, unit, pageOrSlide: page, part: null } });
 		}
 		case "stopped":
 			return { workspace: { ...now, trouble: message.message } };

@@ -645,6 +645,38 @@ test("page picture (vision line 4): a PDF page's picture carries one mark per li
 	assert.equal(withClass(open(given.page3), "page-picture").length, 0);
 });
 
+test("speaker notes (vision line 4): a citation from a slide's notes is labelled everywhere it is named, apart from the same slide's own text", () => {
+	const reply = { ...given.grounded, answer: "Groundwater feeds the stream [2]. The midterm asks why [3].", citations: [given.slide7, given.slide7Notes] };
+	const closed = afterAnswers(reply);
+	assert.deepEqual(cites(view(closed)).map((each) => each.attrs["aria-label"]), ["Source 2: groundwater-week-5.pptx, slide 7", "Source 3: groundwater-week-5.pptx, slide 7, speaker notes"]);
+	assert.deepEqual(withClass(view(closed), "preview").map(texts), ["groundwater-week-5.pptx · slide 7", "groundwater-week-5.pptx · slide 7, speaker notes"]);
+	const unfolded = view(run(closed, clicked(only(withClass(view(closed), "sources-line")))).workspace);
+	assert.deepEqual(withClass(unfolded, "pill-place").map(texts), ["slide 7", "slide 7, speaker notes"]);
+});
+
+test("speaker notes (vision line 4): the reader says the words are in the notes and not in the picture, only on the cited slide, and from the Map too", () => {
+	const notes = "These words are in the speaker notes, which the picture does not show.";
+	const answered = afterAnswers({ ...given.grounded, citations: [given.notesPage3, { ...given.slide7Notes, number: 2 }] });
+	const panel = (now: Workspace): Node => only(withClass(view(now), "source-panel"));
+	const cited = run(answered, clicked(only(cites(view(answered)).filter((each) => texts(each) === "2")))).workspace;
+	assert.match(texts(panel(cited)), /Opening slide 7, speaker notes…/);
+
+	const reading = run(cited, { kind: "source", view: given.slide7NotesPictured }).workspace;
+	assert.equal(texts(only(withClass(panel(reading), "where"))), "Slide 7 of 18 · Speaker notes");
+	assert.equal(texts(only(withClass(panel(reading), "cited-quote"))), "The midterm asks why the river still runs in August.");
+	assert.equal(texts(only(withClass(panel(reading), "reader-label"))), notes);
+	assert.equal(withClass(panel(reading), "page-picture").length, 1);
+	assert.equal(withClass(panel(reading), "picture-note").length, 0);
+
+	const next = run(reading, clicked(labelled(panel(reading), "Next slide"))).workspace;
+	assert.equal(texts(only(withClass(panel(next), "reader-label"))), "Slide 8");
+	assert.doesNotMatch(texts(panel(next)), /picture does not show/);
+
+	const fromMap = run(afterAnswers(), { kind: "openPage", file: "groundwater-week-5.pptx", unit: "slide", page: 7, passage: given.slide7Notes.passageId }, { kind: "source", view: given.slide7NotesPictured }).workspace;
+	assert.equal(texts(only(withClass(panel(fromMap), "where"))), "Slide 7 of 18 · Speaker notes");
+	assert.equal(texts(only(withClass(panel(fromMap), "reader-label"))), notes);
+});
+
 function readingPictured(source: typeof given.page3 = given.page3Pictured, chip = "1"): { workspace: Workspace; requests: Request[] } {
 	const answered = afterAnswers(given.grounded);
 	return run(answered, clicked(only(cites(view(answered)).filter((each) => texts(each) === chip))), { kind: "source", view: source });
@@ -775,7 +807,7 @@ test("source reader (AS-09, AS-10): the header carries the real source number as
 	assert.ok((fromHint.workspace.reading?.reply ?? 0) < 0, "a Guide me hint opens its source under a negative reply index");
 	assert.deepEqual(tagOf(fromHint.workspace), ["1"]);
 
-	const noNumber = { number: 0, passageId: "p-7f3a91", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3 } as const;
+	const noNumber = { number: 0, passageId: "p-7f3a91", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3, part: null } as const;
 	const fromReview = run(inHydrology, { kind: "showPage", citation: noNumber }, { kind: "source", view: given.page3 });
 	assert.equal(fromReview.workspace.reading?.citation.number, 0);
 	assert.deepEqual(tagOf(fromReview.workspace), []);
@@ -2515,12 +2547,12 @@ test("a class cannot be renamed or deleted while an example's answer is being ch
 });
 
 const longNames = [
-	{ number: 1, passageId: "p-a1", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3 },
-	{ number: 2, passageId: "p-a2", file: "groundwater-week-5.pptx", unit: "slide", pageOrSlide: 7 },
-	{ number: 3, passageId: "p-a3", file: "Chapter 4 – Groundwater and base flow (annotated).pdf", unit: "page", pageOrSlide: 112 },
-	{ number: 4, passageId: "p-a4", file: "Lab 3 – Hydrograph separation worksheet.pdf", unit: "page", pageOrSlide: 2 },
-	{ number: 5, passageId: "p-a1", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 9 },
-	{ number: 6, passageId: "p-a6", file: "Hydrology midterm review – all lectures combined.pptx", unit: "slide", pageOrSlide: 41 },
+	{ number: 1, passageId: "p-a1", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3, part: null },
+	{ number: 2, passageId: "p-a2", file: "groundwater-week-5.pptx", unit: "slide", pageOrSlide: 7, part: "slide" },
+	{ number: 3, passageId: "p-a3", file: "Chapter 4 – Groundwater and base flow (annotated).pdf", unit: "page", pageOrSlide: 112, part: null },
+	{ number: 4, passageId: "p-a4", file: "Lab 3 – Hydrograph separation worksheet.pdf", unit: "page", pageOrSlide: 2, part: null },
+	{ number: 5, passageId: "p-a1", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 9, part: null },
+	{ number: 6, passageId: "p-a6", file: "Hydrology midterm review – all lectures combined.pptx", unit: "slide", pageOrSlide: 41, part: "slide" },
 ] as const;
 
 const sixSources: SavedReply = { ...given.grounded, question: "Where does base flow come from?", answer: "Base flow is groundwater seeping into a channel [1] and it persists between storms [5].", citations: [...longNames] };

@@ -99,6 +99,7 @@ export type {
 	ShownClass,
 	ShownFile,
 	SignInEnd,
+	SlidePart,
 	SourcePicture,
 	SourceView,
 	StatusView,

@@ -89,7 +89,7 @@ const baseFlowExchange = {
 	nothing_matched: false,
 	answer: "The base flow of a river is the part of its flow fed by groundwater. [1]",
 	citations: [
-		{ number: 1, label: "S1", passage_id: baseFlowPassage, file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2 },
+		{ number: 1, label: "S1", passage_id: baseFlowPassage, file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, part: null },
 	],
 	unchecked_because: [],
 	sources: [{ numbers: [1], file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2 }],
@@ -105,7 +105,7 @@ const baseFlowReply: SavedReply = {
 	heading: "answered from your files.",
 	nothingMatched: false,
 	answer: "The base flow of a river is the part of its flow fed by groundwater. [1]",
-	citations: [{ number: 1, passageId: baseFlowPassage, file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2 }],
+	citations: [{ number: 1, passageId: baseFlowPassage, file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2, part: null }],
 	gaps: [],
 	uncheckedBecause: [],
 	answeredBy: standIn,
@@ -723,6 +723,7 @@ test("a shown conversation keeps each reply's citations, two on one page each wi
 		file: "gauge-log.pdf",
 		unit: "page",
 		page_or_slide: 1,
+		part: null,
 	});
 	const saved = (question: string, answer: string, citations: ReturnType<typeof gauge>[]) => ({
 		...baseFlowExchange,
@@ -731,7 +732,7 @@ test("a shown conversation keeps each reply's citations, two on one page each wi
 		citations,
 		sources: [{ numbers: citations.map((each) => each.number), file: "gauge-log.pdf", unit: "page", page_or_slide: 1 }],
 	});
-	const cited = (number: number, passageId: string) => ({ number, passageId, file: "gauge-log.pdf", unit: "page", pageOrSlide: 1 });
+	const cited = (number: number, passageId: string) => ({ number, passageId, file: "gauge-log.pdf", unit: "page", pageOrSlide: 1, part: null });
 	const first = "Gauge 0 on the Tamar read 1.0 metres at dawn. [1]";
 	const both = "Gauge 0 on the Tamar read 1.0 metres at dawn. [1] Gauge 21 on the Tamar read 2.1 metres at dawn. [2]";
 
@@ -882,6 +883,7 @@ test("an opened source comes back split around its passage; a missing one keeps 
 		file: "hydrology-notes.pdf",
 		unit: "page",
 		page_or_slide: 2,
+		part: null,
 		page_count: 4,
 		before: "Rivers keep flowing in dry weeks. ",
 		marked: "The base flow of a river\nis the part of its flow fed by groundwater.",
@@ -903,6 +905,7 @@ test("an opened source comes back split around its passage; a missing one keeps 
 		file: "hydrology-notes.pdf",
 		unit: "page",
 		pageOrSlide: 2,
+		part: null,
 		pageCount: 4,
 		before: "Rivers keep flowing in dry weeks. ",
 		marked: "The base flow of a river\nis the part of its flow fed by groundwater.",
@@ -911,6 +914,29 @@ test("an opened source comes back split around its passage; a missing one keeps 
 	});
 	assert.deepEqual(await gone, { shown: "missing", className: "Rivers", passageId: baseFlowPassage, message: missing });
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
+});
+
+test("a citation and an opened source from a slide's speaker notes say so, apart from the same slide's own text", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const slide = { number: 1, label: "S1", passage_id: "p-slide", file: "groundwater-slides.pptx", unit: "slide", page_or_slide: 7, part: "slide" };
+	const notes = { ...slide, number: 2, label: "S2", passage_id: "p-notes", part: "notes" };
+	const opened = { class: "Hydrology", passage: "p-notes", file: "groundwater-slides.pptx", unit: "slide", page_or_slide: 7, part: "notes", page_count: 18, before: "", marked: "Ask the class.", after: "", picture: null };
+
+	const asked = calls.ask("Hydrology", "What is base flow?", null);
+	helper.answer(0, true, { conversation: 1, class: "Hydrology", notice: null, ...baseFlowExchange, citations: [slide, notes] });
+	const source = calls.openSource("Hydrology", "p-notes");
+	helper.answer(1, true, opened);
+	const unknownPart = calls.openSource("Hydrology", "p-notes");
+	helper.answer(2, true, { ...opened, part: "footer" });
+
+	const answer = await asked;
+	assert.equal(answer.shown, "answered");
+	assert.deepEqual(answer.reply.citations.map((each) => [each.passageId, each.part]), [["p-slide", "slide"], ["p-notes", "notes"]]);
+	const shown = await source;
+	assert.equal(shown.shown, "source");
+	assert.equal(shown.part, "notes");
+	assert.deepEqual(await unknownPart, { shown: "problem", message: unfinished });
 });
 
 test("an opened source carries its page picture and the boxes marking the passage; a picture that breaks the contract is dropped and the text still opens", async () => {
@@ -922,6 +948,7 @@ test("an opened source carries its page picture and the boxes marking the passag
 		file: "hydrology-notes.pdf",
 		unit: "page",
 		page_or_slide: 2,
+		part: null,
 		page_count: 4,
 		before: "",
 		marked: "The base flow of a river",
@@ -1004,7 +1031,7 @@ test("a library from before page pictures is filled one step at a time until non
 test("any other reply that breaks the contract becomes a problem in the unfinished wording", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
-	const withoutPassage = { number: 1, label: "S1", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2 };
+	const withoutPassage = { number: 1, label: "S1", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, part: null };
 
 	const views = [
 		calls.ask("Hydrology", "What is base flow?", null),
@@ -1216,7 +1243,7 @@ const baseFlowHint = {
 	notice: null,
 	shown: "hint",
 	hint: "Reread the passage on groundwater [1].",
-	citations: [{ number: 1, label: "S1", passage_id: "p-7f3a91", file: "watershed-notes.pdf", unit: "page", page_or_slide: 3 }],
+	citations: [{ number: 1, label: "S1", passage_id: "p-7f3a91", file: "watershed-notes.pdf", unit: "page", page_or_slide: 3, part: null }],
 	question: "Where does base flow come from?",
 	choices: ["Groundwater", "Rain"],
 	answered_by: "the free stand-in model",
@@ -1271,7 +1298,7 @@ test("a guide step goes to the helper with its move and earlier steps, reports t
 		className: "Hydrology",
 		notice: null,
 		hint: "Reread the passage on groundwater [1].",
-		citations: [{ number: 1, passageId: "p-7f3a91", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3 }],
+		citations: [{ number: 1, passageId: "p-7f3a91", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3, part: null }],
 		question: "Where does base flow come from?",
 		choices: ["Groundwater", "Rain"],
 		answeredBy: "the free stand-in model",

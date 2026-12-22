@@ -49,6 +49,7 @@ import type {
 	SavedReply,
 	ShownClass,
 	ShownFile,
+	SlidePart,
 	SourcePicture,
 	SourceView,
 	StatusView,
@@ -131,6 +132,10 @@ function isUnit(value: unknown): value is Unit {
 	return value === "page" || value === "slide";
 }
 
+function isPartOrNull(value: unknown): value is SlidePart | null {
+	return value === "slide" || value === "notes" || value === null;
+}
+
 function isAnswerState(value: unknown): value is AnswerState {
 	return answerStates.includes(value);
 }
@@ -202,9 +207,9 @@ function citation(found: unknown): Citation | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { number, passage_id: passageId, file, unit, page_or_slide: pageOrSlide } = found;
-	return isWholeNumber(number) && isText(passageId) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide)
-		? { number, passageId, file, unit, pageOrSlide }
+	const { number, passage_id: passageId, file, unit, page_or_slide: pageOrSlide, part } = found;
+	return isWholeNumber(number) && isText(passageId) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isPartOrNull(part)
+		? { number, passageId, file, unit, pageOrSlide, part }
 		: undefined;
 }
 
@@ -507,6 +512,7 @@ function sourceView(outcome: Outcome): SourceView {
 		file,
 		unit,
 		page_or_slide: pageOrSlide,
+		part,
 		page_count: pageCount,
 		before,
 		marked,
@@ -518,11 +524,12 @@ function sourceView(outcome: Outcome): SourceView {
 		isText(file) &&
 		isUnit(unit) &&
 		isWholeNumber(pageOrSlide) &&
+		isPartOrNull(part) &&
 		isWholeNumber(pageCount) &&
 		isText(before) &&
 		isText(marked) &&
 		isText(after)
-		? { shown: "source", className, passageId, file, unit, pageOrSlide, pageCount, before, marked, after, picture: sourcePicture(picture) }
+		? { shown: "source", className, passageId, file, unit, pageOrSlide, part, pageCount, before, marked, after, picture: sourcePicture(picture) }
 		: failed(outcome);
 }
 

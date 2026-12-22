@@ -593,7 +593,7 @@ function practiceRow(now: Workspace, className: string, reply: SavedReply, index
 }
 
 function shortPlace(citation: Citation): string {
-	return citation.unit === "page" ? `p. ${String(citation.pageOrSlide)}` : `${citation.unit} ${String(citation.pageOrSlide)}`;
+	return citation.unit === "page" ? `p. ${String(citation.pageOrSlide)}` : where(citation);
 }
 
 function sourcesRow(now: Workspace, index: number, said: Said, after: Child[] = [], below: Child[] = []): Child {
@@ -1472,7 +1472,7 @@ function questionCard(session: ReviewSession): Node | false {
 	}
 	const { graded, phase } = session;
 	const graded_ = (phase === "graded" || phase === "writing") && graded !== undefined;
-	const citation = { number: 0, passageId: card.passageId, file: card.file, unit: card.unit, pageOrSlide: card.pageOrSlide };
+	const citation = { number: 0, passageId: card.passageId, file: card.file, unit: card.unit, pageOrSlide: card.pageOrSlide, part: null };
 	const last = session.at + 1 >= session.total;
 	const field = withBehaviour(
 		h(
@@ -1726,7 +1726,7 @@ function headline(citation: Citation, source: SourceView | undefined): string {
 	if (source?.shown !== "source") {
 		return where(citation);
 	}
-	return `${source.unit === "slide" ? "Slide" : "Page"} ${String(source.pageOrSlide)} of ${String(source.pageCount)}`;
+	return `${source.unit === "slide" ? "Slide" : "Page"} ${String(source.pageOrSlide)} of ${String(source.pageCount)}${source.part === "notes" ? " \u00b7 Speaker notes" : ""}`;
 }
 
 function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: number, cited: boolean): Node {
@@ -1784,14 +1784,16 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 	const copied = now.copied?.className === className && now.copied.reply === -1;
 	const pictured = source.picture !== null;
 	const noun = source.unit === "slide" ? "slide" : "page";
+	const notes = source.part === "notes";
+	const cited = notes ? "These words are in the speaker notes, which the picture does not show." : `Where it sits on ${noun} ${String(source.pageOrSlide)}`;
 	return h(
 		"div",
 		{ class: "source-body", "data-enter": `source-${className}-${citation.passageId}` },
 		h("blockquote", { class: "cited-quote" }, citedWords(source.marked)),
 		h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
-		pictured && h("p", { class: "reader-label" }, reading.page === source.pageOrSlide ? `Where it sits on ${noun} ${String(source.pageOrSlide)}` : `${noun[0]?.toUpperCase() ?? ""}${noun.slice(1)} ${String(reading.page)}`),
+		pictured && h("p", { class: "reader-label" }, reading.page === source.pageOrSlide ? cited : `${noun[0]?.toUpperCase() ?? ""}${noun.slice(1)} ${String(reading.page)}`),
 		pictured && pictureOf(reading, source),
-		pictured && source.unit === "slide" && reading.page === source.pageOrSlide && h("p", { class: "picture-note" }, "A slide is one passage, so its picture carries no mark."),
+		pictured && source.unit === "slide" && !notes && reading.page === source.pageOrSlide && h("p", { class: "picture-note" }, "A slide is one passage, so its picture carries no mark."),
 		pictured && pager(reading, source),
 		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
 		!pictured &&
