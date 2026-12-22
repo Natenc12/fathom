@@ -90,7 +90,7 @@ def hydrology(library: Library) -> str:
 
 @pytest.fixture
 def impatient(library_path: Path, hydrology: str) -> Iterator[Library]:
-    with Library(library_path, timeout=0.05) as opened:
+    with Library(library_path, timeout=0) as opened:
         yield opened
 
 
