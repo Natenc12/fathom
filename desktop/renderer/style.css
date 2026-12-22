@@ -4075,18 +4075,18 @@ button.page-tile:hover {
 	font-variant-numeric: tabular-nums;
 }
 
-.state-refusal .import-here .count {
+.state-refusal .import-here .read-count {
 	display: inline-grid;
 	justify-items: end;
 }
 
-.state-refusal .import-here .count::before {
+.state-refusal .import-here .read-count::before {
 	content: attr(data-widest);
 	grid-area: 1 / 1;
 	visibility: hidden;
 }
 
-.state-refusal .import-here .count > span {
+.state-refusal .import-here .read-count > span {
 	grid-area: 1 / 1;
 }
 

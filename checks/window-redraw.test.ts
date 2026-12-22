@@ -231,6 +231,8 @@ test("Stop adding keeps its place while files finish, so a Stop held across a fi
 		await page.waitFor(settledUnderPointer(askStop));
 		await page.evaluate(`window.__stopAtStart = ${askStop}`);
 		const boxAtStart = await page.evaluate<string>(boxOf(askStop));
+		const typeOf = (selector: string): string => `(() => { const s = getComputedStyle(${q(selector)}); return [s.fontSize, s.fontWeight, s.color].join(" "); })()`;
+		assert.equal(await page.evaluate<string>(typeOf(".import-here .working > span > span > span")), await page.evaluate<string>(typeOf(".import-here .working > span")), "the file count reads in the same size, weight and colour as the words around it");
 		for (let finished = 1; finished <= 10; finished++) {
 			await finishFileThenWaitFor(page, read(finished))();
 			const seen = await page.evaluate<{ same: boolean; box: string }>(`({ same: ${askStop} === window.__stopAtStart, box: ${boxOf(askStop)} })`);
