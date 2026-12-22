@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextvars import ContextVar
 from pathlib import Path
 
 from gct.ingest import pictures
@@ -7,6 +8,15 @@ from gct.ingest.pictures import PagePicture
 from gct.library.store import Library, LibraryError
 
 PAGES_PER_STEP = 12
+_may_draw = ContextVar("may_draw", default=True)
+
+
+class NotDrawnYet(BaseException):
+    pass
+
+
+def never_draw_here() -> None:
+    _may_draw.set(False)
 
 
 def _draw(library: Library, document_id: str, filename: str, pages: list[int]) -> pictures.Drawn:
@@ -61,5 +71,7 @@ def ensure_page(library: Library, document_id: str, filename: str, page: int) ->
     found = library.page_picture(document_id, page)
     if found is not None or library.picture_state(document_id) in ("drawn", "unavailable"):
         return found
+    if not _may_draw.get():
+        raise NotDrawnYet
     _step(library, document_id, filename, [page])
     return library.page_picture(document_id, page)

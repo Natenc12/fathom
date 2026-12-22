@@ -14,10 +14,24 @@ Two front doors to the same library code.
 
 ## How it connects
 
-- The bridge starts the helper and sends it operations. The helper answers them in the same
-  order, one at a time, except two that never wait: stopping an import, and the status, which
-  has its own worker because its Claude sign-in check can take up to 20 seconds. The status
-  leaves out the quieting of the PDF reader's log that the other operations run inside: that log
+- The bridge starts the helper and sends it operations. Everything that changes the library, draws
+  a page or asks Claude runs on one worker, one at a time, in the order it was sent. PDFium crashes
+  when two threads draw, so only that worker ever draws.
+- Requests that only look something up, such as a chat, a source or the list of files, have a
+  second worker, so they are answered while an import or an answer is still running. A lookup sent
+  after a change, such as a new class or a rename, waits for it. Each lookup also keeps its place in
+  the first worker's queue, so a change never overtakes a lookup sent before it. When the first
+  worker reaches that place, it does the lookup itself if the second worker could not. That happens
+  when a page is not drawn yet, when the library is locked as the lookup opens it, and whenever the
+  lookup is refused, as when its chat or file is gone, so a refusal also comes only after the slow
+  work. The first request always goes to the first worker, because opening an older library upgrades
+  it.
+- The review overview takes its turn on the first worker instead, without holding up later lookups.
+  Closing a review asks for it once, perhaps while Claude is still writing the next question. That
+  question is due today, so the counts have to come after it.
+- Two operations never wait: stopping an import, and the status, which has its own worker because
+  its Claude sign-in check can take up to 20 seconds. The status and the lookups on the second
+  worker leave out the quieting of the PDF reader's log that the first worker runs inside: that log
   level is shared, and two threads saving and restoring it out of order would leave it silenced.
 - The helper calls the import, search, Grounder, review and map code, and the library file; the
   Terminal command calls the same functions.
@@ -63,4 +77,5 @@ Two front doors to the same library code.
 - Tests: `tests/gct/library/test_library_helper.py`, `tests/gct/library/test_library_helper_organise.py`,
   `tests/gct/library/test_library_cli.py`, `tests/gct/library/test_library_ask.py`,
   `tests/gct/library/test_library_check.py`, `tests/gct/library/test_library_conversations.py`,
-  `tests/gct/library/test_library_examples.py`, `tests/gct/library/test_window_words.py`.
+  `tests/gct/library/test_library_examples.py`, `tests/gct/library/test_library_helper_reads.py`,
+  `tests/gct/library/test_window_words.py`.

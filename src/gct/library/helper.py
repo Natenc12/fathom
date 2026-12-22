@@ -11,7 +11,7 @@ import tempfile
 import threading
 import traceback
 from collections.abc import Callable, Collection, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -96,6 +96,29 @@ OPERATIONS = (
     "page",
     "rename-file",
     "stop-import",
+)
+READS = (
+    "list",
+    "conversations",
+    "show",
+    "source",
+    "map",
+    "thumbnails",
+    "page-picture",
+    "preview",
+    "page",
+)
+READS_GO_AHEAD_OF = (
+    "import",
+    "ask",
+    "guide",
+    "check-answer",
+    "pictures",
+    "review-start",
+    "review-more",
+    "review-check",
+    "review-add",
+    "review",
 )
 MOST_THUMBNAILS = 24
 THUMBNAIL_WIDTH = 240
@@ -277,7 +300,9 @@ class Helper:
         with (
             ThreadPoolExecutor(max_workers=1) as worker,
             ThreadPoolExecutor(max_workers=1) as checker,
+            ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as reader,
         ):
+            reads_wait_for: Future[None] | None = None
             for line in lines:
                 if not line.strip():
                     continue
@@ -291,10 +316,17 @@ class Helper:
                 if parsed is not None and parsed.fields.get("op") == "status":
                     checker.submit(self._answer_status, parsed)
                     continue
+                op = None if parsed is None else parsed.fields.get("op")
+                may_read_now = reads_wait_for is not None and reads_wait_for.done()
+                if parsed is not None and op in READS and may_read_now:
+                    worker.submit(self._finish_read, reader.submit(self._read, parsed), line)
+                    continue
                 if parsed is not None:
                     with self._stopping:
                         self._pending.add(parsed.id)
-                worker.submit(self.handle, line)
+                sent = worker.submit(self.handle, line)
+                if op not in READS + READS_GO_AHEAD_OF or reads_wait_for is None:
+                    reads_wait_for = sent
 
     def _stop_import(self, request: _Request) -> None:
         reply = _Reply()
@@ -319,6 +351,20 @@ class Helper:
             reply = _Reply(ok=False, error=UNFINISHED)
         self._reply_to(request.id, reply, io.StringIO())
 
+    def _read(self, request: _Request) -> bool:
+        notices = io.StringIO()
+        try:
+            reply = self._reply(request, notices)
+        except Exception, pictures.NotDrawnYet:
+            reply = _Reply(ok=False)
+        if reply.ok:
+            self._reply_to(request.id, reply, notices)
+        return reply.ok
+
+    def _finish_read(self, answered: Future[bool], line: bytes) -> None:
+        if not answered.result():
+            self.handle(line)
+
     def _stop_requested(self, request: str | int) -> bool:
         with self._stopping:
             return request in self._stops
@@ -329,7 +375,8 @@ class Helper:
         try:
             parsed = _parsed(line)
             request = parsed.id
-            reply = self._reply(parsed, notices)
+            with cli._pdf_reader_quiet():
+                reply = self._reply(parsed, notices)
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
@@ -365,8 +412,7 @@ class Helper:
                 f"{', '.join(OPERATIONS)}."
             )
         try:
-            with cli._pdf_reader_quiet():
-                return run(request, notices)
+            return run(request, notices)
         except cli._Stop as exc:
             return _Reply(ok=False, error=exc.window)
         except LibraryError as exc:

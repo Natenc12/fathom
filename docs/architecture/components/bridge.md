@@ -42,7 +42,7 @@ its menu, and remembers where the window was.
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
 - **Claude's sign-in runs beside the helper, never through it.** The helper answers one request at a
-  time, and a sign-in can wait for minutes in the browser. So the main process starts
+  time, lookups aside, and a sign-in can wait for minutes in the browser. So the main process starts
   `gct.providers.sign_in` as its own process group and holds its input open. That module watches
   its input, so the sign-in also ends if the app dies. Only one sign-in runs at a time: a second
   Sign in joins the first. Open the page again ends the running sign-in and starts a fresh one,

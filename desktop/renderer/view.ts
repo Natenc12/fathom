@@ -1413,7 +1413,7 @@ function mapScreen(now: Workspace, className: string): Node {
 				map !== undefined && h("p", { class: "legend", "aria-label": "Key" }, h("span", {}, h("i", { class: "topic-dot", "data-state": "asked", "aria-hidden": "true" }), "Asked about"), h("span", {}, h("i", { class: "topic-dot", "data-state": "new", "aria-hidden": "true" }), "Not asked yet"), h("span", {}, icon("link", 14), "Linked to another file")),
 				view === undefined && files.length > 0 && status("working", "Drawing the map\u2026"),
 				view !== undefined && view.shown !== "map" && status("trouble", view.message),
-				files.length === 0 && h("div", { class: "empty" }, h("span", { class: "empty-mark", "aria-hidden": "true" }, icon("map", 20)), h("h2", {}, "Nothing to map yet"), h("p", {}, "Add files and Fathom lays their topics out in course order."), press("Add files", { kind: "tab", tab: "files" }, { class: "quiet-button" }, icon("folder", 14), "Add files")),
+				files.length === 0 && topics.length === 0 && h("div", { class: "empty" }, h("span", { class: "empty-mark", "aria-hidden": "true" }, icon("map", 20)), h("h2", {}, "Nothing to map yet"), h("p", {}, "Add files and Fathom lays their topics out in course order."), press("Add files", { kind: "tab", tab: "files" }, { class: "quiet-button" }, icon("folder", 14), "Add files")),
 				map !== undefined &&
 					h(
 						"ol",
