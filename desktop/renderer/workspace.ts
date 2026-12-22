@@ -1786,7 +1786,7 @@ function apply(now: Workspace, message: Message): Step {
 		}
 		case "search":
 			if (message.open) {
-				return listMissing({ ...now, palette: { query: "", selected: 0 }, menu: undefined, modes: false, adding: undefined, making: false });
+				return listMissing({ ...now, palette: now.palette ?? { query: "", selected: 0 }, menu: undefined, modes: false, adding: undefined, making: false });
 			}
 			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: undefined } };
 		case "typed":
@@ -1859,7 +1859,7 @@ function apply(now: Workspace, message: Message): Step {
 			return message.look === now.shown ? { workspace: now } : { workspace: { ...now, shown: message.look } };
 		case "command": {
 			const next = commandMessage(message.command);
-			return next === undefined ? { workspace: now } : update(now, next);
+			return next === undefined ? { workspace: now } : update(apply(now, { kind: "menu-close" }).workspace, next);
 		}
 		case "status":
 			return checked(now, message.view);

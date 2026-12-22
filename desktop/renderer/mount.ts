@@ -182,6 +182,9 @@ export function keyName(event: PageEvent): string | undefined {
 	if (event.key === undefined || event.isComposing === true) {
 		return undefined;
 	}
+	if (event.key === "Tab" && event.shiftKey === true) {
+		return "Shift+Tab";
+	}
 	if (event.key === "Enter" && (event.metaKey === true || event.ctrlKey === true)) {
 		return "Meta+Enter";
 	}

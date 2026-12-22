@@ -189,6 +189,23 @@ test("menu commands (review): New class puts the cursor in the class name field,
 	assert.equal(focused(root)?.getAttribute("name"), "question");
 });
 
+test("search: Tab and Shift+Tab move the selected row and leave the cursor in the field, while Shift+Tab in the question box moves back as in any field", () => {
+	const { dispatch, root } = started();
+	const press = (shiftKey: boolean): boolean => {
+		let stopped = false;
+		focused(root)?.fire("keydown", { key: "Tab", shiftKey, preventDefault: () => (stopped = true) });
+		return stopped;
+	};
+	const selected = (): number => root.querySelectorAll('[role="option"]').findIndex((each) => each.getAttribute("aria-selected") === "true");
+	assert.equal(press(true), false);
+	assert.equal(focused(root)?.value, "");
+
+	dispatch({ kind: "command", command: "search" });
+	assert.deepEqual([press(false), selected()], [true, 1]);
+	assert.deepEqual([press(false), selected()], [true, 2]);
+	assert.deepEqual([press(true), selected()], [true, 1]);
+});
+
 test("motion (brief): a tab label opened by a click animates from its start, and one opened by a keyboard command is already settled", () => {
 	const delay = (root: FakeElement): number => Number(root.querySelector('[data-enter="tab-name-files"]')?.style.animationDelay.replace("ms", ""));
 	const clicked = started();
