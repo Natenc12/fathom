@@ -57,6 +57,12 @@ follow the same rule of saying what is invented and what is from the files.
   student's files)", and the rewrite's rule 6 says to name it as the made-up practice problem and
   never state its invented details as facts. Every other earlier turn reads as before. (Issue #417;
   the owner approved the wording.)
+- **A typed answer is checked by Claude unless it matches.** It is marked correct without a model call
+  only when it has the same words, numbers and symbols in the same order. Spacing, full stops, a comma
+  before a word or a number, a decimal's trailing zeros and the capital that starts a word of seven
+  letters or more do not count. A comma before a symbol does, because 3, −5 and 3 − 5 are different
+  answers. Shorter words keep their capitals, because Aabb and aabb, or Mbar and mbar, are different
+  answers too.
 - **The prompt is the owner's call.** The system prompt, what counts as a cited answer or a refusal,
   and the model choice need the owner's approval on each change.
 
