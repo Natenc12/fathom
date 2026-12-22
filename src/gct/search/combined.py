@@ -38,21 +38,22 @@ def find(
     load_model: ModelLoader = meaning.load_model,
 ) -> Found:
     keyword.check_k(k)
+    passages = class_passages(
+        library,
+        class_id,
+        document_id=document_id,
+        model=model.NAME,
+        dimensions=model.DIMENSIONS,
+        document_ids=document_ids,
+    )
     if not keyword.has_words(question):
-        class_passages(
-            library,
-            class_id,
-            document_id=document_id,
-            model=model.NAME,
-            dimensions=model.DIMENSIONS,
-            document_ids=document_ids,
-        )
         return Found([])
     notice: str | None = None
     embedder: meaning.Embeds | None = None
+    prepared = 0
     try:
         embedder = load_model()
-        meaning.prepare(library, class_id, embedder)
+        prepared = meaning.prepare(library, class_id, embedder)
     except model.ModelMissingError:
         notice = f"{keyword_only_notice('the search model is not installed')} {_FETCH}"
     except model.ModelCheckError:
@@ -65,15 +66,15 @@ def find(
         notice = keyword_only_notice("the search model did not run")
     if notice is not None:
         embedder = None
-
-    passages = class_passages(
-        library,
-        class_id,
-        document_id=document_id,
-        model=model.NAME,
-        dimensions=model.DIMENSIONS,
-        document_ids=document_ids,
-    )
+    elif prepared:
+        passages = class_passages(
+            library,
+            class_id,
+            document_id=document_id,
+            model=model.NAME,
+            dimensions=model.DIMENSIONS,
+            document_ids=document_ids,
+        )
     by_words = keyword.rank(passages, question, document_id=document_id)
     if embedder is None:
         return Found(_one_per_page(passages, by_words, k), notice)

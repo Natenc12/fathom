@@ -446,3 +446,25 @@ def test_a_stored_vector_of_the_wrong_length_is_made_again_not_a_crash(library):
     assert found.notice is None and found.passages
     assert len(embedder.texts) == 2, "the damaged passage and the question"
     assert library.unprepared_passages(history, model.NAME, model.DIMENSIONS) == []
+
+
+NOT_PREPARED = (
+    "Search by meaning is off because this class's files could not be prepared for it, so keyword "
+    "search was used."
+)
+
+
+def test_a_class_another_window_is_writing_to_is_searched_by_keyword_and_says_so(tmp_path):
+    with Library(tmp_path / "course.sqlite3", timeout=0.1) as library:
+        history = course_class(library, "his-140")
+        writer = sqlite3.connect(library.path, isolation_level=None)
+        try:
+            writer.execute("BEGIN IMMEDIATE")
+            found = find(library, history, LEAGUE, load_model=Counting)
+        finally:
+            writer.close()
+
+        assert found.notice == NOT_PREPARED
+        assert found.passages
+        assert found.passages == keyword.search(library, history, LEAGUE)
+        assert library.unprepared_passages(history, model.NAME, model.DIMENSIONS)
