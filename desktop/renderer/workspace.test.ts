@@ -214,7 +214,8 @@ test("empty class on Ask (issue #418): it says what to add, its Add files button
 	assert.deepEqual(fromButton.workspace.importing, run(menu, clicked(fromMenu)).workspace.importing);
 
 	const hansa = { id: "d-7e10", filename: "hanseatic-league.pdf", length: "12 pages", unit: "page" as const, pageCount: 12, addedAt: "2026-12-16T15:00:00+00:00", firstPage: "The Hanseatic League Lecture 9 Merchant towns of the Baltic joined to protect their trade." };
-	const classes = given.library.classes.map((each) => (each.name === "Medieval Trade" ? { ...each, files: [hansa] } : each));
+	const listed = given.library.shown === "classes" ? given.library.classes : [];
+	const classes = listed.map((each) => (each.name === "Medieval Trade" ? { ...each, files: [hansa] } : each));
 	const filed = run(empty, { kind: "classes", view: { shown: "classes", classes } }).workspace;
 	const ready = only(nodes(view(filed), (each) => each.tag === "textarea"));
 	assert.equal(ready.attrs["disabled"], undefined);
