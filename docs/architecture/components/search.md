@@ -6,7 +6,8 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 
 Given a question and a class, finds the passages most likely to answer it. It ranks the class's
 passages two ways, by the words in the question and by meaning, then combines the two rankings and
-keeps the best few, at most one per page. It always searches one class only.
+keeps the best few, at most one per page, where a slide's speaker notes count as a place of their
+own. It always searches one class only.
 
 ## How it connects
 
