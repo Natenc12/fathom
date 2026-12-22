@@ -206,7 +206,11 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 	const profile = scratchFolder(t, "window-chrome-");
 	const remover = await removeProfileOnceThisProcessEnds(profile);
 	const served = await serveRenderer();
-	const chrome = startChromeThatQuitsWithThisProcess(["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `--window-size=${String(size.width)},${String(size.height)}`, "about:blank"]);
+	// While a Mac's displays sleep, Chrome counts every page as occluded and hides it, even in
+	// headless mode. A hidden page draws no frames and leaves commands unanswered until it is shown
+	// again, so a check running when the display turns off would fail. This switch keeps an occluded
+	// page visible.
+	const chrome = startChromeThatQuitsWithThisProcess(["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-backgrounding-occluded-windows", `--window-size=${String(size.width)},${String(size.height)}`, "about:blank"]);
 	const exited = new Promise<void>((done) => {
 		chrome.once("exit", () => {
 			done();
