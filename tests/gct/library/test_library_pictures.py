@@ -26,8 +26,11 @@ from pathlib import Path
 import pytest
 from PIL import Image
 from pptx import Presentation
+from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.chart import XL_CHART_TYPE
+from pptx.enum.dml import MSO_THEME_COLOR
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.util import Inches
 from reportlab.pdfgen import canvas
 
@@ -218,6 +221,16 @@ def test_a_slide_picture_carries_no_mark(course, tmp_path: Path):
         assert library.passage_marks(hydrology.id, passage) == []
 
 
+def test_a_passage_whose_middle_reads_differently_on_the_page_is_marked_from_start_to_end():
+    start = "infiltration is the part of the rain that soaks into the ground "
+    end = " and it slows down as the soil above the wetting front fills"
+    page = f"before {start}f = fc + (f0 - fc) e^-kt{end} after"
+
+    span = drawing._find_span(page, f"{start}f=fc+(f0-fc)e-kt{end}", 0.0)
+
+    assert span == (page.index(start), page.index(end) + len(end) - 1)
+
+
 def test_a_slide_picture_shows_the_slides_words(course, tmp_path: Path):
     library, hydrology = course
     import_into(library, hydrology.id, write_deck(tmp_path / "recession.pptx"))
@@ -290,6 +303,213 @@ def test_a_slide_takes_its_background_from_the_template_it_uses(tmp_path: Path):
     deck.save(tmp_path / "template.pptx")
 
     assert near(at_inches(drawn_slide(tmp_path / "template.pptx"), 5.0, 3.5), (18, 52, 86))
+
+
+RED, GREEN, WHITE = (200, 30, 30), (30, 140, 60), (255, 255, 255)
+
+
+def red_and_green() -> io.BytesIO:
+    figure = Image.new("RGB", (200, 100), RED)
+    figure.paste(GREEN, (100, 0, 200, 100))
+    out = io.BytesIO()
+    figure.save(out, "PNG")
+    out.seek(0)
+    return out
+
+
+def drawn_with(path: Path, layout: int, add: Callable[..., None]) -> Image.Image:
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[layout])
+    add(slide)
+    deck.save(path)
+    return drawn_slide(path)
+
+
+def filled(shape, colour: tuple[int, int, int]) -> None:
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = RGBColor(*colour)
+
+
+def test_a_slide_draws_an_image(tmp_path: Path):
+    def add(slide) -> None:
+        slide.shapes.add_picture(red_and_green(), Inches(1), Inches(1), Inches(8), Inches(4))
+
+    picture = drawn_with(tmp_path / "image.pptx", 6, add)
+
+    assert near(at_inches(picture, 3, 3), RED)
+    assert near(at_inches(picture, 7, 3), GREEN)
+    assert near(at_inches(picture, 9.5, 3), WHITE)
+
+
+def test_a_slide_draws_an_image_put_in_a_picture_placeholder(tmp_path: Path):
+    def add(slide) -> None:
+        slide.placeholders[1].insert_picture(red_and_green())
+
+    picture = drawn_with(tmp_path / "placeholder.pptx", 8, add)
+
+    assert near(at_inches(picture, 3, 3), RED)
+    assert near(at_inches(picture, 7, 3), GREEN)
+
+
+def test_a_slide_draws_an_image_put_in_its_content_placeholder(tmp_path: Path):
+    """PowerPoint saves an image added to a slide's body as a picture holding the body's place."""
+
+    def add(slide) -> None:
+        body = slide.placeholders[1]._element
+        image = slide.shapes.add_picture(
+            red_and_green(), Inches(1), Inches(2), Inches(8), Inches(4)
+        )
+        image._element.nvPicPr.nvPr.append(body.ph)
+        body.getparent().remove(body)
+
+    picture = drawn_with(tmp_path / "content.pptx", 1, add)
+
+    assert near(at_inches(picture, 3, 4), RED)
+    assert near(at_inches(picture, 7, 4), GREEN)
+
+
+def test_a_slide_draws_only_the_part_of_an_image_its_crop_keeps(tmp_path: Path):
+    def add(slide) -> None:
+        image = slide.shapes.add_picture(
+            red_and_green(), Inches(1), Inches(1), Inches(8), Inches(4)
+        )
+        image.crop_left = 0.5
+
+    picture = drawn_with(tmp_path / "cropped.pptx", 6, add)
+
+    assert near(at_inches(picture, 1.5, 3), GREEN)
+    assert near(at_inches(picture, 8.5, 3), GREEN)
+
+
+def test_a_slide_leaves_the_space_a_crop_adds_around_an_image_empty(tmp_path: Path):
+    def add(slide) -> None:
+        image = slide.shapes.add_picture(
+            red_and_green(), Inches(1), Inches(1), Inches(8), Inches(4)
+        )
+        image.crop_left = image.crop_right = -0.5
+        image.crop_top, image.crop_bottom = -1, -2
+
+    picture = drawn_with(tmp_path / "padded.pptx", 6, add)
+
+    assert near(at_inches(picture, 2, 2.5), WHITE)
+    assert near(at_inches(picture, 4, 2.5), RED)
+    assert near(at_inches(picture, 6, 2.5), GREEN)
+    assert near(at_inches(picture, 8, 2.5), WHITE)
+    assert near(at_inches(picture, 4, 1.8), WHITE)
+    assert near(at_inches(picture, 4, 3.2), WHITE)
+
+
+def test_a_slide_marks_the_place_of_an_image_whose_crop_keeps_less_than_a_pixel(tmp_path: Path):
+    def add(slide) -> None:
+        image = slide.shapes.add_picture(
+            red_and_green(), Inches(1), Inches(1), Inches(8), Inches(4)
+        )
+        image.crop_left = image.crop_right = 0.499
+
+    picture = drawn_with(tmp_path / "sliver.pptx", 6, add)
+
+    assert near(at_inches(picture, 2, 2), (244, 244, 244))
+
+
+def test_a_slide_draws_a_group_where_it_was_moved_and_stretched_to(tmp_path: Path):
+    def add(slide) -> None:
+        group = slide.shapes.add_group_shape()
+        for left, colour in ((1, RED), (2, GREEN)):
+            child = group.shapes.add_shape(
+                MSO_SHAPE.RECTANGLE, Inches(left), Inches(1), Inches(1), Inches(1)
+            )
+            filled(child, colour)
+        group.left, group.top = Inches(4), Inches(3)
+        group.width, group.height = Inches(4), Inches(2)
+
+    picture = drawn_with(tmp_path / "group.pptx", 6, add)
+
+    assert near(at_inches(picture, 5.7, 4.7), RED)
+    assert near(at_inches(picture, 7.7, 4.7), GREEN)
+    assert near(at_inches(picture, 1.5, 1.5), WHITE)
+
+
+def test_a_slide_draws_a_tables_filled_cell(tmp_path: Path):
+    def add(slide) -> None:
+        table = slide.shapes.add_table(2, 2, Inches(1), Inches(1), Inches(8), Inches(4)).table
+        filled(table.cell(1, 1), GREEN)
+
+    picture = drawn_with(tmp_path / "table.pptx", 6, add)
+
+    assert near(at_inches(picture, 8, 4), GREEN)
+    assert not near(at_inches(picture, 4, 4), GREEN)
+
+
+def test_a_slide_draws_a_merged_cell_over_every_column_and_row_it_covers(tmp_path: Path):
+    def add(slide) -> None:
+        table = slide.shapes.add_table(4, 4, Inches(1), Inches(1), Inches(8), Inches(4)).table
+        table.cell(0, 0).merge(table.cell(0, 3))
+        table.cell(1, 0).merge(table.cell(2, 0))
+        filled(table.cell(0, 0), RED)
+        filled(table.cell(1, 0), GREEN)
+
+    picture = drawn_with(tmp_path / "merged.pptx", 6, add)
+
+    assert near(at_inches(picture, 8.5, 1.5), RED)
+    assert near(at_inches(picture, 2, 3.5), GREEN)
+    assert not near(at_inches(picture, 8.5, 2.5), RED)
+    assert not near(at_inches(picture, 2, 4.5), GREEN)
+
+
+def test_a_merge_that_runs_past_its_table_costs_the_table_none_of_its_cells(tmp_path: Path):
+    def add(slide) -> None:
+        table = slide.shapes.add_table(2, 2, Inches(1), Inches(1), Inches(8), Inches(4)).table
+        merged = table.cell(0, 0)._tc
+        merged.gridSpan = merged.rowSpan = 9
+        filled(table.cell(1, 1), GREEN)
+
+    picture = drawn_with(tmp_path / "past-its-table.pptx", 6, add)
+
+    assert near(at_inches(picture, 8, 4), GREEN)
+
+
+def test_a_slide_draws_a_connector(tmp_path: Path):
+    def add(slide) -> None:
+        line = slide.shapes.add_connector(
+            MSO_CONNECTOR.STRAIGHT, Inches(1), Inches(1), Inches(9), Inches(5)
+        ).line
+        line.width = Inches(1 / 6)
+        line.color.rgb = RGBColor(*RED)
+
+    picture = drawn_with(tmp_path / "connector.pptx", 6, add)
+
+    assert near(at_inches(picture, 5, 3), RED)
+    assert near(at_inches(picture, 5, 2), WHITE)
+
+
+def test_a_slide_draws_a_lightened_theme_colour(tmp_path: Path):
+    def add(slide) -> None:
+        shape = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE, Inches(1), Inches(1), Inches(4), Inches(2)
+        )
+        shape.fill.solid()
+        shape.fill.fore_color.theme_color = MSO_THEME_COLOR.TEXT_1
+        shape.fill.fore_color.brightness = 0.5
+
+    picture = drawn_with(tmp_path / "theme.pptx", 6, add)
+
+    assert near(at_inches(picture, 3, 2), (128, 128, 128))
+
+
+def test_a_slide_marks_the_place_of_a_chart(tmp_path: Path):
+    def add(slide) -> None:
+        data = CategoryChartData()
+        data.categories = ["Spring", "Summer"]
+        data.add_series("Discharge", (3, 1))
+        slide.shapes.add_chart(
+            XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(1), Inches(1), Inches(8), Inches(4), data
+        )
+
+    picture = drawn_with(tmp_path / "chart.pptx", 6, add)
+
+    assert near(at_inches(picture, 2, 2), (244, 244, 244))
+    label = picture.convert("L").crop((400, 250, 600, 350))
+    assert label.getextrema()[0] < 160
 
 
 def test_a_slide_draws_bullets_and_bold_words_for_a_body(tmp_path: Path):

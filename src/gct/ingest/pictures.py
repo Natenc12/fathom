@@ -19,6 +19,7 @@ from pptx.enum.text import PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml import parse_xml
 from pptx.shapes.graphfrm import GraphicFrame
+from pptx.shapes.picture import Picture
 
 PICTURE_WIDTH = 1000
 MAX_PICTURE_SIDE = 2000
@@ -440,7 +441,7 @@ def _paint_shape(image: Image.Image, draw: ImageDraw.ImageDraw, shape, frame: _F
     if kind == MSO_SHAPE_TYPE.GROUP:
         _paint_group(image, draw, shape, frame)
         return
-    if kind == MSO_SHAPE_TYPE.PICTURE:
+    if isinstance(shape, Picture):
         _paste_picture(image, shape, (x0, y0, x1, y1))
         return
     if kind == MSO_SHAPE_TYPE.LINE:
@@ -541,7 +542,16 @@ def _paste_picture(image: Image.Image, shape, box: tuple[float, float, float, fl
     width, height = max(1, round(box[2] - box[0])), max(1, round(box[3] - box[1]))
     try:
         with Image.open(io.BytesIO(shape.image.blob)) as source:
-            fitted = source.convert("RGBA").resize((width, height))
+            kept = (
+                round(source.width * shape.crop_left),
+                round(source.height * shape.crop_top),
+                round(source.width * (1 - shape.crop_right)),
+                round(source.height * (1 - shape.crop_bottom)),
+            )
+            cropped = source.convert("RGBA").crop(kept)
+            if 0 in cropped.size:
+                raise ValueError("the crop keeps less than one pixel")
+            fitted = cropped.resize((width, height))
     except Exception:
         _paint_placeholder(ImageDraw.Draw(image), box, "Picture")
         return
@@ -572,17 +582,21 @@ def _paint_table(
         x += column.width * frame.sx
         column_edges.append(x)
     y = box[1]
+    row_edges = [y]
     for row in table.rows:
-        row_bottom = y + row.height * frame.sy
+        y += row.height * frame.sy
+        row_edges.append(y)
+    for down, row in enumerate(table.rows):
         for at, cell in enumerate(row.cells):
             if cell.is_spanned:
                 continue
-            cell_box = (column_edges[at], y, column_edges[at + 1], row_bottom)
+            right = min(at + cell.span_width, len(column_edges) - 1)
+            bottom = min(down + cell.span_height, len(row_edges) - 1)
+            cell_box = (column_edges[at], row_edges[down], column_edges[right], row_edges[bottom])
             draw.rectangle(
                 cell_box, fill=_fill_colour(cell.fill, frame.palette), outline=_LINE_COLOUR
             )
             _paint_frame_text(draw, cell.text_frame, cell_box, frame, 12, inset=4)
-        y = row_bottom
 
 
 def _lineage(shape) -> Iterator:
