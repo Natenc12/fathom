@@ -41,7 +41,8 @@ follow the same rule of saying what is invented and what is from the files.
   once more; after the last attempt the answer is flagged. The app makes at most two attempts per ask.
   (Decisions 0015 and 0016.)
 - **No retrieval, no model call.** When search finds nothing, the answer is a fixed refusal, without
-  calling the model. (Decision 0016.)
+  calling the model. (Decision 0016.) The window words every refusal itself (see the window page); the sentence the helper
+  writes for it, and the command line's, are unchanged.
 - **Errors are not refusals.** A transient provider error is retried; other errors end the ask as
   Failed at once.
 - **Structure, not truth.** The Grounder checks that citations are valid and that coverage is present.

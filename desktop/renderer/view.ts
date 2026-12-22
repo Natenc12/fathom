@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalHeading, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
@@ -562,10 +562,37 @@ function sourcesFold(now: Workspace, index: number, citations: readonly Citation
 	);
 }
 
+function importHere(now: Workspace, className: string): Child {
+	const importing = now.importing?.className === className ? now.importing : undefined;
+	if (importing === undefined) {
+		return false;
+	}
+	if (importing.result !== undefined) {
+		const summary = importSummary(now);
+		return summary === false ? troubleNote(now) : summary;
+	}
+	const chosen = now.addedFrom?.files;
+	if (chosen === undefined) {
+		return status("working", "Choose PDF or PowerPoint files to add\u2026");
+	}
+	const finished = importing.steps.filter((step) => step.step === "finished").length;
+	return h("div", { class: "import-here" }, status("working", `Adding files: ${String(finished)} of ${String(chosen)} read\u2026`), press("Stop", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, "Stop adding"));
+}
+
+function refusalText(reply: SavedReply): string {
+	const picked = reply.pickedFiles?.length ?? 0;
+	const reason = refusalReason(reply) ?? "Your files for this class do not cover this.";
+	return reply.nothingMatched ? `${reason} Nothing in ${picked > 0 ? pickedFilesWords(picked) : "them"} matched the question.` : reason;
+}
+
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
-	const found: Child[] = reply.nothingMatched
-		? [h("p", {}, reply.pickedFiles !== undefined && reply.pickedFiles.length > 0 ? `Nothing in ${pickedFilesWords(reply.pickedFiles.length)} matched this question.` : "Nothing in your files for this class matched this question.")]
+	const found: Child[] = reply.state === "REFUSAL"
+		? [
+				h("p", { class: "text" }, refusalText(reply)),
+				press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
+				now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === index && now.addedFrom.question === reply.question && importHere(now, className),
+			]
 		: reply.example !== null
 			? [
 					exampleView(now, className, reply, reply.example, index, unsaved !== null),
@@ -587,7 +614,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 		h(
 			"article",
 			{ class: `answer state-${reply.state.toLowerCase()}`, ...(fresh ? { "data-enter": `answer-${className}-${String(index)}-${reply.question}` } : {}) },
-			reply.state !== "GROUNDED" && h("p", { class: "heading" }, refusalHeading(reply)),
+			reply.state === "REFUSAL" ? h("p", { class: "not-answered" }, "Not answered") : reply.state !== "GROUNDED" && h("p", { class: "heading" }, reply.heading),
 			...found,
 			unsaved !== null && h("p", { class: "unsaved" }, unsaved),
 		),

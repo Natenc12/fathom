@@ -213,7 +213,8 @@ export type Message =
 	| { kind: "paged"; view: PageView }
 	| { kind: "drop-over"; over: boolean }
 	| { kind: "drop"; paths: string[] }
-	| { kind: "stop" };
+	| { kind: "stop" }
+	| { kind: "addHere"; reply: number; question: string };
 
 export type Voice =
 	| { phase: "starting" }
@@ -322,6 +323,7 @@ export interface Workspace {
 	note: { className: string; text: string } | undefined;
 	batch: number;
 	importing: { className: string; batch: number; steps: ImportStep[]; result: ImportView | undefined } | undefined;
+	addedFrom: { batch: number; reply: number; question: string; files: number | undefined } | undefined;
 	reading: (Place & { source: SourceView | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
@@ -391,6 +393,7 @@ export const opening: Workspace = {
 	viewing: undefined,
 	dropping: false,
 	stopping: false,
+	addedFrom: undefined,
 };
 
 const newConversation: Talk = { conversation: null, replies: [], opening: undefined, failed: undefined };
@@ -596,10 +599,6 @@ export function pickedFilesWords(picked: number): string {
 export function refusalReason(reply: SavedReply): string | undefined {
 	const picked = reply.pickedFiles?.length ?? 0;
 	return reply.state === "REFUSAL" && picked > 0 ? `${picked === 1 ? "The file you picked does" : "The files you picked do"} not cover this.` : undefined;
-}
-
-export function refusalHeading(reply: SavedReply): string {
-	return refusalReason(reply) ?? reply.heading;
 }
 
 function answered(now: Workspace, asked: AskView): Step {
@@ -1453,15 +1452,21 @@ function apply(now: Workspace, message: Message): Step {
 			const importing = { className: chosen, batch, steps: [], result: undefined };
 			return { workspace: { ...now, batch, importing, stopping: false, palette: undefined, adding: undefined }, requests: [{ call: "chooseFiles" }] };
 		}
+		case "addHere": {
+			const added = update(now, { kind: "add" });
+			const started = added.workspace.importing !== now.importing;
+			return { ...added, workspace: { ...added.workspace, tab: now.tab, addedFrom: started ? { batch: added.workspace.batch, reply: message.reply, question: message.question, files: undefined } : now.addedFrom } };
+		}
 		case "chose": {
 			const { importing } = now;
 			if (importing === undefined) {
 				return { workspace: now };
 			}
 			const { className, batch } = importing;
+			const fromRefusal = now.addedFrom?.batch === batch ? now.addedFrom : undefined;
 			return message.paths.length === 0
 				? { workspace: { ...now, importing: undefined } }
-				: { workspace: { ...now, tab: "files" }, requests: [{ call: "importFiles", className, paths: message.paths, batch }] };
+				: { workspace: { ...now, tab: fromRefusal === undefined ? "files" : now.tab, addedFrom: fromRefusal === undefined ? now.addedFrom : { ...fromRefusal, files: message.paths.length } }, requests: [{ call: "importFiles", className, paths: message.paths, batch }] };
 		}
 		case "guideStart": {
 			const question = message.question.trim();

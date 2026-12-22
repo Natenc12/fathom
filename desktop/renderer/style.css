@@ -744,9 +744,42 @@ kbd {
 	color: var(--wa);
 }
 
-.state-refusal {
-	padding-left: 12px;
-	border-left: 3px solid var(--ln-strong);
+.answer .not-answered {
+	margin: 0 0 4px;
+	font-size: 13px;
+	line-height: 20px;
+	font-weight: 500;
+	color: light-dark(rgb(178, 34, 34), #f4a496);
+}
+
+.state-refusal .text {
+	margin: 4px 0 0;
+}
+
+.cover-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	margin-top: 12px;
+	padding: 0 12px;
+	border: 1px solid var(--ln-strong);
+	border-radius: 8px;
+	background: var(--sf);
+	color: var(--t2);
+	font: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	cursor: pointer;
+}
+
+.cover-button:hover:not(:disabled) {
+	background: var(--hv);
+}
+
+.cover-button:disabled {
+	opacity: 0.5;
+	cursor: default;
 }
 
 .state-error {
@@ -3931,4 +3964,33 @@ button.page-tile:hover {
 	font-size: 11px;
 	color: var(--t3);
 	white-space: nowrap;
+}
+
+.state-refusal .note {
+	display: block;
+}
+
+.state-refusal .working,
+.state-refusal .note,
+.state-refusal .trouble {
+	margin: 10px 0 0;
+	font-size: 13px;
+	line-height: 20px;
+}
+
+.state-refusal .import-here {
+	margin-top: 10px;
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
+
+.state-refusal .import-here .working {
+	margin: 0;
+}
+
+.state-refusal .import-here .quiet-button {
+	padding: 3px 10px;
+	font-size: 13px;
+	line-height: 20px;
 }
