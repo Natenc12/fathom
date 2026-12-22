@@ -1950,6 +1950,10 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "made": {
 			const { view } = message;
+			if (view.shown === "made" && view.classes.shown === "classes") {
+				const into = picked({ ...now, classes: view.classes }, view.name);
+				return { workspace: into.workspace, requests: [...(into.requests ?? []), { call: "reviewOverview" }] };
+			}
 			if (view.shown === "problem") {
 				return { workspace: { ...now, refusedName: view.message } };
 			}
