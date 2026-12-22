@@ -2457,6 +2457,23 @@ test("file covers (approved preview): a PDF is a portrait sheet and a slide file
 	assert.deepEqual(withClass(tree, "cover-page").map((each) => each.attrs["class"]), ["cover-page pages", "cover-page slides"]);
 });
 
+test("a page or slide with no text says so in the open file in place of a lone line number, and the arrows still work", () => {
+	const paged = (text: string, unit: "page" | "slide" = "page"): Node => {
+		const opened = run(inHydrology, { kind: "open-file", id: "d-1c0a", page: 2 }, { kind: "paged", view: { shown: "page", className: given.hydrology, id: "d-1c0a", file: "watershed-notes.pdf", unit, pageOrSlide: 2, pageCount: 12, text } });
+		return labelled(view(run(opened.workspace, { kind: "tab", tab: "files" }).workspace), "File");
+	};
+	for (const text of ["", " \n\t\n"]) {
+		const panel = paged(text);
+		assert.equal(texts(only(withClass(panel, "source-body"))), "Fathom found no text on this page. It may be a scan or a picture.");
+		assert.deepEqual(["Previous page", "Next page"].map((label) => labelled(panel, label).attrs["disabled"]), [undefined, undefined]);
+	}
+	assert.equal(texts(only(withClass(paged("", "slide"), "source-body"))), "Fathom found no text on this slide. It may be a scan or a picture.");
+
+	const read = paged("Base flow\nkeeps rivers running.");
+	assert.deepEqual(withClass(read, "row").map(texts), ["1Base flow", "2keeps rivers running."]);
+	assert.equal(withClass(read, "muted").length, 0);
+});
+
 test("map (review): renaming the class on the Map tab keeps its map, its chosen topic and its pictures under the new name and asks for the map again", () => {
 	const onTopic = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Infiltration"))).workspace;
 	const chosenId = onTopic.topics[given.hydrology];
