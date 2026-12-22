@@ -13,8 +13,8 @@ Claude answers for the eval.
 
 - The Grounder, the study guide, the worked examples and the review code all call `generate`. None
   of them knows which implementation answered.
-- The Terminal command chooses the implementation from the provider setting, and an unset setting
-  means Claude.
+- The Terminal command and the helper choose the implementation from the provider setting, and an
+  unset setting means Claude, except in a git worktree.
 - The eval plays back recorded replies, and the recorder that saves replies is run only by the
   owner.
 - The helper's status reply says whether Claude is signed in on this Mac, and the window starts
@@ -50,9 +50,9 @@ Claude answers for the eval.
 - **Recorded replies are the owner's.** The eval replays recorded Claude answers. Only the owner
   re-records them, on the owner's login.
 - **Which model answers.** An unset provider setting means Claude, except in a git worktree, where
-  a run stops unless the setting names Claude. Tests marked live do call Claude on the owner's login,
-  so the gate runs pytest with `-m "not live"`. Tests of the provider choice go through the choice,
-  not through a live answer.
+  anything that needs Claude or the stand-in is refused until the setting names one of them. Tests
+  marked live do call Claude on the owner's login, so the gate runs pytest with `-m "not live"`.
+  Tests of the provider choice go through the choice, not through a live answer.
 
 ## Code files
 

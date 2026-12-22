@@ -14,7 +14,8 @@ it needs and draws what comes back.
 - It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise.
   The type of that object is written out in the renderer, so a call that the bridge does not
   provide fails at build time.
-- It receives events from the bridge: import progress, the stage of an answer, and voice commands.
+- It receives events from the bridge: import progress, the stage of an answer, a menu command, what
+  the voice listener reports, and a notice that the helper stopped.
 - Its modules are plain TypeScript, loaded as separate files from the app's own origin. There is no
   bundler step and no code loaded from the network.
 - Answers are not drawn until the bridge returns a state. A Grounded answer, a Partial one and an
@@ -22,8 +23,9 @@ it needs and draws what comes back.
 
 ## Key decisions and why
 
-- **A strict page policy.** The page allows scripts and styles only from its own origin, and images
-  only as inline data. Nothing on the page can load a remote script. (`desktop/renderer/index.html`)
+- **A strict page policy.** The page allows scripts only from its own origin, styles from there or
+  written inline, and images only as inline data. Nothing on the page can load a remote script, style
+  or image. (`desktop/renderer/index.html`)
 - **Each answer state looks different.** A checked answer and an unchecked one must never look alike,
   and a refusal is not an error. The window is where a person would notice a mix-up, so that is where
   it is pinned. (Decisions 0012 and 0015, and the requirements page.) The owner chose how a refusal
@@ -74,11 +76,11 @@ it needs and draws what comes back.
 - `desktop/renderer/index.html`: the page and its policy.
 - `desktop/renderer/page.ts`: starts the page and wires the bridge's events.
 - `desktop/renderer/mount.ts`: patches the page in place, so only what changed on screen is touched.
-- `desktop/renderer/view.ts`: draws the answer and the stages.
-- `desktop/renderer/workspace.ts`: the class and file layout.
+- `desktop/renderer/view.ts`: draws every screen from the window's state.
+- `desktop/renderer/workspace.ts`: the window's state, and how each message changes it.
 - `desktop/renderer/perform.ts`: the calls the screen makes (ask, guide, voice).
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
-- `desktop/renderer/review.ts`: the review questions screen.
+- `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions.
 - `desktop/renderer/palette.ts`: the command palette's search ranking, which orders its entries by
   how well they match what the person types.

@@ -22,7 +22,9 @@ follow the same rule of saying what is invented and what is from the files.
 ## Key decisions and why
 
 - **Five states, one class each.** Grounded, Partial, Refusal, Integrity flagged and Failed. Callers
-  must handle every one; an unhandled state is a type error. Failed is for transport problems only.
+  must handle every one; an unhandled state is a type error. Failed is no judgment about the
+  materials: the model or the sign-in did not work, the search could not run, the class or file is
+  gone, or a follow-up could not be rewritten.
 - **Passages are labelled `S1` to `Sn` per request.** Labels are numbered in rank order for this
   request, and the map from label to passage stays on our side. A citation the model invents cannot
   reach the person.
@@ -39,8 +41,9 @@ follow the same rule of saying what is invented and what is from the files.
   0014.)
 - **Validation is structural, and retries once.** Labels must be in range, a non-empty answer must cite
   something, and there must be exactly one coverage line. On a structural failure the model is asked
-  once more; after the last attempt the answer is flagged. The app makes at most two attempts per ask.
-  (Decisions 0015 and 0016.)
+  once more; after the last attempt the answer is flagged. An answer gets at most two attempts,
+  and so does the rewriting of a follow-up before it, so one ask makes at most four calls to the
+  model. (Decisions 0015 and 0016.)
 - **No retrieval, no model call.** When search finds nothing, the answer is a fixed refusal, without
   calling the model. (Decision 0016.) The window words every refusal itself (see the window page); the sentence the helper
   writes for it, and the command line's, are unchanged.
@@ -49,7 +52,8 @@ follow the same rule of saying what is invented and what is from the files.
 - **Structure, not truth.** The Grounder checks that citations are valid and that coverage is present.
   It does not check that every sentence is cited, or that a cited passage really supports its claim.
   A wrong-passage citation is not caught. (Decision 0014, accepted limitation.)
-- **Worked examples and hints are labelled.** Generated examples are marked as made up by Claude, not
+- **Worked examples and hints are labelled.** A worked example comes from the files, and each part is
+  cited. A practice problem, with its steps and answer, is marked as made up by Claude, not
   from the files. A hint must not give away the expected answer.
 - **The prompt is the owner's call.** The system prompt, what counts as a cited answer or a refusal,
   and the model choice need the owner's approval on each change.
@@ -59,7 +63,8 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/grounder/answer.py`: the cited answer: labels, prompt, parsing, validation and the five states.
 - `src/gct/grounder/example.py`: worked examples, practice problems and checking a typed answer.
 - `src/gct/grounder/guide.py`: study-guide questions and hints.
-- `src/gct/library/ask.py`: the ask flow that calls search and the Grounder, and saves the exchange.
+- `src/gct/library/ask.py`: the ask flow that calls search and the Grounder, and builds the exchange
+  that the Terminal command and the helper save.
 - `src/gct/library/rewrite.py`: rewrites a follow-up into a standalone question.
 - `src/gct/library/guided.py`: the guided-study step that the helper's guide operation calls.
 - `src/gct/contracts.py`: the passage record (`RetrievedChunk`) that search hands to the Grounder, and the ask result.

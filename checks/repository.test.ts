@@ -57,7 +57,7 @@ test("a course folder's manifest and the project's own files do not count as pri
 });
 
 test("git ignores a library and its journal, so one cannot be staged by accident", () => {
-	const libraries = ["tutor.sqlite3", ".work/lib.sqlite3", "notes.sqlite", "tutor.sqlite3-journal"];
+	const libraries = ["tutor.sqlite3", ".work/lib.sqlite3", "notes.sqlite", "tutor.sqlite3-journal", "notes.sqlite-journal"];
 
 	const ignored = git("check-ignore", ...libraries).split("\n").filter((line) => line !== "");
 
