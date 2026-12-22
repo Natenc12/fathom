@@ -153,7 +153,6 @@ function reply(className: string, i: number) {
 		citations: [cite(1, file, (i % 10) + 1), cite(2, second, ((i + 3) % 10) + 1)],
 		gaps: [],
 		uncheckedBecause: [],
-		answeredBy: "stand-in",
 		example: null,
 	};
 }

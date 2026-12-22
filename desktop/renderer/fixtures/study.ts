@@ -93,7 +93,6 @@ const savedReply = {
 	nothingMatched: false,
 	gaps: [],
 	uncheckedBecause: [],
-	answeredBy: "the free stand-in model (standin-1), which does not really read",
 	example: null,
 };
 

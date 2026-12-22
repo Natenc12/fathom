@@ -108,7 +108,6 @@ const baseFlowReply: SavedReply = {
 	citations: [{ number: 1, passageId: baseFlowPassage, file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2 }],
 	gaps: [],
 	uncheckedBecause: [],
-	answeredBy: standIn,
 	example: null,
 };
 
@@ -1274,7 +1273,6 @@ test("a guide step goes to the helper with its move and earlier steps, reports t
 		citations: [{ number: 1, passageId: "p-7f3a91", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 3 }],
 		question: "Where does base flow come from?",
 		choices: ["Groundwater", "Rain"],
-		answeredBy: "the free stand-in model",
 	});
 });
 

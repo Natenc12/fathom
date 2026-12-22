@@ -1541,7 +1541,6 @@ const baseFlowStep: GuideHint = {
 	citations: [given.notesPage3],
 	question: "Where does base flow come from?",
 	choices: ["Groundwater seeping in", "Last night's rain"],
-	answeredBy: "the free stand-in model",
 };
 const nextStep: GuideHint = { ...baseFlowStep, hint: "Now compare it with quick flow [1].", question: "Which one lasts through a dry week?", choices: ["Base flow", "Quick flow", "Neither"] };
 

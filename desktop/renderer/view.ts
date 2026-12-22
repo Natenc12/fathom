@@ -524,7 +524,7 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 				h(
 					"form",
 					{ class: "try-form" },
-					h("input", { name: `answer-${String(index)}`, id: `try-${String(index)}`, class: "tryi", placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(unsaved ? { disabled: "" } : {}) }),
+					h("input", { name: `answer-${String(index)}`, class: "tryi", placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(unsaved ? { disabled: "" } : {}) }),
 					h("button", { type: "submit", class: "main-button check-button", ...(pending || unsaved ? { disabled: "" } : {}) }, pending ? "Checking…" : "Check"),
 				),
 				{ submit: (fields) => ({ kind: "check", reply: index, answer: fields[`answer-${String(index)}`] ?? "" }) },
@@ -574,7 +574,7 @@ function exampleView(now: Workspace, className: string, reply: SavedReply, examp
 			{ class: "worked-acts" },
 			shown <= total && press(next, { kind: "reveal", reply: index }, { class: "main-button reveal" }, next),
 			!solved && !trying && attempt === undefined && press("Work it out yourself", { kind: "workOut", reply: index }, { class: "outline-button work-out" }, icon("pencil", 14), "Work it out yourself"),
-			shown < total && press("Show the answer", { kind: "reveal", reply: index, all: true }, { class: "quiet-word-button show-answer" }, "Show the answer"),
+			shown < total && press("Show the answer", { kind: "reveal", reply: index, all: true }, { class: "show-answer" }, "Show the answer"),
 		),
 		tryBox(now, className, index, unsaved),
 	);

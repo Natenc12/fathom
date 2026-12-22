@@ -783,7 +783,7 @@ test("Guide me (AS-15): pressing the pencil puts the cursor in the answer box, s
 	dispatch({ kind: "mode", mode: "guide" });
 	dispatch({ kind: "draft", question: "What is base flow?" });
 	dispatch({ kind: "send", question: "What is base flow?" });
-	dispatch({ kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"], answeredBy: "the free stand-in model" } });
+	dispatch({ kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } });
 	assert.notEqual(focused(root)?.getAttribute("name"), "answer");
 
 	dispatch({ kind: "guideHow", how: "write" });

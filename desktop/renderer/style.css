@@ -804,11 +804,6 @@ kbd {
 	margin: 0 0 0.6em;
 }
 
-.answer .muted {
-	font-size: 12px;
-	line-height: 16px;
-}
-
 .answer .text {
 	white-space: pre-line;
 	font-variant-numeric: tabular-nums;
