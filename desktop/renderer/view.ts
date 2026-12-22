@@ -1937,7 +1937,9 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 				: h(
 						"div",
 						{ class: "source-body", "data-enter": `file-${viewing.id}-${String(viewing.page)}` },
-						h("div", { class: "page" }, ...sourceRows({ before: loaded.text, marked: "", after: "" }).map((row) => h("div", { class: "row" }, h("span", { class: "n", "aria-hidden": "true" }, String(row.number)), h("span", { class: "t" }, ...row.pieces.map((piece) => piece.text))))),
+						loaded.text.trim() === ""
+							? h("p", { class: "muted" }, `Fathom found no text on this ${loaded.unit}. It may be a scan or a picture.`)
+							: h("div", { class: "page" }, ...sourceRows({ before: loaded.text, marked: "", after: "" }).map((row) => h("div", { class: "row" }, h("span", { class: "n", "aria-hidden": "true" }, String(row.number)), h("span", { class: "t" }, ...row.pieces.map((piece) => piece.text))))),
 					);
 	return withBehaviour(
 		h(
