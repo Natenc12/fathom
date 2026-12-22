@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
@@ -199,15 +199,32 @@ function driveWith(send: Send): WindowPage {
 	return page;
 }
 
-function startChromeThatQuitsWithThisProcess(chromeArguments: string[]): ChildProcess {
-	return spawn(chromePath, ["--remote-debugging-pipe", ...chromeArguments], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+function startChromeThatQuitsWithThisProcess(chromeArguments: string[], folder: string): ChildProcess {
+	return spawn(chromePath, ["--remote-debugging-pipe", ...chromeArguments], { cwd: folder, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
 }
 
-export async function openWindow(t: Pick<TestContext, "after">, query: string, size = { width: 1280, height: 800 }): Promise<WindowPage & { close: () => Promise<void> }> {
+export type ScrollBars = "always" | "when-scrolling";
+
+const showScrollBars: Record<ScrollBars, string> = { always: "Always", "when-scrolling": "WhenScrolling" };
+
+function firstPageSettingScrollBars(profile: string, scrollBars: ScrollBars | undefined): string[] {
+	if (scrollBars === undefined) {
+		return ["about:blank"];
+	}
+	const setting = showScrollBars[scrollBars];
+	const emptyLocalPageNamedLikeTheSetting = path.join(profile, setting);
+	writeFileSync(emptyLocalPageNamedLikeTheSetting, "");
+	return ["-AppleShowScrollBars", setting];
+}
+
+export async function openWindow(t: Pick<TestContext, "after">, query: string, size = { width: 1280, height: 800 }, scrollBars?: ScrollBars): Promise<WindowPage & { close: () => Promise<void> }> {
 	const profile = scratchFolder(t, "window-chrome-");
 	const remover = await removeProfileOnceThisProcessEnds(profile);
 	const served = await serveRenderer();
-	const chrome = startChromeThatQuitsWithThisProcess(["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, `--window-size=${String(size.width)},${String(size.height)}`, "about:blank"]);
+	const chrome = startChromeThatQuitsWithThisProcess(
+		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, `--window-size=${String(size.width)},${String(size.height)}`, ...firstPageSettingScrollBars(profile, scrollBars)],
+		profile,
+	);
 	const exited = new Promise<void>((done) => {
 		chrome.once("exit", () => {
 			done();
@@ -311,8 +328,8 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 	}
 }
 
-export async function withWindow<T>(t: Pick<TestContext, "after">, query: string, work: (page: WindowPage) => Promise<T>, size?: { width: number; height: number }): Promise<T> {
-	const page = await openWindow(t, query, size);
+export async function withWindow<T>(t: Pick<TestContext, "after">, query: string, work: (page: WindowPage) => Promise<T>, size?: { width: number; height: number }, scrollBars?: ScrollBars): Promise<T> {
+	const page = await openWindow(t, query, size, scrollBars);
 	try {
 		return await work(page);
 	} finally {

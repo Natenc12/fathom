@@ -4,15 +4,44 @@ import { performOne } from "./perform.ts";
 import type { PageRoot, Send } from "./mount.ts";
 import type { Message } from "./workspace.ts";
 
+interface Box {
+	className: string;
+	append: (child: Box) => void;
+	getBoundingClientRect: () => { readonly width: number };
+}
+
 declare const document: {
 	getElementById: (id: string) => PageRoot | null;
+	createElement: (tag: "div") => Box;
+	readonly body: Box;
+	readonly documentElement: { readonly style: { setProperty: (name: string, value: string) => void } };
 };
+
+declare class ResizeObserver {
+	constructor(changed: () => void);
+	observe(target: Box): void;
+}
 
 declare const tutor: TutorBridge;
 
 declare const navigator: { clipboard: { writeText: (text: string) => Promise<void> } };
 declare const window: { addEventListener: (type: "focus", listener: () => void) => void };
 declare function setInterval(run: () => void, ms: number): unknown;
+
+function keepScrollBarRoomOnThePage(): void {
+	const ruler = document.createElement("div");
+	const rulerContent = document.createElement("div");
+	ruler.className = "scroll-bar-ruler";
+	ruler.append(rulerContent);
+	document.body.append(ruler);
+	const readScrollBarRoom = (): void => {
+		const scrollBarRoom = ruler.getBoundingClientRect().width - rulerContent.getBoundingClientRect().width;
+		document.documentElement.style.setProperty("--scroll-bar", `${String(scrollBarRoom)}px`);
+	};
+	readScrollBarRoom();
+	const rereadWhenScrollBarsChangeKind = new ResizeObserver(readScrollBarRoom);
+	rereadWhenScrollBarsChangeKind.observe(rulerContent);
+}
 
 const clockNow = (): Message => ({ kind: "clock", clock: { at: Date.now(), hour: new Date().getHours() } });
 
@@ -34,6 +63,7 @@ const perform: Send = (requests, reply) => {
 const root = document.getElementById("app");
 
 if (root !== null) {
+	keepScrollBarRoomOnThePage();
 	const dispatch = mount(root, perform, undefined, { pathsOf: (files) => tutor.pathsOfDropped(files) });
 	dispatch(clockNow());
 	setInterval(() => {

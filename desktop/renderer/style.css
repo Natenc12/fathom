@@ -40,6 +40,7 @@
 	--lift-small: -1px;
 	--pop: 4px;
 	--column: 36rem;
+	--scroll-bar: 0px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -722,6 +723,27 @@ kbd {
 	overflow-x: hidden;
 }
 
+/* Where the Mac always shows scroll bars, the chat keeps a scroll bar's width free on both sides,
+   whether or not the conversation is long enough to scroll, so the column stays centred and never
+   jumps when the bar appears. The message box is below this area, outside it, and is padded by the
+   same width (--scroll-bar) to keep the same edges. */
+.chat > .scroll {
+	scrollbar-gutter: stable both-edges;
+}
+
+/* page.ts reads --scroll-bar from this: it always has a scroll bar, so its content is narrower than
+   it by the width a scroll bar takes, which is 0 where scroll bars only show while scrolling. */
+.scroll-bar-ruler {
+	position: fixed;
+	top: 0;
+	left: 0;
+	width: 100px;
+	height: 100px;
+	overflow-y: scroll;
+	visibility: hidden;
+	pointer-events: none;
+}
+
 .column {
 	--column-end: 32px;
 	max-width: calc(var(--column) + 56px);
@@ -1380,9 +1402,9 @@ kbd {
 .composer {
 	flex: none;
 	width: 100%;
-	max-width: calc(var(--column) + 56px);
+	max-width: calc(var(--column) + 56px + 2 * var(--scroll-bar));
 	margin: 0 auto;
-	padding: 0 28px 16px;
+	padding: 0 calc(28px + var(--scroll-bar)) 16px;
 	position: relative;
 }
 

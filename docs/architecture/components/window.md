@@ -100,4 +100,6 @@ it needs and draws what comes back.
   partway leaves no profile behind; it never stops Chrome's main process itself.
   `checks/window-browser.test.ts` checks both. Chrome starts with
   `--disable-backgrounding-occluded-windows`, so its page stays visible, and keeps answering, when
-  the Mac's display turns off mid-run. They skip without Chrome; CI fails instead.
+  the Mac's display turns off mid-run. A check can start its Chrome with scroll bars always shown or
+  shown only while scrolling, as on a Mac with or without a mouse, whatever the Mac running it is
+  set to. The browser checks skip without Chrome; CI fails instead.
