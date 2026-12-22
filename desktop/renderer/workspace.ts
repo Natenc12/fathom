@@ -1020,9 +1020,6 @@ function commitPending(now: Workspace, only?: number): Step {
 }
 
 function forgotten(now: Workspace, className: string): Workspace {
-	const lists = Object.fromEntries(Object.entries(now.lists).filter(([key]) => key !== className));
-	const talks = Object.fromEntries(Object.entries(now.talks).filter(([key]) => key !== className));
-	const expanded = Object.fromEntries(Object.entries(now.expanded).filter(([key]) => key !== className));
 	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([key]) => !key.startsWith(`${className}\u0000`)));
 	const named = <Value,>(record: Readonly<Record<string, Value>>): Record<string, Value> =>
 		Object.fromEntries(Object.entries(record).filter(([key]) => key !== className));
@@ -1030,12 +1027,13 @@ function forgotten(now: Workspace, className: string): Workspace {
 	const { review } = now;
 	return {
 		...now,
-		lists,
-		talks,
-		expanded,
+		lists: named(now.lists),
+		talks: named(now.talks),
+		expanded: named(now.expanded),
 		peeks,
 		maps: named(now.maps),
 		topics: named(now.topics),
+		aimed: named(now.aimed),
 		thumbs,
 		worked: workedKept(now.worked, (key) => key.startsWith(`${className}\u0000`)),
 		guides: named(now.guides),
@@ -1044,6 +1042,10 @@ function forgotten(now: Workspace, className: string): Workspace {
 			overviews: named(review.overviews),
 			session: review.session?.className === className ? undefined : review.session,
 		},
+		importing: now.importing?.className === className ? undefined : now.importing,
+		failedAsk: now.failedAsk?.className === className ? undefined : now.failedAsk,
+		note: now.note?.className === className ? undefined : now.note,
+		viewing: now.viewing?.className === className ? undefined : now.viewing,
 	};
 }
 
