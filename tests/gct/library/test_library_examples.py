@@ -24,6 +24,7 @@ from gct.library.helper import Helper
 from gct.providers.base import Message, TransientGenerationError
 from gct.providers.claude import NOT_SIGNED_IN, WINDOW_NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
+from gct.search.combined import find
 
 LECTURE = [
     "Lecture 4: Worked example, sediment loss",
@@ -126,6 +127,85 @@ def test_an_example_is_saved_and_a_new_helper_reads_it_back_whole(call, library_
     [exchange] = shown["exchanges"]
     assert exchange["example"] == asked["example"]
     assert exchange["citations"] == asked["citations"]
+
+
+@pytest.mark.parametrize("mode", ["answer", "example"])
+def test_an_answer_the_library_could_not_save_still_comes_back_whole_with_why(
+    call, library_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+):
+    asked = {**HYDROLOGY, "question": "How much storage is lost to sediment?", "mode": mode}
+    saved = result(call("ask", **asked)[1])
+    monkeypatch.setattr(cli, "Library", lambda path: Library(path, timeout=0.1))
+    other_window = sqlite3.connect(library_path, isolation_level=None)
+    other_window.execute("BEGIN IMMEDIATE")
+
+    reply = call("ask", **asked)[1]
+    other_window.close()
+
+    assert reply["ok"] is False
+    assert str(reply["error"]).startswith(
+        "The question and its answer were not saved: another window is using the library"
+    )
+    unsaved = reply["result"]
+    assert isinstance(unsaved, dict)
+    assert saved.pop("conversation") == 1
+    assert saved.pop("asked_at") and unsaved.pop("asked_at")
+    assert saved["state"] == "GROUNDED" and saved["citations"]
+    assert unsaved == saved
+
+
+def test_a_worked_example_asked_as_a_follow_up_searches_with_the_question_as_understood(
+    call, monkeypatch: pytest.MonkeyPatch
+):
+    first = result(call("ask", **HYDROLOGY, question="What is sediment loss?", mode="example")[1])
+    searched: list[str] = []
+
+    def recorded(library, class_id, question, **options):
+        searched.append(question)
+        return find(library, class_id, question, **options)
+
+    monkeypatch.setattr("gct.library.ask.find", recorded)
+    progress, reply = call(
+        "ask",
+        **HYDROLOGY,
+        question="Show how it is worked out",
+        mode="example",
+        conversation=first["conversation"],
+    )
+
+    found = result(reply)
+    understood = "Show how sediment loss is worked out"
+    assert found["question"] == "Show how it is worked out"
+    assert found["understood_as"] == understood
+    assert [each.startswith(understood) for each in searched] == [True, True]
+    assert found["example"] == first["example"]
+    stages = [each["stage"] for each in progress]
+    assert stages == ["reading", "searching", "writing", "checking"]
+
+
+@pytest.mark.parametrize(
+    ("op", "fields", "heading"),
+    [
+        ("ask", {"mode": "example"}, "ERROR: no answer.\n\n"),
+        ("guide", {"move": "next", "turns": []}, ""),
+    ],
+    ids=["worked-example", "guide"],
+)
+def test_a_worked_example_or_guide_step_whose_search_fails_says_so_and_writes_nothing(
+    call, library_path: Path, op: str, fields: dict[str, object], heading: str
+):
+    def send(line: str) -> None:
+        call.written.append(line)
+        if json.loads(line).get("stage") == "searching":
+            library_path.unlink()
+
+    call.helper = Helper(cli._place(str(library_path)), StandInGeneration, send)
+
+    progress, reply = call(op, **HYDROLOGY, question="sediment loss", **fields)
+
+    assert (reply["ok"], reply["result"]) == (False, {})
+    assert str(reply["error"]).startswith(f"{heading}The class could not be searched")
+    assert [each["stage"] for each in progress] == ["searching"]
 
 
 def test_a_topic_with_no_solved_problem_is_refused_and_shows_no_example(call):
