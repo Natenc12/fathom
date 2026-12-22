@@ -1804,9 +1804,9 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 		h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
 		pictured && h("p", { class: "reader-label" }, onCited ? (notes ? "The slide these notes belong to" : `Where it sits on ${noun} ${String(source.pageOrSlide)}`) : `${noun[0]?.toUpperCase() ?? ""}${noun.slice(1)} ${String(reading.page)}`),
 		pictured && pictureOf(reading, source),
-		pictured && source.unit === "slide" && onCited && h("p", { class: "picture-note" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark."),
-		pictured && pager(reading, source),
+		pictured && keyed("pager", pager(reading, source)),
 		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
+		pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: onCited ? "picture-note" : "note-room" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
 		!pictured &&
 			h(
 				"div",

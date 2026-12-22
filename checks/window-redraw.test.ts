@@ -425,6 +425,37 @@ test("source reader (AS-14): the cited words lead, the page picture follows with
 	}),
 );
 
+test("source reader: each press on Next turns one more slide and leaves the arrow under the pointer with the cursor on it, also with the panel scrolled to its end, and then Esc closes the source", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=1&pictures=1&deck=1",
+		async (page) => {
+			await openChat(page, 1);
+			const cite = q(".replies > li .cite");
+			const next = q(".pager button[aria-label='Next slide']");
+			const arrow = `(() => { const r = ${next}.getBoundingClientRect(); return { left: r.left, top: r.top, focused: document.activeElement === ${next}, note: ${q(".source-body")}.innerText.includes('carries no mark') }; })()`;
+			for (const scrolled of ["just to the arrows", "to its end"]) {
+				await page.waitFor(settledUnderPointer(cite));
+				await page.click(cite);
+				await page.waitFor(q(".source-body .page-picture img"));
+				await page.evaluate(scrolled === "to its end" ? `${q(".source-scroll")}.scrollTo(0, 9999)` : `${next}.scrollIntoView({ block: "nearest" })`);
+				await page.waitFor(settledUnderPointer(next));
+				const { x, y } = await page.centreOf(next);
+				const before = await page.evaluate<{ left: number; top: number; focused: boolean; note: boolean }>(arrow);
+				assert.equal(before.note, true, "the cited slide says why its picture carries no mark");
+				for (const slide of [3, 4]) {
+					await page.pressAt(x, y);
+					await page.waitFor(`document.querySelector('.pager .counter').textContent === '${String(slide)} / 5' && ${q(".source-body .page-picture img")} !== null`);
+					assert.deepEqual(await page.evaluate(arrow), { ...before, focused: true, note: false }, `panel scrolled ${scrolled}: on slide ${String(slide)} the arrow is where it was, with the cursor on it, and the line about the cited slide's picture is not shown`);
+				}
+				await page.key("Escape", "Escape", 27);
+				await page.waitFor("document.querySelector('.source-panel') === null");
+			}
+		},
+		{ width: 900, height: 600 },
+	),
+);
+
 test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 2 · speaker notes in the sources list; its reader names the notes in the header and in a label above the quote, and says why its slide's picture carries no mark; slide text and a passage from before the library update read as before", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=1&pictures=1&deck=1", async (page) => {
 		await openChat(page, 1);
@@ -461,7 +492,7 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 
 		const notes = await reader(0, "p-deck-2-notes");
 		assert.equal(notes.where, "Slide 2 of 5 · speaker notes");
-		assert.deepEqual(notes.order, ["part-label", "cited-quote", "quote-actions", "reader-label", "page-picture", "picture-note", "pager"]);
+		assert.deepEqual(notes.order, ["part-label", "cited-quote", "quote-actions", "reader-label", "page-picture", "pager", "picture-note"]);
 		assert.deepEqual(notes.texts, {
 			label: "Speaker notes",
 			quote: "Ask the class which kind of aquifer the town of Edrin draws from. It is the unconfined one under the river terrace, which is why its wells fall quickly in a dry summer. The confined aquifer lies deeper, under the Marl clay, and the county keeps it in reserve for drought years. Point out on the map that the clay thins towards the north, where the two aquifers almost meet.",
@@ -477,7 +508,7 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 
 		const slide = await reader(1, "p-deck-2-slide");
 		assert.equal(slide.where, "Slide 2 of 5");
-		assert.deepEqual(slide.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "picture-note", "pager"]);
+		assert.deepEqual(slide.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "pager", "picture-note"]);
 		assert.deepEqual(slide.texts, {
 			label: null,
 			quote: "Aquifers An aquifer is rock or sediment that holds water and lets it move. A confined aquifer sits between two layers that water cannot pass. An unconfined aquifer is open to the surface through the soil above it.",
@@ -487,7 +518,7 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 
 		const earlier = await reader(2, "p-deck-4-earlier");
 		assert.equal(earlier.where, "Slide 4 of 5");
-		assert.deepEqual(earlier.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "picture-note", "pager"]);
+		assert.deepEqual(earlier.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "pager", "picture-note"]);
 		assert.deepEqual(earlier.texts, {
 			label: null,
 			quote: "Wells A well is screened where it meets the aquifer it is meant to draw from. A cone of depression forms around a pumping well as the water table falls. Speaker notes: Bring the logger chart from the Edrin terrace well.",
