@@ -32,6 +32,7 @@ from gct.library import (
     Exchange,
     Library,
     LibraryError,
+    MadeUp,
     SavedCitation,
     SavedFile,
     UnknownClassError,
@@ -246,7 +247,7 @@ def example_exchange(
             return Exchange(
                 asked_at=asked_at,
                 question=question,
-                state=result.state,
+                state=MadeUp.MADE_UP if isinstance(result, Practice) else result.state,
                 answer=result.problem.text,
                 nothing_matched=False,
                 gaps=(),

@@ -127,6 +127,7 @@ def _version_5_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]
             schema.CONVERSATION_TITLES,
             schema.MESSAGE_FILES,
             *schema.SLIDE_PASSAGES,
+            schema.MADE_UP_CITES_NOTHING,
         )
         before_6.setattr(
             schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later)
@@ -198,7 +199,12 @@ def _version_6_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     """A library as version 6 made it: pictures and marks kept, but no dates or chat names."""
     with monkeypatch.context() as before_7:
         before_7.setattr(schema, "VERSION", 6)
-        later = (*schema.REVIEW, schema.WORKED_EXAMPLES, schema.CONVERSATION_TITLES)
+        later = (
+            *schema.REVIEW,
+            schema.WORKED_EXAMPLES,
+            schema.CONVERSATION_TITLES,
+            schema.MADE_UP_CITES_NOTHING,
+        )
         before_7.setattr(
             schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later)
         )
@@ -281,7 +287,11 @@ def _version_7_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     """A library as version 7 made it: review questions kept, but no dates or chat names."""
     with monkeypatch.context() as before_8:
         before_8.setattr(schema, "VERSION", 7)
-        later = (schema.WORKED_EXAMPLES, schema.CONVERSATION_TITLES)
+        later = (
+            schema.WORKED_EXAMPLES,
+            schema.CONVERSATION_TITLES,
+            schema.MADE_UP_CITES_NOTHING,
+        )
         before_8.setattr(
             schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later)
         )
@@ -358,7 +368,7 @@ def _version_8_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
     """A library as version 8 made it: review and example tables, no dates or chat names."""
     with monkeypatch.context() as before_9:
         before_9.setattr(schema, "VERSION", 8)
-        later = (schema.CONVERSATION_TITLES,)
+        later = (schema.CONVERSATION_TITLES, schema.MADE_UP_CITES_NOTHING)
         before_9.setattr(
             schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later)
         )

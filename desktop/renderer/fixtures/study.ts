@@ -384,7 +384,7 @@ export const solvedExample: SavedReply = {
 export const practiceProblem: SavedReply = {
 	...savedReply,
 	question: "how much storage a reservoir loses to sediment",
-	state: "GROUNDED",
+	state: "MADE_UP",
 	heading: "Made up by Claude, not from your files",
 	answer: "A lake holds 60 million cubic metres and loses 0.5 percent of its storage each year. How much is lost?",
 	citations: [],

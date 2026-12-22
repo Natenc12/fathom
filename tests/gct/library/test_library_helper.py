@@ -30,6 +30,7 @@ import gct.library.cli as cli
 import gct.library.helper as helper_module
 from gct.grounder.answer import GrounderState
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
+from gct.library import schema
 from gct.library.helper import Helper, checked_claude_state
 from gct.library.store import Exchange, Library, LibraryClass, SavedCitation
 from gct.providers import active
@@ -1496,6 +1497,7 @@ def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_
     helper.close()
     path = tmp_path / "helper.sqlite3"
     connection = sqlite3.connect(path)
+    connection.execute("DROP TRIGGER made_up_cites_nothing")
     connection.execute("DROP TABLE message_files")
     connection.execute("DROP TABLE notes_passages")
     connection.execute("DROP TABLE earlier_passages")
@@ -1507,7 +1509,7 @@ def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_
     assert _shown_picks(reopened, 1) == [[]]
     reopened.close()
     connection = sqlite3.connect(path)
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 11
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == schema.VERSION
     assert connection.execute("SELECT count(*) FROM message_files").fetchone()[0] == 0
     connection.close()
     backups = [each for each in tmp_path.iterdir() if each != path and "helper" in each.name]

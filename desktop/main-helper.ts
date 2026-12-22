@@ -114,7 +114,7 @@ function parsedLine(line: string): Line | undefined {
 	};
 }
 
-const answerStates: readonly unknown[] = ["GROUNDED", "PARTIAL", "REFUSAL", "INTEGRITY_FLAGGED"];
+const answerStates: readonly unknown[] = ["GROUNDED", "PARTIAL", "REFUSAL", "INTEGRITY_FLAGGED", "MADE_UP"];
 
 function isText(value: unknown): value is string {
 	return typeof value === "string";

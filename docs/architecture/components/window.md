@@ -19,6 +19,8 @@ it needs and draws what comes back.
   bundler step and no code loaded from the network.
 - Answers are not drawn until the bridge returns a state. A Grounded answer, a Partial one and an
   Integrity-flagged one each get their own look, and a Refusal is drawn calmly, never as an error.
+  A practice problem comes back as Made up and is drawn as its own practice card, with no heading
+  above it.
 
 ## Key decisions and why
 

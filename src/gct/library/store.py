@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
 from functools import cache
 from pathlib import Path
 
@@ -173,11 +174,28 @@ class SavedFile:
     filename: str
 
 
+class MadeUp(StrEnum):
+    """The label a made-up practice problem is saved under (#417).
+
+    It is kept apart from the grounder's outcomes, which the eval scores: a practice problem is
+    not an answer from the student's files, and no grounder result carries this label.
+    """
+
+    MADE_UP = "MADE_UP"
+
+
+type SavedState = GrounderState | MadeUp
+
+
+def _saved_state(text: str) -> SavedState:
+    return MadeUp.MADE_UP if text == MadeUp.MADE_UP else GrounderState(text)
+
+
 @dataclass(frozen=True)
 class Exchange:
     asked_at: datetime
     question: str
-    state: GrounderState
+    state: SavedState
     answer: str | None
     nothing_matched: bool
     gaps: tuple[str, ...]
@@ -522,13 +540,16 @@ class Library:
         except sqlite3.Error as exc:
             raise LibraryError(f"Could not open {self.path}; check the folder exists.") from exc
         try:
-            self._connection.execute("PRAGMA foreign_keys = ON")
-            if self._connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
-                raise LibraryError("This Python's SQLite cannot enforce foreign keys.")
+            self._enforce_foreign_keys()
             self._prepare()
         except BaseException:
             self._connection.close()
             raise
+
+    def _enforce_foreign_keys(self) -> None:
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        if self._connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
+            raise LibraryError("This Python's SQLite cannot enforce foreign keys.")
 
     def __enter__(self) -> Library:
         return self
@@ -588,6 +609,11 @@ class Library:
         copy: Path | None = None
         upgraded: Upgrade | None = None
         try:
+            # An upgrade step may drop and rebuild a table that others point at; with foreign
+            # keys on, the drop would delete every row pointing at it. SQLite ignores this
+            # setting inside a transaction, so it is changed before the transaction begins, and
+            # the links are checked by hand before the upgrade is kept.
+            self._connection.execute("PRAGMA foreign_keys = OFF")
             with (
                 ExitStack() as closed_after_the_transaction,
                 self._transaction(f"The upgrade of {self.path} did not finish"),
@@ -611,6 +637,11 @@ class Library:
                             f"The upgrade of {self.path} did not finish: the upgraded library "
                             f"did not come out as this version expects. {unchanged}"
                         )
+                    if self._connection.execute("PRAGMA foreign_key_check").fetchone():
+                        raise UpgradeError(
+                            f"The upgrade of {self.path} did not finish: a saved row in the "
+                            f"upgraded library lost what it belongs to. {unchanged}"
+                        )
                     self._connection.execute(f"PRAGMA user_version = {schema.VERSION}")
                     upgraded = Upgrade(version, schema.VERSION, copy)
         except BaseException as exc:
@@ -621,6 +652,8 @@ class Library:
                 kept = f" A copy from before the upgrade is at {copy}." if copy else ""
                 raise UpgradeError(f"{exc} {unchanged}{kept}") from exc
             raise
+        finally:
+            self._enforce_foreign_keys()
         if upgraded is None:
             self._prepare()
             return
@@ -1369,7 +1402,7 @@ class Library:
             Exchange(
                 asked_at=datetime.fromisoformat(asked_at),
                 question=question,
-                state=GrounderState(state),
+                state=_saved_state(state),
                 answer=answer,
                 nothing_matched=bool(nothing_matched),
                 gaps=tuple(json.loads(gaps)),

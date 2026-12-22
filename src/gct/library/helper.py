@@ -1415,7 +1415,7 @@ def _exchange(saved: Exchange) -> Message:
     prose, places = cli._shown(saved)
     numbered = _citations(saved)
     example = _example(saved, numbered)
-    made_up = example is not None and example["kind"] == "practice"
+    made_up = cli._made_up(saved)
     return {
         "question": saved.question,
         "asked_at": saved.asked_at.isoformat(),

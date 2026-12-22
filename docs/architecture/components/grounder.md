@@ -51,6 +51,12 @@ follow the same rule of saying what is invented and what is from the files.
   A wrong-passage citation is not caught. (Decision 0014, accepted limitation.)
 - **Worked examples and hints are labelled.** Generated examples are marked as made up by Claude, not
   from the files. A hint must not give away the expected answer.
+- **Practice is saved and read back as made up.** A practice problem is saved under its own Made up
+  label, which is not one of the five states, so the eval never scores it. When a follow-up is
+  rewritten, an earlier practice turn reads "Answer N (made up by Claude as practice, not from the
+  student's files)", and the rewrite's rule 6 says to name it as the made-up practice problem and
+  never state its invented details as facts. Every other earlier turn reads as before. (Issue #417;
+  the owner approved the wording.)
 - **The prompt is the owner's call.** The system prompt, what counts as a cited answer or a refusal,
   and the model choice need the owner's approval on each change.
 
