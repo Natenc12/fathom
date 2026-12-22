@@ -315,6 +315,90 @@ test("a class where nothing can be written says so in a plain sentence, never th
 	assert.doesNotMatch(texts(view(none.workspace)), /QUESTION line/);
 });
 
+const tomorrow: ReviewClass = { ...hydrology, due: 0, week: [], next: { label: "tomorrow", count: 4 } };
+
+function overview(...classes: ReviewClass[]): Message {
+	return { kind: "review", message: { kind: "overview", view: { shown: "overview", classes } } };
+}
+
+function nothingAsked(info: ReviewClass, trouble: string | null = null, topic?: QuizTopic): Workspace {
+	const begin: Message = { kind: "review", message: { kind: "begin", className: given.hydrology, ...(topic === undefined ? {} : { topic }) } };
+	return run(onReview.workspace, overview(info), begin, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [], total: 0, trouble } } }).workspace;
+}
+
+function answeredAll(): Workspace {
+	const begin: Message = { kind: "review", message: { kind: "begin", className: given.hydrology } };
+	const asking = run(onReview.workspace, begin, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [first], total: 1, trouble: null } } }).workspace;
+	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
+	return run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(first, "remembered", 3) } }, { kind: "review", message: { kind: "next" } }).workspace;
+}
+
+function doneWords(now: Workspace): string {
+	return texts(only(withClass(view(now), "done")));
+}
+
+test("Go again with every page already asked about says All caught up and when the next review is; a class with no questions still says there is nothing to review yet", () => {
+	const start = run(onReview.workspace, overview(tomorrow)).workspace;
+	assert.deepEqual(run(start, clicked(button(view(start), "Go again"))).requests, [{ call: "startReview", className: given.hydrology, ticket: 1 }]);
+	assert.match(doneWords(nothingAsked(tomorrow)), /^All caught upNext review tomorrow · 4 questions\.Back to Ask/);
+	assert.match(doneWords(nothingAsked({ ...tomorrow, next: null, topics: [{ file: "watershed-notes.pdf", questions: 0, strength: 0 }] })), /^Nothing to review yetThere is nothing to review in this class yet\.Back to Ask/);
+});
+
+test("with nothing left due, a class whose pages gave no question, a topic and an answered review keep their own words, never All caught up", () => {
+	assert.match(doneWords(nothingAsked(tomorrow, "the reply was not one QUESTION line and one ANSWER line")), /^Nothing to review yetNo more questions could be written from your pages today\./);
+	assert.match(doneWords(nothingAsked(tomorrow, null, infiltration)), /^Nothing to review yetNothing on Infiltration is due today, and no new question could be written from its pages\./);
+	assert.match(doneWords(run(answeredAll(), overview(tomorrow)).workspace), /^Done for today1 remembered\. Next review tomorrow, 4 questions\.Back to Ask/);
+});
+
+test("a review that found nothing to ask closes once a question in its class is due, so Review offers it; a topic's result, an answered review and one just starting stay", () => {
+	const oneDue: ReviewClass = { ...tomorrow, due: 1, minutes: 1 };
+	const added = run(nothingAsked(tomorrow), overview(oneDue)).workspace;
+	assert.equal(texts(only(withClass(view(added), "rv-text"))), "Today’s review1 question · about 1 minuteStart review");
+	assert.match(doneWords(run(nothingAsked(tomorrow), overview(tomorrow, { ...oneDue, name: "Another class" })).workspace), /^All caught up/);
+	assert.match(doneWords(run(nothingAsked(tomorrow, null, infiltration), overview(oneDue)).workspace), /Nothing on Infiltration is due today/);
+	assert.match(doneWords(run(answeredAll(), overview(oneDue)).workspace), /1 remembered\./);
+	const starting = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology } }).workspace;
+	assert.equal(run(starting, overview(oneDue)).workspace.review.session, starting.review.session);
+});
+
+function at(day: number, hour: number, minute = 0): Message {
+	return { kind: "clock", clock: { at: new Date(2026, 11, day, hour, minute).getTime(), hour } };
+}
+
+test("an app left open overnight asks again what is due when the day changes where the person is, and only then", (t) => {
+	const zone = process.env["TZ"];
+	t.after(() => {
+		if (zone === undefined) {
+			delete process.env["TZ"];
+		} else {
+			process.env["TZ"] = zone;
+		}
+	});
+	process.env["TZ"] = "America/Chicago";
+	const night = run(onReview.workspace, overview(tomorrow)).workspace;
+	const late = run(night, at(18, 0, 5), at(18, 23, 59));
+	assert.deepEqual(late.requests, []);
+	const morning = run(late.workspace, at(19, 0, 0));
+	assert.deepEqual(morning.requests, [{ call: "reviewOverview" }]);
+	assert.deepEqual(run(morning.workspace, at(19, 0, 1)).requests, []);
+	assert.deepEqual(run(night, at(18, 9), at(21, 10)).requests, [{ call: "reviewOverview" }]);
+	assert.deepEqual(run(opening, at(18, 23, 59), at(19, 0, 0)).requests, []);
+	assert.deepEqual(run(opening, { kind: "classes", view: { shown: "problem", message: "The library could not be opened." } }, at(18, 23, 59), at(19, 0, 0)).requests, []);
+});
+
+test("when the day changes, a review still being answered stays, and a finished one gives way to the new day's review", () => {
+	const asking = run(started(onReview.workspace), at(18, 23, 59)).workspace;
+	const still = run(asking, at(19, 0, 0));
+	assert.equal(still.workspace.review.session, asking.review.session);
+
+	const done = run(answeredAll(), at(18, 23, 59)).workspace;
+	assert.match(doneWords(done), /^Done for today/);
+	const morning = run(done, at(19, 0, 0));
+	assert.deepEqual(morning.requests, [{ call: "reviewOverview" }]);
+	assert.equal(texts(only(withClass(view(morning.workspace), "rv-text"))), "Today’s review2 questions · about 2 minutesStart review");
+	assert.deepEqual(run(morning.workspace, at(19, 0, 1)).requests, []);
+});
+
 test("a class renamed with a Review session open keeps the session, its due line and its class name for fetching more, and a deleted class loses them (brief: rename and remove classes)", () => {
 	const session = started(onReview.workspace);
 	assert.equal(session.review.session?.className, given.hydrology);

@@ -1985,8 +1985,14 @@ function apply(now: Workspace, message: Message): Step {
 			return listeningNow(now) ? { workspace: { ...now, voice: { phase: "finishing" } }, requests: [{ call: "stopListening" }] } : { workspace: now };
 		case "heard":
 			return { workspace: heard(now, message.heard) };
-		case "clock":
-			return { workspace: { ...now, clock: message.clock } };
+		case "clock": {
+			const ticked = { ...now, clock: message.clock };
+			const newDay = now.clock !== undefined && new Date(now.clock.at).toDateString() !== new Date(message.clock.at).toDateString();
+			if (!newDay || now.classes?.shown !== "classes") {
+				return { workspace: ticked };
+			}
+			return now.review.session?.phase === "done" ? withReview(ticked, { kind: "end" }) : { workspace: ticked, requests: [{ call: "reviewOverview" }] };
+		}
 		case "menu":
 			return { workspace: { ...now, menu: { target: message.target, x: message.x, y: message.y, moving: false }, palette: undefined, modes: false, adding: undefined } };
 		case "menu-close":

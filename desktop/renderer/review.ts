@@ -117,6 +117,10 @@ function scopeOf(topic: QuizTopic | undefined): { scope?: ReviewScope } {
 	return topic === undefined ? {} : { scope: topic.scope };
 }
 
+function outOfDate(session: ReviewSession | undefined, classes: ReviewClass[]): boolean {
+	return session?.phase === "done" && session.topic === undefined && session.cards.length === 0 && classes.some((each) => each.name === session.className && each.due > 0);
+}
+
 export function updateReview(now: ReviewState, message: ReviewMessage): ReviewStep {
 	const { session } = now;
 	switch (message.kind) {
@@ -127,6 +131,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 							...now,
 							overviews: Object.fromEntries(message.view.classes.map((each) => [each.name, each])),
 							overviewProblem: undefined,
+							session: outOfDate(session, message.view.classes) ? undefined : session,
 						},
 						requests: [],
 					}
