@@ -17,6 +17,8 @@ its menu, and remembers where the window was.
   over its standard input and output, one JSON line per request. Output that is not a reply is
   ignored.
 - **Bridge to voice input:** it starts and stops the listener process.
+- **Bridge to Claude's sign-in:** it starts Claude's own browser sign-in as a separate process, and
+  ends it on Cancel, on quit or after 10 minutes.
 - **Who may call:** only the app's own page may call the bridge. Each call is checked against the
   page that sent it.
 
@@ -39,6 +41,19 @@ its menu, and remembers where the window was.
   change, and a window on a display that is no longer there is brought back on screen.
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
+- **Claude's sign-in runs beside the helper, never through it.** The helper answers one request at a
+  time, and a sign-in can wait for minutes in the browser. So the main process starts
+  `gct.providers.sign_in` as its own process group and holds its input open. That module watches
+  its input, so the sign-in also ends if the app dies. Only one sign-in runs at a time: a second
+  Sign in joins the first. Open the page again ends the running sign-in and starts a fresh one,
+  because the address the program prints leads to a page that asks for a code to paste, and the
+  window has nowhere to paste it. Cancel and quitting end the whole process group, so nothing the
+  program opened is left behind. Exit code 0 means signed in; anything else, or 10 minutes, means
+  it did not finish. The bridge reads none of the program's output, so no sign-in code or token
+  passes through it. (`desktop/main-sign-in.ts`)
+- **Claude being signed out is a kind of failure, not only words.** The helper marks such a
+  failure, and the bridge turns it into the window's own sentence with a flag the window uses to
+  offer Sign in. The helper's text, which the Terminal command shows, keeps its own words.
 
 ## Code files
 
@@ -46,10 +61,13 @@ its menu, and remembers where the window was.
 - `desktop/main-helper.ts`: starts the helper and holds the calls that go to it.
 - `desktop/main-page.ts`: serves the app's own pages and maps channel names to calls.
 - `desktop/main-listen.ts`: the voice listener's process (see [voice input](voice-input.md)).
+- `desktop/main-sign-in.ts`: Claude's sign-in process: one at a time, its time limit, Cancel and
+  quit.
 - `desktop/preload.ts`: builds the `tutor` object.
 - `desktop/preload-bridge.ts`: the channel names and the object's name.
 - `desktop/menu.ts`: the application menu.
-- `desktop/install.ts`: picks the setup (development or packaged) and the helper's arguments.
+- `desktop/install.ts`: picks the setup (development or packaged), and the helper's and the
+  sign-in's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position.
-- Tests: `desktop/library-calls.test.ts`, `desktop/install.test.ts`, `desktop/menu.test.ts`,
-  `desktop/served-paths.test.ts`, `desktop/window-state.test.ts`.
+- Tests: `desktop/library-calls.test.ts`, `desktop/install.test.ts`, `desktop/main-sign-in.test.ts`,
+  `desktop/menu.test.ts`, `desktop/served-paths.test.ts`, `desktop/window-state.test.ts`.

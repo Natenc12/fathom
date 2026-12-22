@@ -155,6 +155,7 @@ def test_a_review_without_a_signed_in_model_says_so_and_saves_nothing(start_help
     failed = request("review-start", **HYDROLOGY)
 
     assert (failed["ok"], failed["error"]) == (False, NOT_SIGNED_IN)
+    assert failed["error_kind"] == "claude-signed-out"
     assert overview(request, "Hydrology")["topics"][0]["questions"] == 0  # type: ignore[index]
 
 

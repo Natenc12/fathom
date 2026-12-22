@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered, totalDue } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
@@ -268,7 +268,63 @@ function sidebar(now: Workspace): Node {
 		now.making && makeForm(now),
 		classes === undefined && status("working", "Opening your library…"),
 		h("nav", { class: "tree", "aria-label": "Classes" }, h("ul", {}, ...names.map((name) => classTree(now, name)))),
+		claudeFoot(now),
 	);
+}
+
+function claudeFoot(now: Workspace): Node | false {
+	const { claude } = now;
+	if (claude === undefined || claude.state === "unused") {
+		return false;
+	}
+	const dot = h("span", { class: "dot", "aria-hidden": "true" });
+	if (signingIn(now)) {
+		return h("div", { class: "claude-foot signing-in", role: "status" }, dot, h("span", {}, "Signing in\u2026"));
+	}
+	switch (claude.state) {
+		case "ready":
+			return h("div", { class: "claude-foot ready", role: "status" }, dot, h("span", {}, "Claude ready", claude.email !== null && h("span", { class: "who" }, claude.email)));
+		case "signed-out":
+			return h("div", { class: "claude-foot signed-out", role: "status" }, dot, h("span", {}, "Not signed in"), press("Sign in", { kind: "signIn" }, { class: "act" }));
+		case "unknown":
+			return h("div", { class: "claude-foot unknown", role: "status" }, dot, h("span", {}, "Couldn\u2019t check"), press("Try again", { kind: "recheck" }, { class: "act", ...(now.checking ? { disabled: "" } : {}) }));
+	}
+}
+
+export const signedOutBanner = "Fathom can\u2019t answer yet: Claude isn\u2019t signed in on this Mac.";
+export const signInUnfinished = "Fathom can\u2019t answer yet: the sign-in to Claude didn\u2019t finish.";
+export const signInWaiting = "Finish signing in on the Claude page in your browser. Fathom carries on by itself.";
+
+function signedOutHere(now: Workspace): boolean {
+	const { chosen, failedAsk } = now;
+	return chosen !== undefined && now.tab === "ask" && failedAsk?.className === chosen && failedAsk.signedOut === true;
+}
+
+function claudeBanner(now: Workspace): Node | false {
+	if (signingIn(now)) {
+		return h(
+			"div",
+			{ class: "banner sign-in signing-in" },
+			h("span", { class: "dot", "aria-hidden": "true" }),
+			h("p", { role: "status" }, signInWaiting),
+			now.signIn === "running" && press("Open the page again", { kind: "signInAgain" }, { class: "quiet-button" }),
+			now.signIn === "running" && press("Cancel", { kind: "cancelSignIn" }, { class: "quiet-button" }),
+		);
+	}
+	if (now.signIn === "failed") {
+		return h("div", { class: "banner sign-in" }, icon("warning", 16), h("p", { role: "alert" }, signInUnfinished), press("Try again", { kind: "signIn" }, { class: "primary-small" }));
+	}
+	if (now.claude?.state === "signed-out" && !signedOutHere(now)) {
+		return h("div", { class: "banner sign-in" }, icon("warning", 16), h("p", { role: "alert" }, signedOutBanner), press("Sign in to Claude", { kind: "signIn" }, { class: "primary-small" }));
+	}
+	return false;
+}
+
+function signInAction(now: Workspace): Node {
+	if (signingIn(now)) {
+		return h("button", { type: "button", class: "primary-small", disabled: "" }, "Signing in\u2026");
+	}
+	return now.claude?.state === "ready" ? press("Ask again", { kind: "askAgain" }, { class: "primary-small" }) : press("Sign in to Claude", { kind: "signIn" }, { class: "primary-small" });
 }
 
 const tabs: { tab: Tab; label: string; shortcut: string; icon: IconName }[] = [
@@ -939,7 +995,9 @@ function conversation(now: Workspace, className: string): Node {
 							"li",
 							{ class: "reply" },
 							h("p", { class: "question" }, failed.question),
-							h("article", { class: "answer state-error", "data-enter": `failed-${className}-${failed.question}` }, ...paragraphsOf(failed.message).map((paragraph) => h("p", { class: "text" }, paragraph))),
+							failed.signedOut === true
+								? h("article", { class: "answer claude-needed", "data-enter": `failed-${className}-${failed.question}` }, h("p", { role: "alert" }, failed.message), h("div", { class: "row" }, signInAction(now)))
+								: h("article", { class: "answer state-error", "data-enter": `failed-${className}-${failed.question}` }, ...paragraphsOf(failed.message).map((paragraph) => h("p", { class: "text" }, paragraph))),
 						),
 				),
 					opening !== undefined && status("working", "Opening this chat…"),
@@ -1930,6 +1988,7 @@ export function view(now: Workspace): Node {
 			{ class: "main" },
 			header(now),
 			now.trouble !== undefined && keyed("banner", h("div", { class: "banner" }, icon("warning", 16), h("p", { role: "alert" }, now.trouble))),
+			keyedIf("claude-banner", claudeBanner(now)),
 			keyed("content", h("div", { class: "content" }, keyed(`screen-${chosen === undefined ? "home" : tab}`, main), beside)),
 		),
 		keyedIf("search", searchPalette(now)),

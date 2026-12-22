@@ -245,7 +245,7 @@ test("refused class name: the store's refusal shows beside the name field, not a
 test("class list problem (old intent): a library that cannot list its classes shows the helper's words on Home, apart from the search warning", () => {
 	const words = "There is no library at /Users/someone/Fathom Data/library.sqlite3.";
 	const broken = run(opening, { kind: "classes", view: { shown: "problem", message: words } }).workspace;
-	const withSearch = run(broken, { kind: "status", view: { shown: "problem", message: "Search is not ready." } }).workspace;
+	const withSearch = run(broken, { kind: "status", view: { shown: "problem", message: "Search is not ready.", claude: { state: "unused" } } }).workspace;
 	assert.deepEqual(withClass(view(withSearch), "trouble").map(texts), [words]);
 	assert.deepEqual(withClass(view(withSearch), "banner").map(texts), ["Search is not ready."]);
 });
@@ -885,10 +885,10 @@ test("exact evidence: a source that arrives for a citation no longer open is not
 test("failed state: the tutor stopping, a status call that finds trouble, or the library not opening, shows its message in the quiet banner and nothing shows while all is well", () => {
 	const stopped = run(inHydrology, { kind: "stopped", message: "The tutor could not start properly. Quit the app and open it again." }).workspace;
 	assert.match(texts(only(withClass(view(stopped), "banner"))), /The tutor could not start properly\./);
-	const problem = run(opening, { kind: "status", view: { shown: "problem", message: "The library file could not be opened." } }).workspace;
+	const problem = run(opening, { kind: "status", view: { shown: "problem", message: "The library file could not be opened.", claude: { state: "unused" } } }).workspace;
 	assert.match(texts(only(withClass(view(problem), "banner"))), /The library file could not be opened\./);
-	const ready = run(inHydrology, { kind: "status", view: { shown: "ready" } }).workspace;
-	assert.equal(ready, inHydrology);
+	const ready = run(inHydrology, { kind: "status", view: { shown: "ready", claude: { state: "unused" } } }).workspace;
+	assert.deepEqual({ ...ready, claude: undefined }, inHydrology);
 	assert.deepEqual(withClass(view(ready), "banner"), []);
 });
 
@@ -2799,4 +2799,125 @@ test("source reader (AS-14): a page that failed to draw after the reader moved o
 	assert.equal(late.workspace.reading?.page, 5);
 	assert.equal(late.workspace.reading.drawn[5], undefined);
 	assert.equal(late.workspace.reading.drawn[4], "That page could not be drawn.");
+});
+
+const signedOutWords = "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.";
+const signedOutAnswer = { shown: "problem", message: signedOutWords, signedOut: true } as const;
+const checkedAs = (now: Workspace, claude: Extract<Message, { kind: "status" }>["view"]["claude"]): Workspace => run(now, { kind: "status", view: { shown: "ready", claude } }).workspace;
+const footOf = (now: Workspace): string => texts(only(withClass(view(now), "claude-foot")));
+const claudeBannerOf = (now: Workspace): Node[] => withClass(view(now), "sign-in");
+
+test("sign-in to Claude (issue #418's plan): the sidebar foot and banner say whether Claude is ready, and say nothing when Claude is not the one answering", () => {
+	const ready = checkedAs(loaded, { state: "ready", email: "you@example.com", plan: "max" });
+	assert.equal(footOf(ready), "Claude readyyou@example.com");
+	assert.deepEqual(claudeBannerOf(ready), []);
+
+	const signedOut = checkedAs(loaded, { state: "signed-out" });
+	assert.equal(footOf(signedOut), "Not signed inSign in");
+	assert.equal(texts(only(claudeBannerOf(signedOut))), "Fathom can’t answer yet: Claude isn’t signed in on this Mac.Sign in to Claude");
+
+	const unknown = checkedAs(loaded, { state: "unknown" });
+	assert.equal(footOf(unknown), "Couldn’t checkTry again");
+	assert.deepEqual(claudeBannerOf(unknown), []);
+	const retried = run(unknown, clicked(button(view(unknown), "Try again")));
+	assert.deepEqual(retried.requests, [{ call: "status" }]);
+	assert.deepEqual(run(retried.workspace, clicked(button(view(retried.workspace), "Try again"))).requests, []);
+
+	for (const quiet of [loaded, checkedAs(loaded, { state: "unused" })]) {
+		assert.deepEqual(withClass(view(quiet), "claude-foot"), []);
+		assert.deepEqual(claudeBannerOf(quiet), []);
+	}
+});
+
+test("sign-in to Claude (issue #418's plan): Sign in to Claude starts one sign-in, waits with Open the page again and Cancel, and Cancel returns to signed out", () => {
+	const signedOut = checkedAs(loaded, { state: "signed-out" });
+	const started = run(signedOut, clicked(button(view(signedOut), "Sign in to Claude")));
+	assert.deepEqual(started.requests, [{ call: "signIn" }]);
+	const waiting = started.workspace;
+	assert.equal(texts(only(claudeBannerOf(waiting))), "Finish signing in on the Claude page in your browser. Fathom carries on by itself.Open the page againCancel");
+	assert.equal(footOf(waiting), "Signing in…");
+	assert.deepEqual(run(waiting, { kind: "signIn" }).requests, []);
+
+	assert.deepEqual(run(waiting, clicked(button(view(waiting), "Open the page again"))).requests, [{ call: "signInAgain" }]);
+	assert.deepEqual(run(waiting, clicked(button(view(waiting), "Cancel"))).requests, [{ call: "cancelSignIn" }]);
+	const cancelled = run(waiting, { kind: "signInEnded", end: "cancelled" }).workspace;
+	assert.equal(texts(only(claudeBannerOf(cancelled))), "Fathom can’t answer yet: Claude isn’t signed in on this Mac.Sign in to Claude");
+	assert.equal(footOf(cancelled), "Not signed inSign in");
+});
+
+test("sign-in to Claude (issue #418's plan): a sign-in that ends well is checked again, and only a ready answer brings the notice and the ready line", () => {
+	const waiting = run(checkedAs(loaded, { state: "signed-out" }), { kind: "signIn" }).workspace;
+	const ended = run(waiting, { kind: "signInEnded", end: "signed-in" });
+	assert.deepEqual(ended.requests, [{ call: "status" }]);
+	assert.equal(texts(only(claudeBannerOf(ended.workspace))), "Finish signing in on the Claude page in your browser. Fathom carries on by itself.");
+
+	const ready = run(ended.workspace, { kind: "status", view: { shown: "ready", claude: { state: "ready", email: "you@example.com", plan: "pro" } } });
+	assert.equal(texts(only(withClass(view(ready.workspace), "toast"))), "Signed in to Claude. Fathom is ready to answer.");
+	assert.equal(footOf(ready.workspace), "Claude readyyou@example.com");
+	assert.deepEqual(claudeBannerOf(ready.workspace), []);
+
+	const stillOut = run(ended.workspace, { kind: "status", view: { shown: "ready", claude: { state: "signed-out" } } }).workspace;
+	assert.equal(stillOut.toast, undefined);
+	assert.equal(texts(only(claudeBannerOf(stillOut))), "Fathom can’t answer yet: the sign-in to Claude didn’t finish.Try again");
+});
+
+test("sign-in to Claude (issue #418's plan): a sign-in that does not finish or runs out of time says so, and Try again starts a new one", () => {
+	const waiting = run(checkedAs(loaded, { state: "signed-out" }), { kind: "signIn" }).workspace;
+	const failed = run(waiting, { kind: "signInEnded", end: "not-finished" }).workspace;
+	assert.equal(texts(only(claudeBannerOf(failed))), "Fathom can’t answer yet: the sign-in to Claude didn’t finish.Try again");
+	assert.deepEqual(run(failed, clicked(button(view(failed), "Try again"))).requests, [{ call: "signIn" }]);
+});
+
+test("sign-in to Claude (issue #418's plan): a question Claude could not answer because it is signed out offers Sign in to Claude, then Ask again with the same question", () => {
+	const ready = checkedAs(inHydrology, { state: "ready", email: "you@example.com", plan: "max" });
+	const asking = ask(ready, "How is base flow measured?").workspace;
+	const failed = run(asking, { kind: "asked", view: signedOutAnswer }).workspace;
+	const block = only(withClass(view(failed), "claude-needed"));
+	assert.equal(texts(block), `${signedOutWords}Sign in to Claude`);
+	assert.deepEqual(claudeBannerOf(failed), []);
+	assert.equal(footOf(failed), "Not signed inSign in");
+
+	const signingIn = run(failed, clicked(button(block, "Sign in to Claude"))).workspace;
+	const waitingButton = button(only(withClass(view(signingIn), "claude-needed")), "Signing in…");
+	assert.equal(waitingButton.attrs["disabled"], "");
+	assert.equal(waitingButton.click, undefined);
+
+	const back = run(signingIn, { kind: "signInEnded", end: "signed-in" }, { kind: "status", view: { shown: "ready", claude: { state: "ready", email: "you@example.com", plan: "max" } } }).workspace;
+	const again = run(back, clicked(button(only(withClass(view(back), "claude-needed")), "Ask again")));
+	assert.deepEqual(again.requests, [{ call: "ask", className: given.hydrology, question: "How is base flow measured?", conversation: null }]);
+	assert.deepEqual(withClass(view(again.workspace), "claude-needed"), []);
+});
+
+test("sign-in to Claude (issue #418's plan): any other failed question keeps its own words and no sign-in button", () => {
+	const asking = ask(checkedAs(inHydrology, { state: "ready", email: null, plan: null }), "How is base flow measured?").workspace;
+	const failed = run(asking, { kind: "asked", view: { shown: "problem", message: "ERROR: no answer.\n\nClaude stopped before it finished." } }).workspace;
+	assert.deepEqual(withClass(view(failed), "claude-needed"), []);
+	assert.equal(footOf(failed), "Claude ready");
+});
+
+test("sign-in to Claude (issue #418's plan): Guide me, checking an answer and Review that fail because Claude is signed out turn the sidebar and banner to signed out", () => {
+	const ready = checkedAs(inHydrology, { state: "ready", email: "you@example.com", plan: "max" });
+	const failures: Message[] = [
+		{ kind: "guided", view: signedOutAnswer },
+		{ kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: signedOutAnswer },
+		{ kind: "review", message: { kind: "started", ticket: 1, view: signedOutAnswer } },
+	];
+	for (const failure of failures) {
+		const after = run(ready, failure).workspace;
+		assert.equal(footOf(after), "Not signed inSign in", failure.kind);
+		assert.equal(texts(only(claudeBannerOf(after))), "Fathom can’t answer yet: Claude isn’t signed in on this Mac.Sign in to Claude", failure.kind);
+	}
+});
+
+test("sign-in to Claude (issue #418's plan): coming back to the window checks Claude again, but not before the first check, while one is running, during a sign-in or when Claude is not used", () => {
+	const ready = checkedAs(loaded, { state: "ready", email: "you@example.com", plan: "max" });
+	const focused = run(ready, { kind: "focused" });
+	assert.deepEqual(focused.requests, [{ call: "status" }]);
+	assert.deepEqual(run(focused.workspace, { kind: "focused" }).requests, []);
+	assert.deepEqual(run(checkedAs(loaded, { state: "signed-out" }), { kind: "focused" }).requests, [{ call: "status" }]);
+
+	const signingIn = run(checkedAs(loaded, { state: "signed-out" }), { kind: "signIn" }).workspace;
+	for (const quiet of [loaded, checkedAs(loaded, { state: "unused" }), signingIn]) {
+		assert.deepEqual(run(quiet, { kind: "focused" }).requests, []);
+	}
 });

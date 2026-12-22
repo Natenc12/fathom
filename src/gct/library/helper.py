@@ -42,14 +42,23 @@ from gct.library.store import (
     UnknownDocumentError,
     UnknownPassageError,
 )
+from gct.providers.active import CLAUDE
 from gct.providers.base import Generation
-from gct.providers.claude import PART_MISSING, ClaudeNotInstalledError
+from gct.providers.claude import (
+    PART_MISSING,
+    ClaudeNotInstalledError,
+    ClaudeNotSignedInError,
+    SignInState,
+    claude_program,
+    signed_in_state,
+)
 from gct.review import session
 from gct.review.check import Unchecked
 from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
 from gct.search import model
 
 Message = dict[str, object]
+SIGNED_OUT = "claude-signed-out"
 UNFINISHED = (
     "Something went wrong in the tutor and this request was not finished. Try again, and if it "
     "keeps happening, quit and open the app again."
@@ -107,6 +116,7 @@ class _Reply:
     ok: bool = True
     result: Message = field(default_factory=dict)
     error: str | None = None
+    error_kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -223,6 +233,20 @@ def _next_label(day: date, today: date) -> str:
     return f"in {ahead} days"
 
 
+def checked_claude_state() -> SignInState | None:
+    try:
+        if cli.provider() != CLAUDE:
+            return None
+    except cli._Stop:
+        return None
+    return signed_in_state(claude_program())
+
+
+def _failed_answer(model: cli._Watched, error: str) -> _Reply:
+    signed_out = isinstance(model.failure, ClaudeNotSignedInError)
+    return _Reply(ok=False, error=error, error_kind=SIGNED_OUT if signed_out else None)
+
+
 class Helper:
     def __init__(
         self,
@@ -231,12 +255,15 @@ class Helper:
         send: Callable[[str], None],
         clock: Callable[[], datetime] = cli.now,
         opener: Callable[[Path, bool], None] | None = None,
+        *,
+        claude_state: Callable[[], SignInState | None] = checked_claude_state,
     ) -> None:
         self._place = place
         self._opener = _open_on_the_mac if opener is None else opener
         self._generator = generator
         self._write = send
         self._clock = clock
+        self._claude_state = claude_state
         self._declined: set[str] = set()
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
@@ -244,7 +271,13 @@ class Helper:
         self._stops: set[str | int] = set()
 
     def serve(self, lines: BinaryIO) -> None:
-        with ThreadPoolExecutor(max_workers=1) as worker:
+        # The window checks Claude's sign-in at start and whenever it regains focus. That check
+        # runs a program for up to 20 seconds, so it has its own worker: it neither waits behind
+        # an ask nor holds the next one up.
+        with (
+            ThreadPoolExecutor(max_workers=1) as worker,
+            ThreadPoolExecutor(max_workers=1) as checker,
+        ):
             for line in lines:
                 if not line.strip():
                     continue
@@ -254,6 +287,9 @@ class Helper:
                     parsed = None
                 if parsed is not None and parsed.fields.get("op") == "stop-import":
                     self._stop_import(parsed)
+                    continue
+                if parsed is not None and parsed.fields.get("op") == "status":
+                    checker.submit(self._answer_status, parsed)
                     continue
                 if parsed is not None:
                     with self._stopping:
@@ -273,6 +309,16 @@ class Helper:
             reply = _Reply(result={"target": target, "stopping": running})
         except _BadRequest as exc:
             reply = _Reply(ok=False, error=str(exc))
+        self._reply_to(request.id, reply, io.StringIO())
+
+    def _answer_status(self, request: _Request) -> None:
+        # Not through handle(): its quiet-PDF-log wrapper saves and restores a shared logger
+        # level, which two threads entering at once would leave silenced.
+        try:
+            reply = self._status(request, io.StringIO())
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            reply = _Reply(ok=False, error=UNFINISHED)
         self._reply_to(request.id, reply, io.StringIO())
 
     def _stop_requested(self, request: str | int) -> bool:
@@ -296,16 +342,17 @@ class Helper:
         self._reply_to(request, reply, notices)
 
     def _reply_to(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
-        self._send(
-            {
-                "id": request,
-                "type": "reply",
-                "ok": reply.ok,
-                "result": reply.result,
-                "error": reply.error,
-                "notice": notices.getvalue().strip() or None,
-            }
-        )
+        message: Message = {
+            "id": request,
+            "type": "reply",
+            "ok": reply.ok,
+            "result": reply.result,
+            "error": reply.error,
+            "notice": notices.getvalue().strip() or None,
+        }
+        if reply.error_kind is not None:
+            message["error_kind"] = reply.error_kind
+        self._send(message)
 
     def _send(self, message: Message) -> None:
         with self._writing:
@@ -424,7 +471,7 @@ class Helper:
             except Exception:
                 if model.failure is None:
                     raise
-                return _Reply(ok=False, error=_said(model.failure))
+                return _failed_answer(model, _said(model.failure))
         return _Reply(
             result={
                 "class": target.name,
@@ -455,7 +502,7 @@ class Helper:
             except Exception:
                 if model.failure is None:
                     raise
-                return _Reply(ok=False, error=_said(model.failure))
+                return _failed_answer(model, _said(model.failure))
         return _Reply(
             result={
                 "class": target.name,
@@ -481,7 +528,7 @@ class Helper:
             except Exception:
                 if model.failure is None:
                     raise
-                return _Reply(ok=False, error=_said(model.failure))
+                return _failed_answer(model, _said(model.failure))
             asked = library.review_question(target.id, number)
         if isinstance(result, Unchecked):
             return _Reply(
@@ -524,7 +571,7 @@ class Helper:
             except Exception:
                 if model.failure is None:
                     raise
-                return _Reply(ok=False, error=_said(model.failure))
+                return _failed_answer(model, _said(model.failure))
         if added.trouble is not None:
             return _Reply(
                 ok=False,
@@ -670,7 +717,7 @@ class Helper:
                 case Failed():
                     printed = io.StringIO()
                     cli._print_failure(asked, result, model, printed, said=_said, notice=str)
-                    return _Reply(ok=False, error=printed.getvalue().strip())
+                    return _failed_answer(model, printed.getvalue().strip())
                 case Grounded() | Partial() | Refusal() | IntegrityFlagged():
                     pass
                 case _:
@@ -715,7 +762,7 @@ class Helper:
             if isinstance(asked.result, Failed):
                 printed = io.StringIO()
                 cli._print_failure(asked, asked.result, model, printed, said=_said, notice=str)
-                return _Reply(ok=False, error=printed.getvalue().strip())
+                return _failed_answer(model, printed.getvalue().strip())
             saved = example_exchange(
                 asked,
                 question,
@@ -768,8 +815,8 @@ class Helper:
         )
         if isinstance(judged, Failed):
             failure = model.failure
-            return _Reply(
-                ok=False, error=judged.error.message if failure is None else _said(failure)
+            return _failed_answer(
+                model, judged.error.message if failure is None else _said(failure)
             )
         return _Reply(result={"verdict": judged.verdict, "feedback": judged.feedback})
 
@@ -816,8 +863,8 @@ class Helper:
             result = step.result
             if isinstance(result, Failed):
                 failure = model.failure
-                return _Reply(
-                    ok=False, error=result.error.message if failure is None else _said(failure)
+                return _failed_answer(
+                    model, result.error.message if failure is None else _said(failure)
                 )
             shown: Message = {
                 "class": target.name,
@@ -1171,7 +1218,9 @@ class Helper:
         return _Reply(result={"remaining": remaining})
 
     def _status(self, request: _Request, notices: io.StringIO) -> _Reply:
-        return _Reply(result={"search_problem": model.problem()})
+        return _Reply(
+            result={"search_problem": model.problem(), "claude": _claude(self._claude_state())}
+        )
 
     def _check(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
@@ -1206,6 +1255,14 @@ def _open_on_the_mac(path: Path, in_preview: bool) -> None:
     )
     if done.returncode != 0:
         raise OSError(f"open exited with {done.returncode}")
+
+
+def _claude(found: SignInState | None) -> Message | None:
+    if found is None:
+        return None
+    if found.state == "ready":
+        return {"state": "ready", "email": found.email, "plan": found.plan}
+    return {"state": found.state}
 
 
 def _thumbnail(image: bytes) -> Message:

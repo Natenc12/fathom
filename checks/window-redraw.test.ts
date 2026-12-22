@@ -472,3 +472,52 @@ test("the Ask conversation and its message box are 600px wide and line up, as th
 		{ width: 1040, height: 1024 },
 	),
 );
+
+const textOf = (page: WindowPage, selector: string): Promise<string | null> => page.evaluate<string | null>(`${q(selector)}?.textContent ?? null`);
+const signInCalls = (page: WindowPage): Promise<string[]> =>
+	page.evaluate<string[]>("__harness.calls.map((each) => each.call).filter((call) => ['signIn', 'signInAgain', 'cancelSignIn'].includes(call))");
+
+test("sign-in to Claude (issue #418's plan): on the real page, signed out leads through Sign in, Open the page again and Cancel, then a finished sign-in shows Claude ready", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=1&claude=signed-out", async (page) => {
+		await page.waitFor(`${q(".claude-foot.signed-out")} !== null`);
+		assert.equal(await textOf(page, ".banner.sign-in p"), "Fathom can’t answer yet: Claude isn’t signed in on this Mac.");
+		await page.click(byText(".banner.sign-in button", "Sign in to Claude"));
+		await page.waitFor(`${q(".banner.sign-in.signing-in")} !== null`);
+		assert.equal(await textOf(page, ".claude-foot"), "Signing in…");
+		await page.click(byText(".banner.sign-in button", "Open the page again"));
+		await page.click(byText(".banner.sign-in button", "Cancel"));
+		await page.waitFor(`${q(".claude-foot.signed-out")} !== null`);
+		assert.deepEqual(await signInCalls(page), ["signIn", "signInAgain", "cancelSignIn"]);
+
+		await page.click(byText(".claude-foot button", "Sign in"));
+		await page.waitFor(`${q(".banner.sign-in.signing-in")} !== null`);
+		await page.evaluate("__harness.finishSignIn('signed-in')");
+		await page.waitFor(`${q(".claude-foot.ready")} !== null`);
+		assert.equal(await textOf(page, ".toast-text"), "Signed in to Claude. Fathom is ready to answer.");
+		assert.equal(await textOf(page, ".claude-foot"), "Claude readyyou@example.com");
+		assert.equal(await page.evaluate<boolean>(`${q(".banner.sign-in")} === null`), true);
+	}),
+);
+
+test("sign-in to Claude (issue #418's plan): on the real page, a question that fails because Claude is signed out offers Sign in to Claude, then Ask again sends it once more", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=1&claude=ready&askSignedOut=1&askDelay=20", async (page) => {
+		await openHydrology(page);
+		await page.click(q("textarea[name=question]"));
+		await page.type("How is base flow measured?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${q(".claude-needed")} !== null`);
+		assert.equal(await textOf(page, ".claude-needed p"), "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.");
+		assert.equal(await textOf(page, ".claude-foot"), "Not signed inSign in");
+		await page.click(byText(".claude-needed button", "Sign in to Claude"));
+		await page.waitFor(`${byText(".claude-needed button", "Signing in")}?.disabled === true`);
+		await page.evaluate("__harness.finishSignIn('signed-in')");
+		await page.waitFor(`${byText(".claude-needed button", "Ask again")} !== undefined`);
+		await page.click(byText(".claude-needed button", "Ask again"));
+		await page.waitFor(`${q(".claude-needed")} === null && document.querySelectorAll('.replies > li .answer').length > 0`);
+		const asked = await page.evaluate<unknown[][]>("__harness.calls.filter((each) => each.call === 'ask').map((each) => each.args.slice(0, 2))");
+		assert.deepEqual(asked, [
+			["Hydrology", "How is base flow measured?"],
+			["Hydrology", "How is base flow measured?"],
+		]);
+	}),
+);

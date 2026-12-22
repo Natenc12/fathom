@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import type { LibraryCalls } from "./main-helper.ts";
+import type { ClaudeSignIn } from "./main-sign-in.ts";
 import {
 	channels,
 	type AskStage,
@@ -174,7 +175,9 @@ export interface Voice {
 	stop: () => Promise<void>;
 }
 
-export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance, voice: Voice): Record<string, PageCall> {
+export type SignIn = Pick<ClaudeSignIn, "start" | "again" | "cancel">;
+
+export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance, voice: Voice, signIn: SignIn): Record<string, PageCall> {
 	const calls: Record<string, PageCall> = {
 		[channels.listClasses]: () => library.listClasses(),
 		[channels.addClass]: (_event, name) =>
@@ -299,6 +302,9 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.addReview(className, passageId)
 				: refused("Adding a question needs a class name and a passage ID."),
 		[channels.status]: () => library.status(),
+		[channels.signIn]: () => signIn.start(),
+		[channels.signInAgain]: () => signIn.again(),
+		[channels.cancelSignIn]: () => signIn.cancel(),
 		[channels.look]: () => Promise.resolve(appearance.look()),
 		[channels.setLook]: (_event, choice) =>
 			isLookChoice(choice) ? Promise.resolve(appearance.set(choice)) : refused("The look needs light, dark or system."),

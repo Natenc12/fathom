@@ -22,6 +22,7 @@ from gct.grounder.example import MADE_UP
 from gct.library import Library, schema
 from gct.library.helper import Helper
 from gct.providers.base import Message, TransientGenerationError
+from gct.providers.claude import NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
 
 LECTURE = [
@@ -285,6 +286,27 @@ def test_a_check_the_provider_stops_shows_the_providers_own_words_and_no_excepti
     assert reply["ok"] is False
     assert words in str(reply["error"])
     assert "Error" not in str(reply["error"])
+    assert "error_kind" not in reply
+
+
+def test_checking_an_answer_while_claude_is_signed_out_reaches_the_window_as_signed_out(
+    call, library_path: Path
+):
+    """#418: the window offers Sign in to Claude beside the answer box from this kind."""
+    asked = result(call("ask", **HYDROLOGY, question="sediment loss", mode="example")[1])
+    signed_out = Calls(cli._place(str(library_path)))
+    signed_out.helper = Helper(
+        cli._place(str(library_path)),
+        lambda: Failing(ClaudeNotSignedInError(NOT_SIGNED_IN)),
+        signed_out.written.append,
+    )
+
+    reply = signed_out(
+        "check-answer", **HYDROLOGY, conversation=asked["conversation"], reply=1, answer="3"
+    )[1]
+
+    assert (reply["ok"], reply["error"]) == (False, NOT_SIGNED_IN)
+    assert reply["error_kind"] == "claude-signed-out"
 
 
 def test_a_reply_number_past_the_end_of_the_chat_is_not_a_reply_to_check(call):

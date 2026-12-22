@@ -359,7 +359,7 @@ def test_stopping_an_import_between_files_keeps_the_finished_ones_and_lists_the_
     while not helper._stop_requested("import-1"):
         threading.Event().wait(0.01)
     release.set()
-    lines.put(_line("after", "status"))
+    lines.put(_line("after", "list"))
     lines.put(None)
     thread.join(60)
 

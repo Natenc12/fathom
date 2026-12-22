@@ -5,6 +5,7 @@ import path from "node:path";
 import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
 import { chosenFiles, Helper, LibraryCalls } from "./main-helper.ts";
 import { Listening, listenerCommand } from "./main-listen.ts";
+import { ClaudeSignIn } from "./main-sign-in.ts";
 import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
 import { menuTemplate, contextTemplate } from "./menu.ts";
 import { channels } from "./preload-bridge.ts";
@@ -162,10 +163,12 @@ function start(setup: Setup): void {
 			}
 		},
 	);
+	const signIn = new ClaudeSignIn(setup.signIn);
 	const calls = pageCalls(libraryCalls, () =>
 		chosenFiles((options) => dialog.showOpenDialog(window, options)),
 		appearance,
 		listening,
+		signIn,
 	);
 	for (const [channel, call] of Object.entries(calls)) {
 		ipcMain.handle(channel, call);
@@ -179,7 +182,7 @@ function start(setup: Setup): void {
 			return;
 		}
 		event.preventDefault();
-		void Promise.all([helper.stop(), listening.stop()]).then(() => {
+		void Promise.all([helper.stop(), listening.stop(), signIn.stop()]).then(() => {
 			helperEnded = true;
 			app.quit();
 		});

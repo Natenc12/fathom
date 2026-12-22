@@ -14,7 +14,9 @@ Two front doors to the same library code.
 
 ## How it connects
 
-- The bridge starts the helper and sends it operations. The helper answers in the same order.
+- The bridge starts the helper and sends it operations. The helper answers them in the same
+  order, one at a time, except two that never wait: stopping an import, and the status, which
+  has its own worker because its Claude sign-in check can take up to 20 seconds.
 - The helper calls the import, search, Grounder, review and map code, and the library file; the
   Terminal command calls the same functions.
 - Model choice is made in one place: the command reads the provider setting, and an unset setting
@@ -26,6 +28,15 @@ Two front doors to the same library code.
 
 - **One operation table.** Every operation the window can ask for is named in one table. An unknown
   name is refused with the list of names, so a typo does not fail silently.
+- **The status says whether Claude is signed in.** Its reply holds `search_problem` and `claude`:
+  `null` when Claude is not the chosen model, or `{"state": "ready", "email", "plan"}`,
+  `{"state": "signed-out"}` or `{"state": "unknown"}` from the check on the
+  [Claude link](claude-link.md) page. The window checks at start and whenever it regains focus.
+- **A signed-out Claude is a kind, not words.** When an ask, a guide step, an answer check or a
+  review request fails because Claude is not signed in, its reply carries
+  `"error_kind": "claude-signed-out"` beside the error text, so the window can offer Sign in to
+  Claude without reading the words. The Terminal command prints its own words, which still say
+  how to sign in from Terminal.
 - **Standard output is for replies only.** Anything else a library prints goes to the error output.
   A stray print would otherwise corrupt the replies.
 - **The provider setting decides which model answers.** An unset setting means Claude, except in a

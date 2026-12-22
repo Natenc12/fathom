@@ -17,6 +17,8 @@ Claude answers for the eval.
   means Claude.
 - The eval plays back recorded replies, and the recorder that saves replies is run only by the
   owner.
+- The helper's status reply says whether Claude is signed in on this Mac, and the window starts
+  Claude's own sign-in from its Sign in button (#418). Both run the program described below.
 
 ## Key decisions and why
 
@@ -26,9 +28,23 @@ Claude answers for the eval.
   different model never changes what the person sees. (Decision 0004 and the architecture page.)
 - **Claude uses the person's login.** The Claude implementation removes API-key and cloud-provider
   environment variables, so the app signs in with the Mac's own login and never sends a key.
+- **One program, one environment, for answering and signing in.** `claude_program()` finds the
+  Claude program that comes with the Claude Agent SDK (or `claude` on the path), and
+  `claude_environment()` is the environment answering uses: the login overrides removed and the
+  same settings the SDK passes. The sign-in check, `signed_in_state()`, runs that program as
+  `auth status --json` with a 20-second limit and keeps only whether it is signed in, the email
+  and the plan: `loggedIn` true is ready, false is signed out, and anything else is could not
+  check. The recorder uses the same check with its own one-minute limit. Nothing reads, logs or
+  keeps a token.
+- **Signing in without Terminal.** The window's main process runs `python -m gct.providers.sign_in`,
+  which runs that program as `auth login --claudeai` in the same environment, so the sign-in
+  lands where answering reads it. The program opens Claude's sign-in page in the browser itself,
+  and its exit code is the module's: 0 means signed in. The module stays the program's parent
+  and ends it when its own input closes, because the window holds that input open and never
+  writes to it: if the window goes away, even in a crash, the sign-in ends too.
 - **Time limit and failure kinds.** A request has a two-minute limit. Rate limits, server errors and
   overload are transient and retried by the Grounder; a sign-in failure is an error at once, never a
-  refusal. A provider's batch and token limits belong inside this layer, not in the pipeline above it.
+  refusal, and the helper marks it with its own kind so the window can offer to sign in. A provider's batch and token limits belong inside this layer, not in the pipeline above it.
 - **The stand-in is for tests and the free path.** It answers by quoting sentences from the top
   passages that share words with the question. It does not understand them. Tests use it by default.
 - **Recorded replies are the owner's.** The eval replays recorded Claude answers. Only the owner
@@ -41,9 +57,12 @@ Claude answers for the eval.
 ## Code files
 
 - `src/gct/providers/base.py`: the `generate` interface, its transient error, and the mode names.
-- `src/gct/providers/claude.py`: the Claude implementation, its login settings and its failure kinds.
+- `src/gct/providers/claude.py`: the Claude implementation, its login settings, its failure kinds,
+  the program lookup and the sign-in check.
+- `src/gct/providers/sign_in.py`: starts Claude's own sign-in for the window.
 - `src/gct/providers/standin.py`: the free stand-in implementation.
 - `src/gct/providers/replay.py`: plays back and records saved replies.
 - `src/gct/providers/active.py`: the provider setting and its choices.
 - Tests: `tests/gct/providers/test_claude.py`, `tests/gct/providers/test_replay.py`,
-  `tests/gct/providers/test_standin.py`, `tests/gct/providers/test_below_the_grounder.py`.
+  `tests/gct/providers/test_standin.py`, `tests/gct/providers/test_below_the_grounder.py`,
+  `tests/gct/providers/test_claude_sign_in.py`.

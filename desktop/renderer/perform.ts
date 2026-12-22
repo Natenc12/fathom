@@ -14,6 +14,22 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "status", view });
 			});
 			return;
+		case "signIn":
+			tutor.signIn().then(
+				(end) => {
+					reply({ kind: "signInEnded", end });
+				},
+				() => {
+					reply({ kind: "signInEnded", end: "not-finished" });
+				},
+			);
+			return;
+		case "signInAgain":
+			void tutor.signInAgain();
+			return;
+		case "cancelSignIn":
+			void tutor.cancelSignIn();
+			return;
 		case "copy":
 			clipboard.writeText(request.text).then(
 				() => {

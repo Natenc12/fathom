@@ -11,6 +11,7 @@ import type {
 	AskView,
 	Citation,
 	CheckView,
+	ClaudeView,
 	ClassesView,
 	ConversationsView,
 	ConversationSummary,
@@ -65,6 +66,8 @@ export const stoppedWorking =
 export const unfinished =
 	"Something went wrong in the tutor and this request was not finished. Try again, and if it keeps happening, quit and open the app again.";
 
+export const claudeSignedOut = "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.";
+
 const graceBeforeTerm = 3000;
 const graceBeforeKill = 2000;
 
@@ -72,6 +75,7 @@ interface Reply {
 	ok: boolean;
 	result: unknown;
 	error: string | null;
+	signedOut?: true;
 }
 
 export type Outcome = { reply: Reply } | { stopped: string };
@@ -104,6 +108,7 @@ function parsedLine(line: string): Line | undefined {
 			ok: found["ok"],
 			result: found["result"],
 			error: typeof error === "string" ? error : null,
+			...(found["error_kind"] === "claude-signed-out" ? { signedOut: true as const } : {}),
 		},
 	};
 }
@@ -307,9 +312,24 @@ export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUs
 }
 
 function failed(outcome: Outcome): Trouble {
-	return "stopped" in outcome
-		? { shown: "stopped", message: outcome.stopped }
+	if ("stopped" in outcome) {
+		return { shown: "stopped", message: outcome.stopped };
+	}
+	return outcome.reply.signedOut === true
+		? { shown: "problem", message: claudeSignedOut, signedOut: true }
 		: { shown: "problem", message: outcome.reply.error ?? unfinished };
+}
+
+function claudeView(found: unknown): ClaudeView {
+	if (found === null) {
+		return { state: "unused" };
+	}
+	const state = isRecord(found) ? found["state"] : undefined;
+	if (state === "ready" && isRecord(found)) {
+		const { email, plan } = found;
+		return { state: "ready", email: isText(email) ? email : null, plan: isText(plan) ? plan : null };
+	}
+	return state === "signed-out" ? { state: "signed-out" } : { state: "unknown" };
 }
 
 function answered(outcome: Outcome): Record<string, unknown> | undefined {
@@ -738,11 +758,12 @@ export class LibraryCalls {
 	async status(): Promise<StatusView> {
 		const outcome = await this.#helper.request({ op: "status" });
 		if ("stopped" in outcome || !outcome.reply.ok) {
-			return failed(outcome);
+			return { ...failed(outcome), claude: { state: "unknown" } };
 		}
 		const { result } = outcome.reply;
 		const problem = isRecord(result) ? result["search_problem"] : undefined;
-		return isText(problem) ? { shown: "problem", message: problem } : { shown: "ready" };
+		const claude = claudeView(isRecord(result) ? result["claude"] : undefined);
+		return isText(problem) ? { shown: "problem", message: problem, claude } : { shown: "ready", claude };
 	}
 
 	async listClasses(): Promise<ClassesView> {

@@ -599,6 +599,95 @@ kbd {
 	user-select: text;
 }
 
+.banner.sign-in p {
+	flex: 1;
+	margin: 0;
+}
+
+.banner.sign-in .primary-small,
+.banner.sign-in .quiet-button {
+	flex: none;
+	padding: 4px 12px;
+	border: 0;
+	line-height: 18px;
+}
+
+.banner.sign-in .quiet-button {
+	background: color-mix(in srgb, var(--t1) 8%, transparent);
+	font-size: 12.5px;
+}
+
+.banner.sign-in.signing-in {
+	background: var(--ac-tint);
+	color: var(--t1);
+}
+
+.banner.sign-in .dot {
+	flex: none;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--ac-text);
+}
+
+.claude-foot {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	margin-top: auto;
+	padding: 8px 10px;
+	border-radius: 8px;
+	color: var(--t2);
+	font-size: 12.5px;
+}
+
+.claude-foot .dot {
+	flex: none;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	background: var(--t3);
+}
+
+.claude-foot .who {
+	display: block;
+	color: var(--t3);
+	font-size: 11px;
+}
+
+.claude-foot.ready .dot {
+	background: var(--ok);
+}
+
+.claude-foot.signed-out {
+	color: var(--wa);
+}
+
+.claude-foot.signed-out .dot {
+	background: var(--wa);
+}
+
+.claude-foot.signing-in .dot {
+	background: var(--ac-text);
+}
+
+.claude-foot .act {
+	margin-left: auto;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--ac-text);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.claude-foot .act:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
 .content {
 	flex: 1;
 	display: flex;
@@ -790,6 +879,28 @@ kbd {
 	color: var(--er);
 	font-size: 13.5px;
 	line-height: 20px;
+}
+
+.claude-needed {
+	padding: 10px 12px;
+	border-radius: 8px;
+	background: var(--wa-bg);
+	color: var(--t1);
+	font-size: 13.5px;
+	line-height: 20px;
+}
+
+.claude-needed p {
+	margin: 0 0 8px;
+}
+
+.claude-needed .row {
+	display: flex;
+	gap: 8px;
+}
+
+.claude-needed .primary-small:disabled {
+	opacity: 0.6;
 }
 
 .state-error .text,

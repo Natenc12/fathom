@@ -17,6 +17,12 @@ function standIn(seen: Seen[]): TutorBridge {
 	};
 	return {
 		status: answer("status"),
+		signIn: (...args: unknown[]) => {
+			seen.push({ method: "signIn", args });
+			return Promise.resolve("signed-in");
+		},
+		signInAgain: answer("signInAgain"),
+		cancelSignIn: answer("cancelSignIn"),
 		onCommand: () => undefined,
 		pagePicture: answer("pagePicture"),
 		openInPreview: answer("openInPreview"),
@@ -176,6 +182,22 @@ test("map (review): every request the window can make is answered by exactly one
 		moreReview: "review:more",
 		addReview: "review:added",
 	});
+});
+
+test("sign-in to Claude (issue #418's plan): Sign in waits for the sign-in to end and passes on how it ended, and Open the page again and Cancel only reach the bridge", async () => {
+	const started = await perform({ call: "signIn" });
+	assert.deepEqual(started.seen, [{ method: "signIn", args: [] }]);
+	assert.deepEqual(started.messages, [{ kind: "signInEnded", end: "signed-in" }]);
+	assert.deepEqual(await perform({ call: "signInAgain" }), { seen: [{ method: "signInAgain", args: [] }], messages: [] });
+	assert.deepEqual(await perform({ call: "cancelSignIn" }), { seen: [{ method: "cancelSignIn", args: [] }], messages: [] });
+});
+
+test("sign-in to Claude (issue #418's plan): a sign-in the bridge refuses ends as not finished, so the window never waits on it", async () => {
+	const messages: Message[] = [];
+	const refusing: TutorBridge = { ...standIn([]), signIn: () => Promise.reject(new Error("Only the tutor's own page may call the tutor.")) };
+	performOne({ call: "signIn" }, (message) => messages.push(message), refusing, clipboard, immediate);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(messages, [{ kind: "signInEnded", end: "not-finished" }]);
 });
 
 test("guide me (brief): a guide request reaches the bridge with its move and earlier steps, and its reply comes back as a guided step", async () => {

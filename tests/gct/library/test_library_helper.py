@@ -26,13 +26,19 @@ from pptx.util import Inches
 from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
+import gct.library.helper as helper_module
 from gct.grounder.answer import GrounderState
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
-from gct.library.helper import Helper
+from gct.library.helper import Helper, checked_claude_state
 from gct.library.store import Exchange, Library, LibraryClass, SavedCitation
 from gct.providers import active
 from gct.providers.base import Generation, Message
-from gct.providers.claude import NOT_SIGNED_IN, ClaudeNotSignedInError
+from gct.providers.claude import (
+    NOT_SIGNED_IN,
+    ClaudeError,
+    ClaudeNotSignedInError,
+    SignInState,
+)
 from gct.providers.standin import StandInGeneration
 from gct.search.passages import class_passages
 
@@ -513,7 +519,7 @@ def test_the_status_operation_says_nothing_is_wrong_when_the_search_model_is_ins
 ):
     found = result(start().request("status")[1])
 
-    assert found == {"search_problem": None}
+    assert found == {"search_problem": None, "claude": None}
 
 
 def test_the_status_operation_says_what_is_wrong_when_the_search_model_is_missing(
@@ -523,6 +529,120 @@ def test_the_status_operation_says_what_is_wrong_when_the_search_model_is_missin
 
     assert isinstance(problem, str)
     assert "search model is missing or damaged" in problem
+
+
+@pytest.mark.parametrize(
+    ("found", "shown"),
+    [
+        (
+            SignInState("ready", email="you@example.com", plan="max"),
+            {"state": "ready", "email": "you@example.com", "plan": "max"},
+        ),
+        (SignInState("signed-out"), {"state": "signed-out"}),
+        (SignInState("unknown"), {"state": "unknown"}),
+    ],
+    ids=["ready", "signed-out", "unknown"],
+)
+def test_the_status_operation_says_whether_claude_is_signed_in_on_this_mac(
+    search_model, tmp_path: Path, found: SignInState, shown: dict[str, object]
+):
+    """#418: the window's sign-in line and banner are drawn from this part of the status."""
+    written: list[str] = []
+    helper = Helper(
+        cli._place(str(tmp_path / "status.sqlite3")),
+        StandInGeneration,
+        written.append,
+        claude_state=lambda: found,
+    )
+
+    helper.handle(json.dumps({"id": 1, "op": "status"}).encode())
+
+    assert result(json.loads(written[-1])) == {"search_problem": None, "claude": shown}
+
+
+def test_from_a_sandbox_the_status_runs_no_claude_program_unless_claude_is_named(
+    fake_sandbox, monkeypatch
+):
+    """#418, and the rule that a worktree never touches Claude unless it is named (#320)."""
+
+    def ran(*_: object) -> SignInState:
+        raise AssertionError("the Claude program was run")
+
+    monkeypatch.setattr(helper_module, "signed_in_state", ran)
+
+    assert checked_claude_state() is None
+
+
+SIGNED_OUT_STATUS = (
+    '{"loggedIn": false, "authMethod": "none", "apiProvider": "firstParty", '
+    '"analyticsDisabled": true, "projectsDirectory": "/tmp/x/projects", '
+    '"configDirectory": "/tmp/x", "loginExpiresAt": null, "consoleProfileSignInOffered": true}'
+)
+
+
+def test_where_claude_answers_the_status_asks_its_program_whether_it_is_signed_in(
+    normal_checkout, tmp_path: Path, monkeypatch
+):
+    """#418: the startup check asks the same program answering uses; a stand-in plays it."""
+    program = tmp_path / "claude"
+    program.write_text(f"#!/bin/sh\necho '{SIGNED_OUT_STATUS}'\nexit 1\n", encoding="utf-8")
+    program.chmod(0o755)
+    monkeypatch.setattr(helper_module, "claude_program", lambda: str(program))
+
+    assert checked_claude_state() == SignInState("signed-out")
+
+
+class Waiting:
+    """Answers only once released, so an ask stays running for as long as a test needs."""
+
+    model_id = "waiting"
+
+    def __init__(self) -> None:
+        self.asked = threading.Event()
+        self.release = threading.Event()
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        self.asked.set()
+        assert self.release.wait(WAIT)
+        return StandInGeneration().generate(messages)
+
+
+def test_the_status_is_answered_while_an_ask_is_still_running(
+    course: tuple[Path, Path], tmp_path: Path
+):
+    """#418: the window re-checks Claude's sign-in whenever it regains focus, often mid-ask."""
+    pdf, _ = course
+    library = tmp_path / "busy.sqlite3"
+    assert terminal(library, "add-class", "Hydrology")[0] == 0
+    assert terminal(library, "import", "Hydrology", str(pdf))[0] == 0
+    waiting = Waiting()
+    replies: queue.Queue[Reply] = queue.Queue()
+    helper = Helper(
+        cli._place(str(library)),
+        lambda: waiting,
+        lambda text: replies.put(json.loads(text)),
+        claude_state=lambda: SignInState("signed-out"),
+    )
+    lines: queue.Queue[bytes | None] = queue.Queue()
+    serving = threading.Thread(target=helper.serve, args=(iter(lines.get, None),), daemon=True)
+    serving.start()
+
+    asking = {"id": "ask", "op": "ask", **HYDROLOGY, "question": "What is base flow?"}
+    lines.put(json.dumps(asking).encode())
+    assert waiting.asked.wait(WAIT)
+    lines.put(json.dumps({"id": "status", "op": "status"}).encode())
+    first = replies.get(timeout=WAIT)
+    while first["type"] != "reply":
+        first = replies.get(timeout=WAIT)
+    waiting.release.set()
+    lines.put(None)
+    serving.join(WAIT)
+    later = [replies.get_nowait() for _ in range(replies.qsize())]
+
+    assert first["id"] == "status"
+    assert result(first)["claude"] == {"state": "signed-out"}
+    assert [each["id"] for each in later if each["type"] == "reply"] == ["ask"]
+    assert not serving.is_alive()
 
 
 def test_a_request_for_no_such_operation_gets_the_unfinished_reply_and_the_next_is_answered(
@@ -644,6 +764,48 @@ def test_signed_out_with_the_search_model_the_helper_says_only_the_sign_in_words
     assert failed["error"] == out.strip()
     assert failed["error"] == f"ERROR: no answer.\n\n{NOT_SIGNED_IN}"
     assert without_identity(result(listed)["classes"]) == HYDROLOGY_LISTED
+
+
+def imported(course: tuple[Path, Path], tmp_path: Path) -> Path:
+    pdf, _ = course
+    library = tmp_path / "imported.sqlite3"
+    assert terminal(library, "add-class", "Hydrology")[0] == 0
+    assert terminal(library, "import", "Hydrology", str(pdf))[0] == 0
+    return library
+
+
+@pytest.mark.parametrize(
+    ("op", "fields"),
+    [
+        ("ask", {"question": "What is base flow?"}),
+        ("ask", {"question": "What is base flow?", "mode": "example"}),
+        ("ask", {"question": "What is base flow?", "mode": "practice"}),
+        ("guide", {"question": "What is base flow?", "move": "next", "turns": []}),
+    ],
+    ids=["ask", "worked-example", "practice-problem", "guide"],
+)
+def test_a_signed_out_claude_reaches_the_window_as_its_own_kind_of_failure(
+    course: tuple[Path, Path], tmp_path: Path, op: str, fields: dict[str, object]
+):
+    """#418: the window offers Sign in to Claude from this kind, so it never reads the words."""
+    signed_out = Failing(ClaudeNotSignedInError(NOT_SIGNED_IN))
+    request = in_process(cli._place(str(imported(course, tmp_path))), lambda: signed_out)
+
+    failed = request(op, **HYDROLOGY, **fields)
+
+    assert failed["ok"] is False
+    assert failed["error_kind"] == "claude-signed-out"
+    assert NOT_SIGNED_IN in str(failed["error"])
+
+
+def test_any_other_failure_carries_no_kind(course: tuple[Path, Path], tmp_path: Path):
+    stopped = Failing(ClaudeError("Claude stopped before answering: the connection closed."))
+    request = in_process(cli._place(str(imported(course, tmp_path))), lambda: stopped)
+
+    failed = request("ask", **HYDROLOGY, question="What is base flow?")
+
+    assert failed["ok"] is False
+    assert "error_kind" not in failed
 
 
 def test_from_a_sandbox_the_helper_asks_no_claude_that_was_not_chosen(

@@ -17,7 +17,7 @@ export interface ShownClass {
 }
 
 export type Trouble =
-	| { shown: "problem"; message: string }
+	| { shown: "problem"; message: string; signedOut?: true }
 	| { shown: "stopped"; message: string };
 
 export type ClassesView = { shown: "classes"; classes: ShownClass[] } | Trouble;
@@ -304,7 +304,15 @@ export interface LookView {
 	shown: Look;
 }
 
-export type StatusView = { shown: "ready" } | Trouble;
+export type ClaudeView =
+	| { state: "ready"; email: string | null; plan: string | null }
+	| { state: "signed-out" }
+	| { state: "unknown" }
+	| { state: "unused" };
+
+export type StatusView = ({ shown: "ready" } | Trouble) & { claude: ClaudeView };
+
+export type SignInEnd = "signed-in" | "not-finished" | "cancelled";
 
 export type Heard =
 	| { heard: "listening" }
@@ -329,6 +337,9 @@ export type Command =
 
 export interface TutorBridge {
 	status: () => Promise<StatusView>;
+	signIn: () => Promise<SignInEnd>;
+	signInAgain: () => Promise<void>;
+	cancelSignIn: () => Promise<void>;
 	onCommand: (listener: (command: string) => void) => void;
 	look: () => Promise<LookView>;
 	setLook: (choice: LookChoice) => Promise<LookView>;

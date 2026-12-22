@@ -5,6 +5,7 @@ import type {
 	CheckView,
 	Citation,
 	ClassesView,
+	ClaudeView,
 	Command,
 	ConversationsView,
 	ConversationView,
@@ -30,6 +31,7 @@ import type {
 	RenamedView,
 	SavedReply,
 	ShownFile,
+	SignInEnd,
 	SourcePicture,
 	SourceView,
 	PictureView,
@@ -89,6 +91,9 @@ export interface Clock {
 export type Request =
 	| { call: "listClasses" }
 	| { call: "status" }
+	| { call: "signIn" }
+	| { call: "signInAgain" }
+	| { call: "cancelSignIn" }
 	| { call: "startListening" }
 	| { call: "stopListening" }
 	| { call: "addClass"; name: string }
@@ -181,6 +186,13 @@ export type Message =
 	| { kind: "looked"; view: LookView }
 	| { kind: "lookSeen"; look: Look }
 	| { kind: "status"; view: StatusView }
+	| { kind: "recheck" }
+	| { kind: "focused" }
+	| { kind: "signIn" }
+	| { kind: "signInAgain" }
+	| { kind: "cancelSignIn" }
+	| { kind: "signInEnded"; end: SignInEnd }
+	| { kind: "askAgain" }
 	| { kind: "classes"; view: ClassesView }
 	| { kind: "made"; view: AddClassView }
 	| { kind: "progress"; progress: ImportProgress }
@@ -233,6 +245,8 @@ export type Voice =
 	| { phase: "unavailable"; message: string };
 
 export type Adding = "menu" | "files";
+
+export type SignIn = "idle" | "running" | "endedWaitingForCheck" | "failed";
 
 export type Mode = "answer" | "guide" | "example";
 
@@ -330,7 +344,7 @@ export interface Workspace {
 	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
 	asking: { className: string; question: string; stage: AskStage; late: boolean; guide?: true; mode?: ExampleMode; picked?: string[] } | undefined;
-	failedAsk: { className: string; question: string; message: string } | undefined;
+	failedAsk: { className: string; question: string; message: string; signedOut?: true; mode?: ExampleMode; picked?: string[] } | undefined;
 	note: { className: string; text: string } | undefined;
 	batch: number;
 	importing: { className: string; batch: number; steps: ImportStep[]; result: ImportView | undefined } | undefined;
@@ -339,6 +353,9 @@ export interface Workspace {
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
 	trouble: string | undefined;
+	claude: ClaudeView | undefined;
+	checking: boolean;
+	signIn: SignIn;
 	copied: Copied | undefined;
 	look: LookChoice;
 	shown: Look;
@@ -392,6 +409,9 @@ export const opening: Workspace = {
 	returnTo: undefined,
 	refusedName: undefined,
 	trouble: undefined,
+	claude: undefined,
+	checking: false,
+	signIn: "idle",
 	copied: undefined,
 	look: "system",
 	shown: "light",
@@ -626,7 +646,8 @@ function answered(now: Workspace, asked: AskView): Step {
 		picked !== undefined && (asked.shown === "answered" || asked.shown === "unsaved") ? { ...asked, reply: { ...asked.reply, pickedFiles: picked } } : asked;
 	if (view.shown === "problem" || view.shown === "stopped") {
 		if (now.asking !== undefined) {
-			return { workspace: { ...now, asking: undefined, failedAsk: { ...now.asking, message: view.message } } };
+			const signedOut = view.shown === "problem" && view.signedOut === true ? { signedOut: true as const } : {};
+			return { workspace: { ...now, asking: undefined, failedAsk: { ...now.asking, message: view.message, ...signedOut } } };
 		}
 		return { workspace: view.shown === "stopped" ? { ...now, trouble: view.message } : now };
 	}
@@ -1358,6 +1379,64 @@ function reader(now: Workspace, className: string, reply: number, citation: Cita
 	};
 }
 
+export const signedInNotice = "Signed in to Claude. Fathom is ready to answer.";
+
+export function signingIn(now: Workspace): boolean {
+	return now.signIn === "running" || now.signIn === "endedWaitingForCheck";
+}
+
+function checked(now: Workspace, view: StatusView): Step {
+	const trouble = view.shown === "ready" ? now.trouble : view.message;
+	const next: Workspace = { ...now, trouble, claude: view.claude, checking: false };
+	if (now.signIn !== "endedWaitingForCheck") {
+		return { workspace: next };
+	}
+	if (view.claude.state === "ready") {
+		return toasted({ ...next, signIn: "idle" }, signedInNotice);
+	}
+	return { workspace: { ...next, signIn: view.claude.state === "signed-out" ? "failed" : "idle" } };
+}
+
+function signInEnded(now: Workspace, end: SignInEnd): Step {
+	if (!signingIn(now)) {
+		return { workspace: now };
+	}
+	switch (end) {
+		case "signed-in":
+			return { workspace: { ...now, signIn: "endedWaitingForCheck", checking: true }, requests: [{ call: "status" }] };
+		case "cancelled":
+			return { workspace: { ...now, signIn: "idle" } };
+		case "not-finished":
+			return { workspace: { ...now, signIn: "failed" } };
+	}
+}
+
+function askAgain(now: Workspace): Step {
+	const { chosen, failedAsk: failed } = now;
+	if (chosen === undefined || failed?.className !== chosen || cannotAsk(now, chosen)) {
+		return { workspace: now };
+	}
+	const { conversation } = talkOf(now, chosen);
+	const picked = failed.picked ?? [];
+	const files = filesOf(now, chosen).filter((file) => picked.includes(file.filename)).map((file) => file.id);
+	const { question, mode } = failed;
+	const asking = { className: chosen, question, stage: { stage: "searching" } as const, late: false, ...(mode === undefined ? {} : { mode }), ...(picked.length === 0 ? {} : { picked }) };
+	return {
+		workspace: { ...now, asking, failedAsk: undefined, note: undefined },
+		requests: [{ call: "ask", className: chosen, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files.length === 0 ? {} : { files }) }],
+	};
+}
+
+function signedOutIn(message: Message): boolean {
+	const view =
+		message.kind === "asked" || message.kind === "guided" || message.kind === "checked"
+			? message.view
+			: message.kind === "review" && (message.message.kind === "started" || message.message.kind === "more" || message.message.kind === "graded" || message.message.kind === "added")
+				? message.message.view
+				: undefined;
+	return view?.shown === "problem" && view.signedOut === true;
+}
+
 function apply(now: Workspace, message: Message): Step {
 	const { chosen } = now;
 	switch (message.kind) {
@@ -1762,7 +1841,21 @@ function apply(now: Workspace, message: Message): Step {
 			return next === undefined ? { workspace: now } : update(now, next);
 		}
 		case "status":
-			return message.view.shown === "ready" ? { workspace: now } : { workspace: { ...now, trouble: message.view.message } };
+			return checked(now, message.view);
+		case "recheck":
+			return now.checking ? { workspace: now } : { workspace: { ...now, checking: true }, requests: [{ call: "status" }] };
+		case "focused":
+			return now.claude === undefined || now.claude.state === "unused" || now.checking || signingIn(now) ? { workspace: now } : { workspace: { ...now, checking: true }, requests: [{ call: "status" }] };
+		case "signIn":
+			return signingIn(now) ? { workspace: now } : { workspace: { ...now, signIn: "running" }, requests: [{ call: "signIn" }] };
+		case "signInAgain":
+			return now.signIn === "running" ? { workspace: now, requests: [{ call: "signInAgain" }] } : { workspace: now };
+		case "cancelSignIn":
+			return now.signIn === "running" ? { workspace: now, requests: [{ call: "cancelSignIn" }] } : { workspace: now };
+		case "signInEnded":
+			return signInEnded(now, message.end);
+		case "askAgain":
+			return askAgain(now);
 		case "classes":
 			return { workspace: { ...now, classes: message.view }, requests: message.view.shown === "classes" ? [{ call: "reviewOverview" }] : [] };
 		case "launch": {
@@ -2022,7 +2115,8 @@ function apply(now: Workspace, message: Message): Step {
 }
 
 export function update(now: Workspace, message: Message): Step {
-	const step = apply(now, message);
+	const applied = apply(now, message);
+	const step = signedOutIn(message) ? { ...applied, workspace: { ...applied.workspace, claude: { state: "signed-out" } as const } } : applied;
 	const left =
 		(listeningNow(step.workspace) || step.workspace.voice?.phase === "finishing") &&
 		(step.workspace.chosen !== now.chosen ||
