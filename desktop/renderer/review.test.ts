@@ -232,6 +232,18 @@ test("a class with no questions yet explains Review and starts one; a failed sta
 	button(view(failed), "Try again");
 });
 
+test("first class made on a first launch: the review counts are asked for again, so Review opened while its files are added says to add files, not that there is no library", () => {
+	const noLibrary = "There is no library at /Users/someone/Fathom Data/library.sqlite3. Make a class to start a new one.";
+	const firstLaunch = run(opening, { kind: "classes", view: given.emptyLibrary }, { kind: "review", message: { kind: "overview", view: { shown: "problem", message: noLibrary } } }).workspace;
+	const made = run(firstLaunch, { kind: "made", view: { shown: "made", name: given.hydrology, classes: { shown: "classes", classes: [{ name: given.hydrology, pagesCited: 0, files: [] }] } } });
+	assert.ok(made.requests.some((each) => each.call === "reviewOverview"), "making the class left the old refusal in place");
+
+	const counted: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 0, topics: [], week: [], next: null }] } } };
+	const screen = view(run(made.workspace, counted, { kind: "tab", tab: "review" }).workspace);
+	assert.equal(texts(only(withClass(screen, "rv-text"))), "ReviewAdd files to this class to start reviewing.Start review");
+	assert.deepEqual(withClass(screen, "trouble"), []);
+});
+
 const infiltration: QuizTopic = { id: "0-1", title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 } };
 
 test("Quiz me on a map topic: a topic with nothing due and nothing to write ends with a sentence naming it, and Try again keeps the topic", () => {
