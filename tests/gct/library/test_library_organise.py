@@ -49,15 +49,24 @@ def _save(library: Library, class_id: str, filename: str, pages: list[str]) -> D
     ).document
 
 
-def _asked(question: str, minutes: int = 0, cites: tuple[tuple[str, int], ...] = ()) -> Exchange:
+def _asked(
+    question: str,
+    minutes: int = 0,
+    cites: tuple[tuple[str, int], ...] = (),
+    state: GrounderState = GrounderState.GROUNDED,
+) -> Exchange:
     return Exchange(
         asked_at=FIRST + timedelta(minutes=minutes),
         question=question,
-        state=GrounderState.GROUNDED,
+        state=state,
         answer="An answer. [S1]",
         nothing_matched=False,
-        gaps=(),
-        unchecked_because=(),
+        gaps=("Not in the notes.",) if state is GrounderState.PARTIAL else (),
+        unchecked_because=(
+            ("[S9] is not one of the sources it was given.",)
+            if state is GrounderState.INTEGRITY_FLAGGED
+            else ()
+        ),
         citations=tuple(
             SavedCitation(f"S{n}", file, page, f"passage-{file}-{page}")
             for n, (file, page) in enumerate(cites, start=1)
@@ -601,3 +610,37 @@ def test_cited_pages_count_each_place_once_and_only_while_the_file_and_page_exis
     assert library.pages_cited_once(geology.id) == set()
     library.delete_document(hydrology.id, lecture.id)
     assert library.pages_cited_once(hydrology.id) == {("deck.pptx", 1)}
+
+
+def test_pages_only_an_unchecked_answer_cited_are_not_counted_as_cited(library: Library):
+    hydrology = library.create_class("Hydrology")
+    _save(library, hydrology.id, "lecture-01.pdf", NOTES)
+    library.save_exchange(
+        hydrology.id, _asked("A?", 0, (("lecture-01.pdf", 1),)), conversation=None
+    )
+    library.save_exchange(
+        hydrology.id,
+        _asked("B?", 1, (("lecture-01.pdf", 2),), GrounderState.PARTIAL),
+        conversation=None,
+    )
+    library.save_exchange(
+        hydrology.id,
+        _asked(
+            "C?", 2, (("lecture-01.pdf", 1), ("lecture-01.pdf", 3)), GrounderState.INTEGRITY_FLAGGED
+        ),
+        conversation=None,
+    )
+
+    assert library.pages_cited_once(hydrology.id) == {
+        ("lecture-01.pdf", 1),
+        ("lecture-01.pdf", 2),
+    }
+    assert [(file, page) for file, page, _ in library.cited_pages(hydrology.id)] == [
+        ("lecture-01.pdf", 1),
+        ("lecture-01.pdf", 2),
+    ]
+    [unchecked] = library.conversation(hydrology.id, 3)
+    assert [(each.file, each.page_or_slide) for each in unchecked.citations] == [
+        ("lecture-01.pdf", 1),
+        ("lecture-01.pdf", 3),
+    ]
