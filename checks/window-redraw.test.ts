@@ -497,6 +497,28 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 	}),
 );
 
+test("after Send is pressed with the mouse, the next question can be typed at once, and the answer arriving does not take the cursor away", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&askDelay=1500", async (page) => {
+		const box = q("textarea[name=question]");
+		const pressKeys = async (words: string): Promise<void> => {
+			for (const key of words) {
+				await page.send("Input.dispatchKeyEvent", { type: "keyDown", key, text: key });
+				await page.send("Input.dispatchKeyEvent", { type: "keyUp", key });
+			}
+		};
+		await openHydrology(page);
+		await page.click(box);
+		await page.type("What is base flow?");
+		await page.click(q(".composer .send"));
+		await page.waitFor("__harness.calls.some((each) => each.call === 'ask')");
+		await pressKeys("How is it ");
+		assert.equal(await page.evaluate<string>(`${box}.value`), "How is it ", "the question box takes the typing while the first question is being answered");
+		await page.waitFor(`${q(".composer .send")}.disabled === false`);
+		await pressKeys("measured?");
+		assert.equal(await page.evaluate<string>(`${box}.value`), "How is it measured?", "the question box still takes the typing after the answer is in");
+	}),
+);
+
 test("keyboard focus returns to Next page after the page it asked for loads and the button comes back", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openFiles(page);

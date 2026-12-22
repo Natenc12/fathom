@@ -562,6 +562,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "unlisten":
 		case "fresh":
 		case "pick":
+		case "send":
 		case "chat":
 		case "tab":
 			focusQuestion();
@@ -607,7 +608,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				const back = owed;
 				owed = undefined;
 				back.focus({ preventScroll: true });
-			} else if (held?.getAttribute("disabled") !== null && held !== null) {
+			} else if (held !== null && held === page.activeElement && held.getAttribute("disabled") !== null) {
 				owed = held;
 			}
 		};
