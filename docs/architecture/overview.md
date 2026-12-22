@@ -68,7 +68,7 @@ sequenceDiagram
   B->>H: JSON line with op ask
   H->>S: find passages in this class
   S->>L: read passages, keyword and meaning
-  S-->>H: best passages, one per page
+  S-->>H: best passages, one per page, slide notes a place of their own
   H->>G: answer(question, passages)
   alt no passage matched
     G-->>H: Refusal, no model call

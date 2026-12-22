@@ -406,7 +406,6 @@ def _stable_id(class_id: str, sha256: str, page: int, ordinal: int, text: str) -
 @dataclass(frozen=True)
 class _Cut:
     stable_id: str
-    position: int
     text: str
     notes: bool
 
@@ -415,7 +414,6 @@ def _slide_cut(class_id: str, sha256: str, page: int, text: str) -> list[_Cut]:
     return [
         _Cut(
             _stable_id(class_id, sha256, page, each.position, each.text),
-            each.position,
             each.text,
             each.notes,
         )

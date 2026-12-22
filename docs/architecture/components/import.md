@@ -24,9 +24,9 @@ pictures of pages and slides for the window.
 - **PDF passages are a few hundred words, with a short overlap.** A PDF page is cut into
   250-word passages that overlap by 40. The size is a starting value. The chunking strategy is tuned
   against the eval, not guessed, because it is the largest quality lever in retrieval.
-- **A slide's own text is one whole passage; its speaker notes are another.** This is vision line 4
-  and the owner's ruling 5 in #419: a slide's picture carries no mark, so the cited text must be the
-  whole slide, however long. The reader stores a slide's notes after its own text under a
+- **A slide's own text is one whole passage; its speaker notes are another.** This is vision line 4:
+  a slide's picture carries no mark, so the cited text must be the whole slide, however long. The
+  reader stores a slide's notes after its own text under a
   `Speaker notes:` heading, and one function splits the stored text at that heading. A slide's own
   lines are never blank, so the notes begin at the first blank line followed by the heading; the one
   stored text this misreads is a slide without notes whose first line is the heading itself, which
