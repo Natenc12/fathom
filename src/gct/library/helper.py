@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import functools
 import io
 import json
 import subprocess
@@ -264,6 +265,10 @@ class Helper:
         self._write = send
         self._clock = clock
         self._claude_state = claude_state
+        # The window asks for the status at start and on every return to it, for Claude's
+        # sign-in. Reading the search model hashes about 90 MB, so it is read once per helper:
+        # a model installed while the app runs shows after the app is opened again.
+        self._search_problem = functools.cache(model.problem)
         self._declined: set[str] = set()
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
@@ -1219,7 +1224,10 @@ class Helper:
 
     def _status(self, request: _Request, notices: io.StringIO) -> _Reply:
         return _Reply(
-            result={"search_problem": model.problem(), "claude": _claude(self._claude_state())}
+            result={
+                "search_problem": self._search_problem(),
+                "claude": _claude(self._claude_state()),
+            }
         )
 
     def _check(self, request: _Request, notices: io.StringIO) -> _Reply:

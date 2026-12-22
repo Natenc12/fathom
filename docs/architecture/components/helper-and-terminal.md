@@ -32,6 +32,9 @@ Two front doors to the same library code.
   `null` when Claude is not the chosen model, or `{"state": "ready", "email", "plan"}`,
   `{"state": "signed-out"}` or `{"state": "unknown"}` from the check on the
   [Claude link](claude-link.md) page. The window checks at start and whenever it regains focus.
+  The helper reads the search model once and keeps the answer, because reading it hashes about
+  90 MB and the status comes on every return to the window. A model installed while the app runs
+  shows once the app is opened again.
 - **A signed-out Claude is a kind, not words.** When an ask, a guide step, an answer check or a
   review request fails because Claude is not signed in, its reply carries
   `"error_kind": "claude-signed-out"` beside the error text, so the window can offer Sign in to

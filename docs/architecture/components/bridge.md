@@ -47,7 +47,8 @@ its menu, and remembers where the window was.
   its input, so the sign-in also ends if the app dies. Only one sign-in runs at a time: a second
   Sign in joins the first. Open the page again ends the running sign-in and starts a fresh one,
   because the address the program prints leads to a page that asks for a code to paste, and the
-  window has nowhere to paste it. Cancel and quitting end the whole process group, so nothing the
+  window has nowhere to paste it. With no sign-in running it does nothing, and the window shows it
+  only while one runs. Cancel and quitting end the whole process group, so nothing the
   program opened is left behind. Exit code 0 means signed in; anything else, or 10 minutes, means
   it did not finish. The bridge reads none of the program's output, so no sign-in code or token
   passes through it. (`desktop/main-sign-in.ts`)

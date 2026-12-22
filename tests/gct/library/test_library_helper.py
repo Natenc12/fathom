@@ -531,6 +531,39 @@ def test_the_status_operation_says_what_is_wrong_when_the_search_model_is_missin
     assert "search model is missing or damaged" in problem
 
 
+def test_the_status_reads_the_search_model_once_however_often_the_window_asks(
+    search_model, tmp_path: Path, monkeypatch
+):
+    """Review of #418: the window asks for the status on every return to it, and reading the
+    search model hashes about 90 MB, so a helper reads it once."""
+    from gct.search import model
+
+    reads: list[Path | None] = []
+    real = model.problem
+
+    def counted(root: Path | None = None) -> str | None:
+        reads.append(root)
+        return real(root)
+
+    monkeypatch.setattr(model, "problem", counted)
+    written: list[str] = []
+    helper = Helper(
+        cli._place(str(tmp_path / "status.sqlite3")),
+        StandInGeneration,
+        written.append,
+        claude_state=lambda: None,
+    )
+
+    for number in (1, 2, 3):
+        helper.handle(json.dumps({"id": number, "op": "status"}).encode())
+
+    replies = [json.loads(line) for line in written]
+    assert [(reply["id"], result(reply)) for reply in replies] == [
+        (number, {"search_problem": None, "claude": None}) for number in (1, 2, 3)
+    ]
+    assert len(reads) == 1
+
+
 @pytest.mark.parametrize(
     ("found", "shown"),
     [

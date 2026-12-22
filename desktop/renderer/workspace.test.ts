@@ -2829,7 +2829,7 @@ test("sign-in to Claude (issue #418's plan): the sidebar foot and banner say whe
 	}
 });
 
-test("sign-in to Claude (issue #418's plan): Sign in to Claude starts one sign-in, waits with Open the page again and Cancel, and Cancel returns to signed out", () => {
+test("sign-in to Claude (issue #418's plan): Sign in to Claude starts one sign-in, waits with Open the page again and Cancel, and Cancel returns to signed out, where Open the page again starts nothing", () => {
 	const signedOut = checkedAs(loaded, { state: "signed-out" });
 	const started = run(signedOut, clicked(button(view(signedOut), "Sign in to Claude")));
 	assert.deepEqual(started.requests, [{ call: "signIn" }]);
@@ -2843,6 +2843,7 @@ test("sign-in to Claude (issue #418's plan): Sign in to Claude starts one sign-i
 	const cancelled = run(waiting, { kind: "signInEnded", end: "cancelled" }).workspace;
 	assert.equal(texts(only(claudeBannerOf(cancelled))), "Fathom can’t answer yet: Claude isn’t signed in on this Mac.Sign in to Claude");
 	assert.equal(footOf(cancelled), "Not signed inSign in");
+	assert.deepEqual(run(cancelled, { kind: "signInAgain" }).requests, []);
 });
 
 test("sign-in to Claude (issue #418's plan): a sign-in that ends well is checked again, and only a ready answer brings the notice and the ready line", () => {
@@ -2866,6 +2867,18 @@ test("sign-in to Claude (issue #418's plan): a sign-in that does not finish or r
 	const failed = run(waiting, { kind: "signInEnded", end: "not-finished" }).workspace;
 	assert.equal(texts(only(claudeBannerOf(failed))), "Fathom can’t answer yet: the sign-in to Claude didn’t finish.Try again");
 	assert.deepEqual(run(failed, clicked(button(view(failed), "Try again"))).requests, [{ call: "signIn" }]);
+});
+
+test("sign-in to Claude (review of issue #418's sign-in): a sign-in that did not finish stops saying so once a later check finds Claude ready, as after signing in from Terminal", () => {
+	const waiting = run(checkedAs(loaded, { state: "signed-out" }), { kind: "signIn" }).workspace;
+	const failed = run(waiting, { kind: "signInEnded", end: "not-finished" }).workspace;
+
+	const ready = checkedAs(failed, { state: "ready", email: "you@example.com", plan: "max" });
+	assert.deepEqual(claudeBannerOf(ready), []);
+	assert.equal(footOf(ready), "Claude readyyou@example.com");
+
+	const stillOut = checkedAs(failed, { state: "signed-out" });
+	assert.equal(texts(only(claudeBannerOf(stillOut))), "Fathom can’t answer yet: the sign-in to Claude didn’t finish.Try again");
 });
 
 test("sign-in to Claude (issue #418's plan): a question Claude could not answer because it is signed out offers Sign in to Claude, then Ask again with the same question", () => {

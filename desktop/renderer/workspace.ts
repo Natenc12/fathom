@@ -1387,7 +1387,8 @@ export function signingIn(now: Workspace): boolean {
 
 function checked(now: Workspace, view: StatusView): Step {
 	const trouble = view.shown === "ready" ? now.trouble : view.message;
-	const next: Workspace = { ...now, trouble, claude: view.claude, checking: false };
+	const signIn = now.signIn === "failed" && view.claude.state === "ready" ? "idle" : now.signIn;
+	const next: Workspace = { ...now, trouble, claude: view.claude, checking: false, signIn };
 	if (now.signIn !== "endedWaitingForCheck") {
 		return { workspace: next };
 	}
