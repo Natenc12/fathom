@@ -42,6 +42,11 @@ Claude answers for the eval.
   and its exit code is the module's: 0 means signed in. The module stays the program's parent
   and ends it when its own input closes, because the window holds that input open and never
   writes to it: if the window goes away, even in a crash, the sign-in ends too.
+- **Prompts go out as written.** Claude Code adds the contents of any file named by an `@path` in a
+  prompt, even with every tool off. The link turns that off for every call, so a path in a course
+  page or a question cannot pull a file off the Mac into the request. It also stops lines Claude Code
+  adds for some words, such as "ultrathink". The option is left out of the request that recorded
+  replies are matched on, because every recorded prompt is sent the same either way.
 - **Time limit and failure kinds.** A request has a two-minute limit. Rate limits, server errors and
   overload are transient and retried by the Grounder; a sign-in failure is an error at once, never a
   refusal, and the helper marks it with its own kind so the window can offer to sign in. A provider's batch and token limits belong inside this layer, not in the pipeline above it.
