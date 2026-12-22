@@ -29,6 +29,11 @@ its menu, and remembers where the window was.
   compromised page from reaching the file system.
 - **Only the tutor's own page may call the tutor.** The window's calls are checked on each one, not
   only at start-up.
+- **Quitting leaves nothing running.** The window closes at once, and the app ends when everything it
+  started has stopped. The helper gets three seconds to finish. Then it and every program it started
+  are asked to stop, which is what ends Claude in the middle of an answer, and anything still running
+  two seconds later is killed. The programs of a helper that ends first, or crashes, are ended the
+  same way.
 - **Python runs isolated.** The helper starts with isolated-mode and no bytecode writes, so the
   helper does not load stray files from the folder it runs in.
 - **A dev run keeps its data in the worktree.** In development the app's data folder is redirected
@@ -65,11 +70,13 @@ its menu, and remembers where the window was.
 - `desktop/main-listen.ts`: the voice listener's process (see [voice input](voice-input.md)).
 - `desktop/main-sign-in.ts`: Claude's sign-in process: one at a time, its time limit, Cancel and
   quit.
+- `desktop/main-process-group.ts`: ends a process together with everything it started.
 - `desktop/preload.ts`: builds the `tutor` object.
 - `desktop/preload-bridge.ts`: the channel names and the object's name.
 - `desktop/menu.ts`: the application menu.
 - `desktop/install.ts`: picks the setup (development or packaged), and the helper's and the
   sign-in's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position.
-- Tests: `desktop/library-calls.test.ts`, `desktop/install.test.ts`, `desktop/main-sign-in.test.ts`,
-  `desktop/menu.test.ts`, `desktop/served-paths.test.ts`, `desktop/window-state.test.ts`.
+- Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/install.test.ts`,
+  `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
+  `desktop/window-state.test.ts`.

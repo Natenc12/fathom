@@ -71,12 +71,14 @@ interface Session {
 export class Listening {
 	readonly #how: () => Promise<ListenerCommand | string | undefined>;
 	readonly #send: (heard: Heard) => void;
+	readonly #grace: number;
 	#session: Session | undefined;
 	#wanted = 0;
 
-	constructor(how: () => Promise<ListenerCommand | string | undefined>, send: (heard: Heard) => void) {
+	constructor(how: () => Promise<ListenerCommand | string | undefined>, send: (heard: Heard) => void, grace = graceBeforeKill) {
 		this.#how = how;
 		this.#send = send;
+		this.#grace = grace;
 	}
 
 	async start(): Promise<void> {
@@ -145,10 +147,10 @@ export class Listening {
 			session.child.stdin.end("stop\n");
 			const timer = setTimeout(() => {
 				session.child.kill("SIGTERM");
-			}, graceBeforeKill);
+			}, this.#grace);
 			const kill = setTimeout(() => {
 				session.child.kill("SIGKILL");
-			}, graceBeforeKill * 2);
+			}, this.#grace * 2);
 			void session.ended.then(() => {
 				clearTimeout(timer);
 				clearTimeout(kill);

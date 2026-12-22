@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import type { OpenDialogOptions } from "electron";
+import { endGroup } from "./main-process-group.ts";
 import type {
 	AddClassView,
 	AnswerState,
@@ -69,8 +70,7 @@ export const unfinished =
 
 export const claudeSignedOut = "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.";
 
-const graceBeforeTerm = 3000;
-const graceBeforeKill = 2000;
+const usualGraces = { beforeTerm: 3000, beforeKill: 2000 };
 
 interface Reply {
 	ok: boolean;
@@ -741,6 +741,25 @@ export async function chosenFiles(show: (options: OpenDialogOptions) => Picked):
 	return chosen.canceled ? [] : chosen.filePaths;
 }
 
+interface Quitting {
+	on: (event: "will-quit", listener: (event: { preventDefault: () => void }) => void) => unknown;
+	quit: () => void;
+}
+
+export function stopOnceWindowsClose(app: Quitting, stop: () => Promise<unknown>): void {
+	let stopped = false;
+	app.on("will-quit", (event) => {
+		if (stopped) {
+			return;
+		}
+		event.preventDefault();
+		void stop().then(() => {
+			stopped = true;
+			app.quit();
+		});
+	});
+}
+
 const pauseForOthers = (): Promise<void> =>
 	new Promise((resolve) => {
 		setTimeout(resolve, 50);
@@ -964,16 +983,20 @@ export class Helper {
 	readonly #pending = new Map<number, (outcome: Outcome) => void>();
 	readonly #progress = new Map<number, (progress: Progress) => void>();
 	readonly #exited: Promise<void>;
+	readonly #graces: typeof usualGraces;
+	#groupEnded: Promise<void> | undefined;
 	#nextId = 1;
 	#answered = false;
 	#stopping = false;
 	#stoppedBecause: string | undefined;
 
-	constructor(how: HelperCommand, onStopped: (message: string) => void) {
+	constructor(how: HelperCommand, onStopped: (message: string) => void, graces = usualGraces) {
+		this.#graces = graces;
 		this.#child = spawn(how.command, how.args, {
 			cwd: how.cwd,
 			env: how.env,
 			stdio: ["pipe", "pipe", "pipe"],
+			detached: true,
 		});
 		this.#child.stderr.pipe(process.stderr);
 		this.#child.stdin.on("error", () => undefined);
@@ -992,6 +1015,7 @@ export class Helper {
 				}
 				this.#pending.clear();
 				this.#progress.clear();
+				void this.#endHelperAndWhatItStarted();
 				if (!this.#stopping) {
 					onStopped(message);
 				}
@@ -1025,24 +1049,23 @@ export class Helper {
 		this.#stopping = true;
 		if (this.#stoppedBecause === undefined) {
 			this.#child.stdin.end();
-			if (!(await this.#exitsWithin(graceBeforeTerm))) {
-				this.#child.kill("SIGTERM");
-				if (!(await this.#exitsWithin(graceBeforeKill))) {
-					this.#child.kill("SIGKILL");
-				}
-			}
+			await this.#exitsWithin(this.#graces.beforeTerm);
 		}
+		await this.#endHelperAndWhatItStarted();
 		await this.#exited;
 	}
 
-	#exitsWithin(milliseconds: number): Promise<boolean> {
+	#endHelperAndWhatItStarted(): Promise<void> {
+		this.#groupEnded ??= endGroup(this.#child, this.#graces.beforeKill);
+		return this.#groupEnded;
+	}
+
+	#exitsWithin(milliseconds: number): Promise<void> {
 		return new Promise((resolve) => {
-			const timer = setTimeout(() => {
-				resolve(false);
-			}, milliseconds);
+			const timer = setTimeout(resolve, milliseconds);
 			void this.#exited.then(() => {
 				clearTimeout(timer);
-				resolve(true);
+				resolve();
 			});
 		});
 	}
