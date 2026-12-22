@@ -4358,8 +4358,14 @@ button.page-tile:hover {
 	margin: 0;
 }
 
-.reader .picture-note {
+.reader .picture-note,
+.reader .note-room {
 	margin: 6px 0 0;
+	font-size: 11.5px;
+}
+
+.reader .note-room {
+	visibility: hidden;
 }
 
 .picture-wait {
