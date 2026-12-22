@@ -6,9 +6,11 @@ The words these docs use. Each term is defined once here, with the page that cov
   materials cover it and *out-of-corpus* when they do not. The app refuses an out-of-corpus question.
 - **Retrieval.** Finding the passages most likely to answer a question. Here it means search by
   words and by meaning, combined. See [search](components/search.md).
-- **Top-k.** The k best-matching passages, one per page, that go to the Grounder. The default is five.
-- **Chunk.** A passage of a few hundred words cut from one page or slide. A chunk never spans two
-  pages or slides. See [import](components/import.md).
+- **Top-k.** The k best-matching passages, one per page, that go to the Grounder. A slide's own text
+  and its speaker notes count as two places. The default is five.
+- **Chunk.** A passage cut from one page or slide: a few hundred words of a PDF page, a slide's
+  whole text, or a slide's speaker notes. A chunk never spans two pages or slides. See
+  [import](components/import.md).
 - **Embedding.** A passage or question turned into a list of numbers that capture its meaning. Meaning
   search compares these numbers with the question's. See [search](components/search.md).
 - **Grounding.** Forcing an answer to come only from the passages found. See

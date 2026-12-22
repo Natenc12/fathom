@@ -87,7 +87,8 @@ sequenceDiagram
 The steps, in order:
 
 1. **Search** ranks the class's passages by keyword and by meaning, then keeps the best few with
-   at most one per page. If the search model is missing, it uses keyword search alone and says so.
+   at most one per page, where a slide's speaker notes count as a place of their own. If the search
+   model is missing, it uses keyword search alone and says so.
 2. **Grounder** numbers the passages `S1` to `Sn` in rank order and asks the model for an answer
    that cites those numbers only. It checks what comes back: every citation must be one it handed
    in, and the coverage line must be present and single. It retries once on a structural failure.

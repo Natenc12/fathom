@@ -8,16 +8,17 @@ import re
 import shutil
 import sqlite3
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from pathlib import Path
 
+from gct.contracts import SLIDE_TEXT, SPEAKER_NOTES, Part
 from gct.grounder.answer import GrounderState
-from gct.ingest.chunk import chunk_units
-from gct.ingest.parse import ParsedUnit
+from gct.ingest.chunk import chunk_units, cut_slide
+from gct.ingest.parse import ParsedUnit, is_slide_deck
 from gct.ingest.pictures import Box, PagePicture, WantedPassage
 from gct.library import schema
 from gct.library.schema import APPLICATION_ID
@@ -131,6 +132,14 @@ class DocumentPage:
     page: Page | None
 
 
+def passage_part(filename: str, *, notes: bool, earlier: bool) -> Part | None:
+    """Which part of a slide a passage holds; None for a PDF page and for a passage cut before
+    library version 11, which may hold both."""
+    if earlier or not is_slide_deck(filename):
+        return None
+    return SPEAKER_NOTES if notes else SLIDE_TEXT
+
+
 @dataclass(frozen=True)
 class Passage:
     id: str
@@ -139,6 +148,12 @@ class Passage:
     page_or_slide: int
     text: str
     ordinal: int
+    notes: bool = False
+    earlier: bool = False
+
+    @property
+    def part(self) -> Part | None:
+        return passage_part(self.filename, notes=self.notes, earlier=self.earlier)
 
 
 @dataclass(frozen=True)
@@ -147,6 +162,7 @@ class SavedCitation:
     file: str
     page_or_slide: int
     passage_id: str
+    part: Part | None = None
 
 
 @dataclass(frozen=True)
@@ -244,6 +260,8 @@ _OWNED_TABLES = (
     "document_added",
     "conversation_titles",
     "message_files",
+    "notes_passages",
+    "earlier_passages",
 )
 
 Shape = tuple[object, ...]
@@ -387,6 +405,103 @@ def _stable_id(class_id: str, sha256: str, page: int, ordinal: int, text: str) -
     return hashlib.sha256(identity.encode("ascii")).hexdigest()
 
 
+@dataclass(frozen=True)
+class _Cut:
+    stable_id: str
+    position: int
+    text: str
+    notes: bool
+
+
+def _slide_cut(class_id: str, sha256: str, page: int, text: str) -> list[_Cut]:
+    return [
+        _Cut(
+            _stable_id(class_id, sha256, page, each.position, each.text),
+            each.position,
+            each.text,
+            each.notes,
+        )
+        for each in cut_slide(text)
+    ]
+
+
+def _insert_passages(
+    connection: sqlite3.Connection, document_id: str, page: int, cut: Sequence[_Cut], first: int
+) -> None:
+    """Saves a slide's passages; `first` is the stored ordinal to start from, which only has to
+    keep each page's ordinals apart and may differ from the position inside the id."""
+    for ordinal, each in enumerate(cut, start=first):
+        connection.execute(
+            "INSERT INTO passages "
+            "(stable_id, document_id, page_or_slide, ordinal, text, search_text) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (each.stable_id, document_id, page, ordinal, each.text, comparable(each.text)),
+        )
+        if each.notes:
+            _mark_notes(connection, each.stable_id)
+
+
+def _mark_notes(connection: sqlite3.Connection, stable_id: str) -> None:
+    connection.execute(
+        "INSERT OR IGNORE INTO notes_passages (passage_id) "
+        "SELECT id FROM passages WHERE stable_id = ?",
+        (stable_id,),
+    )
+
+
+def _recut_slide_decks(connection: sqlite3.Connection) -> None:
+    """Library version 11: each slide's own text is one passage and its notes another.
+
+    Cuts every slide again from the text stored when it was read. A passage that comes out the
+    same is kept as it is; the slide's other passages stay, marked earlier, so saved citations
+    and review questions still open them.
+    """
+    decks = [
+        row
+        for row in connection.execute("SELECT id, class_id, sha256, filename FROM documents")
+        if is_slide_deck(row[3])
+    ]
+    for document_id, class_id, sha256, _ in decks:
+        pages = connection.execute(
+            "SELECT page_or_slide, text FROM pages WHERE document_id = ? ORDER BY page_or_slide",
+            (document_id,),
+        ).fetchall()
+        for page, text in pages:
+            cut = _slide_cut(class_id, sha256, page, text)
+            held = dict(
+                connection.execute(
+                    "SELECT stable_id, id FROM passages "
+                    "WHERE document_id = ? AND page_or_slide = ?",
+                    (document_id, page),
+                ).fetchall()
+            )
+            wanted = {each.stable_id for each in cut}
+            connection.executemany(
+                "INSERT INTO earlier_passages (passage_id) VALUES (?)",
+                [(row,) for stable_id, row in held.items() if stable_id not in wanted],
+            )
+            for each in cut:
+                if each.stable_id in held and each.notes:
+                    _mark_notes(connection, each.stable_id)
+            new = [each for each in cut if each.stable_id not in held]
+            first = connection.execute(
+                "SELECT coalesce(max(ordinal), -1) + 1 FROM passages "
+                "WHERE document_id = ? AND page_or_slide = ?",
+                (document_id, page),
+            ).fetchone()[0]
+            _insert_passages(connection, document_id, page, new, first)
+
+
+_PYTHON_STEPS: Mapping[int, Callable[[sqlite3.Connection], None]] = {10: _recut_slide_decks}
+
+
+def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
+    stable_id, document_id, filename, page, text, ordinal, notes, earlier = row
+    return Passage(
+        stable_id, document_id, filename, page, text, ordinal, bool(notes), bool(earlier)
+    )
+
+
 def _in_scope(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
     if scope is None:
         return "", ()
@@ -496,6 +611,9 @@ class Library:
                     for step in range(version, schema.VERSION):
                         for statement in schema.UPGRADES[step]:
                             self._connection.execute(statement)
+                        python_step = _PYTHON_STEPS.get(step)
+                        if python_step is not None:
+                            python_step(self._connection)
                     if not self._has_expected_shape():
                         raise UpgradeError(
                             f"The upgrade of {self.path} did not finish: the upgraded library "
@@ -606,11 +724,16 @@ class Library:
         if not any(text.strip() for text in texts):
             raise DocumentContentError(f"{filename} has no text to search.")
         sha256 = hashlib.sha256(original).hexdigest()
-        chunks = chunk_units(
-            [
-                ParsedUnit(text=text, file=filename, page_or_slide=page)
-                for page, text in enumerate(texts, start=1)
-            ]
+        deck = is_slide_deck(filename)
+        chunks = (
+            []
+            if deck
+            else chunk_units(
+                [
+                    ParsedUnit(text=text, file=filename, page_or_slide=page)
+                    for page, text in enumerate(texts, start=1)
+                ]
+            )
         )
         saved = Document(
             id=str(uuid.uuid4()),
@@ -661,6 +784,10 @@ class Library:
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 passages,
             )
+            if deck:
+                for page, text in enumerate(texts, start=1):
+                    cut = _slide_cut(class_id, sha256, page, text)
+                    _insert_passages(self._connection, saved.id, page, cut, 0)
         return SavedDocument(saved, already_in_class=False)
 
     def list_documents(self, class_id: str) -> list[Document]:
@@ -786,15 +913,15 @@ class Library:
     def page_passages(self, class_id: str) -> dict[str, dict[int, str]]:
         with self._reading("The pages could not be read"):
             rows = self._connection.execute(
-                "SELECT passages.document_id, passages.page_or_slide, passages.stable_id, "
-                "min(passages.ordinal) FROM passages JOIN documents "
-                "ON documents.id = passages.document_id WHERE documents.class_id = ? "
-                "GROUP BY passages.document_id, passages.page_or_slide",
+                "SELECT passages.document_id, passages.page_or_slide, passages.stable_id "
+                "FROM passages JOIN documents ON documents.id = passages.document_id "
+                f"WHERE documents.class_id = ? AND {schema.CURRENT} "
+                f"ORDER BY {schema.IS_NOTES}, passages.ordinal",
                 (class_id,),
             ).fetchall()
         found: dict[str, dict[int, str]] = {}
-        for document_id, page, stable_id, _ in rows:
-            found.setdefault(document_id, {})[page] = stable_id
+        for document_id, page, stable_id in rows:
+            found.setdefault(document_id, {}).setdefault(page, stable_id)
         return found
 
     def cited_pages(self, class_id: str) -> list[tuple[str, int, int]]:
@@ -826,7 +953,8 @@ class Library:
         with self._reading("The passage could not be read"):
             row = self._connection.execute(
                 "SELECT passages.stable_id, documents.id, documents.filename, "
-                "passages.page_or_slide, passages.text, passages.ordinal "
+                "passages.page_or_slide, passages.text, passages.ordinal, "
+                f"{schema.IS_NOTES}, {schema.IS_EARLIER} "
                 "FROM passages JOIN documents ON documents.id = passages.document_id "
                 "WHERE passages.stable_id = :passage AND (documents.class_id = :class OR EXISTS ("
                 "SELECT 1 FROM citations JOIN messages ON messages.id = citations.message_id "
@@ -839,7 +967,7 @@ class Library:
             raise UnknownPassageError(
                 "That passage is not in this class; it may have been deleted."
             )
-        return Passage(*row)
+        return _passage(row)
 
     def document_to_draw(self) -> tuple[str, str, int] | None:
         with self._reading("The documents could not be listed"):
@@ -1004,7 +1132,7 @@ class Library:
                 "LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id "
                 "AND passage_vectors.model = ? AND length(passage_vectors.vector) = ? "
                 "WHERE documents.class_id = ? AND passage_vectors.passage_id IS NULL "
-                "ORDER BY passages.id",
+                f"AND {schema.CURRENT} ORDER BY passages.id",
                 (model, 4 * dimensions, class_id),
             ).fetchall()
         return [(row[0], row[1]) for row in rows]
@@ -1205,10 +1333,20 @@ class Library:
                 (conversation_id,),
             ).fetchall()
             citations: dict[int, list[SavedCitation]] = {}
-            for message_id, label, file, page_or_slide, passage_id in self._connection.execute(
+            for (
+                message_id,
+                label,
+                file,
+                page_or_slide,
+                passage_id,
+                held,
+                notes,
+                earlier,
+            ) in self._connection.execute(
                 "SELECT citations.message_id, citations.label, "
                 "coalesce(documents.filename, citations.file), "
-                "citations.page_or_slide, citations.passage_id "
+                "citations.page_or_slide, citations.passage_id, passages.id IS NOT NULL, "
+                f"{schema.IS_NOTES}, {schema.IS_EARLIER} "
                 "FROM citations JOIN messages ON messages.id = citations.message_id "
                 "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
                 "LEFT JOIN documents ON documents.id = passages.document_id "
@@ -1216,8 +1354,11 @@ class Library:
                 "citations.ordinal",
                 (conversation_id,),
             ):
+                part = (
+                    passage_part(file, notes=bool(notes), earlier=bool(earlier)) if held else None
+                )
                 citations.setdefault(message_id, []).append(
-                    SavedCitation(label, file, page_or_slide, passage_id)
+                    SavedCitation(label, file, page_or_slide, passage_id, part)
                 )
             picked: dict[int, list[SavedFile]] = {}
             for message_id, document_id, filename in self._connection.execute(
@@ -1356,18 +1497,26 @@ class Library:
         with self._reading("The passages could not be read"):
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
-                "SELECT stable_id, document_id, filename, page_or_slide, text, ordinal FROM ("
-                "SELECT passages.id, passages.stable_id, documents.id AS document_id, "
+                "SELECT stable_id, document_id, filename, page_or_slide, text, ordinal, notes "
+                "FROM (SELECT passages.id, passages.stable_id, documents.id AS document_id, "
                 "documents.filename, passages.page_or_slide, passages.text, passages.ordinal, "
+                f"{schema.IS_NOTES} AS notes, "
                 "row_number() OVER (PARTITION BY documents.id ORDER BY "
-                "passages.page_or_slide, passages.ordinal) AS place FROM passages "
-                "JOIN documents ON documents.id = passages.document_id "
-                f"WHERE documents.class_id = ? AND length(passages.text) >= 80{where}) "
+                f"passages.page_or_slide, {schema.IS_NOTES}, passages.ordinal) AS place "
+                "FROM passages JOIN documents ON documents.id = passages.document_id "
+                "WHERE documents.class_id = ? AND length(passages.text) >= 80 "
+                f"AND {schema.CURRENT}{where} AND NOT EXISTS ("
+                "SELECT 1 FROM review_questions "
+                "JOIN passages AS asked ON asked.id = review_questions.passage_id "
+                "JOIN earlier_passages ON earlier_passages.passage_id = asked.id "
+                "WHERE review_questions.class_id = documents.class_id "
+                "AND asked.document_id = passages.document_id "
+                "AND asked.page_or_slide = passages.page_or_slide)) "
                 "WHERE id NOT IN (SELECT passage_id FROM review_questions "
                 "WHERE class_id = ?) ORDER BY place, filename LIMIT ?",
                 (class_id, *values, class_id, limit),
             ).fetchall()
-        return [Passage(*row) for row in rows]
+        return [_passage((*row, 0)) for row in rows]
 
     def record_review(
         self,

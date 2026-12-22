@@ -269,6 +269,7 @@ def test_a_version_6_library_gains_review_and_keeps_its_classes(
                     schema.DOCUMENT_ADDED,
                     schema.CONVERSATION_TITLES,
                     schema.MESSAGE_FILES,
+                    *schema.SLIDE_PASSAGES,
                 )
             ),
         )

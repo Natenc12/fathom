@@ -95,12 +95,12 @@ def find(
 def _one_per_page(
     passages: Sequence[ClassPassage], ranking: Sequence[tuple[int, float]], k: int
 ) -> list[RetrievedChunk]:
-    pages: set[tuple[str, int]] = set()
+    places: set[tuple[str, int, bool]] = set()
     chosen: list[RetrievedChunk] = []
     for index, score in ranking:
         if len(chosen) == k:
             break
-        if passages[index].page not in pages:
-            pages.add(passages[index].page)
+        if passages[index].place not in places:
+            places.add(passages[index].place)
             chosen.append(passages[index].chunk(score))
     return chosen

@@ -794,6 +794,7 @@ def test_every_ask_and_show_reply_names_its_class_and_gives_each_citation_number
             "file": "hydrology-notes.pdf",
             "unit": "page",
             "page_or_slide": 2,
+            "part": None,
         }
     ]
     assert (cited.filename, cited.page_or_slide, cited.text) == (
@@ -866,6 +867,7 @@ def test_two_citations_on_one_page_keep_their_own_passages(tmp_path: Path):
             "file": "gauge-log.pdf",
             "unit": "page",
             "page_or_slide": 1,
+            "part": None,
         },
         {
             "number": 2,
@@ -874,6 +876,7 @@ def test_two_citations_on_one_page_keep_their_own_passages(tmp_path: Path):
             "file": "gauge-log.pdf",
             "unit": "page",
             "page_or_slide": 1,
+            "part": None,
         },
     ]
     assert shown["sources"] == [
@@ -897,6 +900,7 @@ def test_a_cited_passage_opens_with_its_page_split_around_the_passage(tmp_path: 
         "file": "gauge-log.pdf",
         "unit": "page",
         "page_or_slide": 1,
+        "part": None,
         "page_count": 1,
     }
     assert isinstance(before, str) and isinstance(marked, str) and isinstance(after, str)
@@ -997,6 +1001,7 @@ def test_a_guide_step_is_a_cited_hint_with_one_question_and_choices_and_saves_no
             "file": "hydrology-notes.pdf",
             "unit": "page",
             "page_or_slide": 2,
+            "part": None,
         }
     ]
     assert step["question"] == "Which idea in that passage fits the question?"
@@ -1110,6 +1115,8 @@ def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_
     path = tmp_path / "helper.sqlite3"
     connection = sqlite3.connect(path)
     connection.execute("DROP TABLE message_files")
+    connection.execute("DROP TABLE notes_passages")
+    connection.execute("DROP TABLE earlier_passages")
     connection.execute("PRAGMA user_version = 9")
     connection.commit()
     connection.close()
@@ -1118,7 +1125,7 @@ def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_
     assert _shown_picks(reopened, 1) == [[]]
     reopened.close()
     connection = sqlite3.connect(path)
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 10
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 11
     assert connection.execute("SELECT count(*) FROM message_files").fetchone()[0] == 0
     connection.close()
     backups = [each for each in tmp_path.iterdir() if each != path and "helper" in each.name]

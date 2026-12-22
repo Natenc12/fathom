@@ -23,8 +23,13 @@ keeps the best few, at most one per page. It always searches one class only.
 - **Two rankings, combined.** Keyword search finds exact terms; meaning search finds passages that
   say the same thing in other words. Each contributes by rank, not by raw score, so neither dominates
   because of its scale.
-- **One passage per page.** Only the best passage from each page is kept, so one dense page cannot
-  fill every slot.
+- **One passage per page, and a slide's notes are a place of their own.** Only the best passage
+  from each page is kept, so one dense page cannot fill every slot. A slide's own text and its
+  speaker notes count as two places, so both can reach the Grounder, as they could when they shared
+  a passage. Keyword search still judges how rare a word is by the pages that hold it.
+- **Only current passages are searched.** Passages a library update marked earlier stay for saved
+  chats and review cards but are never ranked or prepared for search by meaning; see
+  [library](library.md).
 - **Missing model means keyword only, with a notice.** If the model is missing or fails its check,
   the answer still comes, using keyword search alone, and the window shows a notice with the command
   to fetch the model. The notice is never hidden.
@@ -52,4 +57,4 @@ keeps the best few, at most one per page. It always searches one class only.
 - Tests: `tests/gct/search/test_keyword_search.py`, `tests/gct/search/test_keyword_search_unicode_forms.py`,
   `tests/gct/search/test_model_root.py`, `tests/gct/search/test_one_page_one_place.py`,
   `tests/gct/search/test_search_by_meaning.py`, `tests/gct/search/test_search_model.py`,
-  fixture `tests/gct/search/minilm_fixed_sentence.json`.
+  `tests/gct/library/test_library_slides.py`, fixture `tests/gct/search/minilm_fixed_sentence.json`.
