@@ -101,6 +101,132 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 	assert.deepEqual(lost, [], "every scroll area keeps its place through an unrelated update");
 });
 
+const inChat = (selector: string): string => `(() => { const area = ${q("#scroll")}.getBoundingClientRect(); const box = (${selector}).getBoundingClientRect(); return box.top >= area.top && box.bottom <= area.bottom; })()`;
+const atChatTop = (selector: string): string => `Math.abs(${q(selector)}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top) < 1`;
+const scrollChatTo = (page: WindowPage, top: number): Promise<number> => page.evaluate<number>(`(() => { const s = ${q("#scroll")}; s.scrollTop = ${String(top)}; return s.scrollTop; })()`);
+const guideReplies = (view: string): string => `tutor.guide = (className, question, move, turns) => Promise.resolve({ className, notice: null, ...(${view}) })`;
+const hintStep = `{ shown: "hint", hint: "Look at the part of your notes that follows the stream after the rain stops. ".repeat(turns.length < 3 ? 2 : 2 * turns.length), citations: [], question: "What comes at step " + (turns.length + 1) + "?", choices: ["Quick flow", "Base flow", "Interflow"], answeredBy: "stand-in" }`;
+const onStep = (step: number): string => `${q(".guide-question")}?.textContent === "What comes at step ${String(step)}?"`;
+const holdReplies = (page: WindowPage): Promise<void> =>
+	page.evaluate(`(() => {
+		for (const call of ["ask", "guide", "showConversation"]) {
+			const reply = tutor[call];
+			tutor[call] = (...given) => new Promise((deliver) => {
+				window.__release = async () => {
+					window.__release = undefined;
+					deliver(await reply(...given));
+					await new Promise((drawn) => { setTimeout(drawn, 0); });
+				};
+			});
+		}
+	})()`);
+const releaseReply = (page: WindowPage): Promise<void> => page.evaluate("window.__release()");
+const guideMeThrough = `[...document.querySelectorAll('[aria-label="Guide me through this"]')].at(-1)`;
+
+test("a long chat opens at the start of its last answer, then shows a sent question's waiting line above the message box and the start of its answer", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=6",
+		async (page) => {
+			await openChat(page, 6);
+			assert.equal(await page.evaluate<boolean>(atChatTop(".replies > li:last-child")), true, "an opened chat shows the start of its last answer");
+
+			await holdReplies(page);
+			await scrollChatTo(page, 100_000);
+			await page.click(q("textarea[name=question]"));
+			await page.type("What drives base flow in late summer? ".repeat(24));
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".pending .waiting"));
+			assert.equal(await page.evaluate<boolean>(inChat(q(".pending .waiting"))), true, "the waiting line is on screen once a question taller than the chat is sent");
+			await scrollChatTo(page, 100);
+			await page.evaluate("__harness.listeners.stage.forEach((listener) => { listener({ stage: 'writing' }); })");
+			await page.waitFor(byText(".pending .waiting", "Writing the answer"));
+			assert.equal(await scrollOf(page, "#scroll"), 100, "a progress update while waiting leaves the chat where the reader scrolled it");
+			await releaseReply(page);
+			await page.waitFor(`document.querySelectorAll('.replies > li').length === 7 && ${q(".pending")} === null`);
+			assert.equal(await page.evaluate<boolean>(atChatTop(".replies > li:last-child")), true, "the answer that arrives shows its start");
+
+			await page.click(q("[role=tab][aria-label=Map]"));
+			await page.waitFor(q(".topic-row"));
+			await page.click(q(".topic-row"));
+			await page.waitFor(byText("#topic .primary-small", "Ask about it"));
+			await page.click(byText("#topic .primary-small", "Ask about it"));
+			await page.waitFor(q(".pending .waiting"));
+			assert.equal(await page.evaluate<boolean>(inChat(q(".pending .waiting"))), true, "the waiting line of a question asked from the Map is on screen too");
+		},
+		{ width: 760, height: 520 },
+	),
+);
+
+test("each Guide me step shows its question and choices, then its waiting line, above the message box, however many steps came before", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=6",
+		async (page) => {
+			await page.evaluate(guideReplies(`turns.length < 8 ? ${hintStep} : { shown: "problem", message: "That step did not go through." }`));
+			await openChat(page, 6);
+			await holdReplies(page);
+			await scrollChatTo(page, 100_000);
+			await page.evaluate(`${guideMeThrough}.click()`);
+			const hidden: string[] = [];
+			const mustShow = async (name: string, selector: string): Promise<void> => {
+				if (!(await page.evaluate<boolean>(inChat(selector)))) hidden.push(name);
+			};
+			for (let step = 1; step <= 8; step++) {
+				await mustShow(`the waiting line before step ${String(step)}`, q(".guide .waiting"));
+				await releaseReply(page);
+				await page.waitFor(onStep(step));
+				await page.evaluate(`Promise.all(${q(".guide-card")}.getAnimations().map((a) => a.finished))`);
+				if (step <= 3) await mustShow(`the whole panel of step ${String(step)}, which fits in the chat`, q(".guide-panel"));
+				await mustShow(`the last choice of step ${String(step)}`, "[...document.querySelectorAll('.guide .choice')].at(-1)");
+				await page.evaluate(`${q(".guide .choice")}.click()`);
+			}
+			await releaseReply(page);
+			await page.waitFor(q(".guide .failed"));
+			await mustShow("the message that the next step failed", q(".guide .failed"));
+			assert.deepEqual(hidden, [], "nothing new is left out of sight");
+		},
+		{ width: 760, height: 520 },
+	),
+);
+
+test("a reply that arrives for another class leaves the chat being read where it is: an opened chat, an answer and a Guide me step", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page);
+		await holdReplies(page);
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await releaseReply(page);
+		await page.waitFor(onStep(1));
+
+		const moved: string[] = [];
+		const arrivesWhileReading = async (name: string, start: () => Promise<void>): Promise<void> => {
+			await page.click(byText(".class-toggle", "Cell Biology"));
+			await start();
+			await page.click(byText(".class-toggle", "Hydrology"));
+			await page.waitFor(onStep(1));
+			assert.equal(await scrollChatTo(page, 100), 100, `${name}: the Hydrology chat took the scroll position it was set to`);
+			await releaseReply(page);
+			await page.waitFor(`!${q(".composer .send")}.disabled`);
+			const after = await scrollOf(page, "#scroll");
+			if (after !== 100) moved.push(`${name} for Cell Biology moved the Hydrology chat (100 to ${String(after)})`);
+		};
+		await arrivesWhileReading("an opened chat", async () => {
+			await page.waitFor(`${cellBiologyRows} > 0`);
+			await page.click("[...document.querySelectorAll('.chat-row')].find((e) => e.textContent.includes('Cell Biology'))");
+		});
+		await arrivesWhileReading("an answer", async () => {
+			await page.click(q("textarea[name=question]"));
+			await page.type("What does the membrane let through");
+			await page.key("Enter", "Enter", 13);
+		});
+		await arrivesWhileReading("a Guide me step", async () => {
+			await page.evaluate(`${guideMeThrough}.click()`);
+		});
+		assert.deepEqual(moved, [], "the chat being read keeps its place");
+	}),
+);
+
 test("selected text stays selected across an unrelated update", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=6", async (page) => {
 		await startImport(page);

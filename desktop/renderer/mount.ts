@@ -68,7 +68,7 @@ interface PageElement {
 	querySelector: (selector: string) => PageElement | null;
 	querySelectorAll: (selector: string) => Iterable<PageElement>;
 	focus: (options: { preventScroll: boolean }) => void;
-	scrollIntoView: (options: { block: "nearest" | "center" }) => void;
+	scrollIntoView: (options: { block: "nearest" | "center" | "end" }) => void;
 	requestSubmit?: () => void;
 }
 
@@ -572,10 +572,10 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			}
 			return;
 		}
-		case "ask":
-		case "asked":
 		case "shown":
-			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "nearest" });
+			if (message.className === now.chosen) {
+				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "nearest" });
+			}
 			return;
 		case "back": {
 			const returnTo = root.querySelector("[data-return]");
@@ -585,6 +585,20 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		}
 		default:
 			return;
+	}
+}
+
+function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void {
+	const question = now.asking ?? before.asking;
+	const sentOrAnswered = (now.asking === undefined) !== (before.asking === undefined);
+	if (!sentOrAnswered || question === undefined || question.className !== now.chosen) {
+		return;
+	}
+	const answered = now.asking === undefined;
+	const guiding = question.guide === true;
+	root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: answered && !guiding ? "nearest" : "end" });
+	if (answered && guiding && now.guides[question.className]?.failed === undefined) {
+		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 	}
 }
 
@@ -610,6 +624,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			} else if (held?.getAttribute("disabled") !== null && held !== null) {
 				owed = held;
 			}
+			followQuestion(root, before, now);
 		};
 		if (slides && page.startViewTransition !== undefined) {
 			page.startViewTransition(paint);
