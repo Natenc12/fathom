@@ -341,6 +341,20 @@ def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(
     assert [record.name for record in caplog.records if record.name.startswith("pypdf")] == []
 
 
+def test_the_lock_file_powerpoint_leaves_beside_an_open_deck_does_not_stop_the_import(
+    run, tmp_path: Path, monkeypatch
+):
+    run("add-class", "Hydrology")
+    write_pptx(tmp_path / "Lecture 3.pptx", ["Recharge is slow under clay."])
+    (tmp_path / "~$Lecture 3.pptx").write_bytes(b"\x05Owner" + bytes(159))
+    monkeypatch.chdir(tmp_path)
+
+    code, out, err = run("import", "Hydrology", "Lecture 3.pptx", "~$Lecture 3.pptx")
+
+    assert (code, err) == (1, "")
+    assert out.startswith("Imported Lecture 3.pptx (1 slide).\n~$Lecture 3.pptx could not be read.")
+
+
 def cut_pdf(path: Path) -> Path:
     whole = write_pdf(path.with_name("whole.pdf"), ["Recharge is slow under clay."]).read_bytes()
     path.write_bytes(whole[: len(whole) // 2])
@@ -864,6 +878,17 @@ def test_the_library_flag_wins_over_the_variable(home: Path, tmp_path: Path, mon
     assert not (home / "term.sqlite3").exists()
 
 
+def test_a_library_path_naming_no_ones_home_folder_is_a_plain_message(monkeypatch):
+    monkeypatch.setenv(cli.LIBRARY_ENV, "~$term.sqlite3")
+
+    from_the_variable = run_plain("list", generator=never)
+    from_the_flag = run_plain("list", "--library", "~$flag.sqlite3", generator=never)
+
+    assert (from_the_variable[0], from_the_flag[0]) == (1, 1)
+    assert from_the_variable[2].startswith("There is no library at ~$term.sqlite3.")
+    assert from_the_flag[2].startswith("There is no library at ~$flag.sqlite3.")
+
+
 @pytest.mark.parametrize(
     "command", [["list"], ["check"], ["import", "X", "a.pdf"], ["ask", "X", "q"]]
 )
@@ -950,6 +975,15 @@ def test_every_help_page_has_an_example():
             cli.main([*command, "--help"], generator=never)
         assert done.value.code == 0
         assert "Example: uv run tutor" in out.getvalue()
+
+
+def test_the_library_help_names_both_places_the_library_can_come_from():
+    out = io.StringIO()
+    with pytest.raises(SystemExit), contextlib.redirect_stdout(out):
+        cli.main(["list", "--help"], generator=never)
+
+    told = " ".join(out.getvalue().split())
+    assert "instead of the one GCT_LIBRARY names or ~/tutor.sqlite3" in told
 
 
 def test_a_question_without_quotes_is_joined_into_one(run, hydrology: Path):
@@ -1069,6 +1103,23 @@ def test_a_class_name_differing_only_in_capitals_is_refused(run, library: Path):
     )
     with Library(library) as opened:
         assert [found.name for found in opened.list_classes()] == ["Biology"]
+
+
+@pytest.mark.parametrize(
+    ("chosen", "used"), [(None, "tutor.sqlite3"), ("~/term.sqlite3", "term.sqlite3")]
+)
+def test_the_overview_names_the_library_actually_in_use(home: Path, monkeypatch, chosen, used):
+    if chosen is not None:
+        monkeypatch.setenv(cli.LIBRARY_ENV, chosen)
+
+    code, out, _ = usage()
+
+    assert code == 0
+    assert (
+        f"Your library is {home / used}. To use another, add --library PATH or set GCT_LIBRARY."
+        in out.splitlines()
+    )
+    assert list(home.iterdir()) == []
 
 
 @pytest.mark.usefixtures("normal_checkout")
