@@ -14,13 +14,17 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+import pypdfium2 as pdfium
 import pytest
+from lxml import etree
 from PIL import Image
 from pptx import Presentation
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 import gct.ingest.parse as parse
+from gct.ingest.pictures import count_with_pictures
 from gct.library import Imported, Library, RefusalReason, Refused, import_file
 from gct.library.importer import MAX_FILE_BYTES, MAX_PDF_PAGES, MAX_SLIDES
 
@@ -48,6 +52,95 @@ def write_scanned_pdf(path: Path, page_count: int) -> Path:
         pdf.showPage()
     pdf.save()
     path.write_bytes(buffer.getvalue())
+    return path
+
+
+SCAN = object()
+SCAN_IN_FORMS = object()
+LINE = object()
+INK = object()
+INK_IN_NO_WRAPPER = object()
+SCAN_IN_GROUP = object()
+LINES_IN_GROUP = object()
+EMPTY_TABLE = object()
+OBJECT_WITH_NO_PICTURE = object()
+PICTURE_WITH_WORDS = object()
+PICTURE_FILL = object()
+PICTURE_BULLET = object()
+
+_MC_URI = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_P_URI = "http://schemas.openxmlformats.org/presentationml/2006/main"
+_A_URI = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_R_URI = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+def write_part_scanned_pdf(path: Path, pages: list[object]) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(612, 792))
+    scan = ImageReader(Image.new("RGB", (200, 260), (235, 230, 220)))
+    pdf.beginForm("scan")
+    pdf.drawImage(scan, 36, 36, width=540, height=720)
+    pdf.endForm()
+    pdf.beginForm("stamped")
+    pdf.line(36, 20, 576, 20)
+    pdf.doForm("scan")
+    pdf.endForm()
+    for page in pages:
+        if page is SCAN:
+            pdf.drawImage(scan, 36, 36, width=540, height=720)
+        elif page is SCAN_IN_FORMS:
+            pdf.doForm("stamped")
+        elif page is not None:
+            pdf.drawString(72, 700, str(page))
+        pdf.showPage()
+    pdf.save()
+    return path
+
+
+def write_part_picture_pptx(path: Path, slides: list[object]) -> Path:
+    deck = Presentation()
+    photo = io.BytesIO()
+    Image.new("RGB", (200, 150), (90, 120, 60)).save(photo, "PNG")
+    for content in slides:
+        shapes = deck.slides.add_slide(deck.slide_layouts[6]).shapes
+        if content is SCAN:
+            shapes.add_picture(photo, 0, 0)
+        elif content is LINE:
+            shapes.add_connector(MSO_CONNECTOR.STRAIGHT, 0, 0, deck.slide_width, 0)
+        elif content is SCAN_IN_GROUP:
+            shapes.add_group_shape([shapes.add_picture(photo, 0, 0)])
+        elif content is LINES_IN_GROUP:
+            across = (MSO_CONNECTOR.STRAIGHT, 0, 0, deck.slide_width, 0)
+            shapes.add_group_shape([shapes.add_connector(*across) for _ in range(6)])
+        elif content is EMPTY_TABLE:
+            shapes.add_table(2, 2, 0, 0, deck.slide_width, deck.slide_height)
+        elif content is OBJECT_WITH_NO_PICTURE:
+            embedded = shapes.add_ole_object(io.BytesIO(b"x = 1"), "Equation.3", 0, 0)._element
+            [picture] = embedded.xpath(".//p:pic")
+            picture.getparent().remove(picture)
+        elif content is PICTURE_WITH_WORDS:
+            shapes.add_picture(photo, 0, 0)
+            shapes.add_textbox(0, 0, deck.slide_width, deck.slide_height).text = "Osmosis"
+        elif content is PICTURE_FILL or content is PICTURE_BULLET:
+            shape = shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, deck.slide_width, deck.slide_height)
+            in_fill = (shape._element.spPr, "blipFill")
+            in_bullet = (shape.text_frame.paragraphs[0]._p.get_or_add_pPr(), "buBlip")
+            holder, tag = in_fill if content is PICTURE_FILL else in_bullet
+            _, image = shapes.part.get_or_add_image_part(photo)
+            blip = f'<a:blip xmlns:r="{_R_URI}" r:embed="{image}"/>'
+            holder.append(etree.fromstring(f'<a:{tag} xmlns:a="{_A_URI}">{blip}</a:{tag}>'))
+        elif content is INK:
+            wrapper = etree.fromstring(
+                f'<mc:AlternateContent xmlns:mc="{_MC_URI}"><mc:Choice Requires="p14">'
+                f'<p:contentPart xmlns:p="{_P_URI}"/></mc:Choice><mc:Fallback/>'
+                "</mc:AlternateContent>"
+            )
+            wrapper[1].append(shapes.add_picture(photo, 0, 0)._element)
+            shapes._spTree.append(wrapper)
+        elif content is INK_IN_NO_WRAPPER:
+            shapes._spTree.append(etree.fromstring(f'<p:contentPart xmlns:p="{_P_URI}"/>'))
+        elif content is not None:
+            shapes.add_textbox(0, 0, deck.slide_width, deck.slide_height).text = str(content)
+    deck.save(str(path))
     return path
 
 
@@ -185,6 +278,151 @@ def test_a_reading_with_copy_or_print_restrictions_imports(
         assert library.passage(biology, hit).page_or_slide == page
     assert [unit.page_or_slide for unit in parse.parse_file(path)] == [1, 3]
     assert library.check() == []
+
+
+@pytest.mark.parametrize(
+    ("name", "pages", "expected"),
+    [
+        pytest.param(
+            "Reader.pdf",
+            ["Course reader"] + [SCAN] * 40,
+            "Imported Reader.pdf (41 pages). Answers cannot use 40 of its pages: scans and "
+            "pictures have no text the tutor can search. To use every page, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and import that.",
+            id="one page of text before forty scans",
+        ),
+        pytest.param(
+            "Photos.pptx",
+            ["Field trip", SCAN, SCAN],
+            "Imported Photos.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
+            "pictures have no text the tutor can search. To use every slide, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and import that.",
+            id="slides of pictures only",
+        ),
+        pytest.param(
+            "Ink.pptx",
+            ["Field trip", INK, INK],
+            "Imported Ink.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
+            "pictures have no text the tutor can search. To use every slide, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and import that.",
+            id="slides of handwriting only",
+        ),
+        pytest.param(
+            "Reader.pdf",
+            ["Course reader", SCAN_IN_FORMS, None, "Index"],
+            "Imported Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
+            "pictures have no text the tutor can search. To use every page, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and import that.",
+            id="a quarter scanned, its picture nested in forms, the blank page not counted",
+        ),
+        pytest.param(
+            "Reader.pdf",
+            [SCAN, "Chapter 1", "Chapter 2", "Chapter 3"],
+            "Imported Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
+            "pictures have no text the tutor can search. To use every page, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and import that.",
+            id="exactly a quarter without text, all of it scanned",
+        ),
+        pytest.param(
+            "Textbook.pdf",
+            [SCAN, None, "Chapter 1", "Chapter 2", "Chapter 3"],
+            "Imported Textbook.pdf (5 pages).",
+            id="a picture on the cover only",
+        ),
+        pytest.param(
+            "Week 3.pptx",
+            [None, LINE, "Osmosis"],
+            "Imported Week 3.pptx (3 slides).",
+            id="a blank slide, and one with only a drawn line",
+        ),
+        pytest.param(
+            "Week 5.pptx",
+            [PICTURE_WITH_WORDS] * 3,
+            "Imported Week 5.pptx (3 slides).",
+            id="slides that each hold a picture and words",
+        ),
+    ],
+)
+def test_a_file_that_is_partly_scans_or_pictures_says_how_many_pages_answers_cannot_use(
+    library, biology, files, name, pages, expected
+):
+    write = write_part_scanned_pdf if name.endswith(".pdf") else write_part_picture_pptx
+
+    result = import_file(library, biology, write(files / name, pages))
+
+    assert isinstance(result, Imported)
+    assert result.message == expected
+    assert library.list_documents(biology) == [result.document]
+
+
+def test_a_file_whose_pictures_cannot_be_counted_is_still_imported(
+    library, biology, files, monkeypatch
+):
+    import gct.library.importer as importer
+
+    def broken(*_args: object) -> int:
+        raise ValueError("this page cannot be opened")
+
+    monkeypatch.setattr(importer, "count_with_pictures", broken)
+    path = write_part_scanned_pdf(files / "Reader.pdf", ["Course reader", SCAN])
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.message == "Imported Reader.pdf (2 pages)."
+
+
+def test_control_c_while_the_scanned_pages_are_counted_leaves_no_file(
+    library, biology, files, monkeypatch
+):
+    import gct.library.importer as importer
+
+    def interrupted(*_args: object) -> int:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(importer, "count_with_pictures", interrupted)
+    path = write_part_scanned_pdf(files / "Reader.pdf", ["Course reader", SCAN])
+
+    with pytest.raises(KeyboardInterrupt):
+        import_file(library, biology, path)
+
+    assert library.list_documents(biology) == []
+
+
+def test_counting_scanned_pages_never_turns_control_c_into_an_ordinary_error(files, monkeypatch):
+    # When Control-C lands while ctypes asks a pypdfium2 page for its handle, ctypes raises an
+    # ArgumentError instead, and the import would carry on as if nobody had pressed it.
+    def interrupted(_page: object) -> object:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pdfium.PdfPage, "_as_parameter_", property(interrupted))
+    path = write_part_scanned_pdf(files / "Reader.pdf", ["Course reader", SCAN, SCAN_IN_FORMS])
+
+    assert count_with_pictures(path.read_bytes(), ".pdf", [1, 2, 3]) == 2
+
+
+def test_ink_outside_a_wrapper_is_counted_and_hides_no_other_slide(files):
+    slides = [INK_IN_NO_WRAPPER, SCAN, SCAN_IN_GROUP, LINE, None]
+    path = write_part_picture_pptx(files / "Ink.pptx", slides)
+
+    assert count_with_pictures(path.read_bytes(), ".pptx", [1, 2, 3, 4, 5]) == 3
+
+
+@pytest.mark.parametrize(
+    ("content", "counted"),
+    [
+        pytest.param(SCAN_IN_GROUP, 1, id="a picture in a group"),
+        pytest.param(OBJECT_WITH_NO_PICTURE, 1, id="an embedded object with no picture of itself"),
+        pytest.param(PICTURE_FILL, 1, id="a shape filled with a picture"),
+        pytest.param(PICTURE_BULLET, 0, id="a picture bullet with no words after it"),
+        pytest.param(LINES_IN_GROUP, 0, id="drawn lines in a group"),
+        pytest.param(EMPTY_TABLE, 0, id="an empty table"),
+    ],
+)
+def test_a_group_frame_or_shape_on_a_slide_is_counted_for_what_it_holds(files, content, counted):
+    path = write_part_picture_pptx(files / "Week 4.pptx", [content])
+
+    assert count_with_pictures(path.read_bytes(), ".pptx", [1]) == counted
 
 
 def test_a_missing_encryption_helper_is_a_plain_refusal(

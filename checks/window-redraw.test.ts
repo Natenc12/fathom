@@ -603,6 +603,26 @@ test("the Ask conversation and its message box are 600px wide and line up, as th
 	),
 );
 
+test("the note about a file's scanned pages looks the same in a chat as on the Files screen", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate("__harness.refuseQuestions = true; __harness.finishFileAfterNextPage = true; __harness.chosen = ['/fictional/reader.pdf']");
+		await page.evaluate("(() => { const [show] = __harness.listeners.progress; __harness.listeners.progress = [(step) => show(step.step === 'finished' ? { ...step, message: 'Answers cannot use 40 of its pages.', partlyRead: `d-new-${step.file}` } : step)]; })()");
+		const look = async (note: string): Promise<string[][]> => {
+			await page.waitFor(q(note));
+			return page.evaluate(`['.name', '.muted'].map((part) => { const s = getComputedStyle(${q(note)}.querySelector(part)); return [part, s.fontSize, s.lineHeight]; })`);
+		};
+		await openHydrology(page);
+		await page.click(q("textarea[name=question]"));
+		await page.type("Who first described the water cycle");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(byText(".cover-button", "Add files that cover it"));
+		await page.click(byText(".cover-button", "Add files that cover it"));
+		const inChat = await look(".replies .file.partly");
+		await openFiles(page);
+		assert.deepEqual(inChat, await look(".files-screen .file.partly"));
+	}),
+);
+
 const textOf = (page: WindowPage, selector: string): Promise<string | null> => page.evaluate<string | null>(`${q(selector)}?.textContent ?? null`);
 const signInCalls = (page: WindowPage): Promise<string[]> =>
 	page.evaluate<string[]>("__harness.calls.map((each) => each.call).filter((call) => ['signIn', 'signInAgain', 'cancelSignIn'].includes(call))");

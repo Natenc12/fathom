@@ -252,6 +252,23 @@ test("an import passes on each step the helper reports, refusals in the helper's
 	]);
 });
 
+test("an import passes on which saved file was only partly read, and nothing else in that field", async () => {
+	const helper = new StandInHelper();
+	const steps: ImportStep[] = [];
+	const message = "Imported reader (2).pdf (41 pages). Answers cannot use 40 of its pages.";
+	const imported = new LibraryCalls(helper).importFiles("Hydrology", ["/reader.pdf"], (step) => {
+		steps.push(step);
+	});
+	await settled();
+	const finished = { step: "finished", file: "/reader.pdf", imported: true, message, length: "41 pages" } as const;
+	helper.sent[0]?.progress({ id: 1, type: "progress", ...finished, partly_read: "d-77e1" });
+	helper.sent[0]?.progress({ id: 1, type: "progress", ...finished, partly_read: true });
+	helper.answer(0, true, { class: "Hydrology", files: [{ file: "/reader.pdf", imported: true, message }] });
+
+	assert.equal((await imported).shown, "done");
+	assert.deepEqual(steps, [{ ...finished, partlyRead: "d-77e1" }, finished]);
+});
+
 test("an import with a refused file comes back done with each file's outcome, not as a problem", async () => {
 	const helper = new StandInHelper();
 	const missing = "/Users/student/Desktop/missing.pdf";

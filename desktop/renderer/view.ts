@@ -687,7 +687,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 		? [
 				h("p", { class: "text" }, refusalText(reply)),
 				press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
-				now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === index && now.addedFrom.question === reply.question && importHere(now, className),
+				...(now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === index && now.addedFrom.question === reply.question ? [importHere(now, className), partlyRead(now, className)] : []),
 			]
 		: reply.state === "INTEGRITY_FLAGGED"
 			? [
@@ -1041,6 +1041,13 @@ function fileRow(kind: string, file: string, state: string): Node {
 	return h("li", { class: `file ${kind}` }, h("span", { class: `cover ${type === "PPT" ? "slides" : "pages"}`, "aria-hidden": "true" }, type), h("span", { class: "file-text" }, h("span", { class: "name" }, name), h("span", { class: "muted" }, state)));
 }
 
+function partlyRead(now: Workspace, className: string): Child {
+	const steps = now.importing?.steps ?? [];
+	const files = filesOf(now, className);
+	const rows = steps.flatMap((step) => (step.step === "finished" ? files.filter((file) => file.id === step.partlyRead).map((file) => fileRow("partly", file.filename, step.message)) : []));
+	return keyedIf("partly-read", rows.length > 0 && h("ul", { class: "file-list", "aria-label": "Files with pages the tutor cannot search" }, ...rows));
+}
+
 function finishedWithNothingAdded(step: ImportStep): boolean {
 	return step.step === "finished" && step.imported && step.length === null;
 }
@@ -1161,6 +1168,7 @@ function filesScreen(now: Workspace, className: string): Node {
 						? keyed("stop-adding", press("Stop adding", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14), h("span", {}, "Stop adding")))
 						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files"))),
 				),
+				partlyRead(now, className),
 				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), h("li", { class: "shelf-add" }, addTile)),
 				troubleNote(now),
 				problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems.map((step) => (step.step === "finished" ? fileRow(step.imported ? "unchanged" : "failed", step.file, step.message) : false))),

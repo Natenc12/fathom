@@ -38,6 +38,13 @@ pictures of pages and slides for the window.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.
+- **A file that is partly scans says so.** A page or slide without text is skipped, so nothing on it can
+  be found or cited. When a quarter or more of a file's pages hold a picture and no text, the file is
+  still added, and the message says how many of its pages answers cannot use. Handwriting (ink), a shape
+  filled with a picture, and a chart or embedded object whose words cannot be read, count as pictures on
+  a slide; blank pages, other drawn shapes and empty tables are not counted. Once the import ends, the
+  window shows the message above the class's files, or under the refusal the files were added from,
+  until the file is deleted, more files are added or the app closes.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before any work is done. The exact numbers have been revised
   since the first design; the principle stands.
@@ -55,7 +62,7 @@ pictures of pages and slides for the window.
   slide's stored text at its notes heading.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
-- `src/gct/ingest/pictures.py`: draws pages and slides as images.
+- `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,

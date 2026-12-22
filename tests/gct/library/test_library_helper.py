@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches
 from reportlab.pdfgen import canvas
@@ -478,6 +479,36 @@ def test_each_listed_and_newly_added_file_carries_its_length_as_the_terminal_lis
         for each in classes
     )
     assert out == "Hydrology\n  hydrology-notes.pdf (4 pages)\n  one-slide.pptx (1 slide)\n"
+
+
+def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, _ = course
+    reader, newer = tmp_path / "course-reader.pdf", tmp_path / "newer" / "course-reader.pdf"
+    newer.parent.mkdir()
+    for path, scans in ((reader, 3), (newer, 4)):
+        page = canvas.Canvas(str(path))
+        page.drawString(72, 700, "Readings for Hydrology")
+        for _ in range(scans):
+            page.showPage()
+            page.drawInlineImage(Image.new("RGB", (200, 260), (235, 230, 220)), 36, 36)
+        page.save()
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    files = [str(pdf), str(reader), str(reader), str(newer)]
+    progress, _ = helper.request("import", **HYDROLOGY, files=files)
+
+    plain, scanned, again, second = (each for each in progress if each["step"] == "finished")
+    [listed] = result(helper.request("list")[1])["classes"]
+    names = {file["id"]: file["filename"] for file in listed["files"]}
+    assert names[scanned["partly_read"]] == "course-reader.pdf"
+    assert "Answers cannot use 3 of its pages" in str(scanned["message"])
+    assert "partly_read" not in plain
+    assert "partly_read" not in again
+    assert second["partly_read"] != scanned["partly_read"]
+    assert str(second["message"]).startswith(f"Imported {names[second['partly_read']]} (")
 
 
 UNREADABLE = {

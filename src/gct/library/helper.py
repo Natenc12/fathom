@@ -675,6 +675,7 @@ class Helper:
 
         report("started")
         length = None
+        partly: dict[str, str] = {}
         try:
             imported, message, length = cli._import_one(
                 library,
@@ -684,10 +685,11 @@ class Helper:
                 missing=_no_chosen_file,
                 stop=check,
                 incomplete=_cannot_open,
+                partly_read=lambda document_id: partly.update(partly_read=document_id),
             )
         except _StoppedReading:
             imported, message = False, STOPPED_READING
-        report("finished", imported=imported, message=message, length=length)
+        report("finished", imported=imported, message=message, length=length, **partly)
         return imported, message
 
     def _ask(self, request: _Request, notices: io.StringIO) -> _Reply:

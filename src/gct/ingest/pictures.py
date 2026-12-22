@@ -3,7 +3,7 @@ from __future__ import annotations
 import ctypes
 import io
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from pathlib import Path
@@ -68,6 +68,7 @@ _BULLET_INDENT = 0.9
 _BULLET_GAP = 0.9
 _LINE_GAP_MAX_FRACTION = 0.5
 _COLUMN_GAP_HEIGHTS = 3.0
+_PICTURE_SHAPES = ".//p:pic | .//a:blipFill | .//p:contentPart | .//p:graphicFrame[not(.//a:tbl)]"
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,36 @@ def draw_pages(
     if suffix == ".pptx":
         return Drawn(_draw_slides(original, pages), {})
     raise ValueError(f"cannot draw a {suffix or 'file without an ending'}")
+
+
+def count_with_pictures(original: bytes, suffix: str, pages: Iterable[int]) -> int:
+    if suffix.lower() == ".pptx":
+        slides = list(Presentation(io.BytesIO(original)).slides)
+        trees = (slides[page - 1].shapes._spTree for page in pages)
+        return sum(bool(tree.xpath(_PICTURE_SHAPES)) for tree in trees)
+    document = pdfium.PdfDocument(original)
+    try:
+        return sum(_holds_image(document[page - 1]) for page in pages)
+    finally:
+        document.close()
+
+
+def _holds_image(page: pdfium.PdfPage) -> bool:
+    on_page = (pdfium_raw.FPDFPage_CountObjects, pdfium_raw.FPDFPage_GetObject)
+    in_form = (pdfium_raw.FPDFFormObj_CountObjects, pdfium_raw.FPDFFormObj_GetObject)
+    try:
+        holders = [(*on_page, page.raw)]
+        for count, get, holder in holders:
+            for at in range(count(holder)):
+                found = get(holder, at)
+                kind = pdfium_raw.FPDFPageObj_GetType(found)
+                if kind == pdfium_raw.FPDF_PAGEOBJ_IMAGE:
+                    return True
+                if kind == pdfium_raw.FPDF_PAGEOBJ_FORM:
+                    holders.append((*in_form, found))
+        return False
+    finally:
+        page.close()
 
 
 def _webp(image: Image.Image) -> bytes:

@@ -6,7 +6,7 @@ import os
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -16,6 +16,7 @@ from pypdf import PdfReader
 from pypdf.errors import DependencyError
 
 from gct.ingest.parse import ParsedUnit, ParseError, Read, parse_file
+from gct.ingest.pictures import count_with_pictures
 from gct.library import pictures
 from gct.library.store import (
     Document,
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 MAX_FILE_BYTES = 250_000_000
 MAX_PDF_PAGES = 2_000
 MAX_SLIDES = 500
+UNSEARCHABLE_SHARE = 1 / 4
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
 
@@ -56,6 +58,7 @@ class RefusalReason(Enum):
 class Imported:
     document: Document
     already_in_class: bool
+    unsearchable: int = 0
 
     @property
     def message(self) -> str:
@@ -63,7 +66,15 @@ class Imported:
         if self.already_in_class:
             return f"{name} is already in this class, so nothing was added."
         kind = _KINDS[Path(name).suffix.lower()]
-        return f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
+        imported = f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
+        if not self.unsearchable:
+            return imported
+        return (
+            f"{imported} Answers cannot use {self.unsearchable:,} of its {kind.unit}s: scans and "
+            f"pictures have no text the tutor can search. To use every {kind.unit}, run text "
+            "recognition (OCR) on the file, or find a version with text you can select, and "
+            "import that."
+        )
 
 
 @dataclass(frozen=True)
@@ -191,6 +202,7 @@ def _import(
     imported = Imported(saved.document, saved.already_in_class)
     if not saved.already_in_class:
         try:
+            imported = replace(imported, unsearchable=_unsearchable(original, name, count, units))
             _draw_pictures(library, saved.document, stop)
         except BaseException:
             _drop(library, class_id, imported)
@@ -215,6 +227,18 @@ def _draw_pictures(library: Library, document: Document, stop: Callable[[], None
                 return
         except Exception:
             return
+
+
+def _unsearchable(original: bytes, name: str, count: int, units: list[ParsedUnit]) -> int:
+    enough = count * UNSEARCHABLE_SHARE
+    without_text = set(range(1, count + 1)) - {unit.page_or_slide for unit in units}
+    if len(without_text) < enough:
+        return 0
+    try:
+        found = count_with_pictures(original, Path(name).suffix, without_text)
+    except Exception:
+        return 0
+    return found if found >= enough else 0
 
 
 def _read(path: Path) -> bytes:
