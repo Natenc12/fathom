@@ -690,6 +690,89 @@ def test_a_fill_that_cannot_save_moves_past_the_pages_instead_of_failing_every_s
         assert library.pages_without_pictures(document.id) == []
 
 
+def all_drawn(library: Library, class_id: str) -> bool:
+    while pictures.fill_some(library):
+        pass
+    [document] = library.list_documents(class_id)
+    pages = range(1, document.page_count + 1)
+    return all(library.page_picture(document.id, page) is not None for page in pages)
+
+
+def test_a_disk_that_fills_while_pages_are_drawn_costs_no_page_its_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    pages = pictures.PAGES_PER_STEP + 3
+    pdf = write_pdf(tmp_path / "long.pdf", pages=pages, lines=2)
+    real = drawing.draw_pages
+
+    with Library(path) as library:
+        hydrology = library.create_class("Hydrology")
+
+        def draw_as_the_disk_fills(*args):
+            [used] = library._connection.execute("PRAGMA page_count").fetchone()
+            library._connection.execute(f"PRAGMA max_page_count = {used + 1}")
+            return real(*args)
+
+        monkeypatch.setattr(drawing, "draw_pages", draw_as_the_disk_fills)
+        assert isinstance(import_into(library, hydrology.id, pdf), importer.Imported)
+        with pytest.raises(LibraryError, match="the disk is full"):
+            pictures.fill_some(library)
+        [document] = library.list_documents(hydrology.id)
+        assert len(library.pages_without_pictures(document.id)) == pages
+
+    monkeypatch.setattr(drawing, "draw_pages", real)
+    with Library(path) as library:
+        assert all_drawn(library, hydrology.id)
+
+
+@pytest.mark.parametrize("step", ["original", "save_pictures"])
+def test_another_window_holding_the_library_costs_no_page_its_picture(
+    step: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    pdf = write_pdf(tmp_path / "gauge-log.pdf", pages=2)
+    real = getattr(Library, step)
+
+    def while_another_window_writes(self, *args, **kwargs):
+        monkeypatch.setattr(Library, step, real)
+        other_window = sqlite3.connect(path, isolation_level=None)
+        try:
+            other_window.execute("BEGIN EXCLUSIVE")
+            return real(self, *args, **kwargs)
+        finally:
+            other_window.close()
+
+    with Library(path, timeout=0.01) as library:
+        hydrology = library.create_class("Hydrology")
+        monkeypatch.setattr(Library, step, while_another_window_writes)
+        assert isinstance(import_into(library, hydrology.id, pdf), importer.Imported)
+        assert getattr(Library, step) is real
+
+        assert all_drawn(library, hydrology.id)
+
+
+def test_a_file_whose_picture_the_library_always_refuses_does_not_hold_up_the_next_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    files = [write_pdf(tmp_path / "refused.pdf"), write_pdf(tmp_path / "next.pdf", lines=2)]
+    older_library(path, monkeypatch, files)
+
+    with Library(path) as library:
+        [hydrology] = library.list_classes()
+        ids = {each.filename: each.id for each in library.list_documents(hydrology.id)}
+        library._connection.execute(
+            "CREATE TEMP TRIGGER refuse BEFORE INSERT ON page_pictures WHEN NEW.document_id = "
+            f"'{ids['refused.pdf']}' BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        )
+        remaining = [pictures.fill_some(library) for _ in range(4)]
+
+        assert remaining[-1] == 0
+        assert library.page_picture(ids["refused.pdf"], 1) is None
+        assert library.page_picture(ids["next.pdf"], 1) is not None
+
+
 def test_a_fill_that_cannot_save_anything_stops_instead_of_redrawing_forever(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
