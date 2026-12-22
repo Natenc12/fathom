@@ -134,7 +134,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 					}
 				: { review: { ...now, overviewProblem: message.view.message }, requests: [] };
 		case "begin": {
-			if (busy(session)) {
+			if (session?.phase === "checking" || (session?.phase === "starting" && session.className === message.className)) {
 				return { review: now, requests: [] };
 			}
 			const ticket = now.ticket + 1;

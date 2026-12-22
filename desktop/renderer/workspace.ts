@@ -1201,10 +1201,14 @@ function nameOf(now: Workspace, target: Target): string {
 	return target.filename;
 }
 
+function waitForClass(now: Workspace): Step {
+	return toasted({ ...now, menu: undefined }, "Wait for this class to finish what it is doing, then try again.");
+}
+
 function removing(now: Workspace, target: Target): Step {
 	const className = owner(target);
 	if (busyWith(now, className)) {
-		return toasted({ ...now, menu: undefined }, "Wait for this class to finish what it is doing, then try again.");
+		return waitForClass(now);
 	}
 	const flushed = commitPending(now);
 	const id = flushed.workspace.ticket + 1;
@@ -1396,6 +1400,10 @@ function heard(now: Workspace, what: Heard): Workspace {
 }
 
 function withReview(now: Workspace, message: ReviewMessage): Step {
+	const { session } = now.review;
+	if (message.kind === "begin" && session?.phase === "checking" && session.className !== message.className) {
+		return toasted(now, `Wait for your answer in ${session.className} to be checked, then try again.`);
+	}
 	const step = updateReview(now.review, message);
 	return { workspace: step.review === now.review ? now : { ...now, review: step.review }, requests: step.requests };
 }
@@ -2058,7 +2066,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "rename-start": {
 			const { target } = message;
 			if (busyWith(now, owner(target))) {
-				return { workspace: { ...now, menu: undefined } };
+				return waitForClass(now);
 			}
 			return { workspace: { ...now, menu: undefined, sidebar: true, renaming: { target, refused: undefined, sendable: true }, expanded: target.kind === "chat" ? { ...now.expanded, [target.className]: true } : now.expanded } };
 		}
@@ -2171,8 +2179,11 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "move-chat": {
 			const { className, conversation, to } = message;
-			if (className === to || busyWith(now, className) || busyWith(now, to)) {
+			if (className === to) {
 				return { workspace: { ...now, menu: undefined } };
+			}
+			if (busyWith(now, className) || busyWith(now, to)) {
+				return waitForClass(now);
 			}
 			return { workspace: { ...now, menu: undefined }, requests: [{ call: "moveConversation", className, conversation, to, undoing: false }] };
 		}
