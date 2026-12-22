@@ -47,7 +47,7 @@ function fixture(where: Machine, name: string, body: string): string {
 	writeFileSync(
 		file,
 		[
-			'import { mkdirSync, writeFileSync } from "node:fs";',
+			'import { mkdirSync, renameSync, writeFileSync } from "node:fs";',
 			'import { tmpdir } from "node:os";',
 			'import path from "node:path";',
 			'import { test } from "node:test";',
@@ -66,10 +66,15 @@ const makesAFolderWithMkdir = `test("makes a folder with plain mkdir", () => {
 	writeFileSync(process.env.READY_FILE, folder);
 });`;
 
+const waitingTestLastsMs = 120_000;
+
+const stoppedTestMustEndWithinMs = waitingTestLastsMs / 4;
+
 const waitsForever = `test("makes a folder, says it is ready, then waits", async () => {
 	mkdirSync(path.join(tmpdir(), "made-before-the-stop"));
-	writeFileSync(process.env.READY_FILE, JSON.stringify({ test: process.pid, runner: process.ppid }));
-	await new Promise((resolve) => setTimeout(resolve, 120_000));
+	writeFileSync(process.env.READY_FILE + ".part", JSON.stringify({ test: process.pid, runner: process.ppid }));
+	renameSync(process.env.READY_FILE + ".part", process.env.READY_FILE);
+	await new Promise((resolve) => setTimeout(resolve, ${String(waitingTestLastsMs)}));
 });`;
 
 function environment(where: Machine): NodeJS.ProcessEnv {
@@ -102,6 +107,17 @@ function isAlive(pid: number): boolean {
 	}
 }
 
+async function endsWithin(pid: number, ms: number): Promise<boolean> {
+	const giveUpAt = performance.now() + ms;
+	while (isAlive(pid)) {
+		if (performance.now() > giveUpAt) {
+			return false;
+		}
+		await sleep(50);
+	}
+	return true;
+}
+
 async function stoppedRun(where: Machine, stop: (run: { pid: number }, ready: { test: number; runner: number }) => void): Promise<void> {
 	const run = spawn(process.execPath, [runTests, fixture(where, "waits", waitsForever)], {
 		cwd: repositoryRoot,
@@ -113,7 +129,6 @@ async function stoppedRun(where: Machine, stop: (run: { pid: number }, ready: { 
 		assert.ok(look < 200, "the waiting test never said it was ready");
 		await sleep(50);
 	}
-	await sleep(100);
 	const ready: unknown = JSON.parse(readFileSync(where.ready, "utf8"));
 	assert.ok(isRecord(ready) && typeof ready["test"] === "number" && typeof ready["runner"] === "number");
 	assert.ok(run.pid !== undefined);
@@ -150,8 +165,10 @@ test("a run stopped with SIGINT or SIGTERM stops its tests and leaves nothing in
 		});
 
 		assert.deepEqual(leftBehind(where), [], signal);
-		await sleep(200);
-		assert.equal(isAlive(testProcess), false, signal);
+		assert.ok(
+			await endsWithin(testProcess, stoppedTestMustEndWithinMs),
+			`${signal}: the stopped run's test process was still running ${String(stoppedTestMustEndWithinMs / 1000)} s after the run closed`,
+		);
 	}
 });
 
