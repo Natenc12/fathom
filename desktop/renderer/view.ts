@@ -636,7 +636,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 		: reply.state === "INTEGRITY_FLAGGED"
 			? [
 					h("p", { class: "text" }, "This answer could not be checked against your files, so it is not shown. Your files may still cover it. Try asking again."),
-					press("Ask again", { kind: "askAgain", question: reply.question }, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again"),
+					press("Ask again", { kind: "askAgain", question: reply.question, understoodAs: reply.understoodAs }, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again"),
 				]
 		: reply.example !== null
 			? [

@@ -226,7 +226,7 @@ export type Message =
 	| { kind: "drop"; paths: string[] }
 	| { kind: "stop" }
 	| { kind: "addHere"; reply: number; question: string }
-	| { kind: "askAgain"; question: string };
+	| { kind: "askAgain"; question: string; understoodAs: string | null };
 
 export type Voice =
 	| { phase: "starting" }
@@ -1584,7 +1584,7 @@ function apply(now: Workspace, message: Message): Step {
 			if (chosen === undefined || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			return now.mode === "guide" ? apply(now, { kind: "guideStart", question: message.question }) : plainAsk(withoutGuide(now, chosen), chosen, message.question);
+			return now.mode === "guide" ? apply(now, { kind: "guideStart", question: message.understoodAs ?? message.question }) : plainAsk(withoutGuide(now, chosen), chosen, message.question);
 		}
 		case "send": {
 			const question = message.question.trim();

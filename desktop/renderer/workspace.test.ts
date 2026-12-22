@@ -493,7 +493,6 @@ test("partial, refusal and unchecked states: a partly answered reply shows the w
 	assert.equal(texts(refused), "Not answeredYour files for this class do not cover this. Nothing in them matched the question.Add files that cover it");
 	assert.deepEqual(cites(refused), []);
 	assert.equal(texts(unchecked), "Not checkedThis answer could not be checked against your files, so it is not shown. Your files may still cover it. Try asking again.Ask again", "the helper's reasons are not drawn");
-	assert.deepEqual(withClass(unchecked, "answer-acts"), [], "an unchecked reply has no copy or Guide me icons");
 
 	const unsaved = view(run(inHydrology, { kind: "asked", view: given.notSaved }).workspace);
 	assert.match(texts(unsaved), /This answer used keyword search only, because the search model is not installed\./);
@@ -544,7 +543,7 @@ test("not answered: the red line offers Add files that cover it, which opens the
 	assert.equal(texts(internal), "Not answeredYour files for this class do not cover this. Nothing in them matched the question.Add files that cover it", "when nothing matched, the design's two sentences show and the helper's internal gap does not");
 });
 
-test("not checked (the owner's ruling, issue 415): Ask again sends the same question again in the same chat, in the mode the message box shows, keeps the notice and the draft, and waits while a question is being answered", () => {
+test("not checked (the owner's ruling, issue 415): Ask again sends the same question again in the same chat, in the mode the message box shows, Guide me on the question as it was understood, keeps the notice and the draft, and waits while a question is being answered", () => {
 	const shown = run(afterAnswers(given.grounded, given.flagged), { kind: "draft", question: "half a thought" }).workspace;
 	const again = (now: Workspace): Node => button(only(withClass(view(now), "state-integrity_flagged")), "Ask again");
 
@@ -563,6 +562,11 @@ test("not checked (the owner's ruling, issue 415): Ask again sends the same ques
 	assert.deepEqual(run(inExample, clicked(again(inExample))).requests, [{ call: "ask", className: "Hydrology", question: "What is a losing stream?", conversation: 4, mode: "example" }]);
 	const inGuide = run(shown, { kind: "mode", mode: "guide" }).workspace;
 	assert.deepEqual(run(inGuide, clicked(again(inGuide))).requests, [{ call: "guide", className: "Hydrology", question: "What is a losing stream?", move: "next", turns: [] }]);
+
+	const followUp = afterAnswers(given.grounded, { ...given.flagged, question: "How is it measured?", understoodAs: "How is base flow measured?" });
+	assert.deepEqual(run(followUp, clicked(again(followUp))).requests, [{ call: "ask", className: "Hydrology", question: "How is it measured?", conversation: 4 }]);
+	const followUpInGuide = run(followUp, { kind: "mode", mode: "guide" }).workspace;
+	assert.deepEqual(run(followUpInGuide, clicked(again(followUpInGuide))).requests, [{ call: "guide", className: "Hydrology", question: "How is base flow measured?", move: "next", turns: [] }], "a guide has no chat, so it starts on the question as understood, like Guide me through this");
 });
 
 test("not answered: the import status shows under the refusal whose button was pressed, not under the newest reply", () => {

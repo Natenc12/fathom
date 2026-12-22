@@ -99,7 +99,7 @@ REFUSAL (ADR 0016).
    | condition | state |
    |---|---|
    | non-transient provider error, or a transient one on the last attempt | **ERROR** |
-   | structural validation failing on the last attempt | **INTEGRITY_FLAGGED** (show prose + flag) |
+   | structural validation failing on the last attempt | **INTEGRITY_FLAGGED** (prose kept, not shown) |
    | empty supported set (no valid citations, coverage swallows question) | **REFUSAL** |
    | coverage has gaps but some supported prose | **PARTIAL** |
    | coverage=complete and ≥1 valid citation | **GROUNDED** |

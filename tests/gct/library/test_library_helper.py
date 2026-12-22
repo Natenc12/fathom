@@ -1150,6 +1150,38 @@ def test_an_answer_that_could_not_be_checked_reopens_as_a_notice_and_keeps_its_s
     assert [each.label for each in saved.citations] == ["S1"]
 
 
+def test_a_label_too_long_for_the_grounder_to_count_is_shown_as_it_is_in_a_guide_hint(
+    course: tuple[Path, Path], tmp_path: Path
+):
+    """A label too long to count is left as written, never read as a shorter label. An answer with
+    one is not checked and so not shown, but a guide step does not flag one, so its hint shows
+    it."""
+    pdf, _ = course
+    library = tmp_path / "guide.sqlite3"
+    assert terminal(library, "add-class", "Hydrology")[0] == 0
+    assert terminal(library, "import", "Hydrology", str(pdf))[0] == 0
+    step = (
+        "HINT: Look at what the notes say about base flow [S1] and rain [S000000000001].\n"
+        "QUESTION: Where does a river's base flow come from?\n"
+        "CHOICE: Groundwater\n"
+        "CHOICE: Last night's rain\n"
+        "COVERAGE: complete"
+    )
+    request = in_process(cli._place(str(library)), lambda: Scripted(step))
+
+    shown = result(
+        request("guide", **HYDROLOGY, question="What is base flow?", move="next", turns=[])
+    )
+
+    assert shown["shown"] == "hint"
+    assert shown["hint"] == (
+        "Look at what the notes say about base flow [1] and rain [S000000000001]."
+    )
+    citations = shown["citations"]
+    assert isinstance(citations, list)
+    assert [(each["number"], each["label"]) for each in citations] == [(1, "S1")]
+
+
 def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_no_files(
     start, course: tuple[Path, Path], tmp_path: Path
 ):
