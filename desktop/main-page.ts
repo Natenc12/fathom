@@ -67,37 +67,7 @@ export interface PageEvent {
 
 export type PageCall = (event: PageEvent, ...args: unknown[]) => Promise<unknown>;
 
-type Library = Pick<
-	LibraryCalls,
-	| "listClasses"
-	| "addClass"
-	| "importFiles"
-	| "stopImport"
-	| "renameClass"
-	| "deleteClass"
-	| "deleteFile"
-	| "renameFile"
-	| "readPage"
-	| "renameConversation"
-	| "deleteConversation"
-	| "moveConversation"
-	| "listConversations"
-	| "ask"
-	| "checkAnswer"
-	| "guide"
-	| "showConversation"
-	| "openSource"
-	| "pagePicture"
-	| "openInPreview"
-	| "courseMap"
-	| "thumbnails"
-	| "status"
-	| "reviewOverview"
-	| "startReview"
-	| "moreReview"
-	| "checkReview"
-	| "addReview"
->;
+type Library = Omit<LibraryCalls, "fillPictures">;
 
 export interface Appearance {
 	look: () => LookView;

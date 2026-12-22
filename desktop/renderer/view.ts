@@ -3,6 +3,7 @@ import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, reme
 import type { QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
+import { dropTarget, plural } from "./workspace.ts";
 import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
 export interface Point {
@@ -69,8 +70,6 @@ const icons = {
 	link: "M6.5 9.5l3-3M5 7.5 3.8 8.7a2.1 2.1 0 0 0 3 3L8 10.5M11 8.5l1.2-1.2a2.1 2.1 0 0 0-3-3L8 5.5",
 	page: "M4 2h5l3 3v9H4zM9 2v3h3",
 	files: "M13.3 4.7h-2a1.3 1.3 0 0 1-1.3-1.3V1.3M6 12a1.3 1.3 0 0 1-1.3-1.3V2.7A1.3 1.3 0 0 1 6 1.3h4.7l2.6 2.7v6.7A1.3 1.3 0 0 1 12 12zM2 5.1v8.5a1.1 1.1 0 0 0 1.1 1.1h6.5",
-	guide: "M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M12 4l-2 2M6 10l-2 2",
-	example: "M3 4h10M3 8h10M3 12h6",
 	send: "M3.3 8 8 3.3 12.7 8M8 12.7V3.3",
 	mic: "M8 2a2 2 0 0 0-2 2v4a2 2 0 0 0 4 0V4a2 2 0 0 0-2-2zM3.8 7.5a4.2 4.2 0 0 0 8.4 0M8 11.7V14",
 	check: "M3.5 8.5l3 3 6-7",
@@ -951,7 +950,7 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 		h("p", { class: "question" }, guided.question),
 		h(
 			"article",
-			{ class: "answer guide-card", "aria-label": "Guide me", "data-enter": `guide-${className}-${String(guided.done.length)}-${guided.question}` },
+			{ class: "answer guide-card", "aria-label": "Guide me", "data-enter": `guide-${className}-${String(guided.shown.length)}-${guided.question}` },
 			steps.length > 0 && tracker(steps, step !== undefined),
 			step !== undefined && sourcesFold(now, -(guided.shown.length + 1), step.citations, guided.sourcesOpen, { kind: "guideSources" }),
 			guided.ended?.shown === "refusal" && h("p", { class: "text" }, `Nothing in ${guided.files === undefined ? "your files for this class" : pickedFilesWords(guided.files.length)} covers this question, so there is nothing to guide you through.`),
@@ -959,7 +958,7 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 			guided.ended?.shown === "unchecked" && h("p", { class: "text" }, "This step could not be checked against your pages, so it is not shown."),
 			guided.ended?.shown === "unchecked" && listed("Why it could not be checked:", guided.ended.reasons),
 			guided.failed !== undefined && h("p", { class: "trouble failed", role: "alert" }, guided.failed),
-			asking && h("p", { class: "waiting", role: "status", "data-enter": `guide-waiting-${className}-${String(guided.done.length)}` }, waitingLine(now, className)),
+			asking && h("p", { class: "waiting", role: "status", "data-enter": `guide-waiting-${className}-${String(guided.shown.length)}` }, waitingLine(now, className)),
 			step === undefined && h("div", { class: "acts" }, press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) })),
 		),
 	);
@@ -1242,10 +1241,6 @@ function reviewRing(outcomes: (ReviewOutcome | undefined)[], total: number, cent
 		h("svg", { viewBox: `0 0 ${String(ringSize)} ${String(ringSize)}`, "aria-hidden": "true" }, h("g", { transform: "rotate(-90 36 36)", fill: "none", "stroke-width": "6" }, ...segments)),
 		...centre,
 	);
-}
-
-function plural(count: number, noun: string): string {
-	return `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 function sentence(text: string): string {
@@ -1761,14 +1756,13 @@ function inPreview(file: string): boolean {
 
 function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
 	const { page } = reading;
-	const noun = source.unit === "slide" ? "slide" : "page";
 	const opener = inPreview(source.file) ? "Open in Preview" : "Open file";
 	return h(
 		"div",
 		{ class: "pager" },
-		iconButton("prev", `Previous ${noun}`, { kind: "stepPage", by: -1 }, page <= 1 ? { disabled: "" } : {}),
+		iconButton("prev", `Previous ${source.unit}`, { kind: "stepPage", by: -1 }, page <= 1 ? { disabled: "" } : {}),
 		h("span", { class: "counter", "aria-live": "polite" }, `${String(page)} / ${String(source.pageCount)}`),
-		iconButton("next", `Next ${noun}`, { kind: "stepPage", by: 1 }, page >= source.pageCount ? { disabled: "" } : {}),
+		iconButton("next", `Next ${source.unit}`, { kind: "stepPage", by: 1 }, page >= source.pageCount ? { disabled: "" } : {}),
 		h("span", { class: "spacer" }),
 		iconButton("external", opener, { kind: "preview" }),
 	);
@@ -1997,8 +1991,7 @@ function dropOverlay(now: Workspace): Node | false {
 	if (!now.dropping) {
 		return false;
 	}
-	const names = classNamed(now);
-	const target = now.chosen ?? (names.length === 1 ? names[0] : undefined);
+	const target = dropTarget(now);
 	return h("div", { class: "drop-overlay", "aria-hidden": "true" }, h("div", { class: "drop-card" }, icon("upload", 22), h("b", {}, target === undefined ? "Open a class first" : `Drop to add to ${target}`), h("small", {}, target === undefined ? "Then drop PDF or PowerPoint files here" : "PDF and PowerPoint files")));
 }
 
