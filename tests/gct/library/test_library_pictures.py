@@ -29,6 +29,8 @@ from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.util import Inches
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen import canvas
 
 from gct.ingest import pictures as drawing
@@ -65,6 +67,27 @@ def write_pdf(path: Path, pages: int = 1, lines: int = 60) -> Path:
         pdf.showPage()
     pdf.save()
     return path
+
+
+def write_lines(path: Path, *lines: str) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(PAGE_WIDTH_POINTS, PAGE_HEIGHT_POINTS))
+    pdf.setFont("Helvetica", 8)
+    for line, text in enumerate(lines):
+        pdf.drawString(LEFT_MARGIN_POINTS, FIRST_BASELINE_POINTS - LINE_PITCH_POINTS * line, text)
+    pdf.save()
+    return path
+
+
+def read_letter_as(path: Path, letter: str, utf16_hex: str) -> None:
+    writer = PdfWriter(clone_from=path)
+    to_unicode = DecodedStreamObject()
+    to_unicode.set_data(
+        "1 begincodespacerange <00> <FF> endcodespacerange "
+        f"1 beginbfchar <{ord(letter):02X}> <{utf16_hex}> endbfchar".encode()
+    )
+    [font] = writer.pages[0]["/Resources"]["/Font"].values()
+    font.get_object()[NameObject("/ToUnicode")] = writer._add_object(to_unicode)
+    writer.write(path)
 
 
 def write_deck(path: Path) -> Path:
@@ -208,6 +231,64 @@ def test_the_mark_lands_on_the_cited_words_in_the_picture(course, tmp_path: Path
     assert rows_with_ink
     assert top - slack + rows_with_ink[0] == pytest.approx(top, abs=slack)
     assert top - slack + rows_with_ink[-1] == pytest.approx(bottom, abs=slack)
+
+
+def test_a_passage_with_words_split_by_a_hyphen_at_a_line_end_is_marked(course, tmp_path: Path):
+    library, hydrology = course
+    lines = ("Base flow is the ground-", "water that feeds a low-lying river in dry wea-", "ther")
+    import_into(library, hydrology.id, write_lines(tmp_path / "base-flow.pdf", *lines))
+    [passage] = passages_of(library, hydrology.id, "base-flow.pdf")
+
+    boxes = library.passage_marks(hydrology.id, passage)
+
+    assert [box.y0 for box in boxes] == [
+        pytest.approx(
+            (PAGE_HEIGHT_POINTS - FIRST_BASELINE_POINTS + LINE_PITCH_POINTS * line - 6)
+            / PAGE_HEIGHT_POINTS,
+            abs=0.004,
+        )
+        for line in range(len(lines))
+    ]
+
+
+@pytest.mark.parametrize(
+    "utf16_hex",
+    [pytest.param("D835DC65", id="math-italic-x"), pytest.param("0003", id="control-character")],
+)
+def test_an_unusual_character_costs_the_page_none_of_its_marks(
+    course, tmp_path: Path, utf16_hex: str
+):
+    library, hydrology = course
+    lines = ("Flow q rises after the rain falls", "Base flow is groundwater feeding a river")
+    write_lines(tmp_path / "plain.pdf", *lines)
+    read_letter_as(write_lines(tmp_path / "unusual.pdf", *lines), "q", utf16_hex)
+    import_into(library, hydrology.id, tmp_path / "plain.pdf")
+    import_into(library, hydrology.id, tmp_path / "unusual.pdf")
+    [plain] = passages_of(library, hydrology.id, "plain.pdf")
+    [unusual] = passages_of(library, hydrology.id, "unusual.pdf")
+    lines_marked = library.passage_marks(hydrology.id, plain)
+
+    assert "q" not in library.passage(hydrology.id, unusual).text
+    assert len(lines_marked) == len(lines)
+    assert library.passage_marks(hydrology.id, unusual) == lines_marked
+
+
+def test_an_unreadable_character_in_a_passage_costs_it_no_mark(tmp_path: Path):
+    text = "Flow q rises after the rain falls"
+    plain = write_lines(tmp_path / "plain.pdf", text)
+    broken = write_lines(tmp_path / "broken.pdf", text)
+    read_letter_as(broken, "q", "D835")
+    stored = text.replace("q", "\N{REPLACEMENT CHARACTER}")
+
+    [marks, expected] = [
+        drawing.draw_pages(
+            path.read_bytes(), ".pdf", [1], [drawing.WantedPassage(1, 1, 0, words)]
+        ).marks
+        for path, words in ((broken, stored), (plain, text))
+    ]
+
+    assert len(expected[1]) == 1
+    assert marks == expected
 
 
 def test_a_slide_picture_carries_no_mark(course, tmp_path: Path):
