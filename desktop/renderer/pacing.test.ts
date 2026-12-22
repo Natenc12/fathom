@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AskView } from "./contract.ts";
-import { askPaced, holdBeforeShowing, type Timers } from "./pacing.ts";
+import { askPaced, holdBeforeShowing, unfinished, type Timers } from "./pacing.ts";
 import type { Message } from "./workspace.ts";
 
 test("the waiting line's timing: nothing held when the answer beats 200 ms, and the line stays 400 ms once it has shown", () => {
@@ -46,12 +46,12 @@ async function settled(): Promise<void> {
 	await Promise.resolve();
 }
 
-function begin(): { clock: Clock; heard: Message[]; answer: () => Promise<void> } {
+function begin(): { clock: Clock; heard: Message[]; answer: () => Promise<void>; refuse: () => Promise<void> } {
 	const clock = new Clock();
 	const heard: Message[] = [];
-	let resolve: (shown: AskView) => void = () => undefined;
+	const { promise, resolve, reject } = Promise.withResolvers<AskView>();
 	askPaced(
-		() => new Promise<AskView>((done) => (resolve = done)),
+		() => promise,
 		(message) => heard.push(message),
 		clock,
 		(shown) => ({ kind: "asked", view: shown }),
@@ -61,6 +61,10 @@ function begin(): { clock: Clock; heard: Message[]; answer: () => Promise<void> 
 		heard,
 		answer: async () => {
 			resolve(view);
+			await settled();
+		},
+		refuse: async () => {
+			reject(new Error("A question needs a class name, the question, a conversation number or null."));
 			await settled();
 		},
 	};
@@ -97,4 +101,26 @@ test("after 10 seconds without an answer the window is told it is still working,
 	await early.answer();
 	early.clock.advance(20_000);
 	assert.deepEqual(early.heard, [{ kind: "asked", view }]);
+});
+
+test("a question the app refuses (goal: a call that never gets a view still ends the wait): the plain unfinished message arrives in the answer's place at the answer's pace, never the error's own words, and no still-working message follows", async () => {
+	const refused: Message = { kind: "asked", view: { shown: "problem", message: unfinished } };
+	const quick = begin();
+	await quick.refuse();
+	quick.clock.advance(20_000);
+	assert.deepEqual(quick.heard, [refused]);
+
+	const between = begin();
+	between.clock.advance(250);
+	await between.refuse();
+	between.clock.advance(599);
+	assert.deepEqual(between.heard, []);
+	between.clock.advance(20_000);
+	assert.deepEqual(between.heard, [refused]);
+
+	const slow = begin();
+	slow.clock.advance(10_000);
+	await slow.refuse();
+	slow.clock.advance(10_001);
+	assert.deepEqual(slow.heard, [{ kind: "late" }, refused]);
 });

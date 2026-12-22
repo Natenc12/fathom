@@ -1,8 +1,12 @@
+import type { Trouble } from "./contract.ts";
 import type { Message } from "./workspace.ts";
 
 export const lineAppearsAfter = 200;
 export const lineStaysFor = 400;
 export const stillWorkingAfter = 10_000;
+
+export const unfinished =
+	"Something went wrong in the tutor and this request was not finished. Try again, and if it keeps happening, quit and open the app again.";
 
 export function holdBeforeShowing(elapsed: number): number {
 	return elapsed < lineAppearsAfter ? 0 : Math.max(0, lineAppearsAfter + lineStaysFor - elapsed);
@@ -29,13 +33,13 @@ export function askPaced<View>(
 	call: () => Promise<View>,
 	reply: (message: Message) => void,
 	timers: Timers,
-	arrived: (view: View) => Message,
+	arrived: (view: View | Trouble) => Message,
 ): void {
 	const started = timers.now();
 	const cancelLate = timers.after(stillWorkingAfter, () => {
 		reply({ kind: "late" });
 	});
-	void call().then((view) => {
+	void call().catch((): Trouble => ({ shown: "problem", message: unfinished })).then((view) => {
 		cancelLate();
 		timers.after(holdBeforeShowing(timers.now() - started), () => {
 			reply(arrived(view));

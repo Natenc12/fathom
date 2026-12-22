@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TutorBridge } from "./contract.ts";
 import { performOne } from "./perform.ts";
-import { stillWorkingAfter, type Timers } from "./pacing.ts";
+import { stillWorkingAfter, unfinished, type Timers } from "./pacing.ts";
 import type { Message, Request } from "./workspace.ts";
 
 interface Seen {
@@ -215,6 +215,24 @@ test("guide me (brief): a guide request reaches the bridge with its move and ear
 	const { seen, messages } = await perform({ call: "guide", className: "Hydrology", question: "What is base flow?", move: "hint", turns });
 	assert.deepEqual(seen, [{ method: "guide", args: ["Hydrology", "What is base flow?", "hint", turns] }]);
 	assert.deepEqual(messages, [{ kind: "guided", view: trouble("guide") }]);
+});
+
+test("a question or Guide me step the app refuses (goal: one refused call must not keep the window waiting, which stops asking in every class): each comes back as a problem in the plain unfinished wording", async () => {
+	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:ask'"));
+	const refusing: TutorBridge = { ...standIn([]), ask: refuse, guide: refuse };
+	const requests: Request[] = [
+		{ call: "ask", className: "Hydrology", question: "Why?", conversation: null },
+		{ call: "guide", className: "Hydrology", question: "Why?", move: "next", turns: [] },
+	];
+	const messages: Message[] = [];
+	for (const request of requests) {
+		performOne(request, (message) => messages.push(message), refusing, clipboard, immediate);
+		await new Promise((resolve) => setImmediate(resolve));
+	}
+	assert.deepEqual(messages, [
+		{ kind: "asked", view: trouble(unfinished) },
+		{ kind: "guided", view: trouble(unfinished) },
+	]);
 });
 
 test("Quiz me on a map topic (goal): the topic's file and pages reach the bridge with Review's start and next-question calls, and a whole-class Review sends none", async () => {
