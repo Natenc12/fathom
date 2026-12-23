@@ -65,6 +65,7 @@ const harness = {
 	importPagesPerFile: 1000,
 	finishFileAfterNextPage: false,
 	refuseQuestions: false,
+	answer: undefined as string | undefined,
 	holdThumbnails: false,
 	releaseThumbnails: (): void => {
 		harness.holdThumbnails = false;
@@ -337,7 +338,7 @@ const tutor = {
 			return { shown: "problem", message: "Fathom couldn\u2019t answer: Claude isn\u2019t signed in on this Mac, or its sign-in has expired.", signedOut: true };
 		}
 		const refused = { state: "REFUSAL", heading: "not answered, because your files for this class do not cover it.", nothingMatched: true, answer: "", citations: [] };
-		return { shown: "answered", className, conversation: conversation ?? 999, notice: null, reply: { ...reply(className, 0), question, ...(harness.refuseQuestions ? refused : {}) } };
+		return { shown: "answered", className, conversation: conversation ?? 999, notice: null, reply: { ...reply(className, 0), question, ...(harness.answer === undefined ? {} : { answer: harness.answer }), ...(harness.refuseQuestions ? refused : {}) } };
 	},
 	checkAnswer: () => ready({ shown: "checked", verdict: "correct", feedback: "Yes." }),
 	guide: () => ready({ shown: "problem", message: "Not in this harness." }),

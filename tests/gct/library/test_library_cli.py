@@ -669,6 +669,86 @@ def test_bold_marks_inside_words_or_without_a_partner_are_left_as_written(run, h
     assert "\nA snake__case__name and 2**10 stay [1]. One ** alone stays.\n" in out
 
 
+@pytest.mark.parametrize(
+    "written",
+    [
+        "math.sqrt(x**2 + y**2)\n(x2-x1)**2 + (y2-y1)**2\n(x+1)**(1/2) + a[0]**-1 + b**0.5 + b**.5",
+        "N0 * e**(-k*t) is above 10**-3 and 10**\u22123",
+        "2**n + 3**n grows faster than n**2\nx**n + y**n = z**n\ne**-t falls below 10**-3",
+        "A = P*(1+r)**n and PV = A/(1+r)**n\nx[0]**n + x[1]**n\n{a}**n + {b}**n",
+        "PV = 5*(1+r)**-1 + 5*(1+r)**-2\nx[0]**-1 + x[1]**-1\n{a}**-1 + {b}**-1",
+        "f(**kwargs) returns x**2+y**2",
+        "The method __init__ runs first",
+        "if __name__ == '__main__': main()",
+        "`**` raises to a power, and `**` binds tighter than `*`",
+        "```\nprint('**' + word + '**')\n```",
+        "Base flow comes from _____ and _____",
+    ],
+)
+def test_powers_names_code_and_blanks_in_an_answer_are_printed_as_written(
+    run, hydrology: Path, written
+):
+    reply = f"{written} [S1]\nCOVERAGE: complete"
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert f"\n{written} [1]\n" in out
+
+
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        (
+            "Use f(**kwargs) to **unpack** it, **not** *args, and call it with **`name`**",
+            "Use f(**kwargs) to unpack it, not *args, and call it with `name`",
+        ),
+        (
+            "```python\nprint(2**3)\n```\n**Key point:** `**` raises, `**` binds tighter than `*`",
+            "```python\nprint(2**3)\n```\nKey point: `**` raises, `**` binds tighter than `*`",
+        ),
+        (
+            "- **Exponent (`**`)**: raises\n- **`x*2`**: doubles",
+            "- Exponent (`**`): raises\n- `x*2`: doubles",
+        ),
+        ("__Constructor (`__init__`)__: sets up", "Constructor (`__init__`): sets up"),
+        ("**Note: k = 10**-3 M** is small", "Note: k = 10**-3 M is small"),
+        ("**y = x**(1/2)** or **y = x**.5** is a root", "y = x**(1/2) or y = x**.5 is a root"),
+        ("**Rule 10**(b): x**(1/2) and y**(1/2)", "Rule 10(b): x**(1/2) and y**(1/2)"),
+        ("**N = N0 * e**(-k*t) = 10**\u22123**", "N = N0 * e**(-k*t) = 10**\u22123"),
+        ("**x**2 + y**2 = r**2** is a circle", "x**2 + y**2 = r**2 is a circle"),
+    ],
+)
+def test_bold_around_or_beside_code_and_powers_loses_only_its_own_marks(
+    run, hydrology: Path, written, shown
+):
+    reply = f"{written} [S1]\nCOVERAGE: complete"
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert f"\n{shown} [1]\n" in out
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "**base flow**s, **Vitamin B**-12, **CO**2, **softmax**(x) and the**key idea**",
+        "**T**ransmission **C**ontrol **P**rotocol\n\u4f7f\u7528**Darcy \u5b9a\u5f8b**\u8ba1\u7b97",
+        "**F** = m**a**\n**F**(x, y) = x**i** + y**j**\nc1**v**1 + c2**v**2 = c\u2081**v**\u2081",
+        "(**A**-2**I**)**x** = **0**\n2**u**-3**v** = c**u**-d**v**\ndet(\u03bb**I**-A) = 0",
+        "(**X**\u1d40**X**)\u207b\u00b9**X**\u1d40**y** = z**k\u0302**\n**A****x** = \u03bb**x**",
+        "```\na\n```\n**or**\n```\nb\n```\nA stray ` stays.\n__Base flow__ and **it**",
+    ],
+)
+def test_bold_letters_and_words_lose_their_marks_whatever_they_stand_beside(
+    run, hydrology: Path, written
+):
+    reply = f"{written} [S1]\nCOVERAGE: complete"
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert f"\n{written.replace('**', '').replace('__', '')} [1]\n" in out
+
+
 def test_a_label_written_with_a_leading_zero_is_renumbered_like_the_source_it_names(
     run, hydrology: Path
 ):
