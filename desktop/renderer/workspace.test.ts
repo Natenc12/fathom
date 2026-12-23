@@ -2963,6 +2963,146 @@ test("closing the window saves a delete that is still held, so what the window s
 	assert.deepEqual(run(inHydrology, { kind: "closing" }).requests, []);
 });
 
+function reviewing(total: number): Workspace {
+	const started: Message = { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [infiltrationCard], total, trouble: null } } };
+	return run(inHydrology, { kind: "review", message: { kind: "begin", className: given.hydrology } }, started).workspace;
+}
+
+const gradedNow: Message = {
+	kind: "review",
+	message: {
+		kind: "graded",
+		ticket: 1,
+		view: { shown: "result", className: given.hydrology, question: infiltrationCard.id, outcome: "remembered", quote: "Infiltration is water soaking from the surface into the soil.", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 6, passageId: infiltrationCard.passageId, days: 3 },
+	},
+};
+
+const answerCard: Message = { kind: "review", message: { kind: "answer", answer: "soil" } };
+
+test("everything Claude writes from a class's files is asked for after a file delete still waiting in that class, so it uses only the files on screen, and the Undo of that delete goes away", () => {
+	const inMode = (mode: Workspace["mode"], now = inHydrology): Workspace => run(now, { kind: "mode", mode }).workspace;
+	const guiding = run(inMode("guide"), { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: baseFlowStep }).workspace;
+	const tried = run(guiding, { kind: "say", text: "The aquifer" }, { kind: "guided", view: nextStep }).workspace;
+	const signedOut: Message = { kind: "asked", view: { shown: "problem", message: "Claude isn\u2019t signed in.", signedOut: true } };
+	const failed = run(ask(inHydrology, "What is base flow?").workspace, signedOut).workspace;
+	const send: Message = { kind: "send", question: "What is base flow?" };
+	const ways: [string, Workspace, Message, Request["call"][]][] = [
+		["Answer now", inHydrology, send, ["ask"]],
+		["Worked example", inMode("example"), send, ["ask"]],
+		["Guide me", inMode("guide"), send, ["guide"]],
+		["Guide me through this", afterAnswers(given.grounded), { kind: "guideStart", question: "What is base flow?", fromAnswer: true }, ["guide"]],
+		["a guided choice", guiding, { kind: "say", text: "The aquifer" }, ["guide"]],
+		["Give me a hint", guiding, { kind: "anotherHint" }, ["guide"]],
+		["Explain it to me", tried, { kind: "explain" }, ["ask"]],
+		["Practice problem", afterAnswers(given.solvedExample), { kind: "practice", reply: 0 }, ["ask"]],
+		["Ask again under an unchecked answer", afterAnswers(given.flagged), { kind: "reask", question: given.flagged.question, understoodAs: null }, ["ask"]],
+		["Ask again after signing in", failed, { kind: "askAgain" }, ["ask"]],
+		["the search box, from another class", pick(loaded, given.cellBiology).workspace, { kind: "askIn", className: given.hydrology, question: "What is base flow?" }, ["listConversations", "ask"]],
+		["Guide me on a map topic", chosenOnMap("Infiltration"), { kind: "fromTopic", mode: "guide" }, ["guide"]],
+		["Quiz me on a map topic", chosenOnMap("Infiltration"), { kind: "fromTopic", mode: "quiz" }, ["reviewOverview", "startReview"]],
+		["Start review", inHydrology, { kind: "review", message: { kind: "begin", className: given.hydrology } }, ["startReview"]],
+		["Add to Review on a page of the deleted file", afterAnswers(given.grounded), { kind: "review", message: { kind: "add", className: given.hydrology, passageId: given.notesPage3.passageId } }, ["addReview"]],
+	];
+	for (const [way, before, message, calls] of ways) {
+		assert.deepEqual(run(before, message).requests.map((each) => each.call), calls, `${way}, with nothing deleted`);
+		const removed = run(before, { kind: "remove", target: notesFile }).workspace;
+		const id = removed.ticket;
+		const asked = run(removed, message);
+		const deletes = asked.requests.filter((each) => each.call === "deleteFile");
+		assert.deepEqual(deletes, [{ call: "deleteFile", className: given.hydrology, fileId: "d-1c0a", id }], `${way} did not send the waiting delete`);
+		assert.deepEqual(asked.requests.filter((each) => each.call !== "deleteFile").map((each) => each.call), calls, way);
+		assert.equal(asked.requests.at(-1)?.call, calls.at(-1), `${way} was asked before the delete was sent`);
+		assert.equal(asked.workspace.toast, undefined, `${way} left the Undo of a delete that is already being saved on screen`);
+		assert.deepEqual(run(asked.workspace, { kind: "expired", id }).requests, [], `${way}: the end of the hold sent the delete again`);
+	}
+});
+
+test("a waiting delete keeps its Undo when the question is for another class, when a chat was deleted, when an answer already given is only checked, and when Add to Review is pressed on a page of another file", () => {
+	const elsewhere = { kind: "file", className: given.cellBiology, id: "d-52b7", filename: "cell-structure.pdf" } as const;
+	const chat = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
+	const slides = { kind: "file", className: given.hydrology, id: "d-9f42", filename: "groundwater-week-5.pptx" } as const;
+	const tryAnswer: Message = { kind: "check", reply: 0, answer: "0.2 million" };
+	const addNotesPage: Message = { kind: "review", message: { kind: "add", className: given.hydrology, passageId: given.notesPage3.passageId } };
+	const cases: [Target, Workspace, Message, Request["call"]][] = [
+		[elsewhere, inHydrology, { kind: "send", question: "What is base flow?" }, "ask"],
+		[elsewhere, inHydrology, { kind: "review", message: { kind: "begin", className: given.hydrology } }, "startReview"],
+		[chat, inHydrology, { kind: "send", question: "What is base flow?" }, "ask"],
+		[notesFile, afterAnswers(given.solvedExample), tryAnswer, "checkAnswer"],
+		[notesFile, reviewing(1), answerCard, "checkReview"],
+		[slides, afterAnswers(given.grounded), addNotesPage, "addReview"],
+	];
+	for (const [target, before, message, call] of cases) {
+		const removed = run(before, { kind: "remove", target }).workspace;
+		const asked = run(removed, message);
+		assert.deepEqual(asked.requests.map((each) => each.call), [call]);
+		assert.deepEqual(asked.workspace.toast, removed.toast, `${call} took away the Undo of a deleted ${target.kind}`);
+		assert.deepEqual(asked.workspace.pending, removed.pending);
+	}
+});
+
+test("Add to Review sends the waiting delete of its page's file also when that file was renamed and the open answer still has the old name, with and without a file of that name in another class", () => {
+	const name = "week 6 notes.pdf";
+	const listed = given.library.shown === "classes" ? given.library.classes : [];
+	const copies = listed.flatMap((each) => each.files.filter((file) => file.id === notesFile.id)).map((file) => ({ ...file, id: "d-copy" }));
+	assert.equal(copies.length, 1);
+	const elsewhere = listed.map((each) => (each.name === given.cellBiology ? { ...each, files: [...each.files, ...copies] } : each));
+	for (const classes of [listed, elsewhere]) {
+		const answered = run(afterAnswers(given.grounded), { kind: "classes", view: { shown: "classes", classes } }).workspace;
+		const renamed = run(answered, { kind: "renamed-file", className: given.hydrology, id: notesFile.id, view: { shown: "renamed", name } }).workspace;
+		const removed = run(renamed, { kind: "remove", target: { ...notesFile, filename: name } }).workspace;
+		const added = run(removed, { kind: "review", message: { kind: "add", className: given.hydrology, passageId: given.notesPage3.passageId } });
+		assert.deepEqual(added.requests.map((each) => each.call), ["deleteFile", "addReview"]);
+	}
+});
+
+test("a delete that fails as a question is asked puts the file back on screen and says why before the answer arrives, so no answer cites a hidden file", () => {
+	const removed = run(inHydrology, { kind: "remove", target: notesFile }).workspace;
+	const asked = ask(removed, "What is base flow?");
+	assert.deepEqual(asked.requests.map((each) => each.call), ["deleteFile", "ask"]);
+	assert.equal(texts(only(withClass(view(asked.workspace), "waiting"))), "Looking through your 1 file\u2026");
+	const message = "The library is busy; try again.";
+	const kept = run(asked.workspace, { kind: "removed", id: removed.ticket, view: { shown: "problem", message } }).workspace;
+	assert.equal(texts(only(withClass(view(kept), "waiting"))), "Looking through your 2 files\u2026", "the file is back, and the question is still being answered");
+	assert.equal(texts(only(withClass(view(kept), "toast"))), message);
+});
+
+test("Guide me goes on without a picked file deleted partway, and searches all files again when it was the only one picked", () => {
+	const aim = (id: string): Message => ({ kind: "aim", className: given.hydrology, id });
+	const nextFiles = (...picks: Message[]): (string[] | undefined)[] => {
+		const guiding = run(inHydrology, ...picks, { kind: "mode", mode: "guide" }, { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: baseFlowStep }).workspace;
+		const removed = run(guiding, { kind: "remove", target: notesFile });
+		const said = run(removed.workspace, { kind: "say", text: "The aquifer" }, { kind: "guided", view: nextStep }, { kind: "anotherHint" });
+		return said.requests.flatMap((each) => (each.call === "guide" ? [each.files] : []));
+	};
+	assert.deepEqual(nextFiles(aim(notesId), aim(slidesId)), [[slidesId], [slidesId]]);
+	assert.deepEqual(nextFiles(aim(notesId)), [undefined, undefined]);
+});
+
+test("a review leaves a waiting file delete its Undo until the person asks for the next question, which is then written after the delete", () => {
+	const removed = run(reviewing(3), answerCard, { kind: "remove", target: notesFile }).workspace;
+	const id = removed.ticket;
+	const graded = run(removed, gradedNow);
+	assert.deepEqual(graded.requests, []);
+	assert.deepEqual(graded.workspace.toast, removed.toast);
+	const next: Message = { kind: "review", message: { kind: "next" } };
+	const asked = run(graded.workspace, next);
+	assert.deepEqual(asked.requests, [
+		{ call: "deleteFile", className: given.hydrology, fileId: "d-1c0a", id },
+		{ call: "moreReview", className: given.hydrology, ticket: 1 },
+	]);
+	assert.equal(asked.workspace.toast, undefined);
+	assert.equal(asked.workspace.review.session?.phase, "writing");
+
+	const undone = run(graded.workspace, { kind: "undo" }, next);
+	assert.deepEqual(undone.requests, [{ call: "moreReview", className: given.hydrology, ticket: 1 }]);
+	const checking = run(reviewing(3), answerCard).workspace;
+	const beside: Target[] = [{ kind: "file", className: given.cellBiology, id: "d-52b7", filename: "cell-structure.pdf" }, { kind: "chat", className: given.hydrology, conversation: 1 }];
+	const undisturbed = [checking, run(removed, { kind: "expired", id }).workspace, ...beside.map((target) => run(checking, { kind: "remove", target }).workspace)];
+	for (const before of undisturbed) {
+		assert.deepEqual(run(before, gradedNow).requests, [{ call: "moreReview", className: given.hydrology, ticket: 1 }], "the next question is written ahead, as before");
+	}
+});
+
 test("a file opens on its first page in the source panel, clamped to its page count (brief: covers open the source panel)", () => {
 	const opened = run(inHydrology, { kind: "open-file", id: "d-1c0a", page: 99 });
 	assert.deepEqual(opened.requests, [{ call: "readPage", className: given.hydrology, fileId: "d-1c0a", page: 12 }]);

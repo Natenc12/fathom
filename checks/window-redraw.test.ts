@@ -641,6 +641,25 @@ test("a file deleted just before the window closes is deleted, though its Undo w
 	}),
 );
 
+test("a question asked while a deleted file still has its Undo on screen deletes the file first, and the notice goes away", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openFiles(page);
+		await page.evaluate("(() => { globalThis.sent = []; for (const call of ['deleteFile', 'ask']) { const real = tutor[call]; tutor[call] = (...given) => { sent.push([call, given[0], given[1]]); return call === 'ask' ? real(...given) : Promise.resolve({ shown: 'done' }); }; } })()");
+		await page.evaluate(`(() => { const e = ${q(".file-card")}; const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10 })); })()`);
+		await page.waitFor(byText(".popup .menu-item", "Delete"));
+		await page.click(byText(".popup .menu-item", "Delete"));
+		await page.waitFor(q(".toast-undo"));
+		await page.click(q("[role=tab][aria-label=Ask]"));
+		await page.click(q("textarea[name=question]"));
+		await page.type("What is base flow?");
+		assert.deepEqual(await page.evaluate("sent"), [], "the delete waits while its Undo is on screen");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor("sent.length > 1");
+		assert.deepEqual(await page.evaluate("sent"), [["deleteFile", "Hydrology", "d-hyd-0"], ["ask", "Hydrology", "What is base flow?"]]);
+		assert.equal(await page.evaluate<boolean>(`${q(".toast")} === null`), true, "the notice is still on screen");
+	}),
+);
+
 test("Stop adding keeps its place while files finish, so a Stop held across a file's end stops the import (goal: a Stop press always stops the import)", { skip }, async (t: TestContext) => {
 	await withWindow(t, "set=big", async (page) => {
 		await startImport(page);
