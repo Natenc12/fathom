@@ -129,6 +129,13 @@ it needs and draws what comes back.
   Map's topic panel has no Close, so it never hides the class list. Instead, a topic's row in a
   narrow list drops its progress bar, then its pages, so its name can be read.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
+- **Every class has a shape and colour of its own.** They stand in front of its name in the class
+  list and in Move to, and above it on a new chat; its card on Home has the colour. Five shapes and
+  five colours make 25 pairs, so the first 25 classes all look different. A class takes the pair of
+  its place in the class list, which is in order of name, so making, renaming or deleting a class can
+  change the pair of others. `classNumber` alone says which number a class has. The shapes mean
+  nothing and are hidden from screen readers, which read the name. (`desktop/renderer/workspace.ts`,
+  `desktop/renderer/view.ts`)
 - **Only the window's own files are served.** The app's own list of served files decides what the
   page can load, and a test pins that every module loaded at run time is on it.
   (`desktop/main-page.ts`, `desktop/served-paths.test.ts`)

@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf } from "./prose.ts";
 import type { Block } from "./prose.ts";
@@ -123,18 +123,28 @@ function listed(heading: string, items: string[]): Child {
 	return items.length > 0 && h("div", { class: "listed" }, h("p", {}, heading), h("ul", {}, ...items.map((item) => h("li", {}, item))));
 }
 
-const classColours = ["#4a6fa5", "#2f6f68", "#7a5cc4"] as const;
+const classColours = ["blue", "green", "violet", "orange", "pink"] as const;
 
-function colourOf(name: string): string {
-	let hash = 2166136261;
-	for (const letter of name) {
-		hash = Math.imul(hash ^ (letter.codePointAt(0) ?? 0), 16777619) >>> 0;
-	}
-	return classColours[hash % classColours.length] ?? classColours[0];
+const classShapes = [
+	h("path", { d: "M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" }),
+	h("path", { d: "M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41l-7.59-7.59a2.41 2.41 0 0 0-3.41 0Z" }),
+	h("path", { d: "M13.73 4a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" }),
+	h("circle", { cx: "12", cy: "12", r: "9.5" }),
+	h("rect", { x: "3", y: "3", width: "18", height: "18", rx: "3" }),
+] as const;
+
+function colourOf(now: Workspace, name: string): string {
+	const number = classNumber(now, name);
+	const round = Math.floor(number / classShapes.length);
+	return `var(--class-${classColours[(number + round) % classColours.length] ?? classColours[0]})`;
 }
 
-function swatch(name: string): Node {
-	return h("span", { class: "swatch", style: `--swatch: ${colourOf(name)}`, "aria-hidden": "true" });
+function swatch(now: Workspace, name: string, size = 16): Node {
+	return h(
+		"svg",
+		{ class: "swatch", viewBox: "0 0 24 24", width: String(size), height: String(size), style: `--swatch: ${colourOf(now, name)}`, "aria-hidden": "true" },
+		classShapes[classNumber(now, name) % classShapes.length] ?? classShapes[0],
+	);
 }
 
 function moreButton(label: string, target: Target): Node {
@@ -176,7 +186,7 @@ function classTree(now: Workspace, name: string): Node {
 		{ kind: "fold", className: name },
 		{ class: "class-toggle", "aria-expanded": String(open), ...(name === now.chosen ? { "data-chosen": "true" } : {}) },
 		icon("chevron", 14, open ? { "data-enter": `chevron-${name}` } : {}),
-		swatch(name),
+		swatch(now, name),
 		h("span", { class: "label" }, name),
 		chats.length > 0 && h("small", { class: "count", "aria-hidden": "true" }, String(chats.length)),
 	);
@@ -184,7 +194,7 @@ function classTree(now: Workspace, name: string): Node {
 		h(
 			"div",
 			{ class: "class-row" },
-			renaming ? h("div", { class: "class-toggle editing" }, swatch(name), renameField(`Rename ${name}`, name, now.renaming?.refused)) : toggle,
+			renaming ? h("div", { class: "class-toggle editing" }, swatch(now, name), renameField(`Rename ${name}`, name, now.renaming?.refused)) : toggle,
 			!renaming && moreButton(`More for ${name}`, target),
 			iconButton("plus", `New chat in ${name}`, { kind: "fresh", className: name }, { class: "icon-button small add", ...held }),
 		),
@@ -1042,7 +1052,7 @@ function conversation(now: Workspace, className: string): Node {
 					h(
 						"div",
 						{ class: "empty" },
-						h("span", { class: "empty-mark classed", style: `--swatch: ${colourOf(className)}`, "aria-hidden": "true" }),
+						swatch(now, className, 28),
 						h("h2", noFiles(now, className) ? { tabindex: "-1" } : {}, className),
 						...filesFirst(now, className),
 					),
@@ -1719,7 +1729,7 @@ function classCard(now: Workspace, name: string): Node {
 	const share = pages === 0 ? 0 : Math.round((used / pages) * 100);
 	const due = dueIn(now.review, name);
 	const target: Target = { kind: "class", name };
-	const colour = colourOf(name);
+	const colour = colourOf(now, name);
 	return keyed(`card-${name}`, withBehaviour(
 		h(
 			"li",
@@ -2020,7 +2030,7 @@ function menuItems(now: Workspace, menu: NonNullable<Workspace["menu"]>): Node[]
 		const others = classNamed(now).filter((name) => name !== target.className);
 		return [
 			h("p", { class: "menu-title" }, "Move to"),
-			...others.map((name, at) => press(name, { kind: "move-chat", className: target.className, conversation: target.conversation, to: name }, { class: "menu-item", role: "menuitem", title: name, ...(at === 0 ? { "data-autofocus": "true" } : {}) }, swatch(name), h("span", { class: "label" }, name))),
+			...others.map((name, at) => press(name, { kind: "move-chat", className: target.className, conversation: target.conversation, to: name }, { class: "menu-item", role: "menuitem", title: name, ...(at === 0 ? { "data-autofocus": "true" } : {}) }, swatch(now, name), h("span", { class: "label" }, name))),
 		];
 	}
 	switch (target.kind) {
