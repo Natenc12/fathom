@@ -6,6 +6,7 @@ import type { Message, Request, Workspace } from "./workspace.ts";
 interface PageEvent {
 	readonly target?: unknown;
 	readonly key?: string;
+	readonly detail?: number;
 	readonly shiftKey?: boolean;
 	readonly metaKey?: boolean;
 	readonly ctrlKey?: boolean;
@@ -314,7 +315,8 @@ function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
 	const form = (): Around => formOf.get(made) ?? { submit: () => undefined, drag: { current: undefined } };
 	if (node.click !== undefined || node.clickAt !== undefined) {
 		listen(made, "click", (now, event) => {
-			if (now.click !== undefined && (now.attrs["data-self-click"] !== "true" || event.target === made)) {
+			const endsDoubleClick = now.attrs["data-one-click"] === "true" && (event.detail ?? 0) > 1;
+			if (now.click !== undefined && !endsDoubleClick && (now.attrs["data-self-click"] !== "true" || event.target === made)) {
 				dispatch(now.click);
 			}
 			if (now.clickAt !== undefined) {

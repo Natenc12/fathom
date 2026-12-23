@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, namingInSidebar, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, namingInSidebar, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf } from "./prose.ts";
 import type { Block } from "./prose.ts";
@@ -61,7 +61,6 @@ function withBehaviour(node: Node, behaviour: Pick<Node, "click" | "clickAt" | "
 }
 
 const icons = {
-	chevron: "M6.5 5 9.5 8l-3 3",
 	down: "M5 6.5 8 9.5l3-3",
 	go: "M6 3l5 5-5 5",
 	search: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9zM10.5 10.5l3 3",
@@ -172,85 +171,78 @@ function renamingChat(now: Workspace, className: string, conversation: number): 
 	return target?.kind === "chat" && target.className === className && target.conversation === conversation;
 }
 
-function classTree(now: Workspace, name: string): Node {
+function nameLabel(name: string): Node {
+	return h("span", { class: "label", title: name }, name);
+}
+
+function firstAsked(now: Workspace, className: string): string | undefined {
+	const begun = talkOf(now, className).replies[0]?.reply.question ?? now.guides[className]?.question;
+	return begun ?? [now.asking, now.failedAsk].find((each) => each?.className === className)?.question;
+}
+
+function classRow(now: Workspace, name: string, hasChats: boolean): Node {
+	const here = name === now.chosen;
+	const asking = askingIn(now, name);
 	const open = now.expanded[name] === true;
-	const chats = chatsOf(now, name);
-	const opened = talkOf(now, name).conversation;
-	const unsaved = name === now.chosen && opened === null;
-	const view = now.lists[name]?.view;
-	const held = askingIn(now, name) ? { disabled: "" } : {};
+	const due = here ? 0 : dueIn(now.review, name);
 	const target: Target = { kind: "class", name };
 	const renaming = now.renaming?.target.kind === "class" && now.renaming.target.name === name;
-	const toggle = press(
-		name,
-		{ kind: "fold", className: name },
-		{ class: "class-toggle", "aria-expanded": String(open), ...(name === now.chosen ? { "data-chosen": "true" } : {}) },
-		icon("chevron", 14, open ? { "data-enter": `chevron-${name}` } : {}),
-		swatch(now, name),
-		h("span", { class: "label" }, name),
-		chats.length > 0 && h("small", { class: "count", "aria-hidden": "true" }, String(chats.length)),
-	);
-	const row = withBehaviour(
-		h(
-			"div",
-			{ class: "class-row" },
-			renaming ? h("div", { class: "class-toggle editing" }, swatch(now, name), renameField(`Rename ${name}`, name, now.renaming?.refused)) : toggle,
-			!renaming && moreButton(`More for ${name}`, target),
-			iconButton("plus", `New chat in ${name}`, { kind: "fresh", className: name }, { class: "icon-button small add", ...held }),
-		),
-		{
-			menu: ({ x, y }) => ({ kind: "menu", target, x, y }),
-			drops: (dragged) => (dragged.className === name ? undefined : { kind: "move-chat", className: dragged.className, conversation: dragged.conversation, to: name }),
-		},
-	);
+	const goes: Message = !here ? { kind: "pick", className: name } : asking ? { kind: "tab", tab: "ask" } : { kind: "fresh", className: name };
+	const parts = renaming
+		? [h("div", { class: "class-toggle editing" }, swatch(now, name), renameField(`Rename ${name}`, name, now.renaming?.refused))]
+		: [
+				press(name, goes, { class: "class-toggle", "data-one-click": "true", ...(here ? { "aria-current": "true" } : {}), ...(due > 0 ? { "aria-label": `${name}, ${String(due)} due` } : {}) }, swatch(now, name), nameLabel(name)),
+				hasChats && withBehaviour(h("button", { type: "button", class: "class-fold", "aria-expanded": String(open), "aria-label": `${open ? "Hide" : "Show"} chats in ${name}` }, icon("down", 14)), { click: { kind: "fold", className: name } }),
+				due > 0 && h("small", { class: "due", "aria-hidden": "true" }, `${String(due)} due`),
+				moreButton(`More for ${name}`, target),
+				iconButton("compose", `New chat in ${name}`, { kind: "fresh", className: name }, { class: "icon-button add", ...(asking ? { disabled: "" } : {}) }),
+			];
+	return withBehaviour(h("div", { class: "class-row" }, ...parts), {
+		menu: ({ x, y }) => ({ kind: "menu", target, x, y }),
+		drops: (dragged) => (dragged.className === name ? undefined : { kind: "move-chat", className: dragged.className, conversation: dragged.conversation, to: name }),
+	});
+}
+
+function classTree(now: Workspace, name: string): Node {
+	const here = name === now.chosen;
+	const open = now.expanded[name] === true;
+	const chats = chatsOf(now, name);
+	const view = now.lists[name]?.view;
+	const { conversation } = talkOf(now, name);
+	const notListed = chats.some((chat) => chat.number === conversation) ? undefined : firstAsked(now, name);
+	const chatOpen = here && now.tab === "ask";
+	const item = (key: string, current: boolean, attrs: Readonly<Record<string, string>>, ...children: Child[]): Node => keyed(key, h("li", { class: "chat-item", ...attrs, ...(open || current ? {} : { inert: "" }) }, ...children));
+	const marked = (current: boolean): Readonly<Record<string, string>> => (current ? { "aria-current": "page" } : {});
 	const chatRow = (chat: { number: number; firstQuestion: string; title: string | null }): Node => {
 		const label = chatName(chat);
-		const chatTarget: Target = { kind: "chat", className: name, conversation: chat.number };
-		const dragged: Dragged = { className: name, conversation: chat.number };
-		return withBehaviour(
-			h(
-				"li",
-				{ class: "chat-item", draggable: "true" },
-				renamingChat(now, name, chat.number)
-					? h("div", { class: "chat-row editing" }, renameField(`Rename ${label}`, label, undefined))
-					: press(
-							label,
-							{ kind: "chat", className: name, conversation: chat.number },
-							{
-								class: "chat-row",
-								"aria-label": `Chat: ${label}`,
-								...(name === now.chosen && chat.number === opened ? { "aria-current": "page" } : {}),
-								...held,
-							},
-							h("span", { class: "label" }, label),
-						),
-				!renamingChat(now, name, chat.number) && moreButton(`More for ${label}`, chatTarget),
-			),
-			{ menu: ({ x, y }) => ({ kind: "menu", target: chatTarget, x, y }), drag: dragged },
-		);
+		const current = chatOpen && chat.number === conversation;
+		const target: Target = { kind: "chat", className: name, conversation: chat.number };
+		const parts = renamingChat(now, name, chat.number)
+			? [h("div", { class: "chat-row editing" }, renameField(`Rename ${label}`, label, undefined))]
+			: [
+					press(label, { kind: "chat", className: name, conversation: chat.number }, { class: "chat-row", "data-one-click": "true", "aria-label": `Chat: ${label}`, ...marked(current), ...(askingIn(now, name) ? { disabled: "" } : {}) }, nameLabel(label)),
+					moreButton(`More for ${label}`, target),
+				];
+		return withBehaviour(item(`chat-${String(chat.number)}`, current, { draggable: "true" }, ...parts), {
+			menu: ({ x, y }) => ({ kind: "menu", target, x, y }),
+			drag: { className: name, conversation: chat.number },
+		});
 	};
-	return keyed(`class-${name}`, h(
-		"li",
-		{ class: "class", "data-open": String(open) },
-		row,
+	const rows = [
+		notListed !== undefined &&
+			item("not-listed", chatOpen, {}, press(notListed, here ? { kind: "tab", tab: "ask" } : { kind: "pick", className: name }, { class: "draft-row", "aria-label": `Chat: ${notListed}`, ...marked(chatOpen) }, nameLabel(notListed))),
+		...chats.map(chatRow),
+	].filter((row) => row !== false);
+	return keyed(
+		`class-${name}`,
 		h(
-			"div",
-			{ class: "fold", "aria-hidden": String(!open), ...(open ? { "data-enter": `fold-${name}` } : { inert: "" }) },
-			h(
-				"div",
-				{ class: "fold-inner" },
-				(unsaved || chats.length > 0) &&
-					h(
-						"ul",
-						{ class: "chats" },
-						unsaved && h("li", {}, press(chatTitle(now, name), { kind: "tab", tab: "ask" }, { class: "draft-row", "aria-label": `Chat: ${chatTitle(now, name)}`, "aria-current": "page" }, h("span", { class: "label" }, chatTitle(now, name)))),
-						...chats.map(chatRow),
-					),
-				open && view?.shown === "conversations" && chats.length === 0 && h("p", { class: "quiet" }, "No saved chats yet"),
-				open && view !== undefined && view.shown !== "conversations" && status("trouble", view.message),
-			),
+			"li",
+			{ class: "class", "data-open": String(open), ...(here ? { "data-chosen": "true" } : {}) },
+			classRow(now, name, rows.length > 0),
+			rows.length > 0 && h("ul", { class: "chats" }, ...rows),
+			(open || here) && view !== undefined && view.shown !== "conversations" && status("trouble", view.message),
 		),
-	));
+	);
 }
 
 function makeForm(now: Workspace): Node {
@@ -268,6 +260,10 @@ function makeForm(now: Workspace): Node {
 	);
 }
 
+function joined(): Node {
+	return h("div", { class: "joined", "aria-hidden": "true" });
+}
+
 function sidebar(now: Workspace): Node {
 	const { classes, chosen } = now;
 	const names = classNamed(now);
@@ -275,12 +271,12 @@ function sidebar(now: Workspace): Node {
 		"aside",
 		{ class: "sidebar", id: "side", "aria-label": "Sidebar" },
 		h("div", { class: "titlebar" }),
-		press("Search or ask", { kind: "search", open: true }, { class: "search", "aria-label": "Search or ask", "data-tip": "Search or ask  ⌘K" }, icon("search", 14), h("span", { class: "label" }, "Search or ask"), h("kbd", {}, "⌘K")),
-		press("Home", { kind: "home" }, { class: "nav-row", ...(chosen === undefined ? { "aria-current": "page" } : {}) }, icon("home", 16), h("span", { class: "label" }, "Home")),
-		h("div", { class: "section-head" }, h("span", {}, "Classes"), iconButton("plus", "New class", { kind: "making", open: true }, { class: "icon-button small" })),
+		press("Search", { kind: "search", open: true }, { class: "search" }, icon("search"), h("span", { class: "label" }, "Search")),
+		h("div", { class: "home-place" }, chosen === undefined && joined(), press("Home", { kind: "home" }, { class: "nav-row", ...(chosen === undefined ? { "aria-current": "page" } : {}) }, icon("home"), h("span", { class: "label" }, "Home"))),
+		h("div", { class: "section-head" }, h("span", {}, "Classes"), iconButton("plus", "New class", { kind: "making", open: true })),
 		now.making && makeForm(now),
 		classes === undefined && status("working", "Opening your library…"),
-		h("nav", { class: "tree", "aria-label": "Classes" }, h("ul", {}, ...names.map((name) => classTree(now, name)))),
+		h("div", { class: "tree-place" }, chosen !== undefined && joined(), h("nav", { class: "tree", "aria-label": "Classes" }, h("ul", {}, ...names.map((name) => classTree(now, name))))),
 		claudeFoot(now),
 	);
 }

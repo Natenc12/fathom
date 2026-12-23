@@ -191,6 +191,17 @@ it needs and draws what comes back.
   change the pair of others. `classNumber` alone says which number a class has. The shapes mean
   nothing and are hidden from screen readers, which read the name. (`desktop/renderer/workspace.ts`,
   `desktop/renderer/view.ts`)
+- **What is open lies on one panel that runs into the page.** Home, or the class you are in with its
+  chats, has the page's colour, and nothing else in the sidebar has. A class's panel is drawn behind
+  the list and tied to the class's place in it, so it moves as the list scrolls or folds, and a
+  scroll bar that takes room does not cut it off from the page. A class's name opens the class with
+  the chat last open there. The name of the class you are in goes to its new chat page, or to the
+  question on its way there. A double click on a class or a chat counts as one click, because the
+  first click changes what lies under the second. Only the arrow after the name folds: it never
+  changes the page, a class without chats has none, and in a folded class the open chat stays in the
+  list. A row with an arrow always keeps room for its buttons, so the arrow does not move when the
+  pointer comes to it. A new chat gets its row with its first question. (`desktop/renderer/view.ts`,
+  `desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **Only the window's own files are served.** The app's own list of served files decides what the
   page can load, and a test pins that every module loaded at run time is on it.
   (`desktop/main-page.ts`, `desktop/served-paths.test.ts`)

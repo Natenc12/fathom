@@ -542,6 +542,32 @@ function toCellBiology(from: Workspace): Workspace {
 	return run(from, both, { kind: "pick", className: given.cellBiology }, { kind: "tab", tab: "review" }).workspace;
 }
 
+test("sidebar (approved design): a class you are not in shows how many questions are due, also in its spoken name, and nothing when none are or when you are in it", () => {
+	const due = (now: Workspace): unknown[] => withClass(view(now), "class").map((each) => [only(withClass(each, "class-toggle")).attrs["aria-label"], ...withClass(each, "due").map((small) => [texts(small), small.attrs["aria-hidden"]])]);
+	const home = run(loaded, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 0 }, { ...cellBiology, due: 6 }] } } }).workspace;
+	assert.deepEqual(due(home), [[undefined], [undefined], [`${given.cellBiology}, 6 due`, ["6 due", "true"]]]);
+	assert.deepEqual(due(run(home, { kind: "pick", className: given.cellBiology }).workspace), [[undefined], [undefined], [undefined]]);
+});
+
+test("sidebar (approved design): the count is right after a review left halfway, also when the grade or a newly written question arrives once another class is open", () => {
+	const dueRow = (now: Workspace): string[] => withClass(view(now), "due").map(texts);
+	const counted: Request[] = [{ call: "reviewOverview" }];
+	const asked = run(toCellBiology(onReview.workspace), { kind: "review", message: { kind: "begin", className: given.cellBiology } }).workspace;
+	const begun = run(asked, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.cellBiology, cards: [first], total: 2, trouble: null } } });
+	assert.deepEqual(begun.requests, counted, "the first question may have just been written, and is due");
+	const checking = run(begun.workspace, { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+	const grade: Message = { kind: "review", message: { kind: "graded", ticket: 1, view: result(first, "remembered", 3) } };
+	const leave: Message = { kind: "pick", className: given.hydrology };
+	for (const order of [[grade, leave], [leave, grade]]) {
+		const left = run(checking, ...order);
+		assert.deepEqual(left.requests.filter((each) => each.call === "reviewOverview"), counted);
+		assert.deepEqual(dueRow(left.workspace), ["2 due"]);
+		assert.deepEqual(dueRow(run(left.workspace, overview(hydrology, { ...cellBiology, due: 1 })).workspace), ["1 due"]);
+		const written = run(left.workspace, { kind: "review", message: { kind: "more", ticket: 1, view: { shown: "more", className: given.cellBiology, card: second, trouble: null } } });
+		assert.deepEqual(written.requests, counted);
+	}
+});
+
 test("Start review in a second class starts it while the first class's questions are still being written, and the first class's late reply is dropped", () => {
 	const writing = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology } }).workspace;
 	const there = toCellBiology(writing);
