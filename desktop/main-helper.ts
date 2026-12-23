@@ -70,7 +70,7 @@ export const unfinished =
 
 export const claudeSignedOut = "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.";
 
-const usualGraces = { beforeTerm: 3000, beforeKill: 2000 };
+const usualGraces = { forPacking: 60_000, beforeTerm: 3000, beforeKill: 2000 };
 
 interface Reply {
 	ok: boolean;
@@ -770,10 +770,15 @@ export function stopOnceWindowsClose(app: Quitting, stop: () => Promise<unknown>
 	});
 }
 
-const pauseForOthers = (): Promise<void> =>
+const pauseFor = (milliseconds: number): Promise<void> =>
 	new Promise((resolve) => {
-		setTimeout(resolve, 50);
+		setTimeout(resolve, milliseconds).unref();
 	});
+
+const pauseForOthers = (): Promise<void> => pauseFor(50);
+
+const waitBeforePacking = 5000;
+const answeredBesideTheRest = "status";
 
 export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
@@ -844,11 +849,27 @@ export class LibraryCalls {
 	}
 
 	async deleteClass(className: string): Promise<DoneView> {
-		return doneView(await this.#helper.request({ op: "delete-class", class: className }));
+		return this.#deleted(await this.#helper.request({ op: "delete-class", class: className }));
 	}
 
 	async deleteFile(className: string, fileId: string): Promise<DoneView> {
-		return doneView(await this.#helper.request({ op: "delete-file", class: className, file: fileId }));
+		return this.#deleted(await this.#helper.request({ op: "delete-file", class: className, file: fileId }));
+	}
+
+	#deleted(outcome: Outcome): DoneView {
+		const view = doneView(outcome);
+		if (view.shown === "done") {
+			void this.#giveSpaceBack();
+		}
+		return view;
+	}
+
+	async #giveSpaceBack(): Promise<void> {
+		let result: Record<string, unknown> | undefined;
+		do {
+			await pauseFor(waitBeforePacking);
+			result = answered(await this.#helper.request({ op: "pack" }));
+		} while (result !== undefined && result["remaining"] !== 0);
 	}
 
 	async renameFile(className: string, fileId: string, name: string): Promise<RenamedView> {
@@ -985,9 +1006,15 @@ export interface HelperCommand {
 	env: Readonly<Record<string, string | undefined>>;
 }
 
+interface Waiting {
+	op: unknown;
+	outcome: Promise<Outcome>;
+	settle: (outcome: Outcome) => void;
+}
+
 export class Helper {
 	readonly #child: ChildProcessWithoutNullStreams;
-	readonly #pending = new Map<number, (outcome: Outcome) => void>();
+	readonly #pending = new Map<number, Waiting>();
 	readonly #progress = new Map<number, (progress: Progress) => void>();
 	readonly #exited: Promise<void>;
 	readonly #graces: typeof usualGraces;
@@ -1017,7 +1044,7 @@ export class Helper {
 				}
 				const message = this.#answered ? stoppedWorking : couldNotStart;
 				this.#stoppedBecause = message;
-				for (const settle of this.#pending.values()) {
+				for (const { settle } of this.#pending.values()) {
 					settle({ stopped: message });
 				}
 				this.#pending.clear();
@@ -1042,21 +1069,22 @@ export class Helper {
 			return Promise.resolve({ stopped: this.#stoppedBecause });
 		}
 		const id = this.#nextId++;
-		return new Promise((resolve) => {
-			this.#pending.set(id, resolve);
-			if (onProgress !== undefined) {
-				this.#progress.set(id, onProgress);
-			}
-			this.#child.stdin.write(`${JSON.stringify({ ...fields, id })}\n`);
-			onSent?.(id);
-		});
+		const { promise: outcome, resolve: settle } = Promise.withResolvers<Outcome>();
+		this.#pending.set(id, { op: fields["op"], outcome, settle });
+		if (onProgress !== undefined) {
+			this.#progress.set(id, onProgress);
+		}
+		this.#child.stdin.write(`${JSON.stringify({ ...fields, id })}\n`);
+		onSent?.(id);
+		return outcome;
 	}
 
 	async stop(): Promise<void> {
 		this.#stopping = true;
 		if (this.#stoppedBecause === undefined) {
 			this.#child.stdin.end();
-			await this.#exitsWithin(this.#graces.beforeTerm);
+			await this.#packed();
+			await Promise.race([this.#exited, pauseFor(this.#graces.beforeTerm)]);
 		}
 		await this.#endHelperAndWhatItStarted();
 		await this.#exited;
@@ -1067,14 +1095,11 @@ export class Helper {
 		return this.#groupEnded;
 	}
 
-	#exitsWithin(milliseconds: number): Promise<void> {
-		return new Promise((resolve) => {
-			const timer = setTimeout(resolve, milliseconds);
-			void this.#exited.then(() => {
-				clearTimeout(timer);
-				resolve();
-			});
-		});
+	async #packed(): Promise<void> {
+		const oldest = [...this.#pending.values()].find((each) => each.op !== answeredBesideTheRest);
+		if (oldest?.op === "pack") {
+			await Promise.race([oldest.outcome, pauseFor(this.#graces.forPacking)]);
+		}
 	}
 
 	#received(line: string): void {
@@ -1088,8 +1113,8 @@ export class Helper {
 			return;
 		}
 		this.#progress.delete(parsed.id);
-		const settle = this.#pending.get(parsed.id);
+		const waiting = this.#pending.get(parsed.id);
 		this.#pending.delete(parsed.id);
-		settle?.({ reply: parsed.reply });
+		waiting?.settle({ reply: parsed.reply });
 	}
 }

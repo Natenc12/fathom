@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
@@ -88,6 +88,8 @@ class ConversationTitleError(LibraryError):
 
 
 TITLE_LIMIT = 120
+PACK_FROM_BYTES = 50_000_000
+PACK_FROM_SHARE = 0.1
 _CHECKED_ANSWERS = {
     "grounded": GrounderState.GROUNDED.value,
     "partial": GrounderState.PARTIAL.value,
@@ -375,6 +377,8 @@ _PASSING_CODES = (
     sqlite3.SQLITE_READONLY,
     sqlite3.SQLITE_FULL,
 )
+
+_NOT_NOW_CODES = (sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_BUSY)
 
 
 def _library_error(failure: str, exc: sqlite3.Error) -> LibraryError:
@@ -1003,6 +1007,29 @@ class Library:
             )
             if cursor.rowcount == 0:
                 raise UnknownDocumentError("That document is not in this class; refresh the list.")
+
+    def pack(self, stop: Callable[[], bool]) -> bool:
+        failure = "The library file was not packed"
+        with self._reading(failure):
+            empty, pages, page_size = (
+                self._connection.execute(f"PRAGMA {name}").fetchone()[0]
+                for name in ("freelist_count", "page_count", "page_size")
+            )
+        if empty * page_size < PACK_FROM_BYTES or empty < pages * PACK_FROM_SHARE:
+            return True
+        if shutil.disk_usage(self.path.parent).free < 2 * (pages - empty) * page_size:
+            raise LibraryUnavailableError(f"{failure}: the disk does not have enough free space.")
+        try:
+            with closing(sqlite3.connect(self.path, timeout=0, isolation_level=None)) as connection:
+                connection.execute("PRAGMA fullfsync = ON")
+                connection.execute("PRAGMA cache_size = -64000")
+                connection.set_progress_handler(stop, 1)
+                connection.execute("VACUUM")
+        except sqlite3.Error as exc:
+            if getattr(exc, "sqlite_errorcode", 0) & 0xFF in _NOT_NOW_CODES:
+                return False
+            raise _library_error(failure, exc) from exc
+        return True
 
     def passage(self, class_id: str, passage_id: str) -> Passage:
         with self._reading("The passage could not be read"):

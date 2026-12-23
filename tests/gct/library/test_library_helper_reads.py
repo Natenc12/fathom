@@ -16,6 +16,7 @@ import logging
 import queue
 import sqlite3
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -26,7 +27,8 @@ from reportlab.pdfgen import canvas
 
 from gct.grounder.answer import GrounderState
 from gct.ingest import pictures as drawing
-from gct.library import Library, LibraryError, cli, helper, importer, pictures
+from gct.ingest.parse import ParsedUnit
+from gct.library import Library, LibraryError, cli, helper, importer, pictures, store
 from gct.library.helper import READS, Helper, _Reply, _Request
 from gct.library.store import Exchange, SavedCitation
 from gct.providers.base import Generation, Message
@@ -46,6 +48,7 @@ READS_GO_AHEAD_OF = (
     "guide",
     "check-answer",
     "pictures",
+    "pack",
     "review-start",
     "review-more",
     "review-check",
@@ -481,6 +484,116 @@ def test_only_one_thread_opens_the_library_until_the_first_request_has_upgraded_
     assert [(each["id"], each["ok"]) for each in served.rest()] == [(op, True) for op in sent]
     assert len(opened_by) == 2
     assert len(set(opened_by)) == 1
+
+
+@pytest.fixture
+def emptied(course: Course, monkeypatch: pytest.MonkeyPatch) -> Course:
+    """The course after a delete that left most of its file empty, worth packing at any size."""
+    monkeypatch.setattr(store, "PACK_FROM_BYTES", 1)
+    with Library(course.path) as library:
+        old = library.create_class("Old")
+        text = [ParsedUnit(text=PAGES[0], file="old.pdf", page_or_slide=1)]
+        library.save_document(old.id, "old.pdf", b"%PDF-1.7 " + bytes(3_000_000), 1, text)
+        library.delete_class(old.id)
+    assert course.path.stat().st_size > 3_000_000
+    return course
+
+
+def test_a_pack_asked_for_after_a_delete_gives_the_space_back_and_says_none_is_left(
+    emptied: Course, serve: Callable[..., Served]
+):
+    served = serve()
+    served.send("pack")
+    packed = served.next()
+
+    assert (packed["ok"], packed["result"]) == (True, {"remaining": 0})
+    assert emptied.path.stat().st_size < 1_000_000
+
+
+@pytest.mark.parametrize(
+    ("behind", "fields", "remaining"),
+    [
+        ("rename-class", {"name": "Water"}, 1),
+        ("ask", {"question": "What feeds base flow?"}, 1),
+        ("pictures", {}, 0),
+        ("list", {}, 0),
+    ],
+)
+def test_a_pack_that_comes_up_with_the_person_waiting_behind_it_is_put_off(
+    behind: str,
+    fields: dict[str, object],
+    remaining: int,
+    emptied: Course,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Drawing the next pages can wait for a pack, and the list was answered during the import."""
+    served = serve()
+    held = hold(monkeypatch, "import")
+    served.send("import")
+    assert held.started.wait(WAIT)
+    served.send("pack")
+    served.send(behind, **HYDROLOGY, **fields)
+    served.send("stop-import", target="nothing")
+    before = [served.next() for _ in range(2 if behind == "list" else 1)]
+    size = emptied.path.stat().st_size
+    held.release.set()
+    replies = [*before, *(served.next() for _ in range(4 - len(before)))]
+
+    assert {str(each["id"]) for each in replies} == {"import", "pack", behind, "stop-import"}
+    assert all(each["ok"] for each in replies)
+    [packed] = [each["result"] for each in replies if each["id"] == "pack"]
+    assert packed == {"remaining": remaining}
+    assert (emptied.path.stat().st_size < size) is (remaining == 0)
+
+
+def pack_until_stopped(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    started = threading.Event()
+
+    def pack(self: Library, stop: Callable[[], bool]) -> bool:
+        assert not stop()
+        started.set()
+        give_up = time.monotonic() + WAIT
+        while not stop():
+            assert time.monotonic() < give_up
+            time.sleep(0.001)
+        return False
+
+    monkeypatch.setattr(Library, "pack", pack)
+    return started
+
+
+@pytest.mark.parametrize(("op", "fields"), [("map", {}), ("rename-class", {"name": "Water"})])
+def test_a_pack_already_running_stops_for_whatever_the_person_does_next(
+    op: str,
+    fields: dict[str, object],
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    served = serve()
+    started = pack_until_stopped(monkeypatch)
+    served.send("pack")
+    assert started.wait(WAIT)
+    reading = hold(monkeypatch, "map")
+    served.send(op, **HYDROLOGY, **fields)
+    packed = served.next()
+    reading.release.set()
+    [done] = served.rest()
+
+    assert (packed["id"], packed["result"]) == ("pack", {"remaining": 1})
+    assert (done["id"], done["ok"]) == (op, True)
+
+
+def test_quitting_stops_a_pack_that_is_running(
+    serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    """The app gives the helper three seconds to finish before it is ended."""
+    served = serve()
+    started = pack_until_stopped(monkeypatch)
+    served.send("pack")
+    assert started.wait(WAIT)
+
+    assert [(each["id"], each["result"]) for each in served.rest()] == [("pack", {"remaining": 1})]
 
 
 @pytest.fixture

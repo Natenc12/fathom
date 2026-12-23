@@ -40,6 +40,20 @@ shape.
 - **The file name is stored once, on the document.** Stored passages carry no file name; search reads it from the document. The name travels with each search result and with each saved citation, so a citation shown on screen needs no extra lookup.
 - **A document is either fully there or not there.** Its record, pages and passages are written in one
   transaction, so a partial import never shows up in search.
+- **A large delete gives its space back.** SQLite keeps the pages a delete empties inside the file
+  and fills them again later, so the file never shrinks by itself. After a class or file is deleted
+  in the window, the library is packed (`VACUUM`) if its empty pages come to at least 50 MB and a
+  tenth of the file. Less than 50 MB is little to a Mac, and the next files fill it. A pack rewrites
+  everything that is kept, so the tenth keeps a large library from being rewritten for a little
+  space, while one class out of several still counts. Every empty page counts, whichever delete left
+  it. The [helper](helper-and-terminal.md) picks the moment.
+- **A pack that fails leaves the library as it was.** It needs spare disk space of up to twice what is
+  kept, for a few seconds, and does not start without it. SQLite notes the old pages in a journal
+  beside the library before it writes over them. If the pack fails, or the app or the Mac stops half
+  way, the old file is put back from that journal, at once or when the library is next opened. The
+  journal is flushed to the disk itself first (`fullfsync`, which only macOS has), with a 64 MB page
+  cache so that there are few of these flushes. A pack that fails is not shown, because the delete
+  has already been saved.
 - **Made-up practice is saved under its own label.** A saved answer's label is Grounded, Partial,
   Refusal, Integrity flagged or Made up. A practice problem Claude made up is saved as Made up,
   never as a cited answer, and a trigger on the file refuses any citation on a Made up answer. The
@@ -75,6 +89,7 @@ shape.
 - Tests: `tests/gct/library/test_library_open.py`, `tests/gct/library/test_library_upgrade.py`,
   `tests/gct/library/test_library_writes.py`, `tests/gct/library/test_library_rules.py`,
   `tests/gct/library/test_library_classes.py`, `tests/gct/library/test_library_documents.py`,
+  `tests/gct/library/test_library_pack.py`,
   `tests/gct/library/test_library_document_failures.py`, `tests/gct/library/test_library_organise.py`,
   `tests/gct/library/test_library_slides.py`,
   `tests/gct/library/test_library_examples.py` (the made-up label and its upgrade).

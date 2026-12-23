@@ -30,6 +30,13 @@ Two front doors to the same library code.
 - The review overview takes its turn on the first worker instead, without holding up later lookups.
   Closing a review asks for it once, perhaps while Claude is still writing the next question. That
   question is due today, so the counts have to come after it.
+- Packing the library file after a large delete takes its turn on the first worker too, so it never
+  runs while Claude answers or files are being added. It is put off if anything the person asked for
+  is waiting when its turn comes, or arrives while SQLite gathers what is kept. Writing that back
+  over the file cannot be stopped, and is about three quarters of the time: whatever is sent then,
+  lookups included, waits for it to end. A pack that meets another program using the library is put
+  off as well. Quitting is treated like something the person asked for. The Terminal command deletes
+  nothing, so it never packs.
 - Two operations never wait: stopping an import, and the status, which has its own worker because
   its Claude sign-in check can take up to 20 seconds. The status and the lookups on the second
   worker leave out the quieting of the PDF reader's log that the first worker runs inside: that log
