@@ -136,7 +136,7 @@ flowchart TD
     L[("Library file<br/>~/tutor.sqlite3 by default<br/>classes, files, passages, conversations, review")]
     U["Upgrade copy<br/>kept beside the library before any upgrade"]
     M["Search model folder<br/>~/Library/Application Support/Fathom/models"]
-    A["Window position, and a question<br/>still waiting for its answer<br/>in the app's own data folder"]
+    A["Window position and class list width,<br/>and a question<br/>still waiting for its answer<br/>in the app's own data folder"]
   end
   C["Claude, when the Claude link is used"]
   L -->|"the question and chosen passages, plus earlier turns, hints or a typed answer, or one passage for a review question"| C

@@ -28,6 +28,8 @@ function standIn(seen: Seen[]): TutorBridge {
 		openInPreview: answer("openInPreview"),
 		look: answer("look"),
 		setLook: answer("setLook"),
+		frame: answer("frame"),
+		setFrame: answer("setFrame"),
 		listClasses: answer("listClasses"),
 		addClass: answer("addClass"),
 		chooseFiles: (...args: unknown[]) => {
@@ -229,6 +231,11 @@ test("a question that has no answer yet reaches the bridge with nothing coming b
 	performOne({ call: "keptQuestion" }, (message) => messages.push(message), { ...standIn([]), keptQuestion: () => Promise.resolve({ ...question, files: [] }) }, clipboard, immediate);
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(messages, [{ kind: "kept", question }]);
+});
+
+test("the sidebar's width reaches the bridge once it is let go, with nothing coming back", async () => {
+	const frame = { sidebar: 300 };
+	assert.deepEqual(await perform({ call: "setFrame", frame }), { seen: [{ method: "setFrame", args: [frame] }], messages: [] });
 });
 
 test("guide me (brief): a guide request reaches the bridge with its move and earlier steps, and its reply comes back as a guided step", async () => {

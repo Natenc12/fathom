@@ -9,6 +9,7 @@ import type {
 	ClassesView,
 	ConversationsView,
 	ConversationView,
+	Frame,
 	GuideView,
 	Heard,
 	DoneView,
@@ -82,6 +83,8 @@ const cancelSignIn: Channels["cancelSignIn"] = "tutor:cancel-sign-in";
 const command: Channels["command"] = "tutor:command";
 const look: Channels["look"] = "tutor:look";
 const setLook: Channels["setLook"] = "tutor:set-look";
+const frame: Channels["frame"] = "tutor:frame";
+const setFrame: Channels["setFrame"] = "tutor:set-frame";
 const startListening: Channels["startListening"] = "tutor:start-listening";
 const stopListening: Channels["stopListening"] = "tutor:stop-listening";
 const heard: Channels["heard"] = "tutor:heard";
@@ -101,6 +104,8 @@ const bridge: TutorBridge = {
 	},
 	look: () => ipcRenderer.invoke(look) as Promise<LookView>,
 	setLook: (choice: LookChoice) => ipcRenderer.invoke(setLook, choice) as Promise<LookView>,
+	frame: () => ipcRenderer.invoke(frame) as Promise<Frame>,
+	setFrame: (chosen) => ipcRenderer.invoke(setFrame, chosen) as Promise<void>,
 	listClasses: () => ipcRenderer.invoke(listClasses) as Promise<ClassesView>,
 	addClass: (name) => ipcRenderer.invoke(addClass, name) as Promise<AddClassView>,
 	chooseFiles: () => ipcRenderer.invoke(chooseFiles) as Promise<string[]>,

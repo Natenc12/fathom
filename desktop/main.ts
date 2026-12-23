@@ -10,7 +10,7 @@ import { ClaudeSignIn } from "./main-sign-in.ts";
 import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
 import { menuTemplate, contextTemplate } from "./menu.ts";
 import { channels } from "./preload-bridge.ts";
-import { fallback, readLook, readState, savedAfterStill, smallest, writeLook, writeState, type WindowState } from "./window-state.ts";
+import { fallback, readFrame, readLook, readState, savedAfterStill, smallest, writeFrame, writeLook, writeState, type WindowState } from "./window-state.ts";
 
 const repositoryRoot = path.dirname(import.meta.dirname);
 
@@ -40,6 +40,10 @@ const appearance: Appearance = {
 		nativeTheme.themeSource = choice;
 		writeLook(app.getPath("userData"), choice === "system" ? undefined : choice);
 		return appearance.look();
+	},
+	frame: () => readFrame(app.getPath("userData")),
+	setFrame: (frame) => {
+		writeFrame(app.getPath("userData"), frame);
 	},
 };
 

@@ -1,7 +1,9 @@
 import type { TutorBridge } from "./contract.ts";
+import { firstFrame } from "./frame.ts";
 import { mount } from "./mount.ts";
 import { performOne } from "./perform.ts";
 import type { PageRoot, Send } from "./mount.ts";
+import { opening } from "./workspace.ts";
 import type { Message } from "./workspace.ts";
 
 interface Box {
@@ -61,10 +63,11 @@ const perform: Send = (requests, reply) => {
 };
 
 const root = document.getElementById("app");
+const frame = await tutor.frame().catch(() => firstFrame);
 
 if (root !== null) {
 	keepScrollBarRoomOnThePage();
-	const dispatch = mount(root, perform, undefined, { pathsOf: (files) => tutor.pathsOfDropped(files) });
+	const dispatch = mount(root, perform, undefined, { pathsOf: (files) => tutor.pathsOfDropped(files) }, { ...opening, frame });
 	dispatch(clockNow());
 	setInterval(() => {
 		dispatch(clockNow());

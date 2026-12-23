@@ -60,6 +60,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "looked", view });
 			});
 			return;
+		case "setFrame":
+			void tutor.setFrame(request.frame);
+			return;
 		case "startListening":
 			void tutor.startListening().catch(() => {
 				reply({ kind: "heard", heard: { heard: "unavailable", message: "Voice input could not start. Try again, or type your question." } });

@@ -311,6 +311,10 @@ export interface LookView {
 	shown: Look;
 }
 
+export interface Frame {
+	sidebar: number;
+}
+
 export type ClaudeView =
 	| { state: "ready"; email: string | null; plan: string | null }
 	| { state: "signed-out" }
@@ -359,6 +363,8 @@ export interface TutorBridge {
 	onCommand: (listener: (command: string) => void) => void;
 	look: () => Promise<LookView>;
 	setLook: (choice: LookChoice) => Promise<LookView>;
+	frame: () => Promise<Frame>;
+	setFrame: (frame: Frame) => Promise<void>;
 	listClasses: () => Promise<ClassesView>;
 	addClass: (name: string) => Promise<AddClassView>;
 	chooseFiles: () => Promise<string[]>;

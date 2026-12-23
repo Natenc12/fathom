@@ -16,6 +16,7 @@ import type {
 	GuideView,
 	Heard,
 	DoneView,
+	Frame,
 	ImportProgress,
 	ImportStep,
 	ImportView,
@@ -42,6 +43,7 @@ import type {
 	Trouble,
 	Unit,
 } from "./contract.ts";
+import { firstFrame, withinLimits } from "./frame.ts";
 import { rank } from "./palette.ts";
 import { busy, noReview, updateReview, withoutFile } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
@@ -115,6 +117,7 @@ export type Request =
 	| { call: "openInPreview"; className: string; passageId: string; page: number }
 	| { call: "look" }
 	| { call: "setLook"; choice: LookChoice }
+	| { call: "setFrame"; frame: Frame }
 	| { call: "stopImport" }
 	| { call: "readClock" }
 	| { call: "hold"; id: number; ms: number }
@@ -137,6 +140,8 @@ export type Message =
 	| { kind: "chat"; className: string; conversation: number }
 	| { kind: "tab"; tab: Tab }
 	| { kind: "sidebar" }
+	| { kind: "resize"; width: number }
+	| { kind: "resized" }
 	| { kind: "making"; open: boolean }
 	| { kind: "make"; name: string }
 	| { kind: "add" }
@@ -331,6 +336,7 @@ export interface Workspace {
 	chosen: string | undefined;
 	tab: Tab;
 	sidebar: boolean;
+	frame: Frame;
 	expanded: Readonly<Record<string, boolean>>;
 	making: boolean;
 	palette: Palette | undefined;
@@ -391,6 +397,7 @@ export const opening: Workspace = {
 	chosen: undefined,
 	tab: "ask",
 	sidebar: true,
+	frame: firstFrame,
 	expanded: {},
 	making: false,
 	palette: undefined,
@@ -1756,6 +1763,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			return chosen === undefined ? { workspace: now } : reader(now, chosen, -1, message.citation, now.tab);
 		case "sidebar":
 			return { workspace: { ...now, sidebar: !now.sidebar } };
+		case "resize":
+			return { workspace: { ...now, frame: { sidebar: withinLimits(message.width) } } };
+		case "resized":
+			return { workspace: now, requests: [{ call: "setFrame", frame: now.frame }] };
 		case "making":
 			return { workspace: { ...now, making: message.open, palette: undefined, menu: undefined, refusedName: undefined, sidebar: message.open ? true : now.sidebar } };
 		case "make": {

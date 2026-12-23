@@ -4,6 +4,7 @@ import type { ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { mount, placePreview } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
+import { opening } from "./workspace.ts";
 import type { Message, Request } from "./workspace.ts";
 
 class FakeText {
@@ -112,7 +113,7 @@ class FakeElement {
 				const found = this.attributes.get(named[1]);
 				return named[2] === undefined ? found !== undefined : found === named[2];
 			}
-			return text === this.tagName.toLowerCase();
+			return text.startsWith(".") ? (this.attributes.get("class") ?? "").split(" ").includes(text.slice(1)) : text === this.tagName.toLowerCase();
 		});
 	}
 
@@ -154,13 +155,13 @@ class FakeDocument {
 	}
 }
 
-function started(macIsDark = false): { dispatch: (message: Message) => void; root: FakeElement; timers: { ms: number; run: () => void }[]; sent: Request[] } {
+function started(macIsDark = false, start = opening): { dispatch: (message: Message) => void; root: FakeElement; timers: { ms: number; run: () => void }[]; sent: Request[] } {
 	const document = new FakeDocument();
 	document.defaultView = { matchMedia: () => ({ matches: macIsDark, addEventListener: (_type, listener) => document.macChanges.push(listener) }) };
 	const root = new FakeElement(document, "div");
 	const timers: { ms: number; run: () => void }[] = [];
 	const sent: Request[] = [];
-	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests), { later: (ms, run) => timers.push({ ms, run }) });
+	const dispatch = mount(root as unknown as PageRoot, (requests) => sent.push(...requests), { later: (ms, run) => timers.push({ ms, run }) }, undefined, start);
 	dispatch({ kind: "classes", view: given.library });
 	dispatch({ kind: "pick", className: given.hydrology });
 	return { dispatch, root, timers, sent };
@@ -251,6 +252,68 @@ test("motion (brief): closing the source panel slides on a click and does not on
 	const before = keyboard.root.ownerDocument.slides;
 	keyboard.dispatch({ kind: "command", command: "back" });
 	assert.equal(keyboard.root.ownerDocument.slides, before);
+});
+
+function dragging(start = opening): { open: ReturnType<typeof started>; edge: FakeElement; shown: () => string | null; room: { most: number } } {
+	const open = started(false, start);
+	const app = open.root.querySelector(".app") ?? assert.fail("nothing is drawn");
+	const edge = open.root.querySelector(".drag-edge") ?? assert.fail("the class list has no edge to drag");
+	const room = { most: 1000 };
+	const shown = (): string | null => app.getAttribute("style");
+	const list = open.root.querySelector(".sidebar") ?? assert.fail("there is no class list");
+	Object.assign(edge, { closest: () => app });
+	Object.assign(list, { getBoundingClientRect: () => ({ width: Math.min(room.most, Number(/--sidebar-width: (\d+)/.exec(shown() ?? "")?.[1])) }) });
+	return { open, edge, shown, room };
+}
+
+test("the class list's edge follows the pointer, an answer that arrives in the middle leaves the width alone, and letting go saves it once", () => {
+	const { open, edge, shown } = dragging();
+	const saved = (): Request[] => open.sent.filter((request) => request.call === "setFrame");
+	edge.fire("pointermove", { clientX: 900 });
+	assert.equal(shown(), "--sidebar-width: 264px", "a pointer that only passes over moves nothing");
+	edge.fire("pointerdown", { clientX: 266 });
+	edge.fire("pointermove", { clientX: 290 });
+	edge.fire("pointermove", { clientX: 326 });
+	assert.equal(shown(), "--sidebar-width: 324px");
+	open.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	assert.equal(shown(), "--sidebar-width: 324px");
+	edge.fire("pointermove", { clientX: 316 });
+	assert.equal(shown(), "--sidebar-width: 314px");
+	assert.deepEqual(saved(), []);
+	edge.fire("lostpointercapture");
+	assert.deepEqual(saved(), [{ call: "setFrame", frame: { sidebar: 314 } }]);
+	assert.equal(edge.getAttribute("aria-valuenow"), "314");
+	edge.fire("pointermove", { clientX: 900 });
+	edge.fire("pointerdown", { clientX: 316 });
+	edge.fire("lostpointercapture");
+	assert.equal(saved().length, 1, "a press without a move saves nothing");
+	assert.equal(shown(), "--sidebar-width: 314px");
+});
+
+test("an edge the window has no room to move keeps the width that was chosen, and one it can move part of the way keeps what is shown", () => {
+	const { open, edge, shown, room } = dragging({ ...opening, frame: { sidebar: 340 } });
+	assert.equal(shown(), "--sidebar-width: 340px", "the first thing drawn has the width that was saved");
+	room.most = 240;
+	edge.fire("keydown", { key: "ArrowRight" });
+	assert.equal(shown(), "--sidebar-width: 340px");
+	room.most = 246;
+	edge.fire("pointerdown", { clientX: 246 });
+	room.most = 270;
+	edge.fire("pointermove", { clientX: 330 });
+	edge.fire("lostpointercapture");
+	assert.equal(shown(), "--sidebar-width: 270px");
+	edge.fire("keydown", { key: "ArrowLeft" });
+	assert.deepEqual(open.sent.at(-1), { call: "setFrame", frame: { sidebar: 260 } });
+});
+
+test("a class list hidden by its shortcut in the middle of a drag keeps the width it was dragged to", () => {
+	const { open, edge, shown, room } = dragging();
+	edge.fire("pointerdown", { clientX: 266 });
+	edge.fire("pointermove", { clientX: 302 });
+	room.most = 0;
+	edge.fire("lostpointercapture");
+	assert.equal(shown(), "--sidebar-width: 300px");
+	assert.deepEqual(open.sent.at(-1), { call: "setFrame", frame: { sidebar: 300 } });
 });
 
 function rect(left: number, right: number, top: number, bottom: number): Rect {
