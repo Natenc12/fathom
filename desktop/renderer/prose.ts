@@ -1,0 +1,172 @@
+export type Block = { kind: "text"; text: string } | { kind: "code"; text: string } | { kind: "list"; items: Item[] };
+
+export interface Item {
+	number: number | undefined;
+	blocks: Block[];
+}
+
+interface Line {
+	text: string;
+	code?: string;
+	afterOpenCode?: boolean;
+}
+
+interface Marked {
+	number: number | undefined;
+	lines: Line[];
+	next: number;
+}
+
+const marker = /^\s*(?:[-*]|(\d{1,3})\.)[ \t]+/;
+const fenceOpens = /^(\s*(?:(?:[-*]|\d{1,3}\.)[ \t]+)?)(`{3,})([^`]*)$/;
+const fence = /^\s*(`{3,})/;
+const fenceCloses = /^\s*`{3,}($|[\s[(.,;:)][^`]*$)/;
+const language = /^\s*[\w+#.-]+(?=\s*$|\s*\[\d)/;
+const word = /\p{L}{3,}(?![\p{L}\d(])/u;
+const startsWithNumber = /^[^\p{L}]*\d/u;
+const endsWithColon = /:\**\s*(?:\[\d+\]\s*)*$/;
+const endsSentence = /(?:^|[.!?]["'”’)*]*)\s*(?:\[\d+\]\s*)*$/;
+const startsLikeATitle = /^\s*#*\s*(?:\d{1,3}\.[ \t]+)?[*"“]*\p{Lu}/u;
+
+function indentOf(text: string): number {
+	return text.search(/\S|$/);
+}
+
+function isBlank(line: Line): boolean {
+	return line.code === undefined && line.text.trim() === "";
+}
+
+function markOf(line: Line | undefined): RegExpExecArray | null {
+	return line === undefined || line.afterOpenCode === true ? null : marker.exec(line.text);
+}
+
+function numberOf(line: Line): number | undefined {
+	const number = markOf(line)?.[1];
+	return number === undefined ? undefined : Number(number);
+}
+
+function linesOf(text: string): Line[] {
+	const written = text.split("\n");
+	const lines: Line[] = [];
+	let afterOpenCode = false;
+	for (let at = 0; at < written.length; at++) {
+		const line = written[at] ?? "";
+		const [, before = "", ticks = "", named = ""] = fenceOpens.exec(line) ?? [];
+		const end = ticks === "" ? -1 : written.findIndex((each, later) => later > at && (fence.exec(each)?.[1] ?? "").length >= ticks.length);
+		const after = fenceCloses.exec(written[end] ?? "")?.[1];
+		if (after === undefined) {
+			lines.push({ text: line, afterOpenCode });
+			afterOpenCode ||= ticks !== "";
+			continue;
+		}
+		afterOpenCode = false;
+		const room = " ".repeat(before.length);
+		const inside = written.slice(at + 1, end);
+		const cut = Math.min(before.length, ...inside.filter((each) => each.trim() !== "").map(indentOf));
+		const code = inside.map((each) => each.slice(Math.min(cut, indentOf(each)))).join("\n");
+		const above = named.replace(language, "").trim();
+		lines.push(...(above === "" ? [{ text: before, code }] : [{ text: before + above }, { text: room, code }]), ...(after.trim() === "" ? [] : [{ text: room + after.trim() }]));
+		at = end;
+	}
+	return lines;
+}
+
+function markedAt(lines: Line[], at: number): Marked | undefined {
+	const first = lines[at];
+	const mark = markOf(first)?.[0];
+	if (first === undefined || mark === undefined) {
+		return undefined;
+	}
+	const outside = lines.findIndex((line, where) => where > at && !isBlank(line) && indentOf(line.text) <= indentOf(first.text));
+	const rest = lines.slice(at + 1, outside === -1 ? lines.length : outside);
+	const used = rest.findLastIndex((line) => !isBlank(line)) + 1;
+	return {
+		number: numberOf(first),
+		lines: [{ ...first, text: first.text.slice(mark.length) }, ...rest.slice(0, used).map((line) => ({ ...line, text: line.text.slice(Math.min(mark.length, indentOf(line.text))) }))],
+		next: at + 1 + used,
+	};
+}
+
+function runAt(lines: Line[], at: number): Marked[] {
+	const run: Marked[] = [];
+	let found = markedAt(lines, at);
+	while (found !== undefined) {
+		run.push(found);
+		const { number, next } = found;
+		const following = markedAt(lines, lines.findIndex((line, where) => where >= next && !isBlank(line)));
+		found = (following?.number === undefined) === (number === undefined) ? following : undefined;
+	}
+	return run;
+}
+
+function isList(run: Marked[], lines: Line[], at: number, inItem: boolean): boolean {
+	const [first] = run;
+	if (first === undefined) {
+		return false;
+	}
+	const { number, next } = first;
+	if (number !== undefined) {
+		const depth = indentOf(lines[at]?.text ?? "");
+		const isBeside = (line: Line): boolean => numberOf(line) !== undefined && indentOf(line.text) === depth;
+		const [before, after] = [lines.slice(0, at).findLast(isBeside), lines.slice(next).find(isBeside)].map((line) => line && numberOf(line));
+		return run.length > 1 || before === number - 1 || after === number + 1;
+	}
+	const nearest = lines.slice(0, at).findLastIndex((line) => !isBlank(line));
+	const above = lines[nearest]?.text ?? "";
+	const loneNumber = run.length === 1 && !inItem && startsWithNumber.test(first.lines[0]?.text ?? "");
+	if (endsWithColon.test(above)) {
+		return !loneNumber;
+	}
+	const hasFormula = above.includes("=");
+	const touches = at > 0 && nearest === at - 1;
+	const underItsItem = inItem && nearest === 0;
+	const underATitle = run.length > 1 && startsLikeATitle.test(above);
+	if (touches && (hasFormula || !(underItsItem || underATitle || endsSentence.test(above)))) {
+		return false;
+	}
+	if (run.length > 1 && !touches && !hasFormula) {
+		return true;
+	}
+	return !loneNumber && run.some((item) => item.lines.some((line) => line.code !== undefined || word.test(line.text)));
+}
+
+function blocksIn(lines: Line[], inItem: boolean): Block[] {
+	const blocks: Block[] = [];
+	let paragraph: string[] = [];
+	const endParagraph = (): void => {
+		if (paragraph.length > 0) {
+			blocks.push({ kind: "text", text: paragraph.join("\n") });
+		}
+		paragraph = [];
+	};
+	let at = 0;
+	let notListUntil = 0;
+	for (let line = lines[at]; line !== undefined; line = lines[at]) {
+		const run = at < notListUntil ? [] : runAt(lines, at);
+		if (isList(run, lines, at, inItem)) {
+			endParagraph();
+			blocks.push({ kind: "list", items: run.map((item) => ({ number: item.number, blocks: blocksIn(item.lines, true) })) });
+			at = run.at(-1)?.next ?? at + 1;
+			continue;
+		}
+		if (run[0]?.number === undefined) {
+			notListUntil = run.at(-1)?.next ?? notListUntil;
+		}
+		if (line.text.trim() !== "") {
+			paragraph.push(line.text);
+		}
+		if (line.code !== undefined || line.text.trim() === "") {
+			endParagraph();
+		}
+		if (line.code !== undefined) {
+			blocks.push({ kind: "code", text: line.code });
+		}
+		at++;
+	}
+	endParagraph();
+	return blocks;
+}
+
+export function blocksOf(text: string): Block[] {
+	return blocksIn(linesOf(text), false);
+}

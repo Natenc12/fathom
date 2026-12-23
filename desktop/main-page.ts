@@ -31,6 +31,7 @@ const pageFiles: Record<string, { file: string; type: string; typescript: boolea
 	"/perform.ts": { file: "renderer/perform.ts", type: "text/javascript", typescript: true },
 	"/review.ts": { file: "renderer/review.ts", type: "text/javascript", typescript: true },
 	"/pacing.ts": { file: "renderer/pacing.ts", type: "text/javascript", typescript: true },
+	"/prose.ts": { file: "renderer/prose.ts", type: "text/javascript", typescript: true },
 	"/palette.ts": { file: "renderer/palette.ts", type: "text/javascript", typescript: true },
 	"/suggest.ts": { file: "renderer/suggest.ts", type: "text/javascript", typescript: true },
 	"/style.css": { file: "renderer/style.css", type: "text/css", typescript: false },

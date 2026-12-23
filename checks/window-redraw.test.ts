@@ -1023,6 +1023,61 @@ test("code in a question and its answer keeps its lines and indentation", { skip
 	}),
 );
 
+test("code and lists in an answer (goal): in the smallest window long code scrolls sideways in its own box and stays there on a minute tick, nothing reaches past the conversation's column, a source preview in code is not cut off, and a screen reader is told of the code and the lists", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small",
+		async (page) => {
+			const code = 'for x in scores:\n    if x > 1 and x < 200 and x not in broken_gauges and x not in frozen_gauges:\n        total += x';
+			const answer = `${"The gauges are read once a day. ".repeat(12)}Add them in a loop [1]:\n\n\`\`\`python\n${code} [2]\n\`\`\`\n\n1. Read the gauges [1].\n   - Skip a broken one, and any gauge that was moved during the storm that week\n2. Add them up:\n   \`\`\`\n   ${"total + ".repeat(20)}1\n   \`\`\``;
+			await page.evaluate(`__harness.answer = ${JSON.stringify(answer)}`);
+			await openHydrology(page);
+			await page.click(q("textarea[name=question]"));
+			await page.type("What does this loop do?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".replies .answer .points"));
+			await page.waitFor(`${q(".replies .answer")}.getAnimations().every((each) => each.playState === 'finished')`);
+
+			const box = q(".answer .code code");
+			const sizes = await page.evaluate<{ inside: number; wide: number; past: string[] }>(`(() => {
+				const end = ${q(".column")}.getBoundingClientRect().right;
+				const drawn = [...document.querySelectorAll(".answer .text, .answer .code, .answer .points")];
+				return { inside: ${box}.scrollWidth, wide: ${box}.clientWidth, past: drawn.filter((each) => each.getBoundingClientRect().right > end).map((each) => each.textContent) };
+			})()`);
+			assert.ok(sizes.inside > sizes.wide, `the long line is cut to the box and scrolls: ${JSON.stringify(sizes)}`);
+			assert.deepEqual(sizes.past, []);
+			assert.match(await page.evaluate<string>(`getComputedStyle(${box}).fontFamily`), /^ui-monospace/);
+			assert.ok((await page.evaluate<string>(`${box}.innerText`)).startsWith(code));
+
+			await page.evaluate(`${box}.scrollLeft = 60`);
+			await page.tick();
+			assert.equal(await page.evaluate<number>(`${box}.scrollLeft`), 60);
+
+			for (const [edge, side] of [["start", "below"], ["end", "above"]] as const) {
+				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+				await page.waitFor(`getComputedStyle(${q(".code .preview")}).visibility === 'hidden'`);
+				await page.evaluate(`${q(".code .cite")}.scrollIntoView({ block: "${edge}", inline: "nearest" })`);
+				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await page.centreOf(q(".code .cite"))) });
+				await page.waitFor(`getComputedStyle(${q(".code .preview")}).visibility === 'visible'`);
+				await page.evaluate(`Promise.all(${q(".code .preview")}.getAnimations().map((each) => each.finished)).then(() => true)`);
+				const preview = await page.evaluate<{ below: number; above: number; offCentre: number; heldBy: string; roomInBox: number; font: string }>(`(() => {
+					const [chip, shown] = [${q(".code .cite-wrap")}, ${q(".code .preview")}];
+					const [c, p] = [chip.getBoundingClientRect(), shown.getBoundingClientRect()];
+					return { below: Math.round(p.top - c.bottom), above: Math.round(c.top - p.bottom), offCentre: Math.round(Math.abs(p.left + p.right - c.left - c.right) / 2 - Math.abs(parseFloat(shown.style.getPropertyValue("--nudge")))), heldBy: shown.offsetParent.tagName, roomInBox: ${box}.scrollHeight - ${box}.clientHeight, font: getComputedStyle(shown).fontFamily };
+				})()`);
+				assert.deepEqual({ gap: preview[side], offCentre: preview.offCentre, heldBy: preview.heldBy, roomInBox: preview.roomInBox }, { gap: 8, offCentre: 0, heldBy: "PRE", roomInBox: 0 }, `with room only ${side} it, the preview sits by its button, held by the code block and not by the part of it that scrolls`);
+				assert.doesNotMatch(preview.font, /monospace/);
+			}
+
+			await page.send("Accessibility.enable");
+			const tree = (await page.send("Accessibility.getFullAXTree")) as { nodes: { ignored: boolean; role?: { value: string }; name?: { value: string } }[] };
+			const told = tree.nodes.filter((each) => !each.ignored).map((each) => `${each.role?.value ?? ""} ${each.name?.value ?? ""}`.trim());
+			assert.deepEqual(told.filter((each) => /^(group Code|code|ListMarker .*)$/.test(each)).sort(), ["ListMarker 1.", "ListMarker 2.", "ListMarker •", "code", "code", "group Code", "group Code"]);
+		},
+		smallest,
+	),
+);
+
 test("Cmd-K opens the search field (the same command the native menu sends)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openChat(page, 3);

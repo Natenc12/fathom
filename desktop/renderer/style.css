@@ -872,6 +872,45 @@ kbd {
 	font-variant-numeric: tabular-nums;
 }
 
+.answer .points {
+	margin: 0 0 0.6em;
+	padding-left: 28px;
+	list-style: disc;
+}
+
+.answer ol.points {
+	list-style: decimal;
+	font-variant-numeric: tabular-nums;
+}
+
+.answer .points li + li {
+	margin-top: 0.25em;
+}
+
+.answer .points p:has(+ .points) {
+	margin-bottom: 0.25em;
+}
+
+.answer .points li > :is(p, .points):last-child {
+	margin-bottom: 0;
+}
+
+.answer .code {
+	position: relative;
+	margin: 0 0 0.6em;
+	border-radius: 8px;
+	background: var(--hv);
+	font: 400 13px/20px var(--mono);
+}
+
+.answer .code code {
+	display: block;
+	overflow-x: auto;
+	padding: 10px 14px;
+	border-radius: inherit;
+	font: inherit;
+}
+
 .answer .listed ul {
 	list-style: disc;
 	padding-left: 20px;
@@ -1058,6 +1097,25 @@ kbd {
 	visibility: visible;
 	transform: translate(calc(-50% + var(--nudge, 0px)), 0);
 	transition-delay: 0s;
+}
+
+/* A source button inside code sits in a box that scrolls sideways, which would cut its preview off. The preview is placed against the whole code block instead, at its button. */
+.code .cite-wrap {
+	position: static;
+	anchor-name: --cite;
+	anchor-scope: --cite;
+}
+
+.code .preview {
+	position-anchor: --cite;
+	left: anchor(center);
+	top: calc(anchor(bottom) + 8px);
+	font-family: var(--font);
+}
+
+.code .preview[data-side="above"] {
+	top: auto;
+	bottom: calc(anchor(top) + 8px);
 }
 
 .preview-where {
@@ -4143,9 +4201,14 @@ button.page-tile:hover {
 	margin: 0;
 }
 
-.worked-problem p + p,
-.worked-step p + p {
-	margin-top: 0.6em;
+.worked-problem p:not(:last-child),
+.worked-step p:not(:last-child) {
+	margin-bottom: 0.6em;
+}
+
+.worked-problem > :last-child,
+.worked-step > :last-child {
+	margin-bottom: 0;
 }
 
 .worked-top {

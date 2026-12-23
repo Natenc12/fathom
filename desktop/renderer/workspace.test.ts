@@ -775,6 +775,29 @@ test("answer paragraphs: an answer the helper sends in two paragraphs shows as t
 	]);
 });
 
+test("code and lists in an answer (goal): they are drawn as a named code block and real lists, a citation in an item, in code or on the closing ``` line is still a source button, scores[1] in code is not, and Copy gives the answer as written", () => {
+	const answer = "The loop [1]:\n\n```python\ntotal = scores[1]\nfor x in scores:\n    total += x [2]\n``` [1]\n\n2. Skip bad readings [2].\n   - broken gauge\n   - frozen gauge [1]\n3. Add the rest.";
+	const reply: SavedReply = { ...given.grounded, answer, plainBrackets: [1] };
+	const now = afterAnswers(reply);
+	const shown = view(now);
+	const block = only(withClass(shown, "code"));
+	assert.deepEqual([block.tag, block.attrs["role"], block.attrs["aria-label"]], ["pre", "group", "Code"]);
+	const code = only(nodes(block, (each) => each.tag === "code"));
+	assert.equal(readable(code), "total = scores[1]\nfor x in scores:\n    total += x2");
+	assert.deepEqual(cites(code).map((each) => each.attrs["aria-label"]), ["Source 2: groundwater-week-5.pptx, slide 7"]);
+
+	const [numbered, bullets] = withClass(shown, "points");
+	assert.ok(numbered && bullets);
+	assert.deepEqual([numbered.tag, bullets.tag], ["ol", "ul"]);
+	assert.deepEqual(numbered.children.map((each) => (typeof each === "string" ? each : [each.tag, each.attrs["value"]])), [["li", "2"], ["li", "3"]]);
+	assert.deepEqual(bullets.children.map(readable), ["broken gauge", "frozen gauge1"]);
+	assert.deepEqual(cites(numbered).map(texts), ["2", "1"]);
+	assert.deepEqual(withClass(shown, "text").map(readable), ["The loop1:", "1", "Skip bad readings2.", "broken gauge", "frozen gauge1", "Add the rest."]);
+
+	const [copy] = run(now, { kind: "copy", reply: 0 }).requests;
+	assert.ok(copy?.call === "copy" && copy.text.startsWith(`${answer}\n\nSources:`));
+});
+
 test("partial, refusal and unchecked states: a partly answered reply shows the window's Partly answered line in place of a heading (AS-06), a refusal uses the window's own words (AS-12), and an unchecked reply shows only a Not checked notice (the vision's trust principle)", () => {
 	const shown = view(afterAnswers(given.grounded, given.partial, given.refusal, given.flagged));
 	const [grounded, partly, refused, unchecked] = nodes(shown, (each) => each.tag === "article");
@@ -2015,6 +2038,25 @@ test("worked example: a bracketed number in a step's own words stays as written,
 	assert.ok(step);
 	assert.deepEqual(withClass(step, "text").map(readable), ["Start scores[1] from zero.", "So scores[1] is second.1"]);
 	assert.equal(cites(step).length, 1);
+});
+
+test("worked example and practice problem: code and lists in a problem, a step or the answer are drawn as in an answer, and a source number follows on its own line where the words end in code or a list", () => {
+	const steps = [
+		{ text: "Add them:\n```python\ntotal = 12 + 8\n```\nThat is 20.", citations: [1] },
+		{ text: "Divide:\n1. count them\n2. divide by 2", citations: [1] },
+	];
+	const problem = { text: "Two gauges read:\n- 12 mm upstream\n- 8 mm downstream", citations: [] };
+	const answer = { text: "```\nmean = 10\n```", citations: [1] };
+	const drawn = (node: Node | undefined): unknown[] => (node?.children ?? []).map((each) => (typeof each === "string" ? each : [each.tag, readable(each)]));
+	for (const kind of ["example", "practice"] as const) {
+		const now = run(afterAnswers({ ...given.solvedExample, example: { kind, problem, steps, answer } }), { kind: "reveal", reply: 0, all: true }).workspace;
+		const shown = view(now);
+		assert.deepEqual(drawn(only(withClass(shown, "worked-problem"))), [["p", "Two gauges read:"], ["ul", "12 mm upstream8 mm downstream"]], kind);
+		const [add, divide, last] = withClass(shown, "worked-step");
+		assert.deepEqual(drawn(add), [["p", "Add them:"], ["pre", "total = 12 + 8"], ["p", "That is 20.1"]], kind);
+		assert.deepEqual(drawn(divide), [["p", "Divide:"], ["ol", "count themdivide by 2"], ["p", "1"]], kind);
+		assert.deepEqual(drawn(last), [["span", "Answer: "], ["pre", "mean = 10"], ["p", "1"]], kind);
+	}
 });
 
 test("worked example (review): a right answer unlocks the example it was checked for even when the student has moved to another chat before it came back", () => {

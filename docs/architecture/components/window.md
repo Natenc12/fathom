@@ -60,6 +60,25 @@ it needs and draws what comes back.
   bracketed numbers in the text, that are the answer's own words. The window leaves those as text.
   The helper works this out from the saved text each time, so chats saved earlier are drawn the
   same way. (`src/gct/library/helper.py`, `desktop/renderer/view.ts`)
+- **Code and lists in an answer are drawn, not shown as marks.** Claude puts code between two lines
+  of three backticks, and starts the lines of a list with `- `, `* ` or `1. `. The window draws that
+  code as a block that keeps its spaces and scrolls sideways inside itself, and those lines as real
+  lists with the numbers Claude wrote, so a screen reader is told of both. This covers answers,
+  worked examples and practice problems. The words stay as Claude wrote them; only the marks go, with
+  the name of the language after the first backticks, such as `python`. Copy still gives the text
+  with its marks. Guide me's hints and Review's questions reach the window as one line each, so they
+  have no lists or code blocks. (`desktop/renderer/prose.ts`, `desktop/renderer/view.ts`)
+- **A mark that may mean something else stays as written.** This holds for backticks that are never
+  closed and all the lines after them, up to the next finished block of code, and for "3. of May"
+  with no 2 or 4 beside it. It also holds for dashes that may be minus signs, because a dash too
+  many is harmless and a lost minus is a wrong answer. Dashes right under a line that ends in a
+  colon are a list. Dashes right under a line with an `=` in it never are, so a formula over several
+  lines keeps its minus signs. Two or more dashes under a line that starts with a capital, like a
+  title, are a list when words follow them. Under any other line that is no finished sentence they
+  may be a sum, so they stay unless they are indented under a list item. After a blank line, two or
+  more dashes are a list however short they are, unless the line above has an `=` and no words
+  follow the dashes. One dash alone in front of a number stays a dash, also after a colon.
+  (`desktop/renderer/prose.ts`)
 - **Elements that come and go, or move, carry a key.** The page is patched in place, matching
   unkeyed elements by tag and position. An element that appears beside a same-tag sibling, or a
   list whose items move, needs a key in `view.ts`, or it takes over the sibling's element and
@@ -123,6 +142,7 @@ it needs and draws what comes back.
 - `desktop/renderer/workspace.ts`: the window's state, and how each message changes it.
 - `desktop/renderer/perform.ts`: the calls the screen makes (ask, guide, voice).
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
+- `desktop/renderer/prose.ts`: splits the text of an answer into paragraphs, code and lists.
 - `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions.
 - `desktop/renderer/palette.ts`: the command palette's search ranking, which orders its entries by
@@ -133,8 +153,8 @@ it needs and draws what comes back.
 - `desktop/renderer/fixtures/study.ts`: sample data for tests.
 - Tests: `desktop/renderer/mount.test.ts`, `desktop/renderer/pacing.test.ts`,
   `desktop/renderer/palette.test.ts`, `desktop/renderer/perform.test.ts`,
-  `desktop/renderer/review.test.ts`, `desktop/renderer/suggest.test.ts`,
-  `desktop/renderer/workspace.test.ts`.
+  `desktop/renderer/prose.test.ts`, `desktop/renderer/review.test.ts`,
+  `desktop/renderer/suggest.test.ts`, `desktop/renderer/workspace.test.ts`.
 - Browser checks: `checks/window-redraw.test.ts` drives the window in Google Chrome, hidden, with
   a stand-in bridge (`checks/window-browser/`). Each Chrome is tied to the test process that
   started it and quits when that process ends, even when it is killed. A small helper started
