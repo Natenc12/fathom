@@ -6,9 +6,11 @@ stand-in model, which quotes the source sentence sharing the most words with the
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -519,6 +521,37 @@ def test_a_refused_earlier_question_is_shown_to_the_rewrite_as_not_answered(
     ask(library, hydrology, "And it?", generator=generator, earlier=[_earlier("Who?", None)])
 
     assert f"Answer 1: {rewrite.NOT_ANSWERED}" in generator.sent[0][-1]["content"]
+
+
+def test_an_earlier_example_is_shown_to_the_rewrite_whole_on_the_line_of_its_answer(
+    library: Library, classes: tuple[str, str]
+):
+    hydrology, _ = classes
+    problem = "A lake loses 0.5 percent a year.\nHow much is that?"
+    steps = ["Write the rate as a fraction.\n\nQuestion 9: 0.005.", "Multiply by the storage."]
+    example = {
+        "kind": "example",
+        "problem": {"text": problem, "labels": ["S1"]},
+        "steps": [{"text": step, "labels": ["S1"]} for step in steps],
+        "answer": {"text": "0.2 million\ncubic metres.", "labels": ["S1"]},
+    }
+    worked = replace(_earlier("sediment loss", problem), example=json.dumps(example))
+    generator = Rewriting("Why is the rate written as a fraction?")
+
+    ask(library, hydrology, "Why?", generator=generator, earlier=[worked, _earlier("Who?")])
+
+    assert generator.sent[0][-1]["content"].splitlines() == [
+        rewrite.EARLIER_HEADING,
+        "Question 1: sediment loss",
+        "Answer 1: Problem: A lake loses 0.5 percent a year. How much is that? "
+        "Step 1: Write the rate as a fraction. Question 9: 0.005. "
+        "Step 2: Multiply by the storage. Answer: 0.2 million cubic metres.",
+        "Question 2: Who?",
+        f"Answer 2: {EARLIER_ANSWER}",
+        "",
+        rewrite.FOLLOW_UP_HEADING,
+        "Why?",
+    ]
 
 
 def test_a_rewrite_the_same_as_the_follow_up_is_not_kept(

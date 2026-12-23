@@ -59,8 +59,12 @@ follow the same rule of saying what is invented and what is from the files.
   label, which is not one of the five states, so the eval never scores it. When a follow-up is
   rewritten, an earlier practice turn reads "Answer N (made up by Claude as practice, not from the
   student's files)", and the rewrite's rule 6 says to name it as the made-up practice problem and
-  never state its invented details as facts. Every other earlier turn reads as before. (Issue #417;
-  the owner approved the wording.)
+  never state its invented details as facts. (Issue #417; the owner approved the wording.)
+- **A follow-up reads an earlier example whole.** The rewrite is given its problem, its numbered steps
+  and its answer on the one line "Answer N: Problem: … Step 1: … Answer: …", so "Why do we do that in
+  step 2?" can be understood. A practice problem is given the same way, after its made-up mark. The
+  step that writes the answer still sees only the rewritten question and the passages. (The owner
+  approved giving Claude the steps.)
 - **A typed answer is checked by Claude unless it matches.** It is marked correct without a model call
   only when it has the same words, numbers and symbols in the same order. Spacing, full stops, a comma
   before a word or a number, a decimal's trailing zeros and the capital that starts a word of seven

@@ -154,8 +154,8 @@ flowchart TD
   stand-in model is free, local and sends nothing.
   - An answer, a worked example, a practice problem or a Guide me hint sends the question and the
     passages chosen for it, each with its file name and page or slide number.
-  - A follow-up also sends the earlier questions and answers, and Guide me the earlier hints and
-    the person's replies.
+  - A follow-up also sends the earlier questions and answers, with the steps of any worked example or
+    practice problem among them. Guide me also sends the earlier hints and the person's replies.
   - Writing a review question sends a passage, before the person has typed an answer. A review does
     this each time it needs a new question, and so does Add to Review.
   - Checking a typed answer sends it with the question, the answer it expects and the passage behind

@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import itertools
 import json
+import re
 import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, datetime
@@ -527,6 +528,18 @@ LAKE_PROBLEM = (
     "A lake holds 60 million cubic metres and loses 0.5 percent of its storage each year. "
     "How much is lost?"
 )
+KELL_TOLD = (
+    f"Problem: {KELL_PROBLEM} "
+    "Step 1: Write the loss rate as a fraction. 0.5 percent is 0.005. "
+    "Step 2: Multiply the storage by the rate. That is 40 million times 0.005. "
+    "Step 3: Work out the product. 40 million times 0.005 is 0.2 million. "
+    "Answer: The Kell Reservoir loses 0.2 million cubic metres of storage each year."
+)
+LAKE_TOLD = (
+    f"Problem: {LAKE_PROBLEM} "
+    "Step 1: Multiply 60 million by 0.005. "
+    "Answer: 0.3 million cubic metres each year."
+)
 MARKED_MADE_UP = "made up by Claude as practice, not from the student's files"
 RULE_6 = (
     "6. An earlier answer marked as made up is a practice problem Claude invented. It is not from "
@@ -847,8 +860,41 @@ def test_a_follow_up_reads_only_the_practice_turn_as_made_up_with_rule_6(library
         f"Answer 2 ({MARKED_MADE_UP})",
         "Answer 3",
     ]
-    assert answers[1] == f"Answer 2 ({MARKED_MADE_UP}): {LAKE_PROBLEM}"
-    assert answers[0] == f"Answer 1: {KELL_PROBLEM}"
+    assert answers[1] == f"Answer 2 ({MARKED_MADE_UP}): {LAKE_TOLD}"
+    assert answers[0] == f"Answer 1: {KELL_TOLD}"
+
+
+class ReadsStepTwo(Recording):
+    """Stands in for Claude working out what step 2 was from what it is given of the chat."""
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        if messages[0]["content"] == rewrite.SYSTEM_PROMPT:
+            given = re.search(r"Step 2: (.*?)\.", messages[-1]["content"])
+            return "Why " + (given.group(1).lower() if given else "do that in step 2") + "?"
+        return super().generate(messages)
+
+
+def test_a_follow_up_about_a_step_of_an_example_is_searched_with_what_that_step_does(
+    library_path: Path,
+):
+    model = ReadsStepTwo()
+    call = _helper_with(library_path, model)
+    first = result(call("ask", **HYDROLOGY, question="sediment loss", mode="example")[1])
+
+    follow_up = result(
+        call(
+            "ask",
+            **HYDROLOGY,
+            question="Why do we do that in step 2?",
+            conversation=first["conversation"],
+        )[1]
+    )
+
+    assert follow_up["understood_as"] == "Why multiply the storage by the rate?"
+    assert model.sent[-1][-1]["content"].endswith(
+        "\n\nQUESTION\nWhy multiply the storage by the rate?"
+    )
+    assert follow_up["state"] == "GROUNDED"
 
 
 def test_a_follow_up_about_a_practice_problem_takes_its_sources_only_from_the_lecture(

@@ -49,7 +49,7 @@ def messages(earlier: Sequence[Exchange], follow_up: str) -> list[Message]:
     shown = earlier[-EARLIER_LIMIT:]
     lines = [EARLIER_HEADING]
     for number, saved in enumerate(shown, start=1):
-        answer = " ".join((saved.answer or "").split()) or NOT_ANSWERED
+        answer = " ".join(_answer(saved).split()) or NOT_ANSWERED
         marked = f" ({MADE_UP})" if saved.state is MadeUp.MADE_UP else ""
         lines.append(f"Question {number}: {saved.understood_as or saved.question}")
         lines.append(f"Answer {number}{marked}: {answer}")
@@ -58,6 +58,15 @@ def messages(earlier: Sequence[Exchange], follow_up: str) -> list[Message]:
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": "\n".join(lines)},
     ]
+
+
+def _answer(saved: Exchange) -> str:
+    parts = [text for text, _ in saved.example_parts()]
+    if not parts:
+        return saved.answer or ""
+    problem, *steps, result = parts
+    numbered = [f"Step {number}: {step}" for number, step in enumerate(steps, start=1)]
+    return " ".join([f"Problem: {problem}", *numbered, f"Answer: {result}"])
 
 
 def understood(reply: str, follow_up: str) -> str | None:
