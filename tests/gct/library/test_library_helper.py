@@ -1081,6 +1081,40 @@ def test_closing_the_helpers_input_ends_it_cleanly_and_leaves_the_library_sound(
     assert terminal(tmp_path / "helper.sqlite3", "list")[1] == (LISTED)
 
 
+def test_quitting_while_a_long_file_is_read_deletes_the_waiting_classes_before_its_last_page(
+    start, tmp_path: Path
+):
+    """The app ends the helper a few seconds after it says quit. Reading a PDF keeps Python busy,
+    and one delete beside it could take all of that time."""
+    names = [f"Class {number}" for number in range(8)]
+    pages = 500
+    book = canvas.Canvas(str(tmp_path / "book.pdf"))
+    for _ in range(pages):
+        for row in range(100):
+            book.drawString(72, 740 - row * 7, "water moves through clay")
+        book.showPage()
+    book.save()
+    helper = start()
+    for name in ("Hydrology", *names):
+        result(helper.request("add-class", name=name)[1])
+    helper.send("import", **HYDROLOGY, files=[str(tmp_path / "book.pdf")])
+    while json.loads(helper.lines.get(timeout=WAIT) or "{}")["step"] != "read":
+        pass
+    waiting = [helper.send("delete-class", **{"class": name}) for name in names]
+    helper.send("quit")
+
+    deleted, page = [], 0
+    while len(deleted) < len(waiting):
+        message = json.loads(helper.lines.get(timeout=WAIT) or "{}")
+        if message["type"] == "reply":
+            deleted.append((message["id"], message["ok"]))
+        elif message["step"] == "read":
+            page = message["number"]
+
+    assert deleted == [(number, True) for number in waiting]
+    assert page < pages
+
+
 def test_a_request_that_hits_an_unexpected_fault_is_answered_and_the_helper_keeps_going(
     course: tuple[Path, Path], tmp_path: Path, capsys
 ):
