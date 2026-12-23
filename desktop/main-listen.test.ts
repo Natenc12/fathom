@@ -135,6 +135,23 @@ for (const [when, wait] of [
 	});
 }
 
+for (const [which, onTerm, grace, lastWords] of [
+	["does not stop when asked is told to end, and its last words still come through", 'say({ event: "text", text: "Last words", final: true }); process.exit(0);', 1_000, ["Last words"]],
+	["will not end when told to is killed", "", 100, []],
+] as const) {
+	test(`voice input: a helper that ${which}`, { timeout: 20_000 }, async (t) => {
+		const helper = standIn(t, `process.on("SIGTERM", () => { ${onTerm} });\nsetTimeout(() => process.exit(0), 30_000);\nsay({ event: "listening" });`);
+		const heard: Heard[] = [];
+		const listening = new Listening(helper.how, (what) => heard.push(what), grace);
+
+		await listening.start();
+		await until(() => heard.length > 0);
+		await listening.stop();
+
+		assert.deepEqual(heard, [{ heard: "listening" }, ...lastWords.map((text) => ({ heard: "text", text, final: true }))]);
+	});
+}
+
 test("voice input (brief): when on-device recognition is unavailable the helper's plain reason reaches the window and nothing else follows", async (t) => {
 	const reason = "This Mac cannot recognize speech without sending audio to Apple, so voice input is off.";
 	const helper = standIn(t, `say({ event: "unavailable", why: "on-device", message: ${JSON.stringify(reason)} });\nprocess.exit(0);`);

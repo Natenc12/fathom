@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { endGroup } from "./main-process-group.ts";
 import type { SignInEnd } from "./preload-bridge.ts";
 
 export interface SignInCommand {
@@ -21,42 +22,6 @@ interface Running {
 	readonly ended: Promise<SignInEnd>;
 	readonly finish: (end: SignInEnd) => void;
 	timer: ReturnType<typeof setTimeout>;
-}
-
-function signalGroup(child: ChildProcess, signal: NodeJS.Signals): void {
-	if (child.pid === undefined) {
-		return;
-	}
-	try {
-		process.kill(-child.pid, signal);
-	} catch {
-		return;
-	}
-}
-
-function groupGone(child: ChildProcess): boolean {
-	if (child.pid === undefined) {
-		return true;
-	}
-	try {
-		process.kill(-child.pid, 0);
-		return false;
-	} catch (error) {
-		return error instanceof Error && "code" in error && error.code === "ESRCH";
-	}
-}
-
-function groupEnds(child: ChildProcess, within: number): Promise<boolean> {
-	const giveUp = Date.now() + within;
-	return new Promise((resolve) => {
-		const check = setInterval(() => {
-			const gone = groupGone(child);
-			if (gone || Date.now() >= giveUp) {
-				clearInterval(check);
-				resolve(gone);
-			}
-		}, 50);
-	});
 }
 
 export class ClaudeSignIn {
@@ -161,11 +126,7 @@ export class ClaudeSignIn {
 	}
 
 	async #kill(attempt: Attempt): Promise<void> {
-		signalGroup(attempt.child, "SIGTERM");
-		if (!(await groupEnds(attempt.child, graceBeforeKill))) {
-			signalGroup(attempt.child, "SIGKILL");
-			await groupEnds(attempt.child, graceBeforeKill);
-		}
+		await endGroup(attempt.child, graceBeforeKill);
 		await attempt.ended;
 	}
 }
