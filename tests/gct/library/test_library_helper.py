@@ -32,11 +32,11 @@ import gct.library.cli as cli
 import gct.library.helper as helper_module
 from gct.grounder.answer import GrounderState
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
-from gct.library import schema
+from gct.library import rewrite, schema
 from gct.library.helper import Helper, checked_claude_state
 from gct.library.store import Exchange, Library, LibraryClass, SavedCitation
 from gct.providers import active
-from gct.providers.base import Generation, Message
+from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.claude import (
     NOT_SIGNED_IN,
     WINDOW_NOT_SIGNED_IN,
@@ -45,6 +45,7 @@ from gct.providers.claude import (
     SignInState,
 )
 from gct.providers.standin import StandInGeneration
+from gct.search.combined import find
 from gct.search.passages import class_passages
 
 PDF_PAGES: list[str | None] = [
@@ -1512,6 +1513,152 @@ def test_a_guide_step_and_an_ask_limited_to_picked_files_search_only_those_files
         "ask", **HYDROLOGY, question="What is base flow?", conversation=None, files=["nope"]
     )[1]
     assert unknown["ok"] is False
+
+
+def test_guide_me_inside_a_chat_works_on_the_full_question_and_saves_nothing(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    """The owner's yes: after "What is base flow?", Guide me understands "How is it measured?"."""
+    pdf, _ = course
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+    result(helper.request("import", **HYDROLOGY, files=[str(pdf)])[1])
+    chat = result(helper.request("ask", **HYDROLOGY, question="What is base flow?")[1])
+
+    def guided(question: str, **fields: object) -> tuple[list[object], dict[str, object]]:
+        progress, reply = helper.request(
+            "guide", **HYDROLOGY, question=question, move="next", turns=[], **fields
+        )
+        return [each["stage"] for each in progress], result(reply)
+
+    stages, step = guided("How is it measured?", conversation=chat["conversation"])
+    assert stages == ["reading", "searching", "writing", "checking"]
+    assert step["understood_as"] == "How is base flow measured?"
+    assert (step["shown"], step["citations"][0]["page_or_slide"]) == ("hint", 2)  # type: ignore[index]
+
+    stages, alone = guided("How is it measured?")
+    assert stages == ["searching", "writing", "checking"]
+    assert (alone["shown"], alone["understood_as"]) == ("refusal", None)
+
+    _, uncovered = guided(
+        "Who sold it to the harbour towns in winter?", conversation=chat["conversation"]
+    )
+    full = "Who sold base flow to the harbour towns in winter?"
+    assert uncovered["shown"] == "refusal"
+    assert (uncovered["understood_as"], uncovered["gaps"]) == (full, [full])
+    with Library(tmp_path / "helper.sqlite3") as library:
+        [saved] = library.list_conversations(named(library, "Hydrology").id)
+    assert saved.questions == 1
+
+
+class Recording(StandInGeneration):
+    def __init__(self) -> None:
+        self.sent: list[list[Message]] = []
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        self.sent.append(list(messages))
+        return super().generate(messages)
+
+
+def test_guide_me_asks_claude_once_more_only_when_it_starts_inside_a_chat(
+    course: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    model = Recording()
+    request = in_process(cli._place(str(imported(course, tmp_path))), lambda: model)
+    chat = result(request("ask", **HYDROLOGY, question="What is base flow?"))
+    searched: list[str] = []
+
+    def recorded(library, class_id, question, **options):
+        searched.append(question)
+        return find(library, class_id, question, **options)
+
+    monkeypatch.setattr("gct.library.guided.find", recorded)
+    model.sent.clear()
+
+    def guided(question: str, *turns: dict[str, object], **fields: object) -> dict[str, object]:
+        asked = {"question": question, "move": "next", "turns": list(turns), **fields}
+        return result(request("guide", **HYDROLOGY, **asked))
+
+    first = guided("How is it measured?", conversation=chat["conversation"])
+    full = str(first["understood_as"])
+    said = {"hint": first["hint"], "question": first["question"], "said": "By a gauge"}
+    guided(full, said)
+    guided("What is base flow?")
+
+    rewrites = [sent[0]["content"] == rewrite.SYSTEM_PROMPT for sent in model.sent]
+    assert rewrites == [True, False, False, False]
+    assert "Question 1: What is base flow?" in model.sent[0][-1]["content"]
+    worked_on = [sent[-1]["content"].rpartition("\n\nQUESTION\n")[2] for sent in model.sent[1:]]
+    assert worked_on == searched == [full, full, "What is base flow?"]
+    assert full == "How is base flow measured?"
+
+
+def test_a_practice_problem_inside_a_chat_is_never_made_into_a_full_question_first(
+    course: tuple[Path, Path], tmp_path: Path
+):
+    model = Recording()
+    request = in_process(cli._place(str(imported(course, tmp_path))), lambda: model)
+    chat = result(request("ask", **HYDROLOGY, question="What is base flow?"))
+    model.sent.clear()
+
+    fields = {"question": "How is it measured?", "mode": "practice"}
+    practice = result(request("ask", **HYDROLOGY, **fields, conversation=chat["conversation"]))
+
+    assert practice["understood_as"] is None
+    [asked] = model.sent
+    assert asked[-1]["content"].endswith("\n\nTOPIC\nHow is it measured?")
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        Saying("How is base flow measured?\nHow is it measured in dry weather?"),
+        Failing(TransientGenerationError("The model is busy. Try again in a minute.")),
+        Failing(ClaudeNotSignedInError(NOT_SIGNED_IN)),
+    ],
+    ids=["two-lines", "busy", "signed-out"],
+)
+def test_a_guide_question_that_cannot_be_made_full_fails_in_an_asks_words_before_any_search(
+    course: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: Generation
+):
+    place = cli._place(str(imported(course, tmp_path)))
+    chat = result(in_process(place, StandInGeneration)("ask", **HYDROLOGY, question="Base flow?"))
+    fields = {**HYDROLOGY, "question": "How is it measured?", "conversation": chat["conversation"]}
+    searched: list[object] = []
+    monkeypatch.setattr("gct.library.guided.find", lambda *asked, **_: searched.append(asked))
+    request = in_process(place, lambda: model)
+
+    asked = request("ask", **fields)
+    guided = request("guide", **fields, move="next", turns=[])
+
+    assert (guided["ok"], guided["result"], searched) == (False, {}, [])
+    assert asked["error"] == f"ERROR: no answer.\n\n{guided['error']}"
+    assert guided.get("error_kind") == asked.get("error_kind")
+
+
+@pytest.mark.parametrize(
+    ("fields", "words"),
+    [
+        (
+            {"question": "How is it measured?", "conversation": 9},
+            "This chat is no longer in Hydrology.",
+        ),
+        ({"question": "???"}, "Type a question with words in it."),
+    ],
+    ids=["chat-gone", "no-words"],
+)
+def test_guide_me_refuses_what_an_ask_refuses_before_claude_is_asked(
+    course: tuple[Path, Path], tmp_path: Path, fields: dict[str, object], words: str
+):
+    model = Recording()
+    request = in_process(cli._place(str(imported(course, tmp_path))), lambda: model)
+
+    guided = request("guide", **HYDROLOGY, **fields, move="next", turns=[])
+
+    assert guided["ok"] is False
+    assert str(guided["error"]).startswith(words)
+    assert guided["error"] == request("ask", **HYDROLOGY, **fields)["error"]
+    assert model.sent == []
 
 
 def _shown_picks(helper: Running, number: int) -> list[list[str]]:

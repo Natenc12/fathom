@@ -773,7 +773,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				field.value = now.draft;
 				spokenOver = spacedForSpeech(now.draft);
 				grow(field);
-				if (message.kind === "asked") {
+				if (message.kind === "asked" || message.kind === "guided") {
 					root.querySelector(".replies > li:last-child .answer")?.scrollIntoView({ block: "nearest" });
 				}
 			}

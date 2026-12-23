@@ -2167,6 +2167,57 @@ test("Guide me: picking a choice sends it as the student's try with every earlie
 	assert.equal(withClass(view(explained.workspace), "guide-card").length, 0);
 });
 
+test("Guide me inside a chat (the owner's yes): the typed question goes with the chat once, and the full question then stands above the hints and goes with every later step and with Explain it to me", () => {
+	const inChat = run(afterAnswers(given.grounded), { kind: "mode", mode: "guide" }).workspace;
+	const full = "How is base flow measured?";
+	const askedIn = (step: { requests: Request[] }): unknown[] => step.requests.map((request) => (request.call === "guide" ? [request.question, request.turns.length, request.conversation] : request));
+
+	const step = ask(inChat, "How is it measured?");
+	assert.deepEqual(step.requests, [{ call: "guide", className: given.hydrology, question: "How is it measured?", move: "next", turns: [], conversation: 4 }]);
+	assert.deepEqual(questions(view(step.workspace)), ["What is base flow?", "How is it measured?"]);
+
+	const shown = run(step.workspace, { kind: "guided", view: { ...baseFlowStep, understoodAs: full } }).workspace;
+	assert.deepEqual(questions(view(shown)), ["What is base flow?", full]);
+	const hinted = run(shown, clicked(button(guideCard(shown), "Give me a hint")));
+	assert.deepEqual(askedIn(hinted), [[full, 1, undefined]]);
+
+	const second = run(hinted.workspace, { kind: "guided", view: nextStep }).workspace;
+	const tried = run(second, clicked(choiceAt(second, 0)));
+	assert.deepEqual(askedIn(tried), [[full, 2, undefined]]);
+	const third = run(tried.workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	assert.deepEqual(questions(view(third)), ["What is base flow?", full]);
+
+	const explained = run(third, clicked(button(guideCard(third), "Explain it to me")));
+	assert.deepEqual(explained.requests, [{ call: "ask", className: given.hydrology, question: full, conversation: 4 }]);
+	const stopped = run(third, clicked(button(guideCard(third), "Stop guiding"))).workspace;
+	assert.deepEqual(questions(view(stopped)), ["What is base flow?"]);
+});
+
+test("Guide me inside a chat: the full question also stands above a step the files do not cover or that could not be checked, and a question that failed is sent with the chat again", () => {
+	const inChat = run(afterAnswers(given.grounded), { kind: "mode", mode: "guide" }).workspace;
+	const asked = ask(inChat, "How is it measured?").workspace;
+	const base = { className: given.hydrology, notice: null, understoodAs: "How is base flow measured?" };
+	const refused = run(asked, { kind: "guided", view: { ...base, shown: "refusal", gaps: ["measuring base flow"] } }).workspace;
+	const unchecked = run(asked, { kind: "guided", view: { ...base, shown: "unchecked", reasons: ["the hint carries no citation label"] } }).workspace;
+	assert.deepEqual([refused, unchecked].map((now) => questions(view(now)).at(-1)), [base.understoodAs, base.understoodAs]);
+
+	const failed = run(asked, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	assert.equal(texts(only(withClass(guideCard(failed), "failed"))), "Claude is busy.");
+	assert.equal(questions(view(failed)).at(-1), "How is it measured?");
+	assert.deepEqual(ask(failed, "How is it measured?").requests, [{ call: "guide", className: given.hydrology, question: "How is it measured?", move: "next", turns: [], conversation: 4 }]);
+});
+
+test("Guide me: sending the question that could not start it in Answer now or Worked example takes the failure off the screen, while a question the files did not cover stays", () => {
+	const busy = run(started().workspace, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	const refused = run(started().workspace, { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["volcanoes"] } }).workspace;
+	for (const mode of ["answer", "example"] as const) {
+		const sent = (from: Workspace): Workspace => ask(run(from, { kind: "mode", mode }).workspace, "What is base flow?").workspace;
+		assert.deepEqual(questions(view(sent(busy))), ["What is base flow?"], mode);
+		assert.doesNotMatch(texts(view(sent(busy))), /Claude is busy/, mode);
+		assert.equal(withClass(view(sent(refused)), "guide-card").length, 1, mode);
+	}
+});
+
 test("Guide me: free text typed while a hint waits is the student's try, not a new question", () => {
 	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 
@@ -2677,6 +2728,13 @@ test("map (goal): Guide me in the topic panel starts a guided session on that to
 	assert.deepEqual(guided.requests, [{ call: "guide", className: given.hydrology, question: "Explain \u201cInfiltration\u201d from watershed-notes.pdf.", move: "next", turns: [] }]);
 	assert.equal(texts(only(withClass(view(guided.workspace), "mode-button"))), "Guide me");
 	assert.equal(guideCard(guided.workspace).attrs["aria-label"], "Guide me");
+});
+
+test("map (review): Guide me on a topic with a chat open sends no chat number, because its question already stands on its own, so it costs no extra call", () => {
+	const map = run(onMap().workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	assert.equal(map.talks[given.hydrology]?.conversation, 4);
+	const chosen = run(map, clicked(topicRowNamed(map, "Infiltration"))).workspace;
+	assert.deepEqual(run(chosen, clicked(button(topicActions(chosen), "Guide me"))).requests, [{ call: "guide", className: given.hydrology, question: "Explain \u201cInfiltration\u201d from watershed-notes.pdf.", move: "next", turns: [] }]);
 });
 
 test("map (your choice on a second Guide me press): Guide me on the same topic returns to the guided session under way, even while its next hint loads, while another topic or a stopped or refused session starts afresh", () => {

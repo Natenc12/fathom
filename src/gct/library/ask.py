@@ -69,14 +69,9 @@ def ask(
     load_model: ModelLoader = meaning.load_model,
     on_stage: ReportStage | None = None,
 ) -> AskResult:
-    understood_as: str | None = None
-    if earlier:
-        if on_stage is not None:
-            on_stage("reading", None)
-        rewritten = _rewrite(question, earlier, generator)
-        if isinstance(rewritten, Failed):
-            return AskResult(result=rewritten, retrieved=[], retrieval_ran=False)
-        understood_as = rewritten
+    understood_as = full_question(question, earlier, generator, on_stage)
+    if isinstance(understood_as, Failed):
+        return AskResult(result=understood_as, retrieved=[], retrieval_ran=False)
     searched = understood_as or question
     if on_stage is not None:
         on_stage("searching", None)
@@ -117,14 +112,9 @@ def ask_example(
     load_model: ModelLoader = meaning.load_model,
     on_stage: ReportStage | None = None,
 ) -> ExampleAsked:
-    understood_as: str | None = None
-    if earlier and not practice:
-        if on_stage is not None:
-            on_stage("reading", None)
-        rewritten = _rewrite(topic, earlier, generator)
-        if isinstance(rewritten, Failed):
-            return ExampleAsked(result=rewritten, retrieved=[])
-        understood_as = rewritten
+    understood_as = full_question(topic, () if practice else earlier, generator, on_stage)
+    if isinstance(understood_as, Failed):
+        return ExampleAsked(result=understood_as, retrieved=[])
     searched = understood_as or topic
     if on_stage is not None:
         on_stage("searching", None)
@@ -162,9 +152,16 @@ def _merged(first: Found, second: Found) -> list[RetrievedChunk]:
     return merged
 
 
-def _rewrite(
-    question: str, earlier: Sequence[Exchange], generator: Generation
+def full_question(
+    question: str,
+    earlier: Sequence[Exchange],
+    generator: Generation,
+    on_stage: ReportStage | None,
 ) -> str | None | Failed:
+    if not earlier:
+        return None
+    if on_stage is not None:
+        on_stage("reading", None)
     messages = rewrite.messages(earlier, question)
     busy = ""
     for _attempt in range(MAX_GENERATION_ATTEMPTS):

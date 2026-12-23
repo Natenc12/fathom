@@ -2197,7 +2197,7 @@ test("class names typed one after another while the library is busy are asked fo
 test("a long question that fails goes back in the message box with the reason, and the Sign in to Claude button when signed out, on screen above it", { skip }, async (t: TestContext) => {
 	const hidden: string[] = [];
 	for (const size of [{ width: 1100, height: 720 }, { width: 760, height: 520 }]) {
-		for (const [failure, shown] of [["busy", ".replies .state-error"], ["signed out", ".claude-needed .primary-small"]] as const) {
+		for (const [failure, shown] of [["busy", ".replies .state-error"], ["signed out", ".claude-needed .primary-small"], ["busy in Guide me", ".guide .failed"]] as const) {
 			await withWindow(
 				t,
 				`set=small&replies=6&askDelay=20${failure === "signed out" ? "&askSignedOut=1" : ""}`,
@@ -2206,6 +2206,11 @@ test("a long question that fails goes back in the message box with the reason, a
 						await page.evaluate(`tutor.ask = () => Promise.resolve({ shown: "problem", message: "Claude is busy. Ask again in a minute." })`);
 					}
 					await openChat(page, 6);
+					if (failure === "busy in Guide me") {
+						await page.evaluate(`tutor.guide = () => Promise.resolve({ shown: "problem", message: "Claude is busy. Ask again in a minute." })`);
+						await page.click(q(".mode-button"));
+						await page.click(byText(".menu-item", "Guide me"));
+					}
 					const question = "What drives base flow in late summer? ".repeat(24).trim();
 					await page.click(q("textarea[name=question]"));
 					await page.type(question);

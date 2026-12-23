@@ -146,8 +146,8 @@ const bridge: TutorBridge = {
 	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestion | null>,
 	checkAnswer: (className, conversation, reply, answer) =>
 		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
-	guide: (className, question, move, turns, files) =>
-		ipcRenderer.invoke(guide, className, question, move, turns, ...(files === undefined ? [] : [files])) as Promise<GuideView>,
+	guide: (className, question, move, turns, files, conversation) =>
+		ipcRenderer.invoke(guide, className, question, move, turns, ...(conversation === undefined ? (files === undefined ? [] : [files]) : [files ?? null, conversation])) as Promise<GuideView>,
 	showConversation: (className, conversation) =>
 		ipcRenderer.invoke(showConversation, className, conversation) as Promise<ConversationView>,
 	openSource: (className, passageId) =>

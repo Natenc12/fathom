@@ -17,7 +17,8 @@ follow the same rule of saying what is invented and what is from the files.
   know which model answered.
 - The Grounder returns one of five result classes. The Terminal command and the helper match on them,
   and the eval scores them.
-- A follow-up question is first rewritten into a standalone question, which is also checked.
+- A follow-up question is first rewritten into a standalone question, which is also checked. So is
+  the question that starts Guide me inside a chat.
 
 ## Key decisions and why
 
@@ -55,6 +56,11 @@ follow the same rule of saying what is invented and what is from the files.
 - **Worked examples and hints are labelled.** A worked example comes from the files, and each part is
   cited. A practice problem, with its steps and answer, is marked as made up by Claude, not
   from the files. A hint must not give away the expected answer.
+- **Guide me remembers the chat it starts in.** The question typed there is rewritten once, the way a
+  follow-up is, so starting costs one more call to the model. Search and every hint work on the full
+  question, which the window shows in place of the typed one. Nothing is rewritten in a new chat, for
+  a later hint, or when Guide me starts from an answer or a map topic, whose question already stands
+  on its own. (The owner approved the extra call.)
 - **Practice is saved and read back as made up.** A practice problem is saved under its own Made up
   label, which is not one of the five states, so the eval never scores it. When a follow-up is
   rewritten, an earlier practice turn reads "Answer N (made up by Claude as practice, not from the

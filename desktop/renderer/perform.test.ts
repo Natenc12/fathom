@@ -140,6 +140,14 @@ test("asking about picked files (AS-11): a Guide me step passes the file IDs to 
 	assert.deepEqual(seen[0]?.args, ["Hydrology", "Why?", "next", [], ["d-1c0a"]]);
 });
 
+test("Guide me inside a chat: the chat's number reaches the bridge after the picked files, whether or not any are picked", async () => {
+	const guide: Request = { call: "guide", className: "Hydrology", question: "How is it measured?", move: "next", turns: [], conversation: 4 };
+	const { seen } = await perform(guide);
+	assert.deepEqual(seen[0]?.args, ["Hydrology", "How is it measured?", "next", [], undefined, 4]);
+	const picked = await perform({ ...guide, files: ["d-1c0a"] });
+	assert.deepEqual(picked.seen[0]?.args, ["Hydrology", "How is it measured?", "next", [], ["d-1c0a"], 4]);
+});
+
 test("map (review): every request the window can make is answered by exactly one bridge method and one reply, so none is dropped", async () => {
 	const requests: Request[] = [
 		{ call: "listClasses" },

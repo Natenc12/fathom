@@ -227,8 +227,13 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isConversation(conversation) && isConversation(reply) && isText(answer)
 				? library.checkAnswer(className, conversation, reply, answer)
 				: refused("Checking an answer needs a class name, a conversation, a reply number and the answer as text."),
-		[channels.guide]: (event, className, question, move, turns, files) =>
-			isText(className) && isText(question) && isGuideMove(move) && isGuideTurns(turns) && (files === undefined || isTextList(files))
+		[channels.guide]: (event, className, question, move, turns, files, conversation) =>
+			isText(className) &&
+			isText(question) &&
+			isGuideMove(move) &&
+			isGuideTurns(turns) &&
+			(files === undefined || files === null || isTextList(files)) &&
+			(conversation === undefined || isConversation(conversation))
 				? library.guide(
 						className,
 						question,
@@ -239,9 +244,10 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 								event.sender.send(channels.askStage, stage);
 							}
 						},
-						files,
+						files ?? undefined,
+						conversation,
 					)
-				: refused("Guide me needs a class name, the question, a move, the earlier steps and optionally a list of file IDs."),
+				: refused("Guide me needs a class name, the question, a move, the earlier steps and optionally a list of file IDs and a conversation number."),
 		[channels.showConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)
 				? library.showConversation(className, conversation)

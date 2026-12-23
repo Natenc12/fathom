@@ -8,7 +8,7 @@ import { runInNewContext } from "node:vm";
 import type { Keeping } from "./kept-question.ts";
 import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
 import { notOurPage, pageCalls, type PageEvent } from "./main-page.ts";
-import { bridgeName, channels, type AskStage, type DoneView, type ImportProgress, type ImportStep, type LookChoice, type LookView, type SavedReply } from "./preload-bridge.ts";
+import { bridgeName, channels, type AskStage, type DoneView, type GuideView, type ImportProgress, type ImportStep, type LookChoice, type LookView, type SavedReply } from "./preload-bridge.ts";
 
 type Progress = Record<string, unknown>;
 
@@ -550,6 +550,8 @@ test("the preload gives the page only the forty-four named calls, each on its ow
 	await bridge["keptQuestion"]?.();
 	await bridge["checkAnswer"]?.("Hydrology", 1, 2, "0.2 million");
 	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", []);
+	await bridge["guide"]?.("Hydrology", "How is it measured?", "next", [], undefined, 1);
+	await bridge["guide"]?.("Hydrology", "How is it measured?", "next", [], ["d1"], 1);
 	await bridge["showConversation"]?.("Hydrology", 1);
 	await bridge["openSource"]?.("Hydrology", baseFlowPassage);
 	await bridge["pagePicture"]?.("Hydrology", baseFlowPassage, 4);
@@ -593,6 +595,8 @@ test("the preload gives the page only the forty-four named calls, each on its ow
 		["tutor:kept-question"],
 		["tutor:check-answer", "Hydrology", 1, 2, "0.2 million"],
 		["tutor:guide", "Hydrology", "What is base flow?", "next", []],
+		["tutor:guide", "Hydrology", "How is it measured?", "next", [], null, 1],
+		["tutor:guide", "Hydrology", "How is it measured?", "next", [], ["d1"], 1],
 		["tutor:show-conversation", "Hydrology", 1],
 		["tutor:open-source", "Hydrology", baseFlowPassage],
 		["tutor:page-picture", "Hydrology", baseFlowPassage, 4],
@@ -1454,6 +1458,21 @@ test("a guide step the files do not cover comes back as a refusal with its gaps,
 	assert.deepEqual(await failure.guide("Hydrology", "What is base flow?", "next", []), { shown: "problem", message: "Claude is busy." });
 });
 
+test("a guide step brings the full question it was understood as, whether it is a hint, a refusal or unchecked, and one that is not text is refused", async () => {
+	const understoodAs = "How is base flow measured?";
+	const guided = (result: Record<string, unknown>): Promise<GuideView> =>
+		new LibraryCalls(new StandInHelper({ reply: { ok: true, result, error: null } })).guide("Hydrology", "How is it measured?", "next", [], undefined, undefined, 1);
+	const shapes = [baseFlowHint, { ...baseFlowHint, shown: "refusal", gaps: ["gauges"] }, { ...baseFlowHint, shown: "unchecked", unchecked_because: ["the step has no hint"] }];
+	for (const shape of shapes) {
+		const { shown } = shape;
+		const full = await guided({ ...shape, understood_as: understoodAs });
+		assert.deepEqual([full.shown, "understoodAs" in full && full.understoodAs], [shown, understoodAs]);
+		const asTyped = await guided({ ...shape, understood_as: null });
+		assert.deepEqual([asTyped.shown, "understoodAs" in asTyped], [shown, false]);
+		assert.equal((await guided({ ...shape, understood_as: 7 })).shown, "problem");
+	}
+});
+
 test("the course map turns the helper's topics and links into what the window shows, and refuses a map that breaks the contract", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
@@ -1569,4 +1588,11 @@ test("asking about picked files (AS-11): the file IDs go to the helper as files,
 	await settled();
 	assert.deepEqual(helper.sent.at(-1)?.fields, { op: "guide", class: "Hydrology", question: "What is base flow?", move: "next", turns: [], files: ["d-1c0a"] });
 	await assert.rejects(guide(from("tutor://app/"), "Hydrology", "What is base flow?", "next", [], [7]), /needs/);
+
+	void guide(from("tutor://app/"), "Hydrology", "How is it measured?", "next", [], null, 1);
+	void guide(from("tutor://app/"), "Hydrology", "How is it measured?", "next", [], ["d-1c0a"], 1);
+	await settled();
+	const inChat = { op: "guide", class: "Hydrology", question: "How is it measured?", move: "next", turns: [], conversation: 1 };
+	assert.deepEqual(helper.sent.slice(-2).map((each) => each.fields), [inChat, { ...inChat, files: ["d-1c0a"] }]);
+	await assert.rejects(guide(from("tutor://app/"), "Hydrology", "How is it measured?", "next", [], null, "1"), /needs/, "a text conversation number");
 });
