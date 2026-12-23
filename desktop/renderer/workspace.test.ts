@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, ImportProgress, KeptQuestion, ReviewCard, SavedReply, ShownFile } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
@@ -1541,14 +1542,69 @@ test("new chat (vision 6, approved preview): a new chat starts an empty thread a
 	assert.deepEqual(followUp.requests, [{ call: "ask", className: given.hydrology, question: "And base flow?", conversation: 4 }]);
 });
 
-test("class colours (approved preview; brief: amber only on the cited passage): the preview's three classes take its teal, blue and purple, and each keeps its colour in the sidebar, on Home and on its new chat", () => {
-	const preview = { shown: "classes" as const, classes: ["Hydrology 201", "Organic Chemistry", "Microeconomics"].map((name) => ({ name, pagesCited: 0, files: [] })) };
-	const home = run(opening, { kind: "classes", view: preview }).workspace;
-	const colours = (node: Node, name: string): string[] => withClass(node, name).map((each) => String(each.attrs["style"]));
-	const previewColours = ["--swatch: #2f6f68", "--swatch: #4a6fa5", "--swatch: #7a5cc4"];
-	assert.deepEqual(colours(only(withClass(view(home), "tree")), "swatch"), previewColours);
-	assert.deepEqual(colours(only(withClass(view(home), "cards")), "card-cover"), previewColours);
-	assert.deepEqual(colours(view(pick(home, "Organic Chemistry").workspace), "empty-mark"), ["--swatch: #4a6fa5"]);
+function classesNamed(names: string[]): Workspace {
+	return run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name) => ({ name, pagesCited: 0, files: [] })) } }).workspace;
+}
+
+const styles = readFileSync(new URL("./style.css", import.meta.url), "utf8");
+
+function colourPair(node: Node): string {
+	const name = /^--swatch: var\((--class-\w+)\)$/.exec(node.attrs["style"] ?? "")?.[1] ?? "no colour";
+	return new RegExp(`\\t${name}: light-dark\\((.+)\\);`).exec(styles)?.[1] ?? `${name} is not in style.css`;
+}
+
+const outlines: Readonly<Record<string, string>> = { "M21 16V8a": "hexagon", "M2.7 10.3": "diamond", "M13.73 4a": "triangle", circle: "circle", rect: "square" };
+
+function classMark(swatch: Node): string {
+	const [outline] = swatch.children;
+	assert.ok(outline !== undefined && typeof outline !== "string", "the class has no shape");
+	return `${outlines[outline.attrs["d"]?.slice(0, 9) ?? outline.tag] ?? "unknown"} ${colourPair(swatch)}`;
+}
+
+function classMarks(node: Node): Record<string, string> {
+	return Object.fromEntries(withClass(only(withClass(node, "tree")), "class-toggle").map((row) => [texts(only(withClass(row, "label"))), classMark(only(withClass(row, "swatch")))]));
+}
+
+test("class colours (approved design; brief: amber only on the cited passage): the first three classes take its blue, green and violet, and each keeps its colour in the sidebar, on Home and on its new chat", () => {
+	const home = classesNamed(["Hydrology 201", "Organic Chemistry", "Microeconomics"]);
+	const colours = (node: Node, name: string): string[] => withClass(node, name).map(colourPair);
+	const firstThree = ["rgb(74, 111, 165), #8fb0e0", "rgb(47, 111, 104), #73c4b9", "rgb(122, 92, 196), #b39df0"];
+	assert.deepEqual(colours(only(withClass(view(home), "tree")), "swatch"), firstThree);
+	assert.deepEqual(colours(only(withClass(view(home), "cards")), "card-cover"), firstThree);
+	assert.deepEqual(colours(only(withClass(view(pick(home, "Organic Chemistry").workspace), "empty")), "swatch"), ["rgb(47, 111, 104), #73c4b9"]);
+});
+
+test("every class has a shape and colour of its own: the first five differ in both, the sixth is the first shape in another colour, and twenty-five are all different", () => {
+	const names = Array.from({ length: 25 }, (_, at) => `Class ${String.fromCharCode(65 + at)}`);
+	const marks = Object.values(classMarks(view(classesNamed(names))));
+	assert.deepEqual(marks.slice(0, 6), [
+		"hexagon rgb(74, 111, 165), #8fb0e0",
+		"diamond rgb(47, 111, 104), #73c4b9",
+		"triangle rgb(122, 92, 196), #b39df0",
+		"circle rgb(168, 98, 42), #e0a06a",
+		"square rgb(166, 66, 96), #e58fa8",
+		"hexagon rgb(47, 111, 104), #73c4b9",
+	]);
+	assert.equal(new Set(marks).size, 25);
+});
+
+test("a class shows the same shape and colour in the sidebar, while it is renamed, in Move to and on its new chat, and has them back after Undo", () => {
+	const names = ["Biology", "Chemistry", "Geology", "Hydrology"];
+	const home = classesNamed(names);
+	const marks = classMarks(view(home));
+	const markIn = (node: Node): string => classMark(only(withClass(node, "swatch")));
+
+	const moving = run(home, { kind: "menu", target: { kind: "chat", className: "Biology", conversation: 1 }, x: 10, y: 10 }, { kind: "menu-move" }).workspace;
+	assert.deepEqual(Object.fromEntries(withClass(only(withClass(view(moving), "popup")), "menu-item").map((row) => [texts(row), markIn(row)])), Object.fromEntries(Object.entries(marks).slice(1)));
+
+	for (const name of names) {
+		const renaming = run(home, { kind: "rename-start", target: { kind: "class", name } }).workspace;
+		assert.equal(markIn(only(withClass(only(withClass(view(renaming), "tree")), "editing"))), marks[name]);
+		assert.equal(markIn(only(withClass(view(pick(home, name).workspace), "empty"))), marks[name]);
+	}
+
+	const deleted = run(home, { kind: "remove", target: { kind: "class", name: "Chemistry" } }).workspace;
+	assert.deepEqual(classMarks(view(run(deleted, { kind: "undo" }).workspace)), marks);
 });
 
 test("class summary (approved preview): a file of a thousand pages or more, which the helper writes as 1,200 pages, counts in full, and the total is written the same way on a new chat and on the Files tab", () => {

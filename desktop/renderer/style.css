@@ -23,6 +23,11 @@
 	--ac-tint: color-mix(in srgb, var(--ac) 12%, transparent);
 	--tag-bg: light-dark(rgba(28, 28, 24, 0.08), rgba(255, 255, 245, 0.12));
 	--tag-on-bg: light-dark(#d6d6d0, #4a4a46);
+	--class-blue: light-dark(rgb(74, 111, 165), #8fb0e0);
+	--class-green: light-dark(rgb(47, 111, 104), #73c4b9);
+	--class-violet: light-dark(rgb(122, 92, 196), #b39df0);
+	--class-orange: light-dark(rgb(168, 98, 42), #e0a06a);
+	--class-pink: light-dark(rgb(166, 66, 96), #e58fa8);
 	--ev: light-dark(#b07610, #e6b84f);
 	--hl: light-dark(rgba(232, 183, 60, 0.28), rgba(230, 184, 79, 0.18));
 	--ok: light-dark(#2f6f68, #73c4b9);
@@ -397,15 +402,17 @@ kbd {
 /* The name makes room for the row's two buttons only while they show. */
 .class-row:hover .label,
 .class-row:has(.icon-button:focus-visible) .label {
-	max-width: calc(100% - 76px);
+	max-width: calc(100% - 84px);
 }
 
 .swatch {
 	flex: none;
-	width: 8px;
-	height: 8px;
-	border-radius: 3px;
-	background: var(--swatch, var(--ac));
+	fill: var(--swatch);
+	fill-opacity: 0.16;
+	stroke: var(--swatch);
+	stroke-width: 1.75;
+	stroke-linecap: round;
+	stroke-linejoin: round;
 }
 
 .fold {
@@ -1474,12 +1481,9 @@ kbd {
 	color: var(--ac-text);
 }
 
-.empty-mark.classed {
-	width: 30px;
-	height: 30px;
-	margin-bottom: 10px;
-	border-radius: 9px;
-	background: var(--swatch, var(--ac));
+.empty .swatch {
+	margin-bottom: 12px;
+	stroke-width: 1.5;
 }
 
 .empty .summary {
@@ -2523,7 +2527,7 @@ li.chat-item {
 }
 
 .class-toggle.editing .swatch {
-	margin-top: 7px;
+	margin-top: 4px;
 }
 
 .file-card.editing {

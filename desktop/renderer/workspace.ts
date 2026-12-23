@@ -836,6 +836,10 @@ export function classNamed(now: Workspace): string[] {
 	return now.classes?.shown === "classes" ? now.classes.classes.map((each) => each.name).filter((name) => !isGone(now, { kind: "class", name })) : [];
 }
 
+export function classNumber(now: Workspace, name: string): number {
+	return classNamed(now).indexOf(name);
+}
+
 export function filesOf(now: Workspace, className: string): ShownFile[] {
 	const files = now.classes?.shown === "classes" ? (now.classes.classes.find((each) => each.name === className)?.files ?? []) : [];
 	return files.filter((file) => !isGone(now, { kind: "file", className, id: file.id, filename: file.filename }));
