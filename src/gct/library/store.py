@@ -290,6 +290,7 @@ _OWNED_TABLES = (
     "notes_passages",
     "earlier_passages",
     "earlier_pictures",
+    "passages_to_read",
 )
 
 Shape = tuple[object, ...]
@@ -449,8 +450,16 @@ def _page_texts(page_count: int, units: Sequence[ParsedUnit]) -> list[str]:
     return texts
 
 
+def _on_one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _search_text(text: str) -> str:
+    return comparable(_on_one_line(text))
+
+
 def _stable_id(class_id: str, sha256: str, page: int, ordinal: int, text: str) -> str:
-    identity = json.dumps([class_id, sha256, page, ordinal, text], ensure_ascii=True)
+    identity = json.dumps([class_id, sha256, page, ordinal, _on_one_line(text)], ensure_ascii=True)
     return hashlib.sha256(identity.encode("ascii")).hexdigest()
 
 
@@ -480,7 +489,7 @@ def _insert_passages(
             "INSERT INTO passages "
             "(stable_id, document_id, page_or_slide, ordinal, text, search_text) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (each.stable_id, document_id, page, ordinal, each.text, comparable(each.text)),
+            (each.stable_id, document_id, page, ordinal, each.text, _search_text(each.text)),
         )
         if each.notes:
             _mark_notes(connection, each.stable_id)
@@ -545,9 +554,29 @@ def _redraw_slide_decks(connection: sqlite3.Connection) -> None:
     connection.executemany("DELETE FROM document_pictures WHERE document_id = ?", decks)
 
 
+def _keep_line_breaks(connection: sqlite3.Connection) -> None:
+    documents = connection.execute(
+        "SELECT id, class_id, sha256, filename FROM documents"
+    ).fetchall()
+    for document_id, class_id, sha256, filename in documents:
+        pages = connection.execute(
+            "SELECT page_or_slide, text FROM pages WHERE document_id = ?", (document_id,)
+        ).fetchall()
+        for page, text in pages:
+            windows = chunk_units([ParsedUnit(text, filename, page)])
+            cut = [(ordinal, window.text) for ordinal, window in enumerate(windows)]
+            if is_slide_deck(filename):
+                cut += [(each.position, each.text) for each in cut_slide(text)]
+            connection.executemany(
+                "UPDATE passages SET text = ? WHERE stable_id = ?",
+                [(kept, _stable_id(class_id, sha256, page, at, kept)) for at, kept in cut],
+            )
+
+
 _PYTHON_STEPS: Mapping[int, Callable[[sqlite3.Connection], None]] = {
     10: _recut_slide_decks,
     12: _redraw_slide_decks,
+    13: _keep_line_breaks,
 }
 
 
@@ -560,7 +589,7 @@ def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
 
 _ASKABLE = (
     "FROM passages JOIN documents ON documents.id = passages.document_id "
-    "WHERE documents.class_id = ? AND length(passages.text) >= 80 "
+    "WHERE documents.class_id = ? AND length(passages.search_text) >= 80 "
     f"AND {schema.CURRENT} AND NOT EXISTS ("
     "SELECT 1 FROM review_questions "
     "JOIN passages AS asked ON asked.id = review_questions.passage_id "
@@ -855,7 +884,7 @@ class Library:
                     chunk.page_or_slide,
                     ordinal,
                     chunk.text,
-                    comparable(chunk.text),
+                    _search_text(chunk.text),
                 )
             )
         with self._transaction(f"{filename} was not saved"):
@@ -1302,6 +1331,33 @@ class Library:
                     for passage_id, text, vector in vectors
                 ],
             )
+            self._was_read([passage_id for passage_id, _, _ in vectors])
+
+    def passages_to_read(self, limit: int) -> list[tuple[int, str, bool]]:
+        with self._reading("The passages could not be read"):
+            rows = self._connection.execute(
+                "SELECT passages.id, passages.text, passage_vectors.passage_id IS NOT NULL AS made "
+                "FROM passages_to_read JOIN passages ON passages.id = passages_to_read.passage_id "
+                "LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id "
+                "ORDER BY made, passages.id LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [(row[0], row[1], bool(row[2])) for row in rows]
+
+    def passages_left_to_read(self) -> int:
+        with self._reading("The passages could not be read"):
+            return int(
+                self._connection.execute("SELECT count(*) FROM passages_to_read").fetchone()[0]
+            )
+
+    def keep_vectors(self, passage_ids: Sequence[int]) -> None:
+        with self._transaction("The class was not prepared for search by meaning"):
+            self._was_read(passage_ids)
+
+    def _was_read(self, passage_ids: Sequence[int]) -> None:
+        self._connection.executemany(
+            "DELETE FROM passages_to_read WHERE passage_id = ?", [(each,) for each in passage_ids]
+        )
 
     def save_exchange(self, class_id: str, exchange: Exchange, *, conversation: int | None) -> int:
         with self._transaction("The question and its answer were not saved"):

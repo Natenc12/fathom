@@ -24,6 +24,16 @@ pictures of pages and slides for the window.
 - **PDF passages are a few hundred words, with a short overlap.** A PDF page is cut into
   250-word passages that overlap by 40. The size is a starting value. The chunking strategy is tuned
   against the eval, not guessed, because it is the largest quality lever in retrieval.
+- **A passage keeps the lines of its page.** Claude reads a passage with the page's line breaks and
+  the spaces or tabs at the start of its lines, so code arrives the way the page shows it. Blank
+  lines are left out, so that in what Claude is sent a blank line only ever separates one source from
+  the next. Spaces inside a line are single, and a space of another kind in an indent becomes a plain
+  one. Where the words are cut does not depend on the lines, and a passage's id is made from its words
+  on one line, so both are what they were before passages kept their lines. Two kinds of file still
+  lose something. A PDF that places its code by position, instead of with spaces or tabs, gives the
+  lines, but its indents are missing or cannot be trusted. In a slide's own text a soft line break
+  (Shift+Enter) is read as a space, so code typed that way still reaches Claude as one line, and an
+  indent made with the slide's list level is lost.
 - **A slide's own text is one whole passage; its speaker notes are another.** This is vision line 4:
   a slide's picture carries no mark, so the cited text must be the whole slide, however long. The
   reader stores a slide's notes after its own text under a

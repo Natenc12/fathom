@@ -172,6 +172,7 @@ def test_a_library_from_a_newer_version_is_refused_and_left_untouched(library_pa
         "DROP TRIGGER made_up_cites_nothing",
         "ALTER TABLE documents ADD COLUMN status TEXT",
         "CREATE TABLE extra (id INTEGER PRIMARY KEY)",
+        "CREATE UNIQUE INDEX once ON passages_to_read (passage_id)",
     ],
 )
 def test_a_library_without_the_expected_tables_is_refused_and_left_untouched(

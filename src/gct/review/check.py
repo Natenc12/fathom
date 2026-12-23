@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from gct.providers.base import Generation, Message, TransientGenerationError
-from gct.review.write import squeezed
+from gct.review.write import copied, squeezed
 
 MAX_ATTEMPTS = 2
 CHECK_MARKER = "CHECK ONE ANSWER"
@@ -59,7 +59,7 @@ def judged(raw: str, passage: str, reference: str) -> Checked | Unchecked:
     verdict = found[0].group("text").strip().casefold()
     if verdict not in ("remembered", "missed"):
         return Unchecked("the verdict was neither remembered nor missed")
-    quote = " ".join(found[1].group("text").split())
+    quote = copied(raw, found[1], passage)
     settled = quote if quote and squeezed(quote) in squeezed(passage) else reference
     return Checked("remembered" if verdict == "remembered" else "missed", settled)
 

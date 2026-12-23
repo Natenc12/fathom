@@ -117,7 +117,17 @@ def rows(path: Path, sql: str, *values: object) -> list[tuple[object, ...]]:
 
 
 def saved(path: Path) -> dict[str, list[tuple[object, ...]]]:
-    return {table: rows(path, f"SELECT * FROM {table}") for table in KEPT}
+    """Every row, with each passage's words on one line: version 14 gives them the page's lines."""
+    found = {table: rows(path, f"SELECT * FROM {table}") for table in KEPT}
+    on_one_line = [
+        " ".join(str(text).split()) for (text,) in rows(path, "SELECT text FROM passages")
+    ]
+    rest = rows(
+        path,
+        "SELECT id, stable_id, document_id, page_or_slide, ordinal, search_text FROM passages",
+    )
+    found["passages"] = [(*row, text) for row, text in zip(rest, on_one_line, strict=True)]
+    return found
 
 
 def stamp_version_12(path: Path) -> None:

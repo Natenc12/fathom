@@ -45,7 +45,8 @@ Two study aids built from one class's files.
 - **Strict reply formats.** The model must reply in the fixed shape (a verdict and a quote, or a
   question and an answer). A reply in the wrong shape gets one retry (two attempts in all), then is refused, so a broken reply
   never reaches the person as a question. A passage with nothing worth asking is a proper reply and
-  is not retried.
+  is not retried. Passages keep the lines of their page, so an answer or a quote that Claude copied
+  over two of those lines is read whole, as long as it is word for word in the passage.
 - **Short references.** A question's reference passage is capped at 45 words.
 - **One question per passage.** Add to Review looks for the passage's saved question first, so
   one already in Review costs no call to Claude.

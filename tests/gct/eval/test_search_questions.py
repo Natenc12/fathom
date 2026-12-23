@@ -124,4 +124,4 @@ def test_needs_the_model_search_by_meaning_finds_more_new_questions_than_keyword
     by_meaning = found(NEW, combined_search)
 
     assert by_keyword <= by_meaning
-    assert len(by_meaning) == 13, PINNED.replace("Keyword search", "Search")
+    assert len(by_meaning) == 17, PINNED.replace("Keyword search", "Search")

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -39,6 +40,20 @@ def test_a_covered_question_is_grounded_and_cites_only_the_source_that_covers_it
         ("S2", "water.pdf", 3)
     ]
     assert result.answer_prose.startswith("Residence time is how long")
+
+
+def test_a_sentence_over_two_lines_of_a_page_is_answered_on_one():
+    laid_out = replace(WATER, text=WATER.text.replace(" a water", "\n    a water"))
+
+    result = answer(
+        "How long is residence time in the atmosphere?",
+        [laid_out],
+        "owner",
+        generator=StandInGeneration(),
+    )
+
+    assert result.state is GrounderState.GROUNDED
+    assert result.answer_prose.startswith("Residence time is how long a water molecule stays")
 
 
 def test_an_uncovered_question_is_refused_with_no_citations():

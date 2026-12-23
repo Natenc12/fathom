@@ -18,8 +18,13 @@ class Embeds(Protocol):
     def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]: ...
 
 
+class ReadsFurther(Embeds, Protocol):
+    def was_cut_short(self, text: str) -> bool: ...
+
+
 ModelLoader = Callable[[], Embeds]
 PASSAGES_PER_STEP = 8
+PASSAGES_PER_LOOK = 200
 
 
 @cache
@@ -27,7 +32,7 @@ def _load(folder: Path) -> model.Embedder:
     return model.load(folder.parent)
 
 
-def load_model() -> Embeds:
+def load_model() -> model.Embedder:
     return _load(model.model_dir())
 
 
@@ -39,17 +44,40 @@ def prepare(
 ) -> int:
     missing = library.unprepared_passages(class_id, model.NAME, model.DIMENSIONS)
     for step in batched(missing, PASSAGES_PER_STEP, strict=False):
-        vectors = embedder.embed([text for _, text in step])
-        library.save_vectors(
-            model.NAME,
-            [
-                (passage_id, text, np.asarray(vector, dtype="<f4").tobytes())
-                for (passage_id, text), vector in zip(step, vectors, strict=True)
-            ],
-        )
+        _save(library, step, embedder)
         if stop is not None:
             stop()
     return len(missing)
+
+
+def _save(library: Library, step: Sequence[tuple[int, str]], embedder: Embeds) -> None:
+    vectors = embedder.embed([text for _, text in step])
+    library.save_vectors(
+        model.NAME,
+        [
+            (passage_id, text, np.asarray(vector, dtype="<f4").tobytes())
+            for (passage_id, text), vector in zip(step, vectors, strict=True)
+        ],
+    )
+
+
+def read_some_further(library: Library, load_model: Callable[[], ReadsFurther] = load_model) -> int:
+    waiting = library.passages_to_read(PASSAGES_PER_LOOK)
+    if not waiting:
+        return 0
+    embedder = load_model()
+    whole: list[int] = []
+    unread: list[tuple[int, str]] = []
+    for passage_id, text, made in waiting:
+        if made and not embedder.was_cut_short(text):
+            whole.append(passage_id)
+        else:
+            unread.append((passage_id, text))
+        if len(unread) == PASSAGES_PER_STEP:
+            break
+    library.keep_vectors(whole)
+    _save(library, unread, embedder)
+    return library.passages_left_to_read()
 
 
 def rank(

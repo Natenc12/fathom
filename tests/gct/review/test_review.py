@@ -82,6 +82,27 @@ def test_a_written_question_must_copy_its_answer_from_the_page():
     assert judged("UNWRITABLE", PAGE) == Unwritten("the passage holds nothing worth asking")
 
 
+TWO_LINES = "The Vell aquifer is recharged at\n    85 mm per year.\nIt is confined."
+
+
+def test_an_answer_copied_across_two_lines_of_the_page_is_kept_whole():
+    across = (
+        "QUESTION: How fast is the aquifer recharged?\nANSWER: recharged at\n    85 mm per year."
+    )
+    assert judged(across, TWO_LINES) == Written(
+        "How fast is the aquifer recharged?", "recharged at 85 mm per year."
+    )
+    with_a_remark = f"QUESTION: At what rate?\nANSWER: {SENTENCE}\nI copied this from the page."
+    assert judged(with_a_remark, PAGE) == Written("At what rate?", SENTENCE)
+
+
+def test_a_quote_copied_across_two_lines_of_the_page_is_kept_whole():
+    across = Scripted("VERDICT: missed\nQUOTE: recharged at\n    85 mm per year.")
+    assert check(TWO_LINES, "Q?", "It is confined.", "12 mm", across) == Checked(
+        "missed", "recharged at 85 mm per year."
+    )
+
+
 def test_writing_retries_a_busy_model_once_and_then_says_why_it_stopped():
     good = f"QUESTION: At what rate?\nANSWER: {SENTENCE}"
     assert write(PAGE, Scripted(TransientGenerationError("busy"), good)) == Written(

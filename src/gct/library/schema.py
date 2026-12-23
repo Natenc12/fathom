@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 13
+VERSION = 14
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (
@@ -239,6 +239,20 @@ REFRESH_OLD_FILES = (
     EARLIER_PICTURES,
 )
 
+PASSAGES_TO_READ = """
+    CREATE TABLE passages_to_read (
+        passage_id INTEGER PRIMARY KEY REFERENCES passages (id) ON DELETE CASCADE
+    ) STRICT
+    """
+
+READ_FURTHER = (
+    PASSAGES_TO_READ,
+    f"""
+    INSERT INTO passages_to_read (passage_id)
+    SELECT id FROM passages WHERE {CURRENT} AND EXISTS (SELECT 1 FROM passage_vectors)
+    """,
+)
+
 UPGRADES: Mapping[int, tuple[str, ...]] = {
     2: (PASSAGE_VECTORS,),
     3: CONVERSATIONS,
@@ -251,6 +265,7 @@ UPGRADES: Mapping[int, tuple[str, ...]] = {
     10: SLIDE_PASSAGES,
     11: MADE_UP_LABEL,
     12: REFRESH_OLD_FILES,
+    13: READ_FURTHER,
 }
 
 STATEMENTS = (
@@ -314,4 +329,5 @@ STATEMENTS = (
     *SLIDE_PASSAGES,
     MADE_UP_CITES_NOTHING,
     EARLIER_PICTURES,
+    PASSAGES_TO_READ,
 )
