@@ -1951,7 +1951,7 @@ kbd {
 	display: block;
 	height: 100%;
 	border-radius: inherit;
-	background: var(--ac);
+	background: var(--ac-text);
 }
 
 .cards,
@@ -1990,7 +1990,7 @@ kbd {
 	border: 1px solid var(--ln);
 	border-radius: 3px;
 	background: var(--s2);
-	color: var(--ac);
+	color: var(--ac-text);
 }
 
 .resume-text {
@@ -3319,7 +3319,7 @@ mark {
 }
 
 .ring-value {
-	stroke: var(--ac);
+	stroke: var(--ac-text);
 }
 
 .topics {
@@ -3375,7 +3375,7 @@ mark {
 }
 
 .topic-dot[data-state="asked"] {
-	background: var(--ac);
+	background: var(--ac-text);
 	box-shadow: none;
 }
 
@@ -3854,7 +3854,7 @@ button.page-tile:hover {
 }
 
 .week .day.today i {
-	background: var(--ac-fill);
+	background: var(--ac-text);
 }
 
 .week .day .n {
@@ -3906,7 +3906,7 @@ button.page-tile:hover {
 }
 
 .pips i.on {
-	background: var(--ac-fill);
+	background: var(--ac-text);
 }
 
 .review-session {
