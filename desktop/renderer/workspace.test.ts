@@ -2884,6 +2884,25 @@ test("map (narrow window): the class list stays beside the topic panel and makes
 	assert.equal(topicRowNamed(map, "Base flow").attrs["aria-label"], "Base flow, slides 7–12, linked to another file");
 });
 
+test("the class list starts at 264px, stops at 220px and 360px whatever it is asked for, and only letting go saves it", () => {
+	assert.equal(view(opening).attrs["style"], "--sidebar-width: 264px");
+	const at = (width: number): number => run(opening, { kind: "resize", width }).workspace.frame.sidebar;
+	assert.deepEqual([-40, 219, 220, 291.6, 360, 361, 4000].map(at), [220, 220, 220, 292, 360, 360, 360]);
+	const moved = run(opening, { kind: "resize", width: 300 });
+	assert.deepEqual(moved.requests, []);
+	assert.deepEqual(run(moved.workspace, { kind: "resized" }).requests, [{ call: "setFrame", frame: { sidebar: 300 } }]);
+	const { attrs } = only(withClass(view(moved.workspace), "drag-edge"));
+	assert.deepEqual(
+		[attrs["role"], attrs["aria-label"], attrs["aria-orientation"], attrs["tabindex"], attrs["aria-valuemin"], attrs["aria-valuenow"], attrs["aria-valuemax"], attrs["aria-controls"]],
+		["separator", "Sidebar width", "vertical", "0", "220", "300", "360", "side"],
+	);
+});
+
+test("the class list's edge comes after the headers it lies over: the window's drag areas count in page order, so a header drawn later would move the window instead", () => {
+	const parts = nodes(view(onMap().workspace), ({ attrs }) => ["titlebar", "head", "drag-edge"].includes(attrs["class"] ?? ""));
+	assert.deepEqual(parts.map(({ attrs }) => attrs["class"]), ["titlebar", "head", "drag-edge"]);
+});
+
 test("new class (narrow window): opening a source, a file or another tab closes the name field, so the class list makes room for what opened", () => {
 	const naming = (now: Workspace): Workspace => {
 		const open = run(now, { kind: "making", open: true }).workspace;

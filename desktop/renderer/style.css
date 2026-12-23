@@ -1,7 +1,7 @@
 :root {
 	color-scheme: light dark;
 	--bg: light-dark(#f7f7f5, #1a1a19);
-	--sb: light-dark(#efefec, #151514);
+	--sb: light-dark(rgb(235, 235, 231), #151514);
 	--sf: light-dark(#fdfdfc, #222221);
 	--s2: light-dark(#f0f0ed, #2a2a28);
 	--ln: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
@@ -153,17 +153,32 @@ kbd {
 	color: var(--t3);
 }
 
+/* Not inherited, so that a move of the edge does not restyle everything in the page. */
+@property --sidebar-width {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 264px;
+}
+
+/* When a window is too small for both, the class list narrows, to 220px at the least, before the page beside it has less
+   than 360px, or 720px with a source, a file or a Map topic open in it. */
 .app {
+	--page-keeps: 360px;
 	display: grid;
-	grid-template-columns: 212px minmax(0, 1fr);
+	grid-template-columns: clamp(220px, 100vw - var(--page-keeps), var(--sidebar-width)) minmax(0, 1fr);
 	height: 100%;
+}
+
+.app:has(.source-panel, .topic-panel) {
+	--page-keeps: 720px;
 }
 
 .app[data-sidebar="closed"] {
 	grid-template-columns: minmax(0, 1fr);
 }
 
-.app[data-sidebar="closed"] .sidebar {
+.app[data-sidebar="closed"] .sidebar,
+.app[data-sidebar="closed"] .drag-edge {
 	display: none;
 }
 
@@ -171,19 +186,17 @@ kbd {
 	padding-left: 80px;
 }
 
-/* The class list (212px), the chat (at least 360px) and the source reader (360px) fit side by side from 932px. */
-@media (max-width: 931px) {
+/* The class list (at least 220px), the chat (at least 360px) and the source reader (360px) fit side by side from 940px. */
+@media (max-width: 939px) {
 	.app[data-panel="open"] {
 		grid-template-columns: minmax(0, 1fr);
 	}
-	.app[data-panel="open"] .sidebar {
+	.app[data-panel="open"] .sidebar,
+	.app[data-panel="open"] .drag-edge {
 		display: none;
 	}
 	.app[data-panel="open"] .head {
 		padding-left: 80px;
-	}
-	.app[data-sidebar="open"][data-panel="open"] .drop-overlay {
-		padding-left: 0;
 	}
 	.app[data-sidebar="open"][data-panel="closed"] .source-panel {
 		display: none;
@@ -198,7 +211,39 @@ kbd {
 	min-height: 0;
 	padding: 0 10px 10px;
 	background: var(--sb);
-	border-right: 1px solid var(--ln);
+}
+
+/* Most of the strip lies to the right of its line, clear of the class list's scroll bar. Where areas that do and do not
+   move the window overlap, the later one decides, so the strip comes after the header it lies over (view.ts). */
+.drag-edge {
+	position: fixed;
+	inset: 0 auto 0 calc(anchor(--sidebar right) - 2px);
+	z-index: 3;
+	width: 9px;
+	outline: 0;
+	cursor: col-resize;
+	touch-action: none;
+	-webkit-app-region: no-drag;
+}
+
+.drag-edge::before {
+	content: "";
+	position: absolute;
+	inset: 0 auto 0 1px;
+	width: 2px;
+	background: var(--ln-strong);
+	opacity: 0;
+	transition: opacity var(--fast) ease;
+}
+
+.drag-edge:hover::before,
+.drag-edge:active::before,
+.drag-edge:focus-visible::before {
+	opacity: 1;
+}
+
+.drag-edge:focus-visible::before {
+	background: var(--ac-text);
 }
 
 .titlebar {
@@ -2577,7 +2622,7 @@ li.chat-item {
 	align-items: center;
 	gap: 12px;
 	width: max-content;
-	max-width: min(520px, 86%);
+	max-width: min(520px, 100% - anchor-size(--sidebar width, 0px) - 32px);
 	padding: 8px 8px 8px 14px;
 	border-radius: 10px;
 	background: #262624;
@@ -2636,17 +2681,13 @@ li.chat-item {
 
 .drop-overlay {
 	position: fixed;
-	inset: 0;
+	inset: 0 0 0 anchor(--sidebar right, 0px);
 	z-index: 55;
 	display: grid;
 	place-items: center;
 	background: color-mix(in srgb, var(--bg) 70%, transparent);
 	pointer-events: none;
 	animation: fade var(--fast) ease both;
-}
-
-.app[data-sidebar="open"] .drop-overlay {
-	padding-left: 212px;
 }
 
 .drop-card {
@@ -3683,6 +3724,9 @@ button.page-tile:hover {
 }
 
 @media (max-width: 900px) {
+	.map-screen .column.wide {
+		padding-inline: 28px;
+	}
 	.topic-panel {
 		flex-basis: 300px;
 		width: 300px;

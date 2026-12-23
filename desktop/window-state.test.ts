@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
-import { readLook, readState, restoredState, savedAfterStill, writeLook, writeState, type Rectangle } from "./window-state.ts";
+import { readFrame, readLook, readState, restoredState, savedAfterStill, stateFile, writeFrame, writeLook, writeState, type Rectangle } from "./window-state.ts";
 
 const laptop: Rectangle = { x: 0, y: 0, width: 1512, height: 982 };
 const external: Rectangle = { x: 1512, y: 0, width: 2560, height: 1440 };
@@ -46,6 +47,41 @@ test("a look chosen before the window has ever been placed is kept", (t) => {
 	writeLook(folder, "light");
 	assert.equal(readLook(folder), "light");
 	assert.equal(readState(folder, [laptop]), undefined);
+});
+
+test("the sidebar's width, the look and the window's place are saved side by side, and each stays when another is saved", (t) => {
+	const folder = path.join(scratchFolder(t, "window-frame-"), "app");
+	assert.deepEqual(readFrame(folder), { sidebar: 264 });
+	writeFrame(folder, { sidebar: 300 });
+	assert.deepEqual(readFrame(folder), { sidebar: 300 });
+	assert.equal(readState(folder, [laptop]), undefined);
+
+	writeState(folder, saved);
+	writeLook(folder, "dark");
+	writeFrame(folder, { sidebar: 220 });
+	assert.equal(readLook(folder), "dark");
+	assert.deepEqual(readState(folder, [laptop, external]), saved);
+	writeState(folder, { ...saved, maximized: true });
+	writeLook(folder, undefined);
+	writeLook(folder, "light");
+	assert.deepEqual(readFrame(folder), { sidebar: 220 });
+	assert.equal(readLook(folder), "light");
+	assert.deepEqual(readState(folder, [laptop, external]), { ...saved, maximized: true });
+});
+
+test("a saved sidebar width that is no number, or outside its limits, opens at the first width", (t) => {
+	const folder = path.join(scratchFolder(t, "window-frame-"), "app");
+	mkdirSync(folder);
+	const read = (frame: unknown): number => {
+		writeFileSync(stateFile(folder), JSON.stringify({ ...saved, frame }));
+		return readFrame(folder).sidebar;
+	};
+	assert.deepEqual([220, 360].map((sidebar) => read({ sidebar })), [220, 360]);
+	for (const damaged of [{ sidebar: 219 }, { sidebar: 361 }, { sidebar: "300" }, {}, null, "wide", 300, [300]]) {
+		assert.equal(read(damaged), 264, `opened with ${JSON.stringify(damaged)}`);
+	}
+	writeFileSync(stateFile(folder), "{not json");
+	assert.deepEqual(readFrame(folder), { sidebar: 264 });
 });
 
 test("a burst of moves writes once, 500 ms after the last, and closing writes at once", () => {

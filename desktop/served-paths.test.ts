@@ -26,6 +26,7 @@ test("the page server answers the page, its script, the workspace mount and the 
 		"/prose.ts": await served(`${pageOrigin}/prose.ts`),
 		"/palette.ts": await served(`${pageOrigin}/palette.ts`),
 		"/suggest.ts": await served(`${pageOrigin}/suggest.ts`),
+		"/frame.ts": await served(`${pageOrigin}/frame.ts`),
 		"/style.css": await served(`${pageOrigin}/style.css`),
 	};
 	assert.deepEqual(
@@ -41,6 +42,7 @@ test("the page server answers the page, its script, the workspace mount and the 
 			["/prose.ts", 200, "text/javascript; charset=utf-8"],
 			["/palette.ts", 200, "text/javascript; charset=utf-8"],
 			["/suggest.ts", 200, "text/javascript; charset=utf-8"],
+			["/frame.ts", 200, "text/javascript; charset=utf-8"],
 			["/style.css", 200, "text/css; charset=utf-8"],
 		],
 	);
@@ -79,11 +81,11 @@ test("every module the page loads at run time is served, and the contract is imp
 	}
 	assert.deepEqual(
 		loaded.sort(),
-		["page.ts", "mount.ts", "view.ts", "workspace.ts", "perform.ts", "review.ts", "pacing.ts", "prose.ts", "palette.ts", "suggest.ts"].map((file) => `${pageOrigin}/${file}`).sort(),
+		["page.ts", "mount.ts", "view.ts", "workspace.ts", "perform.ts", "review.ts", "pacing.ts", "prose.ts", "palette.ts", "suggest.ts", "frame.ts"].map((file) => `${pageOrigin}/${file}`).sort(),
 	);
 
 	const written = (file: string): string => readFileSync(path.join(import.meta.dirname, "renderer", file), "utf8");
 	assert.ok(imports(written("page.ts")).includes("./contract.ts"));
-	assert.deepEqual([...new Set(imports(written("workspace.ts")))], ["./contract.ts", "./palette.ts", "./review.ts", "./suggest.ts"]);
-	assert.deepEqual([...new Set(imports(written("view.ts")))], ["./contract.ts", "./review.ts", "./workspace.ts", "./pacing.ts", "./prose.ts"]);
+	assert.deepEqual([...new Set(imports(written("workspace.ts")))], ["./contract.ts", "./frame.ts", "./palette.ts", "./review.ts", "./suggest.ts"]);
+	assert.deepEqual([...new Set(imports(written("view.ts")))], ["./contract.ts", "./review.ts", "./workspace.ts", "./pacing.ts", "./prose.ts", "./frame.ts"]);
 });

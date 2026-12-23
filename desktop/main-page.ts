@@ -7,6 +7,7 @@ import type { ClaudeSignIn } from "./main-sign-in.ts";
 import {
 	channels,
 	type AskStage,
+	type Frame,
 	type GuideMove,
 	type GuideTurn,
 	type ImportProgress,
@@ -14,6 +15,7 @@ import {
 	type LookView,
 	type ReviewScope,
 } from "./preload-bridge.ts";
+import { fits } from "./renderer/frame.ts";
 
 const desktopFolder = import.meta.dirname;
 
@@ -34,6 +36,7 @@ const pageFiles: Record<string, { file: string; type: string; typescript: boolea
 	"/prose.ts": { file: "renderer/prose.ts", type: "text/javascript", typescript: true },
 	"/palette.ts": { file: "renderer/palette.ts", type: "text/javascript", typescript: true },
 	"/suggest.ts": { file: "renderer/suggest.ts", type: "text/javascript", typescript: true },
+	"/frame.ts": { file: "renderer/frame.ts", type: "text/javascript", typescript: true },
 	"/style.css": { file: "renderer/style.css", type: "text/css", typescript: false },
 };
 
@@ -74,10 +77,16 @@ type Library = Omit<LibraryCalls, "fillPictures">;
 export interface Appearance {
 	look: () => LookView;
 	set: (choice: LookChoice) => LookView;
+	frame: () => Frame;
+	setFrame: (frame: Frame) => void;
 }
 
 function isLookChoice(value: unknown): value is LookChoice {
 	return value === "light" || value === "dark" || value === "system";
+}
+
+function isFrame(value: unknown): value is Frame {
+	return typeof value === "object" && value !== null && "sidebar" in value && fits(value.sidebar);
 }
 
 function fromOurPage(event: PageEvent): boolean {
@@ -294,6 +303,14 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 		[channels.look]: () => Promise.resolve(appearance.look()),
 		[channels.setLook]: (_event, choice) =>
 			isLookChoice(choice) ? Promise.resolve(appearance.set(choice)) : refused("The look needs light, dark or system."),
+		[channels.frame]: () => Promise.resolve(appearance.frame()),
+		[channels.setFrame]: (_event, frame) => {
+			if (!isFrame(frame)) {
+				return refused("Saving the sidebar needs a width inside its limits.");
+			}
+			appearance.setFrame(frame);
+			return Promise.resolve();
+		},
 		[channels.startListening]: () => voice.start(),
 		[channels.stopListening]: () => voice.stop(),
 	};

@@ -1,4 +1,4 @@
-import { view } from "./view.ts";
+import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
 import { hearing, listeningNow, opening, unanswered, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
@@ -12,6 +12,7 @@ interface PageEvent {
 	readonly isComposing?: boolean;
 	readonly clientX?: number;
 	readonly clientY?: number;
+	readonly pointerId?: number;
 	readonly relatedTarget?: unknown;
 	readonly dataTransfer?: Transfer | null;
 	preventDefault: () => void;
@@ -58,11 +59,12 @@ interface PageElement {
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "submit" | "keydown" | "input" | "pointerdown" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "input" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
 	) => void;
 	closest?: (selector: string) => PageElement | null;
 	getBoundingClientRect?: () => Rect;
+	setPointerCapture?: (pointerId: number) => void;
 	append: (...children: (PageElement | PageText)[]) => void;
 	readonly childNodes: ArrayLike<PageChild>;
 	insertBefore: (child: PageChild, before: PageChild | null) => unknown;
@@ -328,6 +330,9 @@ function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
 			}
 		});
 	}
+	if (node.edge === true) {
+		dragEdge(made, dispatch);
+	}
 	if (node.keys !== undefined) {
 		listen(made, "keydown", (now, event) => {
 			const name = keyName(event);
@@ -344,6 +349,49 @@ function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
 			}
 		});
 	}
+}
+
+const arrowStep = 10;
+
+function dragEdge(made: PageElement, dispatch: Dispatch): void {
+	const shown = (): number => made.closest?.(".app")?.querySelector(".sidebar")?.getBoundingClientRect?.().width ?? 0;
+	const start = (x: number): { x: number; chosen: number; width: number; moved: boolean } => ({ x, chosen: Number(made.getAttribute("aria-valuenow")), width: shown(), moved: false });
+	let held: ReturnType<typeof start> | undefined;
+	const move = (from: ReturnType<typeof start>, x: number): void => {
+		from.moved = true;
+		dispatch({ kind: "resize", width: from.width + x - from.x });
+	};
+	const letGo = (from: ReturnType<typeof start>): void => {
+		const width = shown();
+		if (width > 0) {
+			dispatch({ kind: "resize", width: width === from.width ? from.chosen : width });
+		}
+		dispatch({ kind: "resized" });
+	};
+	listen(made, "pointerdown", (_, event) => {
+		event.preventDefault();
+		made.setPointerCapture?.(event.pointerId ?? 0);
+		held = start(event.clientX ?? 0);
+	});
+	listen(made, "pointermove", (_, event) => {
+		if (held !== undefined) {
+			move(held, event.clientX ?? 0);
+		}
+	});
+	listen(made, "lostpointercapture", () => {
+		if (held?.moved === true) {
+			letGo(held);
+		}
+		held = undefined;
+	});
+	listen(made, "keydown", (_, event) => {
+		if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+			event.preventDefault();
+			const from = start(0);
+			move(from, event.key === "ArrowRight" ? arrowStep : -arrowStep);
+			letGo(from);
+		}
+	});
 }
 
 function formFor(made: PageElement, node: Node, form: Around): Around {
@@ -669,9 +717,9 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 	}
 }
 
-export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops): Dispatch {
-	let now = opening;
-	let drawn = opening;
+export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops, start: Workspace = opening): Dispatch {
+	let now = start;
+	let drawn = start;
 	const drag: Around["drag"] = { current: undefined };
 	let spokenOver = "";
 	let owed: PageElement | undefined;
@@ -750,6 +798,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			for (const meter of root.querySelectorAll("[data-meter]")) {
 				meter.setAttribute("style", `--level: ${String(message.heard.level)}`);
 			}
+			return;
+		}
+		if (message.kind === "resize") {
+			now = update(now, message).workspace;
+			root.querySelector(".app")?.setAttribute("style", frameStyle(now.frame));
+			root.querySelector(".drag-edge")?.setAttribute("aria-valuenow", String(now.frame.sidebar));
 			return;
 		}
 		const step = update(now, message);

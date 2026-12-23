@@ -1,5 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import type { Frame } from "./renderer/contract.ts";
+import { firstFrame, fits } from "./renderer/frame.ts";
 
 export interface Rectangle {
 	x: number;
@@ -76,9 +78,12 @@ export function readState(folder: string, displays: readonly Rectangle[]): Windo
 }
 
 export function writeState(folder: string, state: WindowState): void {
-	const look = readLook(folder);
+	write(folder, { ...savedText(folder), ...state });
+}
+
+function write(folder: string, saved: object): void {
 	mkdirSync(folder, { recursive: true });
-	writeFileSync(stateFile(folder), JSON.stringify(look === undefined ? state : { ...state, look }));
+	writeFileSync(stateFile(folder), JSON.stringify(saved));
 }
 
 export type Look = "light" | "dark";
@@ -113,8 +118,17 @@ function savedText(folder: string): Record<string, unknown> {
 export function writeLook(folder: string, look: Look | undefined): void {
 	const rest: Record<string, unknown> = { ...savedText(folder) };
 	delete rest["look"];
-	mkdirSync(folder, { recursive: true });
-	writeFileSync(stateFile(folder), JSON.stringify(look === undefined ? rest : { ...rest, look }));
+	write(folder, look === undefined ? rest : { ...rest, look });
+}
+
+export function readFrame(folder: string): Frame {
+	const saved = savedText(folder)["frame"];
+	const sidebar = isRecord(saved) ? saved["sidebar"] : undefined;
+	return fits(sidebar) ? { sidebar } : firstFrame;
+}
+
+export function writeFrame(folder: string, frame: Frame): void {
+	write(folder, { ...savedText(folder), frame });
 }
 
 export const saveDelay = 500;

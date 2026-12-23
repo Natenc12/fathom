@@ -224,7 +224,7 @@ test("a long chat opens at the start of its last answer, then shows a sent quest
 test("each Guide me step shows its question and choices, then its waiting line, above the message box, however many steps came before", { skip }, (t: TestContext) =>
 	withWindow(
 		t,
-		"set=small&replies=6",
+		"set=small&replies=6&sidebar=220",
 		async (page) => {
 			await page.evaluate(guideReplies(`turns.length < 8 ? ${hintStep} : { shown: "problem", message: "That step did not go through." }`));
 			await openChat(page, 6);
@@ -1507,6 +1507,66 @@ test("the source panel slides in and out with its view transition", { skip }, (t
 	}),
 );
 
+test("the class list's edge, dragged and moved by key, leaves the page beside it its room at every window size, with nothing covered, and the width chosen comes back when there is room", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=3",
+		async (page) => {
+			interface Shown {
+				list: number;
+				page: Edges;
+				source: Edges | null;
+				cover: number;
+				movesTheWindow: boolean;
+			}
+			const shown = (): Promise<Shown> =>
+				page.evaluate(`(() => {
+					const box = (selector) => { const e = document.querySelector(selector); if (e === null || e.getClientRects().length === 0) return null; const { left, right } = e.getBoundingClientRect(); return { left, right }; };
+					const edge = document.querySelector('.drag-edge');
+					const lastDragAreaAt = (x, y) => [...document.querySelectorAll('.app *')].findLast((e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return getComputedStyle(e).webkitAppRegion !== 'none' && left <= x && x < right && top <= y && y < bottom; });
+					const { left, right } = edge.getBoundingClientRect();
+					const movesTheWindow = edge.getClientRects().length > 0 && [left + 1, right - 1].some((x) => lastDragAreaAt(x, 6) !== edge);
+					return { list: box('.sidebar')?.right ?? 0, page: box('.main'), source: box('.source-panel'), cover: box('.drop-overlay')?.left, movesTheWindow };
+				})()`);
+			const dragTo = async (to: number): Promise<void> => {
+				const { x, y } = await page.centreOf(q(".drag-edge"));
+				await page.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+				for (const at of [(x + to) / 2, to]) {
+					await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at, y, button: "left", buttons: 1 });
+				}
+				await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: to, y, button: "left", clickCount: 1 });
+			};
+			await openChat(page, 3);
+			assert.equal((await shown()).list, 264);
+			await dragTo(20);
+			assert.equal((await shown()).list, 220);
+			await page.evaluate(`${q(".drag-edge")}.focus()`);
+			await page.key("ArrowRight", "ArrowRight", 39);
+			assert.equal((await shown()).list, 230);
+			await dragTo(1000);
+			assert.deepEqual(await page.evaluate("__harness.calls.filter((each) => each.call === 'setFrame').map((each) => each.args[0].sidebar)"), [220, 230, 360]);
+
+			await page.evaluate(`(() => { const data = new DataTransfer(); data.items.add(new File([""], "week-1.pdf")); ${q(".app")}.dispatchEvent(new DragEvent("dragenter", { bubbles: true, cancelable: true, dataTransfer: data })); })()`);
+			await page.waitFor(q(".drop-overlay"));
+			await page.click(q(".replies > li .cite"));
+			await page.waitFor(q(".source-scroll .row.marked"));
+			for (const [width, list] of [[760, 0], [939, 0], [940, 220], [1000, 280], [1100, 360]] as const) {
+				await page.send("Emulation.setDeviceMetricsOverride", { width, height: 700, deviceScaleFactor: 1, mobile: false });
+				await page.waitFor(`innerWidth === ${String(width)}`);
+				const beside = await shown();
+				assert.deepEqual(beside, { list, page: { left: list, right: width }, source: { left: width - 360, right: width }, cover: list, movesTheWindow: false }, `with a source open at ${String(width)}px`);
+				assert.ok(width - 360 - list >= 360, `the chat keeps 360px at ${String(width)}px`);
+			}
+			await page.click(q(".source-panel .back"));
+			await page.waitFor(`${q(".source-panel")} === null`);
+			await page.send("Emulation.setDeviceMetricsOverride", { ...smallest, deviceScaleFactor: 1, mobile: false });
+			await page.waitFor(`innerWidth === ${String(smallest.width)}`);
+			assert.deepEqual(await shown(), { list: 360, page: { left: 360, right: smallest.width }, source: null, cover: 360, movesTheWindow: false }, "with nothing open the smallest window has room for the widest class list");
+		},
+		{ width: 1440, height: 700 },
+	),
+);
+
 test("Search keeps the keyboard: Tab moves the selected row, Cmd-K again keeps the typed words and their list, and Esc closes it", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const seen = (): Promise<{ typed: string; focused: boolean; rows: string[]; selected: number }> => page.evaluate(`(() => { const field = ${q("input[name=query]")}; const rows = [...document.querySelectorAll('#palette-results [role=option]')]; return { typed: field.value, focused: document.activeElement === field, rows: rows.map((row) => row.querySelector('.label').textContent), selected: rows.findIndex((row) => row.getAttribute('aria-selected') === 'true') }; })()`);
@@ -1561,7 +1621,7 @@ const makeClass = async (page: WindowPage, name: string): Promise<void> => {
 };
 
 test("a long class name stops before its row's buttons while they show, and in Move to another class it keeps to its own line and says the whole name on hover", { skip }, (t: TestContext) =>
-	withWindow(t, "set=small", async (page) => {
+	withWindow(t, "set=small&sidebar=220", async (page) => {
 		await openHydrology(page);
 		const names = ["Organic Chemistry II", longClass];
 		for (const name of names) await makeClass(page, name);
@@ -1670,7 +1730,7 @@ test("a Guide me choice grows with its words: beside an open source every line s
 			assert.ok(choices.every(({ gap }) => gap > 0), `each choice starts below the one before it: ${seen}`);
 			assert.equal(choices[1]?.height, 44, "a one-line choice is 44px high");
 		},
-		{ width: 932, height: 800 },
+		{ width: 940, height: 800 },
 	),
 );
 
@@ -1868,18 +1928,18 @@ test("in a narrow window the Map keeps its topic names and the class list's butt
 			const listWidth = `${q(".sidebar")}.offsetWidth`;
 			const shortestName = "Math.min(...[...document.querySelectorAll('.topic-row .label')].map((e) => e.offsetWidth))";
 			const rowHeights = "[...document.querySelectorAll('.topic-row')].map((e) => e.offsetHeight)";
-			await sizeTo(990);
+			await sizeTo(1042);
 			assert.ok(await page.evaluate<boolean>(`${q(".topic-row .span")}.offsetWidth > 0 && ${q(".topic-row .mini-bar")}.offsetWidth === 56`), "a row with room keeps its pages and its bar");
 			const oneLine = await page.evaluate<number[]>(rowHeights);
 			for (const width of [931, 880, 800, smallest.width]) {
 				await sizeTo(width);
-				assert.equal(await page.evaluate<number>(listWidth), 212, `at ${String(width)}px the class list stays beside the Map`);
+				assert.equal(await page.evaluate<number>(listWidth), 220, `at ${String(width)}px the class list stays beside the Map`);
 				const name = await page.evaluate<number>(shortestName);
 				assert.ok(name >= 100, `at ${String(width)}px a topic name has only ${String(name)}px`);
 				assert.deepEqual(await page.evaluate<number[]>(rowHeights), oneLine, `at ${String(width)}px every topic's row stays on one line`);
 				const kept = await page.evaluate<string[]>("['mini-bar', 'span'].filter((part) => document.querySelector(`.topic-row .${part}`).getClientRects().length > 0)");
 				assert.deepEqual(kept, width >= 880 ? ["span"] : [], `at ${String(width)}px a row drops its bar first, then its pages`);
-				for (const shown of [0, 212]) {
+				for (const shown of [0, 220]) {
 					await page.click(q("[aria-label='Show or hide sidebar']"));
 					assert.ok(await page.waitUntil(`${listWidth} === ${String(shown)}`), `at ${String(width)}px the button ${shown === 0 ? "hides" : "shows"} the class list on the Map`);
 				}
@@ -1906,7 +1966,7 @@ test("in a narrow window the Map keeps its topic names and the class list's butt
 			await page.click(q(".replies > li .cite"));
 			await page.waitFor(q(".source-panel .back"));
 			await page.evaluate("Promise.all(document.querySelector('.source-panel').getAnimations({ subtree: true }).map((a) => a.finished))");
-			for (const width of [901, 920, 931, 932]) {
+			for (const width of [901, 920, 939, 940]) {
 				await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 2, mobile: false });
 				await page.waitFor(`innerWidth === ${String(width)}`);
 				assert.ok(await page.evaluate<boolean>(`${q(".source-panel")}.getBoundingClientRect().right <= innerWidth`), `at ${String(width)}px the reader ends inside the window`);
@@ -1914,10 +1974,10 @@ test("in a narrow window the Map keeps its topic names and the class list's butt
 			await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('new-class'); })");
 			await page.waitFor(`document.activeElement === ${q("input[name=name]")}`);
 			const columns = "[...document.querySelectorAll('.sidebar, .content > *')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => [r.left, r.right])";
-			assert.deepEqual(await page.evaluate<number[][]>(columns), [[0, 212], [212, 572], [572, 932]], "at 932px an open source stays beside the class list while a class is named");
+			assert.deepEqual(await page.evaluate<number[][]>(columns), [[0, 220], [220, 580], [580, 940]], "at 940px an open source stays beside the class list while a class is named");
 			await page.send("Emulation.setDeviceMetricsOverride", { ...smallest, deviceScaleFactor: 2, mobile: false });
 			await page.waitFor(`innerWidth === ${String(smallest.width)}`);
-			assert.deepEqual(await page.evaluate<number[][]>(columns), [[0, 212], [212, smallest.width]], "in a small window the open source steps aside while a class is named");
+			assert.deepEqual(await page.evaluate<number[][]>(columns), [[0, 220], [220, smallest.width]], "in a small window the open source steps aside while a class is named");
 			await page.key("Escape", "Escape", 27);
 			await page.waitFor(`${q("input[name=name]")} === null`);
 			assert.deepEqual(await page.evaluate<number[][]>(columns), [[0, 400], [400, smallest.width]], "and it is back once the name field closes");
@@ -2058,7 +2118,7 @@ const askEdges = (page: WindowPage): Promise<AskEdges> =>
 	);
 const nextFrame = (page: WindowPage): Promise<void> => page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))");
 const boardWindow = { width: 1040, height: 1024 };
-const chatWiderThanItsCappedColumnByLessThanTwoScrollBars = 880;
+const chatWiderThanItsCappedColumnByLessThanTwoScrollBars = 932;
 const sizes = [chatWiderThanItsCappedColumnByLessThanTwoScrollBars, smallest.width];
 const hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved = `(() => { const style = document.createElement("style"); style.id = "no-scroll-bars"; style.textContent = "* { scrollbar-width: none; }"; document.head.append(style); })()`;
 
@@ -2116,7 +2176,7 @@ test("a source with a long file name keeps its slide number inside the chat besi
 			await page.click(q(".sources-line"));
 			await page.click(q(".source-pill"));
 			await page.waitFor(q(".source-panel .back"));
-			for (const { width, height } of [smallest, { width: 932, height: 800 }]) {
+			for (const { width, height } of [smallest, { width: 940, height: 800 }]) {
 				await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
 				await page.waitFor(`innerWidth === ${String(width)}`);
 				const source = await page.evaluate<{ place: string; placeEnds: number; ends: number; textEnds: number }>(

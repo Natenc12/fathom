@@ -121,7 +121,16 @@ it needs and draws what comes back.
   "Signed in to Claude. Fathom is ready to answer." only once that check says ready. Nothing shows
   when Claude is not the one answering, as in a development run with the stand-in.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
-- **In a narrow window an open source or file takes the class list's place.** Below 932px the class
+- **The class list has an edge to drag.** It starts 264px wide and goes from 220 to 360px, by dragging
+  or with the arrow keys. Dragging changes one width in the page's style and draws nothing else, so a
+  long chat keeps up, and a redraw in the middle writes the same width. Letting go saves it (see
+  [bridge](bridge.md)), and the page asks for it before it first draws, so it never jumps from one
+  width to another. In the page the edge comes after the headers it lies over: those move the window,
+  and where two such areas overlap, the later one decides. In a small window the class list narrows
+  before the page beside it has less than 360px, or 720px with a source, a file or a Map topic open,
+  and it is back at the chosen width once there is room.
+  (`desktop/renderer/frame.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **In a narrow window an open source or file takes the class list's place.** Below 940px the class
   list, with the sign-in foot under it, is hidden while a source or a file is open, so what is beside
   it keeps room. It comes back while a new class is named, because the name field is in it, and the
   open source or file steps aside until the field closes; opening a source, a file or another tab
@@ -140,6 +149,7 @@ it needs and draws what comes back.
 - `desktop/renderer/mount.ts`: patches the page in place, so only what changed on screen is touched.
 - `desktop/renderer/view.ts`: draws every screen from the window's state.
 - `desktop/renderer/workspace.ts`: the window's state, and how each message changes it.
+- `desktop/renderer/frame.ts`: the class list's first width and its limits.
 - `desktop/renderer/perform.ts`: the calls the screen makes (ask, guide, voice).
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
 - `desktop/renderer/prose.ts`: splits the text of an answer into paragraphs, code and lists.

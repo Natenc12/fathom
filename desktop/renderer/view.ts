@@ -1,10 +1,11 @@
-import type { Citation, ExampleBody, ExamplePart, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
+import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf } from "./prose.ts";
 import type { Block } from "./prose.ts";
+import { sidebarLimits } from "./frame.ts";
 import { dropTarget, plural } from "./workspace.ts";
 import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
@@ -38,6 +39,7 @@ export interface Node {
 	submit?: (fields: Readonly<Record<string, string>>) => Message;
 	input?: (value: string) => Message;
 	keys?: Readonly<Record<string, Key>>;
+	edge?: true;
 }
 
 type Child = Node | string | false | undefined;
@@ -2074,6 +2076,15 @@ function dropOverlay(now: Workspace): Node | false {
 	return h("div", { class: "drop-overlay", "aria-hidden": "true" }, h("div", { class: "drop-card" }, icon("upload", 22), h("b", {}, target === undefined ? "Open a class first" : `Drop to add to ${target}`), h("small", {}, target === undefined ? "Then drop PDF or PowerPoint files here" : "PDF and PowerPoint files")));
 }
 
+export function frameStyle(frame: Frame): string {
+	return `--sidebar-width: ${String(frame.sidebar)}px`;
+}
+
+function dragEdge(now: Workspace): Node {
+	const { least, most } = sidebarLimits;
+	return { ...h("div", { class: "drag-edge", role: "separator", tabindex: "0", "aria-label": "Sidebar width", "aria-orientation": "vertical", "aria-controls": "side", "aria-valuenow": String(now.frame.sidebar), "aria-valuemin": String(least), "aria-valuemax": String(most) }), key: "drag-edge", edge: true };
+}
+
 export function view(now: Workspace): Node {
 	const { chosen, reading, tab, viewing } = now;
 	const main =
@@ -2087,7 +2098,7 @@ export function view(now: Workspace): Node {
 			: chosen !== undefined && tab === "map" && keyedIf(`topic-panel-${chosen}`, topicDetail(now, chosen));
 	return h(
 		"div",
-		{ class: "app", "data-sidebar": now.sidebar ? "open" : "closed", "data-panel": (panelAsk || panelFile) && !now.making ? "open" : "closed" },
+		{ class: "app", "data-sidebar": now.sidebar ? "open" : "closed", "data-panel": (panelAsk || panelFile) && !now.making ? "open" : "closed", style: frameStyle(now.frame) },
 		sidebar(now),
 		h(
 			"div",
@@ -2097,6 +2108,7 @@ export function view(now: Workspace): Node {
 			keyedIf("claude-banner", claudeBanner(now)),
 			keyed("content", h("div", { class: "content" }, keyed(`screen-${chosen === undefined ? "home" : tab}`, main), beside)),
 		),
+		dragEdge(now),
 		keyedIf("search", searchPalette(now)),
 		keyedIf("menu", menuView(now)),
 		keyedIf("toast", toastView(now)),
