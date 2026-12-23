@@ -1,4 +1,4 @@
-import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, ShownClass, ShownFile, TutorBridge } from "../../desktop/renderer/contract.ts";
+import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptQuestion, ShownClass, ShownFile, TutorBridge } from "../../desktop/renderer/contract.ts";
 
 declare const location: { readonly search: string };
 
@@ -341,6 +341,11 @@ const tutor = {
 		const refused = { state: "REFUSAL", heading: "not answered, because your files for this class do not cover it.", nothingMatched: true, answer: "", citations: [] };
 		return { shown: "answered", className, conversation: conversation ?? 999, notice: null, reply: { ...reply(className, 0), question, ...(harness.answer === undefined ? {} : { answer: harness.answer }), ...(harness.refuseQuestions ? refused : {}) } };
 	},
+	keepQuestion: (question: KeptQuestion | null) => {
+		log("keepQuestion", question);
+		return ready(undefined);
+	},
+	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),
 	checkAnswer: () => ready({ shown: "checked", verdict: "correct", feedback: "Yes." }),
 	guide: () => ready({ shown: "problem", message: "Not in this harness." }),
 	showConversation: (className: string, conversation: number) => {

@@ -763,6 +763,70 @@ test("question box (review): a question that failed is back in the box, grown to
 	}
 });
 
+function keptCalls(sent: Request[]): (string | null)[] {
+	return sent.flatMap((each) => (each.call === "keepQuestion" ? [each.question?.question ?? null] : []));
+}
+
+test("quit while Claude answers: a question is kept before it is sent, once, and let go when its answer is in", () => {
+	const open = started();
+	typeQuestion(open.root, "What is base flow?").fire("keydown", { key: "Enter" });
+	assert.deepEqual(open.sent.slice(-2).map((each) => each.call), ["keepQuestion", "ask"]);
+	open.dispatch({ kind: "stage", stage: { stage: "writing" } });
+	assert.deepEqual(keptCalls(open.sent), ["What is base flow?"]);
+	open.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", null]);
+	open.dispatch({ kind: "tab", tab: "files" });
+	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", null]);
+});
+
+test("quit while Claude answered: the question that came back is in the box with the cursor after it, Enter sends it, and emptying the box lets it go", () => {
+	const question = { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer", files: [] } as const;
+	const reopened = (): ReturnType<typeof started> => {
+		const open = started();
+		open.dispatch({ kind: "home" });
+		open.dispatch({ kind: "kept", question: { ...question, files: [] } });
+		return open;
+	};
+	const open = reopened();
+	const box = questionField(open.root);
+	assert.ok(box);
+	assert.equal(box.value, "What is base flow?");
+	assert.equal(focused(open.root), box);
+	assert.deepEqual(askCalls(open.sent), []);
+	box.fire("keydown", { key: "Enter" });
+	assert.deepEqual(askCalls(open.sent), ["What is base flow?"]);
+
+	const emptied = reopened();
+	typeQuestion(emptied.root, "");
+	assert.deepEqual(keptCalls(emptied.sent).at(-1), null);
+});
+
+test("quit while Claude answered: a question typed over while another class is open is still let go when the box is emptied back in its own class", () => {
+	const open = started();
+	open.dispatch({ kind: "home" });
+	open.dispatch({ kind: "kept", question: { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer", files: [] } });
+	open.dispatch({ kind: "pick", className: given.cellBiology });
+	typeQuestion(open.root, "How do cells divide?");
+	open.dispatch({ kind: "pick", className: given.hydrology });
+	assert.deepEqual(keptCalls(open.sent), ["What is base flow?"]);
+	typeQuestion(open.root, "");
+	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", null]);
+});
+
+test("quit while Claude answered: the line above the box is on the page while the question is edited, and off it as soon as its words are typed over, with the new words and the cursor left in the box", () => {
+	const open = started();
+	open.dispatch({ kind: "home" });
+	open.dispatch({ kind: "kept", question: { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer", files: [] } });
+	const line = (): FakeElement | null => open.root.querySelector('[class="note"]');
+	typeQuestion(open.root, "What is base flow in winter?");
+	assert.ok(line());
+	const box = typeQuestion(open.root, "H");
+	assert.equal(line(), null);
+	assert.equal(questionField(open.root), box);
+	assert.equal(box.value, "H");
+	assert.equal(focused(open.root), box);
+});
+
 test("question box (review): a failed question does not replace words typed while it was being answered, and a practice problem that failed puts nothing in the box", () => {
 	for (const [typed, left] of [["And quick flow?", "And quick flow?"], ["  ", "What is base flow?"]] as const) {
 		const typing = started();

@@ -24,7 +24,7 @@ Building needs a Mac, Node 26 with npm, [uv](https://docs.astral.sh/uv/), and th
 In the app you can:
 
 - make a class, add PDF and PowerPoint files, and watch each one being read;
-- ask a question about a class. A follow-up joins the same saved conversation.
+- ask a question about a class. A follow-up joins the same saved conversation. Close Fathom before the answer is in, and the question is back in the message box at the next start, ready to send again.
 - start on Home, which shows how many review questions are due today across your classes, with a Review button to open them;
 - keep each class's files on its Files screen;
 - answer the questions due today on the Review tab, and see how each class is doing;

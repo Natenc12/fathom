@@ -39,6 +39,8 @@ function standIn(seen: Seen[]): TutorBridge {
 		onAskStage: () => undefined,
 		listConversations: answer("listConversations"),
 		ask: answer("ask"),
+		keepQuestion: answer("keepQuestion"),
+		keptQuestion: answer("keptQuestion"),
 		checkAnswer: answer("checkAnswer"),
 		guide: answer("guide"),
 		showConversation: answer("showConversation"),
@@ -208,6 +210,17 @@ test("sign-in to Claude (issue #418's plan): a sign-in the bridge refuses ends a
 	performOne({ call: "signIn" }, (message) => messages.push(message), refusing, clipboard, immediate);
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(messages, [{ kind: "signInEnded", end: "not-finished" }]);
+});
+
+test("a question that has no answer yet reaches the bridge with nothing coming back, and the one kept from last time comes back as the kept question", async () => {
+	const question = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] } as const;
+	const kept = await perform({ call: "keepQuestion", question: { ...question, files: [] } });
+	assert.deepEqual(kept, { seen: [{ method: "keepQuestion", args: [question] }], messages: [] });
+	assert.deepEqual((await perform({ call: "keepQuestion", question: null })).seen, [{ method: "keepQuestion", args: [null] }]);
+	const messages: Message[] = [];
+	performOne({ call: "keptQuestion" }, (message) => messages.push(message), { ...standIn([]), keptQuestion: () => Promise.resolve({ ...question, files: [] }) }, clipboard, immediate);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(messages, [{ kind: "kept", question }]);
 });
 
 test("guide me (brief): a guide request reaches the bridge with its move and earlier steps, and its reply comes back as a guided step", async () => {

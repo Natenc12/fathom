@@ -136,7 +136,7 @@ flowchart TD
     L[("Library file<br/>~/tutor.sqlite3 by default<br/>classes, files, passages, conversations, review")]
     U["Upgrade copy<br/>kept beside the library before any upgrade"]
     M["Search model folder<br/>~/Library/Application Support/Fathom/models"]
-    A["Window position<br/>in the app's own data folder"]
+    A["Window position, and a question<br/>still waiting for its answer<br/>in the app's own data folder"]
   end
   C["Claude, when the Claude link is used"]
   L -->|"the question and chosen passages, plus earlier turns, hints or a typed answer, or one passage for a review question"| C
@@ -147,6 +147,9 @@ flowchart TD
   setting or a `--library` option names another file.
 - **Upgrades** copy the library first. A copy is kept and never overwritten.
 - **The search model** is a pinned file downloaded into its own folder. The app checks it before use.
+- **A question still waiting for its answer** is kept in `question.json` in the app's own data folder,
+  readable only by the person's account, until its answer is in. It is there so that closing Fathom
+  mid-answer does not lose the question.
 - **What leaves the Mac:** only what a request to Claude carries, under the person's own login. The
   stand-in model is free, local and sends nothing.
   - An answer, a worked example, a practice problem or a Guide me hint sends the question and the

@@ -2108,6 +2108,67 @@ test("a long question that fails goes back in the message box with the reason, a
 	assert.deepEqual(hidden, [], "the reason and the button are inside the visible chat");
 });
 
+test("on the real page, a question Fathom was closed on is back in the message box at the start, with a plain line above it, and is sent only by Enter", { skip }, async (t: TestContext) => {
+	const question = "How is base flow measured in late summer? ".repeat(20).trim();
+	const kept = (conversation: number | null): string => `set=small&replies=6&kept=${encodeURIComponent(JSON.stringify({ className: "Hydrology", conversation, question, mode: "answer", files: [] }))}`;
+	const lineOnScreen = `(() => { const chat = ${q("#scroll")}.getBoundingClientRect(); const line = ${q(".replies .note")}?.getBoundingClientRect(); return line !== undefined && line.top >= chat.top && line.bottom <= chat.bottom; })()`;
+	const size = { width: 760, height: 520 };
+	await withWindow(
+		t,
+		kept(3),
+		async (page) => {
+			await page.waitFor("document.querySelectorAll('.replies > li').length === 7");
+			await page.waitFor(lineOnScreen);
+		},
+		size,
+	);
+	await withWindow(
+		t,
+		kept(null),
+		async (page) => {
+			const asked = "__harness.calls.filter((each) => each.call === 'ask').map((each) => each.args.slice(0, 3))";
+			await page.waitFor(`${q("textarea[name=question]")}?.value === ${JSON.stringify(question)}`);
+			assert.equal(await textOf(page, ".replies .note"), "Fathom closed before this was answered. It is back in the message box, ready to send again.");
+			await page.waitFor(lineOnScreen);
+			assert.deepEqual(await page.evaluate<unknown[][]>(asked), []);
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(`${q(".replies .note")} === null && document.querySelectorAll('.replies > li .answer').length > 0`);
+			assert.deepEqual(await page.evaluate<unknown[][]>(asked), [["Hydrology", question, null]]);
+			assert.deepEqual(await page.evaluate<unknown[]>("__harness.calls.filter((each) => each.call === 'keepQuestion').map((each) => each.args[0]?.question ?? null)"), [question, null]);
+		},
+		size,
+	);
+});
+
+test("on the real page, the line about a question Fathom was closed on goes when its words are typed over, and the new words and the cursor stay in the box", { skip }, (t: TestContext) => {
+	const kept = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] };
+	return withWindow(t, `set=small&kept=${encodeURIComponent(JSON.stringify(kept))}`, async (page) => {
+		await page.waitFor(`${q(".replies .note")} !== null`);
+		await page.evaluate(`${q("textarea[name=question]")}.select()`);
+		await page.type("How do dams work?");
+		await page.waitFor(`${q(".replies .note")} === null && ${q(".empty h2")} !== null`);
+		assert.deepEqual(await page.evaluate<unknown>(`(() => { const box = ${q("textarea[name=question]")}; return [box.value, box === document.activeElement, box.selectionStart]; })()`), ["How do dams work?", true, 17]);
+		assert.deepEqual(await page.evaluate<unknown[]>("__harness.calls.filter((each) => each.call === 'keepQuestion').map((each) => each.args[0]?.question ?? null)"), ["What is base flow?", null]);
+	});
+});
+
+test("on the real page, a question Fathom was closed on in a class with no files left shows its line and an Add files button inside the small window", { skip }, (t: TestContext) => {
+	const kept = { className: "Medieval Trade", conversation: null, question: "Why did the Hanseatic League decline?", mode: "answer", files: [] };
+	return withWindow(
+		t,
+		`set=small&kept=${encodeURIComponent(JSON.stringify(kept))}`,
+		async (page) => {
+			await page.waitFor(`${q(".replies .empty .primary-small")} !== null`);
+			assert.equal(await textOf(page, ".replies .note"), "Fathom closed before this was answered. It is back in the message box. Once this class has a file, you can send it again.");
+			const hidden = await page.evaluate<string[]>(`(() => { const chat = ${q("#scroll")}.getBoundingClientRect(); const box = ${q(".composer")}.getBoundingClientRect(); return [".replies .question", ".replies .note", ".replies .empty-lead", ".replies .empty .primary-small", ".replies .empty-drop"].filter((each) => { const at = document.querySelector(each).getBoundingClientRect(); return at.top < chat.top || at.bottom > box.top; }); })()`);
+			assert.deepEqual(hidden, []);
+			await page.click(q(".replies .empty .primary-small"));
+			await page.waitFor("__harness.calls.some((each) => each.call === 'chooseFiles')");
+		},
+		{ width: 760, height: 520 },
+	);
+});
+
 test("sign-in to Claude (issue #418's plan): on the real page, a question that fails because Claude is signed out offers Sign in to Claude, then Ask again sends it once more", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=1&claude=ready&askSignedOut=1&askDelay=20", async (page) => {
 		await openHydrology(page);
