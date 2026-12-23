@@ -35,6 +35,15 @@ pictures of pages and slides for the window.
   passage. In a passage's id, the slide's own text takes position 0 and its notes position 1, so a
   slide of 250 words or fewer without notes keeps the id it had when slides were cut every 250
   words.
+- **A slide's words are read and drawn as the slide shows them.** PowerPoint saves a shape that holds
+  an equation or ink as several versions in one wrapper, which python-pptx skips. The reader and the
+  slide's picture use the first version that holds a shape python-pptx can open, never two, so its
+  words appear once. A newer chart opens but cannot be read, so it is drawn as the grey "Diagram" box,
+  even when PowerPoint kept a picture of it. Ink itself is left out, because python-pptx fails on it.
+  An equation's own symbols are not read or drawn, so the words around it stand with a gap. A drawn
+  shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
+  `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
+  and a slide number adds nothing.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.

@@ -117,6 +117,120 @@ class TestPptxHappyPath:
         assert "Grouped text one" in unit.text
         assert "Grouped text two" in unit.text
 
+    @pytest.mark.parametrize("grouped", [False, True], ids=["on the slide", "in a group"])
+    def test_a_text_box_and_a_table_with_an_equation_keep_their_words_once(self, tmp_path, grouped):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        slide = _blank_slide(deck)
+        box = slide.shapes.add_textbox(0, 0, 100, 100)
+        box.text_frame.text = "Discharge "
+        box.text_frame.paragraphs[0].add_run().text = " follows the gradient"
+        _add_equation(box.text_frame.paragraphs[0])
+        slide.shapes.add_textbox(0, 200, 100, 100).text_frame.text = "Where K is conductivity"
+        saved = [box]
+        if grouped:
+            saved.append(slide.shapes.add_group_shape(list(slide.shapes)))
+        table = slide.shapes.add_table(1, 1, 0, 400, 100, 100)
+        table.table.cell(0, 0).text = "Flux"
+        _add_equation(table.table.cell(0, 0).text_frame.paragraphs[0])
+        saved.append(table)
+        for shape in saved:
+            _save_in_versions(shape)
+        path = tmp_path / "equation.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == [
+            "Discharge  follows the gradient",
+            "Where K is conductivity",
+            "Row 1: Flux",
+        ]
+
+    @pytest.mark.parametrize("wrapped", [False, True], ids=["bare", "as PowerPoint saves it"])
+    @pytest.mark.parametrize("grouped", [False, True], ids=["on the slide", "in a group"])
+    def test_a_slide_with_ink_still_imports(self, tmp_path, grouped, wrapped):
+        from lxml import etree
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        slide = _blank_slide(deck)
+        slide.shapes.add_textbox(0, 0, 100, 100).text_frame.text = "Water table"
+        shapes = slide.shapes.add_group_shape().shapes if grouped else slide.shapes
+        ink = f'<p:contentPart xmlns:p="{_P_URI}"/>'
+        if wrapped:
+            ink = (
+                f'<mc:AlternateContent xmlns:mc="{_MC_URI}"><mc:Choice Requires="p14">{ink}'
+                "</mc:Choice></mc:AlternateContent>"
+            )
+        shapes._spTree.append(etree.fromstring(ink))
+        path = tmp_path / "ink.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "Water table"
+
+    def test_a_shape_saved_without_a_geometry_does_not_refuse_the_deck(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+        from pptx.enum.shapes import MSO_SHAPE
+
+        deck = PresentationBuilder()
+        slide = _blank_slide(deck)
+        slide.shapes.add_textbox(0, 0, 100, 100).text_frame.text = "Hello there"
+        shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 200, 100, 100)
+        shape.text_frame.text = "Inner words"
+        shape._element.spPr.remove(shape._element.spPr.prstGeom)
+        path = tmp_path / "no-geometry.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "Hello there\nInner words"
+
+    def test_a_line_break_inside_a_paragraph_separates_the_words(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        slide = deck.slides.add_slide(deck.slide_layouts[1])
+        slide.shapes.title.text_frame.text = "Introduction to\vHydrology"
+        slide.placeholders[1].text_frame.text = "Base flow is sustained by\vgroundwater\n\v\nEnd"
+        table = slide.shapes.add_table(1, 1, 0, 0, 100, 100).table
+        table.cell(0, 0).text = "Peak\vflow"
+        _add_smartart(slide, _smartart_data(["Recharge</a:t></a:r><a:br/><a:r><a:t>zone"]))
+        path = tmp_path / "breaks.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == [
+            "Introduction to Hydrology",
+            "Base flow is sustained by groundwater",
+            "End",
+            "Row 1: Peak flow",
+            "Recharge zone",
+        ]
+
+    def test_a_slide_number_adds_no_text(self, tmp_path):
+        from lxml import etree
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        box = _blank_slide(deck).shapes.add_textbox(0, 0, 100, 100)
+        box.text_frame.text = "Slide"
+        box.text_frame.paragraphs[0]._p.append(
+            etree.fromstring(
+                f'<a:fld xmlns:a="{_A_URI}" id="{{0}}" type="slidenum"><a:t>7</a:t></a:fld>'
+            )
+        )
+        path = tmp_path / "number.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "Slide"
+
     def test_a_picture_adds_no_text_and_a_picture_only_slide_is_skipped(self, tmp_path):
         """#203: a shape with no text (a picture) is read past, not refused."""
         import io
@@ -142,6 +256,35 @@ class TestPptxHappyPath:
 
 _DGM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
 _A_URI = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_MC_URI = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_P_URI = "http://schemas.openxmlformats.org/presentationml/2006/main"
+
+
+def _add_equation(paragraph):
+    from lxml import etree
+
+    equation = (
+        '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+        'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        "<m:oMath><m:r><m:t>Q</m:t></m:r></m:oMath></a14:m>"
+    )
+    paragraph._p.r_lst[0].addnext(etree.fromstring(equation))
+
+
+def _save_in_versions(shape):
+    from copy import deepcopy
+
+    from lxml import etree
+
+    versions = etree.fromstring(
+        f'<mc:AlternateContent xmlns:mc="{_MC_URI}"><mc:Choice Requires="a14"/>'
+        "<mc:Fallback/></mc:AlternateContent>"
+    )
+    shape._element.addprevious(versions)
+    versions[1].append(deepcopy(shape._element))
+    for text in versions[1].iter(f"{{{_A_URI}}}t"):
+        text.text = "For older versions"
+    versions[0].append(shape._element)
 
 
 def _blank_slide(deck):

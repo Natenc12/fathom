@@ -26,6 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from lxml import etree
 from PIL import Image
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
@@ -611,6 +612,101 @@ def test_a_slide_draws_bullets_and_bold_words_for_a_body(tmp_path: Path):
     margin = plain.crop((round((left + 0.05) * 100), 150, round((left + 0.35) * 100), 200))
     assert margin.convert("L").getextrema()[0] < 100
     assert sum(bold.convert("L").histogram()[:128]) > sum(plain.convert("L").histogram()[:128])
+
+
+def saved_in_versions(shape, first: str = "") -> None:
+    versions = etree.fromstring(
+        '<mc:AlternateContent xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+        'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        f'<mc:Choice Requires="p14">{first}</mc:Choice><mc:Fallback/></mc:AlternateContent>'
+    )
+    shape._element.addprevious(versions)
+    versions[1 if first else 0].append(shape._element)
+
+
+def test_a_slide_draws_a_text_box_and_a_line_saved_in_versions(tmp_path: Path):
+    from pptx.enum.shapes import MSO_CONNECTOR
+
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(1))
+    box.text_frame.text = "Discharge follows the gradient"
+    line = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, 0, 0, Inches(9), Inches(5))
+    line.line.color.rgb = RGBColor(200, 30, 30)
+    deck.save(tmp_path / "plain.pptx")
+    saved_in_versions(box)
+    saved_in_versions(line)
+    deck.save(tmp_path / "versions.pptx")
+
+    picture = drawn_slide(tmp_path / "versions.pptx")
+
+    assert picture.convert("L").getextrema()[0] < 100
+    assert picture.tobytes() == drawn_slide(tmp_path / "plain.pptx").tobytes()
+
+
+def test_a_slide_draws_only_the_words_of_a_shape_saved_without_a_geometry(tmp_path: Path):
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(1), Inches(1), Inches(8), Inches(1))
+    shape.text_frame.paragraphs[0].add_run().text = "Recharge zone"
+    shape.fill.background()
+    shape.line.fill.background()
+    deck.save(tmp_path / "words.pptx")
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = RGBColor(200, 30, 30)
+    shape._element.spPr.remove(shape._element.spPr.prstGeom)
+    deck.save(tmp_path / "no-geometry.pptx")
+
+    picture = drawn_slide(tmp_path / "no-geometry.pptx")
+
+    assert picture.convert("L").getextrema()[0] < 100
+    assert picture.tobytes() == drawn_slide(tmp_path / "words.pptx").tobytes()
+
+
+@pytest.mark.parametrize(
+    "first", ["<p:contentPart/>", '<n:new xmlns:n="urn:new"/>'], ids=["ink", "an unknown shape"]
+)
+def test_a_slide_draws_the_picture_kept_beside_what_it_cannot_read(tmp_path: Path, first: str):
+    stroke = io.BytesIO()
+    Image.new("RGB", (20, 20), (200, 30, 30)).save(stroke, "PNG")
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    kept = slide.shapes.add_picture(stroke, Inches(1), Inches(1), Inches(2), Inches(2))
+    saved_in_versions(kept, first)
+    deck.save(tmp_path / "kept.pptx")
+
+    assert near(at_inches(drawn_slide(tmp_path / "kept.pptx"), 2.0, 2.0), (200, 30, 30))
+
+
+def test_a_slide_boxes_a_newer_chart_instead_of_the_picture_kept_beside_it(tmp_path: Path):
+    red = io.BytesIO()
+    Image.new("RGB", (20, 20), (200, 30, 30)).save(red, "PNG")
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    place = (Inches(1), Inches(1), Inches(4), Inches(4))
+    chart = slide.shapes.add_table(1, 1, *place)._element
+    data = chart.graphic.graphicData
+    data.set("uri", "http://schemas.microsoft.com/office/drawing/2014/chartex")
+    data.remove(data.tbl)
+    saved_in_versions(slide.shapes.add_picture(red, *place), etree.tostring(chart).decode())
+    chart.getparent().remove(chart)
+    deck.save(tmp_path / "chart.pptx")
+
+    assert near(at_inches(drawn_slide(tmp_path / "chart.pptx"), 2.0, 2.0), (244, 244, 244))
+
+
+def test_a_slide_draws_words_on_either_side_of_a_line_break_apart(tmp_path: Path):
+    def drawn(name: str, title: str, body: str) -> bytes:
+        deck = Presentation()
+        slide = deck.slides.add_slide(deck.slide_layouts[1])
+        slide.shapes.title.text_frame.text = title
+        slide.placeholders[1].text_frame.text = body
+        deck.save(tmp_path / name)
+        return drawn_slide(tmp_path / name).tobytes()
+
+    broken = drawn("break.pptx", "Peak\vflow", "Base\vflow\n\v\nEnd")
+
+    assert broken == drawn("spaces.pptx", "Peak flow", "Base flow\n\nEnd")
 
 
 def test_the_source_reply_carries_the_picture_and_the_marks(tmp_path: Path):
