@@ -77,6 +77,7 @@ interface PageElement {
 	focus: (options: { preventScroll: boolean }) => void;
 	scrollIntoView: (options: { block: "nearest" | "center" | "end" }) => void;
 	requestSubmit?: () => void;
+	animate?: (frames: { translate: string }[], timing: { duration: number; easing: string }) => unknown;
 }
 
 interface DarkQuery {
@@ -191,14 +192,13 @@ const nearTheEnd = 40;
 function keepEndClearOf(messageBox: PageElement): void {
 	const chat = messageBox.closest?.(".chat") ?? null;
 	const scroll = chat?.querySelector(".scroll") ?? null;
-	const covered = messageBox.getBoundingClientRect?.();
-	const shown = scroll?.getBoundingClientRect?.();
-	if (chat === null || scroll === null || covered === undefined || shown === undefined) {
+	const box = messageBox.getBoundingClientRect?.();
+	if (chat === null || scroll === null || box === undefined) {
 		return;
 	}
 	const toEnd = (): number => (scroll.scrollHeight ?? 0) - (scroll.clientHeight ?? 0) - (scroll.scrollTop ?? 0);
 	const before = toEnd();
-	chat.setAttribute("style", `--behind-box: ${String(shown.bottom - covered.top)}px`);
+	chat.setAttribute("style", `--box-height: ${String(box.height)}px`);
 	if (before <= nearTheEnd) {
 		scroll.scrollTop = (scroll.scrollTop ?? 0) + toEnd() - before;
 	}
@@ -222,6 +222,14 @@ function followMessageBox(root: PageRoot): void {
 		new ResizeObserver(() => {
 			keepEndClearOf(messageBox);
 		}).observe(messageBox);
+	}
+}
+
+function slideFrom(top: number, root: PageRoot): void {
+	const box = root.querySelector(".composer .box");
+	const now = box?.getBoundingClientRect?.().top ?? top;
+	if (root.ownerDocument.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches !== true) {
+		box?.animate?.([{ translate: `0 ${String(top - now)}px` }, { translate: "0 0" }], { duration: 240, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
 	}
 }
 
@@ -796,6 +804,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				owed = undefined;
 			}
 			const held = page.activeElement;
+			const hadBox = questionField() !== null;
+			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
 			if (inside(cursor(), ".source-panel") && !inside(cameFrom, ".source-panel")) {
 				panelFrom = cameFrom;
@@ -805,6 +815,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				if (cursor() === null) {
 					questionField()?.focus({ preventScroll: true });
 				}
+			}
+			const boxCame = !hadBox && questionField() !== null && before.tab === now.tab && before.chosen === now.chosen;
+			if (boxCame && (cursor() === null || inside(cursor(), ".main")) && page.getSelection?.()?.isCollapsed !== false) {
+				questionField()?.focus({ preventScroll: true });
+			}
+			if (middle !== undefined && before.asking === undefined && now.asking !== undefined) {
+				slideFrom(middle, root);
 			}
 			if (owed?.getAttribute("disabled") === null) {
 				const back = owed;

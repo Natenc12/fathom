@@ -1024,40 +1024,37 @@ function holdingWhileAdding(now: Workspace, importing: Workspace["importing"]): 
 	return (files) => (files.length === 0 ? adding : `${holding(files)} \u00b7 ${adding}`);
 }
 
-function filesFirst(now: Workspace, className: string): Child[] {
+function beginning(now: Workspace, className: string): Node {
+	const bare = noFiles(now, className);
 	const adding = addingFirst(now, className);
-	const bare = noFiles(now, className) && !adding;
-	return [
-		h("p", { class: "summary" }, adding ? (now.stopping ? "Stopping…" : "Adding files…") : holding(filesOf(now, className))),
-		adding && h("p", { class: "empty-lead" }, "Once this finishes, you can ask about what was added. The Files tab shows how far it is."),
-		bare && h("p", { class: "empty-lead" }, "Add the PDF and PowerPoint files for this class. Fathom answers only from them."),
-		bare && press("Add files", { kind: "add" }, { class: "primary-small", ...(unfinished(now) ? { disabled: "" } : {}) }),
-		bare && h("p", { class: "empty-drop" }, "or drop them anywhere on this window"),
-	];
+	return h(
+		"div",
+		{ class: "empty" },
+		swatch(now, className, 28),
+		h("h2", bare ? { tabindex: "-1" } : {}, adding ? (now.stopping ? "Stopping…" : "Adding files…") : bare ? `${className} has no files yet` : `Ask about ${className}`),
+		!bare && press(holding(filesOf(now, className)), { kind: "tab", tab: "files" }, { class: "holds" }),
+		bare && h("p", { class: "empty-lead" }, adding ? "Once this finishes, you can ask about what was added. The Files tab shows how far it is." : "Add the PDF and PowerPoint files for this class. Fathom answers only from them."),
+		keyedIf("add-files", bare && !adding && press("Add files", { kind: "add" }, { class: "add-files", ...(unfinished(now) ? { disabled: "" } : {}) })),
+	);
 }
 
 function conversation(now: Workspace, className: string): Node {
 	const { replies, opening, failed: notOpened } = talkOf(now, className);
 	const asking = now.asking?.className === className ? now.asking : undefined;
 	const failed = now.failedAsk?.className === className ? now.failedAsk : undefined;
-	const empty = replies.length === 0 && !asking && now.guides[className] === undefined && !failed && opening === undefined && notOpened === undefined;
+	const cameBack = failed?.leftByQuit !== undefined;
+	const nothingSaid = replies.length === 0 && !asking && now.guides[className] === undefined && (!failed || cameBack) && opening === undefined && notOpened === undefined;
+	const begins = nothingSaid && !cameBack;
 	return h(
 		"section",
-		{ class: "chat", id: "conversation", "aria-label": "Conversation" },
+		{ class: begins ? "chat begin" : "chat", id: "conversation", "aria-label": "Conversation" },
 		h(
 			"div",
 			{ class: "scroll", id: "scroll" },
 			h(
 				"div",
 				{ class: "column" },
-				empty &&
-					h(
-						"div",
-						{ class: "empty" },
-						swatch(now, className, 28),
-						h("h2", noFiles(now, className) ? { tabindex: "-1" } : {}, className),
-						...filesFirst(now, className),
-					),
+				begins && beginning(now, className),
 				h(
 					"ol",
 					{ class: "replies" },
@@ -1081,7 +1078,7 @@ function conversation(now: Workspace, className: string): Node {
 								: failed.signedOut === true
 									? h("article", { class: "answer claude-needed", "data-enter": `failed-${className}-${failed.question}` }, h("p", { role: "alert" }, failed.message), h("div", { class: "row" }, signInAction(now)))
 									: h("article", { class: "answer state-error", "data-enter": `failed-${className}-${failed.question}` }, ...paragraphsOf(failed.message).map((paragraph) => h("p", { class: "text" }, paragraph))),
-							failed.leftByQuit !== undefined && noFiles(now, className) && h("div", { class: "empty" }, ...filesFirst(now, className)),
+							cameBack && noFiles(now, className) && beginning(now, className),
 						),
 				),
 					opening !== undefined && status("working", "Opening this chat…"),
@@ -1089,7 +1086,7 @@ function conversation(now: Workspace, className: string): Node {
 				now.note?.className === className && status("note", now.note.text),
 			),
 		),
-		composer(now, className),
+		!(nothingSaid && noFiles(now, className)) && composer(now, className),
 	);
 }
 

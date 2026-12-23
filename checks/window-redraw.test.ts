@@ -875,8 +875,10 @@ test("each hint shows whole when the pointer rests on its control, and the + hin
 
 test("a menu row that cannot be chosen looks faded, and a Review button's shortcut is as readable as the button's words", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
-		await page.evaluate(`${byText(".class-toggle", "Medieval Trade")}.click()`);
-		await page.waitFor(settledUnderPointer(q(".plus-button")));
+		await page.evaluate("tutor.chooseFiles = () => new Promise(() => undefined)");
+		await openHydrology(page);
+		await page.click(q(".plus-button"));
+		await page.click(byText(".plus .menu-item", "Add files"));
 		await page.click(q(".plus-button"));
 		await page.waitFor(q(".plus .menu-item:disabled"));
 		assert.equal(await page.evaluate<string>(`getComputedStyle(${q(".plus .menu-item:disabled")}).opacity`), "0.5");
@@ -2460,17 +2462,103 @@ test("on the real page, the line about a question Fathom was closed on goes when
 	});
 });
 
+const animationsOf = (selector: string): string => `${q(selector)}.getAnimations().length`;
+
+test("a new chat stands in the middle: the message box is under the title, which stays put as the box grows, the menus open inside the window, and the Undo notice is at the bottom", { skip }, async (t: TestContext) => {
+	for (const size of [
+		{ width: 1280, height: 860 },
+		{ width: 760, height: 520 },
+	]) {
+		await withWindow(
+			t,
+			"set=small",
+			async (page) => {
+				const inWindow = `in a ${String(size.width)}px window`;
+				const edges = (selector: string): Promise<{ left: number; right: number; top: number; bottom: number }> => page.evaluate(`Promise.all(${q(selector)}.getAnimations().map((each) => each.finished)).then(() => { const { left, right, top, bottom } = ${q(selector)}.getBoundingClientRect(); return { left, right, top, bottom }; })`);
+				await openHydrology(page);
+				const [main, title, box] = [await edges(".main"), await edges(".empty h2"), await edges(".composer .box")];
+				const middle = (main.left + main.right) / 2;
+				assert.ok(Math.abs((title.left + title.right) / 2 - middle) < 1 && Math.abs((box.left + box.right) / 2 - middle) < 1, `the title and the box are centred ${inWindow}`);
+				assert.equal(Math.round(box.top - (await edges(".holds")).bottom), 28, `the box is right under the title's lines ${inWindow}`);
+				assert.ok(size.height - box.bottom > box.bottom - box.top, `the box is not at the bottom ${inWindow}: ${JSON.stringify(box)}`);
+
+				await page.click(questionBox);
+				await page.type("Where does base flow\ncome from in\nlate summer?");
+				const grown = await edges(".composer .box");
+				assert.ok(grown.bottom > box.bottom + 40, `the box grew ${inWindow}`);
+				assert.deepEqual(await edges(".empty h2"), title, `the title stays where it is ${inWindow}`);
+
+				for (const [button, menu] of [[".mode-button", ".mode-menu"], [".plus-button", ".plus .menu"]] as const) {
+					await page.click(q(button));
+					await page.waitFor(q(menu));
+					const at = await edges(menu);
+					assert.ok(at.top >= main.top && at.bottom <= size.height && at.right <= size.width, `${menu} is inside the window ${inWindow}: ${JSON.stringify(at)}`);
+					assert.ok(at.top >= grown.bottom || at.bottom <= grown.top, `${menu} leaves the box clear ${inWindow}: ${JSON.stringify(at)}`);
+					assert.ok(at.top >= grown.bottom || size.height < 600, `${menu} opens downward where there is room ${inWindow}`);
+					if (menu === ".mode-menu") {
+						await page.key("Escape", "Escape", 27);
+					}
+				}
+				await page.click(byText(".plus .menu-item", "Ask about specific files"));
+				await page.waitFor(q(".menu.files .menu-item"));
+				const list = await edges(".menu.files");
+				await page.click(q(".menu.files .menu-item"));
+				await page.waitFor(q(".menu.files [aria-checked=true]"));
+				assert.deepEqual(await edges(".menu.files"), list, `picking a file leaves the list where it is ${inWindow}`);
+				await page.key("Escape", "Escape", 27);
+				await page.waitFor(q(".composer .aim"));
+
+				await page.evaluate(`${byText(".chat-row", "How is a rating curve")}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 200 }))`);
+				await page.waitFor(q(".popup"));
+				await page.click(byText(".popup .menu-item", "Delete"));
+				await page.waitFor(q(".toast-undo"));
+				assert.equal(Math.round(size.height - (await edges(".toast")).bottom), 20, `the Undo notice rests at the bottom of the window ${inWindow}`);
+			},
+			size,
+		);
+	}
+});
+
+test("sending the first question slides the message box to the bottom, the same box with the cursor in it, and with less motion it is there at once", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const fromBottom = `Math.round(innerHeight - ${q(".composer .box")}.getBoundingClientRect().bottom)`;
+		await holdReplies(page);
+		await openHydrology(page);
+		await page.evaluate("(() => { const animate = Element.prototype.animate; Element.prototype.animate = function (...given) { window.__slides.push(this.className); return animate.apply(this, given); }; })()");
+		for (const slides of [true, false]) {
+			await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: slides ? "no-preference" : "reduce" }] });
+			await page.click(questionBox);
+			await page.type("What is base flow?");
+			const before = await page.evaluate<number>(`(() => { window.__asked = ${questionBox}; window.__slides = []; return ${fromBottom}; })()`);
+			assert.ok(before > 100, `the box starts in the middle, ${String(before)}px above the bottom`);
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".pending .waiting"));
+			assert.deepEqual(await page.evaluate("window.__slides"), slides ? ["box"] : []);
+			await page.type("And quick flow?");
+			assert.deepEqual(await page.evaluate(`[${questionBox} === window.__asked, document.activeElement === window.__asked, window.__asked.value]`), [true, true, "And quick flow?"]);
+			await page.waitUntil(`${animationsOf(".composer .box")} === 0`);
+			assert.equal(await page.evaluate(fromBottom), 16);
+			await releaseReply(page);
+			await page.waitFor("document.querySelectorAll('.replies > li .answer').length > 0");
+			await page.click(q("[aria-label='New chat']"));
+			await page.waitFor(q(".begin .box"));
+			await page.evaluate(`${questionBox}.select()`);
+		}
+	}),
+);
+
 test("on the real page, a question Fathom was closed on in a class with no files left shows its line and an Add files button inside the small window", { skip }, (t: TestContext) => {
 	const kept = { className: "Medieval Trade", conversation: null, question: "Why did the Hanseatic League decline?", mode: "answer", files: [] };
 	return withWindow(
 		t,
 		`set=small&kept=${encodeURIComponent(JSON.stringify(kept))}`,
 		async (page) => {
-			await page.waitFor(`${q(".replies .empty .primary-small")} !== null`);
-			assert.equal(await textOf(page, ".replies .note"), "Fathom closed before this was answered. It is back in the message box. Once this class has a file, you can send it again.");
-			const hidden = await page.evaluate<string[]>(`(() => { const chat = ${q("#scroll")}.getBoundingClientRect(); const box = ${q(".composer")}.getBoundingClientRect(); return [".replies .question", ".replies .note", ".replies .empty-lead", ".replies .empty .primary-small", ".replies .empty-drop"].filter((each) => { const at = document.querySelector(each).getBoundingClientRect(); return at.top < chat.top || at.bottom > box.top; }); })()`);
+			await page.waitFor(`${q(".replies .add-files")} !== null`);
+			assert.equal(await textOf(page, ".replies .note"), "Fathom closed before this was answered. Once this class has a file, you can send it again.");
+			const hidden = await page.evaluate<string[]>(`(() => { const chat = ${q("#scroll")}.getBoundingClientRect(); return [".replies .question", ".replies .note", ".replies h2", ".replies .empty-lead", ".replies .add-files"].filter((each) => { const at = document.querySelector(each).getBoundingClientRect(); return at.top < chat.top || at.bottom > chat.bottom; }); })()`);
 			assert.deepEqual(hidden, []);
-			await page.click(q(".replies .empty .primary-small"));
+			assert.equal(await page.evaluate(`${q(".composer")} === null`), true, "a class with no files has no message box");
+			await page.click(q(".replies .add-files"));
 			await page.waitFor("__harness.calls.some((each) => each.call === 'chooseFiles')");
 		},
 		{ width: 760, height: 520 },

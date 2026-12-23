@@ -203,15 +203,21 @@ test("class creation (brief): the plus in the sidebar opens a name field, a name
 	}).workspace;
 	assert.equal(made.chosen, "Soil Science");
 	assert.deepEqual(withClass(view(made), "make"), []);
-	assert.equal(texts(only(withClass(view(made), "empty"))), "Soil ScienceNo files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add filesor drop them anywhere on this window");
+	assert.equal(texts(only(withClass(view(made), "empty"))), "Soil Science has no files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add files");
 });
 
 const baltic = "/Users/someone/baltic-towns.pdf";
 
-function onAsk(now: Workspace, className = "Medieval Trade"): { block: string; box: string | undefined; off: boolean } {
-	const shown = view(run(pick(now, className).workspace, { kind: "tab", tab: "ask" }).workspace);
-	const box = only(nodes(shown, (each) => each.tag === "textarea"));
-	return { block: texts(only(withClass(shown, "empty"))), box: box.attrs["placeholder"], off: box.attrs["disabled"] === "" };
+function onAsk(now: Workspace, className = "Medieval Trade"): { block: string; boxes: number; oldChat: { box: string | undefined; off: boolean } } {
+	const fresh = run(pick(now, className).workspace, { kind: "tab", tab: "ask" }).workspace;
+	const old = run(fresh, { kind: "chat", className, conversation: 1 });
+	const chat = run(old.workspace, { kind: "shown", className, ticket: lastTicket(old.requests), view: given.hydrologyConversation1 }).workspace;
+	const box = questionBox(chat);
+	return { block: texts(only(withClass(view(fresh), "empty"))), boxes: withClass(view(fresh), "composer").length, oldChat: { box: box.attrs["placeholder"], off: box.attrs["disabled"] === "" } };
+}
+
+function questionBox(now: Workspace): Node {
+	return only(nodes(view(now), (each) => each.tag === "textarea"));
 }
 
 function addingTheFirst(): Workspace {
@@ -220,14 +226,14 @@ function addingTheFirst(): Workspace {
 }
 
 const nothingAddedYet = {
-	block: "Medieval TradeNo files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add filesor drop them anywhere on this window",
-	box: "Add a file first, then ask about Medieval Trade",
-	off: true,
+	block: "Medieval Trade has no files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add files",
+	boxes: 0,
+	oldChat: { box: "Add a file first, then ask about Medieval Trade", off: true },
 };
 const addingNow = {
-	block: "Medieval TradeAdding files…Once this finishes, you can ask about what was added. The Files tab shows how far it is.",
-	box: "You can ask once adding finishes",
-	off: true,
+	block: "Adding files…Once this finishes, you can ask about what was added. The Files tab shows how far it is.",
+	boxes: 0,
+	oldChat: { box: "You can ask once adding finishes", off: true },
 };
 
 test("first files on Ask: while a class's first files are being added it says so and when asking opens, and not to add a file first; choosing files, or adding them to another class, changes nothing", () => {
@@ -236,7 +242,7 @@ test("first files on Ask: while a class's first files are being added it says so
 
 	const elsewhere = run(addFiles(inHydrology).workspace, ...given.mixedImport.map((progress): Message => ({ kind: "progress", progress }))).workspace;
 	assert.deepEqual(onAsk(elsewhere), nothingAddedYet);
-	assert.equal(onAsk(elsewhere, given.hydrology).block, "Hydrology2 files · 12 pages · 18 slides");
+	assert.equal(onAsk(elsewhere, given.hydrology).block, "Ask about Hydrology2 files · 12 pages · 18 slides");
 });
 
 test("first files on Ask: after Stop it says Stopping, not Adding files, until the adding has ended", () => {
@@ -253,18 +259,22 @@ test("first files on Ask: when the adding ends with nothing added, it asks for a
 	assert.equal(button(only(withClass(view(run(ended, { kind: "tab", tab: "ask" }).workspace), "empty")), "Add files").attrs["disabled"], undefined);
 });
 
-test("empty class on Ask (issue #418): it says what to add, its Add files button adds files as the + menu does, and the box stays off until a file is in", () => {
+test("empty class on Ask (issue #418): it says what to add, its Add files button adds files as the + menu does, and there is no message box until a file is in", () => {
 	const empty = pick(loaded, "Medieval Trade").workspace;
 	const shown = view(empty);
 	const block = only(withClass(shown, "empty"));
-	assert.equal(texts(block), "Medieval TradeNo files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add filesor drop them anywhere on this window");
-	const box = only(nodes(shown, (each) => each.tag === "textarea"));
+	assert.equal(texts(block), "Medieval Trade has no files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add files");
+	assert.deepEqual(withClass(shown, "composer"), []);
+
+	const old = run(empty, { kind: "chat", className: "Medieval Trade", conversation: 1 });
+	const chat = run(old.workspace, { kind: "shown", className: "Medieval Trade", ticket: lastTicket(old.requests), view: given.hydrologyConversation1 }).workspace;
+	const box = questionBox(chat);
 	assert.equal(box.attrs["placeholder"], "Add a file first, then ask about Medieval Trade");
 	assert.equal(box.attrs["disabled"], "");
-	assert.equal(sendButton(empty).attrs["disabled"], "");
-	assert.deepEqual(ask(empty, "Why did the Hanseatic League decline?").requests, []);
+	assert.equal(sendButton(chat).attrs["disabled"], "");
+	assert.deepEqual(ask(chat, "Why did the Hanseatic League decline?").requests, []);
 
-	const menu = run(empty, clicked(labelled(shown, "Add or choose files"))).workspace;
+	const menu = run(chat, clicked(labelled(view(chat), "Add or choose files"))).workspace;
 	const fromMenu = only(withClass(view(menu), "menu-item").filter((each) => texts(each).startsWith("Add files")));
 	assert.equal(fromMenu.attrs["disabled"], undefined);
 	const fromButton = run(empty, clicked(button(block, "Add files")));
@@ -276,13 +286,29 @@ test("empty class on Ask (issue #418): it says what to add, its Add files button
 	const listed = given.library.shown === "classes" ? given.library.classes : [];
 	const classes = listed.map((each) => (each.name === "Medieval Trade" ? { ...each, files: [hansa] } : each));
 	const filed = run(empty, { kind: "classes", view: { shown: "classes", classes } }).workspace;
-	const ready = only(nodes(view(filed), (each) => each.tag === "textarea"));
+	const ready = questionBox(filed);
 	assert.equal(ready.attrs["disabled"], undefined);
 	assert.equal(ready.attrs["placeholder"], "What are the main ideas in hanseatic league?");
 	assert.deepEqual(withClass(view(filed), "empty-lead"), []);
 	assert.deepEqual(ask(filed, "Why did the Hanseatic League decline?").requests.map((each) => each.call), ["ask"]);
 	assert.equal(only(nodes(view(inHydrology), (each) => each.tag === "textarea")).attrs["disabled"], undefined);
 	assert.equal(noFiles(opening, "Medieval Trade"), false);
+});
+
+test("new chat page: the box sits under the title only until the chat has something in it, and the line under the title opens Files", () => {
+	const inTheMiddle = (now: Workspace): boolean => withClass(view(now), "begin").length === 1;
+	assert.equal(inTheMiddle(inHydrology), true);
+	assert.equal(inTheMiddle(inConversation1()), false);
+	assert.equal(run(inHydrology, clicked(only(withClass(view(inHydrology), "holds")))).workspace.tab, "files");
+
+	const asked = ask(inHydrology, "What is base flow?").workspace;
+	const refused = run(asked, { kind: "asked", view: given.askProblem }).workspace;
+	const opened = reopen(listedHydrology, 1).workspace;
+	for (const now of [asked, refused, opened, broughtBack(leftByQuit).workspace]) {
+		assert.equal(inTheMiddle(now), false);
+		assert.equal(withClass(view(now), "composer").length, 1);
+	}
+	assert.equal(inTheMiddle(pick(loaded, "Medieval Trade").workspace), true);
 });
 
 test("New class closes an open row menu, so the menu does not cover the name field or keep the cursor from it", () => {
@@ -1520,7 +1546,7 @@ test("new chat (vision 6, approved preview): a new chat starts an empty thread a
 	assert.deepEqual(fresh.requests, []);
 	const empty = view(fresh.workspace);
 	assert.deepEqual(questions(empty), []);
-	assert.equal(texts(only(withClass(empty, "empty"))), "Hydrology2 files · 12 pages · 18 slides");
+	assert.equal(texts(only(withClass(empty, "empty"))), "Ask about Hydrology2 files · 12 pages · 18 slides");
 	assert.equal(past(empty, 1).attrs["aria-current"], undefined);
 
 	const asked = ask(fresh.workspace, "What is quick flow?");
@@ -1612,7 +1638,7 @@ test("class summary (approved preview): a file of a thousand pages or more, whic
 	assert.ok(notes);
 	const textbook = { shown: "classes" as const, classes: [{ name: given.hydrology, pagesCited: 0, files: [notes, { ...notes, id: "d-77aa", filename: "hydrology-textbook.pdf", length: "1,200 pages", pageCount: 1200 }] }] };
 	const opened = pick(run(opening, { kind: "classes", view: textbook }).workspace, given.hydrology).workspace;
-	assert.equal(texts(only(withClass(view(opened), "empty"))), "Hydrology2 files · 1,212 pages");
+	assert.equal(texts(only(withClass(view(opened), "empty"))), "Ask about Hydrology2 files · 1,212 pages");
 	const onFiles = run(opened, { kind: "tab", tab: "files" }).workspace;
 	assert.equal(texts(only(withClass(only(withClass(view(onFiles), "files-head")), "muted"))), "2 files · 1,212 pages");
 });
@@ -4468,7 +4494,7 @@ test("quit while Claude answers: a question whose helper stopped is not let go b
 });
 
 test("quit while Claude answered: in a class with no files left, the line says what it waits for and shows how to add files, in a new chat and an old one, and changes once a file is in", () => {
-	const waitsForFile = "Fathom closed before this was answered. It is back in the message box. Once this class has a file, you can send it again.";
+	const waitsForFile = "Fathom closed before this was answered. Once this class has a file, you can send it again.";
 	const emptied: ClassesView = { shown: "classes", classes: [{ name: given.hydrology, pagesCited: 0, files: [] }] };
 	const noneLeft = run(loaded, { kind: "classes", view: emptied }).workspace;
 	const block = (now: Workspace): Node => only(withClass(only(withClass(view(now), "replies")), "empty"));
@@ -4478,16 +4504,21 @@ test("quit while Claude answered: in a class with no files left, the line says w
 	const chat = run(old.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(old.requests), view: given.hydrologyConversation1 }).workspace;
 	for (const now of [fresh, chat]) {
 		assert.equal(leftWords(now), waitsForFile);
-		assert.equal(texts(block(now)), "No files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add filesor drop them anywhere on this window");
+		assert.equal(texts(block(now)), "Hydrology has no files yetAdd the PDF and PowerPoint files for this class. Fathom answers only from them.Add files");
 		assert.deepEqual(run(now, clicked(button(block(now), "Add files"))).requests, [{ call: "chooseFiles" }]);
 		assert.deepEqual(unanswered(now)?.question, "What is base flow?");
 	}
+
+	assert.deepEqual(withClass(view(fresh), "composer"), []);
+	assert.equal(questionBox(chat).attrs["disabled"], "");
 
 	const adding = run(addFiles(fresh).workspace, { kind: "chose", paths: [baltic] }, { kind: "progress", progress: { batch: 1, step: "read", file: baltic, unit: "page", number: 2, of: 12 } }, { kind: "tab", tab: "ask" }).workspace;
 	assert.equal(leftWords(adding), waitsForFile);
 	assert.equal(texts(block(adding)), "Adding files…Once this finishes, you can ask about what was added. The Files tab shows how far it is.");
 	const filed = run(fresh, { kind: "classes", view: given.library }).workspace;
 	assert.equal(leftWords(filed), "Fathom closed before this was answered. It is back in the message box, ready to send again.");
+	assert.equal(questionBox(filed).attrs["disabled"], undefined);
+	assert.equal(filed.draft, "What is base flow?");
 	assert.deepEqual(withClass(view(filed), "empty"), []);
 	const failed = run(ask(inHydrology, "What is base flow?").workspace, { kind: "asked", view: given.askProblem }, { kind: "classes", view: emptied }).workspace;
 	assert.deepEqual(withClass(view(failed), "empty"), [], "only a question that came back shows how to add files");

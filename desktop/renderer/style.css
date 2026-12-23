@@ -6,6 +6,8 @@
 	--s2: light-dark(#f0f0ed, #2a2a28);
 	--ln: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
 	--ln-strong: light-dark(rgba(28, 28, 24, 0.22), rgba(255, 255, 245, 0.2));
+	--ink: light-dark(rgb(28, 28, 26), #ececea);
+	--on-ink: light-dark(rgb(255, 255, 255), #1c1c1a);
 	--box: light-dark(#ffffff, var(--sf));
 	--box-ln: light-dark(rgba(28, 28, 24, 0.16), var(--ln-strong));
 	--box-ln-on: light-dark(rgba(28, 28, 24, 0.26), rgba(255, 255, 245, 0.3));
@@ -805,6 +807,10 @@ kbd {
 	padding-bottom: 32px;
 }
 
+.chat:has(> .composer) {
+	--behind-box: calc(var(--box-height, 32px) - 32px);
+}
+
 /* The Undo notice sits above the message box, so while it shows the chat can be scrolled clear of it too. */
 .app:has(> .toast) .chat {
 	--end-gap: 58px;
@@ -818,9 +824,10 @@ kbd {
 }
 
 /* The message box lies over the end of the chat, which stops where the box's lower corners begin to
-   curve, so no words show beside or below them. mount.ts keeps --behind-box at the height of what the
-   box covers: that much room is left under the last message, and whatever is scrolled to stops above
-   the box. The chat is its own layer, so nothing in it is drawn over the box or its menus. */
+   curve, so no words show beside or below them. mount.ts keeps --box-height at the height of the box and
+   its margin, all but the lowest 32px of which cover the chat: that much room is left under the last
+   message, and whatever is scrolled to stops above the box. The chat is its own layer, so nothing in it
+   is drawn over the box or its menus. */
 .chat > .scroll {
 	isolation: isolate;
 	scroll-padding-bottom: calc(var(--behind-box, 0px) + var(--end-gap));
@@ -1482,10 +1489,6 @@ kbd {
 	color: var(--t3);
 }
 
-.reply > .empty {
-	margin-top: 24px;
-}
-
 .empty h2 {
 	outline: 0;
 	color: var(--t1);
@@ -1504,26 +1507,97 @@ kbd {
 	color: var(--ac-text);
 }
 
+/* A new chat: the class's shape and name and the message box stand together a little above the middle.
+   The lines above the box end at the same height whatever the box holds, so it grows downward and they
+   stay put. */
+.begin {
+	padding-bottom: 0;
+	overflow-y: auto;
+}
+
+.begin > .scroll {
+	flex: none;
+	display: grid;
+	align-content: end;
+	min-height: calc(50% - 58px);
+	overflow: visible;
+	scrollbar-gutter: auto;
+}
+
+.begin > .scroll:last-child {
+	min-height: 100%;
+	align-content: center;
+	padding-bottom: 112px;
+}
+
+.begin > .scroll > .column {
+	--column-end: 0px;
+	width: 100%;
+}
+
+.begin > .scroll > .column > :last-child {
+	margin-bottom: 0;
+}
+
+.chat .empty {
+	gap: 0;
+	margin-top: 0;
+}
+
+.reply > .empty {
+	margin-top: 32px;
+}
+
+.chat .empty h2 {
+	max-width: 100%;
+	font-size: 26px;
+	line-height: 32px;
+	font-weight: 500;
+	letter-spacing: -0.02em;
+	overflow-wrap: anywhere;
+	text-wrap: balance;
+}
+
 .empty .swatch {
-	margin-bottom: 12px;
+	margin-bottom: 14px;
 	stroke-width: 1.5;
 }
 
-.empty .summary {
-	font-size: 11px;
-}
-
 .empty .empty-lead {
-	max-width: 22rem;
-	margin: 6px 0 12px;
+	max-width: 360px;
+	margin-top: 8px;
 	color: var(--t2);
-	font-size: 12.5px;
-	line-height: 18px;
+	font-size: 15px;
+	line-height: 24px;
 }
 
-.empty .empty-drop {
+.holds {
 	margin-top: 6px;
-	font-size: 11px;
+	padding: 0 8px;
+	border-radius: 6px;
+	font-size: 13px;
+	line-height: 22px;
+	text-align: center;
+}
+
+.holds:hover {
+	background: var(--hv);
+	color: var(--t1);
+}
+
+.add-files {
+	height: 34px;
+	margin-top: 20px;
+	padding: 0 16px;
+	border-radius: 9px;
+	background: var(--ink);
+	color: var(--on-ink);
+	font-weight: 500;
+	transition: background-color var(--fast) ease;
+}
+
+.add-files:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--ink) 86%, var(--bg));
 }
 
 @keyframes pulse {
@@ -1590,6 +1664,18 @@ kbd {
 
 .composer > .box {
 	pointer-events: auto;
+}
+
+.begin > .composer {
+	anchor-name: none;
+	position: static;
+	flex: none;
+	width: 100%;
+	margin-top: 28px;
+}
+
+.begin .box {
+	anchor-name: --box-in-the-middle;
 }
 
 .box {
@@ -1805,6 +1891,25 @@ kbd {
 	box-shadow: 0 14px 34px -10px rgba(20, 20, 15, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
 }
 
+/* On a new chat the menus open below the message box, or above it when there is no room below
+   (a small window, or a long question). */
+.begin :is(.plus, .mode) {
+	anchor-name: --menu-button;
+	anchor-scope: --menu-button;
+}
+
+.begin .menu {
+	position: fixed;
+	position-anchor: --box-in-the-middle;
+	position-area: bottom span-all;
+	position-try-fallbacks: flip-block;
+	left: anchor(--menu-button left);
+	bottom: auto;
+	justify-self: start;
+	margin-top: 6px;
+	margin-bottom: 8px;
+}
+
 .menu-item {
 	display: flex;
 	align-items: center;
@@ -1820,6 +1925,16 @@ kbd {
 .menu.files {
 	max-height: min(320px, 60vh);
 	overflow-y: auto;
+}
+
+.begin .menu.files {
+	max-height: min(320px, max(100% - 14px, 200px));
+}
+
+/* The list says which files are picked, so their names come into the box once it closes: a box that grew
+   with each pick would move the list under the pointer. */
+.begin .box:has(.menu.files) .aims {
+	display: none;
 }
 
 .menu-item .tile {

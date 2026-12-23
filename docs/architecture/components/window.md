@@ -104,8 +104,22 @@ it needs and draws what comes back.
   send any waiting delete. (`desktop/renderer/workspace.ts`)
 - **A class with no files cannot be asked.** Fathom answers only from a class's own files, so an
   empty class says "Adding files…" while its first files are being added, and otherwise shows what
-  to add and an Add files button that does what the + menu's Add files
-  does, and its question box stays off until a file is in (issue #418).
+  to add and an Add files button that does what the + menu's Add files does (issue #418). It has no
+  message box until a file is in. When the first one is, the box comes with the cursor in it, unless
+  the person is typing elsewhere or has text selected. A class whose files were all deleted still
+  opens its old chats, where the box shows but stays off. (`desktop/renderer/view.ts`,
+  `desktop/renderer/mount.ts`)
+- **A new chat stands in the middle.** The class's shape, "Ask about" with its name, what its files
+  hold and the message box are together a little above the middle, and a class with no files is laid
+  out the same way without the box. The box grows downward, so the lines above it stay put. Its
+  menus open below it, or above it when a small window or a long question leaves no room below.
+  While the list of files is open the picked ones are ticked there and named in the box only once it
+  closes, so the list never moves under the pointer. Sending the first question puts the box at the
+  bottom, where it stays in every chat: it slides there, or is there at once for people who ask for
+  less motion. It is one element throughout, so its words, the cursor and a dictation carry on. A
+  chat that is opening or could not be opened, a first question that failed, Guide me, and a
+  question that came back after Fathom was closed all have the box at the bottom.
+  (`desktop/renderer/view.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and says none waits once
   the answer, a refusal or an error the person has seen is in. At the next start a question still
@@ -114,8 +128,9 @@ it needs and draws what comes back.
   at each start until a question is answered or, in its own class, none of its words are left in the
   box, whether they were erased or typed over. Its line leaves the page with them. A picked file that
   is renamed while the question waits stays picked. If the class has no files left, the line says the
-  question can be sent once it has one, and the usual Add files button is under it. The window asks one
-  question at a time, so at most one waits. A Guide me question starts again from the first step. A
+  question can be sent once it has one, and the usual Add files button is under it; in a new chat the
+  box, with the question in it, comes with the first file. The window asks one question at a time, so
+  at most one waits. A Guide me question starts again from the first step. A
   practice problem has no words to put in the box, so its line says which button to press, once.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **The chat runs behind the message box.** The box lies over the end of the chat, which can be read
