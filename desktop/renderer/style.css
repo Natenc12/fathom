@@ -48,10 +48,10 @@
 	--fast: 120ms;
 	--base: 200ms;
 	--pane: 240ms;
+	--open: 260ms;
 	--eo: cubic-bezier(0.23, 1, 0.32, 1);
 	--fold: 260ms;
 	--rise: 6px;
-	--slide: 16px;
 	--lift: -2px;
 	--lift-small: -1px;
 	--pop: 4px;
@@ -63,7 +63,7 @@
 @media (prefers-reduced-motion: reduce) {
 	:root {
 		--rise: 0px;
-		--slide: 0px;
+		--open: 0ms;
 		--lift: 0px;
 		--lift-small: 0px;
 		--pop: 0px;
@@ -168,32 +168,80 @@ kbd {
 	color: var(--t3);
 }
 
-/* Not inherited, so that a move of the edge does not restyle everything in the page. */
+/* Not inherited, so that a move of an edge does not restyle everything in the page. */
 @property --sidebar-width {
 	syntax: "<length>";
 	inherits: false;
 	initial-value: 264px;
 }
 
-/* When a window is too small for both, the class list narrows, to 220px at the least, before the page beside it has less
-   than 360px, or 720px with a source, a file or a Map topic open in it. */
-.app {
-	--page-keeps: 360px;
-	display: grid;
-	grid-template-columns: clamp(220px, 100vw - var(--page-keeps), var(--sidebar-width)) minmax(0, 1fr);
-	height: 100%;
+@property --panel-width {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 360px;
 }
 
-.app:has(.source-panel, .topic-panel) {
-	--page-keeps: 720px;
+@property --panel-shown {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 360px;
+}
+
+@property --sidebar-in {
+	syntax: "<number>";
+	inherits: false;
+	initial-value: 1;
+}
+
+@property --panel-in {
+	syntax: "<number>";
+	inherits: false;
+	initial-value: 0;
+}
+
+/* The page keeps 360px. When both sidebars do not fit beside it, the class list narrows first, to 220px, and then the
+   right sidebar, to 300px, or further in a small window that is zoomed in. Below 880px the class list steps aside while
+   the right sidebar is open (workspace.ts). */
+.app {
+	--panel-shown: clamp(0px, 100vw - 360px, var(--panel-width));
+	display: grid;
+	grid-template-columns:
+		calc(var(--sidebar-in) * clamp(220px, 100vw - 360px - var(--panel-in) * var(--panel-shown), var(--sidebar-width)))
+		minmax(0, 1fr)
+		calc(var(--panel-in) * var(--panel-shown));
+	height: 100%;
+	overflow: clip;
+}
+
+@media (width >= 880px) {
+	.app[data-sidebar="open"] {
+		--panel-shown: min(100vw - 580px, var(--panel-width));
+	}
+}
+
+.app[data-panel="open"] {
+	--panel-in: 1;
 }
 
 .app[data-sidebar="closed"] {
-	grid-template-columns: minmax(0, 1fr);
+	--sidebar-in: 0;
+}
+
+.app[data-slides="true"] {
+	transition: --sidebar-in var(--open) var(--eo), --panel-in var(--open) var(--eo);
+}
+
+.app[data-slides="true"] > .sidebar {
+	transition: display var(--open) allow-discrete;
+}
+
+.app[data-slides="true"] :is(.crumb, .head-actions) {
+	transition: padding-left var(--open) var(--eo), flex-basis var(--open) var(--eo);
 }
 
 .app[data-sidebar="closed"] .sidebar,
-.app[data-sidebar="closed"] .drag-edge {
+.app[data-sidebar="closed"] .drag-edge[data-edge="sidebar"],
+.app[data-panel="closed"] .drag-edge[data-edge="panel"] {
 	display: none;
 }
 
@@ -203,36 +251,21 @@ kbd {
 	--class-name: inline;
 }
 
-/* The class list (at least 220px), the chat (at least 360px) and the source reader (360px) fit side by side from 940px. */
-@media (max-width: 939px) {
-	.app[data-panel="open"] {
-		grid-template-columns: minmax(0, 1fr);
-	}
-	.app[data-panel="open"] .sidebar,
-	.app[data-panel="open"] .drag-edge {
-		display: none;
-	}
-	.app[data-panel="open"] .head {
-		--window-buttons: 68px;
-		--class-name: inline;
-	}
-	.app[data-sidebar="open"][data-panel="closed"] .source-panel {
-		display: none;
-	}
-}
-
 .sidebar {
 	anchor-name: --sidebar;
+	grid-area: 1 / 1;
+	justify-self: end;
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
+	width: max(100%, 220px);
 	min-height: 0;
 	padding: 0 10px;
 	background: var(--sb);
 }
 
-/* Most of the strip lies to the right of its line, clear of the class list's scroll bar. Where areas that do and do not
-   move the window overlap, the later one decides, so the strip comes after the header it lies over (view.ts). */
+/* Most of the strip lies to the right of its line, clear of the scroll bar on its left. Where areas that do and do
+   not move the window overlap, the later one decides, so each strip comes after the headers it lies over (view.ts). */
 .drag-edge {
 	position: fixed;
 	inset: 0 auto 0 calc(anchor(--sidebar right) - 2px);
@@ -242,6 +275,10 @@ kbd {
 	cursor: col-resize;
 	touch-action: none;
 	-webkit-app-region: no-drag;
+}
+
+.drag-edge[data-edge="panel"] {
+	left: calc(anchor(--page right) - 2px);
 }
 
 .drag-edge::before {
@@ -652,7 +689,7 @@ kbd {
 .sidebar .section-head [data-tip]::after,
 .tree [data-tip]::after,
 .head-actions [data-tip]::after,
-.source-head .back[data-tip]::after {
+.back[data-tip]::after {
 	left: auto;
 	right: 0;
 	transform: none;
@@ -678,6 +715,8 @@ kbd {
 }
 
 .main {
+	anchor-name: --page;
+	grid-area: 1 / 2;
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
@@ -708,16 +747,17 @@ kbd {
 	min-width: 0;
 	padding-left: var(--window-buttons, 0px);
 	white-space: nowrap;
+	container-type: inline-size;
 }
 
-/* A long chat title gives way first: the class name stays whole up to 60% of their line, but leaves the title 52px to
+/* A long chat title gives way first: the class name stays whole up to 60% of their line, but leaves the title 60px to
    click. */
 .crumb .class-name {
 	display: var(--class-name, none);
 	flex: 0 1 auto;
 	font-weight: 600;
 	font-size: 13.5px;
-	min-width: calc-size(max-content, min(size, 60%, 100% - 68px));
+	min-width: calc-size(max-content, min(size, 60%, 100% - 76px));
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -733,7 +773,7 @@ kbd {
 	display: flex;
 	align-items: center;
 	gap: 4px;
-	min-width: min(52px, 100% - 16px);
+	min-width: min(60px, 100%);
 	height: 28px;
 	padding: 0 8px;
 	border-radius: 8px;
@@ -746,6 +786,21 @@ kbd {
 .crumb button.chat-name:hover {
 	background: var(--hv);
 	color: var(--t1);
+}
+
+/* What has no room for a letter and its dots is left out: first the class name before a chat title, then the title's
+   words, which leaves the arrow that opens the chat's menu. */
+@container (width < 104px) {
+	.crumb .class-name:has(+ .slash),
+	.crumb .slash {
+		display: none;
+	}
+}
+
+@container (width < 60px) {
+	.crumb .chat-name .label {
+		display: none;
+	}
 }
 
 .tabs {
@@ -2846,14 +2901,14 @@ kbd {
 
 .toast {
 	position: fixed;
-	left: calc(50% + anchor(--sidebar right, 0px) / 2);
+	left: anchor(--page center);
 	bottom: calc(anchor(--question-box top, 14px) + 6px);
 	z-index: 44;
 	display: flex;
 	align-items: center;
 	gap: 12px;
 	width: max-content;
-	max-width: min(520px, 100% - anchor-size(--sidebar width, 0px) - 32px);
+	max-width: min(520px, anchor-size(--page width) - 32px);
 	padding: 8px 8px 8px 14px;
 	border-radius: 10px;
 	background: #262624;
@@ -2937,21 +2992,32 @@ kbd {
 	color: var(--t3);
 }
 
-.source-panel {
-	flex: 0 0 340px;
+.source-panel,
+.topic-panel {
+	--panel-shown: inherit;
+	grid-area: 1 / 3;
 	display: flex;
 	flex-direction: column;
-	width: 340px;
+	width: var(--panel-shown);
 	min-height: 0;
 	border-left: 1px solid var(--ln);
-	background: var(--sf);
-	view-transition-name: source-panel;
+	background: var(--bg);
+}
+
+.source-head,
+.topic-head {
+	-webkit-app-region: drag;
+}
+
+/* These headers come after Search and the menus in the page, so while one of those is open they must not move the window. */
+.app:has(> .scrim, > .menu-scrim, .composer .menu) :is(.source-head, .topic-head) {
+	-webkit-app-region: no-drag;
 }
 
 .source-head {
 	flex: none;
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	gap: 8px;
 	padding: 12px 12px 10px 16px;
 	border-bottom: 1px solid var(--ln);
@@ -2967,7 +3033,10 @@ kbd {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	font-size: 15px;
+	line-height: 24px;
 	font-weight: 600;
+	letter-spacing: -0.01em;
 }
 
 .source-line {
@@ -3158,43 +3227,6 @@ mark {
 
 .palette li.none:hover {
 	background: none;
-}
-
-::view-transition-group(root) {
-	animation: none;
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-	animation: none;
-	mix-blend-mode: normal;
-}
-
-::view-transition-group(source-panel) {
-	animation-duration: var(--pane);
-	animation-timing-function: var(--eo);
-}
-
-::view-transition-old(source-panel) {
-	animation: panel-out var(--base) var(--eo) both;
-}
-
-::view-transition-new(source-panel) {
-	animation: panel-in var(--pane) var(--eo) both;
-}
-
-@keyframes panel-in {
-	from {
-		opacity: 0;
-		transform: translateX(var(--slide));
-	}
-}
-
-@keyframes panel-out {
-	to {
-		opacity: 0;
-		transform: translateX(var(--slide));
-	}
 }
 
 .acts {
@@ -3702,6 +3734,7 @@ mark {
 }
 
 .topic-dot {
+	flex: none;
 	width: 8px;
 	height: 8px;
 	border-radius: 50%;
@@ -3757,17 +3790,8 @@ mark {
 	width: 100%;
 }
 
-.topic-panel {
-	flex: 0 0 340px;
-	display: flex;
-	flex-direction: column;
-	width: 340px;
-	min-height: 0;
-	border-left: 1px solid var(--ln);
-	background: var(--sf);
-}
-
 .topic-head {
+	position: relative;
 	flex: none;
 	padding: 14px 16px 12px;
 	border-bottom: 1px solid var(--ln);
@@ -3954,20 +3978,6 @@ button.page-tile:hover {
 	opacity: 0.5;
 }
 
-@media (max-width: 900px) {
-	.map-screen .column.wide {
-		padding-inline: 28px;
-	}
-	.topic-panel {
-		flex-basis: 300px;
-		width: 300px;
-	}
-}
-
-.topic-panel[data-enter] {
-	animation: panel-in var(--pane) var(--eo) both;
-}
-
 .legend {
 	display: flex;
 	flex-wrap: wrap;
@@ -3983,8 +3993,15 @@ button.page-tile:hover {
 	gap: 6px;
 }
 
+.topic-head .back {
+	position: absolute;
+	top: 12px;
+	right: 12px;
+}
+
 .topic-head .state {
 	display: inline-flex;
+	max-width: calc(100% - 36px);
 	align-items: center;
 	gap: 7px;
 	margin-bottom: 6px;
@@ -4782,21 +4799,9 @@ button.page-tile:hover {
 	line-height: 20px;
 }
 
-.source-panel.reader {
-	flex-basis: 360px;
-	width: 360px;
-}
-
 .reader .source-head {
-	align-items: flex-start;
-	padding: 24px 18px 16px 24px;
+	padding: 12px 12px 16px 24px;
 	border-bottom: 0;
-}
-
-.reader .source-title {
-	font-size: 15px;
-	line-height: 24px;
-	letter-spacing: -0.01em;
 }
 
 .reader .source-scroll {

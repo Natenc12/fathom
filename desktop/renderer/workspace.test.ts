@@ -3063,42 +3063,89 @@ test("map (review): the side panel stays out until the map has a topic, so it ne
 	assert.equal(withClass(view(onMap().workspace), "topic-panel").length, 1);
 });
 
-test("map (narrow window): the class list stays beside the topic panel and makes room only for a source opened from the Map, and a row's label says the pages that a narrow row leaves out", () => {
-	const map = onMap().workspace;
-	assert.equal(withClass(view(map), "topic-panel").length, 1);
-	assert.equal(view(map).attrs["data-panel"], "closed");
+const sidebars = (now: Workspace): string => `${view(now).attrs["data-sidebar"] ?? ""} ${view(now).attrs["data-panel"] ?? ""}`;
+const sidebarButton = (now: Workspace): Node => labelled(view(now), "Show or hide sidebar");
+
+test("map (narrow window): the class list stays beside the topic panel while both fit, else either gives way to the other, and a row's label says the pages that a narrow row leaves out", () => {
+	const wide = onMap().workspace;
+	assert.equal(withClass(view(wide), "topic-panel").length, 1);
+	assert.equal(sidebars(wide), "open open");
+	const map = run(wide, { kind: "narrow", narrow: true }).workspace;
+	assert.equal(sidebars(map), "closed open");
+	assert.equal(sidebarButton(map).attrs["aria-pressed"], "false");
 	const tile = withClass(view(map), "page-tile")[0] ?? assert.fail("the topic shows no page");
 	const reading = run(map, clicked(tile)).workspace;
 	assert.equal(reading.tab, "map");
-	assert.equal(view(reading).attrs["data-panel"], "open");
-	assert.equal(view(run(reading, { kind: "making", open: true }).workspace).attrs["data-panel"], "closed", "the class list holds the new class's name field");
-	assert.equal(view(run(reading, { kind: "back" }).workspace).attrs["data-panel"], "closed");
+	assert.equal(sidebars(reading), "closed open");
+	assert.equal(sidebars(run(reading, { kind: "making", open: true }).workspace), "open closed", "the class list holds the new class's name field");
+	assert.equal(sidebars(run(reading, { kind: "making", open: true }, { kind: "making", open: false }).workspace), "closed open", "the source is back once the class is named");
+	assert.equal(sidebars(run(reading, { kind: "back" }).workspace), "closed open", "the topic is back once the source is closed");
+	for (const open of [map, reading]) {
+		const listed = run(open, clicked(sidebarButton(open))).workspace;
+		assert.equal(sidebars(listed), "open closed", "the button brings the class list back");
+		assert.equal(sidebarButton(listed).attrs["aria-pressed"], "true");
+		assert.equal(sidebars(run(listed, clicked(sidebarButton(listed))).workspace), "closed closed");
+		assert.equal(sidebars(run(listed, clicked(topicRowNamed(listed, "Base flow"))).workspace), "closed open");
+	}
+	assert.equal(sidebars(run(map, { kind: "narrow", narrow: false }).workspace), "open open", "a wider window shows both again");
 	assert.equal(topicRowNamed(map, "Base flow").attrs["aria-label"], "Base flow, slides 7–12, linked to another file");
 });
 
-test("the class list starts at 264px, stops at 220px and 360px whatever it is asked for, and only letting go saves it", () => {
-	assert.equal(view(opening).attrs["style"], "--sidebar-width: 264px");
-	const at = (width: number): number => run(opening, { kind: "resize", width }).workspace.frame.sidebar;
-	assert.deepEqual([-40, 219, 220, 291.6, 360, 361, 4000].map(at), [220, 220, 220, 292, 360, 360, 360]);
-	const moved = run(opening, { kind: "resize", width: 300 });
+test("map: Close shuts the topic panel, which stays shut on that class only, and clicking a topic opens it again, the one already chosen and one reached from a chat too", () => {
+	const map = onMap().workspace;
+	const panels = (now: Workspace): number => withClass(view(now), "topic-panel").length;
+	const shut = run(map, clicked(labelled(only(withClass(view(map), "topic-panel")), "Close topic"))).workspace;
+	assert.equal(panels(shut), 0);
+	assert.equal(sidebars(shut), "open closed");
+	assert.deepEqual(withClass(view(shut), "topic-row").filter((row) => row.attrs["aria-current"] !== undefined), []);
+
+	assert.equal(panels(run(shut, { kind: "tab", tab: "files" }, { kind: "tab", tab: "map" }).workspace), 0);
+	const elsewhere = run(shut, { kind: "pick", className: given.cellBiology }).workspace;
+	assert.equal(panels(run(elsewhere, { kind: "pick", className: given.hydrology }, { kind: "tab", tab: "map" }).workspace), 0);
+	const otherMap = run(elsewhere, { kind: "tab", tab: "map" });
+	const ticket = otherMap.requests.find((each) => each.call === "courseMap")?.ticket ?? assert.fail("the other class's map was not asked for");
+	assert.equal(panels(run(otherMap.workspace, { kind: "mapped", className: given.cellBiology, ticket, view: given.hydrologyMap }).workspace), 1);
+	const renamed = run(shut, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.equal(renamed.topicShut["Rivers"], true);
+
+	assert.equal(panels(run(shut, clicked(topicRowNamed(shut, "Base flow"))).workspace), 1);
+	const again = run(map, clicked(topicRowNamed(map, "Base flow")), { kind: "topic-shut" }).workspace;
+	assert.equal(panels(run(again, clicked(topicRowNamed(again, "Base flow"))).workspace), 1);
+
+	const answered = run(shut, { kind: "tab", tab: "ask" }, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	const sits = run(answered, { kind: "sits", reply: 0 }).workspace;
+	assert.equal(sits.tab, "map");
+	assert.equal(panels(sits), 1);
+});
+
+test("the sidebars start at 264px and 360px, stop at their limits whatever they are asked for, and only letting go saves both", () => {
+	assert.equal(view(opening).attrs["style"], "--sidebar-width: 264px; --panel-width: 360px");
+	const at = (edge: "sidebar" | "panel", width: number): number => run(opening, { kind: "resize", edge, width }).workspace.frame[edge];
+	assert.deepEqual([-40, 219, 220, 291.6, 360, 361, 4000].map((width) => at("sidebar", width)), [220, 220, 220, 292, 360, 360, 360]);
+	assert.deepEqual([-40, 299, 300, 419.5, 520, 521, 4000].map((width) => at("panel", width)), [300, 300, 300, 420, 520, 520, 520]);
+	const moved = run(opening, { kind: "resize", edge: "sidebar", width: 300 }, { kind: "resize", edge: "panel", width: 480 });
 	assert.deepEqual(moved.requests, []);
-	assert.deepEqual(run(moved.workspace, { kind: "resized" }).requests, [{ call: "setFrame", frame: { sidebar: 300 } }]);
-	const { attrs } = only(withClass(view(moved.workspace), "drag-edge"));
-	assert.deepEqual(
-		[attrs["role"], attrs["aria-label"], attrs["aria-orientation"], attrs["tabindex"], attrs["aria-valuemin"], attrs["aria-valuenow"], attrs["aria-valuemax"], attrs["aria-controls"]],
-		["separator", "Sidebar width", "vertical", "0", "220", "300", "360", "side"],
-	);
+	assert.deepEqual(run(moved.workspace, { kind: "resized" }).requests, [{ call: "setFrame", frame: { sidebar: 300, panel: 480 } }]);
+	const edges = (now: Workspace): unknown[] =>
+		withClass(view(now), "drag-edge").map(({ attrs }) => [attrs["role"], attrs["aria-label"], attrs["aria-orientation"], attrs["tabindex"], attrs["aria-valuemin"], attrs["aria-valuenow"], attrs["aria-valuemax"], attrs["aria-controls"]]);
+	const list = ["separator", "Sidebar width", "vertical", "0", "220", "300", "360", "side"];
+	const { frame } = moved.workspace;
+	assert.deepEqual(edges({ ...onMap().workspace, frame }), [list, ["separator", "Right sidebar width", "vertical", "0", "300", "480", "520", "topic"]]);
+	assert.deepEqual(edges(run({ ...afterAnswers(given.grounded), frame }, { kind: "open", reply: 0, citation: given.notesPage3 }).workspace), [list, ["separator", "Right sidebar width", "vertical", "0", "300", "480", "520", "evidence"]]);
 });
 
-test("the class list's edge comes after the headers it lies over: the window's drag areas count in page order, so a header drawn later would move the window instead", () => {
-	const parts = nodes(view(onMap().workspace), ({ attrs }) => ["titlebar", "head", "drag-edge"].includes(attrs["class"] ?? ""));
-	assert.deepEqual(parts.map(({ attrs }) => attrs["class"]), ["titlebar", "head", "drag-edge"]);
+test("each edge comes after the headers it lies over: the window's drag areas count in page order, so a header drawn later would move the window instead", () => {
+	const reading = run(afterAnswers(given.grounded), { kind: "open", reply: 0, citation: given.notesPage3 }).workspace;
+	for (const [now, head] of [[reading, "source-head"], [onMap().workspace, "topic-head"]] as const) {
+		const parts = nodes(view(now), ({ attrs }) => ["titlebar", "head", "drag-edge", head].includes(attrs["class"] ?? ""));
+		assert.deepEqual(parts.map(({ attrs }) => attrs["data-edge"] ?? attrs["class"]), ["titlebar", "head", "sidebar", head, "panel"]);
+	}
 });
 
-test("new class (narrow window): opening a source, a file or another tab closes the name field, so the class list makes room for what opened", () => {
+test("new class (narrow window): opening a source, a topic, a file or another tab closes the name field, so the class list makes room for what opened", () => {
 	const naming = (now: Workspace): Workspace => {
-		const open = run(now, { kind: "making", open: true }).workspace;
-		assert.equal(view(open).attrs["data-panel"], "closed");
+		const open = run(now, { kind: "narrow", narrow: true }, { kind: "making", open: true }).workspace;
+		assert.equal(sidebars(open), "open closed");
 		return open;
 	};
 	const answered = afterAnswers(given.grounded);
@@ -3108,35 +3155,49 @@ test("new class (narrow window): opening a source, a file or another tab closes 
 	const ask: Message = { kind: "tab", tab: "ask" };
 	const opened: Record<string, Workspace> = {
 		"a citation": run(naming(answered), cite).workspace,
+		"a topic": run(naming(onMap().workspace), clicked(topicRowNamed(onMap().workspace, "Base flow"))).workspace,
 		"a file": run(naming(run(inHydrology, files).workspace), file).workspace,
 		"back to the tab with an open source": run(naming(run(answered, cite, files).workspace), ask).workspace,
 		"a drop, back to the tab with an open file": run(naming(run(inHydrology, files, file, ask).workspace), { kind: "drop", paths: ["/tmp/week-1.pdf"] }).workspace,
 	};
 	for (const [what, now] of Object.entries(opened)) {
 		assert.equal(now.making, false, what);
-		assert.equal(view(now).attrs["data-panel"], "open", what);
+		assert.equal(sidebars(now), "closed open", what);
 	}
 });
 
-test("rename from the chat's title (narrow window): the class list comes back with the field while a source is open, and opening a source or a file closes the field", () => {
+test("rename from the chat's title (narrow window): the class list comes back with the field while a source is open, and opening a source, a file or a topic closes the field", () => {
 	const chat = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
 	const cite: Message = { kind: "open", reply: 0, citation: given.grounded.citations[0] ?? assert.fail("the answer cites nothing") };
-	const renaming = (now: Workspace): Workspace => run(now, { kind: "sidebar" }, { kind: "rename-start", target: chat }).workspace;
+	const renaming = (now: Workspace): Workspace => run(now, { kind: "sidebar" }, { kind: "narrow", narrow: true }, { kind: "rename-start", target: chat }).workspace;
 	const reading = run(inConversation1(), cite).workspace;
 	const named = renaming(reading);
-	assert.deepEqual([view(reading).attrs["data-panel"], view(named).attrs["data-sidebar"], view(named).attrs["data-panel"]], ["open", "open", "closed"]);
+	assert.deepEqual([view(reading).attrs["data-panel"], sidebars(named)], ["open", "open closed"]);
 	assert.equal(withClass(view(named), "rename").length, 1);
 	assert.equal(view(run(named, { kind: "rename-cancel" }).workspace).attrs["data-panel"], "open", "the source is back once the field closes");
 
 	const file: Message = { kind: "open-file", id: "d-1c0a", page: 1 };
-	for (const opened of [run(named, cite).workspace, run(renaming(inConversation1()), file).workspace]) {
+	const topic = clicked(topicRowNamed(onMap().workspace, "Base flow"));
+	const answered = run(onMap().workspace, { kind: "tab", tab: "ask" }, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	for (const opened of [run(named, cite).workspace, run(renaming(inConversation1()), file).workspace, run(renaming(onMap().workspace), topic).workspace, run(renaming(answered), { kind: "sits", reply: 0 }).workspace]) {
 		assert.equal(opened.renaming, undefined);
 		assert.equal(view(opened).attrs["data-panel"], "open");
 	}
 	const shelf: Message = { kind: "rename-start", target: { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" } };
-	const besideFile = run(inHydrology, file, shelf, file).workspace;
+	const besideFile = run(inHydrology, { kind: "narrow", narrow: true }, file, shelf, file).workspace;
 	assert.ok(besideFile.renaming, "a file is renamed on the Files page, so its field stays");
 	assert.equal(view(besideFile).attrs["data-panel"], "open");
+});
+
+test("new class (narrow window): Show or hide sidebar hides the class list with the name field and puts the open source back, and pressed again shows the field", () => {
+	const reading = run(afterAnswers(given.grounded), { kind: "narrow", narrow: true }, { kind: "open", reply: 0, citation: given.notesPage3 }).workspace;
+	const naming = run(reading, { kind: "making", open: true }).workspace;
+	assert.equal(sidebars(naming), "open closed");
+	const hidden = run(naming, clicked(sidebarButton(naming))).workspace;
+	assert.equal(sidebars(hidden), "closed open");
+	const back = run(hidden, clicked(sidebarButton(hidden))).workspace;
+	assert.equal(sidebars(back), "open closed");
+	assert.equal(withClass(view(back), "make").length, 1);
 });
 
 test("deleting a chat hides it at once, asks the library to delete only after the hold, and Undo before that deletes nothing (brief: Undo after every delete)", () => {
@@ -3831,19 +3892,22 @@ test("a class renamed with a Guide me session open keeps the session under the n
 	assert.deepEqual(gone.guides, {});
 });
 
-test("a class deleted from the Map tab takes its map, its chosen topic and its page pictures with it, so a new class of the same name starts clean (brief: remove classes)", () => {
+test("a class deleted from the Map tab takes its map, its chosen and closed topic and its page pictures with it, so a new class of the same name starts clean (brief: remove classes)", () => {
 	const onTopic = run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, "Infiltration"))).workspace;
 	const withPicture = run(onTopic, { kind: "thumbed", view: { shown: "thumbnails", className: given.hydrology, file: "watershed-notes.pdf", thumbnails: [{ page: 1, width: 4, height: 3, src: "data:image/webp;base64,AAAA" }] } }).workspace;
 	assert.notEqual(withPicture.maps[given.hydrology], undefined);
 	assert.notEqual(withPicture.topics[given.hydrology], undefined);
 	assert.ok(Object.keys(withPicture.thumbs).length > 0);
+	const shut = run(withPicture, { kind: "topic-shut" }).workspace;
+	assert.deepEqual(shut.topicShut, { [given.hydrology]: true });
 
-	const removed = run(withPicture, { kind: "remove", target: { kind: "class", name: given.hydrology } });
+	const removed = run(shut, { kind: "remove", target: { kind: "class", name: given.hydrology } });
 	const id = removed.workspace.ticket;
 	const gone = run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
 
 	assert.deepEqual(gone.maps, {});
 	assert.deepEqual(gone.topics, {});
+	assert.deepEqual(gone.topicShut, {});
 	assert.deepEqual(gone.thumbs, {});
 });
 

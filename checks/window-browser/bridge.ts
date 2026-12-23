@@ -260,7 +260,7 @@ const tutor = {
 	},
 	look: () => ready({ choice: "system", shown: "light" }),
 	setLook: (choice: string) => ready({ choice, shown: choice === "dark" ? "dark" : "light" }),
-	frame: () => ready({ sidebar: Number(params.get("sidebar") ?? "264") }),
+	frame: () => ready({ sidebar: Number(params.get("sidebar") ?? "264"), panel: Number(params.get("panel") ?? "360") }),
 	setFrame: (frame) => {
 		log("setFrame", frame);
 		return ready(undefined);

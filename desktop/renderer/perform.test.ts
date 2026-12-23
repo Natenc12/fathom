@@ -233,8 +233,8 @@ test("a question that has no answer yet reaches the bridge with nothing coming b
 	assert.deepEqual(messages, [{ kind: "kept", question }]);
 });
 
-test("the sidebar's width reaches the bridge once it is let go, with nothing coming back", async () => {
-	const frame = { sidebar: 300 };
+test("the sidebars' widths reach the bridge once one is let go, with nothing coming back", async () => {
+	const frame = { sidebar: 300, panel: 420 };
 	assert.deepEqual(await perform({ call: "setFrame", frame }), { seen: [{ method: "setFrame", args: [frame] }], messages: [] });
 });
 

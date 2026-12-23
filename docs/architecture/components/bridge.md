@@ -7,7 +7,7 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 The bridge is the only door between the window and everything that does work. On one side it
 offers the window a fixed set of named calls. On the other it sends those calls, one JSON line at a
 time, to the Python helper, and it starts the voice listener. It also opens the window itself, sets
-its menu, and remembers where the window was, how wide its class list was and a question Fathom was
+its menu, and remembers where the window was, how wide its sidebars were and a question Fathom was
 closed on.
 
 ## How it connects
@@ -48,8 +48,8 @@ closed on.
   to be moved out of the worktree first.
 - **Window position is saved with a short delay.** The position is written 500 ms after the last
   change, and a window on a display that is no longer there is brought back on screen. The look and
-  the class list's width are in the same file, each kept when another is written. A width outside its
-  limits is refused, and one found in the file is read as the first width.
+  the sidebars' widths are in the same file, each kept when another is written. A width outside its
+  limits is refused, and one that is missing or wrong in the file is read as the first width.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
   window's position in the app's own data folder, not in the library: only the window needs it, and
@@ -96,8 +96,8 @@ closed on.
 - `desktop/menu.ts`: the application menu.
 - `desktop/install.ts`: picks the setup (development or packaged), and the helper's and the
   sign-in's arguments.
-- `desktop/window-state.ts`: saves and restores the window's position, its look and the class list's
-  width.
+- `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
+  widths.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/install.test.ts`,
   `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,

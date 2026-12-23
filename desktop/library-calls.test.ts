@@ -20,7 +20,7 @@ interface Sent {
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
 const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null) };
-const noFrame = { frame: (): Frame => ({ sidebar: 264 }), setFrame: (): void => undefined };
+const noFrame = { frame: (): Frame => ({ sidebar: 264, panel: 360 }), setFrame: (): void => undefined };
 
 class StandInHelper {
 	readonly sent: Sent[] = [];
@@ -574,7 +574,7 @@ test("the preload gives the page only the forty-six named calls, each on its own
 	await bridge["look"]?.();
 	await bridge["setLook"]?.("dark");
 	await bridge["frame"]?.();
-	await bridge["setFrame"]?.({ sidebar: 264 });
+	await bridge["setFrame"]?.({ sidebar: 264, panel: 360 });
 	await bridge["startListening"]?.();
 	await bridge["stopListening"]?.();
 	await bridge["stopImport"]?.();
@@ -621,7 +621,7 @@ test("the preload gives the page only the forty-six named calls, each on its own
 		["tutor:look"],
 		["tutor:set-look", "dark"],
 		["tutor:frame"],
-		["tutor:set-frame", { sidebar: 264 }],
+		["tutor:set-frame", { sidebar: 264, panel: 360 }],
 		["tutor:start-listening"],
 		["tutor:stop-listening"],
 		["tutor:stop-import"],
@@ -1188,7 +1188,7 @@ test("every page call is refused from any other page or with malformed arguments
 			looks.push(choice);
 			return { choice, shown: choice === "light" ? "light" : "dark" };
 		},
-		frame: (): Frame => ({ sidebar: 300 }),
+		frame: (): Frame => ({ sidebar: 300, panel: 420 }),
 		setFrame: (frame: Frame): void => {
 			frames.push(frame);
 		},
@@ -1263,7 +1263,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.look]: [],
 		[channels.setLook]: ["light"],
 		[channels.frame]: [],
-		[channels.setFrame]: [{ sidebar: 220 }],
+		[channels.setFrame]: [{ sidebar: 220, panel: 520 }],
 		[channels.startListening]: [],
 		[channels.stopListening]: [],
 		[channels.stopImport]: [],
@@ -1291,7 +1291,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.courseMap]: [null],
 		[channels.thumbnails]: ["Hydrology", "watershed-notes.pdf", [3, "4"]],
 		[channels.setLook]: ["purple"],
-		[channels.setFrame]: [{ sidebar: 219 }],
+		[channels.setFrame]: [{ sidebar: 219, panel: 360 }],
 		[channels.startReview]: [4, null],
 		[channels.moreReview]: [null, null],
 		[channels.checkReview]: ["Hydrology", "3", null],
@@ -1324,8 +1324,8 @@ test("every page call is refused from any other page or with malformed arguments
 	assert.deepEqual(looks, []);
 	const setFrame = calls[channels.setFrame];
 	assert.ok(setFrame);
-	for (const wrong of [undefined, null, 264, {}, { sidebar: "264" }, { sidebar: 361 }, { sidebar: Number.NaN }]) {
-		await assert.rejects(setFrame(from("tutor://app/"), wrong), /needs a width inside its limits/, `saved ${JSON.stringify(wrong)}`);
+	for (const wrong of [undefined, null, 264, {}, { sidebar: 264 }, { panel: 360 }, { sidebar: "264", panel: 360 }, { sidebar: 361, panel: 360 }, { sidebar: Number.NaN, panel: 360 }, { sidebar: 264, panel: 299 }, { sidebar: 264, panel: 521 }, { sidebar: 264, panel: "360" }]) {
+		await assert.rejects(setFrame(from("tutor://app/"), wrong), /needs a width for each, inside its limits/, `saved ${JSON.stringify(wrong)}`);
 	}
 	assert.deepEqual(frames, []);
 	assert.deepEqual(voiced, []);
@@ -1345,8 +1345,8 @@ test("every page call is refused from any other page or with malformed arguments
 	await settled();
 	assert.deepEqual(kept, [waiting, "asked for", null]);
 	assert.deepEqual(looks, ["light"]);
-	assert.deepEqual(frames, [{ sidebar: 220 }]);
-	assert.deepEqual(await calls[channels.frame]?.(from("tutor://app/")), { sidebar: 300 });
+	assert.deepEqual(frames, [{ sidebar: 220, panel: 520 }]);
+	assert.deepEqual(await calls[channels.frame]?.(from("tutor://app/")), { sidebar: 300, panel: 420 });
 	assert.deepEqual(voiced, ["start", "stop"]);
 	assert.deepEqual(signIns, ["start", "again", "cancel"]);
 	assert.deepEqual(

@@ -144,13 +144,14 @@ it needs and draws what comes back.
   that order, which is also the order of Cmd-1 to Cmd-4, the View menu and search. They show no words:
   the name and the shortcut are in the tooltip, and Review's name says how many questions are due, as
   a screen reader does too. They stand in the middle of the bar, over the middle of the message box.
-  Until the source reader has a column of its own, an open source is under the bar too, so then they
-  stand over the chat and the source together. The title gives way first and ends in "…"; only when
-  that is not enough do the icons move to the right. The title opens the same menu as the chat's row
-  in the class list. A chat that is not saved yet shows its first question there, as plain text. A new
-  chat, the other pages and Home show no title. While the class list is hidden, the class name stands
-  in front. The empty parts of the bar move the window. A menu that lies over the bar has to say that
-  it does not, or it would lose its clicks to the bar.
+  The bar ends where the right sidebar starts, so an open source moves them with the chat. The title
+  gives way first and ends in "…"; only when that is not enough do the icons move to the right. The
+  title opens the same menu as the chat's row in the class list. A chat that is not saved yet shows its
+  first question there, as plain text. A new chat, the other pages and Home show no title. While the
+  class list is hidden, the class name stands in front. What has no room for a letter and its dots is
+  left out: first the class name before a title, then the title's words, which leaves the arrow that
+  opens its menu. The empty parts of the bar move the window. A menu that lies over the bar has to say
+  that it does not, or it would lose its clicks to the bar.
   (`desktop/renderer/view.ts`, `desktop/renderer/style.css`, `desktop/menu.ts`)
 - **What scrolls up under the top bar fades out.** Over the top 24px, words soften into the colour of
   the page instead of being cut off. The fade belongs to the scrolled page, so it stays off the scroll
@@ -166,23 +167,39 @@ it needs and draws what comes back.
   "Signed in to Claude. Fathom is ready to answer." only once that check says ready. Nothing shows
   when Claude is not the one answering, as in a development run with the stand-in.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
-- **The class list has an edge to drag.** It starts 264px wide and goes from 220 to 360px, by dragging
-  or with the arrow keys. Dragging changes one width in the page's style and draws nothing else, so a
-  long chat keeps up, and a redraw in the middle writes the same width. Letting go saves it (see
-  [bridge](bridge.md)), and the page asks for it before it first draws, so it never jumps from one
-  width to another. In the page the edge comes after the headers it lies over: those move the window,
-  and where two such areas overlap, the later one decides. In a small window the class list narrows
-  before the page beside it has less than 360px, or 720px with a source, a file or a Map topic open,
-  and it is back at the chosen width once there is room.
+- **Two sidebars, each with an edge to drag.** The class list is on the left, first 264px wide, from
+  220 to 360px. On the right, a source, a file or a Map topic opens in one sidebar as high as the
+  window, first 360px wide, from 300 to 520px. All three share that width. The arrow keys move the
+  edges too. Dragging changes two widths in the page's style and draws nothing else, so a long chat
+  keeps up, and a redraw in the middle writes the same widths. Letting go saves them (see
+  [bridge](bridge.md)), and the page asks for them before it first draws, so it never jumps from one
+  width to another.
   (`desktop/renderer/frame.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
-- **In a narrow window an open source or file takes the class list's place.** Below 940px the class
-  list, with the sign-in foot under it, is hidden while a source or a file is open, so what is beside
-  it keeps room. It comes back while a new class is named or a class or chat is renamed, because the
-  name field is in it, and the open source or file steps aside until the field closes. Opening a
-  source or a file closes the field, and another tab closes that of a new class. A name refused after
-  that shows in a passing notice instead of beside the field. The
-  Map's topic panel has no Close, so it never hides the class list. Instead, a topic's row in a
-  narrow list drops its progress bar, then its pages, so its name can be read.
+- **Close and Esc shut the right sidebar.** Esc does not while the cursor is in a field you type in,
+  other than Review's answer box, or while Search or a menu is open. Shutting a source opened from
+  the Map brings its topic back. A topic that was shut stays shut in that class until a topic, or Where
+  this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
+  is quit.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
+- **The right sidebar slides, and the page gives way with it.** A click slides it for 260ms. A menu
+  shortcut and Show or hide sidebar do not, and with reduced motion nothing slides. A sidebar that is
+  shut stays in the page, out of reach, until its slide ends. Drawing never moves an element beside it,
+  because an edge that is taken out and put back loses the pointer that drags it.
+  (`desktop/renderer/mount.ts`)
+- **What moves the window goes by the order of the page.** Where an area that moves the window and one
+  that does not overlap, the later one decides, whatever is drawn on top. So each edge comes after the
+  headers it lies over, and the right sidebar's header, which comes after Search and the menus, stops
+  moving the window while one of those is open.
+  (`desktop/renderer/view.ts`, `desktop/renderer/style.css`)
+- **The page keeps 360px between the sidebars.** When the widths chosen do not fit, the class list
+  narrows first and then the right sidebar, and both come back once there is room. Below 880px not even
+  their smallest widths fit, so the class list, with the sign-in foot under it, steps aside while the
+  right sidebar is open. Closing that brings it back, and so does Show or hide sidebar, which shuts what
+  is open on the right. It also comes back while a new class is named or a class or chat is renamed,
+  because the name field is in it, and the right sidebar steps aside until the field closes or the
+  class list is hidden. Opening a source, a file or a topic closes the field, and another tab closes
+  that of a new class. A name refused after that shows in a passing notice instead of beside the field.
+  A topic's row in a narrow Map drops its progress bar, then its pages, so its name can be read.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **Every class has a shape and colour of its own.** They stand in front of its name in the class
   list and in Move to, and above it on a new chat; its card on Home has the colour. Five shapes and
@@ -213,7 +230,7 @@ it needs and draws what comes back.
 - `desktop/renderer/mount.ts`: patches the page in place, so only what changed on screen is touched.
 - `desktop/renderer/view.ts`: draws every screen from the window's state.
 - `desktop/renderer/workspace.ts`: the window's state, and how each message changes it.
-- `desktop/renderer/frame.ts`: the class list's first width and its limits.
+- `desktop/renderer/frame.ts`: the sidebars' first widths and their limits.
 - `desktop/renderer/perform.ts`: the calls the screen makes (ask, guide, voice).
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
 - `desktop/renderer/prose.ts`: splits the text of an answer into paragraphs, code and lists.

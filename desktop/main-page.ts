@@ -86,7 +86,7 @@ function isLookChoice(value: unknown): value is LookChoice {
 }
 
 function isFrame(value: unknown): value is Frame {
-	return typeof value === "object" && value !== null && "sidebar" in value && fits(value.sidebar);
+	return typeof value === "object" && value !== null && "sidebar" in value && "panel" in value && fits("sidebar", value.sidebar) && fits("panel", value.panel);
 }
 
 function fromOurPage(event: PageEvent): boolean {
@@ -306,7 +306,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 		[channels.frame]: () => Promise.resolve(appearance.frame()),
 		[channels.setFrame]: (_event, frame) => {
 			if (!isFrame(frame)) {
-				return refused("Saving the sidebar needs a width inside its limits.");
+				return refused("Saving the sidebars needs a width for each, inside its limits.");
 			}
 			appearance.setFrame(frame);
 			return Promise.resolve();
