@@ -54,6 +54,11 @@ it needs and draws what comes back.
   the library update, which the helper names no part, reads as it did (vision line 4, ruling 5).
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
+- **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
+  example: pure white on the off-white page, or the card colour in dark, with an outline and a soft
+  shadow of its own. Both deepen under the pointer, and the outline stays as strong while you type.
+  In Guide me you can type your try in it too. The separate fields for your own answers, in Guide
+  me, a worked example and Review, are not this box. (`desktop/renderer/style.css`)
 - **Only a citation becomes a source button.** The helper numbers an answer's citations, so `[S1]`
   reaches the window as `[1]`, which looks the same as an index the answer wrote, such as
   `scores[1]`. So the helper also sends `plain_brackets`: the places, counted from 0 among the

@@ -2028,6 +2028,43 @@ test("the Tab hint beside a cut suggestion ends where the question box's text en
 	}),
 );
 
+test("the question box is whiter than the page in light and lighter than it in dark, its outline and shadow deepen under the pointer, and its outline is as strong while typing", { skip }, async (t: TestContext) => {
+	const approved = {
+		light: { fill: "rgb(255, 255, 255)", outline: "1px rgba(28, 28, 24, 0.16)" },
+		dark: { fill: "rgb(34, 34, 33)", outline: "1px rgba(255, 255, 245, 0.2)" },
+	};
+	for (const look of ["light", "dark"] as const) {
+		await withWindow(t, "set=small", async (page) => {
+			const box = q(".composer .box");
+			const drawn = async (hovered: boolean, typing: boolean): Promise<{ fill: string; outline: string; shadow: string }> => {
+				await page.waitFor(`${box}.matches(":hover") === ${String(hovered)} && ${box}.matches(":focus-within") === ${String(typing)} && ${box}.getAnimations().length === 0`);
+				return page.evaluate(`(() => { const s = getComputedStyle(${box}); return { fill: s.backgroundColor, outline: s.borderTopWidth + " " + s.borderTopColor, shadow: s.boxShadow }; })()`);
+			};
+			await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: look }] });
+			await openHydrology(page);
+			await page.waitFor(box);
+			await page.evaluate("document.activeElement.blur()");
+			await pointAt(page, q("#conversation .scroll"));
+			const rest = await drawn(false, false);
+			await pointAt(page, q("textarea[name=question]"));
+			const under = await drawn(true, false);
+			await page.click(q("textarea[name=question]"));
+			await pointAt(page, q("#conversation .scroll"));
+			const typing = await drawn(false, true);
+
+			assert.deepEqual({ fill: rest.fill, outline: rest.outline }, approved[look], look);
+			assert.notEqual(under.outline, rest.outline, `${look}: the outline is stronger under the pointer`);
+			assert.notEqual(under.shadow, rest.shadow, `${look}: the shadow is deeper under the pointer`);
+			assert.equal(typing.outline, under.outline, `${look}: the outline while typing is the one under the pointer`);
+			if (look === "light") {
+				assert.equal(rest.shadow, "rgba(28, 28, 24, 0.06) 0px 1px 2px 0px, rgba(28, 28, 24, 0.13) 0px 8px 28px 0px");
+				assert.equal(under.outline, "1px rgba(28, 28, 24, 0.26)");
+				assert.equal(under.shadow, "rgba(28, 28, 24, 0.06) 0px 1px 2px 0px, rgba(28, 28, 24, 0.16) 0px 10px 32px 0px");
+			}
+		});
+	}
+});
+
 test("an update with 80 replies is timed (measurement only, no threshold)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=80", async (page) => {
 		await openChat(page, 80);
