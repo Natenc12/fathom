@@ -635,6 +635,166 @@ test("Stop adding keeps its place while files finish, so a Stop held across a fi
 	});
 });
 
+const hintOf = (selector: string): string => `(() => {
+	const e = ${selector};
+	const s = getComputedStyle(e, "::after");
+	const at = e.getBoundingClientRect();
+	const moved = new DOMMatrix(s.transform);
+	const left = at.left + parseFloat(s.left) + moved.e;
+	const top = at.top + parseFloat(s.top) + moved.f;
+	const right = left + parseFloat(s.width) + parseFloat(s.paddingLeft) + parseFloat(s.paddingRight);
+	const bottom = top + parseFloat(s.height) + parseFloat(s.paddingTop) + parseFloat(s.paddingBottom);
+	const cutBy = left < 0 || top < 0 || right > innerWidth || bottom > innerHeight ? ["window"] : [];
+	for (let each = e; each !== document.body; each = each.parentElement) {
+		const box = each.getBoundingClientRect();
+		if (getComputedStyle(each).overflow !== "visible" && (left < box.left || top < box.top || right > box.right || bottom > box.bottom)) cutBy.push(each.className);
+	}
+	const covers = [...e.parentElement.children].filter((each) => {
+		const box = each.getBoundingClientRect();
+		return each !== e && left < box.right && right > box.left && top < box.bottom && bottom > box.top;
+	}).map((each) => each.textContent);
+	return { shown: s.display !== "none" && s.opacity === "1", cutBy, covers };
+})()`;
+const pointAt = async (page: WindowPage, selector: string): Promise<void> => {
+	await page.waitFor(settledUnderPointer(selector));
+	await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...(await page.centreOf(selector)) });
+};
+const deleteOtherClasses = async (page: WindowPage): Promise<void> => {
+	await page.evaluate("(() => { const all = tutor.listClasses; tutor.listClasses = () => all().then((view) => ({ ...view, classes: view.classes.slice(0, 1) })); })()");
+	for (const more of ["Cell Biology", "Medieval Trade"].map((name) => q(`.class-row [aria-label='More for ${name}']`))) {
+		await page.click(more);
+		await page.waitFor(byText(".popup .menu-item", "Delete"));
+		await page.click(byText(".popup .menu-item", "Delete"));
+		await page.waitFor(`${more} === null`);
+	}
+};
+
+test("each hint shows whole when the pointer rests on its control, and the + hint stays off its open menu", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		const showsWhole = async (what: string, selector: string): Promise<void> => {
+			await pointAt(page, selector);
+			assert.equal(await page.waitUntil(`${hintOf(selector)}.shown`), true, `${what}: the hint shows`);
+			assert.deepEqual(await page.evaluate<string[]>(`${hintOf(selector)}.cutBy`), [], `${what}: nothing cuts the hint`);
+		};
+		await showsWhole("the bar on a class card", q(".class-card .bar"));
+		const bar = await page.centreOf(q(".class-card .bar"));
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: bar.x, y: bar.y - 6 });
+		await page.wait(700);
+		assert.equal(await page.evaluate(`${hintOf(q(".class-card .bar"))}.shown`), true, "the bar's hint also shows from just above its thin line");
+		await showsWhole("… on a class card", q(".class-card .more"));
+		await openFiles(page);
+		await showsWhole("… on a file card", q(".file-card .more"));
+		await showsWhole("… on the last chat of a class", q(".class[data-open=true] .chat-item:last-child .more"));
+		await page.click(q("[role=tab][aria-label=Ask]"));
+		await showsWhole("+", q(".plus-button"));
+		await page.click(q(".plus-button"));
+		await page.waitFor(q(".plus .menu"));
+		assert.equal(await page.evaluate<boolean>(`${hintOf(q(".plus-button"))}.shown`), false, "the + hint does not cover the open menu");
+		await page.click(q(".plus-button"));
+		await deleteOtherClasses(page);
+		await page.click(q(".chat-item .more"));
+		const move = q(".popup .menu-item:disabled");
+		await showsWhole("Move to another class, with no other class", move);
+		assert.deepEqual(await page.evaluate<string[]>(`${hintOf(move)}.covers`), [], "the Move hint covers no other row of its menu");
+		assert.equal(await page.evaluate<string>(`getComputedStyle(${move}).opacity`), "1", "the greyed Move row does not fade its hint");
+	}),
+);
+
+test("a menu row that cannot be chosen looks faded, and a Review button's shortcut is as readable as the button's words", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(`${byText(".class-toggle", "Medieval Trade")}.click()`);
+		await page.waitFor(settledUnderPointer(q(".plus-button")));
+		await page.click(q(".plus-button"));
+		await page.waitFor(q(".plus .menu-item:disabled"));
+		assert.equal(await page.evaluate<string>(`getComputedStyle(${q(".plus .menu-item:disabled")}).opacity`), "0.5");
+
+		await page.evaluate(`(() => {
+			tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [{ name: "Hydrology", due: 1, minutes: 1, daily: 6, week: [], next: null, topics: [] }] });
+			tutor.startReview = (className) => Promise.resolve({ shown: "started", className, cards: [{ id: 1, question: "What feeds base flow?", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-1" }], total: 1, trouble: null });
+		})()`);
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.click(q("[role=tab][aria-label=Review]"));
+		await page.waitFor(byText(".review-screen .big-button", "Start review"));
+		await page.click(byText(".review-screen .big-button", "Start review"));
+		await page.waitFor(q(".q-card .big-button kbd"));
+		const [words, shortcut] = await page.evaluate<string[][]>(`[${q(".q-card .big-button")}, ${q(".q-card .big-button kbd")}].map((e) => { const s = getComputedStyle(e); return [s.color, s.opacity]; })`);
+		assert.deepEqual(shortcut, words);
+	}),
+);
+
+const ringContrast = `(() => {
+	const e = document.activeElement;
+	const s = getComputedStyle(e);
+	if (s.outlineStyle === "none") return 0;
+	const behind = [];
+	for (let each = parseFloat(s.outlineOffset) < 0 ? e : e.parentElement; each !== null; each = each.parentElement) behind.unshift(getComputedStyle(each).backgroundColor);
+	const paint = new OffscreenCanvas(1, 1).getContext("2d");
+	const [ring, ground] = [s.outlineColor, "transparent"].map((colour) => {
+		for (const each of [...behind, colour]) {
+			paint.fillStyle = each;
+			paint.fillRect(0, 0, 1, 1);
+		}
+		const [r, g, b] = [...paint.getImageData(0, 0, 1, 1).data].map((each) => (each / 255 <= 0.04045 ? each / 255 / 12.92 : ((each / 255 + 0.055) / 1.055) ** 2.4));
+		return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+	});
+	return Math.max(ring, ground) / Math.min(ring, ground);
+})()`;
+
+test("the keyboard focus ring stands out at least 3 to 1 from what is behind it, in light and dark, on a tab, a menu row and Undo, and a menu opened with the mouse shows none", { skip }, async (t: TestContext) => {
+	for (const look of ["light", "dark"]) {
+		await withWindow(t, "set=small", async (page) => {
+			const ringStandsOut = async (where: string, target: string): Promise<void> => {
+				await page.waitFor(`document.activeElement === ${target}`);
+				const contrast = await page.evaluate<number>(ringContrast);
+				assert.ok(contrast >= 3, `${where}, ${look}: ${contrast.toFixed(2)} to 1`);
+			};
+			await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: look }] });
+			await openHydrology(page);
+			await page.waitFor(q(".chat-item .more"));
+			await page.evaluate(`${q("[role=tab][aria-label=Ask]")}.focus()`);
+			await page.key("Tab", "Tab", 9);
+			await ringStandsOut("a tab", q("[role=tab][aria-label=Files]"));
+
+			await page.click(q(".chat-item .more"));
+			await page.waitFor(`document.activeElement === ${byText(".popup .menu-item", "Rename")}`);
+			assert.equal(await page.evaluate<number>(ringContrast), 0, "a menu opened with the mouse shows no ring");
+			await page.key("Tab", "Tab", 9);
+			await page.key("Tab", "Tab", 9);
+			await ringStandsOut("Delete in a menu", byText(".popup .menu-item", "Delete"));
+
+			await page.click(byText(".popup .menu-item", "Delete"));
+			await page.waitFor(q(".toast-undo"));
+			await page.evaluate(`${q(".toast-undo")}.focus()`);
+			await page.key("Shift", "ShiftLeft", 16);
+			await page.key("Tab", "Tab", 9, 8);
+			await page.key("Tab", "Tab", 9);
+			await ringStandsOut("Undo", q(".toast-undo"));
+		});
+	}
+});
+
+test("the keyboard focus ring shows whole on every row and button of the class list", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.waitFor(`${q(".chat-item .more")} !== null && ${q(".tree")}.getAnimations({ subtree: true }).every((each) => each.playState !== "running")`);
+		await page.key("Tab", "Tab", 9);
+		const rings = await page.evaluate<{ control: string; contrast: number; cutBy: string[] }[]>(`[...document.querySelectorAll(".class-row button, .fold[aria-hidden=false] button")].map((e) => {
+			e.focus();
+			const s = getComputedStyle(e);
+			const reach = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
+			const at = e.getBoundingClientRect();
+			const cutBy = [];
+			for (let each = e.parentElement; each !== document.body; each = each.parentElement) {
+				const box = each.getBoundingClientRect();
+				if (getComputedStyle(each).overflow !== "visible" && (at.left - reach < box.left || at.top - reach < box.top || at.right + reach > box.right || at.bottom + reach > box.bottom)) cutBy.push(each.className);
+			}
+			return { control: e.className, contrast: parseFloat(s.outlineWidth) < 2 ? 0 : ${ringContrast}, cutBy };
+		})`);
+		assert.deepEqual([...new Set(rings.map((each) => each.control))].sort(), ["chat-row", "class-toggle", "draft-row", "icon-button small add", "icon-button small more"]);
+		assert.deepEqual(rings.filter((each) => each.contrast < 3 || each.cutBy.length > 0), []);
+	}),
+);
+
 test("focus goes where each action sends it: a citation's Back, the search field, a rename's text, the question box after send", { skip }, async (t: TestContext) => {
 	await withWindow(t, "set=small&replies=3", async (page) => {
 		await openChat(page, 3);

@@ -100,7 +100,7 @@ type IconName = keyof typeof icons;
 function icon(name: IconName, size = 16, attrs: Readonly<Record<string, string>> = {}): Node {
 	return h(
 		"svg",
-		{ ...attrs, viewBox: "0 0 16 16", width: String(size), height: String(size), fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", class: "icon" },
+		{ class: "icon", viewBox: "0 0 16 16", width: String(size), height: String(size), fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", ...attrs },
 		h("path", { d: icons[name] }),
 	);
 }
@@ -135,8 +135,8 @@ function swatch(name: string): Node {
 	return h("span", { class: "swatch", style: `--swatch: ${colourOf(name)}`, "aria-hidden": "true" });
 }
 
-function moreButton(tip: string, target: Target): Node {
-	return withBehaviour(h("button", { type: "button", class: "icon-button small more", "aria-label": tip, "aria-haspopup": "menu", "data-tip": tip }, icon("more", 14)), {
+function moreButton(label: string, target: Target): Node {
+	return withBehaviour(h("button", { type: "button", class: "icon-button small more", "aria-label": label, "aria-haspopup": "menu", "data-tip": "More" }, icon("more", 14)), {
 		clickAt: ({ x, y }) => ({ kind: "menu", target, x, y }),
 	});
 }
