@@ -144,6 +144,7 @@ export interface GuideHint {
 	shown: "hint";
 	className: string;
 	notice: string | null;
+	understoodAs?: string;
 	hint: string;
 	plainBrackets?: number[];
 	citations: Citation[];
@@ -153,8 +154,8 @@ export interface GuideHint {
 
 export type GuideView =
 	| GuideHint
-	| { shown: "refusal"; className: string; notice: string | null; gaps: string[] }
-	| { shown: "unchecked"; className: string; notice: string | null; reasons: string[] }
+	| { shown: "refusal"; className: string; notice: string | null; understoodAs?: string; gaps: string[] }
+	| { shown: "unchecked"; className: string; notice: string | null; understoodAs?: string; reasons: string[] }
 	| Trouble;
 
 export type ConversationView =
@@ -372,6 +373,7 @@ export interface TutorBridge {
 		move: GuideMove,
 		turns: GuideTurn[],
 		files?: string[],
+		conversation?: number,
 	) => Promise<GuideView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;
 	openSource: (className: string, passageId: string) => Promise<SourceView>;

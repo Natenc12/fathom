@@ -794,6 +794,51 @@ test("question box (review): a question that fails after another class, or Home,
 	}
 });
 
+const guideBusy: Message = { kind: "guided", view: { shown: "problem", message: "Claude is busy." } };
+
+test("question box (review): a question that could not start Guide me is back in the box, grown to fit it, still there after opening another chat, and Enter starts Guide me with it again", () => {
+	for (const failed of [guideBusy, { kind: "guided", view: { shown: "stopped", message: "Fathom stopped working." } }] satisfies Message[]) {
+		const open = started();
+		open.dispatch({ kind: "mode", mode: "guide" });
+		typeQuestion(open.root, "How is it measured?").fire("keydown", { key: "Enter" });
+		const box = questionField(open.root);
+		assert.ok(box);
+		assert.equal(box.value, "");
+
+		Object.assign(box, { scrollHeight: 105 });
+		open.dispatch(failed);
+		assert.equal(questionField(open.root)?.value, "How is it measured?", failed.view.shown);
+		assert.equal(questionField(open.root)?.style.height, "105px", failed.view.shown);
+		open.dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+		open.dispatch({ kind: "fresh" });
+		assert.equal(questionField(open.root)?.value, "How is it measured?", failed.view.shown);
+
+		questionField(open.root)?.fire("keydown", { key: "Enter" });
+		assert.deepEqual(open.sent.flatMap((each) => (each.call === "guide" ? [each.question] : [])), ["How is it measured?", "How is it measured?"], failed.view.shown);
+		assert.equal(questionField(open.root)?.value, "", failed.view.shown);
+	}
+});
+
+test("question box (review): when Guide me fails, the box keeps words typed meanwhile, and nothing is put in another class's box, after a later hint, or after Guide me through this", () => {
+	const hint: Message = { kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } };
+	const typed: Message = { kind: "send", question: "What is base flow?" };
+	const cases: { name: string; steps: Message[]; left: string }[] = [
+		{ name: "words typed meanwhile", steps: [typed, { kind: "draft", question: "And quick flow?" }], left: "And quick flow?" },
+		{ name: "another class", steps: [typed, { kind: "pick", className: given.cellBiology }], left: "" },
+		{ name: "a later hint", steps: [typed, hint, { kind: "anotherHint" }], left: "" },
+		{ name: "Guide me through this", steps: [{ kind: "guideStart", question: "What is base flow?", fromAnswer: true }], left: "" },
+	];
+	for (const { name, steps, left } of cases) {
+		const { dispatch, root } = started();
+		dispatch({ kind: "mode", mode: "guide" });
+		steps.forEach(dispatch);
+		dispatch(guideBusy);
+		awayAndBack({ dispatch, root }, "map");
+		assert.equal(root.textContent.includes("Claude is busy."), name !== "another class", name);
+		assert.equal(questionField(root)?.value, left, name);
+	}
+});
+
 const micOn: Message[] = [{ kind: "listen" }, { kind: "heard", heard: { heard: "listening" } }];
 const spoken = (final: boolean): Message => ({ kind: "heard", heard: { heard: "text", text: "In rivers", final } });
 
@@ -880,10 +925,11 @@ test("question box (review): asking the failed question again from search takes 
 
 test("question box (review): deleting a class takes its failed question with it, but never out of a box already open in another class, and leaves other words there", () => {
 	const remove = (name: string): Message => ({ kind: "remove", target: { kind: "class", name } });
-	const leftAfterDelete = (typed: string, meanwhile: Message[]): string | undefined => {
+	const leftAfterDelete = (typed: string, meanwhile: Message[], failed: Message = { kind: "asked", view: given.askProblem }): string | undefined => {
 		const { dispatch, root, sent } = started();
+		dispatch({ kind: "mode", mode: failed.kind === "guided" ? "guide" : "answer" });
 		typeQuestion(root, "What is base flow?").fire("keydown", { key: "Enter" });
-		dispatch({ kind: "asked", view: given.askProblem });
+		dispatch(failed);
 		typeQuestion(root, typed);
 		[remove(given.hydrology), ...meanwhile].forEach(dispatch);
 		const id = sent.flatMap((each) => (each.call === "hold" ? [each.id] : [])).at(-1);
@@ -901,6 +947,10 @@ test("question box (review): deleting a class takes its failed question with it,
 	assert.equal(leftAfterDelete("What is base flow?", [{ kind: "pick", className: given.cellBiology }]), "What is base flow?");
 	assert.equal(leftAfterDelete("What is base flow?", [{ kind: "undo" }, remove(given.cellBiology)]), "What is base flow?");
 	assert.equal(leftAfterDelete("And quick flow?", []), "And quick flow?");
+	assert.equal(leftAfterDelete("What is base flow?", [], guideBusy), "");
+	assert.equal(leftAfterDelete("And quick flow?", [], guideBusy), "And quick flow?");
+	const hint: Message = { kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } };
+	assert.equal(leftAfterDelete("What is base flow?", [], hint), "What is base flow?", "words typed under a hint are not a failed question");
 });
 
 test("question box (goal): typing records the text without redrawing the page, and a suggestion filled with Tab is kept like typed text", () => {

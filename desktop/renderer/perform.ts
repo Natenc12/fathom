@@ -106,9 +106,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.at, view });
 			});
 			return;
-		case "guide":
-			askPaced(() => tutor.guide(request.className, request.question, request.move, request.turns, ...(request.files === undefined ? [] : [request.files])), reply, timers, (view) => ({ kind: "guided", view }));
+		case "guide": {
+			const { className, question, move, turns, files, conversation } = request;
+			askPaced(() => (conversation === undefined ? tutor.guide(className, question, move, turns, ...(files === undefined ? [] : [files])) : tutor.guide(className, question, move, turns, files, conversation)), reply, timers, (view) => ({ kind: "guided", view }));
 			return;
+		}
 		case "openSource":
 			void tutor.openSource(request.className, request.passageId).then((view) => {
 				reply({ kind: "source", view });

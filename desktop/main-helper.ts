@@ -399,22 +399,28 @@ function conversationsView(outcome: Outcome): ConversationsView {
 		: failed(outcome);
 }
 
+function understoodIn(found: Record<string, unknown>): { understoodAs?: string } | undefined {
+	const understoodAs = found["understood_as"] ?? null;
+	return isTextOrNull(understoodAs) ? (understoodAs === null ? {} : { understoodAs }) : undefined;
+}
+
 function guideView(outcome: Outcome): GuideView {
 	const result = answered(outcome);
 	if (result === undefined) {
 		return failed(outcome);
 	}
 	const { class: className, notice, shown } = result;
-	if (!isText(className) || !isTextOrNull(notice)) {
+	const understood = understoodIn(result);
+	if (!isText(className) || !isTextOrNull(notice) || understood === undefined) {
 		return failed(outcome);
 	}
 	if (shown === "refusal") {
 		const gaps = texts(result["gaps"]);
-		return gaps === undefined ? failed(outcome) : { shown, className, notice, gaps };
+		return gaps === undefined ? failed(outcome) : { shown, className, notice, ...understood, gaps };
 	}
 	if (shown === "unchecked") {
 		const reasons = texts(result["unchecked_because"]);
-		return reasons === undefined ? failed(outcome) : { shown, className, notice, reasons };
+		return reasons === undefined ? failed(outcome) : { shown, className, notice, ...understood, reasons };
 	}
 	const { hint, question } = result;
 	const citations = shownList(result["citations"], citation);
@@ -430,7 +436,7 @@ function guideView(outcome: Outcome): GuideView {
 	) {
 		return failed(outcome);
 	}
-	return { shown, className, notice, hint, citations, question, choices, ...plainBrackets };
+	return { shown, className, notice, ...understood, hint, citations, question, choices, ...plainBrackets };
 }
 
 function askView(outcome: Outcome): AskView {
@@ -909,10 +915,11 @@ export class LibraryCalls {
 		turns: GuideTurn[],
 		onStage: (stage: AskStage) => void = () => undefined,
 		files?: string[],
+		conversation?: number,
 	): Promise<GuideView> {
 		const turnsAsked = turns.map(({ hint, question: asked, said }) => ({ hint, question: asked, said }));
 		return guideView(
-			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }) }, (progress) => {
+			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }) }, (progress) => {
 				const stage = askStage(progress);
 				if (stage !== undefined) {
 					onStage(stage);

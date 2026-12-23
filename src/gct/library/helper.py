@@ -831,6 +831,7 @@ class Helper:
         question = request.text("question").strip()
         move: Move = "next" if request.choice("move", MOVES) == "next" else "hint"
         turns = request.turns("turns")
+        conversation = request.number_or_none("conversation")
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             if not question or not library.list_documents(target.id):
@@ -844,6 +845,7 @@ class Helper:
                     ),
                 )
 
+            earlier = cli._earlier(library, self._place, target, question, conversation)
             model = cli._Watched(self._generator())
             step = guided_step(
                 library,
@@ -852,6 +854,7 @@ class Helper:
                 generator=model,
                 move=move,
                 turns=turns,
+                earlier=earlier,
                 document_ids=request.optional_texts("files"),
                 on_stage=self._stages(request),
             )
@@ -864,6 +867,7 @@ class Helper:
             shown: Message = {
                 "class": target.name,
                 "notice": step.notice,
+                "understood_as": step.understood_as,
                 "answered_by": model.answered_by,
                 "gaps": [],
                 "unchecked_because": [],

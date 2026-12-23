@@ -31,7 +31,7 @@ In the app you can:
 - open the Map tab for the course map: the topics of your files, in course order, with the pages that cover each;
 - point at an answer, or tab into it, to show its small icon buttons and when the question was asked; the icons are Copy, Add to Review (adds a question about it to Review), Where this sits (shows its topic on the map) and Guide me through this;
 - press Guide me through this under an answer for hints first and the full answer on request;
-- ask in one of three modes: Answer now (the default, a cited answer from your files), Guide me (hints first, full answer on request), or Worked example (a step-by-step solved problem from your files);
+- ask in one of three modes: Answer now (the default, a cited answer from your files), Guide me (hints first, full answer on request), or Worked example (a step-by-step solved problem from your files). Guide me started inside a chat remembers the questions before it;
 - under a worked example, press Practice problem for a problem Claude makes up. It is always labelled "Made up by Claude, not from your files".
 - open the page or slide a citation number points to, with the passage marked;
 - see each class's saved chats in the sidebar, newest first, and start a new one with + beside the class;

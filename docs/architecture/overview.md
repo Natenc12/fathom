@@ -155,6 +155,8 @@ flowchart TD
     the person's replies.
   - Writing a review question sends a passage, before the person has typed an answer. A review does
     this each time it needs a new question, and so does Add to Review.
+  - Starting Guide me with a typed question inside a chat also sends that chat's earlier questions
+    and answers, the same ones a follow-up sends.
   - Checking a typed answer sends it with the question, the answer it expects and the passage behind
     it in a review, or with the problem and its answer under a worked example or practice problem.
 - **Never in the repository:** a real library, its course files, or any `.env` file. The repository
