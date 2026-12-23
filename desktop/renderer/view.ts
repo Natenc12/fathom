@@ -249,6 +249,7 @@ function makeForm(now: Workspace): Node {
 			withBehaviour(h("input", { name: "name", placeholder: "Class name, like Hydrology", "aria-label": "New class name", autocomplete: "off", "data-autofocus": "true" }), {
 				keys: { Escape: { message: { kind: "making", open: false } } },
 			}),
+			unfinished(now) && h("p", { class: "quiet", role: "status" }, "The new class is made once your files are in."),
 			now.refusedName !== undefined && h("p", { class: "refused", role: "alert" }, now.refusedName),
 		),
 		{ submit: (fields) => ({ kind: "make", name: fields["name"] ?? "" }) },

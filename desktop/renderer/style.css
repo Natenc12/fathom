@@ -407,6 +407,12 @@ kbd {
 	box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 50%, transparent);
 }
 
+.make .quiet {
+	margin-top: 4px;
+	padding: 0 4px;
+	font-size: 12px;
+}
+
 .refused {
 	margin-top: 4px;
 	padding: 0 4px;

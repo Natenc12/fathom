@@ -85,6 +85,11 @@ function addButton(node: Node): Node {
 	return only(withClass(node, "quiet-button").filter((each) => texts(each) === "Add files"));
 }
 
+function addingToHydrology(now: Workspace): Workspace {
+	const paths = [...new Set(given.mixedImport.map((progress) => progress.file))];
+	return run(now, { kind: "add" }, { kind: "chose", paths }, ...given.mixedImport.map((progress): Message => ({ kind: "progress", progress }))).workspace;
+}
+
 function sendButton(now: Workspace): Node {
 	return only(withClass(view(now), "send"));
 }
@@ -655,6 +660,62 @@ test("ask: the waiting line names the stage the helper reports, counts its citat
 	const answered = run(checking, { kind: "asked", view: given.answered(given.grounded, 4) }).workspace;
 	assert.equal(run(answered, { kind: "stage", stage: { stage: "writing" } }).workspace, answered);
 	assert.equal(run(answered, { kind: "late" }).workspace, answered);
+});
+
+test("ask: a question sent while files are being added says it waits for them, in each way of asking and from another class, until the tutor starts it", () => {
+	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
+	const adding = run(addingToHydrology(afterAnswers(given.solvedExample)), { kind: "tab", tab: "ask" }).workspace;
+	const inMode = (mode: "example" | "guide"): Workspace => ask(run(adding, { kind: "mode", mode }).workspace, "What is base flow?").workspace;
+	const waiting = {
+		"Answer now": ask(adding, "What is base flow?").workspace,
+		"Worked example": inMode("example"),
+		"Guide me": inMode("guide"),
+		"a practice problem": run(adding, { kind: "practice", reply: 0 }).workspace,
+		"another class": ask(pick(adding, given.cellBiology).workspace, "What is a cell wall?").workspace,
+	};
+	const words = "Waiting for the files being added to Hydrology…";
+	const begins: Message = { kind: "stage", stage: { stage: "searching" } };
+	for (const [way, asked] of Object.entries(waiting)) {
+		assert.equal(waitingLine(asked), words, way);
+		assert.equal(waitingLine(run(asked, { kind: "late" }).workspace), words, way);
+		assert.match(waitingLine(run(asked, begins).workspace), /^Looking through your \d files?…$/, way);
+		assert.equal(waitingLine(run(asked, { kind: "late" }, begins).workspace), "Still working…", way);
+	}
+	const asked = waiting["Answer now"];
+	assert.equal(waitingLine(run(asked, { kind: "imported", view: given.mixedImportDone }).workspace), "Looking through your 2 files…");
+	assert.equal(waitingLine(run(asked, begins, { kind: "asked", view: given.askProblem }, { kind: "askAgain" }).workspace), words);
+
+	const choosing = run(ask(inHydrology, "What is base flow?").workspace, { kind: "add" }, { kind: "tab", tab: "ask" }).workspace;
+	assert.equal(waitingLine(choosing), "Looking through your 2 files…");
+});
+
+test("class creation while files are being added: the name field says when the class is made, and the class opens if the field is still open, but joins the list and leaves the student in the class they are in if it was closed", () => {
+	const library = given.library.shown === "classes" ? given.library.classes : [];
+	const made: Message = { kind: "made", view: { shown: "made", name: "Soil Science", classes: { shown: "classes", classes: [...library, { name: "Soil Science", pagesCited: 0, files: [] }] } } };
+	const done: Message = { kind: "imported", view: given.mixedImportDone };
+	const words = (now: Workspace): string => texts(only(withClass(view(now), "make")));
+	const naming: Message[] = [{ kind: "making", open: true }, { kind: "make", name: "Soil Science" }];
+	assert.equal(words(run(inHydrology, ...naming).workspace), "");
+
+	const asked = run(addingToHydrology(inHydrology), ...naming).workspace;
+	assert.equal(words(asked), "The new class is made once your files are in.");
+	assert.equal(words(run(asked, done).workspace), "");
+	const waited = run(asked, done, made).workspace;
+	assert.equal(waited.chosen, "Soil Science");
+	assert.deepEqual(withClass(view(waited), "make"), []);
+
+	const elsewhere: Record<string, Message[]> = {
+		"on Files": [{ kind: "making", open: false }],
+		"on the map": [{ kind: "making", open: false }, { kind: "tab", tab: "map" }],
+		"in another class": [{ kind: "pick", className: given.cellBiology }],
+	};
+	for (const [where, moves] of Object.entries(elsewhere)) {
+		const left: Workspace = run(asked, ...moves, done).workspace;
+		const after: Workspace = run(left, made).workspace;
+		assert.deepEqual([after.chosen, after.tab], [left.chosen, left.tab], where);
+		assert.equal(texts(classRow(view(after), "Soil Science")), "Soil Science", where);
+	}
+	assert.equal(run(asked, { kind: "home" }, done, made).workspace.chosen, "Soil Science");
 });
 
 test("ask: the question shows at once with a waiting line, the class and conversation go with it, and only citation numbers the answer has become links, a number with no source staying as written, space included (review: gap-before-number)", () => {

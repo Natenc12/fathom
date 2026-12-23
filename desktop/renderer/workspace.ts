@@ -347,7 +347,7 @@ export interface Workspace {
 	topics: Readonly<Record<string, string>>;
 	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
-	asking: { className: string; question: string; stage: AskStage; late: boolean; guide?: true; mode?: ExampleMode; picked?: string[] } | undefined;
+	asking: { className: string; question: string; stage: AskStage; late: boolean; begun?: true; guide?: true; mode?: ExampleMode; picked?: string[] } | undefined;
 	failedAsk: { className: string; question: string; message: string; signedOut?: true; mode?: ExampleMode; picked?: string[] } | undefined;
 	note: { className: string; text: string } | undefined;
 	batch: number;
@@ -576,9 +576,12 @@ export function plural(count: number, noun: string): string {
 }
 
 export function waitingLine(now: Workspace, className: string): string {
-	const { asking } = now;
+	const { asking, importing } = now;
 	if (asking === undefined) {
 		return "";
+	}
+	if (asking.begun !== true && importing !== undefined && importing.result === undefined && importing.steps.length > 0) {
+		return `Waiting for the files being added to ${importing.className}…`;
 	}
 	if (asking.late) {
 		return "Still working…";
@@ -1964,6 +1967,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: unfolded(step.workspace), requests: step.requests ?? [] };
 		}
 		case "made": {
+			if (message.view.shown === "made" && message.view.classes.shown === "classes" && chosen !== undefined && !now.making) {
+				return apply(now, { kind: "classes", view: message.view.classes });
+			}
 			const { view } = message;
 			if (view.shown === "made" && view.classes.shown === "classes") {
 				const into = picked({ ...now, classes: view.classes }, view.name);
@@ -1998,7 +2004,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			return now.maps[importing.className] === undefined ? listed : together(listed, mapping(listed.workspace, importing.className));
 		}
 		case "stage":
-			return now.asking === undefined ? { workspace: now } : { workspace: { ...now, asking: { ...now.asking, stage: message.stage } } };
+			return now.asking === undefined ? { workspace: now } : { workspace: { ...now, asking: { ...now.asking, stage: message.stage, begun: true } } };
 		case "late":
 			return now.asking === undefined ? { workspace: now } : { workspace: { ...now, asking: { ...now.asking, late: true } } };
 		case "asked":
