@@ -799,7 +799,15 @@ kbd {
 
 .chat {
 	--column: 37.5rem;
+	--end-gap: 26px;
+	position: relative;
 	min-width: 360px;
+	padding-bottom: 32px;
+}
+
+/* The Undo notice sits above the message box, so while it shows the chat can be scrolled clear of it too. */
+.app:has(> .toast) .chat {
+	--end-gap: 58px;
 }
 
 .scroll {
@@ -809,15 +817,32 @@ kbd {
 	overscroll-behavior: contain;
 }
 
-/* A hidden source preview keeps its box, so one near the conversation's right edge would let a sideways swipe shift the whole conversation. placePreview keeps a shown preview inside the conversation's visible width, so cutting the sideways overflow hides no part of one. */
+/* The message box lies over the end of the chat, which stops where the box's lower corners begin to
+   curve, so no words show beside or below them. mount.ts keeps --behind-box at the height of what the
+   box covers: that much room is left under the last message, and whatever is scrolled to stops above
+   the box. The chat is its own layer, so nothing in it is drawn over the box or its menus. */
+.chat > .scroll {
+	isolation: isolate;
+	scroll-padding-bottom: calc(var(--behind-box, 0px) + var(--end-gap));
+}
+
+.chat > .scroll > .column {
+	--column-end: var(--behind-box, 0px);
+}
+
+.chat > .scroll > .column > :last-child {
+	margin-bottom: var(--end-gap);
+}
+
+/* A hidden source preview keeps its box, so one near the conversation's right edge would let a sideways swipe shift the whole conversation. placePreview keeps a shown preview inside the conversation's visible width, so cutting the sideways overflow hides no part of one. A preview also rests above its chip until placePreview places it, so one in the last line adds no empty room under the last message. */
 .chat > .scroll {
 	overflow-x: hidden;
 }
 
 /* Where the Mac always shows scroll bars, the chat keeps a scroll bar's width free on both sides,
    whether or not the conversation is long enough to scroll, so the column stays centred and never
-   jumps when the bar appears. The message box is below this area, outside it, and is padded by the
-   same width (--scroll-bar) to keep the same edges. */
+   jumps when the bar appears. The message box lies over this area, outside it, and is padded by the
+   same width (--scroll-bar) to keep the same edges and leave the bar uncovered. */
 .chat > .scroll {
 	scrollbar-gutter: stable both-edges;
 }
@@ -856,9 +881,7 @@ kbd {
 }
 
 .reply {
-	--after-reply: 26px;
-	margin-bottom: var(--after-reply);
-	scroll-margin-bottom: calc(var(--after-reply) + var(--column-end));
+	margin-bottom: 26px;
 }
 
 .question {
@@ -1555,23 +1578,18 @@ kbd {
 
 .composer {
 	anchor-name: --question-box;
-	flex: none;
-	width: 100%;
-	max-width: calc(var(--column) + 56px + 2 * var(--scroll-bar));
-	margin: 0 auto;
-	padding: 0 calc(28px + var(--scroll-bar)) 16px;
-	position: relative;
-}
-
-.composer::before {
-	content: "";
 	position: absolute;
 	left: 0;
 	right: 0;
-	bottom: 100%;
-	height: 28px;
-	background: linear-gradient(transparent, var(--bg));
+	bottom: 0;
+	max-width: calc(var(--column) + 56px + 2 * var(--scroll-bar));
+	margin: 0 auto;
+	padding: 0 calc(28px + var(--scroll-bar)) 16px;
 	pointer-events: none;
+}
+
+.composer > .box {
+	pointer-events: auto;
 }
 
 .box {

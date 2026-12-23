@@ -390,7 +390,7 @@ function preview(now: Workspace, className: string, citation: Citation): Node {
 	const excerpt = peek?.shown === "source" ? citedWords(peek.marked) : undefined;
 	return h(
 		"span",
-		{ class: "preview", role: "tooltip" },
+		{ class: "preview", role: "tooltip", "data-side": "above" },
 		h("span", { class: "preview-where" }, h("b", {}, citation.file), ` · ${where(citation)}`),
 		excerpt !== undefined && excerpt !== "" && h("q", { class: "preview-text" }, excerpt),
 	);
