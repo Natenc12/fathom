@@ -523,6 +523,7 @@ function closesPanel(before: Workspace, now: Workspace): boolean {
 
 function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"], pageOpened: boolean): void {
 	const at: Patching = { page: root.ownerDocument, dispatch, cleared: message === undefined ? undefined : clearedBy(message), grown: [], fresh: [] };
+	const mapDrawn = root.querySelector(".topic-row") !== null;
 	patchChildren(root, [view(now)], at, { submit: () => undefined, drag });
 	for (const field of at.grown) {
 		grow(field);
@@ -533,6 +534,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		grow(field);
 	}
 	startEntrances(root, message?.kind === "command");
+	if (!mapDrawn || message?.kind === "topic") {
+		root.querySelector(".topic-row[aria-current]")?.scrollIntoView({ block: message?.kind === "sits" ? "center" : "nearest" });
+	}
 	const focusQuestion = (): void => {
 		root.querySelector('[name="question"]')?.focus({ preventScroll: true });
 	};
