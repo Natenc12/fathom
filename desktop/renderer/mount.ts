@@ -48,6 +48,8 @@ export interface Rect {
 
 interface PageElement {
 	scrollHeight?: number;
+	scrollTop?: number;
+	clientHeight?: number;
 	clientWidth?: number;
 	clientLeft?: number;
 	value?: string;
@@ -146,11 +148,13 @@ const settled = 60_000;
 function grow(field: PageElement): void {
 	if (field.style !== undefined && field.value === "") {
 		field.style.height = "";
-		return;
-	}
-	if (field.style !== undefined && field.scrollHeight !== undefined) {
+	} else if (field.style !== undefined && field.scrollHeight !== undefined) {
 		field.style.height = "auto";
 		field.style.height = `${String(Math.min(field.scrollHeight, 160))}px`;
+	}
+	const messageBox = field.closest?.(".composer") ?? null;
+	if (messageBox !== null) {
+		keepEndClearOf(messageBox);
 	}
 }
 
@@ -164,6 +168,7 @@ export function placePreview(target: unknown): void {
 	const wrap = (target as Partial<PageElement> | null)?.closest?.(".cite-wrap") ?? null;
 	const preview = wrap?.querySelector(".preview") ?? null;
 	const frame = wrap?.closest?.(".scroll") ?? null;
+	const messageBox = wrap?.closest?.(".chat")?.querySelector(".composer") ?? null;
 	const chip = wrap?.getBoundingClientRect?.();
 	const room = frame?.getBoundingClientRect?.();
 	const size = preview?.getBoundingClientRect?.();
@@ -173,9 +178,49 @@ export function placePreview(target: unknown): void {
 	const visibleRight = frame?.clientWidth === undefined ? room.right : room.left + (frame.clientLeft ?? 0) + frame.clientWidth;
 	const centred = chip.left + chip.width / 2 - size.width / 2;
 	const left = Math.max(room.left + previewGap, Math.min(centred, visibleRight - previewGap - size.width));
-	const fitsBelow = chip.bottom + previewGap + size.height <= room.bottom;
+	const visibleBottom = messageBox?.getBoundingClientRect?.().top ?? room.bottom;
+	const fitsBelow = chip.bottom + previewGap + size.height <= visibleBottom;
 	preview.setAttribute("style", `--nudge: ${String(Math.round(left - centred))}px`);
 	preview.setAttribute("data-side", fitsBelow ? "below" : "above");
+}
+
+const nearTheEnd = 40;
+
+function keepEndClearOf(messageBox: PageElement): void {
+	const chat = messageBox.closest?.(".chat") ?? null;
+	const scroll = chat?.querySelector(".scroll") ?? null;
+	const covered = messageBox.getBoundingClientRect?.();
+	const shown = scroll?.getBoundingClientRect?.();
+	if (chat === null || scroll === null || covered === undefined || shown === undefined) {
+		return;
+	}
+	const toEnd = (): number => (scroll.scrollHeight ?? 0) - (scroll.clientHeight ?? 0) - (scroll.scrollTop ?? 0);
+	const before = toEnd();
+	chat.setAttribute("style", `--behind-box: ${String(shown.bottom - covered.top)}px`);
+	if (before <= nearTheEnd) {
+		scroll.scrollTop = (scroll.scrollTop ?? 0) + toEnd() - before;
+	}
+}
+
+declare const ResizeObserver: (new (resized: () => void) => { observe: (target: PageElement) => void }) | undefined;
+
+const watched = new WeakSet<object>();
+
+function followMessageBox(root: PageRoot): void {
+	const messageBox = root.querySelector(".composer");
+	if (messageBox === null) {
+		return;
+	}
+	keepEndClearOf(messageBox);
+	if (watched.has(messageBox)) {
+		return;
+	}
+	watched.add(messageBox);
+	if (typeof ResizeObserver !== "undefined") {
+		new ResizeObserver(() => {
+			keepEndClearOf(messageBox);
+		}).observe(messageBox);
+	}
 }
 
 export function keyName(event: PageEvent): string | undefined {
@@ -533,6 +578,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		field.setSelectionRange?.(end, end, "none");
 		grow(field);
 	}
+	followMessageBox(root);
 	startEntrances(root, message?.kind === "command");
 	if (!mapDrawn || message?.kind === "topic") {
 		root.querySelector(".topic-row[aria-current]")?.scrollIntoView({ block: message?.kind === "sits" ? "center" : "nearest" });
@@ -663,7 +709,13 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 	}
 	const answered = now.asking === undefined;
 	const guiding = question.guide === true;
-	root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: answered && !guiding ? "nearest" : "end" });
+	const last = root.querySelector(".replies > li:last-child");
+	last?.scrollIntoView({ block: answered && !guiding ? "nearest" : "end" });
+	const questionStarts = last?.getBoundingClientRect?.().top ?? 0;
+	const chatStarts = root.querySelector(".chat > .scroll")?.getBoundingClientRect?.().top ?? 0;
+	if (answered && !guiding && questionStarts < chatStarts - 1) {
+		last?.querySelector(".answer")?.scrollIntoView({ block: "nearest" });
+	}
 	if (answered && guiding && now.guides[question.className]?.failed === undefined) {
 		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 	}

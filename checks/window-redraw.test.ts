@@ -164,7 +164,7 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 	assert.deepEqual(lost, [], "every scroll area keeps its place through an unrelated update");
 });
 
-const inChat = (selector: string): string => `(() => { const area = ${q("#scroll")}.getBoundingClientRect(); const box = (${selector}).getBoundingClientRect(); return box.top >= area.top && box.bottom <= area.bottom; })()`;
+const inChat = (selector: string): string => `(() => { const box = (${selector}).getBoundingClientRect(); return box.top >= ${q("#scroll")}.getBoundingClientRect().top && box.bottom <= ${q(".composer .box")}.getBoundingClientRect().top; })()`;
 const atChatTop = (selector: string): string => `Math.abs(${q(selector)}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top) < 1`;
 const scrollChatTo = (page: WindowPage, top: number): Promise<number> => page.evaluate<number>(`(() => { const s = ${q("#scroll")}; s.scrollTop = ${String(top)}; return s.scrollTop; })()`);
 const guideReplies = (view: string): string => `tutor.guide = (className, question, move, turns) => Promise.resolve({ className, notice: null, ...(${view}) })`;
@@ -216,6 +216,98 @@ test("a long chat opens at the start of its last answer, then shows a sent quest
 			await page.click(byText("#topic .primary-small", "Ask about it"));
 			await page.waitFor(q(".pending .waiting"));
 			assert.equal(await page.evaluate<boolean>(inChat(q(".pending .waiting"))), true, "the waiting line of a question asked from the Map is on screen too");
+		},
+		{ width: 760, height: 520 },
+	),
+);
+
+test("the chat runs behind the message box and never below it, its last message ends 26px above the box however tall the box is, and what is moved to or answered comes into view above the box", { skip }, async (t: TestContext) => {
+	const longQuestion = "What drives base flow in late summer? ".repeat(24);
+	for (const size of [{ width: 1280, height: 800 }, { width: 760, height: 520 }]) {
+		await withWindow(
+			t,
+			"set=small&replies=6",
+			async (page) => {
+				const inWindow = `in a ${String(size.width)}px window`;
+				const measure = async (): Promise<{ boxHeight: number; lastMessageAboveBox: number; scrolled: number }> => {
+					await nextFrame(page);
+					return page.evaluate(`(() => { const box = ${q(".composer .box")}.getBoundingClientRect(); return { boxHeight: box.height, lastMessageAboveBox: Math.round(box.top - ${q(".replies > li:last-child")}.getBoundingClientRect().bottom), scrolled: ${q("#scroll")}.scrollTop }; })()`);
+				};
+				await openChat(page, 6);
+				await scrollChatTo(page, 100_000);
+				const atRest = await measure();
+				assert.equal(atRest.lastMessageAboveBox, 26, `at the end of the chat ${inWindow}`);
+				await page.click(q("textarea[name=question]"));
+				await page.type(longQuestion);
+				const grown = await measure();
+				assert.ok(grown.boxHeight > atRest.boxHeight + 100, `the box grew ${inWindow}`);
+				assert.equal(grown.lastMessageAboveBox, 26, `still at the end once the box has grown ${inWindow}`);
+				assert.deepEqual(
+					await page.evaluate<number[]>(`["What is base flow?", ${JSON.stringify(longQuestion)}].map((words) => { const field = ${q("textarea[name=question]")}; field.value = words; field.dispatchEvent(new Event("input", { bubbles: true })); return Math.round(${q(".composer .box")}.getBoundingClientRect().top - ${q(".replies > li:last-child")}.getBoundingClientRect().bottom); })`),
+					[26, 26],
+					`the end of the chat moves with the box at once, not a moment later ${inWindow}`,
+				);
+
+				await scrollChatTo(page, 300);
+				assert.deepEqual(
+					await page.evaluate(`(() => { const box = ${q(".composer .box")}.getBoundingClientRect(); const chatAt = (x, y) => document.elementFromPoint(x, y).closest("#scroll") !== null; return { beside: chatAt(box.left - 6, box.top + 20), belowCorner: chatAt(box.left + 1, box.bottom - 1), below: chatAt(box.left + 60, box.bottom + 8) }; })()`),
+					{ beside: true, belowCorner: false, below: false },
+					`the chat reaches down beside the box and stops before its lower corners ${inWindow}`,
+				);
+				await page.evaluate(`(() => { const [before, next] = [...document.querySelectorAll(".replies > li:nth-child(3) button")]; ${q("#scroll")}.scrollTop += next.getBoundingClientRect().top - ${q(".composer .box")}.getBoundingClientRect().top - 20; before.focus({ preventScroll: true }); window.__next = next; })()`);
+				assert.equal(await page.evaluate<boolean>(inChat("window.__next")), false, `the next button starts out behind the box ${inWindow}`);
+				await page.key("Tab", "Tab", 9);
+				assert.equal(await page.evaluate<boolean>(`document.activeElement === window.__next && ${inChat("window.__next")}`), true, `Tab brings the button it moves to above the box ${inWindow}`);
+
+				await holdReplies(page);
+				const reading = await scrollChatTo(page, 40);
+				await page.click(q("textarea[name=question]"));
+				const typeOver = async (question: string): Promise<{ boxHeight: number; scrolled: number }> => {
+					await page.evaluate(`${q("textarea[name=question]")}.select()`);
+					await page.type(question);
+					const { boxHeight, scrolled } = await measure();
+					return { boxHeight, scrolled };
+				};
+				assert.deepEqual(
+					[await typeOver("What is base flow?"), await typeOver(longQuestion)],
+					[{ boxHeight: atRest.boxHeight, scrolled: reading }, { boxHeight: grown.boxHeight, scrolled: reading }],
+					`the text being read stays where it is while the box shrinks and grows ${inWindow}`,
+				);
+				await page.key("Enter", "Enter", 13);
+				await page.waitFor(q(".pending .waiting"));
+				assert.equal((await measure()).lastMessageAboveBox, 26, `the waiting line of a question asked from far up ${inWindow}`);
+				await page.evaluate(`(() => { const { openSource } = tutor; tutor.openSource = async (...given) => ({ ...(await openSource(...given)), marked: "Base flow comes from groundwater. ".repeat(12) }); __harness.answer = "Groundwater does. [1]"; })()`);
+				await releaseReply(page);
+				await page.waitFor(`document.querySelectorAll('.replies > li').length === 7 && ${q(".pending")} === null`);
+				assert.equal((await measure()).lastMessageAboveBox, 26, `its answer ${inWindow}`);
+				await page.waitFor(byText(".replies > li:last-child .preview-text", "Base flow comes from groundwater. Base flow"));
+				await scrollChatTo(page, 100_000);
+				assert.equal((await measure()).lastMessageAboveBox, 26, `the hidden preview of a source in the last line adds no room to the end ${inWindow}`);
+			},
+			size,
+		);
+	}
+});
+
+test("nothing is drawn over the chat above the message box, and a source preview scrolled down to the box goes behind it", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=6",
+		async (page) => {
+			const boxTop = `${q(".composer .box")}.getBoundingClientRect().top`;
+			const drawnOnTop = (across: string, fromBoxTop: number): Promise<string> =>
+				page.evaluate(`(() => { const all = new CSSStyleSheet(); all.replaceSync("*, ::before, ::after { pointer-events: auto !important; }"); document.adoptedStyleSheets = [all]; const top = document.elementFromPoint(${across}, ${boxTop} + ${String(fromBoxTop)}); document.adoptedStyleSheets = []; return top.closest("#scroll, .composer").className; })()`);
+			await openChat(page, 6);
+			await scrollChatTo(page, 300);
+			for (const above of [1, 14, 27]) assert.equal(await drawnOnTop(`${q(".composer .box")}.getBoundingClientRect().left + 100`, -above), "scroll", `${String(above)}px above the box`);
+
+			await page.evaluate(`(() => { const [before, next] = [...document.querySelectorAll(".replies > li:nth-child(3) .cite")]; ${q("#scroll")}.scrollTop += next.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top - 40; before.focus({ preventScroll: true }); window.__next = next; })()`);
+			await page.key("Tab", "Tab", 9);
+			const preview = "window.__next.nextElementSibling";
+			await page.waitFor(`document.activeElement === window.__next && getComputedStyle(${preview}).visibility === "visible"`);
+			await page.evaluate(`${q("#scroll")}.scrollTop -= ${boxTop} - 20 - window.__next.getBoundingClientRect().bottom`);
+			assert.equal(await page.evaluate<boolean>(`(() => { const shown = ${preview}.getBoundingClientRect(); return shown.top < ${boxTop} && shown.bottom > ${boxTop} + 10; })()`), true, "the preview reaches past the top of the box");
+			assert.equal(await drawnOnTop(`${preview}.getBoundingClientRect().left + 100`, 10), "composer", "the box is drawn over the preview");
 		},
 		{ width: 760, height: 520 },
 	),
@@ -2217,7 +2309,7 @@ test("a long question that fails goes back in the message box with the reason, a
 					await page.key("Enter", "Enter", 13);
 					await page.waitFor(q(shown));
 					assert.equal(await page.evaluate<string>(`${q("textarea[name=question]")}.value`), question);
-					const place = await page.evaluate<{ top: number; bottom: number; above: number; below: number }>(`(() => { const chat = ${q("#scroll")}.getBoundingClientRect(); const e = ${q(shown)}.getBoundingClientRect(); return { top: e.top, bottom: e.bottom, above: chat.top, below: chat.bottom }; })()`);
+					const place = await page.evaluate<{ top: number; bottom: number; above: number; below: number }>(`(() => { const e = ${q(shown)}.getBoundingClientRect(); return { top: e.top, bottom: e.bottom, above: ${q("#scroll")}.getBoundingClientRect().top, below: ${q(".composer .box")}.getBoundingClientRect().top }; })()`);
 					if (place.above - place.top >= 1 || place.bottom - place.below >= 1) hidden.push(`${failure} at ${String(size.width)}x${String(size.height)}: ${JSON.stringify(place)}`);
 				},
 				size,
@@ -2230,7 +2322,7 @@ test("a long question that fails goes back in the message box with the reason, a
 test("on the real page, a question Fathom was closed on is back in the message box at the start, with a plain line above it, and is sent only by Enter", { skip }, async (t: TestContext) => {
 	const question = "How is base flow measured in late summer? ".repeat(20).trim();
 	const kept = (conversation: number | null): string => `set=small&replies=6&kept=${encodeURIComponent(JSON.stringify({ className: "Hydrology", conversation, question, mode: "answer", files: [] }))}`;
-	const lineOnScreen = `(() => { const chat = ${q("#scroll")}.getBoundingClientRect(); const line = ${q(".replies .note")}?.getBoundingClientRect(); return line !== undefined && line.top >= chat.top && line.bottom <= chat.bottom; })()`;
+	const lineOnScreen = `${q(".replies .note")} !== null && ${inChat(q(".replies .note"))}`;
 	const size = { width: 760, height: 520 };
 	await withWindow(
 		t,

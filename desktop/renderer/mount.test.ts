@@ -257,14 +257,15 @@ function rect(left: number, right: number, top: number, bottom: number): Rect {
 	return { left, right, top, bottom, width: right - left, height: bottom - top };
 }
 
-function placedBeside(chip: Rect, conversation: Rect, visibleWidth?: number): Map<string, string> {
+function placedBeside(chip: Rect, conversation: Rect, { visibleWidth, messageBox }: { visibleWidth?: number; messageBox?: Rect } = {}): Map<string, string> {
 	const set = new Map<string, string>();
 	const preview = { getBoundingClientRect: () => rect(0, 250, 0, 123.4), setAttribute: (name: string, value: string) => set.set(name, value) };
 	const frame = { getBoundingClientRect: () => conversation, ...(visibleWidth === undefined ? {} : { clientWidth: visibleWidth, clientLeft: 0 }) };
+	const chat = { querySelector: (selector: string) => (selector === ".composer" && messageBox !== undefined ? { getBoundingClientRect: () => messageBox } : null) };
 	const wrap = {
 		getBoundingClientRect: () => chip,
 		querySelector: (selector: string) => (selector === ".preview" ? preview : null),
-		closest: (selector: string) => (selector === ".scroll" ? frame : null),
+		closest: (selector: string) => (selector === ".scroll" ? frame : selector === ".chat" ? chat : null),
 	};
 	placePreview({ closest: (selector: string) => (selector === ".cite-wrap" ? wrap : null) });
 	return set;
@@ -282,7 +283,13 @@ test("citation preview (goal): beside a scroll bar the Mac always shows, a previ
 	const narrowChatBox = rect(212, 800, 52, 606);
 	const widthBesideItsBar = 573;
 	const chipAtItsRightEdge = rect(700.484375, 719.484375, 315.1875, 342.1875);
-	assert.deepEqual([...placedBeside(chipAtItsRightEdge, narrowChatBox, widthBesideItsBar)], [["style", "--nudge: -58px"], ["data-side", "below"]]);
+	assert.deepEqual([...placedBeside(chipAtItsRightEdge, narrowChatBox, { visibleWidth: widthBesideItsBar })], [["style", "--nudge: -58px"], ["data-side", "below"]]);
+});
+
+test("citation preview: the message box lies over the end of the conversation, so a preview that would reach behind the box opens above its chip", () => {
+	const chat = rect(212, 1000, 52, 588);
+	const side = (messageBoxTop: number): string | undefined => placedBeside(rect(592, 613, 376, 400), chat, { messageBox: rect(300, 912, messageBoxTop, 620) }).get("data-side");
+	assert.deepEqual([side(532), side(531)], ["below", "above"]);
 });
 
 test("copy (goal): the Copy button keeps the cursor while it says Copied, and goes back to Copy by itself", () => {

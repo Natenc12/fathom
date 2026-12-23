@@ -113,6 +113,13 @@ it needs and draws what comes back.
   question at a time, so at most one waits. A Guide me question starts again from the first step. A
   practice problem has no words to put in the box, so its line says which button to press, once.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
+- **The chat runs behind the message box.** The box lies over the end of the chat, which can be read
+  right up to the box's top edge and stops before its lower corners, so no words show below it.
+  Scrolled to its end, the last message stops 26px above the box, or 58px while a notice such as
+  Undo sits there. The window measures how much the box covers whenever the box changes height, and
+  a chat scrolled to its end stays there while the box grows. The top of the box counts as the
+  bottom of the chat for all that is scrolled into view, for a button reached with Tab, and for the
+  room a source preview has. (`desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **Claude's sign-in state is under the class list.** The sidebar foot says Claude ready with the
   account's email, Not signed in with Sign in, Signing in…, or Couldn't check with Try again. While
   Claude is signed out, a banner offers Sign in to Claude. A question that failed because Claude is
