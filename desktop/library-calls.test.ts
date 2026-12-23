@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { scratchFolder } from "../checks/scratch.ts";
 import type { Keeping } from "./kept-question.ts";
-import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
+import { chosenFiles, Helper, isNewUserWithNoLibrary, LibraryCalls, noLibraryYet, stopOnceWindowsClose, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
 import { notOurPage, pageCalls, type PageEvent } from "./main-page.ts";
 import { bridgeName, channels, type AskStage, type DoneView, type Frame, type GuideView, type ImportProgress, type ImportStep, type LookChoice, type LookView, type SavedReply } from "./preload-bridge.ts";
 
@@ -161,6 +162,17 @@ test("the status call asks the helper once, says ready when nothing is wrong, an
 	const refused: Outcome = { reply: { ok: false, result: null, error: "The helper could not check." } };
 	assert.deepEqual(await new LibraryCalls(new StandInHelper(refused)).status(), { shown: "problem", message: "The helper could not check.", claude: { state: "unknown" } });
 	assert.deepEqual(await new LibraryCalls(new StandInHelper({ stopped: stoppedWorking })).status(), { shown: "stopped", message: stoppedWorking, claude: { state: "unknown" } });
+});
+
+test("the status call passes on the helper's words about a second library, alone and after a search problem", async () => {
+	const second = "There are two Fathom libraries on this Mac.";
+	const said = async (search_problem: string | null): Promise<unknown> => {
+		const reply: Outcome = { reply: { ok: true, result: { search_problem, claude: null, second_library: second }, error: null } };
+		return new LibraryCalls(new StandInHelper(reply)).status();
+	};
+
+	assert.deepEqual(await said(null), { shown: "problem", message: second, claude: { state: "unused" } });
+	assert.deepEqual(await said("No search."), { shown: "problem", message: `No search. ${second}`, claude: { state: "unused" } });
 });
 
 test("sign-in to Claude (issue #418's plan): the status call passes on Claude's sign-in state, keeping the email and plan when ready and calling anything it cannot read unknown", async () => {
@@ -384,6 +396,48 @@ test("the helper process's progress lines reach the request they belong to, befo
 	} finally {
 		await helper.stop();
 	}
+});
+
+test("Show library in Finder shows the file the helper uses, and says so when there is none or the helper has stopped", async () => {
+	const file = "/Users/someone/Library/Application Support/Fathom/tutor.sqlite3";
+	const seen: string[] = [];
+	const asked = async (outcome: Outcome, isNewUser = true): Promise<void> => {
+		const helper = new StandInHelper(outcome);
+		await new LibraryCalls(helper, () => isNewUser).showLibrary((shown) => seen.push(`shown ${shown}`), (message) => seen.push(message));
+		assert.deepEqual(helper.ops(), ["library-file"]);
+	};
+
+	await asked({ reply: { ok: true, result: { file, exists: true }, error: null } });
+	await asked({ reply: { ok: true, result: { file, exists: false }, error: null } });
+	await asked({ reply: { ok: true, result: { file, exists: false }, error: null } }, false);
+	await asked({ stopped: stoppedWorking });
+
+	assert.deepEqual(seen, [`shown ${file}`, noLibraryYet, `There is no library at ${file}.`, stoppedWorking]);
+});
+
+test("someone is new only with no library in Fathom's folder, none in the home folder and none named", (t) => {
+	const home = scratchFolder(t, "usual-library-");
+	const old = path.join(home, "tutor.sqlite3");
+	const moved = path.join(home, "Library/Application Support/Fathom/tutor.sqlite3");
+	const { HOME: realHome, GCT_LIBRARY: named } = process.env;
+	t.after(() => {
+		process.env["HOME"] = realHome;
+		process.env["GCT_LIBRARY"] = named ?? "";
+	});
+	process.env["HOME"] = home;
+	process.env["GCT_LIBRARY"] = "";
+
+	assert.equal(isNewUserWithNoLibrary(), true);
+	symlinkSync(path.join(home, "a disk that is not connected"), old);
+	assert.equal(isNewUserWithNoLibrary(), false);
+	mkdirSync(path.dirname(moved), { recursive: true });
+	renameSync(old, path.join(home, "aside"));
+	writeFileSync(moved, "");
+	assert.equal(isNewUserWithNoLibrary(), false);
+	process.env["HOME"] = path.join(home, "Library");
+	assert.equal(isNewUserWithNoLibrary(), true);
+	process.env["GCT_LIBRARY"] = "~/term.sqlite3";
+	assert.equal(isNewUserWithNoLibrary(), false);
 });
 
 test("the helper process gets exactly the settings it is given, none of the window's own", async () => {

@@ -27,12 +27,52 @@ shape.
   changed in any of these cases.
 - **Upgrades are all or nothing, and copied first.** Each step runs in one transaction, so a failing
   step undoes the earlier steps too. The file is copied before any step runs, and the copy is never
-  overwritten.
+  overwritten by another.
 - **An upgrade can rebuild a table, so it checks the links itself.** SQLite cannot widen a table's
   rules in place, so a step may copy a table out, drop it and make it again with the same row ids.
   Foreign keys are turned off for the upgrade, or dropping the table would delete every row that
   points at it. Before the upgrade is kept, a foreign-key check runs; any broken link undoes the
   whole upgrade. Foreign keys are turned back on, and confirmed, whether or not it succeeded.
+- **The usual library lives in Fathom's own folder.** It is
+  `~/Library/Application Support/Fathom/tutor.sqlite3`. Earlier versions kept it at `~/tutor.sqlite3`.
+  One module decides which of the two is in use, each time the library is opened: the new place,
+  unless only the old one holds something. A file named by `GCT_LIBRARY` or `--library` is used where
+  it is and never moved, whatever its name. If that name is the old place and the library has moved,
+  the refusal says where it is now, and no second library is made there.
+- **A second library is named, not touched.** An older Fathom looks only in the old place, so making a
+  class in it starts another library there. When both places hold a Fathom library, the window and
+  each Terminal command say so, with both paths, until one is renamed or moved.
+- **Moving is one rename, and only when nothing is in doubt.** The helper and each Terminal command
+  try it as they start, before they open the library. SQLite first undoes a write that a crash cut
+  off and takes the exclusive lock, so nobody is reading or writing. That lock does not show a
+  program that has the library open but idle, as a Fathom does while Claude answers, so `lsof` must
+  also list this process and no other. A program that opened the old path meanwhile waits for the
+  lock, then sees the file has moved and opens the new place. The rename leaves the file whole in one
+  place or the other, even if the power fails.
+- **Otherwise the library stays and is used where it is.** That is the case when the old file is a
+  link, is not a Fathom library, is locked or open elsewhere, or has a `-journal` or `-wal` file
+  left; when such a file waits in the new place, because SQLite would play it into the library; when
+  the new place already holds a library, which then wins; when `lsof` gives no answer; and when the
+  rename fails, as it does between two disks. The next start tries again. Only making a class ever
+  creates a library file, so an open that comes too late never leaves an empty one in the old place.
+- **Upgrade copies move with the library and then go by themselves.** A copy that cannot be moved
+  stays and stops nothing. All of them stay while a second library is in the home folder, or while
+  the library in use is a link, because then a copy could belong to the other one. Beside the usual library, once a newer copy exists the older ones are
+  deleted, and the newest is deleted two weeks after it was made. A file counts as a copy only when
+  its whole name fits, it is a Fathom library older than the version in its name, no unfinished write
+  is left beside it, and it shares a class with the library in use or holds none.
+- **A copy with a class that may exist nowhere else is never deleted.** Someone can open a copy with
+  the Fathom that fits it and make a class there. SQLite numbers classes and files in the order they
+  are written, so when the copy has a class, or a file in another class, that came after this one or
+  its first file and that the library still holds, this class was in the library once and has been
+  deleted from it since: it does not keep the copy. Any other class does. A brand-new library shares
+  nothing with the copies of a lost one, so it never deletes them. Work added to a class that both
+  hold, or that the library once held, does not keep a copy. All this is true only while a file never
+  changes class and no id is ever written twice: a feature that changes either must change this rule
+  first.
+- **Deleting has two more conditions.** The library must be an ordinary file, because a link could
+  lead to one of the copies. It must also open at the current version and pass SQLite's `quick_check`.
+  A copy dated in the future is kept.
 - **Shape is checked, not just the version.** The stored table definitions are compared with the
   expected shape, so a reformatted definition still opens while a changed one does not.
 - **Each passage has one page or slide.** A passage's position is a single page or slide, never a
@@ -94,9 +134,12 @@ shape.
 - `src/gct/library/schema.py`: the table definitions, the application id, the version and the upgrade
   steps.
 - `src/gct/library/store.py`: opens the library, runs upgrades, checks shape, and saves exchanges.
+- `src/gct/library/usual.py`: which file is the usual library, its move, and deleting old copies.
+- `src/gct/app_folder.py`: Fathom's folder, shared with the search model.
 - `src/gct/sandbox.py`: the rule that refuses library paths outside the allowed places.
 - `src/gct/search/passages.py` reads passages through its own read-only connection; see [search](search.md).
 - Tests: `tests/gct/library/test_library_open.py`, `tests/gct/library/test_library_upgrade.py`,
+  `tests/gct/library/test_library_usual_place.py`,
   `tests/gct/library/test_library_writes.py`, `tests/gct/library/test_library_rules.py`,
   `tests/gct/library/test_library_classes.py`, `tests/gct/library/test_library_documents.py`,
   `tests/gct/library/test_library_pack.py`,

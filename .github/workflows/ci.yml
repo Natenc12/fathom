@@ -216,7 +216,8 @@ jobs:
 
       # The Python tests that `check` skips on Linux run here, on this job's Mac: where the search
       # model lives in a Mac's Application Support folder, and the refusal to open a library in the
-      # owner's home folder written with other capitals or through the macOS firmlink. A Python
+      # owner's home folder written with other capitals or through the macOS firmlink. The tests of
+      # moving the library run on both: they ask macOS's own lsof who has the file open. A Python
       # test that skips off macOS goes in this list. The settings are `check`'s, given per step so
       # the node tests above keep their own environment.
       - name: Install uv
@@ -249,4 +250,5 @@ jobs:
         run: >-
           uv run --no-sync pytest -m "not live"
           tests/gct/library/test_library_open.py
+          tests/gct/library/test_library_usual_place.py
           tests/gct/search/test_model_root.py

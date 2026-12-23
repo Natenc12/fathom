@@ -133,8 +133,8 @@ approve, not a refactor.
 ```mermaid
 flowchart TD
   subgraph Mac["On the person's Mac"]
-    L[("Library file<br/>~/tutor.sqlite3 by default<br/>classes, files, passages, conversations, review")]
-    U["Upgrade copy<br/>kept beside the library before any upgrade"]
+    L[("Library file<br/>~/Library/Application Support/Fathom/tutor.sqlite3<br/>classes, files, passages, conversations, review")]
+    U["Upgrade copy<br/>made beside the library before any upgrade"]
     M["Search model folder<br/>~/Library/Application Support/Fathom/models"]
     A["Window position and sidebar widths,<br/>and a question<br/>still waiting for its answer<br/>in the app's own data folder"]
   end
@@ -143,9 +143,13 @@ flowchart TD
 ```
 
 - **The library file** holds every class, every imported file's text, a full copy of each file, pictures of its pages, the page positions, the saved
-  conversations and the review schedule. Its location is `~/tutor.sqlite3` unless the `GCT_LIBRARY`
-  setting or a `--library` option names another file.
-- **Upgrades** copy the library first. A copy is kept and never overwritten.
+  conversations and the review schedule. Its location is
+  `~/Library/Application Support/Fathom/tutor.sqlite3` unless the `GCT_LIBRARY` setting or a
+  `--library` option names another file. A library still at `~/tutor.sqlite3`, where earlier versions
+  kept it, is moved there, or used where it is when moving is not safe. The rules are on the
+  [library](components/library.md) page.
+- **Upgrades** copy the library first. A copy is never overwritten. Beside the usual library, the app
+  deletes older copies itself and keeps the newest for two weeks.
 - **The search model** is a pinned file downloaded into its own folder. The app checks it before use.
 - **A question still waiting for its answer** is kept in `question.json` in the app's own data folder,
   readable only by the person's account, until its answer is in. It is there so that closing Fathom

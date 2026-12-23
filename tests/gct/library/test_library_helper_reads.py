@@ -68,7 +68,7 @@ CHANGES = {
     "delete-file",
     "delete-conversation",
 }
-NEVER_WAIT = {"status", "stop-import"}
+NEVER_WAIT = {"library-file", "status", "stop-import"}
 
 Reply = dict[str, object]
 

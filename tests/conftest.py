@@ -43,6 +43,18 @@ def pytest_collection_modifyitems(items):
             item.add_marker("live")
 
 
+@pytest.fixture(autouse=True)
+def made_up_home(request, tmp_path_factory, monkeypatch):
+    """A made-up home folder for every test that does not call Claude for real.
+
+    Opening the usual library moves it into Fathom's folder and later deletes its old upgrade
+    copies, so a test run from the owner's own checkout must never find the owner's own. A `live`
+    test keeps the real home, because the Claude login it needs is kept there.
+    """
+    if "live" not in request.keywords:
+        monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+
+
 @pytest.fixture
 def live_claude_generator():
     """The REAL Claude provider, on this Mac's own Claude login. Taking it makes a test `live`.
