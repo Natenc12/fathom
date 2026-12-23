@@ -21,6 +21,7 @@ MODEL_ENV = "GCT_CLAUDE_MODEL"
 DEFAULT_MODEL = "sonnet"
 TIME_LIMIT_SECONDS = 120.0
 STATUS_SECONDS = 20.0
+UNREACHED_TRIES = 4
 
 LOGIN_OVERRIDES = (
     "ANTHROPIC_API_KEY",
@@ -73,6 +74,8 @@ WINDOW_NOT_SIGNED_IN = (
     "Claude is not signed in on this Mac, or its sign-in has expired. Sign in to Claude, then try "
     "again."
 )
+UNREACHABLE = "Claude could not be reached. Check this Mac's internet connection, then try again."
+BUSY = "Claude is too busy to answer right now. Try again in a few minutes."
 NO_ANSWER = "Claude finished without writing an answer."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
@@ -81,6 +84,7 @@ UNCLOSABLE = (
 )
 
 _TRANSIENT_STATUSES = frozenset({408, 429, 500, 502, 503, 504, 529})
+_BUSY_STATUSES = frozenset({429, 502, 503, 504, 529})
 _TRANSIENT_KINDS = frozenset({"rate_limit", "server_error"})
 _NOT_SIGNED_IN_KINDS = frozenset({"authentication_failed"})
 _NOT_SIGNED_IN_STATUSES = frozenset({401})
@@ -228,6 +232,8 @@ class ClaudeGeneration:
 
         kind: str | None = None
         result: Any = None
+        retry_status: int | None = None
+        unreached = 0
         with tempfile.TemporaryDirectory(prefix="gct-claude-") as folder:
             prompt, options = request(sdk, self._model, messages, folder)
             options = replace(options, verbatim_prompts=True)
@@ -249,29 +255,42 @@ class ClaudeGeneration:
                                         "skills",
                                     )
                                 }
+                            elif (
+                                isinstance(message, sdk.SystemMessage)
+                                and message.subtype == "api_retry"
+                            ):
+                                retry_status = message.data.get("error_status")
+                                unreached = unreached + 1 if retry_status is None else 0
+                                if unreached == UNREACHED_TRIES:
+                                    raise ClaudeError(UNREACHABLE)
                             elif isinstance(message, sdk.AssistantMessage) and message.error:
                                 kind = message.error
                             elif isinstance(message, sdk.ResultMessage):
                                 result = message
             except TimeoutError as err:
+                if retry_status in _BUSY_STATUSES:
+                    raise TransientGenerationError(BUSY) from err
                 raise TransientGenerationError(
                     f"Claude did not answer within {self._time_limit:g} seconds."
                 ) from err
             except sdk.CLINotFoundError as err:
                 raise ClaudeNotInstalledError(MISSING_PROGRAM) from err
             except sdk.ResultError as err:
-                raise _failure(kind, err.api_error_status, str(err)) from err
+                raise _failure(kind, err.api_error_status, _detail(err.result, err.errors)) from err
             except sdk.ClaudeSDKError as err:
                 raise ClaudeError(f"Claude stopped before answering: {err}") from err
 
         if result is None:
             raise ClaudeError("Claude ended without a reply.")
         if result.is_error:
-            detail = result.result or "; ".join(result.errors or []) or NO_REASON
-            raise _failure(kind, result.api_error_status, f"Claude returned an error: {detail}")
+            raise _failure(kind, result.api_error_status, _detail(result.result, result.errors))
         if result.result is None:
             raise ClaudeError(NO_ANSWER)
         return result.result
+
+
+def _detail(text: str | None, errors: list[str] | None) -> str:
+    return f"Claude returned an error: {text or '; '.join(errors or []) or NO_REASON}"
 
 
 def _failure(kind: str | None, status: int | None, detail: str) -> Exception:
