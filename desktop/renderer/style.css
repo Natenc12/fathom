@@ -6,6 +6,11 @@
 	--s2: light-dark(#f0f0ed, #2a2a28);
 	--ln: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
 	--ln-strong: light-dark(rgba(28, 28, 24, 0.22), rgba(255, 255, 245, 0.2));
+	--box: light-dark(#ffffff, var(--sf));
+	--box-ln: light-dark(rgba(28, 28, 24, 0.16), var(--ln-strong));
+	--box-ln-on: light-dark(rgba(28, 28, 24, 0.26), rgba(255, 255, 245, 0.3));
+	--box-lift: 0 1px 2px light-dark(rgba(28, 28, 24, 0.06), rgba(0, 0, 0, 0.3)), 0 8px 28px light-dark(rgba(28, 28, 24, 0.13), rgba(0, 0, 0, 0.45));
+	--box-lift-on: 0 1px 2px light-dark(rgba(28, 28, 24, 0.06), rgba(0, 0, 0, 0.3)), 0 10px 32px light-dark(rgba(28, 28, 24, 0.16), rgba(0, 0, 0, 0.55));
 	--t1: light-dark(#1c1c1a, #ececea);
 	--t2: light-dark(#56564f, #bdbdb7);
 	--t3: light-dark(#6c6c65, #97978f);
@@ -1523,19 +1528,20 @@ kbd {
 .box {
 	position: relative;
 	padding: 11px 8px 8px 14px;
-	border: 1px solid var(--ln);
+	border: 1px solid var(--box-ln);
 	border-radius: 16px;
-	background: var(--sf);
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px -16px rgba(20, 20, 15, 0.28);
+	background: var(--box);
+	box-shadow: var(--box-lift);
 	transition: border-color var(--fast) ease, box-shadow var(--fast) ease;
 }
 
 .box:hover {
-	border-color: color-mix(in srgb, var(--t1) 20%, transparent);
+	box-shadow: var(--box-lift-on);
 }
 
+.box:hover,
 .box:focus-within {
-	border-color: color-mix(in srgb, var(--t1) 22%, transparent);
+	border-color: var(--box-ln-on);
 }
 
 .box textarea {
