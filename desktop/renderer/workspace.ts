@@ -634,7 +634,7 @@ function broughtBackWords(now: Workspace, kept: KeptQuestion, hasFiles: boolean)
 	return [
 		kept.mode === "practice"
 			? `Fathom closed before this practice problem was ready. ${hasFiles ? "Press" : "Once this class has a file, press"} Practice problem to ask for it again.`
-			: `Fathom closed before this was answered. It is back in the message box${hasFiles ? ", ready to send again." : ". Once this class has a file, you can send it again."}`,
+			: `Fathom closed before this was answered. ${hasFiles ? "It is back in the message box, ready to send again." : "Once this class has a file, you can send it again."}`,
 		kept.mode === "guide" ? "Guide me starts again from the first step." : "",
 		kept.chatGone === true ? "The chat it was asked in could not be opened, so this is a new one." : "",
 		gone.length === 0 ? "" : `${gone.join(", ")}, which you had picked for it, ${gone.length === 1 ? "was" : "were"} no longer in this class when Fathom opened.`,

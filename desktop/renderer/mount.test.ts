@@ -1074,7 +1074,7 @@ test("question box (review): deleting a class takes its failed question with it,
 		dispatch({ kind: "expired", id });
 		dispatch({ kind: "removed", id, view: { shown: "done" } });
 		if (questionField(root) === null) {
-			dispatch({ kind: "pick", className: "Medieval Trade" });
+			dispatch({ kind: "pick", className: given.cellBiology });
 		}
 		return questionField(root)?.value;
 	};
@@ -1088,6 +1088,33 @@ test("question box (review): deleting a class takes its failed question with it,
 	assert.equal(leftAfterDelete("And quick flow?", [], guideBusy), "And quick flow?");
 	const hint: Message = { kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } };
 	assert.equal(leftAfterDelete("What is base flow?", [], hint), "What is base flow?", "words typed under a hint are not a failed question");
+});
+
+test("first files on Ask: the message box that comes with a class's first file takes the cursor, but not from the name of a new class, a search or selected text", () => {
+	const listed = given.library.shown === "classes" ? given.library.classes : [];
+	const [file] = listed.flatMap((each) => each.files);
+	assert.ok(file);
+	const filed: Message = { kind: "classes", view: { shown: "classes", classes: listed.map((each) => (each.name === "Medieval Trade" ? { ...each, files: [file] } : each)) } };
+	const cursorOnceFiled = (meanwhile: Message[], textSelected = false): string | null | undefined => {
+		const { dispatch, root } = started();
+		Object.assign(root.ownerDocument, { getSelection: () => ({ isCollapsed: !textSelected }) });
+		dispatch({ kind: "pick", className: "Medieval Trade" });
+		const tab = root.querySelector('[aria-label="Ask"]');
+		assert.ok(tab);
+		Object.assign(tab, { closest: (selector: string) => (selector === ".main" ? tab : null) });
+		tab.focus();
+		meanwhile.forEach(dispatch);
+		assert.equal(questionField(root), null);
+		assert.notEqual(focused(root)?.getAttribute("name"), "question");
+		dispatch(filed);
+		assert.ok(questionField(root));
+		return focused(root)?.getAttribute("name");
+	};
+
+	assert.equal(cursorOnceFiled([]), "question");
+	assert.equal(cursorOnceFiled([{ kind: "making", open: true }]), "name");
+	assert.equal(cursorOnceFiled([{ kind: "command", command: "search" }]), "query");
+	assert.equal(cursorOnceFiled([], true), null);
 });
 
 test("question box (goal): typing records the text without redrawing the page, and a suggestion filled with Tab is kept like typed text", () => {
