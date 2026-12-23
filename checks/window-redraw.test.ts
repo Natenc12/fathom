@@ -784,23 +784,61 @@ test("a menu row that cannot be chosen looks faded, and a Review button's shortc
 	}),
 );
 
-const ringContrast = `(() => {
-	const e = document.activeElement;
-	const s = getComputedStyle(e);
-	if (s.outlineStyle === "none") return 0;
-	const behind = [];
-	for (let each = parseFloat(s.outlineOffset) < 0 ? e : e.parentElement; each !== null; each = each.parentElement) behind.unshift(getComputedStyle(each).backgroundColor);
+const contrastOver = `((behind, colour) => {
 	const paint = new OffscreenCanvas(1, 1).getContext("2d");
-	const [ring, ground] = [s.outlineColor, "transparent"].map((colour) => {
-		for (const each of [...behind, colour]) {
+	const [mark, ground] = [colour, "transparent"].map((top) => {
+		for (const each of [...behind, top]) {
 			paint.fillStyle = each;
 			paint.fillRect(0, 0, 1, 1);
 		}
 		const [r, g, b] = [...paint.getImageData(0, 0, 1, 1).data].map((each) => (each / 255 <= 0.04045 ? each / 255 / 12.92 : ((each / 255 + 0.055) / 1.055) ** 2.4));
 		return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
 	});
-	return Math.max(ring, ground) / Math.min(ring, ground);
+	return Math.max(mark, ground) / Math.min(mark, ground);
+})`;
+const groundsOf = `((e) => {
+	const grounds = [];
+	for (let each = e; each !== null; each = each.parentElement) grounds.unshift(getComputedStyle(each).backgroundColor);
+	return grounds;
+})`;
+const ringContrast = `(() => {
+	const e = document.activeElement;
+	const s = getComputedStyle(e);
+	return s.outlineStyle === "none" ? 0 : ${contrastOver}(${groundsOf}(parseFloat(s.outlineOffset) < 0 ? e : e.parentElement), s.outlineColor);
 })()`;
+
+const markContrast = (mark: string, part: "backgroundColor" | "color" | "stroke", track: string): string => `(() => {
+	const [mark, track] = [${q(mark)}, ${q(track)}];
+	const under = ${groundsOf}(track);
+	return ${contrastOver}("${part}" === "stroke" ? [...under, getComputedStyle(track).stroke] : under, getComputedStyle(mark)["${part}"]);
+})()`;
+
+test("the marks that show progress stand out at least 3 to 1 from their tracks, in light and dark, on Home, the Map and Review", { skip }, async (t: TestContext) => {
+	for (const look of ["light", "dark"]) {
+		await withWindow(t, "set=small&replies=2", async (page) => {
+			const standsOut = async (what: string, ...of: Parameters<typeof markContrast>): Promise<void> => {
+				await page.waitFor(`${q(of[0])} !== null && document.getAnimations().every((each) => each.playState !== "running")`);
+				const contrast = await page.evaluate<number>(markContrast(...of));
+				assert.ok(contrast >= 3, `${what} is ${contrast.toFixed(2)} to 1 from its track in ${look}`);
+			};
+			await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: look }] });
+			await page.evaluate(`(() => {
+				const info = { name: "Hydrology", due: 2, minutes: 2, total: 2, totalMinutes: 2, daily: 6, week: [{ date: "2026-12-23", label: "Today", count: 2 }, { date: "2026-12-24", label: "Thu", count: 0 }], next: null, topics: [{ file: "hydrology-week-01.pdf", questions: 2, strength: 3 }] };
+				tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [info] });
+			})()`);
+			await standsOut("a class's progress on Home", ".class-card .fill", "backgroundColor", ".class-card .bar");
+			await standsOut("the chat to pick up on Home", ".resume-tile", "color", ".resume-tile");
+			await openHydrology(page);
+			await page.click(q("[role=tab][aria-label=Map]"));
+			await standsOut("a file's ring on the Map", ".ring-value", "stroke", ".ring-track");
+			await standsOut("a topic's bar on the Map", ".mini-bar .fill:not([style='width: 0%'])", "backgroundColor", ".mini-bar");
+			await standsOut("a topic's dot on the Map", ".topic-dot[data-state=asked]", "backgroundColor", ".topic-row");
+			await page.click(q("[role=tab][aria-label=Review]"));
+			await standsOut("a topic's strength in Review", ".pips i.on", "backgroundColor", ".pips i:not(.on)");
+			await standsOut("today's bar in Review", ".week .today i", "backgroundColor", ".rv-panel");
+		});
+	}
+});
 
 test("the keyboard focus ring stands out at least 3 to 1 from what is behind it, in light and dark, on a tab, a menu row and Undo, and a menu opened with the mouse shows none", { skip }, async (t: TestContext) => {
 	for (const look of ["light", "dark"]) {
