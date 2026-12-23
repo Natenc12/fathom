@@ -1320,6 +1320,7 @@ kbd {
 }
 
 .empty h2 {
+	outline: 0;
 	color: var(--t1);
 	font-size: 15px;
 	font-weight: 600;

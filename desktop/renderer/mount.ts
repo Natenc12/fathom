@@ -58,7 +58,7 @@ interface PageElement {
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "submit" | "keydown" | "input" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "input" | "pointerdown" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
 	) => void;
 	closest?: (selector: string) => PageElement | null;
@@ -501,7 +501,27 @@ function startEntrances(root: PageRoot, quiet: boolean): void {
 	}
 }
 
-function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"]): void {
+function openOver(now: Workspace): string[] {
+	return (["palette", "menu", "modes", "adding", "renaming", "making"] as const).filter((each) => now[each] !== undefined && now[each] !== false);
+}
+
+function inside(place: PageElement | null, selector: string): boolean {
+	return (place?.closest?.(selector) ?? null) !== null;
+}
+
+function opensPage(before: Workspace, now: Workspace): boolean {
+	return now.reading !== undefined && now.reading !== before.reading;
+}
+
+function changesChatOrClass(message: Message | undefined): boolean {
+	return ["rename-start", "rename", "renamed-class", "remove", "move-chat", "moved"].includes(message?.kind ?? "");
+}
+
+function closesPanel(before: Workspace, now: Workspace): boolean {
+	return (before.reading !== undefined && now.reading === undefined) || (before.viewing !== undefined && now.viewing === undefined);
+}
+
+function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"], pageOpened: boolean): void {
 	const at: Patching = { page: root.ownerDocument, dispatch, cleared: message === undefined ? undefined : clearedBy(message), grown: [], fresh: [] };
 	patchChildren(root, [view(now)], at, { submit: () => undefined, drag });
 	for (const field of at.grown) {
@@ -516,8 +536,12 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	const focusQuestion = (): void => {
 		root.querySelector('[name="question"]')?.focus({ preventScroll: true });
 	};
+	const autofocused = (): PageElement | null => root.querySelector(".palette [data-autofocus], .popup [data-autofocus]") ?? root.querySelector("[data-autofocus]");
+	const focusPanel = (): void => {
+		root.querySelector(".back")?.focus({ preventScroll: true });
+	};
 	const focusWhatOpened = (returning: boolean): void => {
-		const target = root.querySelector("[data-autofocus]") ?? (returning ? root.querySelector("[data-return]") : null);
+		const target = autofocused() ?? (returning ? root.querySelector("[data-return]") : null);
 		if (target === null) {
 			focusQuestion();
 		} else {
@@ -526,8 +550,15 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	};
 	switch (message?.kind) {
 		case "open":
+		case "showPage":
+		case "openPage":
 			root.querySelector('.cite[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
-			root.querySelector(".back")?.focus({ preventScroll: true });
+			focusPanel();
+			return;
+		case "open-file":
+			if (!inside(root.ownerDocument.activeElement, ".source-panel")) {
+				focusPanel();
+			}
 			return;
 		case "source":
 			root.querySelector(".row.marked")?.scrollIntoView({ block: "center" });
@@ -535,7 +566,11 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "search":
 		case "making":
 		case "menu":
-			root.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
+		case "menu-move":
+			autofocused()?.focus({ preventScroll: true });
+			return;
+		case "adding":
+			root.querySelector(".plus .files .menu-item")?.focus({ preventScroll: true });
 			return;
 		case "rename-start": {
 			const field = root.querySelector('[name="rename"]');
@@ -574,7 +609,11 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector('#palette-results [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
 			return;
 		case "choose":
-			focusWhatOpened(false);
+			if (pageOpened) {
+				focusPanel();
+			} else {
+				focusWhatOpened(false);
+			}
 			return;
 		case "listen":
 		case "unlisten":
@@ -582,12 +621,13 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "pick":
 		case "send":
 		case "chat":
+		case "mode":
 		case "tab":
 			focusQuestion();
 			return;
 		case "review": {
 			if (["started", "graded", "next", "begin"].includes(message.message.kind)) {
-				root.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
+				autofocused()?.focus({ preventScroll: true });
 			}
 			return;
 		}
@@ -598,7 +638,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			return;
 		case "back": {
 			const returnTo = root.querySelector("[data-return]");
-			returnTo?.focus({ preventScroll: true });
+			(returnTo ?? autofocused())?.focus({ preventScroll: true });
 			returnTo?.scrollIntoView({ block: "center" });
 			return;
 		}
@@ -627,18 +667,37 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	const drag: Around["drag"] = { current: undefined };
 	let spokenOver = "";
 	let owed: PageElement | undefined;
+	let cameFrom: PageElement | null = null;
+	let panelFrom: PageElement | null = null;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
 		const before = drawn;
 		drawn = now;
 		const slides = message !== undefined && message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
 		const page = root.ownerDocument;
+		const cursor = (): PageElement | null => (page.activeElement === page.body ? null : page.activeElement);
+		const at = cursor();
+		if (at === null ? openOver(before).length === 0 : !inside(at, ".palette, .popup, .menu, .make")) {
+			cameFrom = at;
+		}
+		const closes = openOver(before).some((each) => !openOver(now).includes(each));
+		const returnTo = closes ? cameFrom : panelFrom;
+		const returns = closes || closesPanel(before, now);
 		const paint = (): void => {
 			if (message?.kind === "guided" && questionField() !== null) {
 				owed = undefined;
 			}
 			const held = page.activeElement;
-			draw(root, now, dispatch, message, drag);
+			draw(root, now, dispatch, message, drag, opensPage(before, now));
+			if (inside(cursor(), ".source-panel") && !inside(cameFrom, ".source-panel")) {
+				panelFrom = cameFrom;
+			}
+			if (returns && cursor() === null && !changesChatOrClass(message)) {
+				(message?.kind === "made" ? root.querySelector(".empty h2") : returnTo)?.focus({ preventScroll: true });
+				if (cursor() === null) {
+					questionField()?.focus({ preventScroll: true });
+				}
+			}
 			if (owed?.getAttribute("disabled") === null) {
 				const back = owed;
 				owed = undefined;
@@ -725,7 +784,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			dispatch(shown(event.matches));
 		});
 	}
-	draw(root, now, dispatch, undefined, drag);
+	draw(root, now, dispatch, undefined, drag, false);
 	const carriesFiles = (event: PageEvent): boolean => event.dataTransfer?.types.includes("Files") === true;
 	root.addEventListener("dragenter", (event) => {
 		if (carriesFiles(event)) {
@@ -750,6 +809,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (carriesFiles(event)) {
 			event.preventDefault();
 			dispatch({ kind: "drop", paths: drops?.pathsOf(event.dataTransfer?.files) ?? [] });
+		}
+	});
+	root.addEventListener("pointerdown", (event) => {
+		if (!inside(event.target as PageElement | null, ".mode, .plus")) {
+			dispatch({ kind: "modes", open: false });
+			dispatch({ kind: "adding", open: undefined });
 		}
 	});
 	root.addEventListener("pointerover", (event) => {

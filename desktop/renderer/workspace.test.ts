@@ -279,6 +279,13 @@ test("empty class on Ask (issue #418): it says what to add, its Add files button
 	assert.equal(noFiles(opening, "Medieval Trade"), false);
 });
 
+test("New class closes an open row menu, so the menu does not cover the name field or keep the cursor from it", () => {
+	const menu = run(inHydrology, { kind: "menu", target: { kind: "class", name: given.hydrology }, x: 10, y: 10 }).workspace;
+	const making = run(menu, { kind: "making", open: true }).workspace;
+	assert.equal(making.making, true);
+	assert.deepEqual(withClass(view(making), "popup"), []);
+});
+
 test("refused class name: the store's refusal shows beside the name field, not as an alert over the class, and clears on the next make or pick", () => {
 	const message = "A class called Hydrology already exists; choose another name.";
 	const making = run(inHydrology, { kind: "making", open: true }).workspace;
@@ -1165,6 +1172,16 @@ test("sidebar toggle and mode menu (brief, approved preview): hiding the sidebar
 	assert.deepEqual(items.map((each) => each.attrs["disabled"]), [undefined, undefined, undefined]);
 	assert.equal(items[0]?.attrs["aria-checked"], "true");
 	assert.deepEqual(withClass(view(run(menu, clicked(items[0])).workspace), "menu"), []);
+});
+
+test("Esc in the message box closes whichever of the mode menu and the + menu is open", () => {
+	for (const open of [{ kind: "modes", open: true }, { kind: "adding", open: "menu" }, { kind: "adding", open: "files" }] satisfies Message[]) {
+		const menu = run(inHydrology, open).workspace;
+		assert.equal(withClass(view(menu), "menu").length, 1);
+		const esc = only(withClass(view(menu), "composer")).keys?.["Escape"]?.message;
+		assert.ok(esc);
+		assert.deepEqual(withClass(view(run(menu, esc).workspace), "menu"), []);
+	}
 });
 function newChat(node: Node): Node {
 	return only(nodes(node, (each) => each.tag === "button" && each.attrs["aria-label"] === "New chat"));

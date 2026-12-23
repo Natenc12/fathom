@@ -192,6 +192,21 @@ test("Show the page (brief): opens the cited page in the reading panel and keeps
 	assert.deepEqual(shown.requests, [{ call: "openSource", className: given.hydrology, passageId: first.passageId }]);
 });
 
+test("Esc in a Review question closes the page it opened first, and ends the review only when no page is open", () => {
+	const asking = started(onReview.workspace);
+	const esc = (now: Workspace): Message | undefined => only(withClass(view(now), "review-session")).keys?.["Escape"]?.message;
+	const endTip = (now: Workspace): string | undefined => only(nodes(view(now), (each) => each.attrs["aria-label"] === "End review")).attrs["data-tip"];
+	assert.deepEqual(esc(asking), { kind: "review", message: { kind: "end" } });
+	assert.equal(endTip(asking), "End review  Esc");
+	const shown = run(asking, clicked(button(view(asking), "Show the page"))).workspace;
+	assert.deepEqual(esc(shown), { kind: "back" });
+	assert.equal(endTip(shown), "End review", "the End review tip leaves Esc out while Esc closes the page");
+	const closed = run(shown, { kind: "back" }).workspace;
+	assert.equal(closed.reading, undefined);
+	assert.equal(closed.review.session?.phase, "asking");
+	assert.deepEqual(esc(closed), { kind: "review", message: { kind: "end" } });
+});
+
 test("Home (brief): shows the due count and one Review button that opens the class with the most due", () => {
 	const home = view(withOverview);
 	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due todayReview 2");
