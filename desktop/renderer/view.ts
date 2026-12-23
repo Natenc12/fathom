@@ -3,6 +3,8 @@ import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, reme
 import type { QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
+import { blocksOf } from "./prose.ts";
+import type { Block } from "./prose.ts";
 import { dropTarget, plural } from "./workspace.ts";
 import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
@@ -406,10 +408,10 @@ function paragraphsOf(text: string): string[] {
 	return text.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== "");
 }
 
-function linked(now: Workspace, className: string, text: string, said: Pick<SavedReply, "plainBrackets" | "citations">, index: number): Child[][] {
+function linker(now: Workspace, className: string, said: Pick<SavedReply, "plainBrackets" | "citations">, index: number): (text: string) => Child[] {
 	let bracket = -1;
-	return paragraphsOf(text).map((paragraph) =>
-		paragraph.split(/( *\[\d+\])/).map((piece, at) => {
+	return (text) =>
+		text.split(/( *\[\d+\])/).map((piece, at) => {
 			if (at % 2 === 0) {
 				return piece;
 			}
@@ -417,8 +419,20 @@ function linked(now: Workspace, className: string, text: string, said: Pick<Save
 			const plain = said.plainBrackets?.includes(bracket) ?? false;
 			const citation = plain ? undefined : said.citations.find((each) => `[${String(each.number)}]` === piece.trimStart());
 			return citation === undefined ? piece : citeButton(now, className, citation, index);
-		}),
-	);
+		});
+}
+
+function written(blocks: Block[], linked: (text: string) => Child[]): Node[] {
+	return blocks.map((block) => {
+		if (block.kind === "text") {
+			return h("p", { class: "text" }, ...linked(block.text));
+		}
+		if (block.kind === "code") {
+			return h("pre", { class: "code", role: "group", "aria-label": "Code" }, h("code", {}, ...linked(block.text)));
+		}
+		const numbered = block.items[0]?.number !== undefined;
+		return h(numbered ? "ol" : "ul", { class: "points" }, ...block.items.map(({ number, blocks: inside }) => h("li", number === undefined ? {} : { value: String(number) }, ...written(inside, linked))));
+	});
 }
 
 function copiedNow(now: Workspace, className: string, index: number): boolean {
@@ -501,11 +515,12 @@ function actsRow(now: Workspace, className: string, index: number, reply: SavedR
 	return buttons.some((each) => each !== false) && h("div", { class: "answer-acts" }, ...buttons, asked !== "" && h("span", { class: "asked-at" }, asked), h("span", { class: "sr-only", role: "status", "aria-live": "polite" }, announced));
 }
 
-function worked(now: Workspace, className: string, part: ExamplePart, reply: SavedReply, index: number, kind: string): Node[] {
-	const paragraphs = paragraphsOf(part.text);
-	const last = paragraphs.pop() ?? "";
+function worked(now: Workspace, className: string, part: ExamplePart, reply: SavedReply, index: number): Child[] {
+	const blocks = blocksOf(part.text);
+	const last = blocks.at(-1);
+	const ending = last?.kind === "text" ? last.text : "";
 	const cited = part.citations.flatMap((number) => reply.citations.filter((each) => each.number === number));
-	return [...paragraphs.map((paragraph) => h("p", { class: kind }, paragraph)), h("p", { class: kind }, last, ...cited.map((each) => citeButton(now, className, each, index)))];
+	return [...written(ending === "" ? blocks : blocks.slice(0, -1), (text) => [text]), (ending !== "" || cited.length > 0) && h("p", { class: "text" }, ending, ...cited.map((each) => citeButton(now, className, each, index)))];
 }
 
 function tryBox(now: Workspace, className: string, index: number, unsaved: boolean): Node | false {
@@ -553,7 +568,7 @@ function workedStep(now: Workspace, className: string, reply: SavedReply, index:
 	return {
 		mark: "shown",
 		label,
-		body: h("div", { class: `worked-step${answer ? " worked-answer" : ""}`, ...(entering === undefined ? {} : { "data-enter": entering }) }, answer && h("span", { class: "sr-only" }, "Answer: "), ...worked(now, className, part, reply, index, "text")),
+		body: h("div", { class: `worked-step${answer ? " worked-answer" : ""}`, ...(entering === undefined ? {} : { "data-enter": entering }) }, answer && h("span", { class: "sr-only" }, "Answer: "), ...worked(now, className, part, reply, index)),
 	};
 }
 
@@ -575,7 +590,7 @@ function exampleView(now: Workspace, className: string, reply: SavedReply, examp
 		{ class: `worked ${made ? "made-up" : "from-files"}` },
 		h("p", { class: "worked-top" }, `${made ? "Try one more" : "Worked example"} · ${count}`),
 		made && h("p", { class: "made-up-label" }, icon("warning", 13), `${madeUp} · no page to check it against`),
-		h("div", { class: "soft-panel worked-problem" }, ...worked(now, className, example.problem, reply, index, "text")),
+		h("div", { class: "soft-panel worked-problem" }, ...worked(now, className, example.problem, reply, index)),
 		tracker(steps, false),
 		h(
 			"div",
@@ -709,7 +724,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 					actsRow(now, className, index, reply),
 				]
 			: [
-				...linked(now, className, reply.answer, reply, index).map((paragraph) => h("p", { class: "text" }, ...paragraph)),
+				...written(blocksOf(reply.answer), linker(now, className, reply, index)),
 				sourcesRow(now, index, said, partly?.line, partly?.box),
 				partly === undefined && listed("Not covered by your files:", reply.gaps),
 				actsRow(now, className, index, reply),
@@ -939,7 +954,7 @@ function currentStep(now: Workspace, className: string, guided: Guided, step: Gu
 			"div",
 			{ class: "soft-panel guide-panel" },
 			h("div", { class: "guide-head" }, h("p", { class: "guide-question" }, step.question), howSwitch(guided)),
-			h("p", { class: "text hint" }, ...linked(now, className, step.hint, step, -(at + 1)).flat()),
+			h("p", { class: "text hint" }, ...linker(now, className, step, -(at + 1))(step.hint)),
 			guided.how === "choose" ? choiceButtons(now, className, step) : freeResponse(now, className, guided),
 			h(
 				"div",
