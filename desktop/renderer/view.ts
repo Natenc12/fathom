@@ -997,12 +997,22 @@ function holdingWhileAdding(now: Workspace, importing: Workspace["importing"]): 
 	return (files) => (files.length === 0 ? adding : `${holding(files)} \u00b7 ${adding}`);
 }
 
+function filesFirst(now: Workspace, className: string): Child[] {
+	const adding = addingFirst(now, className);
+	const bare = noFiles(now, className) && !adding;
+	return [
+		h("p", { class: "summary" }, adding ? (now.stopping ? "Stopping…" : "Adding files…") : holding(filesOf(now, className))),
+		adding && h("p", { class: "empty-lead" }, "Once this finishes, you can ask about what was added. The Files tab shows how far it is."),
+		bare && h("p", { class: "empty-lead" }, "Add the PDF and PowerPoint files for this class. Fathom answers only from them."),
+		bare && press("Add files", { kind: "add" }, { class: "primary-small", ...(unfinished(now) ? { disabled: "" } : {}) }),
+		bare && h("p", { class: "empty-drop" }, "or drop them anywhere on this window"),
+	];
+}
+
 function conversation(now: Workspace, className: string): Node {
 	const { replies, opening, failed: notOpened } = talkOf(now, className);
 	const asking = now.asking?.className === className ? now.asking : undefined;
 	const failed = now.failedAsk?.className === className ? now.failedAsk : undefined;
-	const adding = addingFirst(now, className);
-	const bare = noFiles(now, className) && !adding;
 	const empty = replies.length === 0 && !asking && now.guides[className] === undefined && !failed && opening === undefined && notOpened === undefined;
 	return h(
 		"section",
@@ -1019,11 +1029,7 @@ function conversation(now: Workspace, className: string): Node {
 						{ class: "empty" },
 						h("span", { class: "empty-mark classed", style: `--swatch: ${colourOf(className)}`, "aria-hidden": "true" }),
 						h("h2", noFiles(now, className) ? { tabindex: "-1" } : {}, className),
-						h("p", { class: "summary" }, adding ? (now.stopping ? "Stopping…" : "Adding files…") : holding(filesOf(now, className))),
-						adding && h("p", { class: "empty-lead" }, "Once this finishes, you can ask about what was added. The Files tab shows how far it is."),
-						bare && h("p", { class: "empty-lead" }, "Add the PDF and PowerPoint files for this class. Fathom answers only from them."),
-						bare && press("Add files", { kind: "add" }, { class: "primary-small", ...(unfinished(now) ? { disabled: "" } : {}) }),
-						bare && h("p", { class: "empty-drop" }, "or drop them anywhere on this window"),
+						...filesFirst(now, className),
 					),
 				h(
 					"ol",
@@ -1043,9 +1049,12 @@ function conversation(now: Workspace, className: string): Node {
 							"li",
 							{ class: "reply" },
 							h("p", { class: "question" }, failed.question),
-							failed.signedOut === true
-								? h("article", { class: "answer claude-needed", "data-enter": `failed-${className}-${failed.question}` }, h("p", { role: "alert" }, failed.message), h("div", { class: "row" }, signInAction(now)))
-								: h("article", { class: "answer state-error", "data-enter": `failed-${className}-${failed.question}` }, ...paragraphsOf(failed.message).map((paragraph) => h("p", { class: "text" }, paragraph))),
+							failed.leftByQuit !== undefined
+								? status("note", noFiles(now, className) ? failed.leftByQuit.withoutFiles : failed.message)
+								: failed.signedOut === true
+									? h("article", { class: "answer claude-needed", "data-enter": `failed-${className}-${failed.question}` }, h("p", { role: "alert" }, failed.message), h("div", { class: "row" }, signInAction(now)))
+									: h("article", { class: "answer state-error", "data-enter": `failed-${className}-${failed.question}` }, ...paragraphsOf(failed.message).map((paragraph) => h("p", { class: "text" }, paragraph))),
+							failed.leftByQuit !== undefined && noFiles(now, className) && h("div", { class: "empty" }, ...filesFirst(now, className)),
 						),
 				),
 					opening !== undefined && status("working", "Opening this chat…"),

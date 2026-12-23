@@ -7,7 +7,7 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 The bridge is the only door between the window and everything that does work. On one side it
 offers the window a fixed set of named calls. On the other it sends those calls, one JSON line at a
 time, to the Python helper, and it starts the voice listener. It also opens the window itself, sets
-its menu, and remembers where the window was.
+its menu, and remembers where the window was and a question Fathom was closed on.
 
 ## How it connects
 
@@ -47,6 +47,14 @@ its menu, and remembers where the window was.
   to be moved out of the worktree first.
 - **Window position is saved with a short delay.** The position is written 500 ms after the last
   change, and a window on a display that is no longer there is brought back on screen.
+- **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
+  window's position in the app's own data folder, not in the library: only the window needs it, and
+  the library needs no new version for it. It is written through to the disk before the question is
+  sent, so a crash or a power cut keeps it. Only the person's own account can read it, each library has
+  its own entry, and the file is removed when nothing waits. The helper can still save an answer in the
+  three seconds after the window closes. So before a question is handed back, the bridge looks in its
+  chat, or among the class's chats if it was a new one, and drops it if it was answered since.
+  (`desktop/kept-question.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
 - **The window closes before the helper stops.** As it closes, the window sends a delete that is
@@ -83,6 +91,7 @@ its menu, and remembers where the window was.
 - `desktop/install.ts`: picks the setup (development or packaged), and the helper's and the
   sign-in's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position.
+- `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/install.test.ts`,
   `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
-  `desktop/window-state.test.ts`.
+  `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`.

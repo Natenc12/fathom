@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
+import { keepingIn } from "./kept-question.ts";
 import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose } from "./main-helper.ts";
 import { Listening, listenerCommand } from "./main-listen.ts";
 import { ClaudeSignIn } from "./main-sign-in.ts";
@@ -169,6 +170,7 @@ function start(setup: Setup): void {
 		appearance,
 		listening,
 		signIn,
+		keepingIn(app.getPath("userData"), setup.helper.env["GCT_LIBRARY"]?.trim() ?? ""),
 	);
 	for (const [channel, call] of Object.entries(calls)) {
 		ipcMain.handle(channel, call);

@@ -75,6 +75,18 @@ it needs and draws what comes back.
   empty class says "Adding files…" while its first files are being added, and otherwise shows what
   to add and an Add files button that does what the + menu's Add files
   does, and its question box stays off until a file is in (issue #418).
+- **A question Fathom was closed on comes back.** The library saves a question only together with its
+  answer. So the window hands each question to the bridge before it sends it, and says none waits once
+  the answer, a refusal or an error the person has seen is in. At the next start a question still
+  waiting opens its class and chat, or a new chat if that one is gone, and is put in the message box
+  with its mode and picked files and a plain line saying why. Nothing is sent by itself. It comes back
+  at each start until a question is answered or, in its own class, none of its words are left in the
+  box, whether they were erased or typed over. Its line leaves the page with them. A picked file that
+  is renamed while the question waits stays picked. If the class has no files left, the line says the
+  question can be sent once it has one, and the usual Add files button is under it. The window asks one
+  question at a time, so at most one waits. A Guide me question starts again from the first step. A
+  practice problem has no words to put in the box, so its line says which button to press, once.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **Claude's sign-in state is under the class list.** The sidebar foot says Claude ready with the
   account's email, Not signed in with Sign in, Signing in…, or Couldn't check with Try again. While
   Claude is signed out, a banner offers Sign in to Claude. A question that failed because Claude is

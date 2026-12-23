@@ -5,6 +5,7 @@ import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import type { Keeping } from "./kept-question.ts";
 import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
 import { notOurPage, pageCalls, type PageEvent } from "./main-page.ts";
 import { bridgeName, channels, type AskStage, type DoneView, type ImportProgress, type ImportStep, type LookChoice, type LookView, type SavedReply } from "./preload-bridge.ts";
@@ -18,6 +19,7 @@ interface Sent {
 }
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
+const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null) };
 
 class StandInHelper {
 	readonly sent: Sent[] = [];
@@ -465,7 +467,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the forty-two named calls, each on its own channel", async () => {
+test("the preload gives the page only the forty-four named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -504,6 +506,8 @@ test("the preload gives the page only the forty-two named calls, each on its own
 		"deleteFile",
 		"guide",
 		"importFiles",
+		"keepQuestion",
+		"keptQuestion",
 		"listClasses",
 		"listConversations",
 		"look",
@@ -542,6 +546,8 @@ test("the preload gives the page only the forty-two named calls, each on its own
 	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
 	await bridge["ask"]?.("Hydrology", "sediment loss", 1, "example");
 	await bridge["ask"]?.("Hydrology", "base flow", null, undefined, ["d1"]);
+	await bridge["keepQuestion"]?.(null);
+	await bridge["keptQuestion"]?.();
 	await bridge["checkAnswer"]?.("Hydrology", 1, 2, "0.2 million");
 	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", []);
 	await bridge["showConversation"]?.("Hydrology", 1);
@@ -583,6 +589,8 @@ test("the preload gives the page only the forty-two named calls, each on its own
 		["tutor:ask", "Hydrology", "What is base flow?", null],
 		["tutor:ask", "Hydrology", "sediment loss", 1, "example"],
 		["tutor:ask", "Hydrology", "base flow", null, null, ["d1"]],
+		["tutor:keep-question", null],
+		["tutor:kept-question"],
 		["tutor:check-answer", "Hydrology", 1, 2, "0.2 million"],
 		["tutor:guide", "Hydrology", "What is base flow?", "next", []],
 		["tutor:show-conversation", "Hydrology", 1],
@@ -1166,6 +1174,8 @@ test("every page call is refused from any other page or with malformed arguments
 		},
 	};
 	const signIns: string[] = [];
+	const waiting = { className: "Hydrology", conversation: 1, question: "What is base flow?", mode: "guide", files: ["watershed-notes.pdf"] } as const;
+	const kept: unknown[] = [];
 	const calls = pageCalls(
 		new LibraryCalls(helper),
 		() => Promise.resolve(["/a.pdf"]),
@@ -1194,6 +1204,15 @@ test("every page call is refused from any other page or with malformed arguments
 				return Promise.resolve();
 			},
 		},
+		{
+			keep: (question) => {
+				kept.push(question);
+			},
+			unanswered: () => {
+				kept.push("asked for");
+				return Promise.resolve(null);
+			},
+		},
 	);
 	const wellFormed: Record<string, unknown[]> = {
 		[channels.listClasses]: [],
@@ -1202,6 +1221,8 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.importFiles]: ["Hydrology", ["/a.pdf"], 7],
 		[channels.listConversations]: ["Hydrology"],
 		[channels.ask]: ["Hydrology", "sediment loss", 1, "example"],
+		[channels.keepQuestion]: [waiting],
+		[channels.keptQuestion]: [],
 		[channels.checkAnswer]: ["Hydrology", 1, 2, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "next", []],
 		[channels.showConversation]: ["Hydrology", 1],
@@ -1238,6 +1259,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.importFiles]: ["Hydrology", "/a.pdf", 7],
 		[channels.listConversations]: [null],
 		[channels.ask]: ["Hydrology", "sediment loss", 1, "quiz"],
+		[channels.keepQuestion]: [{ ...waiting, files: [7] }],
 		[channels.checkAnswer]: ["Hydrology", 1, 0.5, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "gentle", "next", []],
 		[channels.showConversation]: ["Hydrology", 1.5],
@@ -1279,12 +1301,20 @@ test("every page call is refused from any other page or with malformed arguments
 	assert.deepEqual(looks, []);
 	assert.deepEqual(voiced, []);
 	assert.deepEqual(signIns, []);
+	const keepQuestion = calls[channels.keepQuestion];
+	assert.ok(keepQuestion);
+	for (const wrong of [undefined, "What is base flow?", { ...waiting, className: 7 }, { ...waiting, conversation: "1" }, { ...waiting, question: null }, { ...waiting, mode: "quiz" }, { ...waiting, chatGone: "yes" }]) {
+		await assert.rejects(keepQuestion(from("tutor://app/"), wrong), /needs/, `kept ${JSON.stringify(wrong)}`);
+	}
+	assert.deepEqual(kept, []);
 
 	for (const [channel, call] of Object.entries(calls)) {
 		void call(from("tutor://app/"), ...(wellFormed[channel] ?? []));
 	}
 	void plainAsk(from("tutor://app/"), "Hydrology", "What is base flow?", null);
+	void keepQuestion(from("tutor://app/"), null);
 	await settled();
+	assert.deepEqual(kept, [waiting, "asked for", null]);
 	assert.deepEqual(looks, ["light"]);
 	assert.deepEqual(voiced, ["start", "stop"]);
 	assert.deepEqual(signIns, ["start", "again", "cancel"]);
@@ -1347,7 +1377,7 @@ test("Quiz me on a map topic (goal): Review's start and next-question calls reac
 	const helper = new StandInHelper({ stopped: stoppedWorking });
 	const page: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
 	const unused = { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (): LookView => ({ choice: "dark", shown: "dark" }) };
-	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn);
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions);
 	const start = calls[channels.startReview];
 	const more = calls[channels.moreReview];
 	assert.ok(start && more);
@@ -1476,7 +1506,7 @@ test("page pictures for a topic come back as WebP data the window can draw, and 
 test("moving a chat back passes the original number as want only when asked, a whole number only is accepted, and a rename of a file answers with the new filename", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
-	const page = pageCalls(calls, () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }) }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn);
+	const page = pageCalls(calls, () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }) }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions);
 	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
 	const move = page[channels.moveConversation];
 	assert.ok(move);
@@ -1510,7 +1540,7 @@ test("moving a chat back passes the original number as want only when asked, a w
 test("asking about picked files (AS-11): the file IDs go to the helper as files, a question with none sends no files field, and a file list that is not text is refused", async () => {
 	const helper = new StandInHelper({ stopped: stoppedWorking });
 	const from = (url: string): PageEvent => ({ senderFrame: { url }, sender: { isDestroyed: () => false, send: () => undefined } });
-	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (choice: LookChoice): LookView => ({ choice, shown: "dark" }) }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn);
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (choice: LookChoice): LookView => ({ choice, shown: "dark" }) }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions);
 	const ask = calls[channels.ask];
 	assert.ok(ask);
 

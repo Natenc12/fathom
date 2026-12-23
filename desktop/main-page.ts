@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
+import { isKeptQuestion, type Keeping } from "./kept-question.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ClaudeSignIn } from "./main-sign-in.ts";
 import {
@@ -147,7 +148,7 @@ export interface Voice {
 
 export type SignIn = Pick<ClaudeSignIn, "start" | "again" | "cancel">;
 
-export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance, voice: Voice, signIn: SignIn): Record<string, PageCall> {
+export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance, voice: Voice, signIn: SignIn, questions: Keeping): Record<string, PageCall> {
 	const calls: Record<string, PageCall> = {
 		[channels.listClasses]: () => library.listClasses(),
 		[channels.addClass]: (_event, name) =>
@@ -213,6 +214,14 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						files,
 					)
 				: refused("A question needs a class name, the question, a conversation number or null, and optionally the mode example or practice and a list of file IDs."),
+		[channels.keepQuestion]: (_event, question) => {
+			if (question !== null && !isKeptQuestion(question)) {
+				return refused("Keeping a question needs its class, its chat or null, its words, its mode and its files, or null for none.");
+			}
+			questions.keep(question);
+			return Promise.resolve();
+		},
+		[channels.keptQuestion]: () => questions.unanswered(library),
 		[channels.checkAnswer]: (_event, className, conversation, reply, answer) =>
 			isText(className) && isConversation(conversation) && isConversation(reply) && isText(answer)
 				? library.checkAnswer(className, conversation, reply, answer)

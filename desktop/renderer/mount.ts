@@ -1,6 +1,6 @@
 import { view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, listeningNow, opening, update, wantsWords } from "./workspace.ts";
+import { hearing, listeningNow, opening, unanswered, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -125,8 +125,8 @@ function clearedBy(message: Message): string | undefined {
 	return message.kind === "send" ? "question" : undefined;
 }
 
-function pageShowsAlready(now: Workspace, message: Message): boolean {
-	return (message.kind === "draft" && !hearing(now)) || (message.kind === "review" && message.message.kind === "typed");
+function pageShowsAlready(now: Workspace, message: Message, next: Workspace): boolean {
+	return (message.kind === "draft" && !hearing(now) && next.failedAsk === now.failedAsk) || (message.kind === "review" && message.message.kind === "typed");
 }
 
 interface Around {
@@ -629,6 +629,10 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "tab":
 			focusQuestion();
 			return;
+		case "kept":
+			focusQuestion();
+			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
+			return;
 		case "review": {
 			if (["started", "graded", "next", "begin"].includes(message.message.kind)) {
 				autofocused()?.focus({ preventScroll: true });
@@ -637,7 +641,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		}
 		case "shown":
 			if (message.className === now.chosen) {
-				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "nearest" });
+				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.failedAsk?.leftByQuit !== undefined ? "end" : "nearest" });
 			}
 			return;
 		case "back": {
@@ -717,6 +721,15 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			paint();
 		}
 	};
+	let kept = JSON.stringify(unanswered(now));
+	const keepUnanswered = (dispatch: Dispatch): void => {
+		const question = unanswered(now);
+		const words = JSON.stringify(question);
+		if (words !== kept) {
+			kept = words;
+			send([{ call: "keepQuestion", question }], dispatch);
+		}
+	};
 	const dispatch: Dispatch = (message) => {
 		if (message.kind === "listen" && !listeningNow(now)) {
 			spokenOver = spacedForSpeech(questionField()?.value ?? "");
@@ -739,11 +752,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			return;
 		}
-		if (pageShowsAlready(now, message)) {
-			now = update(now, message).workspace;
+		const step = update(now, message);
+		if (pageShowsAlready(now, message, step.workspace)) {
+			now = step.workspace;
+			keepUnanswered(dispatch);
 			return;
 		}
-		const step = update(now, message);
 		const requests = step.requests ?? [];
 		if (step.workspace !== now) {
 			const previous = now;
@@ -776,6 +790,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				dispatch({ kind: "uncopy" });
 			});
 		}
+		keepUnanswered(dispatch);
 		if (requests.length > 0) {
 			send(requests, dispatch);
 		}

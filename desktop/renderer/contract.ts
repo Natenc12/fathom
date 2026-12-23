@@ -339,6 +339,15 @@ export type Command =
 	| "toggle-sidebar"
 	| "back";
 
+export interface KeptQuestion {
+	className: string;
+	conversation: number | null;
+	question: string;
+	mode: "answer" | "guide" | ExampleMode;
+	files: string[];
+	chatGone?: true;
+}
+
 export interface TutorBridge {
 	status: () => Promise<StatusView>;
 	signIn: () => Promise<SignInEnd>;
@@ -365,6 +374,8 @@ export interface TutorBridge {
 	moveConversation: (className: string, conversation: number, to: string, want?: number) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
+	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
+	keptQuestion: () => Promise<KeptQuestion | null>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,
