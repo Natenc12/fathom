@@ -68,9 +68,16 @@ it needs and draws what comes back.
   asked to delete it seven seconds later. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
   renaming a file that of a file with the new name in the same class, whatever the capitals,
-  because the library refuses names that differ only in capitals. Deleting something else, renaming
-  a class and closing the window send any waiting delete. A question does not, so one asked in
-  those seconds can still search and cite the deleted file. (`desktop/renderer/workspace.ts`)
+  because the library refuses names that differ only in capitals. Anything that has Claude write
+  from a class's files (an answer, an example, a practice problem, a hint or a review question)
+  first sends a file delete waiting in that class, so what it writes uses only the files on screen.
+  Add to Review writes from one page, the first the answer cites, so it sends no delete while that
+  page's file is on screen. If the delete fails, the file is back on screen with the reason before
+  the answer comes. Checking an answer to a question already on screen sends no delete, and while a
+  file delete waits in the class under review, the next review question is not written ahead, only
+  once the person asks for it. Guide me drops a picked file that has been deleted, and searches the
+  whole class when none is left. Deleting something else, renaming a class and closing the window
+  send any waiting delete. (`desktop/renderer/workspace.ts`)
 - **A class with no files cannot be asked.** Fathom answers only from a class's own files, so an
   empty class says "Adding files…" while its first files are being added, and otherwise shows what
   to add and an Add files button that does what the + menu's Add files

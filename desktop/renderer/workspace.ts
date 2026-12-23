@@ -545,10 +545,13 @@ function guideStep(now: Workspace, className: string, guided: Guided, pending: {
 		return { workspace: now };
 	}
 	const turns = [...guided.shown, { step, said: pending.said }].map(turnOf);
-	const guides = { ...now.guides, [className]: { ...guided, pending, failed: undefined } };
+	const { files = [], ...rest } = guided;
+	const held = filesOf(now, className).map((file) => file.id);
+	const kept = files.filter((id) => held.includes(id));
+	const going: Guided = { ...rest, ...(kept.length === 0 ? {} : { files: kept }), pending, failed: undefined };
 	return {
-		workspace: { ...now, guides, asking: guideAsking(className, pending.said ?? "Another hint"), modes: false, adding: undefined, voice: undefined },
-		requests: [...stopsListening(now), guideRequest(className, guided, move, turns)],
+		workspace: { ...now, guides: { ...now.guides, [className]: going }, asking: guideAsking(className, pending.said ?? "Another hint"), modes: false, adding: undefined, voice: undefined },
+		requests: [...stopsListening(now), guideRequest(className, going, move, turns)],
 	};
 }
 
@@ -1129,6 +1132,22 @@ function commitFileDeletes(now: Workspace, className: string): Step {
 	return commitPending(now, ({ target }) => target.kind === "file" && target.className === className);
 }
 
+function citesShownFile(now: Workspace, className: string, passageId: string): boolean {
+	const citations = talkOf(now, className).replies.flatMap((said) => said.reply.citations);
+	const cited = citations.find((citation) => citation.passageId === passageId);
+	return filesOf(now, className).some((file) => file.filename === cited?.file);
+}
+
+function fileDeletesFirst(step: Step): Step {
+	const { workspace, requests = [] } = step;
+	const written = requests.find((request) => request.call === "ask" || request.call === "guide" || request.call === "startReview" || request.call === "moreReview" || request.call === "addReview");
+	if (written === undefined || (written.call === "addReview" && citesShownFile(workspace, written.className, written.passageId))) {
+		return step;
+	}
+	const flushed = commitFileDeletes(workspace, written.className);
+	return { workspace: flushed.workspace, requests: [...(flushed.requests ?? []), ...requests] };
+}
+
 function forgotten(now: Workspace, className: string): Workspace {
 	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([key]) => !key.startsWith(`${className}\u0000`)));
 	const named = <Value,>(record: Readonly<Record<string, Value>>): Record<string, Value> =>
@@ -1501,6 +1520,10 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 		return toasted(now, `Wait for your answer in ${session.className} to be checked, then try again.`);
 	}
 	const step = updateReview(now.review, message);
+	const ahead = message.kind === "graded" && step.requests.length > 0 ? step.review.session : undefined;
+	if (ahead !== undefined && now.pending.some(({ target, committing }) => !committing && target.kind === "file" && target.className === ahead.className)) {
+		return { workspace: { ...now, review: { ...step.review, session: { ...ahead, fetching: false } } } };
+	}
 	return { workspace: step.review === now.review ? now : { ...now, review: step.review }, requests: step.requests };
 }
 
@@ -2356,7 +2379,7 @@ function stepFor(now: Workspace, message: Message): Step {
 }
 
 export function update(now: Workspace, message: Message): Step {
-	const next = apply(now, message);
+	const next = fileDeletesFirst(apply(now, message));
 	const applied = next.workspace.tab === now.tab ? next : { ...next, workspace: { ...next.workspace, making: false } };
 	const settled = { ...applied, workspace: replied(now, message, applied.workspace) };
 	const step = signedOutIn(message) ? { ...settled, workspace: { ...settled.workspace, claude: { state: "signed-out" } as const } } : settled;
