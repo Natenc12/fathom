@@ -230,6 +230,7 @@ export type Message =
 	| { kind: "removed"; id: number; view: DoneView }
 	| { kind: "undo" }
 	| { kind: "expired"; id: number }
+	| { kind: "closing" }
 	| { kind: "move-chat"; className: string; conversation: number; to: string }
 	| { kind: "moved"; from: string; number: number; undoing: boolean; view: MovedView }
 	| { kind: "open-file"; id: string; page: number }
@@ -1032,10 +1033,16 @@ function commitRequest(held: Pending): Request {
 	}
 }
 
-function commitPending(now: Workspace, only?: number): Step {
-	const due = now.pending.filter((held) => !held.committing && (only === undefined || held.id === only));
+function commitPending(now: Workspace, wanted: (held: Pending) => boolean = () => true): Step {
+	const due = now.pending.filter((held) => !held.committing && wanted(held));
 	const pending = now.pending.map((held) => (due.includes(held) ? { ...held, committing: true } : held));
-	return { workspace: { ...now, pending }, requests: due.map(commitRequest) };
+	const { toast } = now;
+	const deadUndo = toast?.undo?.kind === "restore" && due.some((held) => held.id === toast.id);
+	return { workspace: { ...now, pending, toast: deadUndo ? undefined : toast }, requests: due.map(commitRequest) };
+}
+
+function commitFileDeletes(now: Workspace, className: string): Step {
+	return commitPending(now, ({ target }) => target.kind === "file" && target.className === className);
 }
 
 function forgotten(now: Workspace, className: string): Workspace {
@@ -1285,10 +1292,11 @@ function dropped(now: Workspace, paths: string[]): Step {
 	if (unfinished(now)) {
 		return toasted(base, "Files are still being added. Stop them or wait before dropping more.");
 	}
+	const flushed = commitFileDeletes(base, target);
 	const batch = now.batch + 1;
 	const importing = { className: target, batch, files: supported.length, steps: [], result: undefined };
 	const started: Workspace = {
-		...base,
+		...flushed.workspace,
 		batch,
 		importing,
 		chosen: target,
@@ -1300,7 +1308,7 @@ function dropped(now: Workspace, paths: string[]): Step {
 		menu: undefined,
 		expanded: { ...base.expanded, [target]: true },
 	};
-	const step: Step = { workspace: started, requests: [{ call: "importFiles", className: target, paths: supported, batch }] };
+	const step: Step = { workspace: started, requests: [...(flushed.requests ?? []), { call: "importFiles", className: target, paths: supported, batch }] };
 	return skipped === 0 ? step : joined(step, toasted(step.workspace, `Skipped ${String(skipped)} ${skipped === 1 ? "file" : "files"} that ${skipped === 1 ? "is" : "are"} not PDF or PowerPoint.`));
 }
 
@@ -1622,8 +1630,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: { ...now, making: message.open, palette: undefined, refusedName: undefined, sidebar: message.open ? true : now.sidebar } };
 		case "make": {
 			const name = message.name.trim();
-			const cleared = { ...now, refusedName: undefined };
-			return name === "" ? { workspace: cleared } : { workspace: cleared, requests: [{ call: "addClass", name }] };
+			const flushed = commitPending(now, ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase());
+			const cleared = { ...flushed.workspace, refusedName: undefined };
+			return name === "" ? { workspace: cleared } : { workspace: cleared, requests: [...(flushed.requests ?? []), { call: "addClass", name }] };
 		}
 		case "add": {
 			if (chosen === undefined || unfinished(now)) {
@@ -1648,9 +1657,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const { className, batch } = importing;
 			const fromRefusal = now.addedFrom?.batch === batch ? now.addedFrom : undefined;
+			const flushed = commitFileDeletes(now, className);
 			return message.paths.length === 0
 				? { workspace: { ...now, importing: undefined } }
-				: { workspace: { ...now, tab: fromRefusal === undefined ? "files" : now.tab, addedFrom: fromRefusal === undefined ? now.addedFrom : { ...fromRefusal, files: message.paths.length } }, requests: [{ call: "importFiles", className, paths: message.paths, batch }] };
+				: { workspace: { ...flushed.workspace, tab: fromRefusal === undefined ? "files" : now.tab, addedFrom: fromRefusal === undefined ? now.addedFrom : { ...fromRefusal, files: message.paths.length } }, requests: [...(flushed.requests ?? []), { call: "importFiles", className, paths: message.paths, batch }] };
 		}
 		case "guideStart": {
 			const question = message.question.trim();
@@ -2095,12 +2105,11 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			if (target.kind === "class") {
 				const flushed = commitPending(now);
-				const { toast } = flushed.workspace;
-				const deadUndo = toast?.undo?.kind === "restore" && flushed.workspace.pending.some((held) => held.id === toast.id && held.committing);
-				return { workspace: { ...flushed.workspace, toast: deadUndo ? undefined : toast, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameClass", name: target.name, to: next }] };
+				return { workspace: { ...flushed.workspace, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameClass", name: target.name, to: next }] };
 			}
 			if (target.kind === "file") {
-				return { workspace: { ...now, renaming: { target, refused: undefined } }, requests: [{ call: "renameFile", className: target.className, fileId: target.id, name: next }] };
+				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && held.filename.toLowerCase() === next.toLowerCase());
+				return { workspace: { ...flushed.workspace, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameFile", className: target.className, fileId: target.id, name: next }] };
 			}
 			return {
 				workspace: { ...sentTitle(now, target.className, target.conversation, next), renaming: undefined },
@@ -2167,8 +2176,10 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "expired": {
 			const cleared = now.toast?.id === message.id ? { ...now, toast: undefined } : now;
-			return commitPending(cleared, message.id);
+			return commitPending(cleared, (held) => held.id === message.id);
 		}
+		case "closing":
+			return commitPending(now);
 		case "removed": {
 			const held = now.pending.find((each) => each.id === message.id);
 			if (held === undefined) {

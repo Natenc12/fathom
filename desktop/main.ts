@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
-import { chosenFiles, Helper, LibraryCalls } from "./main-helper.ts";
+import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose } from "./main-helper.ts";
 import { Listening, listenerCommand } from "./main-listen.ts";
 import { ClaudeSignIn } from "./main-sign-in.ts";
 import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
@@ -175,18 +175,7 @@ function start(setup: Setup): void {
 	}
 	void libraryCalls.fillPictures();
 
-	let helperEnded = false;
-
-	app.on("before-quit", (event) => {
-		if (helperEnded) {
-			return;
-		}
-		event.preventDefault();
-		void Promise.all([helper.stop(), listening.stop(), signIn.stop()]).then(() => {
-			helperEnded = true;
-			app.quit();
-		});
-	});
+	stopOnceWindowsClose(app, () => Promise.all([helper.stop(), listening.stop(), signIn.stop()]));
 
 	app.on("window-all-closed", () => {
 		app.quit();

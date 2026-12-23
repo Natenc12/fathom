@@ -2607,6 +2607,92 @@ test("files dropped on the window go to the open class, unsupported ones are ref
 	assert.deepEqual(stopped.requests, [{ call: "stopImport" }]);
 });
 
+test("a file deleted and then added again is deleted first, so it comes back instead of being lost when the hold ends, and a delete that is not in the way keeps its Undo", () => {
+	const removed = run(inHydrology, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" } }).workspace;
+	const id = removed.ticket;
+	const paths = ["/a/watershed-notes.pdf"];
+	const replaced: Request[] = [
+		{ call: "deleteFile", className: given.hydrology, fileId: "d-1c0a", id },
+		{ call: "importFiles", className: given.hydrology, paths, batch: 1 },
+	];
+
+	const dropped = run(removed, { kind: "drop", paths });
+	assert.deepEqual(dropped.requests, replaced);
+	assert.equal(dropped.workspace.toast, undefined, "the Undo of a delete that is already being saved is still on screen");
+	assert.deepEqual(run(dropped.workspace, { kind: "expired", id }).requests, [], "the end of the hold deleted the file that was added back");
+
+	const picking = run(removed, { kind: "add" }).workspace;
+	const chosen = run(picking, { kind: "chose", paths });
+	assert.deepEqual(chosen.requests, replaced);
+	assert.equal(chosen.workspace.toast, undefined);
+
+	assert.deepEqual(run(picking, { kind: "chose", paths: [] }).workspace.pending, removed.pending, "a delete was saved though no file was chosen");
+	assert.deepEqual(run(removed, { kind: "drop", paths: ["/a/readme.txt"] }).workspace.pending, removed.pending, "a delete was saved though no file was added");
+
+	for (const target of [{ kind: "chat", className: given.hydrology, conversation: 1 }, { kind: "file", className: given.cellBiology, id: "d-other", filename: "membranes.pdf" }] as const) {
+		const beside = run(inHydrology, { kind: "remove", target }, { kind: "drop", paths });
+		assert.deepEqual(beside.requests.filter((each) => each.call !== "hold"), [{ call: "importFiles", className: given.hydrology, paths, batch: 1 }]);
+		assert.deepEqual(beside.workspace.toast?.undo, { kind: "restore" }, `adding a file took away the Undo of a deleted ${target.kind}`);
+	}
+});
+
+test("a class deleted and then made again under the same name, in the same or other capitals, is deleted first, so the new one is not refused, and another name leaves the delete its Undo", () => {
+	const removed = run(inHydrology, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
+	const id = removed.ticket;
+
+	for (const name of [given.hydrology, given.hydrology.toUpperCase()]) {
+		const again = run(removed, { kind: "make", name: ` ${name} ` });
+		assert.deepEqual(again.requests, [
+			{ call: "deleteClass", name: given.hydrology, id },
+			{ call: "addClass", name },
+		]);
+		assert.equal(again.workspace.toast, undefined, "the Undo of a delete that is already being saved is still on screen");
+	}
+
+	const other = run(removed, { kind: "make", name: "Geology" });
+	assert.deepEqual(other.requests, [{ call: "addClass", name: "Geology" }]);
+	assert.deepEqual(other.workspace.toast?.undo, { kind: "restore" });
+});
+
+test("a file renamed to the name of one just deleted, in the same or other capitals, is renamed after that delete, so it is not refused, and another name or another class leaves the delete its Undo", () => {
+	const copy = { kind: "file", className: given.hydrology, id: "d-copy", filename: "watershed-notes (2).pdf" } as const;
+	const renamedAfter = (className: string, name: string): { id: number; step: ReturnType<typeof run> } => {
+		const removed = run(inHydrology, { kind: "remove", target: { kind: "file", className, id: "d-1c0a", filename: "watershed-notes.pdf" } }, { kind: "rename-start", target: copy }).workspace;
+		return { id: removed.ticket, step: run(removed, { kind: "rename", name }) };
+	};
+
+	for (const name of ["watershed-notes.pdf", "Watershed-Notes.pdf"]) {
+		const { id, step } = renamedAfter(given.hydrology, name);
+		assert.deepEqual(step.requests, [
+			{ call: "deleteFile", className: given.hydrology, fileId: "d-1c0a", id },
+			{ call: "renameFile", className: given.hydrology, fileId: "d-copy", name },
+		]);
+		assert.equal(step.workspace.toast, undefined, "the Undo of a delete that is already being saved is still on screen");
+	}
+
+	for (const [className, name] of [[given.hydrology, "week1.pdf"], [given.cellBiology, "watershed-notes.pdf"]] as const) {
+		const { step } = renamedAfter(className, name);
+		assert.deepEqual(step.requests, [{ call: "renameFile", className: given.hydrology, fileId: "d-copy", name }]);
+		assert.deepEqual(step.workspace.toast?.undo, { kind: "restore" });
+	}
+});
+
+test("closing the window saves a delete that is still held, so what the window said was deleted is not back at the next launch", () => {
+	const targets = [
+		[{ kind: "chat", className: given.hydrology, conversation: 1 }, { call: "deleteConversation", className: given.hydrology, conversation: 1 }],
+		[{ kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" }, { call: "deleteFile", className: given.hydrology, fileId: "d-1c0a" }],
+		[{ kind: "class", name: given.hydrology }, { call: "deleteClass", name: given.hydrology }],
+	] as const;
+	for (const [target, request] of targets) {
+		const removed = run(inHydrology, { kind: "remove", target }).workspace;
+		const id = removed.ticket;
+		assert.deepEqual(run(removed, { kind: "closing" }).requests, [{ ...request, id }]);
+		assert.deepEqual(run(removed, { kind: "undo" }, { kind: "closing" }).requests, [], "an undone delete was saved on the way out");
+		assert.deepEqual(run(removed, { kind: "expired", id }, { kind: "closing" }).requests, [{ ...request, id }], "a delete already sent was sent again");
+	}
+	assert.deepEqual(run(inHydrology, { kind: "closing" }).requests, []);
+});
+
 test("a file opens on its first page in the source panel, clamped to its page count (brief: covers open the source panel)", () => {
 	const opened = run(inHydrology, { kind: "open-file", id: "d-1c0a", page: 99 });
 	assert.deepEqual(opened.requests, [{ call: "readPage", className: given.hydrology, fileId: "d-1c0a", page: 12 }]);

@@ -566,6 +566,21 @@ test("a press on Undo or Stop lands when updates arrive between press and releas
 	});
 });
 
+test("a file deleted just before the window closes is deleted, though its Undo was still on screen", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openFiles(page);
+		await page.evaluate("tutor.deleteFile = (...given) => { localStorage.setItem('deleted', JSON.stringify(given)); return Promise.resolve({ shown: 'done' }); }");
+		await page.evaluate(`(() => { const e = ${q(".file-card")}; const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10 })); })()`);
+		await page.waitFor(byText(".popup .menu-item", "Delete"));
+		await page.click(byText(".popup .menu-item", "Delete"));
+		await page.waitFor(q(".toast-undo"));
+		assert.equal(await page.evaluate<string | null>("localStorage.getItem('deleted')"), null, "the delete waits while its Undo is on screen");
+		await page.send("Page.navigate", { url: await page.evaluate<string>("location.origin + '/style.css'") });
+		assert.equal(await page.evaluate<string>("location.pathname"), "/style.css", "the window's page is gone");
+		assert.equal(await page.evaluate<string | null>("localStorage.getItem('deleted')"), JSON.stringify(["Hydrology", "d-hyd-0"]));
+	}),
+);
+
 test("Stop adding keeps its place while files finish, so a Stop held across a file's end stops the import (goal: a Stop press always stops the import)", { skip }, async (t: TestContext) => {
 	await withWindow(t, "set=big", async (page) => {
 		await startImport(page);
