@@ -7,7 +7,7 @@ The app is finished when every line below is true on the owner's Mac, with real 
 1. **It opens like any Mac app.** No Terminal is needed to start it or to use it.
 2. **I can make a class and drag files into it.** PDF and PowerPoint files, and I can see them being imported.
 3. **I ask in a chat window.** The answer appears with numbered citations.
-4. **Clicking a citation shows the source.** The page or slide it came from, with the passage marked. A picture of the page or slide sits beside its text, and the passage is marked in the text. On a PDF page it is also marked on the picture. A slide's picture has no mark, because a slide's own text is always one whole passage. Its speaker notes, which the picture does not show, are a passage of their own and are labelled as speaker notes.
+4. **Clicking a citation shows the source.** The page or slide it came from, with the cited words first. A picture of the page or slide follows, and I can step to the pages around it. On a PDF page the passage is marked on the picture. Until the picture is ready, the page's text shows instead, with the passage marked in it. A slide's picture has no mark, because a slide's own text is always one whole passage. Its speaker notes, which the picture does not show, are a passage of their own and are labelled as speaker notes.
 5. **It says so when the answer isn't in my files.** It does not guess.
 6. **Past conversations are saved per class.** I can come back to them later, and a follow-up question remembers the ones before it: after "What is base flow?", "How is it measured?" is understood.
 7. **Search finds passages by meaning.** Not only by matching words, and it uses a free model that runs on the Mac.
