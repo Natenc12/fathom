@@ -14,8 +14,8 @@ Two study aids built from one class's files.
 
 ## How it connects
 
-- The helper's review operations start a session, add or check questions, and report what is due.
-  They call the review session.
+- The helper's review operations start a session, add or check questions, and report what is due and
+  how long each class's next review is. They call the review session.
 - The review session picks passages, asks the write and check steps to make questions and verdicts
   through the Claude link, and saves the schedule in the library.
 - The course map is built by the helper's map operation from the library's passages and headings.
@@ -29,6 +29,14 @@ Two study aids built from one class's files.
 - **Fixed review gaps.** A question comes back after 3, 7, 14, 30 and 60 days. The gap after a
   right answer moves one step along; a miss brings the question back the next day, and the gaps start
   again from the first step. The daily goal is six questions, about five minutes in total.
+- **The start line gives the review's real length.** A review asks at most six of the questions that
+  are due, and fills up to six with new ones while the class has pages left to ask about. The start
+  line, shown when a question is due, and the review take their number from one function. While the
+  window knows that Claude is signed out, no new question can be written, so the line gives only the
+  questions that are due, up to six. Working out the length never asks Claude, so the line cannot
+  know beforehand that Claude is busy, that its sign-in will expire partway through or that a page
+  will give no question. The review can then be shorter, and its last card says why. The ring, Home
+  and the class cards still count only what is due.
 - **Spare passages.** The session keeps a few spare passages, in case a chosen one cannot make a
   question. A passage that gave no question is not sent to Claude again until the app restarts.
 - **Busy is not declined.** If Claude is still busy after one retry, writing stops, the window shows

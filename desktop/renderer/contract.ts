@@ -249,6 +249,8 @@ export interface ReviewClass {
 	name: string;
 	due: number;
 	minutes: number;
+	total: number;
+	totalMinutes: number;
 	daily: number;
 	week: ReviewDay[];
 	next: { label: string; count: number } | null;

@@ -253,6 +253,7 @@ class ReviewTopic:
 
 @dataclass(frozen=True)
 class ReviewOverview:
+    class_id: str
     class_name: str
     due: int
     week: tuple[tuple[date, int], ...]
@@ -535,6 +536,20 @@ def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
     return Passage(
         stable_id, document_id, filename, page, text, ordinal, bool(notes), bool(earlier)
     )
+
+
+_ASKABLE = (
+    "FROM passages JOIN documents ON documents.id = passages.document_id "
+    "WHERE documents.class_id = ? AND length(passages.text) >= 80 "
+    f"AND {schema.CURRENT} AND NOT EXISTS ("
+    "SELECT 1 FROM review_questions "
+    "JOIN passages AS asked ON asked.id = review_questions.passage_id "
+    "JOIN earlier_passages ON earlier_passages.passage_id = asked.id "
+    "WHERE review_questions.class_id = documents.class_id "
+    "AND asked.document_id = passages.document_id "
+    "AND asked.page_or_slide = passages.page_or_slide)"
+)
+_NOT_ASKED = "id NOT IN (SELECT passage_id FROM review_questions WHERE class_id = ?)"
 
 
 def _in_scope(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
@@ -1576,20 +1591,27 @@ class Library:
                 f"{schema.IS_NOTES} AS notes, "
                 "row_number() OVER (PARTITION BY documents.id ORDER BY "
                 f"passages.page_or_slide, {schema.IS_NOTES}, passages.ordinal) AS place "
-                "FROM passages JOIN documents ON documents.id = passages.document_id "
-                "WHERE documents.class_id = ? AND length(passages.text) >= 80 "
-                f"AND {schema.CURRENT}{where} AND NOT EXISTS ("
-                "SELECT 1 FROM review_questions "
-                "JOIN passages AS asked ON asked.id = review_questions.passage_id "
-                "JOIN earlier_passages ON earlier_passages.passage_id = asked.id "
-                "WHERE review_questions.class_id = documents.class_id "
-                "AND asked.document_id = passages.document_id "
-                "AND asked.page_or_slide = passages.page_or_slide)) "
-                "WHERE id NOT IN (SELECT passage_id FROM review_questions "
-                "WHERE class_id = ?) ORDER BY place, filename LIMIT ?",
+                f"{_ASKABLE}{where}) WHERE {_NOT_ASKED} ORDER BY place, filename LIMIT ?",
                 (class_id, *values, class_id, limit),
             ).fetchall()
         return [_passage((*row, 0)) for row in rows]
+
+    def passages_left_to_ask_about(
+        self,
+        class_id: str,
+        limit: int,
+        declined: set[str],
+        scope: ReviewScope | None = None,
+    ) -> int:
+        where, values = _in_scope(scope)
+        with self._reading("The passages could not be read"):
+            self._refuse_unknown_class(class_id)
+            (left,) = self._connection.execute(
+                f"SELECT count(*) FROM (SELECT 1 {_ASKABLE}{where} AND passages.{_NOT_ASKED} "
+                "AND passages.stable_id NOT IN (SELECT value FROM json_each(?)) LIMIT ?)",
+                (class_id, *values, class_id, json.dumps(list(declined)), limit),
+            ).fetchone()
+        return int(left)
 
     def record_review(
         self,
@@ -1656,6 +1678,7 @@ class Library:
                 )
                 overviews.append(
                     ReviewOverview(
+                        class_id=found.id,
                         class_name=found.name,
                         due=week[0][1],
                         week=week,

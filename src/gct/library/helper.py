@@ -434,7 +434,10 @@ class Helper:
     def _review(self, request: _Request, notices: io.StringIO) -> _Reply:
         today = self._today()
         with self._existing(notices) as library:
-            overviews = library.review_overviews(today)
+            overviews = [
+                (each, session.size(library, each.class_id, each.due, self._declined))
+                for each in library.review_overviews(today)
+            ]
         return _Reply(
             result={
                 "classes": [
@@ -442,6 +445,8 @@ class Helper:
                         "name": each.class_name,
                         "due": each.due,
                         "minutes": estimated_minutes(min(each.due, DAILY_QUESTIONS)),
+                        "total": total,
+                        "total_minutes": estimated_minutes(total),
                         "daily": DAILY_QUESTIONS,
                         "week": [
                             {"date": day.isoformat(), "label": day.strftime("%a"), "count": count}
@@ -462,7 +467,7 @@ class Helper:
                             for topic in each.topics
                         ],
                     }
-                    for each in overviews
+                    for each, total in overviews
                 ]
             }
         )
