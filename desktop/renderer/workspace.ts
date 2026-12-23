@@ -1450,7 +1450,7 @@ function reader(now: Workspace, className: string, reply: number, citation: Cita
 	const source = reply === -1 && kept?.picture === null ? undefined : kept;
 	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, opened: undefined };
 	return {
-		workspace: { ...now, reading, returnTo: undefined, tab },
+		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
 		requests: source === undefined ? [{ call: "openSource", className, passageId: citation.passageId }] : [],
 	};
 }
@@ -1969,7 +1969,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: into.workspace, requests: [...(into.requests ?? []), { call: "reviewOverview" }] };
 			}
 			if (view.shown === "problem") {
-				return { workspace: { ...now, refusedName: view.message } };
+				return now.making ? { workspace: { ...now, refusedName: view.message } } : toasted(now, view.message);
 			}
 			if (view.shown === "stopped") {
 				return { workspace: { ...now, trouble: view.message } };
@@ -2222,7 +2222,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const page = Math.max(1, Math.min(message.page, file.pageCount));
 			return {
-				workspace: { ...now, menu: undefined, viewing: { className: chosen, id: file.id, file: file.filename, page, view: undefined } },
+				workspace: { ...now, menu: undefined, making: false, viewing: { className: chosen, id: file.id, file: file.filename, page, view: undefined } },
 				requests: [{ call: "readPage", className: chosen, fileId: file.id, page }],
 			};
 		}
@@ -2244,7 +2244,8 @@ function stepFor(now: Workspace, message: Message): Step {
 }
 
 export function update(now: Workspace, message: Message): Step {
-	const applied = apply(now, message);
+	const next = apply(now, message);
+	const applied = next.workspace.tab === now.tab ? next : { ...next, workspace: { ...next.workspace, making: false } };
 	const step = signedOutIn(message) ? { ...applied, workspace: { ...applied.workspace, claude: { state: "signed-out" } as const } } : applied;
 	const left =
 		hearing(step.workspace) &&
