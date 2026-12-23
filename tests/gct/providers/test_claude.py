@@ -45,6 +45,7 @@ LOCKED_DOWN = {
     "permission_mode": "dontAsk",
     "max_turns": 1,
     "env": {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1", "DISABLE_DOCTOR_COMMAND": "1"},
+    "verbatim_prompts": True,
 }
 
 WATER = RetrievedChunk(
@@ -179,6 +180,21 @@ def test_claude_gets_exactly_the_locked_down_options_and_an_empty_folder_it_neve
     assert call["options"].plugins == []
     assert call["prompt"] == MESSAGES[1]["content"]
     assert stub.closed and stub.folder_existed_at_close
+
+
+def test_claude_code_opens_no_file_named_in_a_prompt_and_recorded_replies_still_match(fake):
+    """Without `verbatim_prompts`, Claude Code adds the contents of any file named by an `@path`.
+
+    The option is added after `request`, whose result recorded replies are matched on: every
+    recorded prompt is sent the same with or without it.
+    """
+    stub = fake(_said("Rain falls [S1]."), _result("Rain falls [S1]."))
+    ClaudeGeneration().generate(MESSAGES)
+
+    [call] = stub.calls
+    _, matched_on = claude.request(sdk, "sonnet", MESSAGES, call["options"].cwd)
+    assert call["options"] == dataclasses.replace(matched_on, verbatim_prompts=True)
+    assert not matched_on.verbatim_prompts
 
 
 def test_the_real_sdk_turns_the_options_into_a_command_with_no_tools_settings_or_servers(tmp_path):

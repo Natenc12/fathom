@@ -11,7 +11,7 @@ import threading
 from collections.abc import Awaitable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -230,6 +230,7 @@ class ClaudeGeneration:
         result: Any = None
         with tempfile.TemporaryDirectory(prefix="gct-claude-") as folder:
             prompt, options = request(sdk, self._model, messages, folder)
+            options = replace(options, verbatim_prompts=True)
             try:
                 with anyio.fail_after(self._time_limit):
                     stream = sdk.query(prompt=prompt, options=options)
