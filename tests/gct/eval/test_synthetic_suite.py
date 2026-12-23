@@ -46,6 +46,12 @@ def run(course: list[CourseFile] | None = None) -> tuple[SuiteResult, Timing]:
     return suite, Timing(time.perf_counter() - clock, time.process_time() - computing)
 
 
+@pytest.fixture
+def remembered_vectors():
+    """Turned off here: this file times the suite and compares its runs, so each one is a full run
+    of the search model."""
+
+
 def test_the_whole_suite_runs_and_every_question_is_scored():
     suite, timing = run()
 
