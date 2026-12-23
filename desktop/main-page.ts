@@ -86,7 +86,11 @@ function isLookChoice(value: unknown): value is LookChoice {
 }
 
 function isFrame(value: unknown): value is Frame {
-	return typeof value === "object" && value !== null && "sidebar" in value && "panel" in value && fits("sidebar", value.sidebar) && fits("panel", value.panel);
+	if (typeof value !== "object" || value === null) {
+		return false;
+	}
+	const { sidebar, panel, sidebarHidden } = value as Record<string, unknown>;
+	return fits("sidebar", sidebar) && fits("panel", panel) && (sidebarHidden === undefined || typeof sidebarHidden === "boolean");
 }
 
 function fromOurPage(event: PageEvent): boolean {
@@ -306,7 +310,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 		[channels.frame]: () => Promise.resolve(appearance.frame()),
 		[channels.setFrame]: (_event, frame) => {
 			if (!isFrame(frame)) {
-				return refused("Saving the sidebars needs a width for each, inside its limits.");
+				return refused("Saving the sidebars needs a width for each, inside its limits, and whether the class list is hidden as true or false.");
 			}
 			appearance.setFrame(frame);
 			return Promise.resolve();

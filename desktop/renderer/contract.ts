@@ -314,6 +314,7 @@ export interface LookView {
 export interface Frame {
 	sidebar: number;
 	panel: number;
+	sidebarHidden?: boolean;
 }
 
 export type ClaudeView =

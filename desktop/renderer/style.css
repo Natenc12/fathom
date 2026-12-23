@@ -245,10 +245,30 @@ kbd {
 	display: none;
 }
 
-/* With the class list away, the top bar leaves room for the window's own buttons and names the class. */
+/* With the class list away, the top bar leaves room for the window's own buttons and the one that brings the list back. */
 .app[data-sidebar="closed"] .head {
 	--window-buttons: 68px;
-	--class-name: inline;
+	--sidebar-button: 40px;
+	--names: 160px;
+}
+
+/* The strip along the top moves the window. It comes first in the page, because all that can be pressed on it has to come
+   later (view.ts), and it ends where the right sidebar starts, which has a header that moves the window. */
+.titlebar {
+	position: fixed;
+	inset: 0 anchor(--page right) auto 0;
+	height: var(--bar);
+	pointer-events: none;
+	-webkit-app-region: drag;
+}
+
+/* One button in the class list's top right corner. It goes along with the list's edge and stops beside the window's own
+   three buttons. */
+.icon-button.sidebar-button {
+	position: fixed;
+	z-index: 3;
+	top: 10px;
+	left: max(82px, anchor(--sidebar right, 0px) - 40px);
 }
 
 .sidebar {
@@ -260,7 +280,7 @@ kbd {
 	gap: 2px;
 	width: max(100%, 220px);
 	min-height: 0;
-	padding: 0 10px;
+	padding: calc(var(--bar) + 2px) 10px 0;
 	background: var(--sb);
 }
 
@@ -299,13 +319,6 @@ kbd {
 
 .drag-edge:focus-visible::before {
 	background: var(--ac-text);
-}
-
-.titlebar {
-	flex: none;
-	height: var(--bar);
-	margin: 0 -10px;
-	-webkit-app-region: drag;
 }
 
 .search,
@@ -727,17 +740,17 @@ kbd {
 	flex: none;
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	gap: 10px;
 	height: var(--bar);
 	padding: 0 12px;
-	-webkit-app-region: drag;
 }
 
 /* Both sides of the four icons are equally wide, which keeps the icons in the middle of the chat. With too little room
-   for that, the right side narrows first, down to its buttons, and the title keeps 72px as long as it can. */
+   for that, the right side narrows first, down to its buttons, and the title keeps 72px as long as it can, or 160px
+   with the class before it. */
 .crumb,
 .head-actions {
-	flex: 1 1 calc(var(--window-buttons, 0px) + 72px);
+	flex: 1 1 calc(var(--window-buttons, 0px) + var(--sidebar-button, 0px) + var(--names, 72px));
 }
 
 .crumb {
@@ -745,26 +758,28 @@ kbd {
 	align-items: baseline;
 	gap: 4px;
 	min-width: 0;
-	padding-left: var(--window-buttons, 0px);
+	padding-left: calc(var(--window-buttons, 0px) + var(--sidebar-button, 0px));
 	white-space: nowrap;
 	container-type: inline-size;
+}
+
+.crumb .swatch {
+	align-self: center;
+	margin-right: 4px;
 }
 
 /* A long chat title gives way first: the class name stays whole up to 60% of their line, but leaves the title 60px to
    click. */
 .crumb .class-name {
-	display: var(--class-name, none);
 	flex: 0 1 auto;
 	font-weight: 600;
-	font-size: 13.5px;
-	min-width: calc-size(max-content, min(size, 60%, 100% - 76px));
+	min-width: calc-size(max-content, min(size, 60% - 14px, 100% - 94px));
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
 .crumb .slash {
-	display: var(--class-name, none);
-	margin-left: 3px;
+	margin: 0 -6px 0 2px;
 	color: var(--t3);
 	opacity: 0.55;
 }
@@ -788,11 +803,22 @@ kbd {
 	color: var(--t1);
 }
 
-/* What has no room for a letter and its dots is left out: first the class name before a chat title, then the title's
-   words, which leaves the arrow that opens the chat's menu. */
-@container (width < 104px) {
-	.crumb .class-name:has(+ .slash),
+/* What has no room for a letter and its dots is left out: first the class before a chat title, whose words then start in
+   its place, then the title's words, which leaves the arrow that opens the chat's menu. Without a title the class keeps
+   its shape. */
+@container (width < 122px) {
+	.crumb :has(~ .slash),
 	.crumb .slash {
+		display: none;
+	}
+
+	.crumb .slash + .chat-name {
+		margin-left: -8px;
+	}
+}
+
+@container (width < 52px) {
+	.crumb .class-name {
 		display: none;
 	}
 }

@@ -271,8 +271,7 @@ function sidebar(now: Workspace): Node {
 	const names = classNamed(now);
 	return h(
 		"aside",
-		{ class: "sidebar", id: "side", "aria-label": "Sidebar" },
-		h("div", { class: "titlebar" }),
+		{ class: "sidebar", id: "side", "aria-label": "Sidebar", ...(sidebarShown(now) ? {} : { inert: "" }) },
 		press("Search", { kind: "search", open: true }, { class: "search" }, icon("search"), h("span", { class: "label" }, "Search")),
 		h("div", { class: "home-place" }, chosen === undefined && joined(), press("Home", { kind: "home" }, { class: "nav-row", ...(chosen === undefined ? { "aria-current": "page" } : {}) }, icon("home"), h("span", { class: "label" }, "Home"))),
 		h("div", { class: "section-head" }, h("span", {}, "Classes"), iconButton("plus", "New class", { kind: "making", open: true })),
@@ -346,19 +345,19 @@ const tabs: { tab: Tab; label: string; shortcut: string; glyph: keyof typeof act
 ];
 
 function titleLine(now: Workspace, className: string): Node[] {
-	const name = h("span", { class: "class-name" }, className);
+	const named = sidebarShown(now) ? [] : [swatch(now, className), keyed("class-name", h("span", { class: "class-name", title: className }, className))];
 	const chat = now.tab === "ask" ? openChat(now, className) : undefined;
 	if (chat === undefined) {
-		return [name];
+		return named;
 	}
 	const { title, saved } = chat;
 	const label = h("span", { class: "label" }, title);
 	return [
-		name,
-		h("span", { class: "slash", "aria-hidden": "true" }, "/"),
+		...named,
+		...(named.length > 0 ? [keyed("slash", h("span", { class: "slash", "aria-hidden": "true" }, "/"))] : []),
 		saved === undefined
 			? h("span", { class: "chat-name", title }, label)
-			: withBehaviour(h("button", { type: "button", class: "chat-name", "aria-haspopup": "menu", title }, label, icon("down", 14)), {
+			: withBehaviour(h("button", { type: "button", class: "chat-name", "data-one-click": "true", "aria-haspopup": "menu", title }, label, icon("down", 14)), {
 					clickAt: ({ x, y }) => ({ kind: "menu", target: { kind: "chat", className, conversation: saved }, x, y }),
 				}),
 	];
@@ -376,14 +375,13 @@ function header(now: Workspace): Node {
 					...tabs.map(({ tab, label, shortcut, glyph }) => {
 						const due = tab === "review" ? dueIn(now.review, chosen) : 0;
 						const says = (between: string): string => (due === 0 ? label : `${label}${between}${String(due)} due`);
-						return press(label, { kind: "tab", tab }, { class: "tab", role: "tab", "aria-selected": String(tab === now.tab), "aria-label": says(", "), "data-tip": `${says(" \u00b7 ")}  ${shortcut}` }, actGlyph(glyph, 16));
+						return press(label, { kind: "tab", tab }, { class: "tab", role: "tab", "data-one-click": "true", "aria-selected": String(tab === now.tab), "aria-label": says(", "), "data-tip": `${says(" \u00b7 ")}  ${shortcut}` }, actGlyph(glyph, 16));
 					}),
 				);
 	const actions = h(
 		"div",
 		{ class: "head-actions" },
-		keyedIf("new-chat", chosen !== undefined && iconButton("compose", "New chat  ⌘N", { kind: "fresh" }, { "aria-label": "New chat", ...(askingIn(now, chosen) ? { disabled: "" } : {}) })),
-		iconButton("sidebar", "Show or hide sidebar", { kind: "sidebar" }, { "aria-pressed": String(sidebarShown(now)) }),
+		keyedIf("new-chat", chosen !== undefined && !sidebarShown(now) && iconButton("compose", "New chat  ⌘N", { kind: "fresh" }, { "aria-label": "New chat", "data-one-click": "true", ...(askingIn(now, chosen) ? { disabled: "" } : {}) })),
 	);
 	return h("header", { class: "head" }, crumb, keyedIf("tabs", tabBar), actions);
 }
@@ -2113,6 +2111,8 @@ export function view(now: Workspace): Node {
 	return h(
 		"div",
 		{ class: "app", "data-sidebar": sidebarShown(now) ? "open" : "closed", "data-panel": beside === undefined ? "closed" : "open", style: frameStyle(now.frame) },
+		h("div", { class: "titlebar" }),
+		iconButton("sidebar", "Show or hide sidebar", { kind: "sidebar" }, { class: "icon-button sidebar-button", "data-one-click": "true", "aria-pressed": String(sidebarShown(now)) }),
 		sidebar(now),
 		h(
 			"div",

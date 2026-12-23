@@ -37,7 +37,7 @@ interface Reply {
 export interface WindowPage {
 	evaluate<T>(expression: string): Promise<T>;
 	click(selector: string): Promise<void>;
-	pressAt(x: number, y: number): Promise<void>;
+	pressAt(x: number, y: number, clickCount?: number): Promise<void>;
 	centreOf(selector: string): Promise<{ x: number; y: number }>;
 	type(text: string): Promise<void>;
 	key(name: string, code: string, keyCode: number, modifiers?: number): Promise<void>;
@@ -188,10 +188,10 @@ function driveWith(send: Send): WindowPage {
 			if (box === null) throw new Error(`no element for ${selector}`);
 			return box;
 		},
-		async pressAt(x, y) {
+		async pressAt(x, y, clickCount = 1) {
 			await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-			await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
-			await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+			await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount });
+			await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount });
 			await wait(150);
 		},
 		async click(selector) {

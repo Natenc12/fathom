@@ -147,12 +147,25 @@ it needs and draws what comes back.
   The bar ends where the right sidebar starts, so an open source moves them with the chat. The title
   gives way first and ends in "…"; only when that is not enough do the icons move to the right. The
   title opens the same menu as the chat's row in the class list. A chat that is not saved yet shows its
-  first question there, as plain text. A new chat, the other pages and Home show no title. While the
-  class list is hidden, the class name stands in front. What has no room for a letter and its dots is
-  left out: first the class name before a title, then the title's words, which leaves the arrow that
-  opens its menu. The empty parts of the bar move the window. A menu that lies over the bar has to say
-  that it does not, or it would lose its clicks to the bar.
+  first question there, as plain text. A new chat, the other pages and Home show no title. The empty
+  parts of the bar move the window. A menu that lies over the bar has to say that it does not, or it
+  would lose its clicks to the bar.
   (`desktop/renderer/view.ts`, `desktop/renderer/style.css`, `desktop/menu.ts`)
+- **The class list hides from its own corner.** The button for it is in the list's top right corner,
+  level with the window's own three buttons. The list slides shut, and the button goes along with its
+  edge until it stands just right of those three, where it brings the list back. It is one element, so
+  it keeps the cursor for a second press. While the list is out of sight, whether hidden or out of the
+  way of a source, the top bar shows what only the list had: the class's shape and name before the
+  chat's title, and New chat at the right end. On Home the bar is empty but for the button. What has
+  no room for a letter and its dots is left out: first the class before a title, then the title's
+  words, which leaves the arrow that opens its menu. Without a title the class keeps its shape. That
+  the list is hidden is saved with the sidebars' widths. Naming a new class, or renaming a class or a
+  chat, brings the list back, because the name field is in it. It then stays, and that is saved too.
+  Stepping aside for a source is not. In a full-screen window, which has no buttons of its own there,
+  the place left of the button stays empty. The second click of a double click does nothing on the
+  four icons, New chat in the top bar, a chat's title or this button, because a sliding sidebar brings
+  them under the pointer or has not moved them away yet.
+  (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`, `desktop/renderer/style.css`)
 - **What scrolls up under the top bar fades out.** Over the top 24px, words soften into the colour of
   the page instead of being cut off. The fade belongs to the scrolled page, so it stays off the scroll
   bar, the banners, the menus and the source reader, and it lets clicks through. It shows only once
@@ -181,15 +194,16 @@ it needs and draws what comes back.
   this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
   is quit.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
-- **The right sidebar slides, and the page gives way with it.** A click slides it for 260ms. A menu
-  shortcut and Show or hide sidebar do not, and with reduced motion nothing slides. A sidebar that is
-  shut stays in the page, out of reach, until its slide ends. Drawing never moves an element beside it,
-  because an edge that is taken out and put back loses the pointer that drags it.
-  (`desktop/renderer/mount.ts`)
+- **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
+  shortcut does not, except the one that shows and hides the class list, and with reduced motion nothing
+  slides. A sidebar that is shut stays in the page, out of reach, until its slide ends. Drawing never
+  moves an element beside it, because an edge that is taken out and put back loses the pointer that
+  drags it. (`desktop/renderer/mount.ts`)
 - **What moves the window goes by the order of the page.** Where an area that moves the window and one
-  that does not overlap, the later one decides, whatever is drawn on top. So each edge comes after the
-  headers it lies over, and the right sidebar's header, which comes after Search and the menus, stops
-  moving the window while one of those is open.
+  that does not overlap, the later one decides, whatever is drawn on top. So the strip
+  along the top that moves the window comes first of all, each edge comes after the headers it lies
+  over, and the right sidebar's header, which comes after Search and the menus, stops moving the window
+  while one of those is open.
   (`desktop/renderer/view.ts`, `desktop/renderer/style.css`)
 - **The page keeps 360px between the sidebars.** When the widths chosen do not fit, the class list
   narrows first and then the right sidebar, and both come back once there is room. Below 880px not even
