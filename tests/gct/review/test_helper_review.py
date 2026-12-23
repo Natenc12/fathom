@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import gct.library.cli as cli
+from gct.ingest.parse import ParsedUnit
 from gct.library import Library, LibraryError, UnknownPassageError
 from gct.library.helper import Helper, _next_label
 from gct.providers.base import Generation, Message, TransientGenerationError
@@ -20,6 +21,7 @@ Reply = dict[str, object]
 Request = Callable[..., Reply]
 START = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
 HYDROLOGY = {"class": "Hydrology"}
+GEOLOGY = {"class": "Geology"}
 
 
 class SignedOut:
@@ -27,6 +29,13 @@ class SignedOut:
 
     def generate(self, messages: list[Message]) -> str:
         raise ClaudeNotSignedInError(NOT_SIGNED_IN)
+
+
+class Unwritable:
+    model_id = "unwritable"
+
+    def generate(self, messages: list[Message]) -> str:
+        return "UNWRITABLE"
 
 
 OVERLOADED = "Claude returned an error: Overloaded"
@@ -116,6 +125,86 @@ def test_a_library_with_no_questions_shows_nothing_due_and_each_file_as_an_empty
         "Thu",
     ]
     assert overview(start_helper(), "Geology")["topics"] == []
+
+
+def geology_pages(path: Path, count: int) -> None:
+    texts = [
+        f"Rock type {number}\n\nThe rock of sample {number} was laid down slowly on the floor of "
+        "an old and quiet lake. Later floods covered it with a thick bed of river sand."
+        for number in range(1, count + 1)
+    ]
+    units = [
+        ParsedUnit(text=text, file="Rocks.pdf", page_or_slide=page)
+        for page, text in enumerate(texts, start=1)
+    ]
+    with Library(path) as library:
+        [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
+        library.save_document(geology, "Rocks.pdf", b"rocks", count, units)
+
+
+def never_asked() -> Generation:
+    raise AssertionError("reading what is due asked Claude")
+
+
+@pytest.mark.parametrize(
+    ("pages", "due", "minutes", "total", "total_minutes"),
+    [
+        pytest.param(9, 2, 2, 6, 5, id="new questions fill it up to six"),
+        pytest.param(4, 1, 1, 4, 3, id="too few pages left to reach six"),
+        pytest.param(2, 2, 2, 2, 2, id="every page already asked about"),
+        pytest.param(9, 8, 5, 6, 5, id="more due than one review holds"),
+        pytest.param(3, 0, 0, 3, 2, id="nothing due yet"),
+        pytest.param(0, 0, 0, 0, 0, id="no files"),
+    ],
+)
+def test_the_overview_gives_the_size_the_review_then_has_without_asking_claude(
+    start_helper, hydrology_path, pages, due, minutes, total, total_minutes
+):
+    if pages:
+        geology_pages(hydrology_path, pages)
+    request = start_helper()
+    for _ in range(due):
+        assert result(request("review-more", **GEOLOGY))["question"] is not None
+
+    found = overview(start_helper(never_asked), "Geology")
+    started = result(request("review-start", **GEOLOGY))
+
+    assert (found["due"], found["minutes"]) == (due, minutes)
+    assert (found["total"], found["total_minutes"]) == (total, total_minutes)
+    assert started["total"] == total
+
+
+def test_questions_missed_yesterday_are_topped_up_with_new_ones_and_the_overview_says_so(
+    start_helper, clock
+):
+    request = start_helper()
+    for _ in range(2):
+        written = result(request("review-more", **HYDROLOGY))["question"]
+        result(request("review-check", **HYDROLOGY, question=written["id"], answer=None))  # type: ignore[index]
+    clock.now = START + timedelta(days=1)
+
+    found = overview(request, "Hydrology")
+    started = result(request("review-start", **HYDROLOGY))
+
+    assert (found["due"], found["total"], found["total_minutes"]) == (2, 6, 5)
+    assert (len(started["questions"]), started["total"]) == (2, 6)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(("pages", "before", "after"), [(4, 4, 1), (9, 6, 4)])
+def test_pages_that_gave_no_question_are_left_out_of_the_size(
+    start_helper, hydrology_path, pages, before, after
+):
+    geology_pages(hydrology_path, pages)
+    result(start_helper()("review-more", **GEOLOGY))
+    request = start_helper(Unwritable)
+    assert overview(request, "Geology")["total"] == before
+
+    refused = result(request("review-more", **GEOLOGY))
+    found = overview(request, "Geology")
+    started = result(request("review-start", **GEOLOGY))
+
+    assert (refused["question"], found["due"], found["total"]) == (None, 1, after)
+    assert started["total"] == after
 
 
 def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_helper, clock):

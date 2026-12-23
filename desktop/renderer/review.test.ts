@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ReviewCard, ReviewClass, ReviewMoreView, ReviewResultView } from "./contract.ts";
+import type { ClaudeView, ReviewCard, ReviewClass, ReviewMoreView, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import type { QuizTopic } from "./review.ts";
 import { view } from "./view.ts";
@@ -60,6 +60,8 @@ const hydrology: ReviewClass = {
 	name: given.hydrology,
 	due: 2,
 	minutes: 2,
+	total: 2,
+	totalMinutes: 2,
 	daily: 6,
 	week: [
 		{ date: "2026-12-18", label: "Fri", count: 2 },
@@ -243,6 +245,31 @@ test("Home's Review button after a finished review opens the start screen, not t
 	const done = run(going, { kind: "review", message: { kind: "next" } }, { kind: "review", message: { kind: "more", ticket: more, view: { shown: "more", className: given.hydrology, card: null, trouble: null } } }).workspace;
 	assert.equal(done.review.session?.phase, "done");
 	assert.equal(texts(only(withClass(view(fromHome(done)), "rv-text"))), "Today’s review2 questions · about 2 minutesStart review");
+});
+
+test("Review's start line gives the session's real length, new questions included, while the ring, Home and the class cards still count what is due", () => {
+	const filledUp = overview({ ...hydrology, total: 6, totalMinutes: 5 });
+	const start = view(run(onReview.workspace, filledUp).workspace);
+	assert.equal(texts(only(withClass(start, "rv-text"))), "Today’s review6 questions · about 5 minutesStart review");
+	assert.equal(texts(only(withClass(start, "rv-ring"))), "2due");
+
+	const home = view(run(withOverview, { kind: "home" }, filledUp).workspace);
+	assert.equal(texts(only(withClass(home, "due-today"))), "2 questions due todayReview 2");
+	assert.match(withClass(home, "card-body").map(texts).join("\n"), / · 2 due/);
+	assert.doesNotMatch(texts(home), /6 questions|6 due/);
+});
+
+test("while the window knows Claude is signed out, Review's start line gives only the questions that are due, up to the daily number, and the full length again once Claude is signed in", () => {
+	const lineOf = (info: ReviewClass, claude: ClaudeView): string =>
+		texts(only(withClass(view(run(onReview.workspace, overview(info), { kind: "status", view: { shown: "ready", claude } }).workspace), "rv-text")));
+	const filledUp = { ...hydrology, total: 6, totalMinutes: 5 };
+	assert.equal(lineOf(filledUp, { state: "signed-out" }), "Today’s review2 questions · about 2 minutesStart review");
+	assert.equal(lineOf({ ...filledUp, due: 8, minutes: 5 }, { state: "signed-out" }), "Today’s review6 questions · about 5 minutesStart review");
+	assert.equal(lineOf(filledUp, { state: "unknown" }), "Today’s review6 questions · about 5 minutesStart review");
+
+	const signedOut = run(onReview.workspace, overview(filledUp), { kind: "status", view: { shown: "ready", claude: { state: "signed-out" } } }).workspace;
+	const signedIn = run(signedOut, { kind: "status", view: { shown: "ready", claude: { state: "ready", email: null, plan: null } } }).workspace;
+	assert.equal(texts(only(withClass(view(signedIn), "rv-text"))), "Today’s review6 questions · about 5 minutesStart review");
 });
 
 test("Home counts only the classes it lists: a deleted class leaves the total at once, and Undo brings it back", () => {
@@ -586,7 +613,7 @@ test("with nothing left due, a class whose pages gave no question, a topic and a
 });
 
 test("a review that found nothing to ask closes once a question in its class is due, so Review offers it; a topic's result, an answered review and one just starting stay", () => {
-	const oneDue: ReviewClass = { ...tomorrow, due: 1, minutes: 1 };
+	const oneDue: ReviewClass = { ...tomorrow, due: 1, minutes: 1, total: 1, totalMinutes: 1 };
 	const added = run(nothingAsked(tomorrow), overview(oneDue)).workspace;
 	assert.equal(texts(only(withClass(view(added), "rv-text"))), "Today’s review1 question · about 1 minuteStart review");
 	assert.match(doneWords(run(nothingAsked(tomorrow), overview(tomorrow, { ...oneDue, name: "Another class" })).workspace), /^All caught up/);

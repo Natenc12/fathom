@@ -633,12 +633,12 @@ function reviewClass(found: unknown): ReviewClass | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { name, due, minutes, daily } = found;
+	const { name, due, minutes, total, total_minutes: totalMinutes, daily } = found;
 	const week = shownList(found["week"], reviewDay);
 	const topics = shownList(found["topics"], reviewTopic);
 	const next = reviewNext(found["next"]);
-	return isText(name) && isWholeNumber(due) && isWholeNumber(minutes) && isWholeNumber(daily) && week !== undefined && topics !== undefined && next !== undefined
-		? { name, due, minutes, daily, week, next, topics }
+	return isText(name) && isWholeNumber(due) && isWholeNumber(minutes) && isWholeNumber(total) && isWholeNumber(totalMinutes) && isWholeNumber(daily) && week !== undefined && topics !== undefined && next !== undefined
+		? { name, due, minutes, total, totalMinutes, daily, week, next, topics }
 		: undefined;
 }
 

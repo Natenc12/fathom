@@ -1289,9 +1289,9 @@ function sentence(text: string): string {
 	return text.endsWith(".") ? text : `${text}.`;
 }
 
-function dueSummary(info: ReviewClass): string {
-	const count = Math.min(info.due, info.daily);
-	return `${plural(count, "question")} · about ${plural(info.minutes, "minute")}`;
+function sessionLength(now: Workspace, info: ReviewClass): string {
+	const [questions, minutes] = now.claude?.state === "signed-out" ? [Math.min(info.due, info.daily), info.minutes] : [info.total, info.totalMinutes];
+	return `${plural(questions, "question")} · about ${plural(minutes, "minute")}`;
 }
 
 function nextLine(info: ReviewClass): string {
@@ -1488,7 +1488,7 @@ function reviewStart(now: Workspace, className: string): Node {
 		files === 0
 			? "Add files to this class to start reviewing."
 			: info.due > 0
-				? dueSummary(info)
+				? sessionLength(now, info)
 				: caughtUp
 					? nextLine(info)
 					: "Fathom writes questions from your pages and brings each one back just before you would forget it.";

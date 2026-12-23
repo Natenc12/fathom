@@ -51,6 +51,18 @@ def _askable(
     return [each for each in found if each.id not in declined][:limit]
 
 
+def size(
+    library: Library,
+    class_id: str,
+    due: int,
+    declined: set[str],
+    daily: int = DAILY_QUESTIONS,
+    scope: ReviewScope | None = None,
+) -> int:
+    left = library.passages_left_to_ask_about(class_id, daily, declined, scope)
+    return min(daily, due + left)
+
+
 def _write_one(
     library: Library,
     class_id: str,
@@ -101,8 +113,7 @@ def start(
         trouble = first.trouble
         if first.question is not None:
             questions.append(first.question)
-    askable = len(_askable(library, class_id, daily - len(questions), declined, scope))
-    total = min(daily, len(questions) + askable) if questions else 0
+    total = size(library, class_id, len(questions), declined, daily, scope) if questions else 0
     return Started(questions, total, None if questions else trouble)
 
 

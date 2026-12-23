@@ -771,7 +771,7 @@ test("a menu row that cannot be chosen looks faded, and a Review button's shortc
 		assert.equal(await page.evaluate<string>(`getComputedStyle(${q(".plus .menu-item:disabled")}).opacity`), "0.5");
 
 		await page.evaluate(`(() => {
-			tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [{ name: "Hydrology", due: 1, minutes: 1, daily: 6, week: [], next: null, topics: [] }] });
+			tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [{ name: "Hydrology", due: 1, minutes: 1, total: 1, totalMinutes: 1, daily: 6, week: [], next: null, topics: [] }] });
 			tutor.startReview = (className) => Promise.resolve({ shown: "started", className, cards: [{ id: 1, question: "What feeds base flow?", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-1" }], total: 1, trouble: null });
 		})()`);
 		await page.click(byText(".class-toggle", "Hydrology"));
@@ -1030,7 +1030,7 @@ const answerBox = q("textarea[name=answer]");
 const questionBox = q("textarea[name=question]");
 const openQuestion = async (page: WindowPage): Promise<void> => {
 	await page.evaluate(`(() => {
-		const info = { name: "Hydrology", due: 1, minutes: 1, daily: 6, week: [], next: null, topics: [] };
+		const info = { name: "Hydrology", due: 1, minutes: 1, total: 1, totalMinutes: 1, daily: 6, week: [], next: null, topics: [] };
 		tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [info] });
 		const card = { id: 1, question: "What feeds base flow?", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-hydrology-week-01.pdf-3" };
 		tutor.startReview = (className) => Promise.resolve({ shown: "started", className, cards: [card], total: 1, trouble: null });
