@@ -23,9 +23,9 @@ test("each shortcut the vision's menus teach sends its page command", () => {
 		["Add files…", "CmdOrCtrl+O", "add-files"],
 		["Search", "CmdOrCtrl+K", "search"],
 		["Ask", "CmdOrCtrl+1", "tab-ask"],
-		["Files", "CmdOrCtrl+2", "tab-files"],
-		["Review", "CmdOrCtrl+3", "tab-review"],
-		["Map", "CmdOrCtrl+4", "tab-map"],
+		["Review", "CmdOrCtrl+2", "tab-review"],
+		["Map", "CmdOrCtrl+3", "tab-map"],
+		["Files", "CmdOrCtrl+4", "tab-files"],
 		["Home", "Shift+CmdOrCtrl+H", "home"],
 		["Back", "CmdOrCtrl+[", "back"],
 		["Focus the question box", "CmdOrCtrl+L", "focus-question"],
@@ -37,6 +37,8 @@ test("each shortcut the vision's menus teach sends its page command", () => {
 		(item.click as () => void)();
 		assert.equal(sent.at(-1), command, label);
 	}
+	const pages = items(template).flatMap(({ label }) => (label !== undefined && ["Ask", "Review", "Map", "Files"].includes(label) ? [label] : []));
+	assert.deepEqual(pages, ["Ask", "Review", "Map", "Files"], "the View menu lists the four pages in the order of their shortcuts");
 });
 
 test("reload and developer tools exist only in a run from the repository, never in the packaged app", () => {

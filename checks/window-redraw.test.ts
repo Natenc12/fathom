@@ -165,7 +165,8 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 });
 
 const inChat = (selector: string): string => `(() => { const box = (${selector}).getBoundingClientRect(); return box.top >= ${q("#scroll")}.getBoundingClientRect().top && box.bottom <= ${q(".composer .box")}.getBoundingClientRect().top; })()`;
-const atChatTop = (selector: string): string => `Math.abs(${q(selector)}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top) < 1`;
+const fadeHeight = 24;
+const atChatTop = (selector: string): string => `Math.abs(${q(selector)}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top - ${String(fadeHeight)}) < 1`;
 const scrollChatTo = (page: WindowPage, top: number): Promise<number> => page.evaluate<number>(`(() => { const s = ${q("#scroll")}; s.scrollTop = ${String(top)}; return s.scrollTop; })()`);
 const guideReplies = (view: string): string => `tutor.guide = (className, question, move, turns) => Promise.resolve({ className, notice: null, ...(${view}) })`;
 const hintStep = `{ shown: "hint", hint: "Look at the part of your notes that follows the stream after the rain stops. ".repeat(turns.length < 3 ? 2 : 2 * turns.length), citations: [], question: "What comes at step " + (turns.length + 1) + "?", choices: ["Quick flow", "Base flow", "Interflow"], answeredBy: "stand-in" }`;
@@ -964,7 +965,7 @@ test("the keyboard focus ring stands out at least 3 to 1 from what is behind it,
 			await page.waitFor(q(".chat-item .more"));
 			await page.evaluate(`${q("[role=tab][aria-label=Ask]")}.focus()`);
 			await page.key("Tab", "Tab", 9);
-			await ringStandsOut("a tab", q("[role=tab][aria-label=Files]"));
+			await ringStandsOut("a tab", q("[role=tab][aria-label=Review]"));
 
 			await page.click(q(".chat-item .more"));
 			await page.waitFor(`document.activeElement === ${byText(".popup .menu-item", "Rename")}`);
@@ -2139,17 +2140,108 @@ test("an element that comes or goes beside a same-tag sibling leaves its neighbo
 	});
 });
 
-test("in the header a long chat title is cut before the class name, which stays whole up to 60% of their line, and neither reaches the tabs", { skip }, (t: TestContext) =>
+for (const scrollBars of ["always", "when-scrolling"] as const) {
+	test(`the four icons stand in the middle of the chat, over the message box, and a very long title ends before them, at every window size, with the class list shown and hidden and scroll bars ${scrollBars}`, { skip }, (t: TestContext) =>
+		withWindow(
+			t,
+			"set=small&replies=6",
+			async (page) => {
+				await openChat(page, 6);
+				await page.evaluate(`${q(".chat-name .label")}.textContent = "How is a rating curve built when the stage record has gaps in it? ".repeat(4)`);
+				for (const list of ["shown", "hidden"]) {
+					for (const width of [smallest.width, 940, 1280, 1600]) {
+						await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 2, mobile: false });
+						await page.waitFor(`innerWidth === ${String(width)}`);
+						const seen = await page.evaluate<{ icons: number; box: number; gap: number; size: number[]; bar: number; className: boolean }>(
+							`(() => { const [strip, box, title, bar] = [".tabs", ".composer .box", ".chat-name", ".head"].map((each) => document.querySelector(each).getBoundingClientRect()); const middle = (r) => (r.left + r.right) / 2; return { icons: middle(strip), box: middle(box), gap: strip.left - title.right, size: [strip.width, strip.height], bar: bar.height, className: ${q(".head .class-name")}.getClientRects().length > 0 }; })()`,
+						);
+						const where = `in a ${String(width)}px window with the class list ${list}: ${JSON.stringify(seen)}`;
+						assert.ok(Math.abs(seen.icons - seen.box) < 1, `the icons and the message box share one middle ${where}`);
+						assert.ok(seen.gap >= 8, `the title ends before the icons ${where}`);
+						assert.deepEqual([seen.size, seen.bar, seen.className], [[156, 32], 48, list === "hidden"], where);
+					}
+					await page.click(q("[aria-label='Show or hide sidebar']"));
+				}
+			},
+			undefined,
+			scrollBars,
+		),
+	);
+}
+
+test("the chat's title opens its menu right under it, over the bar that moves the window, Esc gives the cursor back to the title, and Rename brings the class list back in the smallest window with a source open", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=3",
+		async (page) => {
+			await openChat(page, 3);
+			await page.click(q(".replies > li .cite"));
+			await page.waitFor(`${q(".source-panel .back")} !== null && document.getAnimations().every((each) => each.playState !== "running")`);
+			const title = q(".head button.chat-name");
+			const rename = byText(".popup .menu-item", "Rename");
+			await page.click(title);
+			await page.waitFor(cursorOn(rename));
+			const offset = await page.evaluate<number[]>(`(() => { const [menu, title] = [${q(".popup")}, ${title}].map((each) => each.getBoundingClientRect()); return [menu.left - title.left, menu.top - title.bottom]; })()`);
+			assert.ok(offset.every((each) => Math.abs(each) < 1), `the menu is ${offset.join(" and ")}px from the title's lower left corner`);
+			assert.equal(await page.evaluate(`getComputedStyle(${q(".menu-scrim")}).getPropertyValue("-webkit-app-region")`), "no-drag", "a press beside the menu closes it, also over the bar that moves the window");
+			await pressEsc(page);
+			assert.deepEqual([await page.evaluate(`${q(".popup")} === null`), await page.evaluate(cursorOn(title))], [true, true], "Esc closed the menu and the cursor is back on the title");
+
+			await page.click(title);
+			await page.click(rename);
+			await page.waitFor(cursorOn(q("input[name=rename]")));
+			const shows = (here: string, gone: string): Promise<boolean> =>
+				page.waitUntil(`(${q(here)}?.getClientRects().length ?? 0) > 0 && (${q(gone)}?.getClientRects().length ?? 0) === 0`);
+			assert.ok(await shows("input[name=rename]", ".source-panel"), "the class list takes the source's place while the chat is renamed");
+			await pressEsc(page);
+			assert.ok(await shows(".source-panel", ".sidebar"), "the source is back once the field closes");
+		},
+		smallest,
+	),
+);
+
+test("what scrolls up under the top bar softens on every page, the fade covers nothing before the page is scrolled, and it lets clicks through", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=big&replies=6",
+		async (page) => {
+			const fade = (): Promise<{ opacity: string; box: string[]; pointer: string }> =>
+				page.evaluate(`(() => { const { opacity, position, top, height, pointerEvents } = getComputedStyle(${q(".main .scroll")}, "::before"); return { opacity, box: [position, top, height], pointer: pointerEvents }; })()`);
+			const settles = (opacity: string): Promise<boolean> => page.waitUntil(`getComputedStyle(${q(".main .scroll")}, "::before").opacity === "${opacity}"`);
+			const onPage = async (where: string): Promise<void> => {
+				await page.evaluate(`${q(".main .scroll")}.scrollTop = 0`);
+				assert.ok(await settles("0"), `${where}: at rest the fade covers nothing`);
+				assert.ok(await page.evaluate<boolean>(`(() => { const s = ${q(".main .scroll")}; s.scrollTop = 40; return s.scrollTop === 40; })()`), `${where} scrolls`);
+				assert.ok(await settles("1"), `${where}: the fade shows once the page is scrolled`);
+				assert.deepEqual(await fade(), { opacity: "1", box: ["sticky", "0px", `${String(fadeHeight)}px`], pointer: "none" }, where);
+			};
+			await page.evaluate(`document.head.append(Object.assign(document.createElement("style"), { textContent: ".main .scroll > .column { min-height: 900px; }" }))`);
+			await page.waitFor(q(".home .column"));
+			await onPage("Home");
+			await openChat(page, 6);
+			await onPage("the chat");
+			for (const [name, screen] of [["Review", ".review-screen"], ["Map", ".topic-row"], ["Files", ".files-screen"]] as const) {
+				await page.click(q(`[role=tab][aria-label=${name}]`));
+				await page.waitFor(q(screen));
+				await onPage(name);
+			}
+		},
+		smallest,
+	),
+);
+
+test("in the header, while the class list is hidden, a long chat title is cut before the class name, which stays whole up to 60% of their line, and neither reaches the tabs", { skip }, (t: TestContext) =>
 	withWindow(
 		t,
 		"set=small&replies=1",
 		async (page) => {
 			await openChat(page, 1);
+			await page.click(q("[aria-label='Show or hide sidebar']"));
 			const longTitle = "How is a rating curve built when the stage record has gaps in it?";
 			const longName = "Introduction to the Comparative Political Economy of the Middle East and North Africa";
 			const header = (name: string, title: string) =>
 				page.evaluate<{ whole: boolean; share: number; titleWidth: number; titleEnds: number; tabsStart: number }>(
-					`(() => { const [line, name, title, tabs] = [".crumb", ".class-name", ".chat-name", ".tabs"].map((each) => document.querySelector(".head " + each)); name.textContent = ${JSON.stringify(name)}; title.textContent = ${JSON.stringify(title)}; const box = (e) => e.getBoundingClientRect(); return { whole: name.scrollWidth <= name.clientWidth, share: box(name).width / box(line).width, titleWidth: box(title).width, titleEnds: box(title).right, tabsStart: box(tabs).left }; })()`,
+					`(() => { const [line, name, title, tabs] = [".crumb", ".class-name", ".chat-name", ".tabs"].map((each) => document.querySelector(".head " + each)); name.textContent = ${JSON.stringify(name)}; title.querySelector(".label").textContent = ${JSON.stringify(title)}; const box = (e) => e.getBoundingClientRect(); return { whole: name.scrollWidth <= name.clientWidth, share: box(name).width / (box(line).right - box(name).left), titleWidth: box(title).width, titleEnds: box(title).right, tabsStart: box(tabs).left }; })()`,
 				);
 			assert.equal((await header("Introduction to Organic Chemistry", "New chat")).whole, true, "a class name longer than 60% of the line is whole beside a short chat title");
 			for (const width of [1100, 900, 760]) {

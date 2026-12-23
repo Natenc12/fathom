@@ -363,22 +363,44 @@ test("class list refresh: a class made while the list fails opens beside the cla
 	assert.deepEqual(made.requests.map((each) => each.call), ["hold", "listConversations"]);
 });
 
-test("header (brief): the open tab shows its name, the other tabs only have a tooltip with their shortcut", () => {
-	const ask = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Ask"));
-	const files = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Files"));
-	assert.deepEqual([ask.attrs["aria-selected"], files.attrs["aria-selected"]], ["true", "false"]);
-	const review = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Review"));
-	const map = only(withClass(view(inHydrology), "tab").filter((each) => each.attrs["aria-label"] === "Map"));
-	assert.deepEqual([ask.attrs["data-tip"], files.attrs["data-tip"], review.attrs["data-tip"], map.attrs["data-tip"]], ["Ask  ⌘1", "Files  ⌘2", "Review  ⌘3", "Map  ⌘4"]);
-	assert.deepEqual(withClass(view(inHydrology), "tab").map((each) => each.attrs["aria-label"]), ["Ask", "Files", "Review", "Map"]);
+test("header (brief): the four pages are icons in one order, each with its name and shortcut only in a tooltip and for a screen reader, and Review's also with the questions due", () => {
+	const tabs = (now: Workspace): Node[] => withClass(view(now), "tab");
+	const says = (now: Workspace, name: string): (string | undefined)[] => tabs(now).map((each) => each.attrs[name]);
+	assert.deepEqual(says(inHydrology, "aria-label"), ["Ask", "Review", "Map", "Files"]);
+	assert.deepEqual(says(inHydrology, "data-tip"), ["Ask  ⌘1", "Review  ⌘2", "Map  ⌘3", "Files  ⌘4"]);
+	assert.deepEqual(says(inHydrology, "aria-selected"), ["true", "false", "false", "false"]);
+	const due = run(inHydrology, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ name: given.hydrology, due: 6, daily: 6, minutes: 5, total: 6, totalMinutes: 5, topics: [], week: [], next: null }] } } }).workspace;
+	assert.deepEqual(says(due, "aria-label"), ["Ask", "Review, 6 due", "Map", "Files"]);
+	assert.deepEqual(says(due, "data-tip"), ["Ask  ⌘1", "Review \u00b7 6 due  ⌘2", "Map  ⌘3", "Files  ⌘4"]);
+	assert.deepEqual(tabs(due).map(texts), ["", "", "", ""], "the bar itself shows no word, number or dot");
 
-	const onFiles = run(inHydrology, clicked(files)).workspace;
-	assert.equal(texts(only(withClass(view(onFiles), "crumb"))), "Hydrology");
+	const onFiles = run(inHydrology, clicked(tabs(inHydrology)[3] ?? assert.fail("there is no fourth page"))).workspace;
+	assert.deepEqual(says(onFiles, "aria-selected"), ["false", "false", "false", "true"]);
 	assert.equal(only(withClass(view(onFiles), "files-screen")).attrs["aria-label"], "Files");
-	assert.equal(texts(only(withClass(view(inHydrology), "crumb"))), "HydrologyNew chat");
-	assert.equal(texts(only(withClass(view(listedHydrology), "crumb"))), "HydrologyNew chat");
-	assert.deepEqual(withClass(view(loaded), "tab"), []);
+	assert.deepEqual(tabs(loaded), []);
 	assert.deepEqual(run(loaded, { kind: "tab", tab: "files" }).workspace, loaded);
+});
+
+test("header: an open chat's title is a button that opens the chat row's menu, one not saved yet is only its question, and a new chat, the other pages and Home have none", () => {
+	const crumb = (now: Workspace): string => texts(only(withClass(view(now), "crumb")));
+	const title = (now: Workspace): Node => only(withClass(view(now), "chat-name"));
+	const open = inConversation1();
+	const button = title(open);
+	assert.deepEqual([button.tag, button.attrs["aria-haspopup"], button.attrs["title"], texts(button)], ["button", "menu", "What is base flow?", "What is base flow?"]);
+	const item = only(withClass(view(open), "chat-item").filter((each) => texts(each) === "What is base flow?"));
+	const at = { x: 276, y: 38 };
+	const pressed = button.clickAt?.(at) ?? assert.fail("the title opens nothing");
+	assert.deepEqual(pressed, only(withClass(item, "more")).clickAt?.(at), "the title and the chat's row open the same menu");
+	assert.match(only(withClass(view(run(open, pressed).workspace), "popup")).attrs["style"] ?? "", /^left: min\(276px.*top: min\(38px/);
+
+	const asking = ask(inHydrology, "How do I read a rating curve?").workspace;
+	assert.deepEqual([title(asking).tag, title(asking).clickAt, texts(title(asking))], ["span", undefined, "How do I read a rating curve?"]);
+	assert.equal(title(afterAnswers(given.grounded)).tag, "span", "a chat that is not in the list yet has nothing to rename");
+
+	for (const now of [inHydrology, listedHydrology, ...(["review", "map", "files"] as const).map((tab) => run(open, { kind: "tab", tab }).workspace)]) {
+		assert.equal(crumb(now), "Hydrology", "only the class name, which shows while the class list is hidden");
+	}
+	assert.equal(crumb(loaded), "");
 });
 
 test("menu commands (brief): each command the Mac menu sends does its page action, and text that is not a command does nothing", () => {
@@ -417,7 +439,7 @@ test("menu commands: every command closes an open row menu, and one with nothing
 test("search (brief): Cmd-K lists actions, classes and chats, typing narrows them, the arrows move and choosing opens the match, and Escape closes it", () => {
 	const open = run(listedHydrology, { kind: "search", open: true }).workspace;
 	const labels = (now: Workspace): string[] => withClass(view(now), "palette").flatMap((each) => nodes(each, (item) => item.attrs["role"] === "option").map((item) => texts(only(withClass(item, "label")))));
-	assert.deepEqual(labels(open).slice(0, 4), ["Ask Hydrology", "Home", "New class", "New chat"]);
+	assert.deepEqual(labels(open).slice(0, 9), ["Ask Hydrology", "Home", "New class", "New chat", "Add files", "Ask", "Review", "Map", "Files"]);
 
 	const chatFound = run(open, { kind: "typed", query: "losing" }).workspace;
 	assert.deepEqual(labels(chatFound), [given.flagged.question, "Ask Hydrology: \u201closing\u201d"]);
@@ -2988,6 +3010,27 @@ test("new class (narrow window): opening a source, a file or another tab closes 
 		assert.equal(now.making, false, what);
 		assert.equal(view(now).attrs["data-panel"], "open", what);
 	}
+});
+
+test("rename from the chat's title (narrow window): the class list comes back with the field while a source is open, and opening a source or a file closes the field", () => {
+	const chat = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
+	const cite: Message = { kind: "open", reply: 0, citation: given.grounded.citations[0] ?? assert.fail("the answer cites nothing") };
+	const renaming = (now: Workspace): Workspace => run(now, { kind: "sidebar" }, { kind: "rename-start", target: chat }).workspace;
+	const reading = run(inConversation1(), cite).workspace;
+	const named = renaming(reading);
+	assert.deepEqual([view(reading).attrs["data-panel"], view(named).attrs["data-sidebar"], view(named).attrs["data-panel"]], ["open", "open", "closed"]);
+	assert.equal(withClass(view(named), "rename").length, 1);
+	assert.equal(view(run(named, { kind: "rename-cancel" }).workspace).attrs["data-panel"], "open", "the source is back once the field closes");
+
+	const file: Message = { kind: "open-file", id: "d-1c0a", page: 1 };
+	for (const opened of [run(named, cite).workspace, run(renaming(inConversation1()), file).workspace]) {
+		assert.equal(opened.renaming, undefined);
+		assert.equal(view(opened).attrs["data-panel"], "open");
+	}
+	const shelf: Message = { kind: "rename-start", target: { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" } };
+	const besideFile = run(inHydrology, file, shelf, file).workspace;
+	assert.ok(besideFile.renaming, "a file is renamed on the Files page, so its field stays");
+	assert.equal(view(besideFile).attrs["data-panel"], "open");
 });
 
 test("deleting a chat hides it at once, asks the library to delete only after the hold, and Undo before that deletes nothing (brief: Undo after every delete)", () => {
