@@ -24,6 +24,10 @@ pictures of pages and slides for the window.
 - **PDF passages are a few hundred words, with a short overlap.** A PDF page is cut into
   250-word passages that overlap by 40. The size is a starting value. The chunking strategy is tuned
   against the eval, not guessed, because it is the largest quality lever in retrieval.
+- **A big damaged PDF can still be opened.** When the index in a PDF is wrong, pypdf finds the pages by
+  reading the whole file, but only if the file is no bigger than the most it lets one stream hold.
+  That is 75 MB, or the tutor's own 16 MB while it reads a file. So the tutor raises it to the file's
+  size to open a PDF and count its pages, and goes back to 16 MB for each page's text.
 - **A slide's own text is one whole passage; its speaker notes are another.** This is vision line 4:
   a slide's picture carries no mark, so the cited text must be the whole slide, however long. The
   reader stores a slide's notes after its own text under a

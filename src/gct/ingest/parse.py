@@ -21,6 +21,7 @@ _PDF_STREAM_MAX_BYTES = 16 * 1024 * 1024
 _PDF_STREAM_LIMITS = (
     "maximum_declared_stream_length",
     "array_based_stream_maximum_output_length",
+    "ascii85_maximum_output_length",
     "brotli_maximum_output_length",
     "lzw_maximum_output_length",
     "run_length_maximum_output_length",
@@ -90,13 +91,26 @@ def _strip_nul(units: list[ParsedUnit]) -> list[ParsedUnit]:
     return cleaned
 
 
-def _parse_pdf(path: Path, read: Read) -> list[ParsedUnit]:
+@contextmanager
+def _stream_limits() -> Iterator[None]:
     current = get_configuration()
     limits = {
         name: min(getattr(current, name), _PDF_STREAM_MAX_BYTES) for name in _PDF_STREAM_LIMITS
     }
+    with apply_configuration(**limits):
+        yield
+
+
+@contextmanager
+def room_to_repair(file_size: int) -> Iterator[None]:
+    current = get_configuration().maximum_declared_stream_length
+    with apply_configuration(maximum_declared_stream_length=max(current, file_size)):
+        yield
+
+
+def _parse_pdf(path: Path, read: Read) -> list[ParsedUnit]:
     try:
-        with apply_configuration(**limits):
+        with _stream_limits(), room_to_repair(path.stat().st_size):
             return _read_pdf(path, read)
     except pypdf.errors.LimitReachedError as exc:
         raise ParseError(
@@ -126,7 +140,8 @@ def _read_pdf(path: Path, read: Read) -> list[ParsedUnit]:
     total = len(reader.pages)
     for i, page in enumerate(reader.pages, start=1):
         try:
-            text = page.extract_text() or ""
+            with _stream_limits():
+                text = page.extract_text() or ""
         except pypdf.errors.LimitReachedError:
             raise
         except Exception as exc:

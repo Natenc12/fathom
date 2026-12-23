@@ -7,6 +7,7 @@ case (ADR 0020).
 
 from __future__ import annotations
 
+import base64
 import dataclasses
 import re
 import struct
@@ -15,7 +16,7 @@ import zipfile
 import zlib
 
 import pytest
-from pypdf import PdfWriter, get_configuration
+from pypdf import PdfReader, PdfWriter, get_configuration
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 import gct.ingest.parse as parse_mod
@@ -706,6 +707,62 @@ def _pdf_with_compressed_page(path, decoded_size):
     return path
 
 
+def _unpack(path):
+    writer = PdfWriter(clone_from=path)
+    [page] = writer.pages
+    stream = DecodedStreamObject()
+    stream.set_data(page["/Contents"].get_data())
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+    return path
+
+
+def _repack_as_ascii85(path):
+    """ASCII85 only shrinks zero bytes, so the page ends with those in place of its spaces."""
+    writer = PdfWriter(clone_from=path)
+    [page] = writer.pages
+    data = page["/Contents"].get_data()
+    stream = DecodedStreamObject()
+    stream.set_data(base64.a85encode(data.rstrip(b" ").ljust(len(data), b"\0")) + b"~>")
+    stream[NameObject("/Filter")] = NameObject("/ASCII85Decode")
+    page[NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+    return path
+
+
+def _pack_page_list(path, decoded_size):
+    reader = PdfReader(path)
+    size, root = reader.trailer["/Size"], reader.trailer.raw_get("/Root").idnum
+    pages = reader.root_object.raw_get("/Pages").idnum
+    [page] = reader.pages
+    header = b"%d 0 " % pages
+    page_list = b"<</Type/Pages/Count 1/Kids[%d 0 R]>>" % page.indirect_reference.idnum
+    packed = zlib.compress((header + page_list).ljust(decoded_size))
+    data = path.read_bytes()
+    index = struct.pack(">BIBBIB", 2, size, 0, 1, len(data), 0)
+    data += (
+        b"%d 0 obj\n<</Type/ObjStm/N 1/First %d/Filter/FlateDecode/Length %d>>\n"
+        b"stream\n%s\nendstream\nendobj\n"
+    ) % (size, len(header), len(packed), packed)
+    index_at = len(data)
+    data += (
+        b"%d 0 obj\n<</Type/XRef/Size %d/Root %d 0 R/Prev %d/W[1 4 1]/Index[%d 1 %d 1]"
+        b"/Length %d>>\nstream\n%s\nendstream\nendobj\nstartxref\n%d\n%%%%EOF\n"
+    ) % (size + 1, size + 2, root, reader._startxref, pages, size, len(index), index, index_at)
+    path.write_bytes(data)
+    return path
+
+
+def _add_pictures(path, count, size):
+    writer = PdfWriter(clone_from=path)
+    for _ in range(count):
+        picture = DecodedStreamObject()
+        picture.set_data(bytes(size))
+        writer._add_object(picture)
+    writer.write(path)
+    return path
+
+
 def _add_parts(path, names):
     with zipfile.ZipFile(path, "a", zipfile.ZIP_DEFLATED) as archive:
         for name in names:
@@ -813,6 +870,68 @@ class TestPdfExpansionLimit:
 
     def test_stream_expanding_exactly_to_the_limit_parses(self, tmp_path):
         path = _pdf_with_compressed_page(tmp_path / "big.pdf", parse_mod._PDF_STREAM_MAX_BYTES)
+
+        [unit] = parse_file(path)
+
+        assert "Visible fact" in unit.text
+
+    def test_an_ascii85_stream_has_the_same_limit(self, tmp_path):
+        limit = parse_mod._PDF_STREAM_MAX_BYTES
+        big = _repack_as_ascii85(_pdf_with_compressed_page(tmp_path / "big.pdf", limit))
+        bomb = _repack_as_ascii85(_pdf_with_compressed_page(tmp_path / "bomb.pdf", limit + 1))
+
+        [unit] = parse_file(big)
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(bomb)
+
+        assert "Visible fact" in unit.text
+        assert exc_info.value.reason == "too_long"
+
+    def test_a_page_stored_uncompressed_has_the_same_limit(self, tmp_path):
+        limit = parse_mod._PDF_STREAM_MAX_BYTES
+        big = _unpack(_pdf_with_compressed_page(tmp_path / "big.pdf", limit))
+        bomb = _unpack(_pdf_with_compressed_page(tmp_path / "bomb.pdf", limit + 1))
+
+        [unit] = parse_file(big)
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(bomb)
+
+        assert "Visible fact" in unit.text
+        assert exc_info.value.reason == "too_long"
+
+    def test_a_packed_page_list_has_the_same_limit(self, tmp_path):
+        limit = parse_mod._PDF_STREAM_MAX_BYTES
+        big = _pack_page_list(_pdf_with_compressed_page(tmp_path / "big.pdf", 1000), limit)
+        bomb = _pack_page_list(_pdf_with_compressed_page(tmp_path / "bomb.pdf", 1000), limit + 1)
+
+        [unit] = parse_file(big)
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(bomb)
+
+        assert "Visible fact" in unit.text
+        assert exc_info.value.reason == "too_long"
+
+    @pytest.mark.parametrize(
+        ("found", "damaged"),
+        [(b"%PDF-", b"junk\n%PDF-"), (b"startxref\n", b"startxref\n9")],
+        ids=["junk before the file", "wrong place for the index"],
+    )
+    def test_a_damaged_pdf_bigger_than_the_limit_is_read(self, tmp_path, found, damaged):
+        limit = parse_mod._PDF_STREAM_MAX_BYTES
+        path = _pdf_with_compressed_page(tmp_path / "slides.pdf", 1000)
+        data = _add_pictures(path, count=2, size=limit // 2 + 1).read_bytes()
+        assert data.count(found) == 1
+        path.write_bytes(data.replace(found, damaged))
+
+        [unit] = parse_file(path)
+
+        assert "Visible fact" in unit.text
+
+    def test_a_stream_may_say_it_is_longer_than_its_file(self, tmp_path):
+        path = _unpack(_pdf_with_compressed_page(tmp_path / "page.pdf", 1000))
+        data = path.read_bytes()
+        assert data.count(b"/Length 1000") == 1
+        path.write_bytes(data.replace(b"/Length 1000", b"/Length 5000000"))
 
         [unit] = parse_file(path)
 

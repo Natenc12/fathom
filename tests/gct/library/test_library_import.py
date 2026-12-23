@@ -209,6 +209,19 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
     assert library.check() == []
 
 
+def test_a_damaged_pdf_bigger_than_the_stream_limit_imports(library, biology, files):
+    path = write_pdf(files / "Slides.pdf", ["Stomata open in light", None, "Guard cells swell"])
+    path.write_bytes(b"junk\n" + path.read_bytes())
+    assert path.stat().st_size > 1000
+
+    with parse.apply_configuration(maximum_declared_stream_length=1000):
+        result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.document.page_count == 3
+    assert library.check() == []
+
+
 def test_importing_the_same_file_twice_gives_one_document(library, biology, files):
     path = write_pdf(files / "Cells.pdf", ["Mitochondria make ATP"])
     first = import_file(library, biology, path)

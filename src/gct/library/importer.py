@@ -15,6 +15,7 @@ from pptx import Presentation
 from pypdf import PdfReader
 from pypdf.errors import DependencyError
 
+from gct.ingest import parse
 from gct.ingest.parse import ParsedUnit, ParseError, Read, parse_file
 from gct.library import pictures
 from gct.library.store import (
@@ -163,6 +164,7 @@ def _import(
     original = _read(path)
     with (
         _working_copy(name),
+        parse.room_to_repair(len(original)),
         tempfile.TemporaryDirectory(prefix="gct-import-", ignore_cleanup_errors=True) as folder,
     ):
         snapshot = Path(folder) / name
