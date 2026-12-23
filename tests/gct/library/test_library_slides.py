@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 import pytest
+from old_library import undo_version_13
 from pptx import Presentation
 from pptx.util import Inches
 
@@ -222,6 +223,7 @@ def old_id(class_id: str, sha256: str, page: int, ordinal: int, text: str) -> st
 
 def rewind(path: Path, version: int) -> None:
     """Make the library what version 9 or 10 saved for the same file: the old cut, no marks."""
+    undo_version_13(path)
     connection = sqlite3.connect(path, isolation_level=None)
     connection.execute("PRAGMA foreign_keys = ON")
     try:

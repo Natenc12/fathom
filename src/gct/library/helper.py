@@ -1044,12 +1044,13 @@ class Helper:
                     error=str(exc),
                 )
             try:
+                earlier = library.is_earlier_picture(passage.document_id, passage.page_or_slide)
                 picture = pictures.ensure_page(
                     library, passage.document_id, passage.filename, passage.page_or_slide
                 )
                 marks = library.marks_in_document(passage.document_id, passage_id)
             except Exception:
-                picture, marks = None, []
+                picture, marks, earlier = None, [], False
         start, end = _marked(page.text, passage)
         return _Reply(
             result={
@@ -1071,6 +1072,7 @@ class Helper:
                     "height": picture.height,
                     "data": base64.b64encode(picture.image).decode("ascii"),
                     "marks": [[box.x0, box.y0, box.x1, box.y1] for box in marks],
+                    "earlier": earlier,
                 },
             }
         )

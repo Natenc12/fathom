@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 12
+VERSION = 13
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (
@@ -217,6 +217,28 @@ MADE_UP_LABEL = (
     MADE_UP_CITES_NOTHING,
 )
 
+EARLIER_PICTURES = """
+    CREATE TABLE earlier_pictures (
+        document_id TEXT NOT NULL,
+        page_or_slide INTEGER NOT NULL,
+        PRIMARY KEY (document_id, page_or_slide),
+        FOREIGN KEY (document_id, page_or_slide)
+            REFERENCES page_pictures (document_id, page_or_slide) ON DELETE CASCADE
+    ) STRICT, WITHOUT ROWID
+    """
+
+REFRESH_OLD_FILES = (
+    "DROP TRIGGER passages_fts_insert",
+    "DROP TRIGGER passages_fts_delete",
+    "DROP TRIGGER passages_fts_update",
+    "DROP TABLE passages_fts",
+    """
+    DELETE FROM passage_vectors
+    WHERE passage_id IN (SELECT id FROM passages WHERE search_text <> text)
+    """,
+    EARLIER_PICTURES,
+)
+
 UPGRADES: Mapping[int, tuple[str, ...]] = {
     2: (PASSAGE_VECTORS,),
     3: CONVERSATIONS,
@@ -228,6 +250,7 @@ UPGRADES: Mapping[int, tuple[str, ...]] = {
     9: (MESSAGE_FILES,),
     10: SLIDE_PASSAGES,
     11: MADE_UP_LABEL,
+    12: REFRESH_OLD_FILES,
 }
 
 STATEMENTS = (
@@ -279,32 +302,6 @@ STATEMENTS = (
             ON DELETE CASCADE
     ) STRICT
     """,
-    """
-    CREATE VIRTUAL TABLE passages_fts USING fts5 (
-        search_text,
-        content = 'passages',
-        content_rowid = 'id',
-        tokenize = 'porter unicode61'
-    )
-    """,
-    """
-    CREATE TRIGGER passages_fts_insert AFTER INSERT ON passages BEGIN
-        INSERT INTO passages_fts (rowid, search_text) VALUES (new.id, new.search_text);
-    END
-    """,
-    """
-    CREATE TRIGGER passages_fts_delete AFTER DELETE ON passages BEGIN
-        INSERT INTO passages_fts (passages_fts, rowid, search_text)
-            VALUES ('delete', old.id, old.search_text);
-    END
-    """,
-    """
-    CREATE TRIGGER passages_fts_update AFTER UPDATE ON passages BEGIN
-        INSERT INTO passages_fts (passages_fts, rowid, search_text)
-            VALUES ('delete', old.id, old.search_text);
-        INSERT INTO passages_fts (rowid, search_text) VALUES (new.id, new.search_text);
-    END
-    """,
     PASSAGE_VECTORS,
     *CONVERSATIONS,
     UNDERSTOOD_AS,
@@ -316,4 +313,5 @@ STATEMENTS = (
     MESSAGE_FILES,
     *SLIDE_PASSAGES,
     MADE_UP_CITES_NOTHING,
+    EARLIER_PICTURES,
 )

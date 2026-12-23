@@ -28,6 +28,7 @@ import gct.ingest.parse as parse
 from gct.ingest.pictures import count_with_pictures
 from gct.library import Imported, Library, RefusalReason, Refused, import_file
 from gct.library.importer import MAX_FILE_BYTES, MAX_PDF_PAGES, MAX_SLIDES
+from gct.search import keyword
 
 OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
@@ -187,13 +188,8 @@ def cut_in_half(path: Path) -> Path:
     return path
 
 
-def search(raw_connection: sqlite3.Connection, word: str) -> list[str]:
-    rows = raw_connection.execute(
-        "SELECT passages.stable_id FROM passages_fts "
-        "JOIN passages ON passages.id = passages_fts.rowid WHERE passages_fts MATCH ?",
-        (word,),
-    )
-    return [row[0] for row in rows]
+def search(library: Library, class_id: str, word: str) -> list[str]:
+    return [found.chunk_id for found in keyword.search(library, class_id, word)]
 
 
 @pytest.fixture
@@ -227,10 +223,10 @@ def test_a_pdf_keeps_its_real_page_numbers_across_blank_pages(
     pages = library.document_pages(biology, document.id)
     assert [page.page_or_slide for page in pages] == [1, 2, 3, 4, 5]
     assert [bool(page.text.strip()) for page in pages] == [False, True, False, True, False]
-    (hit,) = search(raw_connection, "mitochondria")
+    (hit,) = search(library, biology, "mitochondria")
     cited = library.passage(biology, hit)
     assert (cited.filename, cited.page_or_slide) == ("Cells.pdf", 4)
-    (hit,) = search(raw_connection, "chloroplasts")
+    (hit,) = search(library, biology, "chloroplasts")
     assert library.passage(biology, hit).page_or_slide == 2
     stored = raw_connection.execute(
         "SELECT original FROM documents WHERE id = ?", (document.id,)
@@ -239,9 +235,7 @@ def test_a_pdf_keeps_its_real_page_numbers_across_blank_pages(
     assert library.check() == []
 
 
-def test_a_pptx_keeps_its_real_slide_numbers_across_blank_slides(
-    library, biology, files, raw_connection
-):
+def test_a_pptx_keeps_its_real_slide_numbers_across_blank_slides(library, biology, files):
     path = write_pptx(
         files / "Week 3.pptx",
         ["Osmosis moves water", None, None, "Diffusion moves solutes", None, None],
@@ -254,26 +248,24 @@ def test_a_pptx_keeps_its_real_slide_numbers_across_blank_slides(
     assert result.message == "Imported Week 3.pptx (6 slides)."
     assert result.document.page_count == 6
     for word, slide in (("osmosis", 1), ("turgor", 3), ("solutes", 4)):
-        (hit,) = search(raw_connection, word)
+        (hit,) = search(library, biology, word)
         cited = library.passage(biology, hit)
         assert (cited.filename, cited.page_or_slide) == ("Week 3.pptx", slide)
     assert len(library.document_pages(biology, result.document.id)) == 6
     assert library.check() == []
 
 
-def test_a_word_after_a_line_break_in_a_slide_is_found(library, biology, files, raw_connection):
+def test_a_word_after_a_line_break_in_a_slide_is_found(library, biology, files):
     path = write_pptx(files / "Week 1.pptx", ["Introduction to\vHydrology"])
 
     assert isinstance(import_file(library, biology, path), Imported)
 
-    (hit,) = search(raw_connection, "hydrology")
+    (hit,) = search(library, biology, "hydrology")
     assert library.passage(biology, hit).text == "Introduction to Hydrology"
 
 
 @pytest.mark.parametrize("algorithm", ["RC4-128", "AES-128", "AES-256"])
-def test_a_reading_with_copy_or_print_restrictions_imports(
-    library, biology, files, raw_connection, algorithm
-):
+def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, files, algorithm):
     path = write_restricted_pdf(
         files / "Reading.pdf", ["Stomata open in light", None, "Guard cells swell"], algorithm
     )
@@ -284,7 +276,7 @@ def test_a_reading_with_copy_or_print_restrictions_imports(
     assert isinstance(result, Imported)
     assert result.document.page_count == 3
     for word, page in (("stomata", 1), ("guard", 3)):
-        (hit,) = search(raw_connection, word)
+        (hit,) = search(library, biology, word)
         assert library.passage(biology, hit).page_or_slide == page
     assert [unit.page_or_slide for unit in parse.parse_file(path)] == [1, 3]
     assert library.check() == []

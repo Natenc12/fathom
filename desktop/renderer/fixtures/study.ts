@@ -242,6 +242,11 @@ export const slide7Pictured: SourceView = {
 	picture: { src: tinyWebp, width: 1000, height: 750, marks: [] },
 };
 
+export const slide7DrawnEarlier: SourceView = {
+	...slide7Source,
+	picture: { src: "data:image/webp;base64,EARLIER", width: 1000, height: 750, marks: [], earlier: true },
+};
+
 export const page9Missing: SourceView = {
 	shown: "missing",
 	className: hydrology,

@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from old_library import undo_version_13
 from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
@@ -353,6 +354,7 @@ def test_an_unknown_mode_is_refused_not_treated_as_a_plain_answer(call):
 
 
 def test_a_library_made_before_examples_upgrades_and_then_saves_one(library_path: Path):
+    undo_version_13(library_path)
     connection = sqlite3.connect(library_path, isolation_level=None)
     connection.execute("DROP TRIGGER made_up_cites_nothing")
     for table in (
@@ -623,6 +625,7 @@ def _version_10_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
                 )
             ):
                 old.save_exchange(hydrology.id, exchange, conversation=1 if number else None)
+    undo_version_13(path)
 
 
 def _saved(

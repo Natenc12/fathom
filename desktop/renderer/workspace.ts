@@ -643,7 +643,10 @@ export function unfinished(now: Workspace): boolean {
 function peeksFor(now: Workspace, className: string, replies: ({ citations: Citation[] } | undefined)[]): Request[] {
 	const wanted = new Set(replies.flatMap((reply) => reply?.citations ?? []).map((citation) => citation.passageId));
 	return [...wanted]
-		.filter((passageId) => (now.peeks[peekKey(className, passageId)]?.picture ?? null) === null)
+		.filter((passageId) => {
+			const picture = now.peeks[peekKey(className, passageId)]?.picture ?? null;
+			return picture === null || picture.earlier === true;
+		})
 		.map((passageId) => ({ call: "peekSource", className, passageId }));
 }
 
@@ -705,9 +708,9 @@ function peeked(now: Workspace, view: SourceView): Workspace {
 function opened(now: Workspace, view: SourceView): Workspace {
 	const { reading } = now;
 	const current =
-		view.shown === "problem" ||
-		view.shown === "stopped" ||
-		(view.className === reading?.className && view.passageId === reading.citation.passageId);
+		view.shown === "problem" || view.shown === "stopped"
+			? reading?.source?.shown !== "source"
+			: view.className === reading?.className && view.passageId === reading.citation.passageId;
 	return reading !== undefined && current ? { ...now, reading: { ...reading, source: view } } : now;
 }
 
@@ -1455,7 +1458,7 @@ function reader(now: Workspace, className: string, reply: number, citation: Cita
 	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, opened: undefined };
 	return {
 		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
-		requests: source === undefined ? [{ call: "openSource", className, passageId: citation.passageId }] : [],
+		requests: source === undefined || source.picture?.earlier === true ? [{ call: "openSource", className, passageId: citation.passageId }] : [],
 	};
 }
 

@@ -1052,13 +1052,17 @@ test("an opened source carries its page picture and the boxes marking the passag
 	const notWebp = calls.openSource("Hydrology", baseFlowPassage);
 	const notBase64 = calls.openSource("Hydrology", baseFlowPassage);
 	const markOutside = calls.openSource("Hydrology", baseFlowPassage);
+	const drawnEarlier = calls.openSource("Hydrology", baseFlowPassage);
 	helper.answer(0, true, { ...page, picture });
 	helper.answer(1, true, { ...page, picture: { ...picture, mime: "text/html" } });
 	helper.answer(2, true, { ...page, picture: { ...picture, data: 'x" onerror="alert(1)' } });
 	helper.answer(3, true, { ...page, picture: { ...picture, marks: [[0.1, 0.2, 1.4, 0.25]] } });
+	helper.answer(4, true, { ...page, picture: { ...picture, earlier: true } });
 
 	const shown = await good;
 	assert.equal(shown.shown, "source");
+	const earlier = await drawnEarlier;
+	assert.deepEqual(earlier, { ...shown, picture: { ...shown.picture, earlier: true } });
 	assert.deepEqual(shown.picture, {
 		src: "data:image/webp;base64,UklGRhoAAABXRUJQ",
 		width: 1000,

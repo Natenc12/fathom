@@ -46,15 +46,25 @@ shape.
   practice stays in the library file, so every copy keeps it. Version 12 rebuilt the saved answers
   to allow the label and relabelled each saved practice problem; nothing else in them changed.
   (Issue #417.)
-- **Versions 2 to 11 upgrade; version 1 is refused.** The upgrade chain is listed in one place, and
-  a new version needs a new step, an entry and a test. A step is SQL statements; the step to version
-  11 also runs one Python step in the same transaction, which cuts every slide deck again.
+- **Versions 2 to 12 upgrade; version 1 is refused.** The upgrade chain is listed in one place, and
+  a new version needs a new step, an entry and a test. A step is SQL statements; the steps to
+  versions 11 and 13 also run one Python step each in the same transaction, which goes through the
+  slide decks.
 - **Version 11 cuts decks again and deletes nothing.** Each slide is cut again from the text stored
   when it was read, so no file is opened and the stored text never changes. A passage that comes out
   the same stays as it is, with its id and its search-by-meaning vector. A changed slide gets new
   passages, stored after its old ones whatever their position in the id, and its old passages stay,
   marked earlier, so a saved citation or review card that points at one still opens it with the same
   words marked.
+- **Version 13 gives old files the fixes new files get.** Slides are drawn better than they used to
+  be, so every slide deck is put back in line to be drawn in the background, a few slides at a time.
+  Its old pictures are listed as earlier ones and stay until the new one of the same slide is saved,
+  and a slide that cannot be drawn again keeps its old one. A deck leaves that list when its drawing
+  ends, whether or not every slide could be drawn. PDF pages are not drawn again. The vectors of
+  passages whose text holds joined letters or other forms that search now reads as plain ones are
+  removed, so the next question in the class prepares those passages again. The keyword index that
+  no search read, `passages_fts`, is dropped. The space it took is reused by new files; the library
+  file does not get smaller.
 - **One definition of current.** Passages marked earlier are left out of both search rankings, of
   preparing search by meaning, of picking passages for review questions and of the course map. That
   rule is written once, in the schema module, and every one of those reads uses it. Review also
@@ -77,4 +87,5 @@ shape.
   `tests/gct/library/test_library_classes.py`, `tests/gct/library/test_library_documents.py`,
   `tests/gct/library/test_library_document_failures.py`, `tests/gct/library/test_library_organise.py`,
   `tests/gct/library/test_library_slides.py`,
-  `tests/gct/library/test_library_examples.py` (the made-up label and its upgrade).
+  `tests/gct/library/test_library_examples.py` (the made-up label and its upgrade),
+  `tests/gct/library/test_library_refresh.py` (the upgrade to version 13).

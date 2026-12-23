@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from old_library import undo_version_13
 from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches
@@ -1641,6 +1642,7 @@ def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_
     result(helper.request("ask", **HYDROLOGY, question="What is base flow?", conversation=None)[1])
     helper.close()
     path = tmp_path / "helper.sqlite3"
+    undo_version_13(path)
     connection = sqlite3.connect(path)
     connection.execute("DROP TRIGGER made_up_cites_nothing")
     connection.execute("DROP TABLE message_files")

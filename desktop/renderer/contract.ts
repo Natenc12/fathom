@@ -173,6 +173,7 @@ export interface SourcePicture {
 	width: number;
 	height: number;
 	marks: PictureMark[];
+	earlier?: true;
 }
 
 export type PictureView = { shown: "picture"; picture: SourcePicture } | Trouble;

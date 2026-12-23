@@ -52,6 +52,12 @@ it needs and draws what comes back.
   calls the picture "The slide these notes belong to" and says its picture carries no mark because
   notes are not on the slide. Slide text keeps "A slide is one passage", and a passage from before
   the library update, which the helper names no part, reads as it did (vision line 4, ruling 5).
+- **A slide waiting to be drawn again is asked for again.** The window keeps each source it has
+  fetched, so that source opens at once the next time. While a library update still has slides to
+  draw again, the helper marks such a slide's picture `earlier`. The window shows it, and asks for
+  the source again when it is next opened, so the new picture shows once it is drawn. If that asking
+  meets trouble, the slide on screen stays. Once its deck is finished no slide is marked, so one that
+  could not be drawn again is not asked for any more.
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
 - **Only a citation becomes a source button.** The helper numbers an answer's citations, so `[S1]`

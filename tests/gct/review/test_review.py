@@ -4,6 +4,7 @@ import sqlite3
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from old_library import undo_version_13
 
 from gct.library import (
     Library,
@@ -324,6 +325,7 @@ def test_a_version_6_library_gains_review_and_keeps_its_classes(
         before_review.setattr(schema, "UPGRADES", {})
         with Library(path) as old:
             old.create_class("Hydrology")
+    undo_version_13(path)
 
     with Library(path) as upgraded:
         assert upgraded.upgraded is not None

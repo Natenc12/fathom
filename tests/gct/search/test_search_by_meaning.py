@@ -16,6 +16,7 @@ import numpy as np
 import numpy.typing as npt
 import onnxruntime
 import pytest
+from old_library import undo_version_13
 from onnxruntime.capi.onnxruntime_pybind11_state import Fail
 from reportlab.pdfgen import canvas
 
@@ -418,6 +419,7 @@ def test_needs_the_model_a_library_from_before_282_is_searchable_by_meaning_afte
         )
         with Library(path) as old:
             history = course_class(old, "his-140")
+    undo_version_13(path)
     connection = sqlite3.connect(path)
     try:
         connection.execute("DROP TABLE document_added")

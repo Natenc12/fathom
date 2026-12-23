@@ -27,6 +27,7 @@ from gct.library import (
     UnknownDocumentError,
     UnknownPassageError,
 )
+from gct.search.keyword import search
 
 ORIGINAL = b"%PDF-1.7 hydrology lecture"
 
@@ -63,17 +64,8 @@ def _passage_ids(connection: sqlite3.Connection, document_id: str) -> list[str]:
 
 
 def _rows(connection: sqlite3.Connection) -> dict[str, int]:
-    tables = ("documents", "pages", "passages", "passages_fts_docsize")
+    tables = ("documents", "pages", "passages")
     return {t: connection.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in tables}
-
-
-def _search(connection: sqlite3.Connection, word: str) -> list[int]:
-    return [
-        row[0]
-        for row in connection.execute(
-            "SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?", (word,)
-        )
-    ]
 
 
 @pytest.fixture
@@ -106,7 +98,7 @@ def test_a_saved_document_is_there_after_reopening(library: Library, hydrology, 
             "lecture-01.pdf",
             3,
         )
-        assert _search(reopened._connection, "groundwater") != []
+        assert search(reopened, hydrology, "groundwater") != []
         assert reopened.check() == []
 
 
@@ -207,8 +199,8 @@ def test_deleting_a_document_removes_it_from_search_and_citations(library: Libra
     library.delete_document(hydrology, deleted.id)
 
     assert library.list_documents(hydrology) == [kept]
-    assert _search(library._connection, "groundwater") == []
-    assert _search(library._connection, "wetlands") != []
+    assert search(library, hydrology, "groundwater") == []
+    assert search(library, hydrology, "wetlands") != []
     for passage_id in deleted_ids:
         with pytest.raises(UnknownPassageError):
             library.passage(hydrology, passage_id)

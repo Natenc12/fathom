@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from old_library import undo_version_13
 from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
@@ -534,6 +535,7 @@ def _without_added_dates(path: Path) -> None:
         connection.commit()
     finally:
         connection.close()
+    undo_version_13(path)
 
 
 def _version_3_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

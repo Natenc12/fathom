@@ -157,29 +157,30 @@ def test_a_write_on_a_full_disk_says_so(library: Library):
     library.create_class("Hydrology")
 
 
-def test_a_delete_the_search_index_has_lost_track_of_says_the_library_is_damaged(
-    library: Library, raw_connection: sqlite3.Connection, add_document
+def test_a_delete_that_meets_damaged_bytes_says_the_library_is_damaged(
+    library: Library, library_path: Path, add_document, damage
 ):
     hydrology = library.create_class("Hydrology")
     add_document(hydrology.id, ["Rivers carry water."])
-    raw_connection.execute("INSERT INTO passages_fts (passages_fts) VALUES ('delete-all')")
+    library.close()
+    damage(library_path, "passages")
 
-    with pytest.raises(LibraryError, match=f"was not saved: {DAMAGED}"):
-        library.delete_class(hydrology.id)
+    with Library(library_path) as damaged:
+        with pytest.raises(LibraryError, match=f"was not saved: {DAMAGED}"):
+            damaged.delete_class(hydrology.id)
 
-    assert _names(library) == ["Hydrology"]
+        assert _names(damaged) == ["Hydrology"]
 
 
-def test_check_on_a_read_only_library_says_it_could_not_run(read_only: Path):
+def test_check_runs_on_a_read_only_library(read_only: Path):
     with Library(read_only) as library:
-        with pytest.raises(LibraryError, match=f"could not run: {READ_ONLY}"):
-            library.check()
+        assert library.check() == []
 
 
-def test_check_while_another_window_is_writing_says_it_could_not_run(
+def test_check_while_another_window_is_saving_says_it_could_not_run(
     impatient: Library, other_window: sqlite3.Connection
 ):
-    other_window.execute("BEGIN IMMEDIATE")
+    other_window.execute("BEGIN EXCLUSIVE")
     other_window.execute("INSERT INTO classes (id, name) VALUES ('b', 'B')")
 
     with pytest.raises(LibraryError, match=f"could not run: {LOCKED}"):

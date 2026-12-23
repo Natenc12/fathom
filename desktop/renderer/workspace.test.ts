@@ -1329,6 +1329,43 @@ test("a page that came without its picture is asked for again when it is opened 
 	assert.deepEqual(ahead(drawn), [given.slide7.passageId]);
 });
 
+test("a slide shown as an earlier version drew it is asked for again when it is opened or cited again, until the picture drawn since arrives", () => {
+	const lookup: Request = { call: "openSource", className: given.hydrology, passageId: given.slide7.passageId };
+	const ahead = (start: Workspace): string[] => run(start, { kind: "asked", view: given.answered(given.grounded) }).requests.flatMap((each) => (each.call === "peekSource" ? [each.passageId] : []));
+	const answered = run(afterAnswers(given.grounded), { kind: "peeked", view: given.slide7DrawnEarlier }).workspace;
+	const cite = clicked(only(cites(view(answered)).filter((each) => texts(each) === "2")));
+
+	const early = run(answered, cite);
+	assert.deepEqual(early.requests, [lookup]);
+	const shown = only(withClass(view(early.workspace), "page-picture"));
+	assert.equal(only(nodes(shown, (each) => each.tag === "img")).attrs["src"], "data:image/webp;base64,EARLIER");
+	assert.deepEqual(ahead(early.workspace), [given.notesPage3.passageId, given.slide7.passageId]);
+
+	const since = run(early.workspace, { kind: "source", view: given.slide7Pictured }).workspace;
+	assert.deepEqual(since.reading?.source, given.slide7Pictured);
+	const again = run(since, { kind: "back" }, cite);
+	assert.deepEqual(again.requests, []);
+	assert.deepEqual(again.workspace.reading?.source, given.slide7Pictured);
+	assert.deepEqual(ahead(again.workspace), [given.notesPage3.passageId]);
+});
+
+test("a slide already on screen stays when asking for its new picture meets trouble, and is asked for again the next time it is opened", () => {
+	const answered = afterAnswers(given.grounded);
+	const early = run(answered, { kind: "peeked", view: given.slide7DrawnEarlier }).workspace;
+	const cite = clicked(only(cites(view(answered)).filter((each) => texts(each) === "2")));
+	for (const trouble of [
+		{ shown: "problem", message: "Another window is using the library; close it and try again." },
+		{ shown: "stopped", message: "The tutor lost touch with your library. Quit the app and open it again." },
+	] as const) {
+		const kept = run(early, cite, { kind: "source", view: trouble }).workspace;
+		assert.deepEqual(kept.reading?.source, given.slide7DrawnEarlier);
+		assert.deepEqual(run(kept, { kind: "back" }, cite).requests, [{ call: "openSource", className: given.hydrology, passageId: given.slide7.passageId }]);
+
+		const nothingYet = run(answered, cite, { kind: "source", view: trouble }).workspace;
+		assert.deepEqual(nothingYet.reading?.source, trouble);
+	}
+});
+
 test("exact evidence: a source that arrives for a citation no longer open is not shown", () => {
 	const answered = afterAnswers(given.grounded);
 	const [first, second] = cites(view(answered));
