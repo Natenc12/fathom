@@ -1820,11 +1820,19 @@ function pictureOf(reading: NonNullable<Workspace["reading"]>, source: Extract<S
 	return h("div", { class: "picture-wait", role: "status", style: size }, shown ?? `Drawing ${source.unit} ${String(page)}…`);
 }
 
+function sameNameNow(now: Workspace, className: string, citation: Citation): ShownFile | undefined {
+	const [file, ...others] = classNamed(now).flatMap((name) => filesOf(now, name)).filter((each) => each.filename === citation.file);
+	return file !== undefined && others.length === 0 && filesOf(now, className).includes(file) && citation.pageOrSlide <= file.pageCount ? file : undefined;
+}
+
 function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, source: SourceView): Node {
 	const { className, citation } = reading;
 	if (source.shown === "missing") {
 		const cited = `Cited from ${citation.file}, ${where(citation)}.`;
-		return h("div", { class: "missing" }, h("p", {}, source.message), h("p", { class: "muted" }, cited));
+		const file = sameNameNow(now, className, citation);
+		const words = file === undefined ? source.message : `Fathom no longer has the copy of ${citation.file} this came from. The one in this class now may be different.`;
+		const page = citation.pageOrSlide;
+		return h("div", { class: "missing" }, h("p", {}, words), h("p", { class: "muted" }, cited), file !== undefined && press(`Open ${citation.unit} ${String(page)}`, { kind: "open-file", id: file.id, page }, { class: "quiet-button" }));
 	}
 	if (source.shown !== "source") {
 		return status("trouble", source.message);

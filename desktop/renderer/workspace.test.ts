@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ConversationSummary, ConversationsView, GuideHint, ImportProgress, ReviewCard, SavedReply } from "./contract.ts";
+import type { ConversationSummary, ConversationsView, GuideHint, ImportProgress, ReviewCard, SavedReply, ShownFile } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -1220,8 +1220,80 @@ test("return to the conversation: going back closes the source and keeps the cla
 	assert.deepEqual(followUp.requests, [{ call: "ask", className: "Hydrology", question: "Where does it come from?", conversation: 4 }]);
 });
 
-test("missing source: a citation whose passage is gone says so and still names the file and page it was cited from", () => {
+function holding(start: Workspace, held: Record<string, ShownFile[]>): Workspace {
+	const classes = [given.hydrology, given.cellBiology].map((name) => ({ name, pagesCited: 0, files: held[name] ?? [] }));
+	return run(start, { kind: "classes", view: { shown: "classes", classes } }).workspace;
+}
+
+const notesNow: ShownFile = { id: "d-new", filename: "watershed-notes.pdf", length: "12 pages", unit: "page", pageCount: 12, addedAt: null, firstPage: "Watershed notes" };
+
+test("missing source: when the class has one file of the cited name and page, the panel says the cited copy is gone and its button opens that page in Files", () => {
+	const answered = holding(afterAnswers(given.partial), { [given.hydrology]: [notesNow] });
+	const opened = run(answered, clicked(only(cites(view(answered)))), { kind: "source", view: given.page9Missing }).workspace;
+	const panel = only(withClass(view(opened), "source-panel"));
+	assert.match(texts(panel), /Fathom no longer has the copy of watershed-notes\.pdf this came from\. The one in this class now may be different\.Cited from watershed-notes\.pdf, page 9\./);
+	assert.doesNotMatch(texts(panel), /no longer in Hydrology/);
+
+	const shown = run(opened, clicked(button(panel, "Open page 9")));
+	assert.deepEqual(shown.requests, [{ call: "readPage", className: given.hydrology, fileId: "d-new", page: 9 }]);
+	const text = "Base flow by hydrograph separation";
+	const paged = run(shown.workspace, { kind: "paged", view: { shown: "page", className: given.hydrology, id: "d-new", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 9, pageCount: 12, text } }).workspace;
+	assert.equal(paged.tab, "files");
+	assert.match(texts(labelled(view(paged), "File")), /watershed-notes\.pdf.*Page 9 of 12.*Base flow by hydrograph separation/);
+
+	const back = run(paged, { kind: "tab", tab: "ask" }).workspace;
+	button(only(withClass(view(back), "source-panel")), "Open page 9");
+
+	const heard = run(listening(opened), clicked(button(panel, "Open page 9")));
+	assert.deepEqual(heard.requests, [...shown.requests, { call: "stopListening" }]);
+	assert.equal(heard.workspace.voice, undefined);
+});
+
+test("missing source: the library's own words stay, with no button, when no file fits for certain", () => {
+	const twin = { ...notesNow, id: "d-twin" };
 	const answered = afterAnswers(given.partial);
+	const missing = run(answered, clicked(only(cites(view(answered)))), { kind: "source", view: given.page9Missing }).workspace;
+	const target = { kind: "file", className: given.hydrology, id: "d-new", filename: "watershed-notes.pdf" } as const;
+	const unsure: Record<string, Workspace> = {
+		"the file is not there": holding(missing, { [given.hydrology]: [{ ...notesNow, filename: "other-notes.pdf" }] }),
+		"the new version is shorter": holding(missing, { [given.hydrology]: [{ ...notesNow, pageCount: 8 }] }),
+		"two files here have the name": holding(missing, { [given.hydrology]: [notesNow, twin] }),
+		"the file is in another class, where the chat may have come from": holding(missing, { [given.cellBiology]: [twin] }),
+		"another class has a file of the name too": holding(missing, { [given.hydrology]: [notesNow], [given.cellBiology]: [twin] }),
+		"the file is being deleted": run(holding(missing, { [given.hydrology]: [notesNow] }), { kind: "remove", target }).workspace,
+	};
+	for (const [because, now] of Object.entries(unsure)) {
+		const panel = only(withClass(view(now), "source-panel"));
+		assert.match(texts(panel), /This passage is no longer in Hydrology\..*Cited from watershed-notes\.pdf, page 9\./, because);
+		assert.deepEqual(withClass(panel, "quiet-button"), [], because);
+	}
+});
+
+test("missing source: once files are added, only a passage that was gone is asked for again, so the same file added back opens where it was cited", () => {
+	const answered = holding(run(afterAnswers(given.partial), { kind: "peeked", view: given.page9Missing }).workspace, {});
+	const cite = clicked(only(cites(view(answered))));
+	const lookup: Request = { call: "openSource", className: given.hydrology, passageId: given.notesPage9.passageId };
+	const adding: Message[] = [{ kind: "tab", tab: "files" }, { kind: "add" }, { kind: "chose", paths: ["/a/watershed-notes.pdf"] }, { kind: "imported", view: given.mixedImportDone }];
+
+	const leftOpen = run(answered, cite, { kind: "source", view: given.page9Missing }).workspace;
+	const added = run(leftOpen, ...adding);
+	assert.deepEqual(added.requests.filter((each) => each.call === "openSource"), [lookup]);
+	const listedAgain = run(holding(added.workspace, { [given.hydrology]: [notesNow] }), { kind: "tab", tab: "ask" }).workspace;
+	assert.match(texts(only(withClass(view(listedAgain), "source-panel"))), /Opening page 9…/);
+
+	const closed = holding(run(answered, ...adding).workspace, { [given.hydrology]: [notesNow] });
+	assert.deepEqual(run(closed, cite).requests, [lookup]);
+
+	const grounded = run(afterAnswers(given.grounded), { kind: "peeked", view: given.page3 }).workspace;
+	const found = clicked(only(cites(view(grounded)).filter((each) => texts(each) === "1")));
+	const kept = run(grounded, found, ...adding);
+	assert.deepEqual(kept.requests.filter((each) => each.call === "openSource"), []);
+	assert.deepEqual(kept.workspace.reading?.source, given.page3);
+	assert.deepEqual(run(kept.workspace, found).requests, []);
+});
+
+test("missing source: a citation whose passage is gone says so and still names the file and page it was cited from", () => {
+	const answered = holding(afterAnswers(given.partial), {});
 	const opened = run(answered, clicked(only(cites(view(answered)))), { kind: "source", view: given.page9Missing }).workspace;
 	const shown = texts(only(withClass(view(opened), "source-panel")));
 	assert.match(shown, /This passage is no longer in Hydrology\./);

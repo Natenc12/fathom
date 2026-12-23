@@ -1459,6 +1459,15 @@ function reader(now: Workspace, className: string, reply: number, citation: Cita
 	};
 }
 
+function missingAgain(now: Workspace): Step {
+	const { reading } = now;
+	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([, view]: [string, SourceView]) => view.shown !== "missing"));
+	if (reading?.source?.shown !== "missing") {
+		return { workspace: { ...now, peeks } };
+	}
+	return { workspace: { ...now, peeks, reading: { ...reading, source: undefined } }, requests: [{ call: "openSource", className: reading.className, passageId: reading.citation.passageId }] };
+}
+
 export const signedInNotice = "Signed in to Claude. Fathom is ready to answer.";
 
 export function signingIn(now: Workspace): boolean {
@@ -2000,7 +2009,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (importing === undefined) {
 				return { workspace: now };
 			}
-			const listed: Step = { workspace: { ...now, stopping: false, importing: { ...importing, result: message.view } }, requests: [{ call: "listClasses" }] };
+			const again = missingAgain(now);
+			const listed: Step = { workspace: { ...again.workspace, stopping: false, importing: { ...importing, result: message.view } }, requests: [{ call: "listClasses" }, ...(again.requests ?? [])] };
 			return now.maps[importing.className] === undefined ? listed : together(listed, mapping(listed.workspace, importing.className));
 		}
 		case "stage":
@@ -2226,6 +2236,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			const file = filesOf(now, chosen).find((each) => each.id === message.id);
 			if (file === undefined) {
 				return { workspace: now };
+			}
+			if (now.tab !== "files") {
+				return apply(apply(now, { kind: "tab", tab: "files" }).workspace, message);
 			}
 			const page = Math.max(1, Math.min(message.page, file.pageCount));
 			return {
