@@ -69,6 +69,14 @@ function classRow(node: Node, name: string): Node {
 	return only(withClass(node, "class-toggle").filter((each) => texts(only(withClass(each, "label"))) === name));
 }
 
+function arrow(node: Node, name: string): Node {
+	return only(withClass(node, "class-fold").filter((each) => each.attrs["aria-label"]?.endsWith(` chats in ${name}`)));
+}
+
+function chatsInReach(now: Workspace): string[] {
+	return withClass(view(now), "chat-item").filter((each) => each.attrs["inert"] === undefined).map(texts);
+}
+
 function pick(now: Workspace, name: string): { workspace: Workspace; requests: Request[] } {
 	return run(now, clicked(classRow(view(now), name)));
 }
@@ -141,27 +149,80 @@ function inConversation1(): Workspace {
 	return run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: given.hydrologyConversation1 }).workspace;
 }
 
-test("sidebar (brief): classes are folding rows, only the open class shows its chats, and nothing in the window is a status line while the library is healthy", () => {
+test("sidebar (brief, approved design): the arrow after a class's name shows and hides its chats, only a class with chats has one, and nothing in the window is a status line while the library is healthy", () => {
 	const before = view(loaded);
 	assert.deepEqual(withClass(before, "class-toggle").map(texts), ["Hydrology", "Medieval Trade", "Cell Biology"]);
-	assert.deepEqual(withClass(before, "class-toggle").map((each) => each.attrs["aria-expanded"]), ["false", "false", "false"]);
+	assert.deepEqual(withClass(before, "class-fold"), []);
 	assert.deepEqual(nodes(before, (each) => each.attrs["role"] === "status" || each.attrs["role"] === "alert"), []);
 
 	const shown = view(listedHydrology);
-	assert.equal(classRow(shown, "Hydrology").attrs["aria-expanded"], "true");
-	assert.equal(classRow(shown, "Cell Biology").attrs["aria-expanded"], "false");
+	assert.deepEqual(withClass(shown, "class-fold").map((each) => [each.attrs["aria-label"], each.attrs["aria-expanded"]]), [["Hide chats in Hydrology", "true"]]);
 	assert.deepEqual(withClass(shown, "chat-row").map(texts), [given.flagged.question, given.twoParagraphs.question, given.grounded.question]);
+	const names = withClass(only(withClass(shown, "tree")), "label");
+	assert.deepEqual(names.map((each) => each.attrs["title"]), names.map(texts), "a name that is cut off does not show whole on hover");
+	assert.deepEqual(nodes(shown, (each) => each.tag === "button").flatMap((each) => each.children.flatMap((child) => nodes(child, ({ tag }) => tag === "button"))), [], "a button lies inside a button");
 
-	const folded = run(listedHydrology, clicked(classRow(shown, "Hydrology"))).workspace;
-	assert.equal(classRow(view(folded), "Hydrology").attrs["aria-expanded"], "false");
-	assert.equal(folded.chosen, "Hydrology");
-	const reopened = run(folded, clicked(classRow(view(folded), "Hydrology")));
-	assert.equal(classRow(view(reopened.workspace), "Hydrology").attrs["aria-expanded"], "true");
+	const folded = run(listedHydrology, clicked(arrow(shown, "Hydrology"))).workspace;
+	assert.deepEqual([arrow(view(folded), "Hydrology").attrs["aria-label"], arrow(view(folded), "Hydrology").attrs["aria-expanded"]], ["Show chats in Hydrology", "false"]);
+	const reopened = run(folded, clicked(arrow(view(folded), "Hydrology"))).workspace;
+	assert.equal(arrow(view(reopened), "Hydrology").attrs["aria-expanded"], "true");
 });
 
 test("sidebar: a folded class's chats are out of the keyboard's reach, and an open class's are not", () => {
-	const shown = withClass(view(listedHydrology), "class");
-	assert.deepEqual(shown.map((each) => [each.attrs["data-open"], only(withClass(each, "fold")).attrs["inert"]]), [["true", undefined], ["false", ""], ["false", ""]]);
+	const both = listed(run(listedHydrology, { kind: "launch" }).workspace, given.cellBiology, 3, { shown: "conversations", className: given.cellBiology, conversations: summaries(given.hydrologyConversations) });
+	const reach = (now: Workspace): unknown[] => withClass(view(now), "class").map((each) => [each.attrs["data-open"], withClass(each, "chat-item").map((item) => item.attrs["inert"])]);
+	assert.deepEqual(reach(both), [["true", [undefined, undefined, undefined]], ["false", []], ["false", ["", "", ""]]]);
+	const swapped = run(both, clicked(arrow(view(both), "Hydrology")), clicked(arrow(view(both), given.cellBiology))).workspace;
+	assert.deepEqual(reach(swapped), [["false", ["", "", ""]], ["false", []], ["true", [undefined, undefined, undefined]]]);
+});
+
+test("sidebar (approved design): the arrow never changes the page, and folding the class you are in keeps only the open chat on show, or none where no chat is open", () => {
+	const opened = inConversation1();
+	const folded = run(opened, clicked(arrow(view(opened), given.hydrology)));
+	assert.deepEqual(folded.requests, []);
+	assert.deepEqual({ ...folded.workspace, expanded: opened.expanded }, opened);
+	assert.deepEqual(chatsInReach(folded.workspace), [given.grounded.question]);
+
+	const again = run(folded.workspace, clicked(past(view(folded.workspace), 1))).workspace;
+	assert.deepEqual(chatsInReach(again), [given.grounded.question], "a click on the open chat unfolds the class");
+	for (const tab of ["files", "review", "map"] as const) {
+		assert.deepEqual(chatsInReach(run(folded.workspace, { kind: "tab", tab }).workspace), [], tab);
+	}
+	assert.deepEqual(chatsInReach(run(folded.workspace, { kind: "home" }).workspace), []);
+	assert.equal(chatsInReach(run(folded.workspace, { kind: "home" }, { kind: "chat", className: given.hydrology, conversation: 1 }).workspace).length, 3, "opening a chat from another page leaves its class folded");
+
+	const elsewhere = run(folded.workspace, { kind: "home" }).workspace;
+	assert.equal(run(elsewhere, clicked(arrow(view(elsewhere), given.hydrology))).workspace.chosen, undefined);
+	const back = pick(elsewhere, given.hydrology).workspace;
+	assert.equal(arrow(view(back), given.hydrology).attrs["aria-expanded"], "true", "opening a class leaves it folded");
+	assert.deepEqual(questions(view(back)), questions(view(opened)), "opening a class brings back another chat than its last one");
+});
+
+test("unfolding a class whose chats were never read asks for them", () => {
+	const unfolded = run(loaded, { kind: "fold", className: given.hydrology });
+	assert.deepEqual(unfolded.requests, [{ call: "listConversations", className: given.hydrology, ticket: 1 }]);
+	assert.equal(unfolded.workspace.chosen, undefined);
+});
+
+test("sidebar (approved design): the name of the class you are in goes to its new chat page, and to the question on its way there while one is", () => {
+	const opened = inConversation1();
+	const fresh = pick(opened, given.hydrology).workspace;
+	assert.deepEqual([fresh.chosen, fresh.tab, questions(view(fresh))], [given.hydrology, "ask", []]);
+	assert.equal(withClass(view(fresh), "empty").length, 1);
+	assert.deepEqual(chatsInReach(fresh).length, 3, "going to the new chat page folds the class");
+
+	const asking = run(ask(opened, "Where is the gauge?").workspace, { kind: "tab", tab: "files" }).workspace;
+	const back = pick(asking, given.hydrology);
+	assert.deepEqual([back.requests, back.workspace.tab, back.workspace.asking], [[], "ask", asking.asking]);
+	assert.equal(questions(view(back.workspace)).at(-1), "Where is the gauge?");
+});
+
+test("sidebar (approved design): exactly one of Home and the class you are in lies on the page's panel, also while a class is named, a chat renamed or a delete can be undone", () => {
+	const panels = (now: Workspace): string[] => withClass(view(now), "joined").length === 1 ? ["home-place", "tree-place"].filter((place) => withClass(only(withClass(view(now), place)), "joined").length === 1) : ["not one"];
+	const chat = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
+	assert.deepEqual([opening, loaded, run(loaded, { kind: "making", open: true }).workspace, run(listedHydrology, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace].flatMap(panels), Array.from({ length: 4 }, () => "home-place"));
+	assert.deepEqual([listedHydrology, run(listedHydrology, { kind: "making", open: true }).workspace, run(listedHydrology, { kind: "rename-start", target: chat }).workspace, run(listedHydrology, { kind: "remove", target: chat }).workspace].flatMap(panels), Array.from({ length: 4 }, () => "tree-place"));
+	assert.deepEqual(withClass(view(listedHydrology), "class").map((each) => each.attrs["data-chosen"]), ["true", undefined, undefined]);
 });
 
 test("sidebar (brief): the plus beside a class starts a new chat in that class, even from another class, and asks for its chats once", () => {
@@ -1294,7 +1355,7 @@ test("return to the conversation: going back closes the source and keeps the cla
 	const shown = view(back);
 	assert.equal(shown.attrs["data-panel"], "closed");
 	assert.deepEqual(withClass(shown, "source-panel"), []);
-	assert.equal(classRow(shown, "Hydrology").attrs["data-chosen"], "true");
+	assert.equal(classRow(shown, "Hydrology").attrs["aria-current"], "true");
 	assert.deepEqual(cites(shown).map((each) => each.attrs["data-return"]), [undefined, "true"]);
 	const followUp = ask(back, "Where does it come from?");
 	assert.deepEqual(followUp.requests, [{ call: "ask", className: "Hydrology", question: "Where does it come from?", conversation: 4 }]);
@@ -1484,14 +1545,16 @@ test("a … button's hint is the one word More, and its name for a screen reader
 	assert.deepEqual(buttons.map((each) => each.attrs["data-tip"]), ["More", "More", "More"]);
 });
 
-test("history (vision 6): a class with no saved chats says so and still offers a new chat, and a list the library cannot give shows its words", () => {
+test("history (vision 6, approved design): a class with no saved chats shows nothing under its name and still offers a new chat, and a list the library cannot give shows its words", () => {
 	const empty = listed(inHydrology, given.hydrology, 1, { shown: "conversations", className: given.hydrology, conversations: [] });
-	assert.match(texts(only(withClass(view(empty), "quiet"))), /No saved chats yet/);
+	assert.equal(texts(only(withClass(view(empty), "class").filter((each) => each.attrs["data-chosen"] === "true"))), given.hydrology);
 	newChat(view(empty));
+	labelled(view(empty), `New chat in ${given.hydrology}`);
 
 	const message = "The conversations could not be listed: the library file is locked by another program.";
 	const refused = listed(inHydrology, given.hydrology, 1, { shown: "problem", message });
 	assert.equal(texts(only(withClass(view(refused), "trouble"))), message);
+	assert.equal(texts(only(withClass(view(run(refused, { kind: "fold", className: given.hydrology }).workspace), "trouble"))), message, "folding hides why the chats are missing");
 });
 
 test("reopen (vision 6): choosing a saved chat opens it by class and number, then shows its replies in saved order with their refusals and citations and no rewrite or model line, and asks nothing again", () => {
@@ -1527,27 +1590,42 @@ test("reopen (vision 6): choosing a saved chat opens it by class and number, the
 	]);
 });
 
-test("sidebar (approved preview): a class shows how many chats it holds outside its spoken name, and the open chat stays highlighted while its source is open and on the Files tab", () => {
+test("sidebar (approved preview, approved design): the open chat stays highlighted while its source is open, and no chat is on Files, Review and Map", () => {
 	const opened = inConversation1();
-	const row = classRow(view(opened), given.hydrology);
-	assert.equal(texts(only(withClass(row, "count"))), "3");
-	assert.equal(only(withClass(row, "count")).attrs["aria-hidden"], "true");
 	const [first] = cites(view(opened));
 	assert.ok(first);
 	const reading = run(opened, clicked(first)).workspace;
 	assert.equal(view(reading).attrs["data-panel"], "open");
 	assert.equal(past(view(reading), 1).attrs["aria-current"], "page");
-	assert.equal(past(view(run(opened, { kind: "tab", tab: "files" }).workspace), 1).attrs["aria-current"], "page");
+	for (const tab of ["files", "review", "map"] as const) {
+		assert.equal(past(view(run(opened, { kind: "tab", tab }).workspace), 1).attrs["aria-current"], undefined, tab);
+	}
 });
 
-test("sidebar (approved preview): a chat not saved yet shows as New chat at the top of its class as the open row, and goes once its first answer is saved", () => {
+test("sidebar (approved preview, approved design): a blank new chat has no row, a chat not saved yet has one at the top of its class from its first question on, and that row goes once the chat is listed", () => {
 	const drafts = (workspace: Workspace): string[][] => withClass(view(workspace), "draft-row").map((each) => [texts(each), String(each.attrs["aria-current"])]);
-	assert.deepEqual(drafts(listedHydrology), [["New chat", "page"]]);
-	assert.match(texts(only(withClass(view(listedHydrology), "chats"))), /^New chat/);
-	assert.deepEqual(drafts(run(listedHydrology, { kind: "tab", tab: "files" }).workspace), [["New chat", "page"]]);
-	const saved = run(ask(listedHydrology, "What is quick flow?").workspace, { kind: "asked", view: given.answered({ ...given.twoParagraphs, question: "What is quick flow?" }, 4) }).workspace;
-	assert.deepEqual(drafts(saved), []);
+	const question = "What is quick flow?";
+	assert.deepEqual(drafts(listedHydrology), []);
+	const asking = ask(listedHydrology, question).workspace;
+	assert.deepEqual(drafts(asking), [[question, "page"]]);
+	assert.equal(texts(only(withClass(view(asking), "chats"))).indexOf(question), 0);
+	assert.deepEqual(chatsInReach(run(asking, { kind: "fold", className: given.hydrology }).workspace), [question]);
+	assert.deepEqual(drafts(run(asking, { kind: "tab", tab: "files" }).workspace), [[question, "undefined"]]);
+	const away = pick(asking, given.cellBiology).workspace;
+	assert.deepEqual(drafts(away), [[question, "undefined"]], "the row stays in its class when another class is opened");
+	assert.equal(run(away, clicked(only(withClass(view(away), "draft-row")))).workspace.chosen, given.hydrology);
+	assert.deepEqual(drafts(run(asking, { kind: "asked", view: given.askProblem }).workspace), [[question, "page"]]);
+	assert.deepEqual(drafts(run(listedHydrology, { kind: "guideStart", question }, { kind: "guided", view: baseFlowStep }).workspace), [[question, "page"]], "a Guide me loses its row once its first hint is there");
+
+	const saved = run(asking, { kind: "asked", view: given.answered({ ...given.twoParagraphs, question }, 4) });
+	assert.deepEqual(drafts(saved.workspace), [[question, "page"]], "the row goes before the list holds the chat");
+	const [last] = summaries(given.hydrologyConversations);
+	assert.ok(last);
+	const relisted = listed(saved.workspace, given.hydrology, lastTicket(saved.requests), { shown: "conversations", className: given.hydrology, conversations: [...summaries(given.hydrologyConversations), { ...last, number: 4, firstQuestion: question, title: null }] });
+	assert.deepEqual(drafts(relisted), []);
+	assert.equal(past(view(relisted), 4).attrs["aria-current"], "page");
 	assert.deepEqual(drafts(inConversation1()), []);
+	assert.deepEqual(drafts(run(saved.workspace, { kind: "fresh", className: given.hydrology }).workspace), []);
 });
 
 test("continue (vision 6): a follow-up in a reopened chat goes to that chat and joins it, and the list is asked for again once the answer is saved", () => {
@@ -1923,10 +2001,12 @@ test("search (review): two cited passages on one page give one Open row, and man
 	assert.ok(paletteResults(searching(many, "class")).length <= 12);
 });
 
-test("search (prototype): the sidebar button and the box say Search or ask, and the look row follows the Open rows", () => {
+test("search (prototype, approved design): the sidebar row says Search and the box Search or ask, and the look row follows the Open rows", () => {
 	const now = afterAnswers(given.grounded);
-	assert.equal(texts(only(withClass(view(now), "search"))), "Search or ask⌘K");
-	const open = run(now, { kind: "search", open: true }).workspace;
+	assert.equal(texts(only(withClass(view(now), "search"))), "Search");
+	assert.doesNotMatch(JSON.stringify(only(withClass(view(now), "sidebar"))), /Search or ask|⌘K/);
+	const open = run(now, clicked(only(withClass(view(now), "search")))).workspace;
+	assert.equal(only(nodes(view(open), (each) => each.attrs["name"] === "query")).attrs["placeholder"], "Search or ask anything…");
 	const labels = rows(open);
 	assert.ok(labels.indexOf("Switch to the dark look") > labels.indexOf("Open groundwater-week-5.pptx, slide 7"));
 });
@@ -3096,6 +3176,33 @@ test("a chat dragged to another class is moved at once, and Undo moves it back a
 	assert.deepEqual(run(loaded, { kind: "move-chat", className: given.hydrology, conversation: 2, to: given.hydrology }).requests, []);
 });
 
+test("a chat moved away while Home or another class is open leaves its old class, what is open stays, and Undo brings it back", () => {
+	const saved = summaries(given.hydrologyConversations);
+	const [oldest] = saved;
+	assert.ok(oldest);
+	const rest = saved.slice(1);
+	const relisted = (moved: { workspace: Workspace; requests: Request[] }, inHydrology: ConversationSummary[], inTrade: ConversationSummary[]): Workspace => {
+		const asks = moved.requests.flatMap((each) => (each.call === "listConversations" ? [each] : []));
+		return run(moved.workspace, ...asks.map(({ className, ticket }): Message => ({ kind: "listed", className, ticket, view: { shown: "conversations", className, conversations: className === given.hydrology ? inHydrology : inTrade } }))).workspace;
+	};
+	const rows = (now: Workspace): number[] => withClass(view(now), "class").map((each) => withClass(each, "chat-item").length);
+	const reading = run(pick(inConversation1(), given.cellBiology).workspace, { kind: "openPage", file: "cell-structure.pdf", unit: "page", page: 1, passage: given.notesPage3.passageId }).workspace;
+	assert.ok(reading.reading);
+	for (const away of [run(inConversation1(), { kind: "home" }).workspace, reading]) {
+		assert.deepEqual(rows(away), [3, 0, 0]);
+		const gone = run(away, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } });
+		const there = relisted(gone, rest, [{ ...oldest, number: 7 }]);
+		assert.deepEqual(rows(there), [2, 1, 0], "the moved chat is still in its old class");
+		assert.deepEqual([there.chosen, there.tab, there.reading], [away.chosen, away.tab, away.reading]);
+		assert.deepEqual(questions(view(pick(there, given.hydrology).workspace)), []);
+
+		const undone = run(there, { kind: "undo" }, { kind: "moved", from: "Medieval Trade", number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } });
+		const back = relisted(undone, saved, []);
+		assert.deepEqual(rows(back), [3, 0, 0]);
+		assert.equal(showsChat(back, given.hydrology, 1), true);
+	}
+});
+
 test("a chat name the library refuses says why, and the old name comes back", () => {
 	const target = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
 	const sent = run(listedHydrology, { kind: "rename-start", target }, { kind: "rename", name: "x".repeat(153) });
@@ -3334,7 +3441,7 @@ test("a review leaves a waiting file delete its Undo until the person asks for t
 	const removed = run(reviewing(3), answerCard, { kind: "remove", target: notesFile }).workspace;
 	const id = removed.ticket;
 	const graded = run(removed, gradedNow);
-	assert.deepEqual(graded.requests, []);
+	assert.deepEqual(graded.requests, [{ call: "reviewOverview" }]);
 	assert.deepEqual(graded.workspace.toast, removed.toast);
 	const next: Message = { kind: "review", message: { kind: "next" } };
 	const asked = run(graded.workspace, next);
@@ -3351,7 +3458,7 @@ test("a review leaves a waiting file delete its Undo until the person asks for t
 	const beside: Target[] = [{ kind: "file", className: given.cellBiology, id: "d-52b7", filename: "cell-structure.pdf" }, { kind: "chat", className: given.hydrology, conversation: 1 }];
 	const undisturbed = [checking, run(removed, { kind: "expired", id }).workspace, ...beside.map((target) => run(checking, { kind: "remove", target }).workspace)];
 	for (const before of undisturbed) {
-		assert.deepEqual(run(before, gradedNow).requests, [{ call: "moreReview", className: given.hydrology, ticket: 1 }], "the next question is written ahead, as before");
+		assert.deepEqual(run(before, gradedNow).requests, [{ call: "reviewOverview" }, { call: "moreReview", className: given.hydrology, ticket: 1 }], "the next question is written ahead, as before");
 	}
 });
 
@@ -3396,7 +3503,7 @@ test("a class refused a new name keeps the rename field open with the library's 
 	);
 });
 
-test("at launch each class's chats are fetched and the class holding the newest chat is the unfolded one (brief: every class shows its chat count at launch)", () => {
+test("at launch each class's chats are fetched and the class holding the newest chat is the unfolded one", () => {
 	const launched = run(loaded, { kind: "launch" });
 	const asks = launched.requests.filter((each) => each.call === "listConversations");
 	assert.deepEqual(asks.map((each) => each.className).sort(), [given.cellBiology, given.hydrology, "Medieval Trade"].sort());
@@ -3415,8 +3522,8 @@ test("at launch each class's chats are fetched and the class holding the newest 
 	}));
 	const settled = run(launched.workspace, ...answers).workspace;
 	assert.deepEqual(settled.expanded, { [given.cellBiology]: true });
-	const folds = Object.fromEntries([given.cellBiology, given.hydrology, "Medieval Trade"].map((name) => [name, classRow(view(settled), name).attrs["aria-expanded"]]));
-	assert.deepEqual(folds, { [given.cellBiology]: "true", [given.hydrology]: "false", "Medieval Trade": "false" });
+	const arrows = withClass(view(settled), "class-fold").map((each) => each.attrs["aria-label"]);
+	assert.deepEqual(arrows, [`Show chats in ${given.hydrology}`, `Hide chats in ${given.cellBiology}`]);
 });
 
 test("a class renamed while a delete is held commits the delete first and keeps the held delete and a move's Undo pointing at the renamed class (brief: Undo after every delete and move)", () => {

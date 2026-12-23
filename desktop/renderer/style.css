@@ -1,7 +1,7 @@
 :root {
 	color-scheme: light dark;
 	--bg: light-dark(#f7f7f5, #1a1a19);
-	--sb: light-dark(rgb(235, 235, 231), #151514);
+	--sb: light-dark(rgb(235, 235, 231), #0e0e0d);
 	--sf: light-dark(#fdfdfc, #222221);
 	--s2: light-dark(#f0f0ed, #2a2a28);
 	--ln: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
@@ -16,6 +16,8 @@
 	--t1: light-dark(#1c1c1a, #ececea);
 	--t2: light-dark(#56564f, #bdbdb7);
 	--t3: light-dark(#6c6c65, #97978f);
+	--sb-t3: light-dark(rgb(100, 100, 94), #97978f);
+	--sb-on: light-dark(rgba(28, 28, 24, 0.065), rgba(255, 255, 245, 0.08));
 	--hv: light-dark(rgba(28, 28, 24, 0.05), rgba(255, 255, 245, 0.06));
 	--pz: light-dark(rgba(28, 28, 24, 0.09), rgba(255, 255, 245, 0.1));
 	--ac: #2f6f68;
@@ -47,6 +49,7 @@
 	--base: 200ms;
 	--pane: 240ms;
 	--eo: cubic-bezier(0.23, 1, 0.32, 1);
+	--fold: 260ms;
 	--rise: 6px;
 	--slide: 16px;
 	--lift: -2px;
@@ -64,10 +67,9 @@
 		--lift: 0px;
 		--lift-small: 0px;
 		--pop: 0px;
+		--fold: 0ms;
 	}
-	.fold[data-enter],
 	.worked-step[data-enter],
-	.class-toggle .icon[data-enter],
 	.fill.moving,
 	.waiting::before,
 	.working::before {
@@ -225,7 +227,7 @@ kbd {
 	flex-direction: column;
 	gap: 2px;
 	min-height: 0;
-	padding: 0 10px 10px;
+	padding: 0 10px;
 	background: var(--sb);
 }
 
@@ -276,139 +278,241 @@ kbd {
 .draft-row {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	width: 100%;
-	height: 28px;
-	padding: 0 8px;
-	border-radius: 8px;
+	gap: 10px;
 	color: var(--t2);
 	white-space: nowrap;
 	transition: background-color var(--fast) ease, color var(--fast) ease;
 }
 
+.search,
+.nav-row {
+	flex: none;
+	height: 32px;
+	padding: 0 9px;
+	border-radius: 9px;
+	font-size: 14px;
+}
+
 .search {
-	margin-bottom: 10px;
-	border-radius: 7px;
-	background: var(--sf);
-	border: 1px solid var(--ln);
-	color: var(--t3);
+	margin: 3px -2px 0 1px;
 }
 
-.search kbd {
-	margin-left: auto;
-}
-
-.search:hover {
-	color: var(--t1);
-	border-color: var(--ln-strong);
-}
-
+.search:hover,
 .nav-row:hover,
-.class-toggle:hover,
+.class-row:hover,
 .chat-row:hover,
 .draft-row:hover {
 	background: var(--hv);
 	color: var(--t1);
 }
 
-.nav-row[aria-current],
-.nav-row[aria-current]:hover,
-.chat-row[aria-current],
-.chat-row[aria-current]:hover,
-.draft-row[aria-current],
-.draft-row[aria-current]:hover {
-	background: var(--sf);
+.nav-row[aria-current] {
 	color: var(--t1);
-	font-weight: 500;
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 0.5px var(--ln);
+	font-weight: 600;
 }
 
-.nav-row .icon,
-.class-toggle .icon {
-	color: var(--t3);
+/* What is open, Home or a class with its chats, lies on one panel of the page's colour that runs into the page. A class's
+   panel lies behind the list, not in it, so that a scroll bar that takes room never cuts it off from the page. */
+.joined {
+	position: absolute;
+	z-index: -1;
+	inset: 0 0 0 8px;
+	border-radius: 12px 0 0 12px;
+	background: var(--bg);
 }
 
-.nav-row[aria-current] .icon {
-	color: var(--ac-text);
+.joined::before,
+.joined::after {
+	content: "";
+	position: absolute;
+	right: 0;
+	width: 12px;
+	height: 12px;
+}
+
+.joined::before {
+	bottom: 100%;
+	background: radial-gradient(circle at 0 0, transparent 11.5px, var(--bg) 12px);
+}
+
+.joined::after {
+	top: 100%;
+	background: radial-gradient(circle at 0 100%, transparent 11.5px, var(--bg) 12px);
+}
+
+.home-place {
+	position: relative;
+	z-index: 0;
+	display: grid;
+	flex: none;
+	margin: -2px -10px 14px;
+	padding: 3px 8px 3px 11px;
+}
+
+.home-place:has(.joined) {
+	margin-top: 6px;
+	margin-bottom: 6px;
 }
 
 .section-head {
 	display: flex;
+	flex: none;
 	align-items: center;
 	justify-content: space-between;
 	height: 28px;
-	margin-top: 10px;
-	padding: 0 2px 0 8px;
-	font-size: 11px;
-	font-weight: 600;
-	letter-spacing: 0.02em;
-	color: var(--t3);
+	padding: 0 2px 0 10px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--sb-t3);
+}
+
+.tree-place {
+	position: relative;
+	z-index: 0;
+	display: flex;
+	flex: 1;
+	min-height: 0;
+	margin: -6px -10px 0;
+	overflow: clip;
+}
+
+.tree-place > .joined {
+	position-anchor: --class-open;
+	top: anchor(top);
+	bottom: anchor(bottom);
 }
 
 .tree {
 	flex: 1;
-	min-height: 0;
-	margin: 0 -10px;
-	padding: 0 10px 32px;
+	min-width: 0;
+	margin-top: 4px;
+	padding-bottom: 32px;
 	overflow-x: hidden;
 	overflow-y: auto;
 	overscroll-behavior: contain;
+	scrollbar-color: var(--ln-strong) transparent;
 }
 
 .tree :focus-visible {
 	outline-offset: -2px;
 }
 
+.class {
+	margin-left: 8px;
+	padding: 3px 8px 3px 3px;
+	transition: margin var(--fold) var(--eo), padding var(--fold) var(--eo);
+}
+
+.class[data-chosen] {
+	anchor-name: --class-open;
+	margin-top: 8px;
+	margin-bottom: 8px;
+}
+
+.class:has(.chat-item:not([inert])) {
+	padding-bottom: 7px;
+}
+
+/* The name makes room for the row's buttons only while they show. Beside an arrow or a count it always does, so the arrow stays
+   where it is when the pointer comes to it. */
 .class-row {
 	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	min-height: 34px;
+	padding-right: 10px;
+	border-radius: 9px;
+	transition: background-color var(--fast) ease;
+}
+
+.class[data-chosen] .class-row {
+	padding-right: 36px;
+}
+
+.class .class-row:is(:hover, :has(:focus-visible, .class-fold, .due)) {
+	padding-right: 62px;
+}
+
+.class .class-row:has(.editing) {
+	padding-right: 4px;
 }
 
 .class-toggle {
+	flex: 0 1 auto;
+	min-width: 0;
+	height: 34px;
+	padding-left: 9px;
+	border-radius: 9px;
 	color: var(--t1);
+	font-size: 14px;
 	font-weight: 500;
-	gap: 6px;
-	padding-left: 4px;
 }
 
-.class-toggle .icon[data-enter] {
-	animation: turn var(--pane) var(--eo) both;
-}
-
-.class-toggle[aria-expanded="true"] .icon {
-	transform: rotate(90deg);
-}
-
-.class-row .add {
+/* The whole row opens the class, but for the buttons on it. */
+.class-toggle:not(.editing)::after {
+	content: "";
 	position: absolute;
-	right: 2px;
-	top: 2px;
-	opacity: 0;
+	inset: 0;
+	border-radius: 9px;
 }
 
-.count {
+.class-toggle .label {
+	position: relative;
+	z-index: 1;
+}
+
+.class-fold {
+	position: relative;
+	display: grid;
 	flex: none;
-	margin-left: auto;
-	font-size: 11px;
-	font-weight: 400;
-	color: var(--t3);
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 6px;
+	color: var(--sb-t3);
+}
+
+.class-fold:hover {
+	background: var(--pz);
+	color: var(--t1);
+}
+
+.class-fold .icon {
+	transition: transform var(--fold) var(--eo);
+}
+
+.class-fold[aria-expanded="false"] .icon {
+	transform: rotate(-90deg);
+}
+
+.due {
+	position: absolute;
+	right: 10px;
+	font-size: 12px;
+	color: var(--sb-t3);
 	font-variant-numeric: tabular-nums;
-	transition: opacity var(--fast) ease;
 }
 
-.class-row:hover .count,
-.class-row:has(.add:focus-visible) .count {
+.class-row .add,
+.class-row .more {
+	position: absolute;
+	top: 3px;
+	right: 4px;
+}
+
+.class-row .more {
+	top: 5px;
+	right: 34px;
+}
+
+.class-row:is(:hover, :has(:focus-visible)) .due {
+	display: none;
+}
+
+.class-row:not(:hover, :has(:focus-visible)) .more,
+.class:not([data-chosen]) .class-row:not(:hover, :has(:focus-visible)) .add {
 	opacity: 0;
-}
-
-.class-row:hover .add,
-.class-row .add:focus-visible {
-	opacity: 1;
-}
-
-/* The name makes room for the row's two buttons only while they show. */
-.class-row:hover .label,
-.class-row:has(.icon-button:focus-visible) .label {
-	max-width: calc(100% - 84px);
 }
 
 .swatch {
@@ -421,37 +525,44 @@ kbd {
 	stroke-linejoin: round;
 }
 
-.fold {
-	display: grid;
-	grid-template-rows: 0fr;
+/* A folded class hides its chats one by one, so the one that is open can stay. */
+.chat-item {
+	position: relative;
+	height: 30px;
+	transition: height var(--fold) var(--eo), opacity calc(var(--fold) * 0.6) ease;
 }
 
-.fold[data-enter] {
-	animation: unfold var(--pane) var(--eo) both;
-}
-
-.class[data-open="true"] .fold {
-	grid-template-rows: 1fr;
-}
-
-.fold-inner {
-	min-height: 0;
+.chat-item:not(:hover, :focus-within) {
 	overflow: hidden;
 }
 
-.chats {
-	position: relative;
+.chat-item[inert] {
+	height: 0;
+	opacity: 0;
 }
 
 .chat-row,
 .draft-row {
-	height: 26px;
-	padding: 0 28px 0 30px;
-	font-size: 12.5px;
+	width: 100%;
+	height: 30px;
+	padding: 0 10px 0 35px;
+	border-radius: 8px;
+	font-size: 13px;
 }
 
-.fold-inner .quiet {
-	padding: 4px 8px 4px 30px;
+.chat-item:is(:hover, :has(:focus-visible)) .chat-row:not(.editing) {
+	padding-right: 36px;
+}
+
+.chat-row[aria-current],
+.draft-row[aria-current] {
+	background: var(--sb-on);
+	color: var(--t1);
+	font-weight: 500;
+}
+
+.class .trouble {
+	margin: 4px 0;
 	font-size: 12px;
 }
 
@@ -536,12 +647,6 @@ kbd {
 [data-tip]:focus-visible::after {
 	opacity: 1;
 	transition-delay: 400ms;
-}
-
-.sidebar .search[data-tip]::after,
-.sidebar .section-head [data-tip]::after {
-	left: 0;
-	transform: none;
 }
 
 .sidebar .section-head [data-tip]::after,
@@ -730,7 +835,7 @@ kbd {
 	flex: none;
 	align-items: center;
 	gap: 8px;
-	margin-top: auto;
+	margin: auto 0 10px;
 	padding: 8px 10px;
 	border-radius: 8px;
 	color: var(--t2);
@@ -1628,18 +1733,6 @@ kbd {
 @keyframes pulse {
 	50% {
 		opacity: 0.35;
-	}
-}
-
-@keyframes unfold {
-	from {
-		grid-template-rows: 0fr;
-	}
-}
-
-@keyframes turn {
-	from {
-		transform: rotate(0deg);
 	}
 }
 
@@ -2613,39 +2706,17 @@ kbd {
 	margin-top: 12px;
 }
 
-li.chat-item {
-	position: relative;
-	list-style: none;
-}
-
-.chat-item .more,
-.class-row .more {
-	position: absolute;
-	top: 1px;
-	opacity: 0;
-}
-
 .chat-item .more {
-	right: 2px;
+	position: absolute;
+	top: 3px;
+	right: 6px;
 }
 
-.class-row .more {
-	right: 28px;
-}
-
-.chat-item:hover .more,
-.class-row:hover .more,
-.chat-item .more:focus-visible,
-.class-row .more:focus-visible {
-	opacity: 1;
-}
-
-.class-row:has(.more:focus-visible) .count {
+.chat-item:not(:hover) .more:not(:focus-visible) {
 	opacity: 0;
 }
 
 .class-row[data-drop="over"] {
-	border-radius: 8px;
 	background: var(--ac-tint);
 	box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ac) 55%, transparent);
 }
@@ -2663,16 +2734,15 @@ li.chat-item {
 }
 
 .chat-row.editing {
-	padding-left: 30px;
+	padding: 0 4px 0 29px;
 }
 
-.class-toggle.editing,
-.chat-row.editing {
+.class-toggle.editing {
+	flex: 1;
 	align-items: flex-start;
+	gap: 4px;
 	height: auto;
-	min-height: 28px;
-	padding-top: 2px;
-	padding-bottom: 2px;
+	padding: 5px 0 5px 9px;
 	white-space: normal;
 }
 

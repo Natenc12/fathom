@@ -39,7 +39,7 @@ const openCellBiology = async (page: WindowPage): Promise<void> => {
 	await page.waitFor(`${cellBiologyRows} > 0`);
 };
 const openSearch = async (page: WindowPage): Promise<void> => {
-	await page.click(q(".search[aria-label='Search or ask']"));
+	await page.click(q(".search"));
 };
 const openCitation = async (page: WindowPage): Promise<void> => {
 	await openChat(page);
@@ -690,9 +690,9 @@ test("Tab passes over the chats of a folded class and reaches them once it is op
 			}
 			return stops;
 		};
-		assert.deepEqual(await stopsAfter(3), ["More for Cell Biology", "New chat in Cell Biology", "Medieval Trade"]);
+		assert.deepEqual(await stopsAfter(4), ["Show chats in Cell Biology", "More for Cell Biology", "New chat in Cell Biology", "Medieval Trade"]);
 		await openCellBiology(page);
-		assert.deepEqual((await stopsAfter(4)).slice(2), ["Chat: New chat", "Chat: How is a rating curve built (Cell Biology 2)?"]);
+		assert.deepEqual(await stopsAfter(4), ["Hide chats in Cell Biology", "More for Cell Biology", "New chat in Cell Biology", "Chat: How is a rating curve built (Cell Biology 2)?"]);
 	}),
 );
 
@@ -990,9 +990,13 @@ test("the keyboard focus ring stands out at least 3 to 1 from what is behind it,
 test("the keyboard focus ring shows whole on every row and button of the class list", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
+		await page.evaluate("tutor.ask = () => Promise.resolve({ shown: 'problem', message: 'No answer.' })");
+		await page.type("What is a losing stream?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".draft-row"));
 		await page.waitFor(`${q(".chat-item .more")} !== null && ${q(".tree")}.getAnimations({ subtree: true }).every((each) => each.playState !== "running")`);
 		await page.key("Tab", "Tab", 9);
-		const rings = await page.evaluate<{ control: string; contrast: number; cutBy: string[] }[]>(`[...document.querySelectorAll(".class-row button, .fold[aria-hidden=false] button")].map((e) => {
+		const rings = await page.evaluate<{ control: string; contrast: number; cutBy: string[] }[]>(`[...document.querySelectorAll(".class-row button, .chat-item:not([inert]) button")].map((e) => {
 			e.focus();
 			const s = getComputedStyle(e);
 			const reach = parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset);
@@ -1004,10 +1008,43 @@ test("the keyboard focus ring shows whole on every row and button of the class l
 			}
 			return { control: e.className, contrast: parseFloat(s.outlineWidth) < 2 ? 0 : ${ringContrast}, cutBy };
 		})`);
-		assert.deepEqual([...new Set(rings.map((each) => each.control))].sort(), ["chat-row", "class-toggle", "draft-row", "icon-button small add", "icon-button small more"]);
+		assert.deepEqual([...new Set(rings.map((each) => each.control))].sort(), ["chat-row", "class-fold", "class-toggle", "draft-row", "icon-button add", "icon-button small more"]);
 		assert.deepEqual(rings.filter((each) => each.contrast < 3 || each.cutBy.length > 0), []);
 	}),
 );
+
+test("the class you are in and its chats, or Home, lie on the one panel of the page's colour, which runs into the page at every width, also beside a scroll bar that takes room", { skip }, async (t: TestContext) => {
+	for (const [sidebar, scrollBars] of [[220, undefined], [264, "always"], [360, "always"]] as const) {
+		await withWindow(
+			t,
+			`set=big&sidebar=${String(sidebar)}`,
+			async (page) => {
+				const panel = `(() => {
+					const box = (e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; };
+					const page = getComputedStyle(document.body).backgroundColor;
+					return { found: [...document.querySelectorAll(".sidebar, .sidebar *")].filter((e) => getComputedStyle(e).backgroundColor === page).map(box), around: box(${q(".class[data-chosen]")} ?? ${q(".home-place")}) };
+				})()`;
+				const joined = `(({ found: [one, ...more], around }) => more.length === 0 && one?.left === 8 && one.right === ${String(sidebar)} && Math.abs(one.top - around.top) < 1 && Math.abs(one.bottom - around.bottom) < 1)(${panel})`;
+				const where = `${String(sidebar)}px wide`;
+				await page.waitFor(q(".class-fold"));
+				assert.ok(await page.evaluate<boolean>(joined), `Home, ${where}: ${JSON.stringify(await page.evaluate(panel))}`);
+				await openChat(page, 1);
+				await page.waitFor(joined);
+				const lines = await page.evaluate<number[][]>(`[[".search .icon", ".nav-row .icon", ".class-toggle .swatch"], [".search .label", ".nav-row .label", ".class-toggle .label", ".chat-row .label"]].map((each) => [...new Set(each.map((selector) => document.querySelector(selector).getBoundingClientRect().left))])`);
+				assert.deepEqual(lines, [[20], [46]], `the icons and the words do not line up, ${where}`);
+				await page.evaluate(`${q(".tree")}.scrollTop = 40`);
+				await page.waitFor(joined);
+				if (sidebar === 360) await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+				const sliding = await page.evaluate<boolean>(`(${q(".class[data-chosen] .class-fold")}.click(), ${q(".tree")}.getAnimations({ subtree: true }).some((each) => each.transitionProperty === "height"))`);
+				assert.equal(sliding, sidebar !== 360, "folding slides, but not for someone who asked for less motion");
+				await page.waitFor(`${q(".tree")}.getAnimations({ subtree: true }).every((each) => each.playState !== "running") && ${joined}`);
+				assert.equal(await page.evaluate<number>("[...document.querySelectorAll('.class[data-chosen] .chat-item')].filter((e) => e.offsetHeight > 0).length"), 1, "a folded class shows its open chat alone");
+			},
+			undefined,
+			scrollBars,
+		);
+	}
+});
 
 test("focus goes where each action sends it: a citation's Back, the search field, a rename's text, the question box after send", { skip }, async (t: TestContext) => {
 	await withWindow(t, "set=small&replies=3", async (page) => {
@@ -1718,6 +1755,10 @@ const makeClass = async (page: WindowPage, name: string): Promise<void> => {
 test("a long class name stops before its row's buttons while they show, and in Move to another class it keeps to its own line and says the whole name on hover", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&sidebar=220", async (page) => {
 		await openHydrology(page);
+		await page.evaluate(`(() => {
+			const classes = [...document.querySelectorAll(".class-toggle .label")].map((e) => ({ name: e.textContent, due: 6, daily: 6, minutes: 5, total: 6, totalMinutes: 5, week: [], next: null, topics: [] }));
+			tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes });
+		})()`);
 		const names = ["Organic Chemistry II", longClass];
 		for (const name of names) await makeClass(page, name);
 		for (const name of names) {
@@ -1734,6 +1775,24 @@ test("a long class name stops before its row's buttons while they show, and in M
 			await page.key("Tab", "Tab", 9);
 			await page.waitFor(`${buttons} === '1'`);
 			assert.ok((await page.evaluate<number>(room)) >= 0, `${name} runs into the ... button the keyboard is on`);
+		}
+		const arrow = q(".class-fold");
+		const arrowRow = `${arrow}.closest(".class-row")`;
+		const shown = `[".label", ".class-fold", ".due", ".more", ".add"].map((part) => ${arrowRow}.querySelector(part)).filter((e) => e !== null && e.offsetWidth > 0 && getComputedStyle(e).opacity === "1")`;
+		const together = async (parts: string[]): Promise<void> => {
+			await page.waitFor(`${shown}.map((e) => e.className.split(" ").at(-1)).join() === ${JSON.stringify(parts.join())}`);
+			assert.ok(await page.evaluate<boolean>(`${shown}.map((e) => e.getBoundingClientRect()).every((each, at, all) => at === 0 || each.left >= all[at - 1].right)`), `a long name and what follows it lie over each other: ${parts.join()}`);
+		};
+		for (const atRest of [["label", "class-fold", "due"], ["label", "class-fold", "add"]]) {
+			await page.evaluate(`${arrowRow}.querySelector(".label").textContent = ${JSON.stringify(longClass)}`);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 700, y: 400 });
+			await together(atRest);
+			const { x, y } = await page.centreOf(arrow);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+			await together(["label", "class-fold", "more", "add"]);
+			assert.ok(await page.evaluate<boolean>(`document.elementFromPoint(${String(x)}, ${String(y)}).closest("button") === ${arrow}`), "the arrow runs away from the pointer");
+			await page.click(`${arrowRow}.querySelector(".class-toggle")`);
+			await page.waitFor(`${arrow}.closest(".class").dataset.chosen === "true"`);
 		}
 		await page.click(q(".chat-item .more"));
 		await page.click(byText(".popup .menu-item", "Move to another class"));

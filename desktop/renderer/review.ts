@@ -195,7 +195,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 					requests: [refreshed],
 				};
 			}
-			return { review: { ...now, session: { ...session, cards: view.cards, total: Math.max(view.total, view.cards.length), phase: "asking", message: undefined } }, requests: [] };
+			return { review: { ...now, session: { ...session, cards: view.cards, total: Math.max(view.total, view.cards.length), phase: "asking", message: undefined } }, requests: [refreshed] };
 		}
 		case "typed":
 			if (session?.phase !== "asking") {
@@ -239,7 +239,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 						fetching: session.fetching || asking,
 					},
 				},
-				requests: asking ? [moreFor(session)] : [],
+				requests: [refreshed, ...(asking ? [moreFor(session)] : [])],
 			};
 		}
 		case "more": {
@@ -252,7 +252,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 				const grown = { ...session, cards: [...session.cards, card], fetching: false };
 				return {
 					review: { ...now, session: session.phase === "writing" ? { ...grown, at: session.at + 1, phase: "asking", graded: undefined } : grown },
-					requests: [],
+					requests: [refreshed],
 				};
 			}
 			const because = view.shown === "more" ? noMoreLine : view.message;

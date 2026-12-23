@@ -1413,3 +1413,28 @@ test("worked example (AS-16): pressing Work it out yourself puts the cursor in t
 
 	assert.equal(focused(root)?.getAttribute("name"), "answer-1");
 });
+
+test("a double click on another class's name brings back what was open there, also when its second click lands on a chat, and one click more on the name goes to its new chat page", () => {
+	const { dispatch, root, sent } = started();
+	const listing = sent.findLast((each) => each.call === "listConversations");
+	assert.ok(listing);
+	dispatch({ kind: "listed", className: given.hydrology, ticket: listing.ticket, view: given.hydrologyConversations });
+	dispatch({ kind: "guideStart", question: "What is base flow?" });
+	dispatch({ kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } });
+	const press = (row: string, words: string, detail: number): void => {
+		const found = root.querySelectorAll(row).find((each) => each.textContent === words);
+		assert.ok(found, words);
+		found.fire("click", { detail });
+	};
+	const guides = (): number => root.querySelectorAll(".guide-panel").length;
+	press(".class-toggle", given.cellBiology, 1);
+	assert.equal(guides(), 0);
+	press(".class-toggle", given.hydrology, 1);
+	press(".class-toggle", given.hydrology, 2);
+	press(".chat-row", given.grounded.question, 2);
+	assert.equal(guides(), 1);
+	press(".class-toggle", given.hydrology, 1);
+	assert.equal(guides(), 0);
+	press(".chat-row", given.grounded.question, 1);
+	assert.deepEqual(sent.flatMap((each) => (each.call === "showConversation" ? [each.conversation] : [])), [1]);
+});
