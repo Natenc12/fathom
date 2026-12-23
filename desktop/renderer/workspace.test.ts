@@ -2734,6 +2734,19 @@ test("map (goal): a class with no files says so and offers Add files instead of 
 	assert.equal(withClass(screen, "outline").length, 0);
 });
 
+test("map (review): while a class's first files are being added, the Map never says there is nothing to map above the topics read so far", () => {
+	const bare = run(loaded, { kind: "classes", view: { shown: "classes", classes: [{ name: given.hydrology, pagesCited: 0, files: [] }] } }).workspace;
+	const adding = run(pick(bare, given.hydrology).workspace, { kind: "drop", paths: ["/a/watershed-notes.pdf"] }, { kind: "tab", tab: "map" }).workspace;
+	assert.match(texts(view(adding)), /Nothing to map yet/);
+
+	const none = run(adding, { kind: "mapped", className: given.hydrology, ticket: 1, view: { shown: "map", className: given.hydrology, files: [], links: [] } }).workspace;
+	assert.match(texts(view(none)), /Nothing to map yet/);
+
+	const some = run(adding, { kind: "mapped", className: given.hydrology, ticket: 1, view: given.hydrologyMap }).workspace;
+	assert.equal(withClass(view(some), "topic-row").length, 6);
+	assert.doesNotMatch(texts(view(some)), /Nothing to map yet/);
+});
+
 test("map (goal): the Map opens on the first topic you have asked about, and a key explains the dots and the link mark", () => {
 	const screen = view(onMap().workspace);
 	assert.equal(texts(only(withClass(screen, "topic-head"))).includes("Watershed basics"), true);
