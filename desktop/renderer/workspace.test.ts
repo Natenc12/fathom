@@ -1112,6 +1112,14 @@ test("source reader: a late picture or Preview reply for another file of the sam
 	assert.deepEqual(run(late, { kind: "stepPage", by: 1 }).requests, [{ call: "drawPage", className: given.hydrology, passageId: "p-newer-copy", page: 4 }]);
 });
 
+test("source reader: the button that opens the file is drawn as a plain diagonal arrow, for a page and for a slide", () => {
+	for (const [reading, name] of [[readingPictured(), "Open in Preview"], [readingPictured(given.slide7Pictured, "2"), "Open file"]] as const) {
+		const drawing = only(nodes(labelled(only(withClass(view(reading.workspace), "pager")), name), (each) => each.tag === "svg"));
+		assert.deepEqual([drawing.attrs["width"], drawing.attrs["height"], drawing.attrs["viewBox"], drawing.attrs["stroke-width"]], ["18", "18", "0 0 24 24", "1.75"], name);
+		assert.deepEqual(nodes(drawing, (each) => each.tag === "path").map((each) => each.attrs["d"]), ["M7 7h10v10", "M7 17 17 7"], `${name}: an arrow with no box around it`);
+	}
+});
+
 test("source reader (AS-14, whole-file Preview): Copy sends the cited words alone to the clipboard and shows Copied; Open in Preview asks for the file at the page on show, then names the page to go to until the reader steps", () => {
 	const reading = readingPictured();
 	const panel = only(withClass(view(reading.workspace), "source-panel"));
