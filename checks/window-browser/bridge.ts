@@ -338,7 +338,7 @@ const tutor = {
 		if (harness.askSignedOut) {
 			return { shown: "problem", message: "Fathom couldn\u2019t answer: Claude isn\u2019t signed in on this Mac, or its sign-in has expired.", signedOut: true };
 		}
-		const refused = { state: "REFUSAL", heading: "not answered, because your files for this class do not cover it.", nothingMatched: true, answer: "", citations: [] };
+		const refused = { state: "REFUSAL", heading: "not answered, because it was not found in your files for this class.", nothingMatched: true, answer: "", citations: [] };
 		return { shown: "answered", className, conversation: conversation ?? 999, notice: null, reply: { ...reply(className, 0), question, ...(harness.answer === undefined ? {} : { answer: harness.answer }), ...(harness.refuseQuestions ? refused : {}) } };
 	},
 	keepQuestion: (question: KeptQuestion | null) => {

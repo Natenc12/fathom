@@ -2016,6 +2016,43 @@ test("practice problem (review): Practice problem asks in practice mode with the
 	assert.equal(withClass(view(afterAnswers(given.solvedExample)), "made-up-label").length, 0);
 });
 
+const declined: SavedReply = { ...given.refusal, question: "base flow", nothingMatched: false };
+const refusalLine = (now: Workspace): string => texts(only(withClass(only(withClass(view(now), "answer")), "text")));
+
+test("worked example not found: the reply says Fathom found no solved problem on the topic, not that the files do not cover it", () => {
+	const example = run(inHydrology, { kind: "mode", mode: "example" }).workspace;
+	const refused = (from: Workspace, reply = declined): string => refusalLine(run(from, { kind: "asked", view: given.answered(reply) }).workspace);
+	const none = "Fathom found no solved problem on this in your files for this class. Answer now may still answer it.";
+	const asking = ask(example, "base flow").workspace;
+	assert.equal(refused(asking), none);
+	assert.equal(refused(run(asking, { kind: "mode", mode: "answer" }).workspace), none, "the mode it was asked in counts, not the one the message box shows by then");
+	const unsaved = run(asking, { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: declined, message: "Not kept." } }).workspace;
+	assert.equal(refusalLine(unsaved), none);
+
+	const picked = run(example, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	assert.equal(refused(ask(picked, "base flow").workspace), "Fathom found no solved problem on this in the file you picked. Answer now may still answer it.");
+	assert.equal(refused(asking, given.refusal), "Your files for this class do not cover this. Nothing in them matched the question.", "when search found nothing, Answer now would find nothing either");
+
+	const plain = ask(run(example, { kind: "mode", mode: "answer" }).workspace, "base flow").workspace;
+	assert.equal(refused(run(plain, { kind: "mode", mode: "example" }).workspace), "Your files for this class do not cover this.");
+});
+
+test("practice problem not written: the reply says Fathom found no solved problem to go by, as Worked example does", () => {
+	const solved = run(afterAnswers(given.solvedExample), { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const refused = run(solved, { kind: "practice", reply: 0 }, { kind: "asked", view: given.answered(declined) }).workspace;
+	const [, practice] = withClass(view(refused), "answer");
+	assert.ok(practice);
+	assert.equal(texts(only(withClass(practice, "text"))), "Fathom found no solved problem on this in the file you picked. Answer now may still answer it.");
+});
+
+test("a refusal in a chat opened again: the mode is not saved, so the words are true of a question and of a worked example", () => {
+	const opening = reopen(listedHydrology, 1);
+	const opened = (reply: SavedReply): string => refusalLine(run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [reply] } }).workspace);
+	assert.equal(opened(declined), "Fathom did not find what you asked for in your files for this class.");
+	assert.equal(opened({ ...declined, pickedFiles: ["a.pdf", "b.pptx"] }), "Fathom did not find what you asked for in the files you picked.");
+	assert.equal(opened(given.refusal), "Your files for this class do not cover this. Nothing in them matched the question.");
+});
+
 test("worked example (review): a hidden step or answer holds no control the keyboard can reach and none of its words, and showing one brings its words and source number", () => {
 	const now = afterAnswers(given.solvedExample);
 	const hidden = stepRows(now).filter((each) => each.attrs["class"] !== "track-step is-shown");

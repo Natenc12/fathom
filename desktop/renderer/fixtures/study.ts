@@ -150,7 +150,7 @@ export const refusal: SavedReply = {
 	...savedReply,
 	question: "Who first described the water cycle?",
 	state: "REFUSAL",
-	heading: "not answered, because your files for this class do not cover it.",
+	heading: "not answered, because it was not found in your files for this class.",
 	answer: "",
 	citations: [],
 	nothingMatched: true,

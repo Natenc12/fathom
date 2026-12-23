@@ -485,7 +485,7 @@ def test_a_source_in_a_powerpoint_is_named_by_its_slide(run, tmp_path: Path):
 def test_ask_says_plainly_when_nothing_in_the_files_matched(run, hydrology: Path, no_search_model):
     assert run("ask", "Hydrology", "Who won the 1966 World Cup?") == (
         0,
-        "\nREFUSAL: not answered, because your files for this class do not cover it.\n"
+        "\nREFUSAL: not answered, because it was not found in your files for this class.\n"
         "\n"
         "Nothing in your files for this class matched this question.\n"
         "\n"
@@ -529,7 +529,7 @@ def test_with_the_model_missing_a_question_of_only_filler_words_shows_the_fallba
 
     assert run("ask", "Hydrology", "What is this about?", generator=lambda: model) == (
         0,
-        "\nREFUSAL: not answered, because your files for this class do not cover it.\n"
+        "\nREFUSAL: not answered, because it was not found in your files for this class.\n"
         "\n"
         "Nothing in your files for this class matched this question.\n"
         "\n"
