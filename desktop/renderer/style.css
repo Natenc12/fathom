@@ -21,6 +21,7 @@
 	--ac-fill: #2f6f68;
 	--on-ac: #ffffff;
 	--ac-tint: color-mix(in srgb, var(--ac) 12%, transparent);
+	--tab-on: light-dark(var(--sf), #3c3c39);
 	--tag-bg: light-dark(rgba(28, 28, 24, 0.08), rgba(255, 255, 245, 0.12));
 	--tag-on-bg: light-dark(#d6d6d0, #4a4a46);
 	--class-blue: light-dark(rgb(74, 111, 165), #8fb0e0);
@@ -51,6 +52,7 @@
 	--pop: 4px;
 	--column: 36rem;
 	--scroll-bar: 0px;
+	--bar: 48px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -64,7 +66,6 @@
 	.fold[data-enter],
 	.worked-step[data-enter],
 	.class-toggle .icon[data-enter],
-	.tab-name[data-enter],
 	.fill.moving,
 	.waiting::before,
 	.working::before {
@@ -192,8 +193,10 @@ kbd {
 	display: none;
 }
 
+/* With the class list away, the top bar leaves room for the window's own buttons and names the class. */
 .app[data-sidebar="closed"] .head {
-	padding-left: 80px;
+	--window-buttons: 68px;
+	--class-name: inline;
 }
 
 /* The class list (at least 220px), the chat (at least 360px) and the source reader (360px) fit side by side from 940px. */
@@ -206,7 +209,8 @@ kbd {
 		display: none;
 	}
 	.app[data-panel="open"] .head {
-		padding-left: 80px;
+		--window-buttons: 68px;
+		--class-name: inline;
 	}
 	.app[data-sidebar="open"][data-panel="closed"] .source-panel {
 		display: none;
@@ -258,7 +262,7 @@ kbd {
 
 .titlebar {
 	flex: none;
-	height: 48px;
+	height: var(--bar);
 	margin: 0 -10px;
 	-webkit-app-region: drag;
 }
@@ -553,7 +557,6 @@ kbd {
 	transform: translateY(-50%);
 }
 
-.tab[aria-selected="true"]::after,
 .plus-button[aria-expanded="true"]::after {
 	display: none;
 }
@@ -576,50 +579,71 @@ kbd {
 
 .head {
 	flex: none;
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+	display: flex;
 	align-items: center;
 	gap: 12px;
-	height: 52px;
-	padding: 0 12px 0 20px;
+	height: var(--bar);
+	padding: 0 12px;
 	-webkit-app-region: drag;
+}
+
+/* Both sides of the four icons are equally wide, which keeps the icons in the middle of the chat. With too little room
+   for that, the right side narrows first, down to its buttons, and the title keeps 72px as long as it can. */
+.crumb,
+.head-actions {
+	flex: 1 1 calc(var(--window-buttons, 0px) + 72px);
 }
 
 .crumb {
 	display: flex;
 	align-items: baseline;
-	gap: 7px;
+	gap: 4px;
 	min-width: 0;
+	padding-left: var(--window-buttons, 0px);
 	white-space: nowrap;
 }
 
-/* A long chat title gives way first: the class name stays whole up to 60% of their line. */
-.crumb .title,
+/* A long chat title gives way first: the class name stays whole up to 60% of their line, but leaves the title 52px to
+   click. */
 .crumb .class-name {
+	display: var(--class-name, none);
 	flex: 0 1 auto;
 	font-weight: 600;
 	font-size: 13.5px;
-	min-width: calc-size(max-content, min(size, 60%));
+	min-width: calc-size(max-content, min(size, 60%, 100% - 68px));
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-.crumb .chat-name {
-	flex: 0 1 auto;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
+.crumb .slash {
+	display: var(--class-name, none);
+	margin-left: 3px;
 	color: var(--t3);
-}
-
-.crumb .chat-name::before {
-	content: "/";
-	margin-right: 7px;
 	opacity: 0.55;
 }
 
+.crumb .chat-name {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: min(52px, 100% - 16px);
+	height: 28px;
+	padding: 0 8px;
+	border-radius: 8px;
+	overflow: hidden;
+	color: var(--t2);
+	font-weight: 500;
+	transition: background-color var(--fast) ease, color var(--fast) ease;
+}
+
+.crumb button.chat-name:hover {
+	background: var(--hv);
+	color: var(--t1);
+}
+
 .tabs {
-	display: inline-flex;
+	flex: none;
+	display: flex;
 	gap: 2px;
 	padding: 3px;
 	border-radius: 10px;
@@ -627,14 +651,12 @@ kbd {
 }
 
 .tab {
-	display: inline-flex;
-	align-items: center;
-	height: 28px;
-	padding: 0 9px;
+	display: grid;
+	place-items: center;
+	width: 36px;
+	height: 26px;
 	border-radius: 7px;
-	color: var(--t2);
-	font-size: 12.5px;
-	font-weight: 500;
+	color: var(--t3);
 	transition: background-color var(--fast) ease, color var(--fast) ease;
 }
 
@@ -645,39 +667,17 @@ kbd {
 
 .tab[aria-selected="true"],
 .tab[aria-selected="true"]:hover {
-	background: var(--sf);
+	background: var(--tab-on);
 	color: var(--t1);
 	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
 }
 
-.tab[aria-selected="true"] .icon {
-	color: var(--ac-text);
-}
-
-.tab-name {
-	display: block;
-	max-width: 0;
-	margin-left: 0;
-	opacity: 0;
-	overflow: hidden;
-	white-space: nowrap;
-}
-
-.tab-name[data-enter] {
-	animation: grow-name var(--pane) var(--eo) both;
-}
-
-.tab[aria-selected="true"] .tab-name {
-	max-width: 64px;
-	margin-left: 6px;
-	opacity: 1;
-}
-
 .head-actions {
-	grid-column: 3;
-	justify-self: end;
+	flex-shrink: 1000;
 	display: flex;
+	justify-content: flex-end;
 	gap: 2px;
+	min-width: max-content;
 }
 
 .banner {
@@ -811,10 +811,35 @@ kbd {
 }
 
 .scroll {
+	--fade: 24px;
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
+	scroll-padding-block: var(--fade);
+	container-type: scroll-state;
+}
+
+/* Words soften as they reach the top bar. The fade sticks to the top of the scrolled page itself, so it leaves the
+   scroll bar free. It shows only once the page is scrolled, and whatever is scrolled to stops clear of it. */
+.scroll::before {
+	content: "";
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	display: block;
+	height: var(--fade);
+	margin-bottom: calc(-1 * var(--fade));
+	background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 72%, transparent) 45%, transparent);
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity var(--fast) ease;
+}
+
+@container scroll-state(scrollable: top) {
+	.scroll::before {
+		opacity: 1;
+	}
 }
 
 /* The message box lies over the end of the chat, which stops where the box's lower corners begin to
@@ -1541,14 +1566,6 @@ kbd {
 @keyframes turn {
 	from {
 		transform: rotate(0deg);
-	}
-}
-
-@keyframes grow-name {
-	from {
-		max-width: 0;
-		margin-left: 0;
-		opacity: 0;
 	}
 }
 
@@ -2576,6 +2593,7 @@ li.chat-item {
 	position: fixed;
 	inset: 0;
 	z-index: 45;
+	-webkit-app-region: no-drag;
 }
 
 .popup {

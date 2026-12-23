@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, chatTitle, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, namingInSidebar, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf } from "./prose.ts";
 import type { Block } from "./prose.ts";
@@ -80,7 +80,6 @@ const icons = {
 	close: "M4 4l8 8M12 4l-8 8",
 	sidebar: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3zM6.5 3v10",
 	warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.2v.1",
-	review: "M3 8a5 5 0 0 1 9-3M13 3v3h-3M13 8a5 5 0 0 1-9 3M3 13v-3h3",
 	more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
 	list: "M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01",
 	pencil: "M10.5 2.5l3 3-7.5 7.5H3v-3z",
@@ -341,40 +340,46 @@ function signInAction(now: Workspace): Node {
 	return now.claude?.state === "ready" ? press("Ask again", { kind: "askAgain" }, { class: "primary-small" }) : press("Sign in to Claude", { kind: "signIn" }, { class: "primary-small" });
 }
 
-const tabs: { tab: Tab; label: string; shortcut: string; icon: IconName }[] = [
-	{ tab: "ask", label: "Ask", shortcut: "⌘1", icon: "ask" },
-	{ tab: "files", label: "Files", shortcut: "⌘2", icon: "folder" },
-	{ tab: "review", label: "Review", shortcut: "⌘3", icon: "review" },
-	{ tab: "map", label: "Map", shortcut: "⌘4", icon: "map" },
+const tabs: { tab: Tab; label: string; shortcut: string; glyph: keyof typeof actGlyphs }[] = [
+	{ tab: "ask", label: "Ask", shortcut: "⌘1", glyph: "ask" },
+	{ tab: "review", label: "Review", shortcut: "⌘2", glyph: "again" },
+	{ tab: "map", label: "Map", shortcut: "⌘3", glyph: "pin" },
+	{ tab: "files", label: "Files", shortcut: "⌘4", glyph: "folder" },
 ];
+
+function titleLine(now: Workspace, className: string): Node[] {
+	const name = h("span", { class: "class-name" }, className);
+	const chat = now.tab === "ask" ? openChat(now, className) : undefined;
+	if (chat === undefined) {
+		return [name];
+	}
+	const { title, saved } = chat;
+	const label = h("span", { class: "label" }, title);
+	return [
+		name,
+		h("span", { class: "slash", "aria-hidden": "true" }, "/"),
+		saved === undefined
+			? h("span", { class: "chat-name", title }, label)
+			: withBehaviour(h("button", { type: "button", class: "chat-name", "aria-haspopup": "menu", title }, label, icon("down", 14)), {
+					clickAt: ({ x, y }) => ({ kind: "menu", target: { kind: "chat", className, conversation: saved }, x, y }),
+				}),
+	];
+}
 
 function header(now: Workspace): Node {
 	const { chosen } = now;
-	const crumb =
-		chosen === undefined
-			? h("div", { class: "crumb" }, h("span", { class: "title" }, "Home"))
-			: h("div", { class: "crumb" }, h("span", { class: "class-name" }, chosen), now.tab === "ask" && h("span", { class: "chat-name" }, chatTitle(now, chosen)));
+	const crumb = h("div", { class: "crumb" }, ...(chosen === undefined ? [] : titleLine(now, chosen)));
 	const tabBar =
 		chosen === undefined
 			? false
 			: h(
 					"div",
 					{ class: "tabs", role: "tablist", "aria-label": "Views" },
-					...tabs.map((each) =>
-						press(
-							each.label,
-							{ kind: "tab", tab: each.tab },
-							{
-								class: "tab",
-								role: "tab",
-								"aria-selected": String(each.tab === now.tab),
-								"aria-label": each.label,
-								"data-tip": `${each.label}  ${each.shortcut}`,
-							},
-							icon(each.icon, 16),
-							h("span", { class: "tab-name", ...(each.tab === now.tab ? { "data-enter": `tab-name-${each.tab}` } : {}) }, each.label),
-						),
-					),
+					...tabs.map(({ tab, label, shortcut, glyph }) => {
+						const due = tab === "review" ? dueIn(now.review, chosen) : 0;
+						const says = (between: string): string => (due === 0 ? label : `${label}${between}${String(due)} due`);
+						return press(label, { kind: "tab", tab }, { class: "tab", role: "tab", "aria-selected": String(tab === now.tab), "aria-label": says(", "), "data-tip": `${says(" \u00b7 ")}  ${shortcut}` }, actGlyph(glyph, 16));
+					}),
 				);
 	const actions = h(
 		"div",
@@ -478,6 +483,9 @@ function guideButton(now: Workspace, className: string, reply: SavedReply): Chil
 }
 
 const actGlyphs = {
+	ask: [h("path", { d: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" })],
+	again: [h("path", { d: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" }), h("path", { d: "M21 3v5h-5" }), h("path", { d: "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" }), h("path", { d: "M8 16H3v5" })],
+	folder: [h("path", { d: "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" })],
 	copy: [h("rect", { width: "14", height: "14", x: "8", y: "8", rx: "2", ry: "2" }), h("path", { d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" })],
 	review: [h("path", { d: "M8 12h8" }), h("path", { d: "M12 8v8" }), h("circle", { cx: "12", cy: "12", r: "10" })],
 	check: [h("path", { d: "M20 6 9 17l-5-5" })],
@@ -2108,7 +2116,7 @@ export function view(now: Workspace): Node {
 			: chosen !== undefined && tab === "map" && keyedIf(`topic-panel-${chosen}`, topicDetail(now, chosen));
 	return h(
 		"div",
-		{ class: "app", "data-sidebar": now.sidebar ? "open" : "closed", "data-panel": (panelAsk || panelFile) && !now.making ? "open" : "closed", style: frameStyle(now.frame) },
+		{ class: "app", "data-sidebar": now.sidebar ? "open" : "closed", "data-panel": (panelAsk || panelFile) && !namingInSidebar(now) ? "open" : "closed", style: frameStyle(now.frame) },
 		sidebar(now),
 		h(
 			"div",

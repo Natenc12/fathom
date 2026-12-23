@@ -125,6 +125,24 @@ it needs and draws what comes back.
   a chat scrolled to its end stays there while the box grows. The top of the box counts as the
   bottom of the chat for all that is scrolled into view, for a button reached with Tab, and for the
   room a source preview has. (`desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **The top bar has four icons and the chat's title.** The icons are Ask, Review, Map and Files, in
+  that order, which is also the order of Cmd-1 to Cmd-4, the View menu and search. They show no words:
+  the name and the shortcut are in the tooltip, and Review's name says how many questions are due, as
+  a screen reader does too. They stand in the middle of the bar, over the middle of the message box.
+  Until the source reader has a column of its own, an open source is under the bar too, so then they
+  stand over the chat and the source together. The title gives way first and ends in "…"; only when
+  that is not enough do the icons move to the right. The title opens the same menu as the chat's row
+  in the class list. A chat that is not saved yet shows its first question there, as plain text. A new
+  chat, the other pages and Home show no title. While the class list is hidden, the class name stands
+  in front. The empty parts of the bar move the window. A menu that lies over the bar has to say that
+  it does not, or it would lose its clicks to the bar.
+  (`desktop/renderer/view.ts`, `desktop/renderer/style.css`, `desktop/menu.ts`)
+- **What scrolls up under the top bar fades out.** Over the top 24px, words soften into the colour of
+  the page instead of being cut off. The fade belongs to the scrolled page, so it stays off the scroll
+  bar, the banners, the menus and the source reader, and it lets clicks through. It shows only once
+  the page is scrolled. Whatever is scrolled into view stops clear of it, so a chat whose last answer
+  is too long to show whole opens with that question 24px below the bar.
+  (`desktop/renderer/style.css`)
 - **Claude's sign-in state is under the class list.** The sidebar foot says Claude ready with the
   account's email, Not signed in with Sign in, Signing in…, or Couldn't check with Try again. While
   Claude is signed out, a banner offers Sign in to Claude. A question that failed because Claude is
@@ -144,9 +162,10 @@ it needs and draws what comes back.
   (`desktop/renderer/frame.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **In a narrow window an open source or file takes the class list's place.** Below 940px the class
   list, with the sign-in foot under it, is hidden while a source or a file is open, so what is beside
-  it keeps room. It comes back while a new class is named, because the name field is in it, and the
-  open source or file steps aside until the field closes; opening a source, a file or another tab
-  closes it. A name refused after that shows in a passing notice instead of beside the field. The
+  it keeps room. It comes back while a new class is named or a class or chat is renamed, because the
+  name field is in it, and the open source or file steps aside until the field closes. Opening a
+  source or a file closes the field, and another tab closes that of a new class. A name refused after
+  that shows in a passing notice instead of beside the field. The
   Map's topic panel has no Close, so it never hides the class list. Instead, a topic's row in a
   narrow list drops its progress bar, then its pages, so its name can be read.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)

@@ -970,6 +970,16 @@ export function chatTitle(now: Workspace, className: string): string {
 	return saved === undefined ? (talk.replies[0]?.reply.question ?? "New chat") : chatName(saved);
 }
 
+export function openChat(now: Workspace, className: string): { title: string; saved: number | undefined } | undefined {
+	const { conversation, replies } = talkOf(now, className);
+	const saved = chatsOf(now, className).find((each) => each.number === conversation);
+	if (saved !== undefined) {
+		return { title: chatName(saved), saved: saved.number };
+	}
+	const first = replies[0]?.reply.question ?? now.guides[className]?.question ?? (askingIn(now, className) ? now.asking?.question : undefined);
+	return first === undefined ? undefined : { title: first, saved: undefined };
+}
+
 export function hintsFor(now: Workspace, className: string): string[] {
 	const { replies } = talkOf(now, className);
 	const asked = replies.map((said) => said.reply.question);
@@ -1014,19 +1024,20 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 					{ label: "New chat", hint: here, message: { kind: "fresh" } satisfies Message },
 					{ label: "Add files", hint: here, message: { kind: "add" } satisfies Message },
 					{ label: "Ask", hint: "Tab", message: { kind: "tab", tab: "ask" } satisfies Message },
-					{ label: "Files", hint: "Tab", message: { kind: "tab", tab: "files" } satisfies Message },
+					{ label: "Review", hint: "Tab", message: { kind: "tab", tab: "review" } satisfies Message },
 					{ label: "Map", hint: "Tab", message: { kind: "tab", tab: "map" } satisfies Message },
+					{ label: "Files", hint: "Tab", message: { kind: "tab", tab: "files" } satisfies Message },
 				]),
-		{ label: "Show or hide sidebar", hint: "View", message: { kind: "sidebar" } },
 	];
 	const cited = here === undefined ? [] : citedHere(now, here);
 	const opens = (searching ? cited : cited.slice(0, shownOpens)).map(
 		({ reply, citation }): Pick => ({ label: `Open ${citation.file}, ${where(citation)}`, hint: "Source", message: { kind: "open", reply, citation } }),
 	);
 	const next: Look = now.shown === "dark" ? "light" : "dark";
-	const looks: Pick[] = [
+	const views: Pick[] = [
 		{ label: `Switch to the ${next} look`, hint: "View", message: { kind: "look", choice: next } },
 		...(now.look === "system" ? [] : [{ label: "Follow the Mac\u2019s look", hint: "View", message: { kind: "look", choice: "system" } satisfies Message }]),
+		{ label: "Show or hide sidebar", hint: "View", message: { kind: "sidebar" } },
 	];
 	const classes = classNamed(now).map((name): Pick => ({ label: name, hint: "Class", message: { kind: "pick", className: name } }));
 	const chats = classNamed(now).flatMap((name) =>
@@ -1036,8 +1047,7 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 			message: { kind: "chat", className: name, conversation: chat.number },
 		})),
 	);
-	const review: Pick[] = here === undefined ? [] : [{ label: "Review", hint: "Tab", message: { kind: "tab", tab: "review" } }];
-	return [...actions, ...opens, ...looks, ...review, ...classes, ...chats];
+	return [...actions, ...opens, ...views, ...classes, ...chats];
 }
 
 const shownResults = 12;
@@ -1577,7 +1587,16 @@ function unfoldedGuide(now: Workspace, className: string, reply: number, citatio
 	return { ...now, guides: { ...now.guides, [className]: { ...guided, sourcesOpen: true } } };
 }
 
-function reader(now: Workspace, className: string, reply: number, citation: Citation, tab: Tab): Step {
+export function namingInSidebar(now: Workspace): boolean {
+	return now.making || (now.renaming !== undefined && now.renaming.target.kind !== "file");
+}
+
+function sidebarRenameClosed(now: Workspace): Workspace {
+	return now.renaming?.target.kind === "file" ? now : { ...now, renaming: undefined };
+}
+
+function reader(before: Workspace, className: string, reply: number, citation: Citation, tab: Tab): Step {
+	const now = sidebarRenameClosed(before);
 	const kept = now.peeks[peekKey(className, citation.passageId)];
 	const source = reply === -1 && kept?.picture === null ? undefined : kept;
 	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, opened: undefined };
@@ -2384,7 +2403,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const page = Math.max(1, Math.min(message.page, file.pageCount));
 			return {
-				workspace: { ...now, menu: undefined, making: false, viewing: { className: chosen, id: file.id, file: file.filename, page, view: undefined } },
+				workspace: { ...sidebarRenameClosed(now), menu: undefined, making: false, viewing: { className: chosen, id: file.id, file: file.filename, page, view: undefined } },
 				requests: [{ call: "readPage", className: chosen, fileId: file.id, page }],
 			};
 		}
