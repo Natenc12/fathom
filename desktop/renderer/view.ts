@@ -90,7 +90,6 @@ const icons = {
 	undo: "M5.5 4L3 6.5 5.5 9M3 6.5h6a3.5 3.5 0 0 1 0 7H6",
 	redo: "M13.5 8a5.5 5.5 0 1 1-1.6-3.9L13.5 5.5M13.5 2.5v3h-3",
 	prev: "M9.5 3.5l-4 4.5 4 4.5",
-	external: "M9 3h4v4M13 3 7.5 8.5M11 9.5V13H3V5h3.5",
 	next: "M6.5 3.5l4 4.5-4 4.5",
 	bubble: "M6.2 13.1A5.8 5.8 0 1 0 3.2 10.5L2 14z",
 	compass: "M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM10.5 5.5 9 9l-3.5 1.5L7 7z",
@@ -472,6 +471,7 @@ const actGlyphs = {
 	check: [h("path", { d: "M20 6 9 17l-5-5" })],
 	warning: [h("path", { d: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" }), h("path", { d: "M12 9v4" }), h("path", { d: "M12 17h.01" })],
 	pin: [h("path", { d: "M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" }), h("path", { d: "M15 5.764v15" }), h("path", { d: "M9 3.236v15" })],
+	open: [h("path", { d: "M7 7h10v10" }), h("path", { d: "M7 17 17 7" })],
 	guide: [h("path", { d: "m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z" }), h("circle", { cx: "12", cy: "12", r: "10" })],
 } as const;
 
@@ -1829,7 +1829,7 @@ function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<Sourc
 		h("span", { class: "counter", "aria-live": "polite" }, `${String(page)} / ${String(source.pageCount)}`),
 		iconButton("next", `Next ${source.unit}`, { kind: "stepPage", by: 1 }, page >= source.pageCount ? { disabled: "" } : {}),
 		h("span", { class: "spacer" }),
-		iconButton("external", opener, { kind: "preview" }),
+		press(opener, { kind: "preview" }, { class: "icon-button", "aria-label": opener, "data-tip": opener }, actGlyph("open", 18)),
 	);
 }
 
