@@ -27,6 +27,15 @@ Two front doors to the same library code.
   lookup is refused, as when its chat or file is gone, so a refusal also comes only after the slow
   work. The first request always goes to the first worker, because opening an older library upgrades
   it.
+- Quitting is the one time a change does not wait its turn. The bridge's last line is `quit`. The
+  helper then drops the questions, imports and lookups still waiting for the first worker, and does
+  the waiting changes on the second, in order, after any lookups already there, while the first
+  finishes what it is doing. An import finishes the file it is adding and starts none after it. A
+  change refused on the second, as when the library is locked, is tried once more when the first
+  worker is done. From `quit` on, Python's threads also take turns far more often than usual:
+  reading a PDF keeps Python busy, and one change beside it could otherwise take all of the three
+  seconds there are. Input that closes without that line is not a quit: everything sent is still
+  done, in order.
 - The review overview takes its turn on the first worker instead, without holding up later lookups.
   Closing a review asks for it once, perhaps while Claude is still writing the next question. That
   question is due today, so the counts have to come after it.

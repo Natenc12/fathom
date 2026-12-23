@@ -93,6 +93,7 @@ THUMBNAIL_WIDTH = 240
 COVER_LENGTH = 240
 NOT_STARTED = "Not added: stopped before this file."
 STOPPED_READING = "Not added: stopped while reading this file."
+THREAD_SWITCH_SECONDS_AT_QUIT = 0.0001
 PASSAGE_STRIDE = CHUNK_SIZE_WORDS - CHUNK_OVERLAP_WORDS
 _BRACKETED = re.compile(r"\[(?:S(?P<ordinal>\d+)|[0-9]+)\]")
 
@@ -266,6 +267,7 @@ class Helper:
         self._claude_state = claude_state
         self._search_problem = functools.cache(model.problem)
         self._declined: set[str] = set()
+        self._quitting = False
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
         self._pending: set[str | int] = set()
@@ -278,6 +280,7 @@ class Helper:
             ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as reader,
         ):
             reads_wait_for: Future[None] | None = None
+            changes: list[tuple[Future[None], bytes]] = []
             for line in lines:
                 if not line.strip():
                     continue
@@ -285,6 +288,9 @@ class Helper:
                     parsed: _Request | None = _parsed(line)
                 except Exception:
                     parsed = None
+                if parsed is not None and parsed.fields.get("op") == "quit":
+                    self._save_waiting_changes(worker, reader, changes)
+                    break
                 if parsed is not None and parsed.fields.get("op") == "stop-import":
                     self._stop_import(parsed)
                     continue
@@ -293,6 +299,11 @@ class Helper:
                     continue
                 op = None if parsed is None else parsed.fields.get("op")
                 may_read_now = reads_wait_for is not None and reads_wait_for.done()
+                is_change = parsed is not None and op not in READS + READS_GO_AHEAD_OF
+                if is_change and reads_wait_for is not None:
+                    reads_wait_for = worker.submit(self.handle, line)
+                    changes.append((reads_wait_for, line))
+                    continue
                 if parsed is not None and op in READS and may_read_now:
                     worker.submit(self._finish_read, reader.submit(self._read, parsed), line)
                     continue
@@ -325,6 +336,21 @@ class Helper:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
         self._reply_to(request.id, reply, io.StringIO())
+
+    def _save_waiting_changes(
+        self,
+        worker: ThreadPoolExecutor,
+        reader: ThreadPoolExecutor,
+        changes: Sequence[tuple[Future[None], bytes]],
+    ) -> None:
+        self._quitting = True
+        sys.setswitchinterval(THREAD_SWITCH_SECONDS_AT_QUIT)
+        worker.shutdown(wait=False, cancel_futures=True)
+        waiting = [line for sent, line in changes if sent.cancelled()]
+        tried = [(reader.submit(self._read, _parsed(line)), line) for line in waiting]
+        reader.submit(worker.shutdown)
+        for saved, line in tried:
+            reader.submit(self._finish_read, saved, line)
 
     def _read(self, request: _Request) -> bool:
         notices = io.StringIO()
@@ -644,7 +670,7 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             for at, file in enumerate(files):
-                if self._stop_requested(request.id):
+                if self._quitting or self._stop_requested(request.id):
                     stopped = True
                     outcomes += [
                         {"file": left, "imported": False, "message": NOT_STARTED}

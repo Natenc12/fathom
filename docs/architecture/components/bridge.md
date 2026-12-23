@@ -51,6 +51,8 @@ its menu, and remembers where the window was.
   clear "not finished" reply.
 - **The window closes before the helper stops.** As it closes, the window sends a delete that is
   still waiting for its Undo, so on quit the helper is stopped only once the window has closed.
+  The bridge tells the helper `quit` before it closes the helper's input, so a delete, rename or move
+  behind an import or an answer is saved in the helper's three seconds, not lost.
   (`desktop/main-helper.ts`)
 - **Claude's sign-in runs beside the helper, never through it.** The helper answers one request at a
   time, lookups aside, and a sign-in can wait for minutes in the browser. So the main process starts

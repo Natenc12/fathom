@@ -68,10 +68,36 @@ for (const [when, scripts, graces] of [
 	});
 }
 
+test("quitting tells the helper so before its input closes, so a delete behind slow work is saved and not lost", { timeout: 20_000 }, async () => {
+	const helper = new Helper(
+		standIn(`
+			${endsWhenItsInputCloses}
+			let waiting;
+			require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+				const { id, op } = JSON.parse(line);
+				if (op === "delete-class") {
+					waiting = id;
+				} else if (op === "quit") {
+					process.stdout.write(JSON.stringify({ id: waiting, type: "reply", ok: true, result: "deleted", error: null }) + "\\n");
+				}
+			});
+		`),
+		() => undefined,
+	);
+	const importing = helper.request({ op: "import" });
+	const deleting = helper.request({ op: "delete-class" });
+
+	await helper.stop();
+
+	const answer = await deleting;
+	assert.ok("reply" in answer && answer.reply.result === "deleted");
+	assert.ok("stopped" in (await importing));
+});
+
 test("quitting lets the helper finish the request it is working on", { timeout: 20_000 }, async () => {
 	const helper = new Helper(
 		standIn(`
-			process.stdin.once("data", (line) => {
+			require("node:readline").createInterface({ input: process.stdin }).once("line", (line) => {
 				const { id } = JSON.parse(line);
 				process.stdin.once("end", () => {
 					setTimeout(() => process.stdout.write(JSON.stringify({ id, type: "reply", ok: true, result: "added", error: null }) + "\\n"), 200);

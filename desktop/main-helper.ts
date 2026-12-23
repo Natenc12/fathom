@@ -1054,6 +1054,7 @@ export class Helper {
 
 	async stop(): Promise<void> {
 		this.#stopping = true;
+		void this.request({ op: "quit" });
 		if (this.#stoppedBecause === undefined) {
 			this.#child.stdin.end();
 			await this.#exitsWithin(this.#graces.beforeTerm);
