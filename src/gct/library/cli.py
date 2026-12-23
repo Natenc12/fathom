@@ -522,6 +522,7 @@ def _import_one(
     missing: Callable[[Path], str] = _no_typed_file,
     stop: Callable[[], None] | None = None,
     incomplete: Callable[[str], str] | None = None,
+    partly_read: Callable[[str], None] | None = None,
 ) -> tuple[bool, str, str | None]:
     if file.is_dir():
         return (
@@ -542,6 +543,8 @@ def _import_one(
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document
+    if outcome.unsearchable and partly_read is not None:
+        partly_read(added.id)
     return True, outcome.message, _units(added.filename, added.page_count)
 
 

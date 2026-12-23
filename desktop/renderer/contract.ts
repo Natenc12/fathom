@@ -29,7 +29,7 @@ export type AddClassView = { shown: "made"; name: string; classes: ClassesView }
 export type ImportStep =
 	| { step: "started"; file: string }
 	| { step: "read"; file: string; unit: Unit; number: number; of: number }
-	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null };
+	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null; partlyRead?: string };
 
 export type ImportProgress = ImportStep & { batch: number };
 

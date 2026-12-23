@@ -1835,6 +1835,10 @@ kbd {
 	margin-bottom: 16px;
 }
 
+.files-head + .file-list {
+	margin: 0 0 16px;
+}
+
 .files-head h2 {
 	font-size: 19px;
 	line-height: 24px;
@@ -1875,6 +1879,8 @@ kbd {
 	border: 1px solid var(--ln);
 	border-radius: 12px;
 	background: var(--sf);
+	font-size: 13px;
+	line-height: 1.45;
 }
 
 .cover {

@@ -736,7 +736,7 @@ function importStep(progress: Progress): ImportStep | undefined {
 	}
 	const ended = typeof imported === "boolean" && isText(message);
 	if (step === "finished" && ended && isTextOrNull(length)) {
-		return { step, file, imported, message, length };
+		return { step, file, imported, message, length, ...(isText(progress["partly_read"]) ? { partlyRead: progress["partly_read"] } : {}) };
 	}
 	return undefined;
 }

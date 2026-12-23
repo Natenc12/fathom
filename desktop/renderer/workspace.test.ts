@@ -539,6 +539,45 @@ test("re-added file: a file already in the class shows the tutor's words, not Ad
 	assert.match(texts(view(done)), /1 of 2 files added\./);
 });
 
+test("partly scanned file: the tutor's words about the pages it cannot search show under the name the file has in the class, above the class's files and under the refusal the files were added from, until the file is deleted", () => {
+	const reader = "/Users/student/Course files/course-reader.pdf";
+	const lab = "/Users/student/Course files/rivers-lab.pdf";
+	const partly = "Imported course-reader (2).pdf (41 pages). Answers cannot use 40 of its pages: scans and pictures have no text the tutor can search.";
+	const saved = { id: "d-77e1", filename: "course-reader (2).pdf", length: "41 pages", unit: "page", pageCount: 41, addedAt: null, firstPage: "Course reader" } as const;
+	const withSaved = given.library.shown === "classes" ? given.library.classes.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, saved] } : each)) : [];
+	const ends = (batch: number): Message[] => [
+		{ kind: "progress", progress: { batch, step: "finished", file: reader, imported: true, message: partly, length: "41 pages", partlyRead: saved.id } },
+		{ kind: "progress", progress: { batch, step: "finished", file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages).", length: "6 pages" } },
+		{ kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [{ file: reader, imported: true, message: partly }, { file: lab, imported: true, message: "Imported rivers-lab.pdf (6 pages)." }] } },
+		{ kind: "classes", view: { shown: "classes", classes: withSaved } },
+	];
+	const row = `PDFcourse-reader (2).pdf${partly}`;
+
+	const added = run(addFiles(inHydrology).workspace, { kind: "chose", paths: [reader, lab] }, ...ends(1)).workspace;
+	const files = view(added);
+	assert.match(texts(files), /2 of 2 files added\./);
+	assert.deepEqual(withClass(files, "file").map(texts), [row]);
+	assert.ok(texts(files).indexOf(row) < texts(files).indexOf(texts(only(withClass(files, "shelf")))), "the row leads, so a class with many files does not push it out of view");
+	const medieval = view(run(pick(added, "Medieval Trade").workspace, { kind: "tab", tab: "files" }).workspace);
+	assert.equal(withClass(medieval, "shelf").length, 1);
+	assert.deepEqual(withClass(medieval, "file"), []);
+
+	const renamed = run(added, { kind: "renamed-file", className: given.hydrology, id: saved.id, view: { shown: "renamed", name: "week 3.pdf" } }).workspace;
+	assert.deepEqual(withClass(view(renamed), "file").map(texts), [`PDFweek 3.pdf${partly}`]);
+	const deleted = run(added, { kind: "remove", target: { kind: "file", className: given.hydrology, id: saved.id, filename: saved.filename } }).workspace;
+	assert.deepEqual(withClass(view(deleted), "file"), [], "a deleted file's row stayed on the Files screen");
+	assert.deepEqual(withClass(view(run(deleted, { kind: "undo" }).workspace), "file").map(texts), [row]);
+	const gone = run(deleted, { kind: "expired", id: deleted.ticket }, { kind: "removed", id: deleted.ticket, view: { shown: "done" } }, { kind: "classes", view: given.library }).workspace;
+	assert.deepEqual(withClass(view(gone), "file"), []);
+
+	const [button] = nodes(view(afterAnswers(given.refusal)), (each) => each.tag === "button" && texts(each) === "Add files that cover it");
+	assert.ok(button);
+	const chat = view(run(afterAnswers(given.refusal), clicked(button), { kind: "chose", paths: [reader, lab] }, ...ends(1)).workspace);
+	const refused = only(nodes(chat, (each) => each.tag === "article"));
+	assert.match(texts(refused), /2 of 2 files added\./);
+	assert.deepEqual(withClass(refused, "file").map(texts), [row]);
+});
+
 test("one import at a time: while a file choice or import is unfinished, Add files is disabled in every class, pressing it again starts nothing, and the running import keeps its progress", () => {
 	const choosing = addFiles(inHydrology).workspace;
 	assert.equal(addButton(view(choosing)).attrs["disabled"], "");
