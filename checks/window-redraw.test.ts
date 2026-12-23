@@ -14,6 +14,8 @@ if (browserMissing && browserRequired) {
 const q = (selector: string): string => `document.querySelector(${JSON.stringify(selector)})`;
 const byText = (selector: string, text: string): string =>
 	`[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.trim().startsWith(${JSON.stringify(text)}))`;
+const settledUnderPointer = (selector: string): string =>
+	`(() => { const t = ${selector}; if (!t) return false; const r = t.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!hit || !t.contains(hit)) return false; return document.getAnimations().every((a) => { const target = a.effect?.target; return !(target instanceof Element) || !(t.contains(target) || target.contains(t)) || a.playState === "finished"; }); })()`;
 const cellBiologyRows = "[...document.querySelectorAll('.chat-row')].filter((e) => e.textContent.includes('Cell Biology')).length";
 
 const openHydrology = async (page: WindowPage): Promise<void> => {
@@ -23,7 +25,7 @@ const openHydrology = async (page: WindowPage): Promise<void> => {
 };
 const openChat = async (page: WindowPage, replies = 12): Promise<void> => {
 	await openHydrology(page);
-	await page.waitFor(byText(".chat-row", "What is base flow"));
+	await page.waitFor(settledUnderPointer(byText(".chat-row", "What is base flow")));
 	await page.click(byText(".chat-row", "What is base flow"));
 	await page.waitFor(`document.querySelectorAll('.replies > li').length >= ${String(replies)}`);
 };
@@ -273,8 +275,9 @@ test("a reply that arrives for another class leaves the chat being read where it
 			if (after !== 100) moved.push(`${name} for Cell Biology moved the Hydrology chat (100 to ${String(after)})`);
 		};
 		await arrivesWhileReading("an opened chat", async () => {
-			await page.waitFor(`${cellBiologyRows} > 0`);
-			await page.click("[...document.querySelectorAll('.chat-row')].find((e) => e.textContent.includes('Cell Biology'))");
+			const chat = "[...document.querySelectorAll('.chat-row')].find((e) => e.textContent.includes('Cell Biology'))";
+			await page.waitFor(settledUnderPointer(chat));
+			await page.click(chat);
 		});
 		await arrivesWhileReading("an answer", async () => {
 			await page.click(q("textarea[name=question]"));
@@ -335,6 +338,8 @@ test("Guide me: after an answer, a choice, a hint, a try that fails, Stop guidin
 			tutor.guide = (className, question, move, turns) => new Promise((done) => { window.__reply = () => done(window.__fails ? { shown: "problem", message: "Claude is busy." } : hint(className, turns.length + 1)); });
 		})()`);
 		await openChat(page, 2);
+		const appearsLastAndMovesTheButtonsAfterIt = q("[aria-label='Where this sits']");
+		await page.waitFor(appearsLastAndMovesTheButtonsAfterIt);
 
 		await step(() => page.click(q("[aria-label='Guide me through this']")));
 		await typesInto(question, "Guide me through this");
@@ -511,9 +516,6 @@ test("the Undo notice stays clear of the question box, its open menu, the chat r
 		);
 	}
 });
-
-const settledUnderPointer = (selector: string): string =>
-	`(() => { const t = ${selector}; if (!t) return false; const r = t.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!hit || !t.contains(hit)) return false; return document.getAnimations().every((a) => { const target = a.effect?.target; return !(target instanceof Element) || !(t.contains(target) || target.contains(t)) || a.playState === "finished"; }); })()`;
 
 async function pressWhileUpdating(page: WindowPage, selector: string, between: () => Promise<void>): Promise<string> {
 	await page.evaluate(`(${selector}).scrollIntoView({ block: "center" })`);
