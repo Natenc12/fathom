@@ -44,6 +44,7 @@ import type {
 	Unit,
 } from "./contract.ts";
 import { firstFrame, withinLimits } from "./frame.ts";
+import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
 import { busy, noReview, updateReview, withoutFile } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
@@ -140,7 +141,8 @@ export type Message =
 	| { kind: "chat"; className: string; conversation: number }
 	| { kind: "tab"; tab: Tab }
 	| { kind: "sidebar" }
-	| { kind: "resize"; width: number }
+	| { kind: "narrow"; narrow: boolean }
+	| { kind: "resize"; edge: Edge; width: number }
 	| { kind: "resized" }
 	| { kind: "making"; open: boolean }
 	| { kind: "make"; name: string }
@@ -218,6 +220,7 @@ export type Message =
 	| { kind: "mapped"; className: string; ticket: number; view: MapView }
 	| { kind: "thumbed"; view: ThumbnailsView }
 	| { kind: "topic"; id: string }
+	| { kind: "topic-shut" }
 	| { kind: "sits"; reply: number }
 	| { kind: "openPage"; file: string; unit: Unit; page: number; passage: string }
 	| { kind: "stopped"; message: string }
@@ -337,6 +340,7 @@ export interface Workspace {
 	tab: Tab;
 	sidebar: boolean;
 	frame: Frame;
+	narrow: boolean;
 	expanded: Readonly<Record<string, boolean>>;
 	making: boolean;
 	palette: Palette | undefined;
@@ -355,6 +359,7 @@ export interface Workspace {
 	lists: Readonly<Record<string, Listing>>;
 	maps: Readonly<Record<string, Mapping>>;
 	topics: Readonly<Record<string, string>>;
+	topicShut: Readonly<Record<string, boolean>>;
 	thumbs: Readonly<Record<string, Thumbnail>>;
 	ticket: number;
 	asking: { className: string; question: string; stage: AskStage; late: boolean; begun?: true; guide?: true; mode?: ExampleMode; picked?: string[] } | undefined;
@@ -398,6 +403,7 @@ export const opening: Workspace = {
 	tab: "ask",
 	sidebar: true,
 	frame: firstFrame,
+	narrow: false,
 	expanded: {},
 	making: false,
 	palette: undefined,
@@ -416,6 +422,7 @@ export const opening: Workspace = {
 	lists: {},
 	maps: {},
 	topics: {},
+	topicShut: {},
 	thumbs: {},
 	ticket: 0,
 	asking: undefined,
@@ -881,6 +888,33 @@ export function chosenTopic(now: Workspace, className: string): Placed | undefin
 	return topicNamed(now, className, now.topics[className]) ?? all.find((each) => each.topic.questions > 0) ?? all[0];
 }
 
+export type Beside = "source" | "file" | "topic";
+
+export const shutting: Readonly<Record<Beside, Message>> = { source: { kind: "back" }, file: { kind: "close-file" }, topic: { kind: "topic-shut" } };
+
+export function openBeside(now: Workspace): Beside | undefined {
+	const { chosen, reading, tab, viewing } = now;
+	if (chosen === undefined || (now.narrow && now.sidebar && namingInSidebar(now))) {
+		return undefined;
+	}
+	if (tab === "files") {
+		return viewing?.className === chosen ? "file" : undefined;
+	}
+	if (reading !== undefined) {
+		return "source";
+	}
+	return tab === "map" && now.topicShut[chosen] !== true && chosenTopic(now, chosen) !== undefined ? "topic" : undefined;
+}
+
+export function sidebarShown(now: Workspace): boolean {
+	return now.sidebar && !(now.narrow && openBeside(now) !== undefined);
+}
+
+function withNothingBeside(now: Workspace): Workspace {
+	const beside = openBeside(now);
+	return beside === undefined ? now : withNothingBeside(apply(now, shutting[beside]).workspace);
+}
+
 export function topicQuestion(placed: Placed): string {
 	return `Explain \u201c${placed.topic.title}\u201d from ${placed.file.filename}.`;
 }
@@ -1192,6 +1226,7 @@ function forgotten(now: Workspace, className: string): Workspace {
 		peeks,
 		maps: named(now.maps),
 		topics: named(now.topics),
+		topicShut: named(now.topicShut),
 		aimed: named(now.aimed),
 		thumbs,
 		worked: workedKept(now.worked, (key) => key.startsWith(`${className}\u0000`)),
@@ -1277,6 +1312,7 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 		peeks,
 		maps: rekey(now.maps),
 		topics: rekey(now.topics),
+		topicShut: rekey(now.topicShut),
 		aimed: rekey(now.aimed),
 		thumbs: Object.fromEntries(
 			Object.entries(now.thumbs).map(([key, value]) => [key.startsWith(`${from}\u0000`) ? `${to}${key.slice(from.length)}` : key, value]),
@@ -1785,9 +1821,11 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "showPage":
 			return chosen === undefined ? { workspace: now } : reader(now, chosen, -1, message.citation, now.tab);
 		case "sidebar":
-			return { workspace: { ...now, sidebar: !now.sidebar } };
+			return { workspace: now.narrow && openBeside(now) !== undefined ? { ...withNothingBeside(now), sidebar: true } : { ...now, sidebar: !now.sidebar } };
+		case "narrow":
+			return { workspace: message.narrow === now.narrow ? now : { ...now, narrow: message.narrow } };
 		case "resize":
-			return { workspace: { ...now, frame: { sidebar: withinLimits(message.width) } } };
+			return { workspace: { ...now, frame: { ...now.frame, [message.edge]: withinLimits(message.edge, message.width) } } };
 		case "resized":
 			return { workspace: now, requests: [{ call: "setFrame", frame: now.frame }] };
 		case "making":
@@ -2215,16 +2253,18 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined) {
 				return { workspace: now };
 			}
-			const moved = { ...now, topics: { ...now.topics, [chosen]: message.id }, reading: undefined, returnTo: undefined };
+			const moved = { ...sidebarRenameClosed(now), topics: { ...now.topics, [chosen]: message.id }, topicShut: { ...now.topicShut, [chosen]: false }, reading: undefined, returnTo: undefined, making: false };
 			return { workspace: moved, requests: wantedThumbnails(moved, chosen, chosenTopic(moved, chosen)) };
 		}
+		case "topic-shut":
+			return { workspace: chosen === undefined ? now : { ...now, topicShut: { ...now.topicShut, [chosen]: true } } };
 		case "sits": {
 			const reply = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply;
 			const placed = chosen === undefined || reply === undefined ? undefined : sitsAt(now, chosen, reply);
 			if (chosen === undefined || placed === undefined) {
 				return { workspace: now };
 			}
-			const moved: Workspace = { ...now, tab: "map", topics: { ...now.topics, [chosen]: placed.topic.id }, reading: undefined, returnTo: undefined, palette: undefined, modes: false, adding: undefined };
+			const moved: Workspace = { ...sidebarRenameClosed(now), tab: "map", topics: { ...now.topics, [chosen]: placed.topic.id }, topicShut: { ...now.topicShut, [chosen]: false }, reading: undefined, returnTo: undefined, palette: undefined, modes: false, adding: undefined };
 			return { workspace: moved, requests: wantedThumbnails(moved, chosen, placed) };
 		}
 		case "openPage": {

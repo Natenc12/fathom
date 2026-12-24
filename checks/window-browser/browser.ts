@@ -145,6 +145,20 @@ async function removeProfileOnceThisProcessEnds(profile: string): Promise<ChildP
 	return remover;
 }
 
+const standsStill = (selector: string): string =>
+	`new Promise((still, never) => {
+		const until = performance.now() + ${String(updateCeilingMs)};
+		let last;
+		const look = () => {
+			const box = JSON.stringify(${selector}?.getBoundingClientRect());
+			if (box === last && !document.getAnimations().some((each) => each.pending)) return still();
+			if (performance.now() > until) return never(new Error("it keeps moving"));
+			last = box;
+			requestAnimationFrame(() => requestAnimationFrame(look));
+		};
+		look();
+	})`;
+
 function driveWith(send: Send): WindowPage {
 	const evaluate = async <T>(expression: string): Promise<T> => {
 		const result = (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as { exceptionDetails?: { text: string; exception?: { description?: string } }; result: { value: T } };
@@ -169,6 +183,7 @@ function driveWith(send: Send): WindowPage {
 			if (!(await page.waitUntil(expression, ms))) throw new Error(`timed out waiting for ${expression}`);
 		},
 		async centreOf(selector) {
+			await evaluate(standsStill(selector));
 			const box = await evaluate<{ x: number; y: number } | null>(`(() => { const e = ${selector}; if (!e) return null; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 			if (box === null) throw new Error(`no element for ${selector}`);
 			return box;

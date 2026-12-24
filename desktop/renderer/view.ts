@@ -1,12 +1,13 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, namingInSidebar, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf } from "./prose.ts";
 import type { Block } from "./prose.ts";
-import { sidebarLimits } from "./frame.ts";
-import { dropTarget, plural } from "./workspace.ts";
+import { edgeLimits } from "./frame.ts";
+import type { Edge } from "./frame.ts";
+import { dropTarget, openBeside, plural, shutting, sidebarShown } from "./workspace.ts";
 import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
 export interface Point {
@@ -39,7 +40,8 @@ export interface Node {
 	submit?: (fields: Readonly<Record<string, string>>) => Message;
 	input?: (value: string) => Message;
 	keys?: Readonly<Record<string, Key>>;
-	edge?: true;
+	edge?: Edge;
+	slidesAway?: true;
 }
 
 type Child = Node | string | false | undefined;
@@ -381,7 +383,7 @@ function header(now: Workspace): Node {
 		"div",
 		{ class: "head-actions" },
 		keyedIf("new-chat", chosen !== undefined && iconButton("compose", "New chat  ⌘N", { kind: "fresh" }, { "aria-label": "New chat", ...(askingIn(now, chosen) ? { disabled: "" } : {}) })),
-		iconButton("sidebar", "Show or hide sidebar", { kind: "sidebar" }, { "aria-pressed": String(now.sidebar) }),
+		iconButton("sidebar", "Show or hide sidebar", { kind: "sidebar" }, { "aria-pressed": String(sidebarShown(now)) }),
 	);
 	return h("header", { class: "head" }, crumb, keyedIf("tabs", tabBar), actions);
 }
@@ -1279,7 +1281,7 @@ function topicRow(now: Workspace, className: string, file: MapFile, topic: MapTo
 		press(
 			topic.title,
 			{ kind: "topic", id: topic.id },
-			{ class: "topic-row", "aria-label": `${topic.title}, ${pagesOf(file, topic)}${linkMark ? ", linked to another file" : ""}`, ...(chosen ? { "aria-current": "true" } : {}) },
+			{ class: "topic-row", "aria-label": `${topic.title}, ${pagesOf(file, topic)}${linkMark ? ", linked to another file" : ""}`, ...(chosen ? { [now.topicShut[className] === true ? "data-return" : "aria-current"]: "true" } : {}) },
 			h("span", { class: "topic-dot", "data-state": topic.questions > 0 ? "asked" : "new", "aria-hidden": "true" }),
 			h("span", { class: "label" }, topic.title),
 			linkMark && h("span", { class: "link-mark", "data-tip": "Linked to another file", "aria-hidden": "true" }, icon("link", 14)),
@@ -1429,7 +1431,7 @@ function topicDetail(now: Workspace, className: string): Node | false {
 	const guiding = guidingOn(now, className, placed) ? {} : asking;
 	return h(
 		"aside",
-		{ class: "topic-panel", id: "topic", "aria-label": "Topic", "data-enter": `topic-panel-${className}` },
+		{ class: "topic-panel", id: "topic", "aria-label": "Topic" },
 		h(
 			"div",
 			{ class: "topic-head" },
@@ -1437,6 +1439,7 @@ function topicDetail(now: Workspace, className: string): Node | false {
 			h("h2", {}, topic.title),
 			h("small", { class: "where" }, `${file.filename} \u00b7 ${pagesOf(file, topic)}`),
 			h("span", { class: "mini-bar wide", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round(topicProgress(topic) * 100))}%` })),
+			press("Close topic", shutting.topic, { class: "icon-button back", "aria-label": "Close topic", "data-tip": "Close  Esc" }, icon("close", 16)),
 		),
 		keyed(
 			`topic-${topic.id}`,
@@ -2088,28 +2091,28 @@ function dropOverlay(now: Workspace): Node | false {
 }
 
 export function frameStyle(frame: Frame): string {
-	return `--sidebar-width: ${String(frame.sidebar)}px`;
+	return `--sidebar-width: ${String(frame.sidebar)}px; --panel-width: ${String(frame.panel)}px`;
 }
 
-function dragEdge(now: Workspace): Node {
-	const { least, most } = sidebarLimits;
-	return { ...h("div", { class: "drag-edge", role: "separator", tabindex: "0", "aria-label": "Sidebar width", "aria-orientation": "vertical", "aria-controls": "side", "aria-valuenow": String(now.frame.sidebar), "aria-valuemin": String(least), "aria-valuemax": String(most) }), key: "drag-edge", edge: true };
+function dragEdge(now: Workspace, edge: Edge, label: string, sized: string): Node {
+	const { least, most } = edgeLimits[edge];
+	return { ...h("div", { class: "drag-edge", "data-edge": edge, role: "separator", tabindex: "0", "aria-label": label, "aria-orientation": "vertical", "aria-controls": sized, "aria-valuenow": String(now.frame[edge]), "aria-valuemin": String(least), "aria-valuemax": String(most) }), key: `edge-${edge}`, edge };
 }
 
 export function view(now: Workspace): Node {
 	const { chosen, reading, tab, viewing } = now;
 	const main =
 		chosen === undefined ? homeScreen(now) : tab === "files" ? filesScreen(now, chosen) : tab === "review" ? reviewScreen(now, chosen) : tab === "map" ? mapScreen(now, chosen) : conversation(now, chosen);
-	const panelAsk = reading !== undefined && chosen !== undefined && (tab === "ask" || tab === "map" || tab === "review");
-	const panelFile = viewing !== undefined && viewing.className === chosen && tab === "files";
-	const beside = panelAsk
-		? keyed(`source-${reading.className}-${reading.citation.passageId}`, evidence(now, reading))
-		: panelFile
-			? keyed(`file-${viewing.id}`, viewer(viewing))
-			: chosen !== undefined && tab === "map" && keyedIf(`topic-panel-${chosen}`, topicDetail(now, chosen));
+	const beside = openBeside(now);
+	const panel =
+		beside === "source" && reading !== undefined
+			? keyed(`source-${reading.className}-${reading.citation.passageId}`, evidence(now, reading))
+			: beside === "file" && viewing !== undefined
+				? keyed(`file-${viewing.id}`, viewer(viewing))
+				: beside === "topic" && chosen !== undefined && keyedIf(`topic-panel-${chosen}`, topicDetail(now, chosen));
 	return h(
 		"div",
-		{ class: "app", "data-sidebar": now.sidebar ? "open" : "closed", "data-panel": (panelAsk || panelFile) && !namingInSidebar(now) ? "open" : "closed", style: frameStyle(now.frame) },
+		{ class: "app", "data-sidebar": sidebarShown(now) ? "open" : "closed", "data-panel": beside === undefined ? "closed" : "open", style: frameStyle(now.frame) },
 		sidebar(now),
 		h(
 			"div",
@@ -2117,12 +2120,14 @@ export function view(now: Workspace): Node {
 			header(now),
 			now.trouble !== undefined && keyed("banner", h("div", { class: "banner" }, icon("warning", 16), h("p", { role: "alert" }, now.trouble))),
 			keyedIf("claude-banner", claudeBanner(now)),
-			keyed("content", h("div", { class: "content" }, keyed(`screen-${chosen === undefined ? "home" : tab}`, main), beside)),
+			keyed("content", h("div", { class: "content" }, keyed(`screen-${chosen === undefined ? "home" : tab}`, main))),
 		),
-		dragEdge(now),
+		dragEdge(now, "sidebar", "Sidebar width", "side"),
 		keyedIf("search", searchPalette(now)),
 		keyedIf("menu", menuView(now)),
 		keyedIf("toast", toastView(now)),
 		keyedIf("drop", dropOverlay(now)),
+		panel !== false && { ...panel, slidesAway: true },
+		dragEdge(now, "panel", "Right sidebar width", beside === "topic" ? "topic" : "evidence"),
 	);
 }

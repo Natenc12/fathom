@@ -1,6 +1,7 @@
+import type { Edge } from "./frame.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, listeningNow, opening, unanswered, update, wantsWords } from "./workspace.ts";
+import { hearing, listeningNow, openBeside, opening, shutting, unanswered, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -14,6 +15,7 @@ interface PageEvent {
 	readonly clientX?: number;
 	readonly clientY?: number;
 	readonly pointerId?: number;
+	readonly defaultPrevented?: boolean;
 	readonly relatedTarget?: unknown;
 	readonly dataTransfer?: Transfer | null;
 	preventDefault: () => void;
@@ -68,6 +70,7 @@ interface PageElement {
 	closest?: (selector: string) => PageElement | null;
 	getBoundingClientRect?: () => Rect;
 	setPointerCapture?: (pointerId: number) => void;
+	getAnimations?: () => { readonly finished: Promise<unknown> }[];
 	append: (...children: (PageElement | PageText)[]) => void;
 	readonly childNodes: ArrayLike<PageChild>;
 	insertBefore: (child: PageChild, before: PageChild | null) => unknown;
@@ -81,7 +84,7 @@ interface PageElement {
 	animate?: (frames: { translate: string }[], timing: { duration: number; easing: string }) => unknown;
 }
 
-interface DarkQuery {
+interface PageQuery {
 	readonly matches: boolean;
 	addEventListener: (type: "change", listener: (event: { readonly matches: boolean }) => void) => void;
 }
@@ -89,11 +92,11 @@ interface DarkQuery {
 interface PageDocument {
 	readonly activeElement: PageElement | null;
 	readonly body?: PageElement | null;
-	readonly defaultView?: { matchMedia?: (query: string) => DarkQuery } | null;
+	readonly defaultView?: { matchMedia?: (query: string) => PageQuery; requestAnimationFrame?: (run: () => void) => unknown } | null;
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
 	createTextNode: (text: string) => PageText;
-	startViewTransition?: (change: () => void) => unknown;
+	addEventListener?: (type: "keydown", listener: (event: PageEvent) => void) => void;
 	getSelection?: () => { readonly isCollapsed: boolean } | null;
 }
 
@@ -275,6 +278,7 @@ const drawnAs = new WeakMap<object, Node | string>();
 const formOf = new WeakMap<object, Around>();
 const listening = new WeakMap<object, Set<string>>();
 const entered = new WeakMap<object, string>();
+const slidingAway = new WeakSet<object>();
 
 interface Patching {
 	page: PageDocument;
@@ -385,8 +389,8 @@ function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
 			}
 		});
 	}
-	if (node.edge === true) {
-		dragEdge(made, dispatch);
+	if (node.edge !== undefined) {
+		dragEdge(made, node.edge, dispatch);
 	}
 	if (node.keys !== undefined) {
 		listen(made, "keydown", (now, event) => {
@@ -407,19 +411,24 @@ function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
 }
 
 const arrowStep = 10;
+const sized = {
+	sidebar: { element: ".sidebar", grows: 1 },
+	panel: { element: ".source-panel, .topic-panel", grows: -1 },
+} as const;
 
-function dragEdge(made: PageElement, dispatch: Dispatch): void {
-	const shown = (): number => made.closest?.(".app")?.querySelector(".sidebar")?.getBoundingClientRect?.().width ?? 0;
+function dragEdge(made: PageElement, edge: Edge, dispatch: Dispatch): void {
+	const { element, grows } = sized[edge];
+	const shown = (): number => made.closest?.(".app")?.querySelector(element)?.getBoundingClientRect?.().width ?? 0;
 	const start = (x: number): { x: number; chosen: number; width: number; moved: boolean } => ({ x, chosen: Number(made.getAttribute("aria-valuenow")), width: shown(), moved: false });
 	let held: ReturnType<typeof start> | undefined;
 	const move = (from: ReturnType<typeof start>, x: number): void => {
 		from.moved = true;
-		dispatch({ kind: "resize", width: from.width + x - from.x });
+		dispatch({ kind: "resize", edge, width: from.width + (x - from.x) * grows });
 	};
 	const letGo = (from: ReturnType<typeof start>): void => {
 		const width = shown();
 		if (width > 0) {
-			dispatch({ kind: "resize", width: width === from.width ? from.chosen : width });
+			dispatch({ kind: "resize", edge, width: width === from.width ? from.chosen : width });
 		}
 		dispatch({ kind: "resized" });
 	};
@@ -491,8 +500,27 @@ function sameKind(live: PageChild, next: Node | string): boolean {
 	return was.tag === next.tag && was.key === next.key && was.attrs["name"] === next.attrs["name"] && !reEnters;
 }
 
+const slides = (drawn: Node | string | undefined): boolean => typeof drawn === "object" && drawn.slidesAway === true;
+
+function remove(parent: PageElement, child: PageChild, atOnce: boolean): void {
+	const running = atOnce || !slides(drawnAs.get(child)) ? [] : (parent.getAnimations?.() ?? []);
+	if (running.length === 0) {
+		slidingAway.delete(child);
+		parent.removeChild(child);
+		return;
+	}
+	slidingAway.add(child);
+	(child as PageElement).setAttribute("inert", "");
+	void Promise.allSettled(running.map((each) => each.finished)).then(() => {
+		if (slidingAway.has(child)) {
+			remove(parent, child, true);
+		}
+	});
+}
+
 function patchChildren(parent: PageElement, next: (Node | string)[], at: Patching, form: Around): void {
-	const live = Array.from(parent.childNodes);
+	const before = Array.from(parent.childNodes);
+	const live = before.filter((each) => !slidingAway.has(each));
 	const keyed = new Map<string, PageChild>();
 	const loose: (PageChild | undefined)[] = [];
 	for (const each of live) {
@@ -542,13 +570,18 @@ function patchChildren(parent: PageElement, next: (Node | string)[], at: Patchin
 		return reuse;
 	});
 	const kept = new Set(placed);
-	for (const each of live) {
+	const takesItsPlace = next.some(slides);
+	for (const each of before) {
 		if (!kept.has(each)) {
-			parent.removeChild(each);
+			remove(parent, each, takesItsPlace);
 		}
 	}
+	let passed = 0;
 	placed.forEach((child, index) => {
-		const there = parent.childNodes[index] ?? null;
+		while (slidingAway.has(parent.childNodes[index + passed] ?? parent)) {
+			passed += 1;
+		}
+		const there = parent.childNodes[index + passed] ?? null;
 		if (there !== child) {
 			parent.insertBefore(child, there);
 		}
@@ -624,9 +657,19 @@ function closesPanel(before: Workspace, now: Workspace): boolean {
 	return (before.reading !== undefined && now.reading === undefined) || (before.viewing !== undefined && now.viewing === undefined);
 }
 
+function keepInView(root: PageRoot, seen: PageElement | null): void {
+	seen?.scrollIntoView({ block: "nearest" });
+	if ((root.querySelector(".app")?.getAnimations?.() ?? []).length > 0) {
+		root.ownerDocument.defaultView?.requestAnimationFrame?.(() => {
+			keepInView(root, seen);
+		});
+	}
+}
+
 function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"], pageOpened: boolean): void {
 	const at: Patching = { page: root.ownerDocument, dispatch, cleared: message === undefined ? undefined : clearedBy(message), grown: [], fresh: [] };
 	const mapDrawn = root.querySelector(".topic-row") !== null;
+	root.querySelector(".app")?.setAttribute("data-slides", String(message !== undefined && !["command", "sidebar", "narrow"].includes(message.kind)));
 	patchChildren(root, [view(now)], at, { submit: () => undefined, drag });
 	for (const field of at.grown) {
 		grow(field);
@@ -639,7 +682,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	followMessageBox(root);
 	startEntrances(root, message?.kind === "command");
 	if (!mapDrawn || message?.kind === "topic") {
-		root.querySelector(".topic-row[aria-current]")?.scrollIntoView({ block: message?.kind === "sits" ? "center" : "nearest" });
+		root.querySelector(".topic-row[aria-current], .topic-row[data-return]")?.scrollIntoView({ block: message?.kind === "sits" ? "center" : "nearest" });
 	}
 	const focusQuestion = (): void => {
 		root.querySelector('[name="question"]')?.focus({ preventScroll: true });
@@ -660,7 +703,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "open":
 		case "showPage":
 		case "openPage":
-			root.querySelector('.cite[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+			keepInView(root, root.querySelector('.cite[aria-pressed="true"]'));
 			focusPanel();
 			return;
 		case "open-file":
@@ -748,6 +791,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.failedAsk?.leftByQuit !== undefined ? "end" : "nearest" });
 			}
 			return;
+		case "topic-shut":
+			root.querySelector("[data-return]")?.focus({ preventScroll: true });
+			return;
 		case "back": {
 			const returnTo = root.querySelector("[data-return]");
 			(returnTo ?? autofocused())?.focus({ preventScroll: true });
@@ -791,9 +837,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
 		const before = drawn;
 		drawn = now;
-		const slides = message !== undefined && message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
 		const page = root.ownerDocument;
-		const cursor = (): PageElement | null => (page.activeElement === page.body ? null : page.activeElement);
+		const cursor = (): PageElement | null => (page.activeElement === page.body || inside(page.activeElement, "[inert]") ? null : page.activeElement);
 		const at = cursor();
 		if (at === null ? openOver(before).length === 0 : !inside(at, ".palette, .popup, .menu, .make")) {
 			cameFrom = at;
@@ -834,11 +879,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			followQuestion(root, before, now);
 		};
-		if (slides && page.startViewTransition !== undefined) {
-			page.startViewTransition(paint);
-		} else {
-			paint();
-		}
+		paint();
 	};
 	let kept = JSON.stringify(unanswered(now));
 	const keepUnanswered = (dispatch: Dispatch): void => {
@@ -874,7 +915,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (message.kind === "resize") {
 			now = update(now, message).workspace;
 			root.querySelector(".app")?.setAttribute("style", frameStyle(now.frame));
-			root.querySelector(".drag-edge")?.setAttribute("aria-valuenow", String(now.frame.sidebar));
+			root.querySelector(`[data-edge="${message.edge}"]`)?.setAttribute("aria-valuenow", String(now.frame[message.edge]));
 			return;
 		}
 		const step = update(now, message);
@@ -920,14 +961,17 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send(requests, dispatch);
 		}
 	};
-	const dark = root.ownerDocument.defaultView?.matchMedia?.("(prefers-color-scheme: dark)");
-	if (dark !== undefined) {
-		const shown = (matches: boolean): Message => ({ kind: "lookSeen", look: matches ? "dark" : "light" });
-		now = update(now, shown(dark.matches)).workspace;
-		dark.addEventListener("change", (event) => {
-			dispatch(shown(event.matches));
-		});
-	}
+	const follow = (query: string, seen: (matches: boolean) => Message): void => {
+		const asked = root.ownerDocument.defaultView?.matchMedia?.(query);
+		if (asked !== undefined) {
+			now = update(now, seen(asked.matches)).workspace;
+			asked.addEventListener("change", (event) => {
+				dispatch(seen(event.matches));
+			});
+		}
+	};
+	follow("(prefers-color-scheme: dark)", (matches) => ({ kind: "lookSeen", look: matches ? "dark" : "light" }));
+	follow("(width < 880px)", (narrow) => ({ kind: "narrow", narrow }));
 	draw(root, now, dispatch, undefined, drag, false);
 	const carriesFiles = (event: PageEvent): boolean => event.dataTransfer?.types.includes("Files") === true;
 	root.addEventListener("dragenter", (event) => {
@@ -959,6 +1003,15 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (!inside(event.target as PageElement | null, ".mode, .plus")) {
 			dispatch({ kind: "modes", open: false });
 			dispatch({ kind: "adding", open: undefined });
+		}
+	});
+	root.ownerDocument.addEventListener?.("keydown", (event) => {
+		const beside = openBeside(now);
+		const covered = openOver(now).some((each) => each !== "making" && each !== "renaming");
+		const taken = event.defaultPrevented === true || covered || inside(event.target as PageElement | null, "input, textarea");
+		if (beside !== undefined && !taken && keyName(event) === "Escape") {
+			event.preventDefault();
+			dispatch(shutting[beside]);
 		}
 	});
 	root.addEventListener("pointerover", (event) => {

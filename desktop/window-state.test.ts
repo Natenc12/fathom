@@ -49,39 +49,48 @@ test("a look chosen before the window has ever been placed is kept", (t) => {
 	assert.equal(readState(folder, [laptop]), undefined);
 });
 
-test("the sidebar's width, the look and the window's place are saved side by side, and each stays when another is saved", (t) => {
+test("the sidebars' widths, the look and the window's place are saved side by side, and each stays when another is saved", (t) => {
 	const folder = path.join(scratchFolder(t, "window-frame-"), "app");
-	assert.deepEqual(readFrame(folder), { sidebar: 264 });
-	writeFrame(folder, { sidebar: 300 });
-	assert.deepEqual(readFrame(folder), { sidebar: 300 });
+	assert.deepEqual(readFrame(folder), { sidebar: 264, panel: 360 });
+	writeFrame(folder, { sidebar: 300, panel: 420 });
+	assert.deepEqual(readFrame(folder), { sidebar: 300, panel: 420 });
 	assert.equal(readState(folder, [laptop]), undefined);
 
 	writeState(folder, saved);
 	writeLook(folder, "dark");
-	writeFrame(folder, { sidebar: 220 });
+	writeFrame(folder, { sidebar: 220, panel: 520 });
 	assert.equal(readLook(folder), "dark");
 	assert.deepEqual(readState(folder, [laptop, external]), saved);
 	writeState(folder, { ...saved, maximized: true });
 	writeLook(folder, undefined);
 	writeLook(folder, "light");
-	assert.deepEqual(readFrame(folder), { sidebar: 220 });
+	assert.deepEqual(readFrame(folder), { sidebar: 220, panel: 520 });
 	assert.equal(readLook(folder), "light");
 	assert.deepEqual(readState(folder, [laptop, external]), { ...saved, maximized: true });
 });
 
-test("a saved sidebar width that is no number, or outside its limits, opens at the first width", (t) => {
+test("a saved sidebar width that is missing, no number or outside its limits opens at the first width, and the other one stays as saved", (t) => {
 	const folder = path.join(scratchFolder(t, "window-frame-"), "app");
 	mkdirSync(folder);
-	const read = (frame: unknown): number => {
+	const read = (frame: unknown): { sidebar: number; panel: number } => {
 		writeFileSync(stateFile(folder), JSON.stringify({ ...saved, frame }));
-		return readFrame(folder).sidebar;
+		return readFrame(folder);
 	};
-	assert.deepEqual([220, 360].map((sidebar) => read({ sidebar })), [220, 360]);
-	for (const damaged of [{ sidebar: 219 }, { sidebar: 361 }, { sidebar: "300" }, {}, null, "wide", 300, [300]]) {
-		assert.equal(read(damaged), 264, `opened with ${JSON.stringify(damaged)}`);
+	assert.deepEqual(read({ sidebar: 300 }), { sidebar: 300, panel: 360 }, "a file saved before the right sidebar had a width");
+	for (const frame of [{ sidebar: 220, panel: 300 }, { sidebar: 360, panel: 520 }]) {
+		assert.deepEqual(read(frame), frame);
+	}
+	for (const damaged of [219, 361, "300", null]) {
+		assert.deepEqual(read({ sidebar: damaged, panel: 480 }), { sidebar: 264, panel: 480 }, `opened with a class list of ${JSON.stringify(damaged)}`);
+	}
+	for (const damaged of [299, 521, "400", null]) {
+		assert.deepEqual(read({ sidebar: 300, panel: damaged }), { sidebar: 300, panel: 360 }, `opened with a right sidebar of ${JSON.stringify(damaged)}`);
+	}
+	for (const damaged of [{}, null, "wide", 300, [300, 400]]) {
+		assert.deepEqual(read(damaged), { sidebar: 264, panel: 360 }, `opened with ${JSON.stringify(damaged)}`);
 	}
 	writeFileSync(stateFile(folder), "{not json");
-	assert.deepEqual(readFrame(folder), { sidebar: 264 });
+	assert.deepEqual(readFrame(folder), { sidebar: 264, panel: 360 });
 });
 
 test("a burst of moves writes once, 500 ms after the last, and closing writes at once", () => {

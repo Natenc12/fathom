@@ -313,6 +313,7 @@ export interface LookView {
 
 export interface Frame {
 	sidebar: number;
+	panel: number;
 }
 
 export type ClaudeView =
