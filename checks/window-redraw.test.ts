@@ -2577,6 +2577,71 @@ test("the second press of a double click does nothing to what has moved under it
 	}),
 );
 
+test("after a double click on Ask, a chat or New chat, what is typed lands in the message box, and one on a class on Home presses nothing on the page it opens, while two quick clicks on two buttons both count", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=3",
+		async (page) => {
+			const typesAfterDoubleClick = async (selector: string, what: string): Promise<void> => {
+				const { x, y } = await page.centreOf(selector);
+				await page.pressAt(x, y);
+				await page.pressAt(x, y, 2);
+				for (const key of "abc def") {
+					await press(page, key, key === " " ? "Space" : `Key${key.toUpperCase()}`, key);
+				}
+				assert.equal(await page.evaluate(`${questionBox}.value`), "abc def", what);
+				await page.evaluate(`(() => { const box = ${questionBox}; box.value = ""; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+			};
+			const [map, ask] = [q("[role=tab][aria-label=Map]"), q("[role=tab][aria-label=Ask]")];
+			await openChat(page, 3);
+			await page.click(map);
+			await page.waitFor(`${q(".topic-row")} !== null && ${sidebarsRest}`);
+			await typesAfterDoubleClick(ask, "Ask, from the Map");
+			await page.click(q("[aria-label='New chat in Hydrology']"));
+			await typesAfterDoubleClick(byText(".chat-row", "What is base flow"), "a chat");
+
+			await page.click(byText(".nav-row", "Home"));
+			await page.click(q("[aria-label='Open Hydrology']"));
+			await page.waitFor(q(".replies > li .cite"));
+			const cite = await page.centreOf(q(".replies > li .cite"));
+			await page.pressAt(cite.x, cite.y, 2);
+			assert.equal(await page.evaluate(`${q(".source-panel")} === null`), true, "the second press on the class did not open the source that came up under it");
+			await page.pressAt(cite.x, cite.y);
+			await page.waitFor(`${q(".source-panel")} !== null && ${sidebarsRest}`);
+			await page.click(q(".source-panel .back"));
+			await page.waitFor(`${q(".source-panel")} === null && ${classListShows(true)} && ${sidebarsRest}`);
+
+			const [files, list] = [await page.centreOf(q("[role=tab][aria-label=Files]")), await page.centreOf(q(".sidebar-button"))];
+			await page.pressAt(files.x, files.y);
+			await page.pressAt(list.x, list.y);
+			await page.waitFor(`${q(".files-screen")} !== null && ${classListShows(false)} && ${sidebarsRest}`);
+			await typesAfterDoubleClick(q(".head [aria-label='New chat']"), "New chat in the top bar");
+		},
+		smallest,
+	),
+);
+
+test("each of several quick presses on the × of a picked file removes one file, also when the next file's × has slid under the pointer", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const picked = (): Promise<number> => page.evaluate<number>("document.querySelectorAll('.composer .aim').length");
+		await openHydrology(page);
+		await page.click(q("[aria-label='Add or choose files']"));
+		await page.click(byText(".plus .menu-item", "Ask about specific files"));
+		for (const file of ["01", "02", "03"]) {
+			await page.click(byText(".plus .files .menu-item", `hydrology-week-${file}.pdf`));
+		}
+		await pressEsc(page);
+		await page.waitFor(`${q(".menu")} === null && document.querySelectorAll('.composer .aim').length === 3`);
+		const { x, y } = await page.centreOf(q(".aim-x"));
+		const left: number[] = [];
+		for (const clickCount of [1, 2, 3]) {
+			await page.pressAt(x, y, clickCount);
+			left.push(await picked());
+		}
+		assert.deepEqual(left, [2, 1, 0]);
+	}),
+);
+
 test("the class list hides from a button in its own corner, which goes along with its slide to just right of the window's own buttons, keeps the cursor and brings the list back from there", { skip }, async (t: TestContext) => {
 	for (const [size, list] of [[{ width: 1280, height: 860 }, 264], [smallest, 220]] as const) {
 		await withWindow(

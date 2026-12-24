@@ -8,6 +8,7 @@ interface PageEvent {
 	readonly target?: unknown;
 	readonly key?: string;
 	readonly detail?: number;
+	readonly timeStamp?: number;
 	readonly shiftKey?: boolean;
 	readonly metaKey?: boolean;
 	readonly ctrlKey?: boolean;
@@ -19,6 +20,7 @@ interface PageEvent {
 	readonly relatedTarget?: unknown;
 	readonly dataTransfer?: Transfer | null;
 	preventDefault: () => void;
+	stopPropagation?: () => void;
 }
 
 interface Transfer {
@@ -64,8 +66,9 @@ interface PageElement {
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "submit" | "keydown" | "input" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
+		capture?: boolean,
 	) => void;
 	closest?: (selector: string) => PageElement | null;
 	getBoundingClientRect?: () => Rect;
@@ -297,6 +300,7 @@ const formOf = new WeakMap<object, Around>();
 const listening = new WeakMap<object, Set<string>>();
 const entered = new WeakMap<object, string>();
 const slidingAway = new WeakSet<object>();
+const pressedAfresh = new WeakSet<object>();
 
 interface Patching {
 	page: PageDocument;
@@ -337,7 +341,7 @@ function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
 	const form = (): Around => formOf.get(made) ?? { submit: () => undefined, drag: { current: undefined } };
 	if (node.click !== undefined || node.clickAt !== undefined) {
 		listen(made, "click", (now, event) => {
-			if (now.attrs["data-one-click"] === "true" && (event.detail ?? 0) > 1) {
+			if (now.attrs["data-one-click"] === "true" && (event.detail ?? 0) > 1 && !pressedAfresh.has(made)) {
 				return;
 			}
 			if (now.click !== undefined && (now.attrs["data-self-click"] !== "true" || event.target === made)) {
@@ -861,6 +865,41 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 	}
 }
 
+const longestDoubleClick = 2000;
+
+function sameButton(first: PageElement, button: PageElement | null): boolean {
+	const repeats = first.getAttribute("data-repeats");
+	return first === button || (repeats !== null && repeats === button?.getAttribute("data-repeats"));
+}
+
+function pressOnce(root: PageRoot): void {
+	let first: PageElement | null = null;
+	let last = 0;
+	let ignored = false;
+	root.addEventListener("mousedown", (event) => {
+		const button = (event.target as PageElement | null)?.closest?.("button") ?? null;
+		const time = event.timeStamp ?? 0;
+		const again = (event.detail ?? 0) > 1 && time - last <= longestDoubleClick;
+		last = time;
+		if (!again) {
+			first = button;
+			if (button !== null) {
+				pressedAfresh.add(button);
+			}
+		}
+		ignored = again && (button?.getAttribute("data-one-click") === "true" || (first !== null && !sameButton(first, button)));
+		if (ignored) {
+			event.preventDefault();
+		}
+	});
+	root.addEventListener("click", (event) => {
+		if (ignored && (event.detail ?? 0) > 1) {
+			event.preventDefault();
+			event.stopPropagation?.();
+		}
+	}, true);
+}
+
 export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops, start: Workspace = opening): Dispatch {
 	let now = start;
 	let drawn = start;
@@ -1059,6 +1098,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			dispatch(shutting[beside]);
 		}
 	});
+	pressOnce(root);
 	root.addEventListener("pointerover", (event) => {
 		placePreview(event.target);
 	});

@@ -1572,6 +1572,57 @@ test("worked example (AS-16): pressing Work it out yourself puts the cursor in t
 	assert.equal(focused(root)?.getAttribute("name"), "answer-1");
 });
 
+test("the second press of a double click leaves the cursor in the message box and presses nothing that came up where the first button was, while two clicks on two buttons both count", () => {
+	const { dispatch, root, sent } = started();
+	const listing = sent.findLast((each) => each.call === "listConversations");
+	assert.ok(listing);
+	dispatch({ kind: "listed", className: given.hydrology, ticket: listing.ticket, view: given.hydrologyConversations });
+	const press = (selector: string, detail: number, timeStamp: number): { cursorMay: string; cursor: string | null | undefined; pressed: boolean } => {
+		const on = root.querySelector(selector);
+		assert.ok(on, selector);
+		const target = { closest: () => (on.tagName === "BUTTON" ? on : null) };
+		const seen = { cursorMay: "move", pressed: true };
+		root.fire("mousedown", { target, detail, timeStamp, preventDefault: () => (seen.cursorMay = "stay") });
+		if (seen.cursorMay === "move") {
+			on.focus();
+		}
+		root.fire("click", { target, detail, stopPropagation: () => (seen.pressed = false) });
+		if (seen.pressed) {
+			on.fire("click", { detail });
+		}
+		return { ...seen, cursor: focused(root)?.getAttribute("name") };
+	};
+	const [ask, map, more, words] = ['[aria-label="Ask"]', '[aria-label="Map"]', '[aria-label="More for Hydrology"]', ".crumb"];
+	const nothing = { cursorMay: "stay", cursor: "question", pressed: false };
+
+	press(map, 1, 0);
+	assert.deepEqual(press(ask, 1, 50), { cursorMay: "move", cursor: "question", pressed: true }, "a quick click on another button counts");
+	assert.deepEqual(press(ask, 2, 100), nothing);
+	assert.deepEqual(press(ask, 3, 150), nothing);
+	assert.deepEqual(press(words, 4, 200), nothing, "the button is no longer under the pointer");
+	press(".chat-row", 1, 5000);
+	assert.deepEqual(press(".chat-row", 2, 5100), nothing);
+
+	press(".search", 1, 10_000);
+	assert.deepEqual(press(more, 2, 10_100), { ...nothing, cursor: "query" }, "the first button opened something over the second");
+	assert.equal(press(more, 2, 20_000).pressed, true, "a first press that never reached the page, as when it brings the window to the front, costs no click");
+	press(words, 1, 30_000);
+	assert.equal(press(words, 2, 30_100).cursorMay, "move", "a double click on words selects one");
+	assert.equal(press(more, 4, 30_300).pressed, true, "a first press beside a menu only closes it, so the next one counts on the button there");
+
+	const step: Message = { kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } };
+	dispatch({ kind: "fresh" });
+	dispatch({ kind: "guideStart", question: "What is base flow?" });
+	dispatch(step);
+	press(".guide-act", 1, 35_000);
+	dispatch(step);
+	assert.equal(press(".guide-act", 2, 35_300).pressed, true, "Give me a hint counts again on the next step, where it is a new button");
+
+	press(map, 1, 40_000);
+	assert.deepEqual(press(ask, 2, 50_000), { cursorMay: "move", cursor: "question", pressed: true }, "Ask opens too when the page saw only the second press");
+	assert.deepEqual(press(ask, 3, 50_100), nothing);
+});
+
 test("the second click of a double click does nothing on the four icons, New chat, a chat's title or the button that hides the class list", () => {
 	const { dispatch, root, sent } = started();
 	const listing = sent.findLast((each) => each.call === "listConversations");

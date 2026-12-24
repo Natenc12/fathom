@@ -255,6 +255,17 @@ it needs and draws what comes back.
   pointer comes to it. A new chat gets its row with its first question.
   (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`,
   `desktop/renderer/style.css`)
+- **On some buttons the second press of a double click does nothing.** A chat, a class's name, the
+  four icons, New chat in the top bar, a chat's title and the button that hides the class list take
+  one press, so the cursor stays where that press put it, such as in the message box. On any button
+  the second press does nothing when the first was on a different one, so a double click on a class on
+  Home does not open a source on the page that came up. A button that stays in place, such as Next
+  page, counts every press. So do two that move or are drawn anew, which `data-repeats` marks: the ×
+  of a picked file, where the next file's × slides under the pointer, and Give me a hint, a new button
+  at each step. The browser says which presses belong together, by time and place, so quick clicks on
+  two buttons both count. A press more than two seconds after the last one the page saw always counts
+  as a first one, because a click that only brings the window to the front does not reach the page.
+  (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
   the name field, and a class that its new name has moved. A hidden list that comes back shows the
