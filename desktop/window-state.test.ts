@@ -69,6 +69,19 @@ test("the sidebars' widths, the look and the window's place are saved side by si
 	assert.deepEqual(readState(folder, [laptop, external]), { ...saved, maximized: true });
 });
 
+test("a hidden class list stays hidden when the window's place and the look are saved, and only true in the file hides it", (t) => {
+	const folder = path.join(scratchFolder(t, "window-frame-"), "app");
+	const hidden = { sidebar: 300, panel: 420, sidebarHidden: true };
+	writeFrame(folder, hidden);
+	writeState(folder, saved);
+	writeLook(folder, "dark");
+	assert.deepEqual(readFrame(folder), hidden);
+	for (const shown of [false, "true", 1, null, undefined]) {
+		writeFileSync(stateFile(folder), JSON.stringify({ ...saved, frame: { ...hidden, sidebarHidden: shown } }));
+		assert.deepEqual(readFrame(folder), { sidebar: 300, panel: 420 }, `opened with ${JSON.stringify(shown)}`);
+	}
+});
+
 test("a saved sidebar width that is missing, no number or outside its limits opens at the first width, and the other one stays as saved", (t) => {
 	const folder = path.join(scratchFolder(t, "window-frame-"), "app");
 	mkdirSync(folder);

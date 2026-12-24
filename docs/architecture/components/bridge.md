@@ -47,9 +47,10 @@ closed on.
   Finder launch cannot give. So the app stops before its window, and its message asks for the app
   to be moved out of the worktree first.
 - **Window position is saved with a short delay.** The position is written 500 ms after the last
-  change, and a window on a display that is no longer there is brought back on screen. The look and
-  the sidebars' widths are in the same file, each kept when another is written. A width outside its
-  limits is refused, and one that is missing or wrong in the file is read as the first width.
+  change, and a window on a display that is no longer there is brought back on screen. The look, the
+  sidebars' widths and whether the class list is hidden are in the same file, each kept when another is
+  written. A width outside its limits is refused, and one that is missing or wrong in the file is read as
+  the first width.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
   window's position in the app's own data folder, not in the library: only the window needs it, and

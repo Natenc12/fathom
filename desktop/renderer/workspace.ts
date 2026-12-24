@@ -338,7 +338,6 @@ export interface Workspace {
 	classes: ClassesView | undefined;
 	chosen: string | undefined;
 	tab: Tab;
-	sidebar: boolean;
 	frame: Frame;
 	narrow: boolean;
 	expanded: Readonly<Record<string, boolean>>;
@@ -401,7 +400,6 @@ export const opening: Workspace = {
 	classes: undefined,
 	chosen: undefined,
 	tab: "ask",
-	sidebar: true,
 	frame: firstFrame,
 	narrow: false,
 	expanded: {},
@@ -894,7 +892,7 @@ export const shutting: Readonly<Record<Beside, Message>> = { source: { kind: "ba
 
 export function openBeside(now: Workspace): Beside | undefined {
 	const { chosen, reading, tab, viewing } = now;
-	if (chosen === undefined || (now.narrow && now.sidebar && namingInSidebar(now))) {
+	if (chosen === undefined || (now.narrow && now.frame.sidebarHidden !== true && namingInSidebar(now))) {
 		return undefined;
 	}
 	if (tab === "files") {
@@ -907,7 +905,15 @@ export function openBeside(now: Workspace): Beside | undefined {
 }
 
 export function sidebarShown(now: Workspace): boolean {
-	return now.sidebar && !(now.narrow && openBeside(now) !== undefined);
+	return now.frame.sidebarHidden !== true && !(now.narrow && openBeside(now) !== undefined);
+}
+
+function withSidebarHidden(now: Workspace, sidebarHidden: boolean): Step {
+	if ((now.frame.sidebarHidden === true) === sidebarHidden) {
+		return { workspace: now };
+	}
+	const frame = { ...now.frame, sidebarHidden };
+	return { workspace: { ...now, frame }, requests: [{ call: "setFrame", frame }] };
 }
 
 function withNothingBeside(now: Workspace): Workspace {
@@ -1821,15 +1827,17 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "showPage":
 			return chosen === undefined ? { workspace: now } : reader(now, chosen, -1, message.citation, now.tab);
 		case "sidebar":
-			return { workspace: now.narrow && openBeside(now) !== undefined ? { ...withNothingBeside(now), sidebar: true } : { ...now, sidebar: !now.sidebar } };
+			return now.narrow && openBeside(now) !== undefined ? withSidebarHidden(withNothingBeside(now), false) : withSidebarHidden(now, now.frame.sidebarHidden !== true);
 		case "narrow":
 			return { workspace: message.narrow === now.narrow ? now : { ...now, narrow: message.narrow } };
 		case "resize":
 			return { workspace: { ...now, frame: { ...now.frame, [message.edge]: withinLimits(message.edge, message.width) } } };
 		case "resized":
 			return { workspace: now, requests: [{ call: "setFrame", frame: now.frame }] };
-		case "making":
-			return { workspace: { ...now, making: message.open, palette: undefined, menu: undefined, refusedName: undefined, sidebar: message.open ? true : now.sidebar } };
+		case "making": {
+			const named = { ...now, making: message.open, palette: undefined, menu: undefined, refusedName: undefined };
+			return message.open ? withSidebarHidden(named, false) : { workspace: named };
+		}
 		case "make": {
 			const name = message.name.trim();
 			const flushed = commitPending(now, ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase());
@@ -2303,7 +2311,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (busyWith(now, owner(target))) {
 				return waitForClass(now);
 			}
-			return { workspace: { ...now, menu: undefined, sidebar: true, renaming: { target, refused: undefined, sendable: true }, expanded: target.kind === "chat" ? { ...now.expanded, [target.className]: true } : now.expanded } };
+			const named: Workspace = { ...now, menu: undefined, renaming: { target, refused: undefined, sendable: true }, expanded: target.kind === "chat" ? { ...now.expanded, [target.className]: true } : now.expanded };
+			return namingInSidebar(named) ? withSidebarHidden(named, false) : { workspace: named };
 		}
 		case "rename-cancel":
 			return now.renaming === undefined ? { workspace: now } : { workspace: { ...now, renaming: undefined } };

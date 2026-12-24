@@ -1,6 +1,6 @@
 import type { Frame } from "./contract.ts";
 
-export type Edge = keyof Frame;
+export type Edge = Exclude<keyof Frame, "sidebarHidden">;
 
 export const edgeLimits: Readonly<Record<Edge, { readonly least: number; readonly most: number }>> = {
 	sidebar: { least: 220, most: 360 },

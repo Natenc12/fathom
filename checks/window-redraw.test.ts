@@ -1454,13 +1454,13 @@ test("making a class puts the cursor on its name over Add files, where a second 
 test("going Home by shortcut with the cursor on the Ask tab of a class with no files, or on New chat, does not put it on the sidebar button, so Enter does not hide the sidebar", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const newChat = q("[aria-label='New chat']");
-		const homeThenEnter = async (from: string): Promise<void> => {
+		const sidebarButton = q("[aria-label='Show or hide sidebar']");
+		const homeThenEnter = async (from: string, shows: boolean): Promise<void> => {
 			await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('home'); })");
-			await page.waitFor(`${newChat} === null`);
-			const sidebarButton = q(".head-actions [aria-pressed]");
+			await page.waitFor(`${q(".home")} !== null && ${newChat} === null`);
 			assert.equal(await page.evaluate(cursorOn(sidebarButton)), false, `from ${from}`);
 			await press(page, "Enter", "Enter", "\r");
-			assert.equal(await page.evaluate(`${sidebarButton}.getAttribute("aria-pressed")`), "true", `the sidebar still shows after Enter, from ${from}`);
+			assert.equal(await page.evaluate(`${sidebarButton}.getAttribute("aria-pressed")`), String(shows), `Enter leaves the sidebar as it was, from ${from}`);
 		};
 		await page.click(q("[aria-label='New class']"));
 		await page.waitFor(cursorOn(q("input[name=name]")));
@@ -1469,13 +1469,14 @@ test("going Home by shortcut with the cursor on the Ask tab of a class with no f
 		await page.waitFor(cursorOn(q(".empty h2")));
 		await page.click(q("[role=tab][aria-label=Ask]"));
 		assert.equal(await page.evaluate(cursorOn(q("[role=tab][aria-label=Ask]"))), true);
-		await homeThenEnter("the Ask tab");
+		await homeThenEnter("the Ask tab", true);
 
 		await page.click(byText(".class-toggle", "Soil Science"));
-		await page.waitFor(`${newChat} !== null`);
+		await page.click(sidebarButton);
+		await page.waitFor(`${newChat} !== null && ${sidebarsRest}`);
 		await page.click(newChat);
 		assert.equal(await page.evaluate(cursorOn(newChat)), true, "a class with no files has no question box to go to");
-		await homeThenEnter("New chat");
+		await homeThenEnter("New chat", false);
 	}),
 );
 
@@ -1775,6 +1776,17 @@ test("each sidebar's edge, dragged and moved by key, leaves the chat 360px at ev
 			await held.to(282);
 			await held.letGo();
 			assert.equal(wide((await shown()).list), 280, "closing the source in the middle of a drag leaves the class list's edge in the hand");
+
+			const toggle = "__harness.listeners.command.forEach((listener) => { listener('toggle-sidebar'); })";
+			const hiding = await press("sidebar");
+			await hiding.to(332);
+			await page.evaluate(`(() => { ${toggle}; document.getAnimations().forEach((slide) => { slide.pause(); slide.currentTime = 130; }); })()`);
+			await hiding.letGo();
+			await page.evaluate("document.getAnimations().forEach((slide) => { slide.play(); })");
+			await page.waitFor(`${q(".sidebar")}.getClientRects().length === 0 && ${sidebarsRest}`);
+			await page.evaluate(toggle);
+			await page.waitFor(sidebarsRest);
+			assert.equal(wide((await shown()).list), 330, "a list hidden in the middle of a drag, and let go while it slides away, comes back as wide as it was dragged");
 		},
 		{ width: 1440, height: 700 },
 	),
@@ -2347,7 +2359,7 @@ for (const scrollBars of ["always", "when-scrolling"] as const) {
 						await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 2, mobile: false });
 						await page.waitFor(`innerWidth === ${String(width)}`);
 						const seen = await page.evaluate<{ icons: number; box: number; gap: number; size: number[]; bar: number; className: boolean }>(
-							`(() => { const [strip, box, title, bar] = [".tabs", ".composer .box", ".chat-name", ".head"].map((each) => document.querySelector(each).getBoundingClientRect()); const middle = (r) => (r.left + r.right) / 2; return { icons: middle(strip), box: middle(box), gap: strip.left - title.right, size: [strip.width, strip.height], bar: bar.height, className: ${q(".head .class-name")}.getClientRects().length > 0 }; })()`,
+							`(() => { const [strip, box, title, bar] = [".tabs", ".composer .box", ".chat-name", ".head"].map((each) => document.querySelector(each).getBoundingClientRect()); const middle = (r) => (r.left + r.right) / 2; return { icons: middle(strip), box: middle(box), gap: strip.left - title.right, size: [strip.width, strip.height], bar: bar.height, className: ${q(".head .class-name")} !== null }; })()`,
 						);
 						const where = `in a ${String(width)}px window with the class list ${list}: ${JSON.stringify(seen)}`;
 						assert.ok(Math.abs(seen.icons - seen.box) < 1, `the icons and the message box share one middle ${where}`);
@@ -2394,6 +2406,98 @@ test("the chat's title opens its menu right under it, over the bar that moves th
 	),
 );
 
+test("the second press of a double click does nothing to what has moved under it: closing a source keeps a guided answer and its typed try, and hiding the class list opens no menu", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		const list = q(".sidebar-button");
+		const typed = q(".guide-free textarea[name=answer]");
+		const doublePress = async (selector: string, done: string, nowThere: string): Promise<void> => {
+			const { x, y } = await page.centreOf(selector);
+			await page.pressAt(x, y);
+			await page.waitFor(`${done} && ${sidebarsRest}`);
+			assert.equal(await page.evaluate<boolean>(`document.elementFromPoint(${String(x)}, ${String(y)})?.closest(${JSON.stringify(nowThere)}) !== null`), true, `${nowThere} has moved under the pointer`);
+			await page.pressAt(x, y, 2);
+		};
+		const stillGuiding = (): Promise<{ steps: number; typed: string | undefined }> => page.evaluate(`({ steps: document.querySelectorAll(".guide-card").length, typed: ${typed}?.value })`);
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 2);
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(q("[aria-label='Free response']"));
+		await page.click(q("[aria-label='Free response']"));
+		await page.waitFor(cursorOn(typed));
+		await page.type("Water from the ground");
+		await doublePress(list, classListShows(false), ".chat-name");
+		assert.equal(await page.evaluate<boolean>(`${q(".popup")} === null && ${classListShows(false)}`), true, "the class list is hidden and no menu is open");
+		await page.click(q(".replies > li .cite"));
+		await page.waitFor(`${q(".source-panel")} !== null && ${sidebarsRest}`);
+		await doublePress(q(".source-panel .back"), `${q(".source-panel")} === null`, "[aria-label='New chat']");
+		assert.deepEqual(await stillGuiding(), { steps: 1, typed: "Water from the ground" });
+	}),
+);
+
+test("the class list hides from a button in its own corner, which goes along with its slide to just right of the window's own buttons, keeps the cursor and brings the list back from there", { skip }, async (t: TestContext) => {
+	for (const [size, list] of [[{ width: 1280, height: 860 }, 264], [smallest, 220]] as const) {
+		await withWindow(
+			t,
+			`set=small&replies=3&sidebar=${String(list)}`,
+			async (page) => {
+				const button = q("[aria-label='Show or hide sidebar']");
+				const seen = `(() => {
+					const box = (selector) => { const e = document.querySelector(selector); if (e === null || e.getClientRects().length === 0) return null; const { left, right, top, width, height } = e.getBoundingClientRect(); return { left, right, top, width, height }; };
+					const lastDragAreaAt = ${lastDragAreaAt};
+					const { left, right, top, width, height } = box("[aria-label='Show or hide sidebar']");
+					const around = [[left - 2, 24], [right + 2, 24], [left + 14, 5], [left + 14, 43]];
+					return {
+						button: [left, top, width, height],
+						buttons: document.querySelectorAll("[aria-label='Show or hide sidebar']").length,
+						pressed: [document.elementFromPoint(left + 14, 24), lastDragAreaAt(left + 14, 24)].every((each) => each?.closest("button") === ${button}),
+						movesTheWindow: around.every(([x, y]) => getComputedStyle(lastDragAreaAt(x, y) ?? document.body).webkitAppRegion === "drag"),
+						list: box(".sidebar")?.right ?? 0,
+						shape: box(".head .swatch")?.left ?? null,
+						title: document.querySelector(".crumb").textContent,
+						newChat: box(".head [aria-label='New chat']")?.right ?? null,
+					};
+				})()`;
+				const chat = "What is base flow (Hydrology 1)?";
+				const shown = { button: [list - 40, 10, 28, 28], buttons: 1, pressed: true, movesTheWindow: true, list, shape: null, title: chat, newChat: null };
+				const hidden = { button: [82, 10, 28, 28], buttons: 1, pressed: true, movesTheWindow: true, list: 0, shape: 120, title: `Hydrology/${chat}`, newChat: size.width - 12 };
+				const settles = async (listed: boolean): Promise<void> => {
+					await page.waitFor(`${q(".sidebar")}.getClientRects().length === ${listed ? "1" : "0"} && ${sidebarsRest}`);
+				};
+				await openChat(page, 3);
+				await scrollChatTo(page, 0);
+				assert.deepEqual(await page.evaluate(seen), shown);
+
+				await page.evaluate(`${button}.focus()`);
+				for (const ends of [hidden, shown]) {
+					const along = await page.evaluate<{ button: number[]; list: number }[]>(
+						`(() => { ${button}.click(); const slides = document.querySelector(".app").getAnimations(); return [20, 65, 130].map((at) => { slides.forEach((slide) => { slide.currentTime = at; }); return ${seen}; }); })()`,
+					);
+					assert.ok(along.every(({ button: [left = 0], list: edge }) => edge > 0 && edge < list && Math.abs(left - Math.max(82, edge - 40)) < 0.1), `the button goes along with the list's edge: ${JSON.stringify(along)}`);
+					await settles(ends === shown);
+					assert.deepEqual(await page.evaluate(seen), ends);
+					assert.equal(await page.evaluate(cursorOn(button)), true, "a second press brings the list back");
+				}
+
+				await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+				await press(page, "Enter", "Enter", "\r");
+				assert.deepEqual(await page.evaluate(seen), hidden, "with less motion it is there at once");
+				await page.key("Tab", "Tab", 9);
+				assert.equal(await page.evaluate(cursorOn(q(".head button.chat-name"))), true, "Tab passes over the hidden list");
+				await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('toggle-sidebar'); })");
+				assert.deepEqual(await page.evaluate(seen), shown, "the menu brings it back too");
+				const overThePage = `(() => { const all = new CSSStyleSheet(); all.replaceSync("*, ::before, ::after { pointer-events: auto !important; }"); document.adoptedStyleSheets = [all]; const top = document.elementFromPoint(${String(list + 20)}, 60); document.adoptedStyleSheets = []; return top.closest("button") === ${button}; })()`;
+				assert.equal(await page.evaluate(overThePage), true, "the button's hint lies over the page beside the list");
+			},
+			size,
+		);
+	}
+	await withWindow(t, "set=small&hidden=1", async (page) => {
+		await page.waitFor(q(".home"));
+		const start = `[${q(".app")}.dataset.sidebar, ${q("[aria-label='Show or hide sidebar']")}.getBoundingClientRect().left, ${q(".head")}.textContent, ${q(".head")}.querySelectorAll("button").length]`;
+		assert.deepEqual(await page.evaluate(start), ["closed", 82, "", 0], "a list hidden when Fathom was closed is hidden at the start, and on Home the bar is empty but for the button");
+	});
+});
+
 test("what scrolls up under the top bar softens on every page, the fade covers nothing before the page is scrolled, and it lets clicks through", { skip }, (t: TestContext) =>
 	withWindow(
 		t,
@@ -2431,11 +2535,12 @@ test("in the header, while the class list is hidden, a long chat title is cut be
 		async (page) => {
 			await openChat(page, 1);
 			await page.click(q("[aria-label='Show or hide sidebar']"));
+			await page.waitFor(`${q(".head .class-name")} !== null && ${sidebarsRest}`);
 			const longTitle = "How is a rating curve built when the stage record has gaps in it?";
 			const longName = "Introduction to the Comparative Political Economy of the Middle East and North Africa";
 			const header = (name: string, title: string) =>
-				page.evaluate<{ whole: boolean; share: number; titleWidth: number; titleEnds: number; tabsStart: number }>(
-					`(() => { const [line, name, title, tabs] = [".crumb", ".class-name", ".chat-name", ".tabs"].map((each) => document.querySelector(".head " + each)); name.textContent = ${JSON.stringify(name)}; title.querySelector(".label").textContent = ${JSON.stringify(title)}; const box = (e) => e.getBoundingClientRect(); return { whole: name.scrollWidth <= name.clientWidth, share: box(name).width / (box(line).right - box(name).left), titleWidth: box(title).width, titleEnds: box(title).right, tabsStart: box(tabs).left }; })()`,
+				page.evaluate<{ whole: boolean; share: number; titleWidth: number; titleEnds: number; lineEnds: number; tabsStart: number }>(
+					`(() => { const [line, name, title, tabs] = [".crumb", ".class-name", ".chat-name", ".tabs"].map((each) => document.querySelector(".head " + each)); name.textContent = ${JSON.stringify(name)}; title.querySelector(".label").textContent = ${JSON.stringify(title)}; const box = (e) => e.getBoundingClientRect(); return { whole: name.scrollWidth <= name.clientWidth, share: box(name).width / (box(line).right - box(name).left), titleWidth: box(title).width, titleEnds: box(title).right, lineEnds: box(line).right, tabsStart: box(tabs).left }; })()`,
 				);
 			assert.equal((await header("Introduction to Organic Chemistry", "New chat")).whole, true, "a class name longer than 60% of the line is whole beside a short chat title");
 			for (const width of [1100, 900, 760]) {
@@ -2446,8 +2551,8 @@ test("in the header, while the class list is hidden, a long chat title is cut be
 				const seen = `in a ${String(width)}px window: ${JSON.stringify({ short, long })}`;
 				assert.ok(short.whole, `Hydrology is whole beside a long chat title ${seen}`);
 				assert.ok(short.share < long.share, `Hydrology leaves the chat title the room it does not need, rather than always taking 60% ${seen}`);
-				assert.ok(!long.whole && Math.abs(long.share - 0.6) < 0.01, `a very long class name is cut at 60% of the line ${seen}`);
-				assert.ok([short, long].every((each) => each.titleWidth > 40 && each.titleEnds < each.tabsStart), `the start of the chat title shows, and it ends before the tabs ${seen}`);
+				assert.ok(!long.whole && (width === 760 ? long.titleWidth >= 60 && long.titleWidth < 64 : Math.abs(long.share - 0.6) < 0.01), `a very long class name is cut at 60% of the line, or sooner to leave the chat title 60px ${seen}`);
+				assert.ok([short, long].every((each) => each.titleWidth > 40 && each.titleEnds <= each.lineEnds + 0.5 && each.lineEnds < each.tabsStart), `the start of the chat title shows, and it ends with its line, before the tabs ${seen}`);
 			}
 		},
 		{ width: 1100, height: 800 },
@@ -2462,6 +2567,7 @@ test("beside a source or a topic of any width, the class name and the chat's tit
 			interface Shown {
 				panel: number;
 				page: number;
+				shape: number;
 				name: number;
 				words: number;
 				menu: number;
@@ -2478,7 +2584,7 @@ test("beside a source or a topic of any width, the class name and the chat's tit
 					const letter = (e) => { if (e === null) return 0; pen.font = getComputedStyle(e).font; return pen.measureText("W…").width; };
 					return Array.from({ length: 56 }, (_, step) => 300 + step * 4).map((panel) => {
 						app.style.setProperty("--panel-width", panel + "px");
-						return { panel, page: width(at(".main")), name: width(name), words: width(words), menu: width(at("button.chat-name")), fits: { name: letter(name), words: letter(words) } };
+						return { panel, page: width(at(".main")), shape: width(at(".crumb .swatch")), name: width(name), words: width(words), menu: width(at("button.chat-name")), fits: { name: letter(name), words: letter(words) } };
 					});
 				})()`);
 			const cut = (shown: Shown[]): Shown[] => shown.filter(({ name, words, fits }) => (name > 0 && name < fits.name) || (words > 0 && words < fits.words));
@@ -2494,13 +2600,14 @@ test("beside a source or a topic of any width, the class name and the chat's tit
 				assert.deepEqual(cut(shown), [], `in a ${String(width)}px window`);
 				assert.ok(shown.every(({ menu, name, words }) => menu >= 30 && (name === 0 || words > 0)), `the title stays when the class name goes, and its menu when its words go: ${JSON.stringify(shown)}`);
 				assert.ok(shown.some(({ words }) => words > 0), "the title shows where there is room");
+				assert.ok(shown.every((each) => each.shape > 0 === each.name > 0 && (each.name > 0 || each.page < 460)), `the class's shape and name come and go together, and show from 460px on: ${JSON.stringify(shown)}`);
 			}
 			await page.click(q(".source-panel .back"));
 			await page.click(q("[role=tab][aria-label=Map]"));
 			await page.waitFor(`${q(".topic-panel")} !== null && ${q(".source-panel")} === null && ${sidebarsRest}`);
 			const map = await atEveryWidth();
 			assert.deepEqual(cut(map), [], "on the Map");
-			assert.ok(map.every(({ name }) => name > 0), `the Map has no title, so the class name always has room: ${JSON.stringify(map)}`);
+			assert.ok(map.every(({ page, shape, name }) => shape > 0 && (name > 0 || page < 390)), `the Map has no title, so the class always has room for its shape, and its name does in all but the narrowest page: ${JSON.stringify(map)}`);
 		},
 		{ width: 900, height: 800 },
 	),
@@ -2876,7 +2983,7 @@ test("sending the first question slides the message box to the bottom, the same 
 			assert.equal(await page.evaluate(fromBottom), 16);
 			await releaseReply(page);
 			await page.waitFor("document.querySelectorAll('.replies > li .answer').length > 0");
-			await page.click(q("[aria-label='New chat']"));
+			await page.click(q("[aria-label='New chat in Hydrology']"));
 			await page.waitFor(q(".begin .box"));
 			await page.evaluate(`${questionBox}.select()`);
 		}

@@ -319,8 +319,10 @@ function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
 	const form = (): Around => formOf.get(made) ?? { submit: () => undefined, drag: { current: undefined } };
 	if (node.click !== undefined || node.clickAt !== undefined) {
 		listen(made, "click", (now, event) => {
-			const endsDoubleClick = now.attrs["data-one-click"] === "true" && (event.detail ?? 0) > 1;
-			if (now.click !== undefined && !endsDoubleClick && (now.attrs["data-self-click"] !== "true" || event.target === made)) {
+			if (now.attrs["data-one-click"] === "true" && (event.detail ?? 0) > 1) {
+				return;
+			}
+			if (now.click !== undefined && (now.attrs["data-self-click"] !== "true" || event.target === made)) {
 				dispatch(now.click);
 			}
 			if (now.clickAt !== undefined) {
@@ -427,7 +429,8 @@ function dragEdge(made: PageElement, edge: Edge, dispatch: Dispatch): void {
 	};
 	const letGo = (from: ReturnType<typeof start>): void => {
 		const width = shown();
-		if (width > 0) {
+		const slides = made.closest?.(".app")?.getAnimations?.() ?? [];
+		if (width > 0 && slides.length === 0) {
 			dispatch({ kind: "resize", edge, width: width === from.width ? from.chosen : width });
 		}
 		dispatch({ kind: "resized" });
@@ -669,7 +672,8 @@ function keepInView(root: PageRoot, seen: PageElement | null): void {
 function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"], pageOpened: boolean): void {
 	const at: Patching = { page: root.ownerDocument, dispatch, cleared: message === undefined ? undefined : clearedBy(message), grown: [], fresh: [] };
 	const mapDrawn = root.querySelector(".topic-row") !== null;
-	root.querySelector(".app")?.setAttribute("data-slides", String(message !== undefined && !["command", "sidebar", "narrow"].includes(message.kind)));
+	const atOnce = message === undefined || message.kind === "narrow" || (message.kind === "command" && message.command !== "toggle-sidebar");
+	root.querySelector(".app")?.setAttribute("data-slides", String(!atOnce));
 	patchChildren(root, [view(now)], at, { submit: () => undefined, drag });
 	for (const field of at.grown) {
 		grow(field);

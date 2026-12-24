@@ -123,10 +123,11 @@ export function writeLook(folder: string, look: Look | undefined): void {
 
 export function readFrame(folder: string): Frame {
 	const saved = savedText(folder)["frame"];
-	const { sidebar, panel }: Record<string, unknown> = isRecord(saved) ? saved : {};
+	const { sidebar, panel, sidebarHidden }: Record<string, unknown> = isRecord(saved) ? saved : {};
 	return {
 		sidebar: fits("sidebar", sidebar) ? sidebar : firstFrame.sidebar,
 		panel: fits("panel", panel) ? panel : firstFrame.panel,
+		...(sidebarHidden === true ? { sidebarHidden } : {}),
 	};
 }
 

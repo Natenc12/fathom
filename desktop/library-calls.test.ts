@@ -1324,7 +1324,7 @@ test("every page call is refused from any other page or with malformed arguments
 	assert.deepEqual(looks, []);
 	const setFrame = calls[channels.setFrame];
 	assert.ok(setFrame);
-	for (const wrong of [undefined, null, 264, {}, { sidebar: 264 }, { panel: 360 }, { sidebar: "264", panel: 360 }, { sidebar: 361, panel: 360 }, { sidebar: Number.NaN, panel: 360 }, { sidebar: 264, panel: 299 }, { sidebar: 264, panel: 521 }, { sidebar: 264, panel: "360" }]) {
+	for (const wrong of [undefined, null, 264, {}, { sidebar: 264 }, { panel: 360 }, { sidebar: "264", panel: 360 }, { sidebar: 361, panel: 360 }, { sidebar: Number.NaN, panel: 360 }, { sidebar: 264, panel: 299 }, { sidebar: 264, panel: 521 }, { sidebar: 264, panel: "360" }, { sidebar: 264, panel: 360, sidebarHidden: "yes" }, { sidebar: 264, panel: 360, sidebarHidden: null }]) {
 		await assert.rejects(setFrame(from("tutor://app/"), wrong), /needs a width for each, inside its limits/, `saved ${JSON.stringify(wrong)}`);
 	}
 	assert.deepEqual(frames, []);
@@ -1342,10 +1342,11 @@ test("every page call is refused from any other page or with malformed arguments
 	}
 	void plainAsk(from("tutor://app/"), "Hydrology", "What is base flow?", null);
 	void keepQuestion(from("tutor://app/"), null);
+	void setFrame(from("tutor://app/"), { sidebar: 264, panel: 360, sidebarHidden: true });
 	await settled();
 	assert.deepEqual(kept, [waiting, "asked for", null]);
 	assert.deepEqual(looks, ["light"]);
-	assert.deepEqual(frames, [{ sidebar: 220, panel: 520 }]);
+	assert.deepEqual(frames, [{ sidebar: 220, panel: 520 }, { sidebar: 264, panel: 360, sidebarHidden: true }]);
 	assert.deepEqual(await calls[channels.frame]?.(from("tutor://app/")), { sidebar: 300, panel: 420 });
 	assert.deepEqual(voiced, ["start", "stop"]);
 	assert.deepEqual(signIns, ["start", "again", "cancel"]);

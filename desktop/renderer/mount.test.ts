@@ -259,6 +259,33 @@ test("motion (brief): closing the source panel slides on a click and does not on
 	assert.equal(slides(resized), "false", "a window made narrower never squeezes the chat for the length of a slide");
 });
 
+test("motion (approved design): the class list slides away and back by its button and by the menu, the button keeps the cursor for a second press, and each time is saved", () => {
+	const open = started();
+	const button = open.root.querySelector(".sidebar-button") ?? assert.fail("there is no button for the class list");
+	const app = open.root.querySelector(".app") ?? assert.fail("nothing is drawn");
+	const shown = (): (string | null | undefined)[] => [app.getAttribute("data-sidebar"), app.getAttribute("data-slides"), open.root.querySelector(".sidebar")?.getAttribute("inert")];
+	button.focus();
+	for (const drawn of [["closed", "true", ""], ["open", "true", null]]) {
+		button.fire("click");
+		assert.deepEqual(shown(), drawn);
+		assert.equal(focused(open.root), button);
+	}
+	open.dispatch({ kind: "command", command: "toggle-sidebar" });
+	assert.deepEqual(shown(), ["closed", "true", ""]);
+	assert.deepEqual(
+		open.sent.filter((each) => each.call === "setFrame").map(({ frame }) => frame),
+		[true, false, true].map((sidebarHidden) => ({ sidebar: 264, panel: 360, sidebarHidden })),
+	);
+});
+
+test("a class list that was hidden when Fathom was closed is hidden from the first thing drawn", () => {
+	const root = new FakeElement(new FakeDocument(), "div");
+	const sent: Request[] = [];
+	mount(root as unknown as PageRoot, (requests) => sent.push(...requests), {}, undefined, { ...opening, frame: { sidebar: 300, panel: 360, sidebarHidden: true } });
+	assert.deepEqual(["data-sidebar", "data-slides"].map((each) => root.querySelector(".app")?.getAttribute(each)), ["closed", null], "and it does not slide away first");
+	assert.deepEqual(sent.map(({ call }) => call), ["listClasses", "status", "look"], "opening saves nothing");
+});
+
 function sliding(open: ReturnType<typeof started>): { panels: () => (string | null)[]; ends: () => Promise<void> } {
 	const slide = Promise.withResolvers<undefined>();
 	Object.assign(open.root.querySelector(".app") ?? assert.fail("nothing is drawn"), { getAnimations: () => [{ finished: slide.promise }] });
@@ -311,7 +338,7 @@ test("closing a source leaves both edges where they are in the page, because mov
 	open.dispatch({ kind: "back" });
 	assert.deepEqual(moved, []);
 	const parts = app.children.map((each) => (each instanceof FakeElement ? (each.getAttribute("data-edge") ?? each.getAttribute("class")) : ""));
-	assert.deepEqual(parts, ["sidebar", "main", "sidebar", "source-panel reader", "panel"]);
+	assert.deepEqual(parts, ["titlebar", "icon-button sidebar-button", "sidebar", "main", "sidebar", "source-panel reader", "panel"]);
 });
 
 function dragging(start = opening, side: "sidebar" | "panel" = "sidebar"): { open: ReturnType<typeof started>; edge: FakeElement; shown: () => string | undefined; room: { most: number } } {
@@ -366,14 +393,23 @@ test("an edge the window has no room to move keeps the width that was chosen, an
 	assert.deepEqual(open.sent.at(-1), { call: "setFrame", frame: { sidebar: 260, panel: 360 } });
 });
 
-test("a class list hidden by its shortcut in the middle of a drag keeps the width it was dragged to", () => {
-	const { open, edge, shown, room } = dragging();
-	edge.fire("pointerdown", { clientX: 266 });
-	edge.fire("pointermove", { clientX: 302 });
-	room.most = 0;
-	edge.fire("lostpointercapture");
-	assert.equal(shown(), "--sidebar-width: 300px");
-	assert.deepEqual(open.sent.at(-1), { call: "setFrame", frame: { sidebar: 300, panel: 360 } });
+test("a class list hidden by its shortcut in the middle of a drag, or hidden and shown again, keeps the width it was dragged to, let go during the slide or after it", () => {
+	for (const { hidden, left, slides } of [{ hidden: true, left: 0, slides: false }, { hidden: true, left: 220, slides: true }, { hidden: false, left: 222, slides: true }]) {
+		const { open, edge, shown, room } = dragging();
+		edge.fire("pointerdown", { clientX: 266 });
+		edge.fire("pointermove", { clientX: 302 });
+		open.dispatch({ kind: "command", command: "toggle-sidebar" });
+		if (!hidden) {
+			open.dispatch({ kind: "command", command: "toggle-sidebar" });
+		}
+		room.most = left;
+		if (slides) {
+			sliding(open);
+		}
+		edge.fire("lostpointercapture");
+		assert.equal(shown(), "--sidebar-width: 300px", `with ${String(left)}px of the list on the screen`);
+		assert.deepEqual(open.sent.at(-1), { call: "setFrame", frame: { sidebar: 300, panel: 360, sidebarHidden: hidden } });
+	}
 });
 
 test("the right sidebar's edge makes it wider to the left, by pointer and by key, beside the class list's own width, and closing it in the middle of a drag keeps the width", () => {
@@ -1530,6 +1566,33 @@ test("worked example (AS-16): pressing Work it out yourself puts the cursor in t
 	dispatch({ kind: "workOut", reply: 1 });
 
 	assert.equal(focused(root)?.getAttribute("name"), "answer-1");
+});
+
+test("the second click of a double click does nothing on the four icons, New chat, a chat's title or the button that hides the class list", () => {
+	const { dispatch, root, sent } = started();
+	const listing = sent.findLast((each) => each.call === "listConversations");
+	assert.ok(listing);
+	dispatch({ kind: "listed", className: given.hydrology, ticket: listing.ticket, view: given.hydrologyConversations });
+	dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	const opening = sent.findLast((each) => each.call === "showConversation");
+	assert.ok(opening);
+	dispatch({ kind: "shown", className: given.hydrology, ticket: opening.ticket, view: given.hydrologyConversation1 });
+	dispatch({ kind: "sidebar" });
+	const click = (selector: string, detail: number): void => {
+		const found = root.querySelector(selector);
+		assert.ok(found, selector);
+		found.fire("click", { detail });
+	};
+	const newChat = '[aria-label="New chat"]';
+	const seen = (): Record<string, number> => ({ menus: root.querySelectorAll(".popup").length, replies: root.querySelectorAll(".replies").length, newChat: root.querySelectorAll(newChat).length });
+	const before = seen();
+	click(".chat-name", 2);
+	click(newChat, 2);
+	click('[aria-label="Map"]', 2);
+	click(".sidebar-button", 2);
+	assert.deepEqual(seen(), before);
+	click(".chat-name", 1);
+	assert.equal(seen()["menus"], 1);
 });
 
 test("a double click on another class's name brings back what was open there, also when its second click lands on a chat, and one click more on the name goes to its new chat page", () => {
