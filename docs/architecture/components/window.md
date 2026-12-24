@@ -58,7 +58,12 @@ it needs and draws what comes back.
   example: pure white on the off-white page, or the card colour in dark, with an outline and a soft
   shadow of its own. Both deepen under the pointer, and the outline stays as strong while you type.
   In Guide me you can type your try in it too. The separate fields for your own answers, in Guide
-  me, a worked example and Review, are not this box. (`desktop/renderer/style.css`)
+  me, a worked example and Review, are not this box. The names of the picked files scroll inside the
+  box after three and a half rows, so in the smallest window the typing line and Send stay on screen
+  and the top bar stays free however many are picked. On a new chat there, a question under two names
+  or more scrolls inside the box after three lines. Where the box still has no room to grow downward,
+  as when zoomed in, it grows upward over the class's name, so Send stays in the window or can be scrolled to.
+  (`desktop/renderer/style.css`)
 - **Only a citation becomes a source button.** The helper numbers an answer's citations, so `[S1]`
   reaches the window as `[1]`, which looks the same as an index the answer wrote, such as
   `scores[1]`. So the helper also sends `plain_brackets`: the places, counted from 0 among the
@@ -156,7 +161,9 @@ it needs and draws what comes back.
   title opens the same menu as the chat's row in the class list. A chat that is not saved yet shows its
   first question there, as plain text. A new chat, the other pages and Home show no title. The empty
   parts of the bar move the window. A menu that lies over the bar has to say that it does not, or it
-  would lose its clicks to the bar.
+  would lose its clicks to the bar. The icons in the class list, Close and the page arrows in the
+  right sidebar, and +, the microphone and Send in the message box have the same thin line as these
+  four. Where another page uses one of them, it has that line too.
   (`desktop/renderer/view.ts`, `desktop/renderer/style.css`, `desktop/menu.ts`)
 - **The class list hides from its own corner.** The button for it is in the list's top right corner,
   level with the window's own three buttons. The list slides shut, and the button goes along with its
@@ -178,12 +185,16 @@ it needs and draws what comes back.
   bar, the banners, the menus and the source reader, and it lets clicks through. It shows only once
   the page is scrolled. Whatever is scrolled into view stops clear of it, so a chat whose last answer
   is too long to show whole opens with that question 24px below the bar.
+  In a window lower than 620px a Guide me step stands closer together, so its question is clear of
+  the fade while its last row is above the message box.
   (`desktop/renderer/style.css`)
 - **Claude's sign-in state is under the class list.** The sidebar foot says Claude ready with the
   account's email, Not signed in with Sign in, Signing in…, or Couldn't check with Try again. While
   Claude is signed out, a banner offers Sign in to Claude. A question that failed because Claude is
   signed out shows that block in the chat instead of the banner, and offers Ask again once Claude
-  is ready. The window checks again when it regains focus, and after a sign-in ends well. It shows
+  is ready. The banner's buttons go under its words when the chat is too narrow for both, and an email
+  too long for the list ends in "…" and shows whole on hover.
+  The window checks again when it regains focus, and after a sign-in ends well. It shows
   "Signed in to Claude. Fathom is ready to answer." only once that check says ready. Nothing shows
   when Claude is not the one answering, as in a development run with the stand-in.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
@@ -217,7 +228,9 @@ it needs and draws what comes back.
   narrows first and then the right sidebar, and both come back once there is room. Below 880px not even
   their smallest widths fit, so the class list, with the sign-in foot under it, steps aside while the
   right sidebar is open. Closing that brings it back, and so does Show or hide sidebar, which shuts what
-  is open on the right. It also comes back while a new class is named or a class or chat is renamed,
+  is open on the right. In a small window that is zoomed in, the class list alone can leave the page
+  less than 360px, and the chat narrows with it.
+  The list also comes back while a new class is named or a class or chat is renamed,
   because the name field is in it, and the right sidebar steps aside until the field closes or the
   class list is hidden. Opening a source, a file or a topic closes the field, and another tab closes
   that of a new class. A name refused after that shows in a passing notice instead of beside the field.

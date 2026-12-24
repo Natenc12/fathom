@@ -62,24 +62,30 @@ function withBehaviour(node: Node, behaviour: Pick<Node, "click" | "clickAt" | "
 	return { ...node, ...behaviour };
 }
 
-const icons = {
-	down: "M5 6.5 8 9.5l3-3",
-	go: "M6 3l5 5-5 5",
+const frameIcons = {
+	down: "M4 6l4 4 4-4",
 	search: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9zM10.5 10.5l3 3",
 	home: "M2.5 7 8 2.5 13.5 7v6.5h-4V10h-3v3.5h-4z",
 	plus: "M8 3v10M3 8h10",
 	compose: "M7 3H3v10h10V9M12 2.5l1.5 1.5L8 9.5H6.5V8z",
+	sidebar: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3zM6.5 3v10",
+	close: "M4 4l8 8M12 4l-8 8",
+	prev: "M9.5 3.5l-4 4.5 4 4.5",
+	next: "M6.5 3.5l4 4.5-4 4.5",
+	mic: "M8 2a2 2 0 0 0-2 2v4a2 2 0 0 0 4 0V4a2 2 0 0 0-2-2zM3.8 7.5a4.2 4.2 0 0 0 8.4 0M8 11.7V14",
+	send: "M3.3 8 8 3.3 12.7 8M8 12.7V3.3",
+} as const;
+
+const icons = {
+	...frameIcons,
+	go: "M6 3l5 5-5 5",
 	ask: "M2.5 3.5h11V11H7l-3.5 2.5V11h-1z",
 	folder: "M2 4.5h4l1.5 1.5H14v6.5H2z",
 	map: "M8 3v3M8 10v3M3.5 8h9M8 5.2a1.4 1.4 0 1 0 0 .01M3 8a1.2 1.2 0 1 0 0 .01M13 8a1.2 1.2 0 1 0 0 .01M8 11a1.4 1.4 0 1 0 0 .01",
 	link: "M6.5 9.5l3-3M5 7.5 3.8 8.7a2.1 2.1 0 0 0 3 3L8 10.5M11 8.5l1.2-1.2a2.1 2.1 0 0 0-3-3L8 5.5",
 	page: "M4 2h5l3 3v9H4zM9 2v3h3",
 	files: "M13.3 4.7h-2a1.3 1.3 0 0 1-1.3-1.3V1.3M6 12a1.3 1.3 0 0 1-1.3-1.3V2.7A1.3 1.3 0 0 1 6 1.3h4.7l2.6 2.7v6.7A1.3 1.3 0 0 1 12 12zM2 5.1v8.5a1.1 1.1 0 0 0 1.1 1.1h6.5",
-	send: "M3.3 8 8 3.3 12.7 8M8 12.7V3.3",
-	mic: "M8 2a2 2 0 0 0-2 2v4a2 2 0 0 0 4 0V4a2 2 0 0 0-2-2zM3.8 7.5a4.2 4.2 0 0 0 8.4 0M8 11.7V14",
 	check: "M3.5 8.5l3 3 6-7",
-	close: "M4 4l8 8M12 4l-8 8",
-	sidebar: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3zM6.5 3v10",
 	warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.2v.1",
 	more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
 	list: "M6 4h7M6 8h7M6 12h7M3 4h.01M3 8h.01M3 12h.01",
@@ -91,8 +97,6 @@ const icons = {
 	uploadTray: "M8 2v8M11.3 5.3 8 2 4.7 5.3M14 10v2.7a1.3 1.3 0 0 1-1.3 1.3H3.3A1.3 1.3 0 0 1 2 12.7V10",
 	undo: "M5.5 4L3 6.5 5.5 9M3 6.5h6a3.5 3.5 0 0 1 0 7H6",
 	redo: "M13.5 8a5.5 5.5 0 1 1-1.6-3.9L13.5 5.5M13.5 2.5v3h-3",
-	prev: "M9.5 3.5l-4 4.5 4 4.5",
-	next: "M6.5 3.5l4 4.5-4 4.5",
 	bubble: "M6.2 13.1A5.8 5.8 0 1 0 3.2 10.5L2 14z",
 	compass: "M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12zM10.5 5.5 9 9l-3.5 1.5L7 7z",
 	book: "M8 4.5C6.7 3.4 4.8 3 2 3v9.5c2.8 0 4.7.4 6 1.5 1.3-1.1 3.2-1.5 6-1.5V3c-2.8 0-4.7.4-6 1.5zM8 4.5V14",
@@ -103,7 +107,7 @@ type IconName = keyof typeof icons;
 function icon(name: IconName, size = 16, attrs: Readonly<Record<string, string>> = {}): Node {
 	return h(
 		"svg",
-		{ class: "icon", viewBox: "0 0 16 16", width: String(size), height: String(size), fill: "none", stroke: "currentColor", "stroke-width": "1.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", ...attrs },
+		{ class: "icon", viewBox: "0 0 16 16", width: String(size), height: String(size), fill: "none", stroke: "currentColor", "stroke-width": name in frameIcons ? "1.17" : "1.5", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true", ...attrs },
 		h("path", { d: icons[name] }),
 	);
 }
@@ -197,7 +201,7 @@ function classRow(now: Workspace, name: string, hasChats: boolean): Node {
 				hasChats && withBehaviour(h("button", { type: "button", class: "class-fold", "aria-expanded": String(open), "aria-label": `${open ? "Hide" : "Show"} chats in ${name}` }, icon("down", 14)), { click: { kind: "fold", className: name } }),
 				due > 0 && h("small", { class: "due", "aria-hidden": "true" }, `${String(due)} due`),
 				moreButton(`More for ${name}`, target),
-				iconButton("compose", `New chat in ${name}`, { kind: "fresh", className: name }, { class: "icon-button add", ...(asking ? { disabled: "" } : {}) }),
+				iconButton("compose", `New chat in ${name}`, { kind: "fresh", className: name }, { class: "icon-button add", "data-tip": "New chat", ...(asking ? { disabled: "" } : {}) }),
 			];
 	return withBehaviour(h("div", { class: "class-row" }, ...parts), {
 		menu: ({ x, y }) => ({ kind: "menu", target, x, y }),
@@ -293,7 +297,7 @@ function claudeFoot(now: Workspace): Node | false {
 	}
 	switch (claude.state) {
 		case "ready":
-			return h("div", { class: "claude-foot ready", role: "status" }, dot, h("span", {}, "Claude ready", claude.email !== null && h("span", { class: "who" }, claude.email)));
+			return h("div", { class: "claude-foot ready", role: "status" }, dot, h("span", {}, "Claude ready", claude.email !== null && h("span", { class: "who", title: claude.email }, claude.email)));
 		case "signed-out":
 			return h("div", { class: "claude-foot signed-out", role: "status" }, dot, h("span", {}, "Not signed in"), press("Sign in", { kind: "signIn" }, { class: "act" }));
 		case "unknown":
@@ -317,8 +321,7 @@ function claudeBanner(now: Workspace): Node | false {
 			{ class: "banner sign-in signing-in" },
 			h("span", { class: "dot", "aria-hidden": "true" }),
 			h("p", { role: "status" }, signInWaiting),
-			now.signIn === "running" && press("Open the page again", { kind: "signInAgain" }, { class: "quiet-button" }),
-			now.signIn === "running" && press("Cancel", { kind: "cancelSignIn" }, { class: "quiet-button" }),
+			now.signIn === "running" && h("div", { class: "banner-buttons" }, press("Open the page again", { kind: "signInAgain" }, { class: "quiet-button" }), press("Cancel", { kind: "cancelSignIn" }, { class: "quiet-button" })),
 		);
 	}
 	if (now.signIn === "failed") {

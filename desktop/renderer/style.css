@@ -19,6 +19,7 @@
 	--sb-t3: light-dark(rgb(100, 100, 94), #97978f);
 	--sb-on: light-dark(rgba(28, 28, 24, 0.065), rgba(255, 255, 245, 0.08));
 	--hv: light-dark(rgba(28, 28, 24, 0.05), rgba(255, 255, 245, 0.06));
+	--strip: light-dark(rgba(28, 28, 24, 0.06), rgba(255, 255, 245, 0.06));
 	--pz: light-dark(rgba(28, 28, 24, 0.09), rgba(255, 255, 245, 0.1));
 	--ac: #2f6f68;
 	--ac-text: light-dark(#2f6f68, #73c4b9);
@@ -128,6 +129,12 @@ textarea {
 	-webkit-user-select: text;
 	cursor: text;
 	-webkit-app-region: no-drag;
+}
+
+input::placeholder,
+textarea::placeholder {
+	color: var(--t3);
+	opacity: 1;
 }
 
 ul,
@@ -459,7 +466,8 @@ kbd {
 	margin-bottom: 8px;
 }
 
-.class:has(.chat-item:not([inert])) {
+.class:has(.chat-item:not([inert])),
+.class[data-chosen]:not(:has(.chats)) {
 	padding-bottom: 7px;
 }
 
@@ -497,6 +505,12 @@ kbd {
 	color: var(--t1);
 	font-size: 14px;
 	font-weight: 500;
+}
+
+/* Room for the keyboard's focus ring after the name. It takes no place in the row. */
+.class-toggle:not(.editing) {
+	margin-right: -4px;
+	padding-right: 4px;
 }
 
 /* The whole row opens the class, but for the buttons on it. */
@@ -666,10 +680,6 @@ kbd {
 	color: var(--t1);
 }
 
-.icon-button[aria-pressed="true"] {
-	color: var(--t1);
-}
-
 [data-tip] {
 	position: relative;
 }
@@ -702,10 +712,18 @@ kbd {
 .sidebar .section-head [data-tip]::after,
 .tree [data-tip]::after,
 .head-actions [data-tip]::after,
+.link-list [data-tip]::after,
 .back[data-tip]::after {
 	left: auto;
 	right: 0;
 	transform: none;
+}
+
+.link-list [data-tip]::after {
+	width: max-content;
+	max-width: 260px;
+	white-space: normal;
+	overflow-wrap: anywhere;
 }
 
 .chat-item [data-tip]::after {
@@ -714,7 +732,8 @@ kbd {
 	transform: translateY(-50%);
 }
 
-.plus-button[aria-expanded="true"]::after {
+.plus-button[aria-expanded="true"]::after,
+.section-head:has(+ .make) [data-tip]::after {
 	display: none;
 }
 
@@ -835,7 +854,7 @@ kbd {
 	gap: 2px;
 	padding: 3px;
 	border-radius: 10px;
-	background: var(--hv);
+	background: var(--strip);
 }
 
 .tab {
@@ -844,7 +863,7 @@ kbd {
 	width: 36px;
 	height: 26px;
 	border-radius: 7px;
-	color: var(--t3);
+	color: var(--sb-t3);
 	transition: background-color var(--fast) ease, color var(--fast) ease;
 }
 
@@ -880,9 +899,20 @@ kbd {
 	user-select: text;
 }
 
+/* In a narrow chat the buttons go under the words. */
+.banner.sign-in {
+	flex-wrap: wrap;
+}
+
 .banner.sign-in p {
-	flex: 1;
+	flex: 1 1 10em;
 	margin: 0;
+}
+
+.banner-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
 }
 
 .banner.sign-in .primary-small,
@@ -931,10 +961,17 @@ kbd {
 	background: var(--t3);
 }
 
+.claude-foot > span {
+	min-width: 0;
+}
+
 .claude-foot .who {
 	display: block;
+	overflow: hidden;
 	color: var(--t3);
 	font-size: 11px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .claude-foot.ready .dot {
@@ -989,7 +1026,6 @@ kbd {
 	--column: 37.5rem;
 	--end-gap: 26px;
 	position: relative;
-	min-width: 360px;
 	padding-bottom: 32px;
 }
 
@@ -1730,7 +1766,7 @@ kbd {
 	flex: none;
 	display: grid;
 	align-content: end;
-	min-height: calc(50% - 58px);
+	min-height: calc(50% - 62px);
 	overflow: visible;
 	scrollbar-gutter: auto;
 }
@@ -1786,6 +1822,7 @@ kbd {
 	margin-top: 6px;
 	padding: 0 8px;
 	border-radius: 6px;
+	color: var(--sb-t3);
 	font-size: 13px;
 	line-height: 22px;
 	text-align: center;
@@ -1857,9 +1894,10 @@ kbd {
 	pointer-events: auto;
 }
 
+/* When the box has no room left to grow downward, its foot stays at the bottom of the window. */
 .begin > .composer {
 	anchor-name: none;
-	position: static;
+	position: sticky;
 	flex: none;
 	width: 100%;
 	margin-top: 28px;
@@ -1871,7 +1909,7 @@ kbd {
 
 .box {
 	position: relative;
-	padding: 11px 8px 8px 14px;
+	padding: 12px 12px 12px 16px;
 	border: 1px solid var(--box-ln);
 	border-radius: 16px;
 	background: var(--box);
@@ -1891,25 +1929,20 @@ kbd {
 .box textarea {
 	display: block;
 	width: 100%;
-	height: 21px;
+	height: 24px;
 	max-height: 160px;
 	padding: 0;
 	border: 0;
 	outline: 0;
 	resize: none;
 	background: none;
-	font-size: 14px;
-	line-height: 21px;
+	font-size: 15px;
+	line-height: 24px;
 }
 
 .box textarea.hearing {
 	color: var(--t3);
 	font-style: italic;
-}
-
-.box textarea::placeholder {
-	color: var(--t3);
-	opacity: 1;
 }
 
 .box:has(.ghost) textarea::placeholder {
@@ -1927,9 +1960,9 @@ kbd {
 	right: 0;
 	display: none;
 	align-items: center;
-	height: 21px;
-	font-size: 14px;
-	line-height: 21px;
+	height: 24px;
+	font-size: 15px;
+	line-height: 24px;
 	color: var(--t3);
 	white-space: pre;
 	pointer-events: none;
@@ -2004,11 +2037,22 @@ kbd {
 	cursor: default;
 }
 
+/* However many files are picked, the box keeps its line and buttons in the smallest window. The half row at the end shows
+   that there are more to scroll to. */
 .aims {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
+	max-height: 109px;
 	margin-bottom: 8px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+/* On a new chat the box has the lower half of the window. With two files picked or more, a long question scrolls after
+   three lines in the smallest window, and later in a higher one. */
+.begin .aims:has(> :nth-child(2)) + .field textarea {
+	max-height: clamp(72px, 50vh - 188px, 160px);
 }
 
 .aim {
@@ -2053,8 +2097,7 @@ kbd {
 	padding: 0 7px;
 	border-radius: 8px;
 	color: var(--t2);
-	font-size: 12.5px;
-	font-weight: 500;
+	font-size: 13px;
 	transition: background-color var(--fast) ease, color var(--fast) ease;
 }
 
@@ -2242,7 +2285,7 @@ kbd {
 	display: inline-flex;
 	align-items: center;
 	gap: 9px;
-	height: 21px;
+	height: 24px;
 	font-size: 13px;
 	font-weight: 500;
 	color: var(--ac-text);
@@ -3054,6 +3097,10 @@ kbd {
 	min-width: 0;
 }
 
+.source-head .icon-button {
+	margin-top: -2px;
+}
+
 .source-title {
 	display: block;
 	overflow: hidden;
@@ -3199,10 +3246,6 @@ mark {
 	outline: 0;
 	background: none;
 	font-size: 15px;
-}
-
-.palette input::placeholder {
-	color: var(--t3);
 }
 
 .palette ul {
@@ -3663,6 +3706,35 @@ mark {
 	opacity: 0.5;
 }
 
+/* In a low window a Guide me step has less empty room, so that its question stays clear of the top bar's fade while its
+   last row is above the message box. */
+@media (height < 620px) {
+	.guide-panel {
+		padding-bottom: 4px;
+	}
+	.guide-card .guide-question {
+		line-height: 26px;
+	}
+	.guide-panel .hint {
+		margin-top: 2px;
+	}
+	.guide-panel .choices {
+		gap: 6px;
+		margin-top: 8px;
+	}
+	.guide-panel .choice {
+		min-height: 36px;
+		padding-block: 3px;
+		line-height: 22px;
+	}
+	.guide-free {
+		margin-top: 8px;
+	}
+	.guide-acts {
+		margin-top: 2px;
+	}
+}
+
 .map-screen {
 	flex: 1 1 0;
 	display: flex;
@@ -4021,7 +4093,7 @@ button.page-tile:hover {
 
 .topic-head .back {
 	position: absolute;
-	top: 12px;
+	top: 10px;
 	right: 12px;
 }
 

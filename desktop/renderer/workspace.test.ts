@@ -1869,6 +1869,7 @@ test("asking holds its thread (plan for vision 6): while a question waits, its c
 	const waiting = view(asking);
 	assert.deepEqual(withClass(waiting, "chat-row").map((each) => each.attrs["disabled"]), ["", "", ""]);
 	assert.equal(newChat(asking).attrs["disabled"], "");
+	assert.equal(labelled(waiting, `New chat in ${given.hydrology}`).attrs["disabled"], "");
 	assert.deepEqual(run(asking, { kind: "fresh" }, { kind: "resume", conversation: 2 }, { kind: "chat", className: given.hydrology, conversation: 2 }).requests, []);
 
 	const reply = { ...given.grounded, question: "Where is the gauge?" };
@@ -3227,6 +3228,24 @@ test("top bar (approved design): the class with its shape and New chat stand the
 	assert.equal(sidebarButton(sidebarHidden(loaded)).attrs["aria-pressed"], "false", "the button is there on Home too");
 });
 
+test("the icons around the page (approved design): the class list, the top bar, the right sidebar and the message box draw them with the line of the four page icons", () => {
+	const reading = view(readingPictured().workspace);
+	const hidden = view(sidebarHidden(inConversation1()));
+	const inside = (page: Node, ...places: string[]): Node[] =>
+		places.flatMap((place) => {
+			const found = withClass(page, place).flatMap((each) => withClass(each, "icon"));
+			assert.ok(found.length > 0, `no icon was found in ${place}`);
+			return found;
+		});
+	const thick = (each: Node): string => ((Number(each.attrs["stroke-width"]) * 16) / Number(each.attrs["viewBox"]?.split(" ")[2])).toFixed(2);
+	const drawn = [...inside(reading, "tab"), ...inside(reading, "search", "nav-row", "section-head", "class-fold", "add", "source-head", "pager", "composer"), ...inside(hidden, "sidebar-button", "chat-name", "head-actions")];
+	assert.deepEqual([...new Set(drawn.map(thick))], ["1.17"]);
+});
+
+test("a class's New chat button says New chat on hover, however long the class's name, and names its class to a screen reader", () => {
+	assert.equal(labelled(view(inHydrology), `New chat in ${given.hydrology}`).attrs["data-tip"], "New chat");
+});
+
 test("hiding the class list is saved and showing it too: also when a new class or a rename in it brings it back, but not when a small window puts it out of the way, and renaming a file leaves it hidden", () => {
 	const saves = (now: Workspace, ...messages: Message[]): (boolean | undefined)[] => run(now, ...messages).requests.flatMap((each) => (each.call === "setFrame" ? [each.frame.sidebarHidden] : []));
 	const open = inConversation1();
@@ -4522,6 +4541,7 @@ const claudeBannerOf = (now: Workspace): Node[] => withClass(view(now), "sign-in
 test("sign-in to Claude (issue #418's plan): the sidebar foot and banner say whether Claude is ready, and say nothing when Claude is not the one answering", () => {
 	const ready = checkedAs(loaded, { state: "ready", email: "you@example.com", plan: "max" });
 	assert.equal(footOf(ready), "Claude readyyou@example.com");
+	assert.equal(only(withClass(view(ready), "who")).attrs["title"], "you@example.com", "an address too long for the class list can be read on hover");
 	assert.deepEqual(claudeBannerOf(ready), []);
 
 	const signedOut = checkedAs(loaded, { state: "signed-out" });
