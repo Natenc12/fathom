@@ -104,11 +104,17 @@ it needs and draws what comes back.
   send any waiting delete. (`desktop/renderer/workspace.ts`)
 - **A class with no files cannot be asked.** Fathom answers only from a class's own files, so an
   empty class says "Adding files…" while its first files are being added, and otherwise shows what
-  to add and an Add files button that does what the + menu's Add files does (issue #418). It has no
-  message box until a file is in. When the first one is, the box comes with the cursor in it, unless
-  the person is typing elsewhere or has text selected. A class whose files were all deleted still
-  opens its old chats, where the box shows but stays off. (`desktop/renderer/view.ts`,
-  `desktop/renderer/mount.ts`)
+  to add and an Add files button that opens the same file picker as the + menu's Add files (issue
+  #418). It has no message box until a file is in. When the first one is, the box comes with the
+  cursor in it, unless the person is typing elsewhere or has text selected. Files added from this
+  page, with the button or a drop, leave the person on it, and it turns into the new chat page once
+  they are in. Files added anywhere else open the Files screen, or stay under the refusal they were
+  added from. If one was not added or only partly read, or the adding was stopped or failed, this page
+  opens the Files screen too, because that says which and why. It does the same when the files are in
+  but the class list cannot be read after it: Files still says how many were added. Nobody who went to
+  another page or class is moved, and the name being typed for a new class stays. A class whose files
+  were all deleted still opens its old chats, where the box shows but stays off.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/renderer/mount.ts`)
 - **A new chat stands in the middle.** The class's shape, "Ask about" with its name, what its files
   hold and the message box are together a little above the middle, and a class with no files is laid
   out the same way without the box. The box grows downward, so the lines above it stay put. Its
@@ -136,8 +142,9 @@ it needs and draws what comes back.
 - **The chat runs behind the message box.** The box lies over the end of the chat, which can be read
   right up to the box's top edge and stops before its lower corners, so no words show below it.
   Scrolled to its end, the last message stops 26px above the box, or 58px while a notice such as
-  Undo sits there. The window measures how much the box covers whenever the box changes height, and
-  a chat scrolled to its end stays there while the box grows. The top of the box counts as the
+  Undo sits there. The box is as tall as its words, up to 160px, and fits them again whenever the page
+  gets narrower or wider. The window measures how much the box covers whenever the box changes height,
+  and a chat scrolled to its end stays there while the box grows. The top of the box counts as the
   bottom of the chat for all that is scrolled into view, for a button reached with Tab, and for the
   room a source preview has. (`desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **The top bar has four icons and the chat's title.** The icons are Ask, Review, Map and Files, in
@@ -189,7 +196,8 @@ it needs and draws what comes back.
   width to another.
   (`desktop/renderer/frame.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **Close and Esc shut the right sidebar.** Esc does not while the cursor is in a field you type in,
-  other than Review's answer box, or while Search or a menu is open. Shutting a source opened from
+  other than Review's answer box, or while Search or a menu is open. The cursor goes back to what
+  opened it, also when it was on the sidebar's edge, which goes too. Shutting a source opened from
   the Map brings its topic back. A topic that was shut stays shut in that class until a topic, or Where
   this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
   is quit.
@@ -231,8 +239,17 @@ it needs and draws what comes back.
   first click changes what lies under the second. Only the arrow after the name folds: it never
   changes the page, a class without chats has none, and in a folded class the open chat stays in the
   list. A row with an arrow always keeps room for its buttons, so the arrow does not move when the
-  pointer comes to it. A new chat gets its row with its first question. (`desktop/renderer/view.ts`,
-  `desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+  pointer comes to it. A new chat gets its row with its first question.
+  (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`,
+  `desktop/renderer/style.css`)
+- **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
+  sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
+  the name field, and a class that its new name has moved. A hidden list that comes back shows the
+  row of the open chat, or of its class. A row already in sight stays where it is, so what is pressed
+  in the list does not move under the pointer. Deleting or moving a chat, an answer that comes in,
+  another page of the same class, and choosing in Search what is already open do not scroll the
+  list. A question that comes back when Fathom starts opens its chat before the chats are listed, so
+  that chat's row can be out of sight. (`desktop/renderer/mount.ts`)
 - **Only the window's own files are served.** The app's own list of served files decides what the
   page can load, and a test pins that every module loaded at run time is on it.
   (`desktop/main-page.ts`, `desktop/served-paths.test.ts`)

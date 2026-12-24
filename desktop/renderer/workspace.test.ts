@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, ImportProgress, KeptQuestion, ReviewCard, SavedReply, ShownFile } from "./contract.ts";
+import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, ImportProgress, ImportStep, KeptQuestion, ReviewCard, SavedReply, ShownFile } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -318,6 +318,77 @@ test("first files on Ask: when the adding ends with nothing added, it asks for a
 	const ended = run(adding, { kind: "imported", view: { shown: "done", className: "Medieval Trade", files: [{ file: baltic, imported: false, message }], stopped: false } }, { kind: "classes", view: given.library }).workspace;
 	assert.deepEqual(onAsk(ended), nothingAddedYet);
 	assert.equal(button(only(withClass(view(run(ended, { kind: "tab", tab: "ask" }).workspace), "empty")), "Add files").attrs["disabled"], undefined);
+});
+
+function addingOnItsPage(): Workspace {
+	const medieval = pick(loaded, "Medieval Trade").workspace;
+	return run(medieval, clicked(button(only(withClass(view(medieval), "empty")), "Add files")), { kind: "chose", paths: [baltic] }).workspace;
+}
+
+function balticEnds(step: Partial<Extract<ImportStep, { step: "finished" }>> = {}, stopped = false): Message[] {
+	const finished = { step: "finished", file: baltic, imported: true, message: "", length: "12 pages", ...step } as const;
+	return [{ kind: "progress", progress: { batch: 1, ...finished } }, { kind: "imported", view: { shown: "done", className: "Medieval Trade", files: [finished], stopped } }];
+}
+
+test("first files on Ask: added from the page of a class with no files, by its button or by a drop, they leave the person there; it says Adding files until the class lists them, then asks about the class or holds the question that came back, and from any other page adding goes to Files", () => {
+	const medieval = pick(loaded, "Medieval Trade").workspace;
+	const page = (now: Workspace): string => `${now.tab}: ${withClass(view(now), "empty").map(texts).join("")}`;
+	const adding = `ask: ${addingNow.block}`;
+	const classes = given.library.shown === "classes" ? given.library.classes : [];
+	const listed: Message = { kind: "classes", view: { shown: "classes", classes: classes.map((each) => (each.name === "Medieval Trade" ? { ...each, files: [notesNow] } : each)) } };
+	for (const started of [addingOnItsPage(), run(medieval, { kind: "drop", paths: [baltic] }).workspace]) {
+		const ended = run(started, ...balticEnds()).workspace;
+		assert.deepEqual([started, ended].map(page), [adding, adding]);
+		const done: Workspace = run(ended, listed).workspace;
+		assert.equal(page(done), "ask: Ask about Medieval Trade1 file \u00b7 12 pages");
+		assert.equal(questionBox(done).attrs["disabled"], undefined);
+	}
+	const old = run(medieval, { kind: "chat", className: "Medieval Trade", conversation: 1 });
+	const itsReplies = (step: { requests: Request[] }): Message => ({ kind: "shown", className: "Medieval Trade", ticket: lastTicket(step.requests), view: given.hydrologyConversation1 });
+	const oldChat = run(old.workspace, itsReplies(old)).workspace;
+	const itsQuestion: KeptQuestion = { ...leftByQuit, className: "Medieval Trade" };
+	const again = broughtBack({ ...itsQuestion, conversation: 1 });
+	for (const back of [broughtBack(itsQuestion).workspace, run(again.workspace, itsReplies(again)).workspace]) {
+		for (const added of [run(back, { kind: "add" }, { kind: "chose", paths: [baltic] }), run(back, { kind: "drop", paths: [baltic] })]) {
+			const done: Workspace = run(added.workspace, ...balticEnds(), listed).workspace;
+			assert.deepEqual([added.workspace.tab, done.tab, done.draft], ["ask", "ask", itsQuestion.question], "a question that came back, in a new chat or an old one, stays on screen and waits in the box");
+			assert.equal(questionBox(done).attrs["disabled"], undefined);
+		}
+	}
+	for (const from of [run(medieval, { kind: "tab", tab: "review" }).workspace, oldChat, inHydrology]) {
+		assert.equal(run(from, { kind: "add" }, { kind: "chose", paths: [baltic] }).workspace.tab, "files");
+		assert.equal(run(from, { kind: "drop", paths: [baltic] }).workspace.tab, "files");
+	}
+	assert.equal(run(medieval, { kind: "add" }, { kind: "pick", className: given.hydrology }, { kind: "chose", paths: [baltic] }).workspace.tab, "ask", "files chosen for a class the person has left do not open Files in another");
+});
+
+test("first files on Ask: a file not added or only partly read, an adding that was stopped or failed, or a class list that cannot be read after it, opens Files, which says so, but only from that page, and the name being typed for a new class stays", () => {
+	const failed = balticEnds({ imported: false, message: "baltic-towns.pdf cannot be opened.", length: null });
+	const unread: Message[] = [...balticEnds(), { kind: "classes", view: { shown: "problem", message: "The library file is locked by another program." } }];
+	const ends: Record<string, Message[]> = {
+		"not added": failed,
+		"nothing new in it": balticEnds({ length: null }),
+		"partly read": balticEnds({ partlyRead: "d-1" }),
+		stopped: balticEnds({}, true),
+		"the adding failed": [{ kind: "imported", view: { shown: "problem", message: "The disk is full." } }],
+		"added, but the class list cannot be read": unread,
+	};
+	for (const [end, messages] of Object.entries(ends)) {
+		assert.equal(run(addingOnItsPage(), ...messages).workspace.tab, "files", end);
+	}
+	assert.match(texts(view(run(addingOnItsPage(), ...failed).workspace)), /0 of 1 file added\..*baltic-towns\.pdf cannot be opened\./);
+	const onFiles = run(addingOnItsPage(), ...unread).workspace;
+	assert.match(texts(view(onFiles)), /1 of 1 file added\./);
+	assert.doesNotMatch(texts(view(run(onFiles, { kind: "tab", tab: "ask" }).workspace)), /Adding files/, "a class list that cannot be read ends the wait too");
+
+	const place = ({ chosen, tab, making }: Workspace): unknown[] => [chosen, tab, making];
+	for (const end of [failed, unread]) {
+		const after = (meanwhile: Message): Workspace => run(addingOnItsPage(), meanwhile, ...end).workspace;
+		assert.deepEqual(place(after({ kind: "tab", tab: "review" })), ["Medieval Trade", "review", false]);
+		assert.deepEqual(place(after({ kind: "pick", className: given.hydrology })), [given.hydrology, "ask", false]);
+		assert.deepEqual(place(after({ kind: "home" })), [undefined, "ask", false]);
+		assert.deepEqual(place(after({ kind: "making", open: true })), ["Medieval Trade", "files", true]);
+	}
 });
 
 test("empty class on Ask (issue #418): it says what to add, its Add files button adds files as the + menu does, and there is no message box until a file is in", () => {

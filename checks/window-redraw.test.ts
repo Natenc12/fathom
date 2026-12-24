@@ -42,6 +42,7 @@ const openSearch = async (page: WindowPage): Promise<void> => {
 	await page.click(q(".search"));
 };
 const sidebarsRest = "document.querySelector('.app').getAnimations().length === 0";
+const inClassList = (selector: string): string => `(() => { const [row, list] = [${q(selector)}, ${q(".tree")}].map((each) => each.getBoundingClientRect()); return row.top >= list.top && row.bottom <= list.bottom; })()`;
 const classListShows = (shows: boolean): string => `${q(".sidebar")}.getClientRects().length === ${shows ? "1" : "0"}`;
 const openCitation = async (page: WindowPage): Promise<void> => {
 	await openChat(page);
@@ -1075,6 +1076,30 @@ test("focus goes where each action sends it: a citation's Back, the search field
 		const renaming = await page.evaluate<{ focused: boolean; start: number | null; end: number | null; length: number }>(`(() => { const i = ${q("input[name=rename]")}; return { focused: document.activeElement === i, start: i.selectionStart, end: i.selectionEnd, length: i.value.length }; })()`);
 		assert.deepEqual(renaming, { focused: true, start: 0, end: renaming.length, length: renaming.length }, "the rename text is focused and selected");
 	});
+	await withWindow(
+		t,
+		"set=small&moreClasses=20",
+		async (page) => {
+			const nextTo = async (name: string): Promise<void> => {
+				await openSearch(page);
+				await page.waitFor(cursorOn(q("input[name=query]")));
+				await page.type(name);
+				await page.key("Enter", "Enter", 13);
+			};
+			await nextTo("Seminar 19");
+			assert.ok(await page.waitUntil(`${q(".class-toggle[aria-current]")}?.textContent === "Seminar 19" && ${inClassList(".class-toggle[aria-current]")}`), "a class opened in Search is in sight in the class list");
+			await page.click(q(".nav-row"));
+			await page.evaluate(`${q(".tree")}.scrollTop = 0`);
+			const card = byText(".class-card", "Seminar 20");
+			await page.waitFor(card);
+			await page.evaluate(`${card}.scrollIntoView()`);
+			await page.click(`${card}.querySelector(".more")`);
+			await page.click(byText(".popup .menu-item", "Rename"));
+			await page.waitFor(cursorOn(q("input[name=rename]")));
+			assert.equal(await page.evaluate(inClassList("input[name=rename]")), true, "the name field opened from a card on Home is in sight in the class list");
+		},
+		smallest,
+	);
 	await withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
 		await page.click(q("textarea[name=question]"));
@@ -1084,6 +1109,38 @@ test("focus goes where each action sends it: a citation's Back, the search field
 		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${q("textarea[name=question]")}`), true, "send leaves focus in the question box");
 	});
 });
+
+test("in a class with more chats than fit, opening a chat that is in sight leaves the class list where it was, and so do deleting it and going back to the class by its name", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big", async (page) => {
+		await openHydrology(page);
+		const chat = byText(".chat-row", "What is base flow (Hydrology 21)");
+		const listRests = `${q(".tree")}.getAnimations({ subtree: true }).length === 0`;
+		await page.waitFor(`${chat} !== undefined && ${listRests}`);
+		await page.evaluate(`${chat}.scrollIntoView({ block: "center" })`);
+		const before = await scrollOf(page, ".tree");
+		assert.ok(before > 200, `the list is scrolled well away from the class's own row: ${String(before)}px`);
+		const chatOpens = `${chat}.matches("[aria-current]") && ${listRests}`;
+
+		await page.click(chat);
+		await page.waitFor(chatOpens);
+		assert.equal(await scrollOf(page, ".tree"), before, "opening a chat in sight");
+
+		await page.click(q(".nav-row"));
+		await page.waitFor(q(".class-card"));
+		await page.evaluate(`${q(".tree")}.scrollTop = 0`);
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.waitFor(chatOpens);
+		assert.equal(await scrollOf(page, ".tree"), 0, "pressing the class's name, with its open chat far below");
+
+		await page.evaluate(`${q(".tree")}.scrollTop = ${String(before)}`);
+		await page.evaluate(`(() => { const e = ${chat}; const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 10 })); })()`);
+		const remove = byText(".popup .menu-item", "Delete");
+		await page.waitFor(remove);
+		await page.click(remove);
+		await page.waitFor(`${chat} === undefined && ${listRests}`);
+		assert.equal(await scrollOf(page, ".tree"), before, "deleting the open chat");
+	}),
+);
 
 test("Move to another class keeps every class inside the window, on a chat low in the list and with more classes than fit", { skip }, async (t: TestContext) => {
 	const lowestChat = "[...document.querySelectorAll('.chat-row')].filter((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 20, r.top + r.height / 2)); }).at(-1)";
@@ -1518,6 +1575,14 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 		await page.waitFor(panelClosed);
 		assert.equal(await page.evaluate(cursorOn(cover(1))), true, "the cursor is back on the file that was open");
 
+		await page.click(cover(1));
+		await page.waitFor(`${panelOpened} && ${sidebarsRest}`);
+		await page.evaluate(`${q("[data-edge=panel]")}.focus()`);
+		await page.key("ArrowLeft", "ArrowLeft", 37);
+		await pressEsc(page);
+		await page.waitFor(panelClosed);
+		assert.equal(await page.evaluate(cursorOn(cover(1))), true, "Esc on the sidebar's edge, which goes with it, also puts the cursor back on the file");
+
 		const { x, y } = await page.centreOf(cover(0));
 		await page.pressAt(x, y);
 		await page.pressAt(x, y);
@@ -1644,16 +1709,23 @@ test("the source panel slides in and out at the window's right edge while the ch
 			await page.evaluate(`${q(cite)}.scrollIntoView({ block: "end" })`);
 			const width = await page.evaluate<number>("innerWidth");
 			const open = [width - 360, width - 360];
+			await page.evaluate(`${questionBox}.focus({ preventScroll: true })`);
+			await page.type("How does the water table change what a well can give in a dry summer?");
+			const box = `[${questionBox}.clientHeight, ${questionBox}.scrollHeight]`;
+			const [oneLine = 0] = await page.evaluate<number[]>(box);
+			const boxFits = (lines: string): string => `(([shown, words]) => shown === words && shown ${lines} ${String(oneLine)})(${box})`;
 			for (const [button, ends] of [[cite, open], [close, [width, width]]] as const) {
 				const [chat = 0, panel = 0] = await halfway(button);
 				assert.equal(chat, panel, `on ${button} the chat ends where the panel starts, all the way`);
 				assert.ok(panel > width - 360 && panel < width, `on ${button} the panel is on its way at ${String(panel)}px`);
 				assert.deepEqual(await finish(), ends);
 				await page.waitFor(`document.querySelectorAll('.source-panel').length === ${button === cite ? "1" : "0"}`);
+				assert.ok(await page.waitUntil(boxFits(button === cite ? ">" : "===")), "the message box shows all lines of a typed question in the narrower chat, and has one line again in the wider one");
 				assert.ok(await page.waitUntil(`${q(cite)}.getBoundingClientRect().bottom <= ${q(".composer .box")}.getBoundingClientRect().top`), "the number clicked just above the message box is still in view once the chat has narrowed");
 			}
 			await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
 			assert.deepEqual(await halfway(cite), open);
+			assert.equal(await page.evaluate(boxFits(">")), true, "with reduced motion the message box fits its words at once");
 			assert.deepEqual(await halfway(close), [width, width]);
 			assert.equal(await page.evaluate(q(".source-panel")), null);
 		},
@@ -2378,9 +2450,10 @@ for (const scrollBars of ["always", "when-scrolling"] as const) {
 test("the chat's title opens its menu right under it, over the bar that moves the window, Esc gives the cursor back to the title, and Rename brings the class list back in the smallest window with a source open", { skip }, (t: TestContext) =>
 	withWindow(
 		t,
-		"set=small&replies=3",
+		"set=small&replies=3&moreClasses=20",
 		async (page) => {
 			await openChat(page, 3);
+			await page.evaluate(`${q(".tree")}.scrollTop = 9999`);
 			await page.click(q(".replies > li .cite"));
 			await page.waitFor(`${q(".source-panel .back")} !== null && document.getAnimations().every((each) => each.playState !== "running")`);
 			const title = q(".head button.chat-name");
@@ -2396,6 +2469,7 @@ test("the chat's title opens its menu right under it, over the bar that moves th
 			await page.click(title);
 			await page.click(rename);
 			await page.waitFor(cursorOn(q("input[name=rename]")));
+			assert.equal(await page.evaluate(inClassList("input[name=rename]")), true, "the name field is in sight, although the list was scrolled away from this chat");
 			const shows = (here: string, gone: string): Promise<boolean> =>
 				page.waitUntil(`(${q(here)}?.getClientRects().length ?? 0) > 0 && (${q(gone)}?.getClientRects().length ?? 0) === 0`);
 			assert.ok(await shows("input[name=rename]", ".source-panel"), "the class list takes the source's place while the chat is renamed");
@@ -2752,7 +2826,7 @@ test("a source with a long file name keeps its slide number inside the chat besi
 			await page.waitFor(q(".source-panel .back"));
 			for (const { width, height } of [smallest, { width: 940, height: 800 }]) {
 				await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
-				await page.waitFor(`innerWidth === ${String(width)}`);
+				await page.waitFor(`innerWidth === ${String(width)} && ${classListShows(width >= 880)} && ${sidebarsRest}`);
 				const source = await page.evaluate<{ place: string; placeEnds: number; ends: number; textEnds: number }>(
 					`(() => { const ends = (s) => document.querySelector(s).getBoundingClientRect().right; return { place: document.querySelector(".source-pill .pill-place").textContent, placeEnds: ends(".source-pill .pill-place"), ends: ends(".source-pill"), textEnds: ends(".answer") }; })()`,
 				);

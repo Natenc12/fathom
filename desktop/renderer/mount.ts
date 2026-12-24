@@ -1,7 +1,7 @@
 import type { Edge } from "./frame.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, listeningNow, openBeside, opening, shutting, unanswered, update, wantsWords } from "./workspace.ts";
+import { hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -70,7 +70,7 @@ interface PageElement {
 	closest?: (selector: string) => PageElement | null;
 	getBoundingClientRect?: () => Rect;
 	setPointerCapture?: (pointerId: number) => void;
-	getAnimations?: () => { readonly finished: Promise<unknown> }[];
+	getAnimations?: (options?: { subtree: boolean }) => { readonly finished: Promise<unknown> }[];
 	append: (...children: (PageElement | PageText)[]) => void;
 	readonly childNodes: ArrayLike<PageChild>;
 	insertBefore: (child: PageChild, before: PageChild | null) => unknown;
@@ -152,6 +152,8 @@ function typedFields(within: PageElement): [string, string][] {
 
 const settled = 60_000;
 
+const grownAt = new WeakMap<object, number | undefined>();
+
 function grow(field: PageElement): void {
 	if (field.style !== undefined && field.value === "") {
 		field.style.height = "";
@@ -159,6 +161,7 @@ function grow(field: PageElement): void {
 		field.style.height = "auto";
 		field.style.height = `${String(Math.min(field.scrollHeight, 160))}px`;
 	}
+	grownAt.set(field, field.clientWidth);
 	const messageBox = field.closest?.(".composer") ?? null;
 	if (messageBox !== null) {
 		keepEndClearOf(messageBox);
@@ -210,7 +213,21 @@ function keepEndClearOf(messageBox: PageElement): void {
 
 declare const ResizeObserver: (new (resized: () => void) => { observe: (target: PageElement) => void }) | undefined;
 
+function fitToWidth(chat: PageElement): void {
+	const field = chat.querySelector('[name="question"]');
+	if (field !== null && field.clientWidth !== grownAt.get(field)) {
+		grow(field);
+	}
+}
+
 const watched = new WeakSet<object>();
+
+function whenResized(target: PageElement, resized: () => void): void {
+	if (!watched.has(target) && typeof ResizeObserver !== "undefined") {
+		watched.add(target);
+		new ResizeObserver(resized).observe(target);
+	}
+}
 
 function followMessageBox(root: PageRoot): void {
 	const messageBox = root.querySelector(".composer");
@@ -218,14 +235,15 @@ function followMessageBox(root: PageRoot): void {
 		return;
 	}
 	keepEndClearOf(messageBox);
-	if (watched.has(messageBox)) {
-		return;
-	}
-	watched.add(messageBox);
-	if (typeof ResizeObserver !== "undefined") {
-		new ResizeObserver(() => {
-			keepEndClearOf(messageBox);
-		}).observe(messageBox);
+	whenResized(messageBox, () => {
+		keepEndClearOf(messageBox);
+	});
+	const chat = messageBox.closest?.(".chat") ?? null;
+	if (chat !== null) {
+		fitToWidth(chat);
+		whenResized(chat, () => {
+			fitToWidth(chat);
+		});
 	}
 }
 
@@ -660,12 +678,26 @@ function closesPanel(before: Workspace, now: Workspace): boolean {
 	return (before.reading !== undefined && now.reading === undefined) || (before.viewing !== undefined && now.viewing === undefined);
 }
 
-function keepInView(root: PageRoot, seen: PageElement | null): void {
+function keepInView(root: PageRoot, seen: PageElement | null, moving: () => readonly unknown[]): void {
+	followMessageBox(root);
 	seen?.scrollIntoView({ block: "nearest" });
-	if ((root.querySelector(".app")?.getAnimations?.() ?? []).length > 0) {
+	if (moving().length > 0) {
 		root.ownerDocument.defaultView?.requestAnimationFrame?.(() => {
-			keepInView(root, seen);
+			keepInView(root, seen, moving);
 		});
+	}
+}
+
+function openInList(now: Workspace): string | undefined {
+	return now.chosen === undefined || !sidebarShown(now) ? undefined : `${now.chosen}\u0000${String(talkOf(now, now.chosen).conversation)}`;
+}
+
+function showInList(root: PageRoot, row: string | undefined, renamed: string | undefined): void {
+	const list = root.querySelector(".tree");
+	const rows = (selector: string): PageElement[] => [...(list?.querySelectorAll(selector) ?? [])];
+	const seen = row === undefined ? rows(".class").find((each) => nodeOf(each)?.key === `class-${renamed ?? ""}`)?.querySelector(".class-row") : rows(row).at(-1);
+	if (seen) {
+		keepInView(root, seen, () => list?.getAnimations?.({ subtree: true }) ?? []);
 	}
 }
 
@@ -707,7 +739,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "open":
 		case "showPage":
 		case "openPage":
-			keepInView(root, root.querySelector('.cite[aria-pressed="true"]'));
+			keepInView(root, root.querySelector('.cite[aria-pressed="true"]'), () => root.querySelector(".app")?.getAnimations?.() ?? []);
 			focusPanel();
 			return;
 		case "open-file":
@@ -837,12 +869,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let owed: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
+	let inSight: string | undefined;
+	let renamed: string | undefined;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
 		const before = drawn;
 		drawn = now;
 		const page = root.ownerDocument;
-		const cursor = (): PageElement | null => (page.activeElement === page.body || inside(page.activeElement, "[inert]") ? null : page.activeElement);
+		const cursor = (): PageElement | null => (page.activeElement === page.body || inside(page.activeElement, '[inert], [data-panel="closed"] [data-edge="panel"]') ? null : page.activeElement);
 		const at = cursor();
 		if (at === null ? openOver(before).length === 0 : !inside(at, ".palette, .popup, .menu, .make")) {
 			cameFrom = at;
@@ -858,6 +892,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const hadBox = questionField() !== null;
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
+			const open = openInList(now);
+			const opens = open !== undefined && open !== inSight && message?.kind !== "asked" && !changesChatOrClass(message);
+			const opened = message?.kind === "pick" ? '[aria-current="true"]' : "[aria-current]";
+			const listed = message?.kind === "classes";
+			showInList(root, message?.kind === "rename-start" ? ".editing" : opens ? opened : undefined, listed ? renamed : undefined);
+			inSight = open;
+			renamed = message?.kind === "renamed-class" && message.view.shown === "renamed" ? message.view.name : listed ? undefined : renamed;
 			if (inside(cursor(), ".source-panel") && !inside(cameFrom, ".source-panel")) {
 				panelFrom = cameFrom;
 			}
@@ -868,7 +909,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				}
 			}
 			const boxCame = !hadBox && questionField() !== null && before.tab === now.tab && before.chosen === now.chosen;
-			if (boxCame && (cursor() === null || inside(cursor(), ".main")) && page.getSelection?.()?.isCollapsed !== false) {
+			if (boxCame && (cursor() === null || inside(cursor(), ".main") || inside(cursor(), ".class-toggle[aria-current]")) && page.getSelection?.()?.isCollapsed !== false) {
 				questionField()?.focus({ preventScroll: true });
 			}
 			if (middle !== undefined && before.asking === undefined && now.asking !== undefined) {
