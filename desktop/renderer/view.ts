@@ -866,7 +866,7 @@ function composer(now: Workspace, className: string): Node {
 				"div",
 				{ class: "aims", role: "group", "aria-label": "Asking only about" },
 				...aimed.map((file) =>
-					keyed(`aim-${file.id}`, h("span", { class: "aim" }, icon("page", 13), h("span", { class: "aim-name" }, file.filename), !locked && press(`Stop limiting questions to ${file.filename}`, { kind: "aim", className, id: file.id }, { class: "aim-x", "aria-label": `Stop limiting questions to ${file.filename}` }, icon("close", 11)))),
+					keyed(`aim-${file.id}`, h("span", { class: "aim" }, icon("page", 13), h("span", { class: "aim-name" }, file.filename), !locked && press(`Stop limiting questions to ${file.filename}`, { kind: "aim", className, id: file.id }, { class: "aim-x", "data-repeats": "unpick", "aria-label": `Stop limiting questions to ${file.filename}` }, icon("close", 11)))),
 				),
 			),
 	);
@@ -979,7 +979,7 @@ function currentStep(now: Workspace, className: string, guided: Guided, step: Gu
 			h(
 				"div",
 				{ class: "guide-acts" },
-				press("Give me a hint", { kind: "anotherHint" }, { class: "guide-act", ...off }),
+				press("Give me a hint", { kind: "anotherHint" }, { class: "guide-act", "data-repeats": "hint", ...off }),
 				triedOnce(guided) && press("Explain it to me", { kind: "explain" }, { class: "guide-act", ...off }),
 				press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) }),
 			),
