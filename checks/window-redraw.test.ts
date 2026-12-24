@@ -42,6 +42,7 @@ const openSearch = async (page: WindowPage): Promise<void> => {
 	await page.click(q(".search"));
 };
 const sidebarsRest = "document.querySelector('.app').getAnimations().length === 0";
+const classListShows = (shows: boolean): string => `${q(".sidebar")}.getClientRects().length === ${shows ? "1" : "0"}`;
 const openCitation = async (page: WindowPage): Promise<void> => {
 	await openChat(page);
 	await page.click(q(".replies > li .cite"));
@@ -1730,7 +1731,7 @@ test("each sidebar's edge, dragged and moved by key, leaves the chat 360px at ev
 			assert.ok((await page.evaluate<number>(picture)) > pictureBefore + 150, "the page's picture grows with its panel");
 
 			await page.send("Emulation.setDeviceMetricsOverride", { width: 528, height: 361, deviceScaleFactor: 1, mobile: false });
-			await page.waitFor(`innerWidth === 528 && ${q(".sidebar")}.getClientRects().length === 0`);
+			await page.waitFor(`innerWidth === 528 && ${classListShows(false)}`);
 			const zoomed = await shown();
 			const reaches = await page.evaluate<boolean[]>("['.composer .send', '.head-actions .icon-button:last-child', '.source-panel .back'].map((each) => { const button = document.querySelector(each); const { left, right, top, bottom } = button.getBoundingClientRect(); return button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)); })");
 			assert.deepEqual([zoomed.chat.left, zoomed.chat.right, zoomed.source?.left, zoomed.source?.right, zoomed.spills, reaches], [0, 360, 360, 528, [], [true, true, true]], `with the smallest window zoomed in to 144% the chat keeps 360px, nothing lies over the source, and Send, the sidebar button and Close take a press: ${JSON.stringify(zoomed)}`);
@@ -1748,7 +1749,7 @@ test("each sidebar's edge, dragged and moved by key, leaves the chat 360px at ev
 			for (const [size, { list, source }] of Object.entries(sizes)) {
 				const width = Number(size);
 				await page.send("Emulation.setDeviceMetricsOverride", { width, height: 700, deviceScaleFactor: 1, mobile: false });
-				await page.waitFor(`innerWidth === ${size} && ${q(".sidebar")}.getClientRects().length === ${list === 0 ? "0" : "1"}`);
+				await page.waitFor(`innerWidth === ${size} && ${classListShows(list > 0)}`);
 				const both = await shown();
 				const seen = `at ${size}px: ${JSON.stringify(both)}`;
 				assert.deepEqual([wide(both.list), wide(both.source)], [list, source], seen);
@@ -2254,7 +2255,7 @@ test("in a narrow window the Map keeps its topic names and the class list's butt
 			await page.waitFor(sidebarsRest);
 			for (const width of [879, 880, 920, 940]) {
 				await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 2, mobile: false });
-				await page.waitFor(`innerWidth === ${String(width)}`);
+				await page.waitFor(`innerWidth === ${String(width)} && ${classListShows(width >= 880)}`);
 				assert.ok(await page.evaluate<boolean>(`${q(".source-panel")}.getBoundingClientRect().right <= innerWidth`), `at ${String(width)}px the reader ends inside the window`);
 			}
 			await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('new-class'); })");
