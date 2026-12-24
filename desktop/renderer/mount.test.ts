@@ -134,12 +134,13 @@ class FakeElement {
 	}
 
 	scrollIntoView(): void {
-		return;
+		this.ownerDocument.scrolledTo.push(this);
 	}
 }
 
 class FakeDocument {
 	activeElement: FakeElement | null = null;
+	scrolledTo: FakeElement[] = [];
 	readonly keydowns: ((event: object) => void)[] = [];
 	defaultView: { matchMedia: (query: string) => { matches: boolean; addEventListener: (type: string, listener: (event: { matches: boolean }) => void) => void } } | null = null;
 	macChanges: ((event: { matches: boolean }) => void)[] = [];
@@ -1249,14 +1250,14 @@ test("first files on Ask: the message box that comes with a class's first file t
 	const [file] = listed.flatMap((each) => each.files);
 	assert.ok(file);
 	const filed: Message = { kind: "classes", view: { shown: "classes", classes: listed.map((each) => (each.name === "Medieval Trade" ? { ...each, files: [file] } : each)) } };
-	const cursorOnceFiled = (meanwhile: Message[], textSelected = false): string | null | undefined => {
+	const cursorOnceFiled = (meanwhile: Message[], textSelected = false, from = '[aria-label="Ask"]', within = ".main"): string | null | undefined => {
 		const { dispatch, root } = started();
 		Object.assign(root.ownerDocument, { getSelection: () => ({ isCollapsed: !textSelected }) });
 		dispatch({ kind: "pick", className: "Medieval Trade" });
-		const tab = root.querySelector('[aria-label="Ask"]');
-		assert.ok(tab);
-		Object.assign(tab, { closest: (selector: string) => (selector === ".main" ? tab : null) });
-		tab.focus();
+		const pressed = root.querySelector(from);
+		assert.ok(pressed);
+		Object.assign(pressed, { closest: (selector: string) => (selector === within ? pressed : null) });
+		pressed.focus();
 		meanwhile.forEach(dispatch);
 		assert.equal(questionField(root), null);
 		assert.notEqual(focused(root)?.getAttribute("name"), "question");
@@ -1269,6 +1270,9 @@ test("first files on Ask: the message box that comes with a class's first file t
 	assert.equal(cursorOnceFiled([{ kind: "making", open: true }]), "name");
 	assert.equal(cursorOnceFiled([{ kind: "command", command: "search" }]), "query");
 	assert.equal(cursorOnceFiled([], true), null);
+	const row = ".class-toggle[aria-current]";
+	assert.equal(cursorOnceFiled([], false, '[aria-current="true"]', row), "question", "a class opened with a press on its name keeps the cursor there, and files dropped on it do not take it");
+	assert.equal(cursorOnceFiled([], false, '[aria-label="New class"]', ".section-head"), null, "a cursor elsewhere in the class list stays");
 });
 
 test("question box (goal): typing records the text without redrawing the page, and a suggestion filled with Tab is kept like typed text", () => {
@@ -1618,4 +1622,42 @@ test("a double click on another class's name brings back what was open there, al
 	assert.equal(guides(), 0);
 	press(".chat-row", given.grounded.question, 1);
 	assert.deepEqual(sent.flatMap((each) => (each.call === "showConversation" ? [each.conversation] : [])), [1]);
+});
+
+test("what is opened or renamed is brought into sight in the class list, also once a hidden list is back and once a new name has moved its class, and an answer, another page or deleting the open chat moves nothing", () => {
+	const { dispatch, root, sent } = started();
+	const listing = sent.findLast((each) => each.call === "listConversations");
+	assert.ok(listing);
+	dispatch({ kind: "listed", className: given.hydrology, ticket: listing.ticket, view: given.hydrologyConversations });
+	const shownBy = (...messages: Message[]): string[] => {
+		root.ownerDocument.scrolledTo = [];
+		messages.forEach(dispatch);
+		const rows = root.querySelector(".tree")?.all() ?? [];
+		return root.ownerDocument.scrolledTo.filter((each) => rows.includes(each)).map((each) => `${each.getAttribute("class") ?? ""} ${each.querySelector("input")?.getAttribute("value") ?? each.textContent}`);
+	};
+	const toggle: Message = { kind: "command", command: "toggle-sidebar" };
+	const cells: Message = { kind: "pick", className: given.cellBiology };
+	assert.deepEqual(shownBy(cells), ["class-toggle Cell Biology"]);
+	const secondChat: Message = { kind: "chat", className: given.hydrology, conversation: 2 };
+	const secondRow = `chat-row ${given.twoParagraphs.question}`;
+	assert.deepEqual(shownBy(secondChat), [secondRow], "only the chat's own row, so a chat in sight does not move the list");
+	assert.deepEqual(shownBy({ kind: "tab", tab: "files" }, { kind: "tab", tab: "ask" }), []);
+	assert.deepEqual(shownBy(cells, { kind: "pick", className: given.hydrology }), ["class-toggle Cell Biology", "class-toggle Hydrology"], "a class's name stays in sight, however far down the chat last open there is");
+	assert.deepEqual(shownBy({ kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 2 } }), []);
+	dispatch({ kind: "undo" });
+	dispatch(secondChat);
+	assert.deepEqual(shownBy({ kind: "fresh" }), ["class-toggle Hydrology"]);
+	assert.deepEqual(shownBy({ kind: "send", question: given.grounded.question }, { kind: "asked", view: given.answered(given.grounded) }), []);
+
+	assert.deepEqual(shownBy(toggle, cells), []);
+	assert.deepEqual(shownBy(toggle), ["class-toggle Cell Biology"]);
+	assert.deepEqual(shownBy(toggle, { kind: "rename-start", target: { kind: "chat", className: given.hydrology, conversation: 1 } }), [`chat-row editing ${given.grounded.question}`]);
+
+	dispatch({ kind: "rename-start", target: { kind: "class", name: given.hydrology } });
+	dispatch({ kind: "rename", name: "Water" });
+	const classes = given.library.shown === "classes" ? given.library.classes : [];
+	const reordered: Message = { kind: "classes", view: { shown: "classes", classes: classes.map((each) => (each.name === given.hydrology ? { ...each, name: "Water" } : each)).reverse() } };
+	assert.deepEqual(shownBy({ kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Water" } }), []);
+	assert.deepEqual(shownBy(reordered), ["class-row Water"]);
+	assert.deepEqual(shownBy(reordered), []);
 });

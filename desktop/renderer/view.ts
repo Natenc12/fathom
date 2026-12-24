@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf } from "./prose.ts";
 import type { Block } from "./prose.ts";
@@ -770,7 +770,8 @@ const modes: { mode: Mode; name: string; line: string; tile: IconName }[] = [
 ];
 
 function addingFirst(now: Workspace, className: string): boolean {
-	return noFiles(now, className) && unfinished(now) && now.importing?.className === className && now.importing.steps.length > 0;
+	const importing = now.importing?.className === className ? now.importing : undefined;
+	return noFiles(now, className) && importing?.files !== undefined && (importing.result === undefined || importing.listing === true);
 }
 
 function composer(now: Workspace, className: string): Node {
@@ -1046,9 +1047,9 @@ function conversation(now: Workspace, className: string): Node {
 	const { replies, opening, failed: notOpened } = talkOf(now, className);
 	const asking = now.asking?.className === className ? now.asking : undefined;
 	const failed = now.failedAsk?.className === className ? now.failedAsk : undefined;
-	const cameBack = failed?.leftByQuit !== undefined;
-	const nothingSaid = replies.length === 0 && !asking && now.guides[className] === undefined && (!failed || cameBack) && opening === undefined && notOpened === undefined;
-	const begins = nothingSaid && !cameBack;
+	const back = cameBack(now, className);
+	const fresh = nothingSaid(now, className);
+	const begins = fresh && !back;
 	return h(
 		"section",
 		{ class: begins ? "chat begin" : "chat", id: "conversation", "aria-label": "Conversation" },
@@ -1082,7 +1083,7 @@ function conversation(now: Workspace, className: string): Node {
 								: failed.signedOut === true
 									? h("article", { class: "answer claude-needed", "data-enter": `failed-${className}-${failed.question}` }, h("p", { role: "alert" }, failed.message), h("div", { class: "row" }, signInAction(now)))
 									: h("article", { class: "answer state-error", "data-enter": `failed-${className}-${failed.question}` }, ...paragraphsOf(failed.message).map((paragraph) => h("p", { class: "text" }, paragraph))),
-							cameBack && noFiles(now, className) && beginning(now, className),
+							back && noFiles(now, className) && beginning(now, className),
 						),
 				),
 					opening !== undefined && status("working", "Opening this chat…"),
@@ -1090,7 +1091,7 @@ function conversation(now: Workspace, className: string): Node {
 				now.note?.className === className && status("note", now.note.text),
 			),
 		),
-		!(nothingSaid && noFiles(now, className)) && composer(now, className),
+		!(fresh && noFiles(now, className)) && composer(now, className),
 	);
 }
 

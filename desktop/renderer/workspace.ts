@@ -367,7 +367,7 @@ export interface Workspace {
 	failureUnseen: boolean;
 	note: { className: string; text: string } | undefined;
 	batch: number;
-	importing: { className: string; batch: number; files?: number; steps: ImportStep[]; result: ImportView | undefined } | undefined;
+	importing: { className: string; batch: number; files?: number; steps: ImportStep[]; result: ImportView | undefined; listing?: boolean } | undefined;
 	addedFrom: { batch: number; reply: number; question: string; files: number | undefined } | undefined;
 	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
@@ -740,6 +740,24 @@ export function cannotAsk(now: Workspace, className: string): boolean {
 
 export function noFiles(now: Workspace, className: string): boolean {
 	return now.classes?.shown === "classes" && now.classes.classes.some((each) => each.name === className) && filesOf(now, className).length === 0;
+}
+
+export function cameBack(now: Workspace, className: string): boolean {
+	return now.failedAsk?.className === className && now.failedAsk.leftByQuit !== undefined;
+}
+
+export function nothingSaid(now: Workspace, className: string): boolean {
+	const { replies, opening, failed } = talkOf(now, className);
+	const askFailed = now.failedAsk?.className === className && !cameBack(now, className);
+	return replies.length === 0 && !askingIn(now, className) && now.guides[className] === undefined && !askFailed && opening === undefined && failed === undefined;
+}
+
+function asksForFiles(now: Workspace, className: string): boolean {
+	return now.chosen === className && now.tab === "ask" && noFiles(now, className) && (nothingSaid(now, className) || cameBack(now, className));
+}
+
+function allAdded(steps: ImportStep[], view: ImportView): boolean {
+	return view.shown === "done" && !view.stopped && steps.every((step) => step.step === "finished" && step.imported && step.length !== null && step.partlyRead === undefined);
 }
 
 function withProgress(steps: ImportStep[], progress: ImportStep): ImportStep[] {
@@ -1481,7 +1499,7 @@ function dropped(now: Workspace, paths: string[]): Step {
 		batch,
 		importing,
 		chosen: target,
-		tab: "files",
+		tab: asksForFiles(now, target) ? "ask" : "files",
 		stopping: false,
 		reading: undefined,
 		returnTo: undefined,
@@ -1867,10 +1885,11 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const { className, batch } = importing;
 			const fromRefusal = now.addedFrom?.batch === batch ? now.addedFrom : undefined;
+			const stays = fromRefusal !== undefined || now.chosen !== className || asksForFiles(now, className);
 			const flushed = commitFileDeletes(now, className);
 			return message.paths.length === 0
 				? { workspace: { ...now, importing: undefined } }
-				: { workspace: { ...flushed.workspace, tab: fromRefusal === undefined ? "files" : now.tab, addedFrom: fromRefusal === undefined ? now.addedFrom : { ...fromRefusal, files: message.paths.length } }, requests: [...(flushed.requests ?? []), { call: "importFiles", className, paths: message.paths, batch }] };
+				: { workspace: { ...flushed.workspace, tab: stays ? now.tab : "files", addedFrom: fromRefusal === undefined ? now.addedFrom : { ...fromRefusal, files: message.paths.length } }, requests: [...(flushed.requests ?? []), { call: "importFiles", className, paths: message.paths, batch }] };
 		}
 		case "guideStart": {
 			const question = message.question.trim();
@@ -2175,8 +2194,12 @@ function stepFor(now: Workspace, message: Message): Step {
 			return askAgain(now);
 		case "kept":
 			return broughtBack(now, message.question);
-		case "classes":
-			return message.view.shown === "classes" ? { workspace: { ...now, classes: message.view }, requests: [{ call: "reviewOverview" }] } : listFailed(now, message.view);
+		case "classes": {
+			const { importing } = now;
+			const tab = message.view.shown !== "classes" && importing?.listing === true && asksForFiles(now, importing.className) ? "files" : now.tab;
+			const listed = importing?.listing === true ? { ...now, tab, importing: { ...importing, listing: false } } : now;
+			return message.view.shown === "classes" ? { workspace: { ...listed, classes: message.view }, requests: [{ call: "reviewOverview" }] } : listFailed(listed, message.view);
+		}
 		case "launch": {
 			const step = listMissing(now);
 			return { workspace: unfolded(step.workspace), requests: [{ call: "keptQuestion" }, ...(step.requests ?? [])] };
@@ -2216,7 +2239,8 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const again = missingAgain(now);
-			const listed: Step = { workspace: { ...again.workspace, stopping: false, importing: { ...importing, result: message.view } }, requests: [{ call: "listClasses" }, ...(again.requests ?? [])] };
+			const tab = asksForFiles(now, importing.className) && !allAdded(importing.steps, message.view) ? "files" : now.tab;
+			const listed: Step = { workspace: { ...again.workspace, tab, stopping: false, importing: { ...importing, result: message.view, listing: true } }, requests: [{ call: "listClasses" }, ...(again.requests ?? [])] };
 			return now.maps[importing.className] === undefined ? listed : together(listed, mapping(listed.workspace, importing.className));
 		}
 		case "stage":
@@ -2475,7 +2499,7 @@ function stepFor(now: Workspace, message: Message): Step {
 
 export function update(now: Workspace, message: Message): Step {
 	const next = fileDeletesFirst(apply(now, message));
-	const applied = next.workspace.tab === now.tab ? next : { ...next, workspace: { ...next.workspace, making: false } };
+	const applied = next.workspace.tab === now.tab || message.kind === "imported" || message.kind === "classes" ? next : { ...next, workspace: { ...next.workspace, making: false } };
 	const settled = { ...applied, workspace: replied(now, message, applied.workspace) };
 	const step = signedOutIn(message) ? { ...settled, workspace: { ...settled.workspace, claude: { state: "signed-out" } as const } } : settled;
 	const left =
