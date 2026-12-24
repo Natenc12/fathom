@@ -321,7 +321,7 @@ test("nothing is drawn over the chat above the message box, and a source preview
 test("each Guide me step shows its question and choices, then its waiting line, above the message box, however many steps came before", { skip }, (t: TestContext) =>
 	withWindow(
 		t,
-		"set=small&replies=6&sidebar=220",
+		"set=small&replies=6",
 		async (page) => {
 			await page.evaluate(guideReplies(`turns.length < 8 ? ${hintStep} : { shown: "problem", message: "That step did not go through." }`));
 			await openChat(page, 6);
@@ -332,13 +332,23 @@ test("each Guide me step shows its question and choices, then its waiting line, 
 			const mustShow = async (name: string, selector: string): Promise<void> => {
 				if (!(await page.evaluate<boolean>(inChat(selector)))) hidden.push(name);
 			};
+			const mustShowWhole = async (name: string): Promise<void> => {
+				await mustShow(`the whole panel of ${name}, which fits in the chat`, q(".guide-panel"));
+				const belowFade = `${q(".guide-question")}.getBoundingClientRect().top >= ${q("#scroll")}.getBoundingClientRect().top + ${String(fadeHeight)}`;
+				if (!(await page.evaluate<boolean>(belowFade))) hidden.push(`the question of ${name}, under the fade of the top bar`);
+			};
 			for (let step = 1; step <= 8; step++) {
 				await mustShow(`the waiting line before step ${String(step)}`, q(".guide .waiting"));
 				await releaseReply(page);
 				await page.waitFor(onStep(step));
 				await page.evaluate(`Promise.all(${q(".guide-card")}.getAnimations().map((a) => a.finished))`);
-				if (step <= 3) await mustShow(`the whole panel of step ${String(step)}, which fits in the chat`, q(".guide-panel"));
+				if (step <= 3) await mustShowWhole(`step ${String(step)}`);
 				await mustShow(`the last choice of step ${String(step)}`, "[...document.querySelectorAll('.guide .choice')].at(-1)");
+				if (step === 3) {
+					await page.evaluate(`${q(".guide [aria-label='Free response']")}.click()`);
+					await mustShowWhole("step 3 with Free response chosen");
+					await page.evaluate(`${q(".guide [aria-label='Multiple choice']")}.click()`);
+				}
 				await page.evaluate(`${q(".guide .choice")}.click()`);
 			}
 			await releaseReply(page);
@@ -847,7 +857,7 @@ const deleteOtherClasses = async (page: WindowPage): Promise<void> => {
 	}
 };
 
-test("each hint shows whole when the pointer rests on its control, and the + hint stays off its open menu", { skip }, (t: TestContext) =>
+test("each hint shows whole when the pointer rests on its control, the + hint stays off its open menu and New class off the name being typed, and a hint in the Map's topic sidebar leaves nothing to scroll sideways", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2", async (page) => {
 		const showsWhole = async (what: string, selector: string): Promise<void> => {
 			await pointAt(page, selector);
@@ -869,6 +879,20 @@ test("each hint shows whole when the pointer rests on its control, and the + hin
 		await page.waitFor(q(".plus .menu"));
 		assert.equal(await page.evaluate<boolean>(`${hintOf(q(".plus-button"))}.shown`), false, "the + hint does not cover the open menu");
 		await page.click(q(".plus-button"));
+
+		const newClass = q(".section-head [aria-label='New class']");
+		await showsWhole("+ beside Classes", newClass);
+		await page.click(newClass);
+		await page.waitFor(q(".make input"));
+		assert.equal(await page.evaluate<boolean>(`${hintOf(newClass)}.shown`), false, "the + hint does not cover the name being typed");
+		await page.key("Escape", "Escape", 27);
+
+		await openMapTopic(page);
+		await page.evaluate(`(() => { const link = ${q(".citing-page")}; link.dataset.tip = "Open Chapter 4 – Groundwater and base flow (a first look at aquifers).pdf"; link.scrollIntoView({ block: "center" }); })()`);
+		await showsWhole("the page that links to a topic, in a file with a long name", q(".citing-page"));
+		assert.equal(await page.evaluate<number>(`${q(".topic-scroll")}.scrollWidth - ${q(".topic-scroll")}.clientWidth`), 0, "the topic sidebar has nothing to scroll sideways");
+		await page.click(q("[role=tab][aria-label=Ask]"));
+
 		await deleteOtherClasses(page);
 		await page.click(q(".chat-item .more"));
 		const move = q(".popup .menu-item:disabled");
@@ -877,6 +901,17 @@ test("each hint shows whole when the pointer rests on its control, and the + hin
 		assert.equal(await page.evaluate<string>(`getComputedStyle(${move}).opacity`), "1", "the greyed Move row does not fade its hint");
 	}),
 );
+
+const oneReviewCard = `(() => {
+	tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [{ name: "Hydrology", due: 1, minutes: 1, total: 1, totalMinutes: 1, daily: 6, week: [], next: null, topics: [] }] });
+	tutor.startReview = (className) => Promise.resolve({ shown: "started", className, cards: [{ id: 1, question: "What feeds base flow?", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-1" }], total: 1, trouble: null });
+})()`;
+const startReviewOfOneCard = async (page: WindowPage): Promise<void> => {
+	await page.click(q("[role=tab][aria-label=Review]"));
+	await page.waitFor(byText(".review-screen .big-button", "Start review"));
+	await page.click(byText(".review-screen .big-button", "Start review"));
+	await page.waitFor(q(".q-card .big-button kbd"));
+};
 
 test("a menu row that cannot be chosen looks faded, and a Review button's shortcut is as readable as the button's words", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
@@ -888,15 +923,9 @@ test("a menu row that cannot be chosen looks faded, and a Review button's shortc
 		await page.waitFor(q(".plus .menu-item:disabled"));
 		assert.equal(await page.evaluate<string>(`getComputedStyle(${q(".plus .menu-item:disabled")}).opacity`), "0.5");
 
-		await page.evaluate(`(() => {
-			tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [{ name: "Hydrology", due: 1, minutes: 1, total: 1, totalMinutes: 1, daily: 6, week: [], next: null, topics: [] }] });
-			tutor.startReview = (className) => Promise.resolve({ shown: "started", className, cards: [{ id: 1, question: "What feeds base flow?", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-1" }], total: 1, trouble: null });
-		})()`);
+		await page.evaluate(oneReviewCard);
 		await page.click(byText(".class-toggle", "Hydrology"));
-		await page.click(q("[role=tab][aria-label=Review]"));
-		await page.waitFor(byText(".review-screen .big-button", "Start review"));
-		await page.click(byText(".review-screen .big-button", "Start review"));
-		await page.waitFor(q(".q-card .big-button kbd"));
+		await startReviewOfOneCard(page);
 		const [words, shortcut] = await page.evaluate<string[][]>(`[${q(".q-card .big-button")}, ${q(".q-card .big-button kbd")}].map((e) => { const s = getComputedStyle(e); return [s.color, s.opacity]; })`);
 		assert.deepEqual(shortcut, words);
 	}),
@@ -958,6 +987,29 @@ test("the marks that show progress stand out at least 3 to 1 from their tracks, 
 	}
 });
 
+test("the hint words in an empty field stand out at least 4.5 to 1, in light and dark, in New class, Review and the message box", { skip }, async (t: TestContext) => {
+	for (const look of ["light", "dark"]) {
+		await withWindow(t, "set=small", async (page) => {
+			const readable = async (where: string, field: string): Promise<void> => {
+				await page.waitFor(field);
+				const contrast = await page.evaluate<number>(`${contrastOver}(${groundsOf}(${field}), getComputedStyle(${field}, "::placeholder").color)`);
+				assert.ok(contrast >= 4.5, `${where}, ${look}: ${contrast.toFixed(2)} to 1`);
+			};
+			await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: look }] });
+			await page.evaluate(oneReviewCard);
+			await page.click(q("[aria-label='New class']"));
+			await readable("New class", q(".make input"));
+			await page.key("Escape", "Escape", 27);
+			await openHydrology(page);
+			await page.waitFor(q("textarea[name=question]"));
+			await page.evaluate(`${q(".ghost")}?.remove()`);
+			await readable("the message box", q("textarea[name=question]"));
+			await startReviewOfOneCard(page);
+			await readable("Review", q(".q-card textarea"));
+		});
+	}
+});
+
 test("the keyboard focus ring stands out at least 3 to 1 from what is behind it, in light and dark, on a tab, a menu row and Undo, and a menu opened with the mouse shows none", { skip }, async (t: TestContext) => {
 	for (const look of ["light", "dark"]) {
 		await withWindow(t, "set=small", async (page) => {
@@ -991,7 +1043,7 @@ test("the keyboard focus ring stands out at least 3 to 1 from what is behind it,
 	}
 });
 
-test("the keyboard focus ring shows whole on every row and button of the class list", { skip }, (t: TestContext) =>
+test("the keyboard focus ring shows whole on every row and button of the class list, and clear of a class's name", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
 		await page.evaluate("tutor.ask = () => Promise.resolve({ shown: 'problem', message: 'No answer.' })");
@@ -1014,6 +1066,8 @@ test("the keyboard focus ring shows whole on every row and button of the class l
 		})`);
 		assert.deepEqual([...new Set(rings.map((each) => each.control))].sort(), ["chat-row", "class-fold", "class-toggle", "draft-row", "icon-button add", "icon-button small more"]);
 		assert.deepEqual(rings.filter((each) => each.contrast < 3 || each.cutBy.length > 0), []);
+		const crossed = await page.evaluate<string[]>(`[...document.querySelectorAll(".class-toggle")].filter((e) => { e.focus(); const s = getComputedStyle(e); const words = document.createRange(); words.selectNodeContents(e.querySelector(".label")); return words.getBoundingClientRect().right + 1 > e.getBoundingClientRect().right + parseFloat(s.outlineOffset); }).map((e) => e.textContent)`);
+		assert.deepEqual(crossed, [], "the ring runs through a class's name");
 	}),
 );
 
@@ -1794,7 +1848,12 @@ test("each sidebar's edge, dragged and moved by key, leaves the chat 360px at ev
 			await byKey("sidebar", "ArrowRight", 39);
 			await drag("sidebar", 1000);
 			await open();
-			assert.equal(wide((await shown()).source), 360);
+			for (const [width, list] of [[1000, 280], [1100, 360], [1440, 360]] as const) {
+				await page.send("Emulation.setDeviceMetricsOverride", { width, height: 700, deviceScaleFactor: 1, mobile: false });
+				await page.waitFor(`innerWidth === ${String(width)} && ${q(".source-panel")}.getBoundingClientRect().right === ${String(width)}`);
+				const beside = await shown();
+				assert.deepEqual([wide(beside.list), wide(beside.chat), wide(beside.source), beside.spills, beside.movesTheWindow], [list, width - list - 360, 360, [], []], `beside a source of 360px at ${String(width)}px: ${JSON.stringify(beside)}`);
+			}
 			await drag("panel", 1430);
 			await byKey("panel", "ArrowLeft", 37);
 			const picture = `${q(".page-picture")}.getBoundingClientRect().width`;
@@ -1808,6 +1867,12 @@ test("each sidebar's edge, dragged and moved by key, leaves the chat 360px at ev
 			const zoomed = await shown();
 			const reaches = await page.evaluate<boolean[]>("['.composer .send', '.head-actions .icon-button:last-child', '.source-panel .back'].map((each) => { const button = document.querySelector(each); const { left, right, top, bottom } = button.getBoundingClientRect(); return button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)); })");
 			assert.deepEqual([zoomed.chat.left, zoomed.chat.right, zoomed.source?.left, zoomed.source?.right, zoomed.spills, reaches], [0, 360, 360, 528, [], [true, true, true]], `with the smallest window zoomed in to 144% the chat keeps 360px, nothing lies over the source, and Send, the sidebar button and Close take a press: ${JSON.stringify(zoomed)}`);
+			await page.key("Escape", "Escape", 27);
+			await page.waitFor(`${q(".source-panel")} === null && ${classListShows(true)} && ${sidebarsRest}`);
+			const beside = await shown();
+			const sendEnds = await page.evaluate<number>(`${q(".composer .send")}.getBoundingClientRect().right`);
+			assert.deepEqual([beside.chat.left, beside.chat.right, beside.spills, sendEnds < 528], [220, 528, [], true], `beside the class list, which leaves less than 360px at that zoom, the chat narrows instead of being cut off: ${JSON.stringify(beside)}`);
+			await open();
 
 			const sizes: Record<number, { list: number; source: number }> = {
 				760: { list: 0, source: 400 },
@@ -1828,7 +1893,7 @@ test("each sidebar's edge, dragged and moved by key, leaves the chat 360px at ev
 				assert.deepEqual([wide(both.list), wide(both.source)], [list, source], seen);
 				assert.ok(wide(both.chat) >= 360, seen);
 				assert.deepEqual([both.chat.left, both.source?.left, both.source?.right], [list, both.chat.right, width], `the three touch and fill the window ${seen}`);
-				assert.deepEqual([both.close?.top, both.close?.right], [12, width - 12], `Close is 12px from the corner ${seen}`);
+				assert.deepEqual([both.close?.top, both.close?.right], [10, width - 12], `Close is level with the top bar's buttons, 12px from the window's edge ${seen}`);
 				assert.deepEqual([both.source?.top, both.source?.bottom], [0, 700], `the source has the window's whole height ${seen}`);
 				assert.deepEqual(both.spills, [], seen);
 				assert.deepEqual(both.movesTheWindow, [], `a press at the top of an edge drags that edge, not the window ${seen}`);
@@ -2030,11 +2095,12 @@ test("long file names that start the same can be told apart: Files says the whol
 	}),
 );
 
-test("the side panel's Close tooltip (goal: with a source open, hovering Close shows Close Esc whole inside the window, and the page is no wider than the window)", { skip }, async (t: TestContext) => {
+test("the side panel's Close tooltip (goal: with a source open, hovering Close shows Close Esc whole inside the window, and the page is no wider than the window), and every button in its header is level with the top bar's", { skip }, async (t: TestContext) => {
 	const size = { width: 1040, height: 1024 };
 	const panels = [
-		{ name: "source", query: "set=big&replies=12", closeSelector: ".source-panel .back[aria-label='Close source']", arrange: openCitation },
-		{ name: "file", query: "set=small", closeSelector: ".source-panel .back[aria-label='Close file']", arrange: openFile },
+		{ name: "source", query: "set=big&replies=12", closeSelector: ".source-panel .back[aria-label='Close source']", buttons: ["Close source"], arrange: openCitation },
+		{ name: "file", query: "set=small", closeSelector: ".source-panel .back[aria-label='Close file']", buttons: ["Previous page", "Next page", "Close file"], arrange: openFile },
+		{ name: "topic", query: "set=small", closeSelector: ".topic-panel .back[aria-label='Close topic']", buttons: ["Close topic"], arrange: openMapTopic },
 	];
 	for (const panel of panels) {
 		await withWindow(
@@ -2044,6 +2110,8 @@ test("the side panel's Close tooltip (goal: with a source open, hovering Close s
 				const close = q(panel.closeSelector);
 				await panel.arrange(page);
 				await page.waitFor(sidebarsRest);
+				const tops = await page.evaluate<Record<string, number>>("Object.fromEntries([...document.querySelectorAll('.sidebar-button, .source-head button, .topic-head button')].map((each) => [each.getAttribute('aria-label'), each.getBoundingClientRect().top]))");
+				assert.deepEqual(tops, Object.fromEntries(["Show or hide sidebar", ...panel.buttons].map((each) => [each, 10])), `${panel.name} open: every button of its header is level with the top bar's`);
 				const noWider = { window: size.width, html: size.width, body: size.width };
 				assert.deepEqual(await page.evaluate(pageWidth), noWider, `${panel.name} open: the page is no wider than the window before the hover`);
 
@@ -2425,20 +2493,21 @@ for (const scrollBars of ["always", "when-scrolling"] as const) {
 			"set=small&replies=6",
 			async (page) => {
 				await openChat(page, 6);
-				await page.evaluate(`${q(".chat-name .label")}.textContent = "How is a rating curve built when the stage record has gaps in it? ".repeat(4)`);
 				for (const list of ["shown", "hidden"]) {
 					for (const width of [smallest.width, 940, 1280, 1600]) {
 						await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 2, mobile: false });
 						await page.waitFor(`innerWidth === ${String(width)}`);
-						const seen = await page.evaluate<{ icons: number; box: number; gap: number; size: number[]; bar: number; className: boolean }>(
-							`(() => { const [strip, box, title, bar] = [".tabs", ".composer .box", ".chat-name", ".head"].map((each) => document.querySelector(each).getBoundingClientRect()); const middle = (r) => (r.left + r.right) / 2; return { icons: middle(strip), box: middle(box), gap: strip.left - title.right, size: [strip.width, strip.height], bar: bar.height, className: ${q(".head .class-name")} !== null }; })()`,
+						const seen = await page.evaluate<{ icons: number; box: number; gap: number; words: number; size: number[]; bar: number; className: boolean }>(
+							`(() => { const label = ${q(".chat-name .label")}; label.textContent = "How is a rating curve built when the stage record has gaps in it? ".repeat(4); const [strip, box, title, bar] = [".tabs", ".composer .box", ".chat-name", ".head"].map((each) => document.querySelector(each).getBoundingClientRect()); const middle = (r) => (r.left + r.right) / 2; return { icons: middle(strip), box: middle(box), gap: strip.left - title.right, words: label.getBoundingClientRect().width, size: [strip.width, strip.height], bar: bar.height, className: (${q(".head .class-name")}?.getClientRects().length ?? 0) > 0 }; })()`,
 						);
 						const where = `in a ${String(width)}px window with the class list ${list}: ${JSON.stringify(seen)}`;
 						assert.ok(Math.abs(seen.icons - seen.box) < 1, `the icons and the message box share one middle ${where}`);
-						assert.ok(seen.gap >= 8, `the title ends before the icons ${where}`);
+						assert.ok(seen.gap >= 8 && seen.gap < 13, `the title ends just before the icons ${where}`);
+						assert.ok(seen.words > (list === "shown" ? 100 : 35), `the title keeps room for its first words ${where}`);
 						assert.deepEqual([seen.size, seen.bar, seen.className], [[156, 32], 48, list === "hidden"], where);
 					}
 					await page.click(q("[aria-label='Show or hide sidebar']"));
+					await page.waitFor(sidebarsRest);
 				}
 			},
 			undefined,
@@ -2572,6 +2641,24 @@ test("the class list hides from a button in its own corner, which goes along wit
 	});
 });
 
+test("the greys and sizes around the page are the approved ones: the four icons and their strip, the hide button, Answer now, the down arrows, what a class's files hold, and an open class without chats", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const look = (selector: string, ...properties: string[]): Promise<string[]> => page.evaluate(`(() => { const s = getComputedStyle(${q(selector)}); return ${JSON.stringify(properties)}.map((each) => s.getPropertyValue(each)); })()`);
+		await openHydrology(page);
+		await page.waitFor(q(".holds"));
+		assert.deepEqual(await look(".tabs", "background-color"), ["rgba(28, 28, 24, 0.06)"]);
+		assert.deepEqual(await look(".tab[aria-selected=false]", "color"), ["rgb(100, 100, 94)"]);
+		assert.deepEqual(await look(".holds", "color"), ["rgb(100, 100, 94)"]);
+		assert.deepEqual(await look(".sidebar-button", "color"), await look(".class-row .add", "color"), "the hide button is as grey as its neighbours");
+		assert.deepEqual(await look(".mode-button", "font-size", "font-weight"), ["13px", "400"]);
+		await openChat(page, 1);
+		assert.deepEqual(await page.evaluate<number[]>("['.class-fold', '.chat-name'].map((each) => { const arrow = document.querySelector(each + ' svg'); return (arrow.querySelector('path').getBBox().width * parseFloat(getComputedStyle(arrow).width)) / arrow.viewBox.baseVal.width; })"), [7, 7], "the arrows after an open class's name and after the title are 7px wide");
+		await page.click(byText(".class-toggle", "Medieval Trade"));
+		await page.waitFor(`${q(".class[data-chosen]")}.textContent.startsWith("Medieval Trade") && ${q(".tree")}.getAnimations({ subtree: true }).every((each) => each.playState !== "running")`);
+		assert.deepEqual(await look(".class[data-chosen]", "height"), ["44px"]);
+	}),
+);
+
 test("what scrolls up under the top bar softens on every page, the fade covers nothing before the page is scrolled, and it lets clicks through", { skip }, (t: TestContext) =>
 	withWindow(
 		t,
@@ -2602,15 +2689,23 @@ test("what scrolls up under the top bar softens on every page, the fade covers n
 	),
 );
 
-test("in the header, while the class list is hidden, a long chat title is cut before the class name, which stays whole up to 60% of their line, and neither reaches the tabs", { skip }, (t: TestContext) =>
+test("in the header a long chat title is cut before the class name, which shows while the class list is hidden and stays whole up to 60% of their line, and neither reaches the tabs", { skip }, (t: TestContext) =>
 	withWindow(
 		t,
 		"set=small&replies=1",
 		async (page) => {
 			await openChat(page, 1);
+			const longTitle = "How is a rating curve built when the stage record has gaps in it?";
+			for (const width of [760, 900, 1100]) {
+				await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 2, mobile: false });
+				await page.waitFor(`innerWidth === ${String(width)}`);
+				const alone = await page.evaluate<{ titleWidth: number; titleEnds: number; lineEnds: number; tabsStart: number }>(
+					`(() => { ${q(".head .chat-name .label")}.textContent = ${JSON.stringify(longTitle)}; const [line, title, tabs] = [".crumb", ".chat-name", ".tabs"].map((each) => document.querySelector(".head " + each).getBoundingClientRect()); return { titleWidth: title.width, titleEnds: title.right, lineEnds: line.right, tabsStart: tabs.left }; })()`,
+				);
+				assert.ok(alone.titleWidth > 40 && alone.titleEnds <= alone.lineEnds + 0.5 && alone.lineEnds < alone.tabsStart, `beside the class list the start of the chat title shows, and it ends before the tabs, in a ${String(width)}px window: ${JSON.stringify(alone)}`);
+			}
 			await page.click(q("[aria-label='Show or hide sidebar']"));
 			await page.waitFor(`${q(".head .class-name")} !== null && ${sidebarsRest}`);
-			const longTitle = "How is a rating curve built when the stage record has gaps in it?";
 			const longName = "Introduction to the Comparative Political Economy of the Middle East and North Africa";
 			const header = (name: string, title: string) =>
 				page.evaluate<{ whole: boolean; share: number; titleWidth: number; titleEnds: number; lineEnds: number; tabsStart: number }>(
@@ -2701,15 +2796,15 @@ test("the Tab hint beside a cut suggestion ends where the question box's text en
 
 test("the question box is whiter than the page in light and lighter than it in dark, its outline and shadow deepen under the pointer, and its outline is as strong while typing", { skip }, async (t: TestContext) => {
 	const approved = {
-		light: { fill: "rgb(255, 255, 255)", outline: "1px rgba(28, 28, 24, 0.16)" },
-		dark: { fill: "rgb(34, 34, 33)", outline: "1px rgba(255, 255, 245, 0.2)" },
+		light: { fill: "rgb(255, 255, 255)", outline: "1px rgba(28, 28, 24, 0.16)", height: 86, words: "15px" },
+		dark: { fill: "rgb(34, 34, 33)", outline: "1px rgba(255, 255, 245, 0.2)", height: 86, words: "15px" },
 	};
 	for (const look of ["light", "dark"] as const) {
 		await withWindow(t, "set=small", async (page) => {
 			const box = q(".composer .box");
-			const drawn = async (hovered: boolean, typing: boolean): Promise<{ fill: string; outline: string; shadow: string }> => {
+			const drawn = async (hovered: boolean, typing: boolean): Promise<{ fill: string; outline: string; height: number; words: string; shadow: string }> => {
 				await page.waitFor(`${box}.matches(":hover") === ${String(hovered)} && ${box}.matches(":focus-within") === ${String(typing)} && ${box}.getAnimations().length === 0`);
-				return page.evaluate(`(() => { const s = getComputedStyle(${box}); return { fill: s.backgroundColor, outline: s.borderTopWidth + " " + s.borderTopColor, shadow: s.boxShadow }; })()`);
+				return page.evaluate(`(() => { const s = getComputedStyle(${box}); return { fill: s.backgroundColor, outline: s.borderTopWidth + " " + s.borderTopColor, height: ${box}.offsetHeight, words: getComputedStyle(${q("textarea[name=question]")}).fontSize, shadow: s.boxShadow }; })()`);
 			};
 			await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: look }] });
 			await openHydrology(page);
@@ -2723,12 +2818,13 @@ test("the question box is whiter than the page in light and lighter than it in d
 			await pointAt(page, q("#conversation .scroll"));
 			const typing = await drawn(false, true);
 
-			assert.deepEqual({ fill: rest.fill, outline: rest.outline }, approved[look], look);
+			const { shadow, ...drawnAtRest } = rest;
+			assert.deepEqual(drawnAtRest, approved[look], look);
 			assert.notEqual(under.outline, rest.outline, `${look}: the outline is stronger under the pointer`);
-			assert.notEqual(under.shadow, rest.shadow, `${look}: the shadow is deeper under the pointer`);
+			assert.notEqual(under.shadow, shadow, `${look}: the shadow is deeper under the pointer`);
 			assert.equal(typing.outline, under.outline, `${look}: the outline while typing is the one under the pointer`);
 			if (look === "light") {
-				assert.equal(rest.shadow, "rgba(28, 28, 24, 0.06) 0px 1px 2px 0px, rgba(28, 28, 24, 0.13) 0px 8px 28px 0px");
+				assert.equal(shadow, "rgba(28, 28, 24, 0.06) 0px 1px 2px 0px, rgba(28, 28, 24, 0.13) 0px 8px 28px 0px");
 				assert.equal(under.outline, "1px rgba(28, 28, 24, 0.26)");
 				assert.equal(under.shadow, "rgba(28, 28, 24, 0.06) 0px 1px 2px 0px, rgba(28, 28, 24, 0.16) 0px 10px 32px 0px");
 			}
@@ -2884,6 +2980,31 @@ test("sign-in to Claude (issue #418's plan): on the real page, signed out leads 
 	}),
 );
 
+test("beside an open source the signing-in banner's buttons go under its words, and a long address ends inside the narrowest class list", { skip }, (t: TestContext) =>
+	withWindow(
+		t,
+		"set=small&replies=1&claude=signed-out&sidebar=220",
+		async (page) => {
+			await openChat(page, 1);
+			await page.click(q(".replies > li .cite"));
+			await page.waitFor(`${q(".source-panel")} !== null && ${sidebarsRest}`);
+			await page.click(byText(".banner.sign-in button", "Sign in to Claude"));
+			await page.waitFor(q(".banner.signing-in button"));
+			const [banner, words, again, cancel] = await page.evaluate<Box[]>(`[".banner", ".banner p", ".banner button", ".banner button:last-child"].map((each) => { const { left, right, top, bottom } = document.querySelector(each).getBoundingClientRect(); return { left, right, top, bottom }; })`);
+			assert.ok(banner && words && again && cancel);
+			const seen = JSON.stringify({ banner, words, again, cancel });
+			assert.ok(words.right - words.left > 250, `the words have the banner's width: ${seen}`);
+			assert.ok(again.top >= words.bottom && cancel.top === again.top && cancel.left > again.right, `both buttons stand under them in one row: ${seen}`);
+
+			await page.evaluate("(() => { __harness.finishSignIn('signed-in'); __harness.claude = { ...__harness.claude, email: 'firstname.lastname.students.university@example.edu' }; })()");
+			await page.waitFor(q(".claude-foot.ready .who"));
+			const address = await page.evaluate<{ ends: number; list: number; cut: boolean }>(`(() => { const who = ${q(".claude-foot .who")}; const words = document.createRange(); words.selectNodeContents(who); return { ends: who.getBoundingClientRect().right, list: ${q(".sidebar")}.getBoundingClientRect().right, cut: getComputedStyle(who).textOverflow === "ellipsis" && words.getBoundingClientRect().right > who.getBoundingClientRect().right }; })()`);
+			assert.ok(address.cut && address.ends < address.list, `the address is cut inside the class list: ${JSON.stringify(address)}`);
+		},
+		{ width: 880, height: 600 },
+	),
+);
+
 test("class names typed one after another while the library is busy are asked for one by one, not joined, also when + is pressed between them", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await page.evaluate("window.__names = []; tutor.addClass = (name) => { __names.push(name); return new Promise(() => undefined); }");
@@ -2998,6 +3119,7 @@ test("a new chat stands in the middle: the message box is under the title, which
 				assert.ok(Math.abs((title.left + title.right) / 2 - middle) < 1 && Math.abs((box.left + box.right) / 2 - middle) < 1, `the title and the box are centred ${inWindow}`);
 				assert.equal(Math.round(box.top - (await edges(".holds")).bottom), 28, `the box is right under the title's lines ${inWindow}`);
 				assert.ok(size.height - box.bottom > box.bottom - box.top, `the box is not at the bottom ${inWindow}: ${JSON.stringify(box)}`);
+				assert.equal(box.top, size.height / 2 - 10, `the box starts at its approved height ${inWindow}`);
 
 				await page.click(questionBox);
 				await page.type("Where does base flow\ncome from in\nlate summer?");
@@ -3030,6 +3152,77 @@ test("a new chat stands in the middle: the message box is under the title, which
 				await page.click(byText(".popup .menu-item", "Delete"));
 				await page.waitFor(q(".toast-undo"));
 				assert.equal(Math.round(size.height - (await edges(".toast")).bottom), 20, `the Undo notice rests at the bottom of the window ${inWindow}`);
+			},
+			size,
+		);
+	}
+});
+
+test("in the smallest window the typing line and Send stay on screen and the top bar stays free however many files are picked, on a new chat, in a chat and beside a source", { skip }, async (t: TestContext) => {
+	for (const place of ["a new chat", "a chat", "a chat beside a source"]) {
+		await withWindow(
+			t,
+			"set=big&replies=2&sidebar=360",
+			async (page) => {
+				await openHydrology(page);
+				if (place !== "a new chat") await openChat(page, 2);
+				if (place === "a chat beside a source") {
+					await page.click(q(".replies > li .cite"));
+					await page.waitFor(`${q(".source-scroll .page-picture, .source-scroll .row.marked")} !== null && ${sidebarsRest}`);
+				}
+				await page.click(q(".plus-button"));
+				await page.click(byText(".plus .menu-item", "Ask about specific files"));
+				await page.waitFor(q(".menu.files .menu-item"));
+				const picked = await page.evaluate<number>("(() => { const files = [...document.querySelectorAll('.menu.files .menu-item')]; files.forEach((each) => { each.click(); }); return files.length; })()");
+				await page.key("Escape", "Escape", 27);
+				await page.waitFor(`${q(".menu")} === null && document.querySelectorAll('.composer .aim').length === ${String(picked)}`);
+				const { bar, box, line, send, last } = await page.evaluate<Record<"bar" | "box" | "line" | "send" | "last", { top: number; bottom: number }>>(`(() => {
+					const at = (e) => { const { top, bottom } = e.getBoundingClientRect(); return { top, bottom }; };
+					const now = { bar: at(${q(".head")}), box: at(${q(".composer .box")}), line: at(${q("textarea[name=question]")}), send: at(${q(".composer .send")}) };
+					${q(".aims")}.scrollTop = 100_000;
+					return { ...now, last: at(${q(".aims .aim:last-child")}) };
+				})()`);
+				const seen = `${String(picked)} files picked on ${place}: ${JSON.stringify({ bar, box, line, send, last })}`;
+				assert.ok(picked >= 30 && box.top >= bar.bottom, `the message box covers the top bar, ${seen}`);
+				assert.ok(line.bottom < send.bottom && send.bottom < smallest.height, `the typing line or Send is outside the window, ${seen}`);
+				assert.ok(last.top > box.top && last.bottom < line.top, `the last file cannot be scrolled to, ${seen}`);
+			},
+			smallest,
+		);
+	}
+});
+
+test("in the smallest window a long question on a new chat scrolls inside the message box, however many files are picked, so the line being typed and Send stay on screen, also when zoomed in or under a banner", { skip }, async (t: TestContext) => {
+	const places = [
+		{ place: "the smallest window", query: "", size: smallest },
+		{ place: "zoomed in to 144%", query: "", size: { width: 528, height: 361 } },
+		{ place: "under the banner to sign in", query: "&claude=signed-out", size: smallest },
+	];
+	for (const { place, query, size } of places) {
+		await withWindow(
+			t,
+			`set=big${query}`,
+			async (page) => {
+				await openHydrology(page);
+				for (const files of [0, 1, 4, 14]) {
+					if (files > 0) {
+						await page.click(q(".plus-button"));
+						await page.click(byText(".plus .menu-item", "Ask about specific files"));
+						await page.waitFor(q(".menu.files .menu-item"));
+						await page.evaluate(`[...document.querySelectorAll('.menu.files .menu-item')].slice(0, ${String(files)}).filter((each) => each.getAttribute("aria-checked") === "false").forEach((each) => { each.click(); })`);
+						await page.key("Escape", "Escape", 27);
+						await page.waitFor(`${q(".menu")} === null && document.querySelectorAll('.composer .aim').length === ${String(files)}`);
+					}
+					await page.evaluate(`(() => { ${questionBox}.focus(); ${questionBox}.select(); })()`);
+					await page.type(Array.from({ length: 12 }, (_, line) => `line ${String(line + 1)}`).join("\n"));
+					const seen = await page.evaluate<{ box: number; send: number; hiddenBelow: number; bar: number; heading: number }>(
+						`(() => { const typed = ${questionBox}; return { box: ${q(".composer .box")}.getBoundingClientRect().top, send: ${q(".composer .send")}.getBoundingClientRect().bottom, hiddenBelow: typed.scrollHeight - typed.scrollTop - typed.clientHeight, bar: ${q(".head")}.getBoundingClientRect().bottom, heading: ${q(".empty .holds")}.getBoundingClientRect().bottom }; })()`,
+					);
+					const where = `${String(files)} files picked, ${place}: ${JSON.stringify(seen)}`;
+					assert.ok(seen.send < size.height && seen.box >= seen.bar, `Send or the top of the message box is out of sight, ${where}`);
+					assert.ok(seen.hiddenBelow < 12, `the line being typed is out of sight, ${where}`);
+					if (place === "the smallest window") assert.ok(seen.box > seen.heading, `the message box covers the lines above it, ${where}`);
+				}
 			},
 			size,
 		);
