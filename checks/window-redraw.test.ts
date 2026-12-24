@@ -2824,6 +2824,7 @@ test("beside a source or a topic of any width, the class name and the chat's tit
 			const cut = (shown: Shown[]): Shown[] => shown.filter(({ name, words, fits }) => (name > 0 && name < fits.name) || (words > 0 && words < fits.words));
 			await openChat(page, 1);
 			await page.click(q(".replies > li .cite"));
+			await page.waitFor(`${q(".source-panel")} !== null && ${sidebarsRest}`);
 			await page.click(q("[aria-label='Show or hide sidebar']"));
 			await page.waitFor(`${q(".source-panel")} !== null && ${q(".sidebar")}.getClientRects().length === 0 && ${sidebarsRest}`);
 			for (const width of [900, smallest.width]) {
@@ -2837,6 +2838,7 @@ test("beside a source or a topic of any width, the class name and the chat's tit
 				assert.ok(shown.every((each) => each.shape > 0 === each.name > 0 && (each.name > 0 || each.page < 460)), `the class's shape and name come and go together, and show from 460px on: ${JSON.stringify(shown)}`);
 			}
 			await page.click(q(".source-panel .back"));
+			await page.waitFor(`${q(".source-panel")} === null && ${sidebarsRest}`);
 			await page.click(q("[role=tab][aria-label=Map]"));
 			await page.waitFor(`${q(".topic-panel")} !== null && ${q(".source-panel")} === null && ${sidebarsRest}`);
 			const map = await atEveryWidth();
