@@ -206,6 +206,7 @@ export type Message =
 	| { kind: "signInEnded"; end: SignInEnd }
 	| { kind: "askAgain" }
 	| { kind: "kept"; question: KeptQuestion | null }
+	| { kind: "questionProblem"; action: "restore" | "clear" | "save" }
 	| { kind: "classes"; view: ClassesView }
 	| { kind: "made"; view: AddClassView }
 	| { kind: "progress"; progress: ImportProgress }
@@ -2199,6 +2200,14 @@ function stepFor(now: Workspace, message: Message): Step {
 			return askAgain(now);
 		case "kept":
 			return broughtBack(now, message.question);
+		case "questionProblem": {
+			const text = {
+				save: "Fathom couldn’t save this question for next time. Keep the window open until the answer arrives.",
+				clear: "Fathom couldn’t clear the saved question. It may appear again next time.",
+				restore: "Fathom couldn’t check for an unanswered question from last time.",
+			}[message.action];
+			return now.toast?.undo === undefined ? toasted(now, text) : { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${text}` } } };
+		}
 		case "classes": {
 			const { importing } = now;
 			const tab = message.view.shown !== "classes" && importing?.listing === true && asksForFiles(now, importing.className) ? "files" : now.tab;
