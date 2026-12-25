@@ -114,7 +114,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			return;
 		case "checkAnswer":
 			void tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer).then((view) => {
-				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.at, view });
+				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.reply - 1, view });
 			});
 			return;
 		case "guide": {
