@@ -506,6 +506,34 @@ def test_the_same_file_can_go_into_two_classes(library, biology, files):
     assert into_biology.document.id != into_chemistry.document.id
 
 
+@pytest.mark.parametrize(("name", "write"), [("Cells.pdf", write_pdf), ("Week 3.pptx", write_pptx)])
+@pytest.mark.parametrize("stop", [False, True])
+def test_import_leaves_no_named_copy_to_survive_a_quit_while_reading(
+    library, biology, files, tmp_path, monkeypatch, name, write, stop
+):
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    path = write(files / name, ["Osmosis", "Mitochondria"])
+    pages = []
+
+    def during_import(number, total):
+        pages.append((number, total))
+        assert list(scratch.iterdir()) == []
+        if stop:
+            raise KeyboardInterrupt
+
+    if stop:
+        with pytest.raises(KeyboardInterrupt):
+            import_file(library, biology, path, read=during_import)
+        assert pages == [(1, 2)]
+        assert library.list_documents(biology) == []
+    else:
+        assert isinstance(import_file(library, biology, path, read=during_import), Imported)
+        assert pages == [(1, 2), (2, 2)]
+    assert list(scratch.iterdir()) == []
+
+
 def test_the_working_copy_is_removed(library, biology, files, tmp_path, monkeypatch):
     scratch = tmp_path / "scratch"
     scratch.mkdir()
@@ -733,22 +761,26 @@ def test_a_file_over_the_page_limit_is_refused_without_being_read_through(
 
 
 @pytest.mark.parametrize(("name", "write"), [("Cells.pdf", write_pdf), ("Week 3.pptx", write_pptx)])
-def test_the_working_copy_is_not_opened_again_to_count_its_pages(
-    library, biology, files, monkeypatch, name, write
+def test_import_reads_the_same_bytes_it_saves_even_if_the_source_disappears_before_parsing(
+    library, biology, files, monkeypatch, name, write, raw_connection
 ):
     import gct.library.importer as importer
 
-    def read_then_remove(path, *, read):
-        units = parse.parse_file(path, read=read)
+    path = write(files / name, [None, "Osmosis", None])
+    original = path.read_bytes()
+
+    def remove_then_read(snapshot, *, read):
         path.unlink()
-        return units
+        return parse.parse_file(snapshot, read=read)
 
-    monkeypatch.setattr(importer, "parse_file", read_then_remove)
+    monkeypatch.setattr(importer, "parse_file", remove_then_read)
 
-    result = import_file(library, biology, write(files / name, [None, "Osmosis", None]))
+    result = import_file(library, biology, path)
 
     assert isinstance(result, Imported)
     assert result.document.page_count == 3
+    assert search(library, biology, "osmosis")
+    assert raw_connection.execute("SELECT original FROM documents").fetchone()[0] == original
 
 
 def test_an_unreadable_file_is_refused(library, biology, files, library_with_a_document):
@@ -808,35 +840,31 @@ def test_a_full_disk_during_the_powerpoint_copy_is_a_plain_refusal(
     assert library.check() == []
 
 
-def test_a_full_disk_while_making_the_working_copy_is_a_plain_refusal(
-    library, biology, files, library_with_a_document, monkeypatch
-):
-    path = write_pdf(files / "Cells.pdf", ["Mitochondria make ATP"])
-
-    def full(self, data):
-        raise OSError(errno.ENOSPC, "No space left on device")
-
-    monkeypatch.setattr(Path, "write_bytes", full)
-    result = import_file(library, biology, path)
-
-    assert isinstance(result, Refused)
-    assert result.reason is RefusalReason.DISK_FULL
-    assert library.list_documents(biology) == library_with_a_document
-
-
-def test_a_full_disk_before_the_working_folder_exists_is_a_plain_refusal(
-    library, biology, files, monkeypatch
-):
+def test_a_pdf_import_needs_no_disk_space_for_a_second_copy(library, biology, files, monkeypatch):
     path = write_pdf(files / "Cells.pdf", ["Mitochondria make ATP"])
 
     def full(*_args, **_kwargs):
         raise OSError(errno.ENOSPC, "No space left on device")
 
+    monkeypatch.setattr(Path, "write_bytes", full)
     monkeypatch.setattr(tempfile, "mkdtemp", full)
+    assert isinstance(import_file(library, biology, path), Imported)
+
+
+def test_a_full_disk_before_the_powerpoint_copy_exists_is_a_plain_refusal(
+    library, biology, files, monkeypatch
+):
+    path = write_pptx(files / "Cells.pptx", ["Mitochondria make ATP"])
+
+    def full(*_args, **_kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(tempfile, "TemporaryFile", full)
     result = import_file(library, biology, path)
 
     assert isinstance(result, Refused)
     assert result.reason is RefusalReason.DISK_FULL
+    assert library.list_documents(biology) == []
 
 
 def test_text_that_cannot_be_stored_is_a_plain_refusal(library, biology, files, monkeypatch):
