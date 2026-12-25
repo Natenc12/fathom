@@ -7,7 +7,7 @@
   "questions": {
     "i001": [
       {
-        "sent": "d1d1b973c412b29fbd1ab70620003438d9a2953469500cc045f1d7d8335bb272",
+        "sent": "ae7c872988ee6c2a900a0ef5aca6f0b38b564c294e95f0891c5bdc900071e7fd",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.4",
           "Lecture 07 Groundwater.pdf, p.1",
@@ -23,7 +23,7 @@
     ],
     "i002": [
       {
-        "sent": "d30d95b515c4321510b11cfec4cd839bafdadb11d674ae79ca9135a7ef679977",
+        "sent": "25f974d2406a04eae0c0965479a83cc038df0c1d645419e4c473177ff9b1512c",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.4",
           "Basin Survey 2019.pdf, p.3",
@@ -39,7 +39,7 @@
     ],
     "i003": [
       {
-        "sent": "215b987012942f278ccb07f8b87ea97a6ee31e24129ffe8b99dc1a95153ad322",
+        "sent": "d6bacc4d17ef8b36f612b389e4e954cc575541fc148bbc3328d377e3dfe8158b",
         "sources": [
           "Reader Floods.pdf, p.4",
           "Reader Floods.pdf, p.3",
@@ -55,7 +55,7 @@
     ],
     "i004": [
       {
-        "sent": "b5cd5c40ba095b1795794538fbaf4eb367050362b6b96ba4ffc59e9fad160ac5",
+        "sent": "03afeca3b8881c9fb819841bbb37649fa7b900434cd51a0b8266f62334ed51ec",
         "sources": [
           "Reader Floods.pdf, p.4",
           "Basin Survey 2019.pdf, p.4",
@@ -71,7 +71,7 @@
     ],
     "i005": [
       {
-        "sent": "c9c78e51246336ff3f6907b55044c517123d0e44056faead44c9debeeb4e371c",
+        "sent": "3d8c9ec652c92a5ba93748730034ad6003c28dcb85cb36d653c197e0510afa22",
         "sources": [
           "Lecture 05 Goods.pdf, p.3",
           "Lecture 09 Decline.pdf, p.3",
@@ -88,7 +88,7 @@
     ],
     "i006": [
       {
-        "sent": "b2f51dd6233ca634b6c98597f7b02a043fe1803b506bc5e7b114000034160636",
+        "sent": "6f639a714d0fbc78ac34b7bfa3057cea2ca4fff03fe0e1477fa47b76f1c9ce57",
         "sources": [
           "Lecture 05 Goods.pdf, p.3",
           "Lecture 02 Founding.pdf, p.2",
@@ -104,7 +104,7 @@
     ],
     "i007": [
       {
-        "sent": "411ea542e546bf063b8485de72040936b6f54ec8a50f96e59e41b3060a6400de",
+        "sent": "9867d659e57d32c4207fef89393325a6b8137c0a827765e651e56e75a8eadb38",
         "sources": [
           "Reader Merchants.pdf, p.3",
           "Reader Merchants.pdf, p.1",
@@ -121,7 +121,7 @@
     ],
     "i008": [
       {
-        "sent": "d7cf70ad20ccb1a1d8766e9495d1e9ac7ae701e920ee3e9bc941e59787a17591",
+        "sent": "223239768a2761e523f8d2df688186131b05a13ee5bcfcedede4fef37121ccbc",
         "sources": [
           "Reader Merchants.pdf, p.1",
           "Reader Merchants.pdf, p.3",
@@ -137,13 +137,13 @@
     ],
     "i009": [
       {
-        "sent": "70255b031b2d047dcc827135b41d14dfaeb8db2844fc8c7326650079cec385cc",
+        "sent": "00ca2f4b22ef6632d86ed1eb9f5f1ed37323cb762b81f2ca1ca9f7aa97f58558",
         "sources": [
           "Reader Merchants.pdf, p.4",
           "Reader Merchants.pdf, p.1",
           "Reader Merchants.pdf, p.2",
-          "Lecture 02 Founding.pdf, p.2",
-          "Lecture 05 Goods.pdf, p.2"
+          "Lecture 09 Decline.pdf, p.1",
+          "Lecture 02 Founding.pdf, p.2"
         ],
         "reply": [
           "Reader: Apprentices Apprentices in the Sarro trading houses served for seven years. [S1]",
@@ -153,7 +153,7 @@
     ],
     "i010": [
       {
-        "sent": "212e713fe1b465eb4aae310c02d7f7eb7312b32b50f5d9849f5a332a066f86c7",
+        "sent": "dc3846a128ffbbbd262a87cbbe4892dd8d837f596ab5013efd5e81c9e961ae56",
         "sources": [
           "Reader Merchants.pdf, p.4",
           "Reader Merchants.pdf, p.1",
@@ -169,7 +169,7 @@
     ],
     "m001": [
       {
-        "sent": "d45a1d4f3a7a79e7f1be9ce686b07471330db3d8177d3d170df083b92b8fdf5e",
+        "sent": "f0d8c704a2e149a7c24c86ea1bf9f036c154d0eae8232043b713e6404a82e649",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.2",
@@ -186,7 +186,7 @@
     ],
     "m002": [
       {
-        "sent": "1dfd3e65fbad1a7c82d4c0590deaf86236b669aebedb5904f3054f67d2b33c32",
+        "sent": "0b4a119db55030a0aa7205d1250af4ed30963285d141c41d7de20a5784385206",
         "sources": [
           "Reader Floods.pdf, p.2",
           "Reader Floods.pdf, p.1",
@@ -202,7 +202,7 @@
     ],
     "m003": [
       {
-        "sent": "aa030cd84db28d0d3d9a0fff091778be5090dad529d14653b5dd16f89a112264",
+        "sent": "96debf9e5207c58f103b9c01011cfe6f6346e7ce355ca70c0623f1470652f9da",
         "sources": [
           "Lecture 02 Founding.pdf, p.1",
           "Lecture 09 Decline.pdf, p.3",
@@ -218,7 +218,7 @@
     ],
     "m004": [
       {
-        "sent": "5686cba14fd5dc18420530fc9f1b7b15ebead546fe515ac37cd417fda4055b3c",
+        "sent": "80f03df4d39bfd568dcfb7bcf38800cef8cd775efdcd107545db16b25889edc2",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.4",
@@ -235,7 +235,7 @@
     ],
     "m005": [
       {
-        "sent": "0a6c7aada04c3a072dbd7f7bc24d2b0de57f4aee685ca466ac08cd874f010fd3",
+        "sent": "bd47979d5354f23e02b365c37c48b5781fc86d89f12af0575bfe4cea392dfbfa",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.3",
@@ -251,13 +251,13 @@
     ],
     "m006": [
       {
-        "sent": "e809e9ea896fd467adba83e5655078871e83bad5163bc4454d1799902f212734",
+        "sent": "9b4b6f880bb66118022dca32c7a0837aeb2ba9b93552356cbbd01de6f3a60f84",
         "sources": [
           "Lecture 05 Goods.pdf, p.2",
           "Lecture 05 Goods.pdf, p.4",
           "Reader Harbour Book.pdf, p.1",
           "Lecture 05 Goods.pdf, p.3",
-          "Reader Merchants.pdf, p.2"
+          "HIS140 Syllabus.pdf, p.1"
         ],
         "reply": [
           "A cart of salt from Halvik was worth about three carts of timber. [S1]",
@@ -267,7 +267,7 @@
     ],
     "m007": [
       {
-        "sent": "00482dc3a65260e1c526e033a7b6706d98facc1aee6da511a791aef4fddfea37",
+        "sent": "4bd4ed814014f9bc5d2ec666f7cea0b5bca2b9d6026615fffeb8f43cec3d3909",
         "sources": [
           "Lecture 02 Founding.pdf, p.2",
           "Lecture 09 Decline.pdf, p.4",
@@ -283,7 +283,7 @@
     ],
     "m008": [
       {
-        "sent": "c52049d58524ccc69398e034ee295e09817e8a8c75e369dcb609376ab937e2fe",
+        "sent": "fbdd0e8a19231f3925ccf3f582ad94d16d1609b28a0479ad8bb5972a11c295eb",
         "sources": [
           "Reader Merchants.pdf, p.2",
           "Reader Merchants.pdf, p.1",
@@ -300,7 +300,7 @@
     ],
     "m009": [
       {
-        "sent": "6d2e2621135263664eedd16fe27a616c56da0c5280602e788e34aa5bffba33e5",
+        "sent": "5b1165c9a7c6f860bd3e943695d07d0489e6ad2917d9a5ca10e346e3e09ae748",
         "sources": [
           "Reader Floods.pdf, p.3",
           "Reader Floods.pdf, p.1",
@@ -315,7 +315,7 @@
     ],
     "m010": [
       {
-        "sent": "a86b34067c8319282d56b5acbe9f976ac6a3bd4a05151718a91d7acf7e20dc64",
+        "sent": "dfe7113da9d43801613b24d847c3228758c39002e4f328bab3348eca4166c884",
         "sources": [
           "HIS140 Syllabus.pdf, p.1",
           "HIS140 Syllabus.pdf, p.2",
@@ -331,7 +331,7 @@
     ],
     "p001": [
       {
-        "sent": "e1d399212dc28b579185e214f8446517513fdbd3b36d1f4c8839bec8027b1a6c",
+        "sent": "31bac9cd460e58ab1d92b9bdef6ca1cdeb8cc82cbdc5dedacc5d200cf732939f",
         "sources": [
           "Lecture 02 Founding.pdf, p.1",
           "Lecture 02 Founding.pdf, p.2",
@@ -348,7 +348,7 @@
     ],
     "p002": [
       {
-        "sent": "8fcd2671e1efec36ee107eaac2ec0481db8362d2a10f2080a3a28be7bbac7c62",
+        "sent": "f63d2962ca15f1e0ae84539513112bc0f5c6062a90b1073c75b58e312a7c1588",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.3",
           "HYD210 Syllabus.pdf, p.3",
@@ -364,7 +364,7 @@
     ],
     "p003": [
       {
-        "sent": "126708dd338b8d2c1bcaa9b2098a00c480e85850cf3c7a6e2524cc53d34ff9eb",
+        "sent": "83c167bebfd3f67ce01b362cedd05f30d08216c6b1b5614b33ce9371864a74b4",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.3",
           "Reader Floods.pdf, p.3",
@@ -379,7 +379,7 @@
     ],
     "p004": [
       {
-        "sent": "e1a64810c8d1812235359612808b7ce0953193a3d4e4f8352c5f6c72da5acdac",
+        "sent": "bad6ad81bdd014c31846ae15a0d8de7a5e75e975e0d2b30c14b187ebd89fa816",
         "sources": [
           "Lecture 05 Goods.pdf, p.4",
           "Lecture 05 Goods.pdf, p.1",
@@ -395,11 +395,11 @@
     ],
     "p005": [
       {
-        "sent": "87cfa1c4ef39131371d27ead7a919e89521dfa6612009eda3bf8c70e518f054f",
+        "sent": "2c65d285a23e30757d0da6deea8e57b1213dee45b32a5ebb606f8c888571b68a",
         "sources": [
           "Basin Survey 2019.pdf, p.2",
-          "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 11 Snowmelt.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 11 Snowmelt.pdf, p.1",
           "Basin Survey 2019.pdf, p.1"
         ],
@@ -411,7 +411,7 @@
     ],
     "p006": [
       {
-        "sent": "57f8f605e4ed06d8ada12bbc1af887153826b1cf317532df6e8cd062fa789ef4",
+        "sent": "5b1e272aaaa19cddc0a78d19a1cb22f8dba6221a274de3cd24b32680350a5da4",
         "sources": [
           "Reader Merchants.pdf, p.1",
           "Reader Merchants.pdf, p.3",
@@ -427,13 +427,13 @@
     ],
     "p007": [
       {
-        "sent": "95e6ede4835d8a1b0b656b6e886559b9d8bdac0ed4d3768001105b2819f99624",
+        "sent": "932202d092c9a3aaee16cd225598fa0f04ca905b69fa25ba5d5081f4c921031c",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.4",
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.1",
           "Lecture 03 Reservoirs.pdf, p.2",
-          "Basin Survey 2019.pdf, p.1"
+          "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
           "Most sediment enters the Kell Reservoir from the Tamsk Creek tributary. [S1]",
@@ -443,7 +443,7 @@
     ],
     "p008": [
       {
-        "sent": "0253a4a2515fdc66e944d9fce7123aea82868dd6e4d7487d6364a580ea6cb067",
+        "sent": "bf195341c534630a462a5890e4de508da64f3dde2bfa155550885d1689f98814",
         "sources": [
           "Lecture 09 Decline.pdf, p.4",
           "Lecture 02 Founding.pdf, p.4",
@@ -460,7 +460,7 @@
     ],
     "p009": [
       {
-        "sent": "41ab15ac13e8fcfd7a3d3cb3620cce896565de5cc25a7272288360f1936b5953",
+        "sent": "f33612a42b51f4d159c19c8c42b7ef458064bb2612463da9d1119ac3ac99c25d",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.4",
@@ -476,7 +476,7 @@
     ],
     "p010": [
       {
-        "sent": "abdda951b04a19e6219ff2254952a8ecdb6c2f8bc33deddb74d8e08c77a4f569",
+        "sent": "b2c9e7640f40f3537041214d27b060b485a5b08c60bdaf9fd8b4cfbb12d8f5f7",
         "sources": [
           "Lecture 05 Goods.pdf, p.1",
           "Reader Merchants.pdf, p.1",
@@ -491,30 +491,30 @@
     ],
     "r001": [
       {
-        "sent": "f2804b2f583eb18fa1b2c3af65d10de15dab99633b031925f9239dd75b57018d",
+        "sent": "5492e8e9e61cf7d0db416dc423be273f8a2c7a5ae368139991cee2a3d5f4e8ec",
         "sources": [
-          "Lecture 07 Groundwater.pdf, p.3",
           "Lecture 11 Snowmelt.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.1",
           "Lecture 07 Groundwater.pdf, p.4",
-          "Lecture 03 Reservoirs.pdf, p.2",
-          "Lecture 11 Snowmelt.pdf, p.1"
+          "Lecture 03 Reservoirs.pdf, p.2"
         ],
         "reply": [
-          "Lecture 7: Wells and pumping tests A pumping test runs a well at a steady rate and records how the water level falls and then recovers. [S1]",
-          "A reservoir operator who expects a large melt will lower the water level in advance to make room for it; one who expects a small melt will hold back every drop. [S2]",
+          "A reservoir operator who expects a large melt will lower the water level in advance to make room for it; one who expects a small melt will hold back every drop. [S1]",
+          "Lecture 7: Wells and pumping tests A pumping test runs a well at a steady rate and records how the water level falls and then recovers. [S2]",
           "COVERAGE: complete"
         ]
       }
     ],
     "r002": [
       {
-        "sent": "d2d3fef4586ae00dd8506c05d6b8d70b01b9f8c239c2cda95f89a569ec3298a4",
+        "sent": "1d9fad8b68212b24b08aaa632aa9cc8cb4194cbfcf15c75b2081103f8a76f8b7",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.1",
           "Basin Survey 2019.pdf, p.4",
           "Lecture 11 Snowmelt.pdf, p.2",
-          "HYD210 Syllabus.pdf, p.2"
+          "Reader Floods.pdf, p.2"
         ],
         "reply": [
           "COVERAGE: gaps: Who discovered the law that describes groundwater flow through sand?"
@@ -523,13 +523,13 @@
     ],
     "r003": [
       {
-        "sent": "649eaf940ce370b2f7310703fc3029f5d5854fbeb74463109b6c625eb934d2b5",
+        "sent": "ede6d5273d0d52fed9cc75fb2a55ec3b52723ca84ad42ba1f3b5e21640357ab6",
         "sources": [
           "Lecture 11 Snowmelt.pdf, p.1",
           "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.4",
           "Lecture 07 Groundwater.pdf, p.1",
-          "Lecture 11 Snowmelt.pdf, p.2"
+          "HYD210 Syllabus.pdf, p.4"
         ],
         "reply": [
           "COVERAGE: gaps: What is the chemical formula of water?"
@@ -538,7 +538,7 @@
     ],
     "r004": [
       {
-        "sent": "dd6c829994f0e7b9f34f8d3fc68258e0148bd2b7e3aefb129e37da8bbc59119f",
+        "sent": "ac0ff386f7640d5dcced79c0bd8694788552402d77e562a5b190738eafd80b71",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.1",
           "Basin Survey 2019.pdf, p.3",
@@ -553,7 +553,7 @@
     ],
     "r005": [
       {
-        "sent": "b78ef577138fd360be57e71471fb0e5940dcf14a7a673f07b6af8645f9d3afa3",
+        "sent": "d035a0336290f9c781b4a24fe772b85817f9aeb11b5c7df155f8b993fae66d30",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.3",
           "HYD210 Syllabus.pdf, p.3",
@@ -568,7 +568,7 @@
     ],
     "r006": [
       {
-        "sent": "100e947ce297f32151112e6b7d39221a7792b75f49f24e5fb12fd439d4427b03",
+        "sent": "c3d980311f06e734e299773163475111a0fa2c268adc139e31e6f592932c1a52",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.1",
@@ -583,7 +583,7 @@
     ],
     "r007": [
       {
-        "sent": "fc89d92a117dead0dd68062fccdb099ca951b35ee9249735cb7b39408587b2b1",
+        "sent": "45536f86920c72501210b2f4d03b90a0895477ed3b80606a09b412f15fff65a2",
         "sources": [
           "Basin Survey 2019.pdf, p.4",
           "Lecture 11 Snowmelt.pdf, p.1",
@@ -598,7 +598,7 @@
     ],
     "r008": [
       {
-        "sent": "15739ba551b89d6c061388b2f7b1d43ff43ee45b5f3453119ab07502a6125393",
+        "sent": "281356cf363f0d10146328184ba88305e62f9276dfaee0ef62a7c0d06a25a54d",
         "sources": [
           "Reader Floods.pdf, p.1",
           "Reader Floods.pdf, p.3",
@@ -615,7 +615,7 @@
     ],
     "r009": [
       {
-        "sent": "1725fcfb48a218184ec4b8e6d29285d2cbb1b82f96a6c33c0045beafec843e09",
+        "sent": "321f20895887b425e73797a167ba3164b0a51615cd12c7784de04e2f45847967",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.4",
           "Lecture 03 Reservoirs.pdf, p.3",
@@ -631,7 +631,7 @@
     ],
     "r010": [
       {
-        "sent": "9eb242b40ae603e846471cd486bfa8e17615c712816c18ac1e4135c81f0a238a",
+        "sent": "079c91408490a55b72d8ff2bf9b081ad44205a26e27b54eaa065f1a714385992",
         "sources": [
           "Reader Floods.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.1",
@@ -648,7 +648,7 @@
     ],
     "r011": [
       {
-        "sent": "b538cf0f61cba110fe955461580f4785e0e3b3015f1da0eb312351959eb5405b",
+        "sent": "736c13feab7c604018cea2fb003fa49028c6b0d78a1b7159a40a532a40a7b157",
         "sources": [
           "Lecture 11 Snowmelt.pdf, p.1",
           "Reader Floods.pdf, p.2",
@@ -663,7 +663,7 @@
     ],
     "r012": [
       {
-        "sent": "61f706f0863b16224c0f730c3655cb7767723288fb7def8a77f6ccd7a7bc58c9",
+        "sent": "ab4f0b678ee0a4f6fd80e8f0e309aaf456aee57933ef00ab8eac5c5fcddda4d1",
         "sources": [
           "Lecture 11 Snowmelt.pdf, p.1",
           "Lecture 03 Reservoirs.pdf, p.3",
@@ -678,7 +678,7 @@
     ],
     "r013": [
       {
-        "sent": "b80e2feee253dc384446a792b07724a91cac92122c3dbcb8bbdd982d817f8c82",
+        "sent": "e3446675b4ed4149a3fb1cbcecc6f8c6fb2244b56954ca4ce93e84c2a7c0a7ac",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.1",
@@ -693,7 +693,7 @@
     ],
     "r014": [
       {
-        "sent": "fd3e6bf7f90bd72784f496851972ed7f0d1177679e20a03a59782f662091c6c4",
+        "sent": "2100218b8d6148ff175f883969e4da0cb26409740c2ebab9b4e563a2459b3c0b",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.4",
           "Lecture 03 Reservoirs.pdf, p.2",
@@ -708,7 +708,7 @@
     ],
     "r015": [
       {
-        "sent": "7d35c18a1f0fbbd9e04980a04650c3755e8b0227382afea8cb68f0cbb3a4175b",
+        "sent": "f0b267fa577820263b7c18c07c7f2c5bc93e573e78bc775ef43092b8bcb289c6",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.2",
@@ -724,7 +724,7 @@
     ],
     "r016": [
       {
-        "sent": "185b0832c436348c9b694908155f48e48b2a5097ecafe2e57da78a3c13ae113b",
+        "sent": "e701646faeed37d2bf5e69caf277405b06b721f294a2143a6036a8919003ae67",
         "sources": [
           "HIS140 Syllabus.pdf, p.4",
           "Lecture 02 Founding.pdf, p.2",
@@ -739,7 +739,7 @@
     ],
     "r017": [
       {
-        "sent": "fa3897065c467542086a348b0438675cbef21121e0553f5cbadff92fd2a5b800",
+        "sent": "8a895b216dbff6408bab155af303ef1f54767d50aab9cc8eb635cfa408871e6a",
         "sources": [
           "Lecture 09 Decline.pdf, p.4",
           "Lecture 02 Founding.pdf, p.1",
@@ -756,7 +756,7 @@
     ],
     "r018": [
       {
-        "sent": "4159edecc12a9e3583ac609c9d21b37837b94da5b75b2aab850fdd8127ba752a",
+        "sent": "6c03f49b22591c780429a888d4b350dac7f167d0c03551ee0c80d5c6a69f5351",
         "sources": [
           "Lecture 02 Founding.pdf, p.2",
           "Lecture 05 Goods.pdf, p.2",
@@ -773,13 +773,13 @@
     ],
     "r019": [
       {
-        "sent": "b8692fdca7d348b60bd7c2a9a04e3d4e5951b62bb28cbf09f8d6bc446834d025",
+        "sent": "66163a4a05d71b7b8cdc28e44f5ac21f0541d408ef60fbb78c316f8b69cb0ea4",
         "sources": [
           "Lecture 09 Decline.pdf, p.3",
           "Reader Harbour Book.pdf, p.1",
           "Lecture 05 Goods.pdf, p.4",
-          "Reader Merchants.pdf, p.1",
-          "Lecture 09 Decline.pdf, p.1"
+          "Lecture 09 Decline.pdf, p.1",
+          "Reader Merchants.pdf, p.1"
         ],
         "reply": [
           "Without its deep harbour the League lost the trade route that paid for its fleet. [S1]",
@@ -789,7 +789,7 @@
     ],
     "r020": [
       {
-        "sent": "f260723328ca6b7a7ce156df7c9f9559ee743666a7c9d684b02fcf8fcce6b36c",
+        "sent": "7f37d515508f63c5c5af83e1c2be8fcb8a4211a803bf5c2829dcfb28aa6ce637",
         "sources": [
           "Lecture 02 Founding.pdf, p.1",
           "Lecture 09 Decline.pdf, p.1",
@@ -805,7 +805,7 @@
     ],
     "r021": [
       {
-        "sent": "702102722dcac70af78db34d57768d420950e378d5d6889776149100017780f4",
+        "sent": "6024db4b0929036902a67a3469e2f3d5a970b8efba67d0e34e609d876607b485",
         "sources": [
           "HIS140 Syllabus.pdf, p.3",
           "Lecture 09 Decline.pdf, p.4",
@@ -820,7 +820,7 @@
     ],
     "r022": [
       {
-        "sent": "2d7fbc40e94c2855f1e6825dcf2afaba1c62e7269136380e9673cc994f4c32d1",
+        "sent": "59d36f0de2cf273e4e9db5d4a2d178cf5f3def3dba2c3a751f4ac5701bce1efe",
         "sources": [
           "HIS140 Syllabus.pdf, p.4",
           "HIS140 Syllabus.pdf, p.2",
@@ -835,7 +835,7 @@
     ],
     "r023": [
       {
-        "sent": "211e509e285c2e875db1579d1a7dae4d8b9d8c874e39ea91c11492b8b00dd80a",
+        "sent": "21d53a68e9740158c9e43096d564cb883abe3066ba1aa60e47c74ff85137e00d",
         "sources": [
           "Reader Merchants.pdf, p.3",
           "Reader Harbour Book.pdf, p.1",
@@ -850,7 +850,7 @@
     ],
     "r024": [
       {
-        "sent": "320f6875fa8a614147aea1b48dceb944cb5da7438cd0105bcb5e991f71af6425",
+        "sent": "0dd2c0a194665acc75de3ef424a91faccfc138dd34c06c8e2dae15ea5650d472",
         "sources": [
           "Lecture 05 Goods.pdf, p.4",
           "HIS140 Syllabus.pdf, p.2",
@@ -865,7 +865,7 @@
     ],
     "r025": [
       {
-        "sent": "40facb5023750026011203576f1407d625307fec523394ac8d8f60e3cc616857",
+        "sent": "db9f8391636543fc3152400deec20f5072f424a4632890984afeba428a165bf7",
         "sources": [
           "Lecture 02 Founding.pdf, p.1",
           "Reader Merchants.pdf, p.3",
@@ -881,7 +881,7 @@
     ],
     "r026": [
       {
-        "sent": "181102e23f9324425818fad19c4c63caa3b224fba17075d2e7a1d8a6fcdbf343",
+        "sent": "23e102d948a43926cf7b333c541038cafa4d8958a73f55af55f32ca3b1ac99fa",
         "sources": [
           "Lecture 02 Founding.pdf, p.2",
           "Lecture 02 Founding.pdf, p.4",
@@ -898,7 +898,7 @@
     ],
     "r027": [
       {
-        "sent": "7e240370212a5cbc63121c74605059bbb5cdefff7738736924bd5bbba73d0156",
+        "sent": "2f9e7c09e49c5d390ba87857954208951d82bc0c982245a41735de6de4f9b840",
         "sources": [
           "HIS140 Syllabus.pdf, p.1",
           "HIS140 Syllabus.pdf, p.2",
@@ -913,13 +913,13 @@
     ],
     "r028": [
       {
-        "sent": "268a0fe551f54d2985e906bfe43691abb05b385e4efe94d3341dbc9c3c2a2523",
+        "sent": "c8b3e5cc995bf96b732fbbef010612997838f671368cd107ce571237738b14a7",
         "sources": [
           "Lecture 05 Goods.pdf, p.4",
           "Reader Merchants.pdf, p.3",
           "Reader Merchants.pdf, p.2",
-          "Reader Harbour Book.pdf, p.1",
-          "Lecture 05 Goods.pdf, p.3"
+          "Lecture 05 Goods.pdf, p.3",
+          "Lecture 02 Founding.pdf, p.1"
         ],
         "reply": [
           "COVERAGE: gaps: Who invented the printing press?"
@@ -928,7 +928,7 @@
     ],
     "r029": [
       {
-        "sent": "ae360bb78402bc12e93d759d9637aa7b4ce180c37331b11b6664ecce363cdc65",
+        "sent": "dfc14271ca15387638846a642524538dbcfc63aff2b7d7b54eae1a105892aad3",
         "sources": [
           "Lecture 09 Decline.pdf, p.2",
           "Lecture 05 Goods.pdf, p.1",
@@ -944,7 +944,7 @@
     ],
     "r030": [
       {
-        "sent": "78c48d38a6164c5e96037085df9b0bcf67d802630dffb933b21b68194bb259af",
+        "sent": "49060f46486f9c4a6eb3d1b7a86d6a0363e569f9c7bfd4d7dfb6942c6ba4951a",
         "sources": [
           "Lecture 05 Goods.pdf, p.1",
           "Reader Merchants.pdf, p.1",
@@ -959,7 +959,7 @@
     ],
     "r031": [
       {
-        "sent": "fc584c81b25ee2a860c8165eaecfc1fa95e6f7614180a250c2f1a95a2aa922bf",
+        "sent": "5096a07d09e0a2b3f49383ddbfa7e7307100db81c419079f59baf3427ad299ee",
         "sources": [
           "Reader Harbour Book.pdf, p.1",
           "Lecture 09 Decline.pdf, p.3",
@@ -976,7 +976,7 @@
     ],
     "s001": [
       {
-        "sent": "b53b29af58d28073c21266e27b52c07e9892a013994a7dd91bbaf2d26474a407",
+        "sent": "9cc1053c9c23857a14bc1b87554c5316b5dd17626bc2016e3e74362c1d2b2fbd",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.4",
@@ -991,7 +991,7 @@
     ],
     "s002": [
       {
-        "sent": "5f7fb1fdec9ae9660af6cb034d152e61176c510753fe4b8ef61a079fee499fe2",
+        "sent": "49ec1ac6ea485282dfa9ebb29c59ea797f49fa4852696a25dd05cdaeae3d7528",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.2",
@@ -1007,7 +1007,7 @@
     ],
     "s003": [
       {
-        "sent": "381d486aef38f583c1b108959d5187cf3bf4e5333a8338b50934c45ff4e0336c",
+        "sent": "67df8687abc22d5bb2b528699d9c97c2c8241e0fe276bde0583e5dc52fef9267",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.1",
@@ -1023,7 +1023,7 @@
     ],
     "s004": [
       {
-        "sent": "8ac7d9f533a2ed7dbf1476c3936d214a83752ef97ad1028b4300609cd5057bd2",
+        "sent": "5c14733f98a8972e9c40fedced9d1d55128146260f48b6a34c85ed07837318be",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.3",
@@ -1040,7 +1040,7 @@
     ],
     "s005": [
       {
-        "sent": "422aec09b0d37fcd85c6739fea15ae007c6e9640b34c7fbcba6901024ede2064",
+        "sent": "e231f4fcbdeac1e5831f57511c14d3add6684f4dbe7d9e247661a27536866c9a",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
@@ -1056,7 +1056,7 @@
     ],
     "s006": [
       {
-        "sent": "11a991a7717f08631f06e5c5b4148a44995a3637984bc5bd8de5d41e5f7a73be",
+        "sent": "4e82e521d623933d422629da1fd0ef0b354886e446eb3cbab39949e067b9e94c",
         "sources": [
           "HYD210 Syllabus.pdf, p.4",
           "HYD210 Syllabus.pdf, p.1",
@@ -1071,7 +1071,7 @@
     ],
     "s007": [
       {
-        "sent": "e28ef2dab218bf0c5741bf3d690b2941482018b37d941d5615c090f8231e17cd",
+        "sent": "dcb4c3d5566dfb143377e8dd567ec9b12fec6bf7c918c31fd8442753f256353d",
         "sources": [
           "HYD210 Syllabus.pdf, p.4",
           "Lecture 11 Snowmelt.pdf, p.1",
@@ -1087,7 +1087,7 @@
     ],
     "s008": [
       {
-        "sent": "fe3e56c28b7187f5318087590e7b378bee69d537dbb4a0f4bfba76e46b7f8d74",
+        "sent": "60a7717ff0613946df93b87e0a62236d13a339aa119f8288dcec7a9be97c511c",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.1",
@@ -1104,7 +1104,7 @@
     ],
     "s009": [
       {
-        "sent": "d60fe2a6405b3dda26370f92c82501d020542a01daa046389b6e408557429171",
+        "sent": "957965add2e078abbf3289f73887ec8cae42a435d36e2ecbd7fca46625589c49",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.1",
           "Basin Survey 2019.pdf, p.3",
@@ -1121,7 +1121,7 @@
     ],
     "s010": [
       {
-        "sent": "255ddf40341326883db86b838461fe6687bb50d0c387c782c831e6925aede609",
+        "sent": "41f71dea42132723fed78b0bdd54fb56dcf0e0df584ed553b3c05405e33ba57f",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.2",
           "Basin Survey 2019.pdf, p.3",
@@ -1137,7 +1137,7 @@
     ],
     "s011": [
       {
-        "sent": "490c140e0714882c3cd9a0fc212b028f306dffd0cb1ce84a5a3a3b2947a8bb2a",
+        "sent": "38957931a1a19f4128b93fe3c7eeea40504d34685af457ac2d9a6088121ac759",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.1",
           "Lecture 07 Groundwater.pdf, p.2",
@@ -1154,7 +1154,7 @@
     ],
     "s012": [
       {
-        "sent": "928291ead1918715d25d5c03629829a4157eefdd0b8e91bdf423f0089dd30b12",
+        "sent": "735f6a2de3c7e69fe3e36026d32efbfc643b580489e6301fd40c154957be2c49",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.1",
           "Lecture 07 Groundwater.pdf, p.4",
@@ -1171,7 +1171,7 @@
     ],
     "s013": [
       {
-        "sent": "fbe5bb4ae6eb79815320cba6ef1a320323b59e4e38e796f5bed81a4718f659de",
+        "sent": "33186fbcfa0925bd9ab9dd8af9e1822064324b703610ec03158e79b493345342",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.1",
@@ -1188,7 +1188,7 @@
     ],
     "s014": [
       {
-        "sent": "c3b9d485ef467b69d53c43a1105c3dff21f445b6fe789c789aac24fed449023f",
+        "sent": "eeb5509cb1b33c78171b24c531f1e6386ad952d9c981d3d4054f3183d85e91e0",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.1",
@@ -1204,13 +1204,13 @@
     ],
     "s015": [
       {
-        "sent": "03426e61b978420a3448bd2a3ed2e423fae3810ca6c4c3b261f5c24db342b7cf",
+        "sent": "97b03192f699848f49c68954135e210949bbcc6fdaf1846a7a4ce56ba77f0860",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.3",
           "Lecture 11 Snowmelt.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.4",
           "Reader Floods.pdf, p.1",
-          "Reader Floods.pdf, p.3"
+          "Lecture 03 Reservoirs.pdf, p.2"
         ],
         "reply": [
           "Lecture 7: Wells and pumping tests A pumping test runs a well at a steady rate and records how the water level falls and then recovers. [S1]",
@@ -1221,7 +1221,7 @@
     ],
     "s016": [
       {
-        "sent": "0d684b27b13be8127b47c7860ccd0a9cfc65d77e242835a79e949c8059e54270",
+        "sent": "db726359eab1906ea87788a17f35e62949160c523915a141a23e5371f9070018",
         "sources": [
           "Basin Survey 2019.pdf, p.1",
           "Basin Survey 2019.pdf, p.3",
@@ -1238,7 +1238,7 @@
     ],
     "s017": [
       {
-        "sent": "a10056560af06872b63fe99e6c77d73468aaeaf5d4ab8f6dc1546ebfa87c8ba0",
+        "sent": "8602b82f670ad636bb8c20a6f065c6de9e6bb7b4f285ba5c524ad4d4a67476b0",
         "sources": [
           "Basin Survey 2019.pdf, p.1",
           "Basin Survey 2019.pdf, p.3",
@@ -1255,7 +1255,7 @@
     ],
     "s018": [
       {
-        "sent": "f0198e254c6408fd6a5d0792c14e617c8f6eee0e8a6a0a6ad8dde983407a06f5",
+        "sent": "1f7b39d704af2c84c97167cf8307b1128b7e5e24e2e2cc56ffe77423a2e5fdb6",
         "sources": [
           "Basin Survey 2019.pdf, p.2",
           "Lecture 11 Snowmelt.pdf, p.2",
@@ -1272,7 +1272,7 @@
     ],
     "s019": [
       {
-        "sent": "8167c1218dd5c1b2d06099f0e6b5f6a82775c4a728f673653ca78be727b877ef",
+        "sent": "484c56eb59a0d458a282c3edf9821eb38265ec680021d0cfaca6fe4eef27237f",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.2",
@@ -1288,13 +1288,13 @@
     ],
     "s020": [
       {
-        "sent": "4cb1b3b4dff22dc6d538164941389be72e232a066505b502cb5dc0b105122d99",
+        "sent": "882d236e0f8f1a803d7fe693ed78b1ba6d06d6b8ee8353cc414442c8566202ca",
         "sources": [
           "Basin Survey 2019.pdf, p.4",
           "Lecture 11 Snowmelt.pdf, p.2",
-          "Lecture 07 Groundwater.pdf, p.3",
           "Lecture 11 Snowmelt.pdf, p.1",
-          "Lecture 03 Reservoirs.pdf, p.2"
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Reader Floods.pdf, p.1"
         ],
         "reply": [
           "Gauge station V-3 recorded a peak flow of 640 cubic metres per second. [S1]",
@@ -1305,7 +1305,7 @@
     ],
     "s021": [
       {
-        "sent": "7d3d030278d837d84b087bfcca612b56c07d7714f74439d627850ea884002ec7",
+        "sent": "f1e278f28810894554796e72764acc406455ed440d8303d77b46562d0bb14e38",
         "sources": [
           "Reader Floods.pdf, p.1",
           "Reader Floods.pdf, p.3",
@@ -1322,7 +1322,7 @@
     ],
     "s022": [
       {
-        "sent": "995c87a275014f13a9a4e58cde5ced60adefa156efc6e16bdfaed3fd8cb40172",
+        "sent": "8b1cf987df87965cc725b429b363813e380ce4eece32be84c4eb8e335b14f815",
         "sources": [
           "Reader Floods.pdf, p.3",
           "Reader Floods.pdf, p.1",
@@ -1338,7 +1338,7 @@
     ],
     "s023": [
       {
-        "sent": "b8af4f6ab7a1d5ade89eb4cafddb89c4dbf29068788220437116b14c4a07ba01",
+        "sent": "7719de67e9217f681e8ff3243e508105cf1682b2ebc831e921c7fced0a13e58a",
         "sources": [
           "HIS140 Syllabus.pdf, p.1",
           "HIS140 Syllabus.pdf, p.2",
@@ -1354,7 +1354,7 @@
     ],
     "s024": [
       {
-        "sent": "0e09bc5e02e59b5dbafe3196ff526ba555d1cb9271ba48d7ec4591b21a2764a0",
+        "sent": "8ffb32dcf52083d42a0d7d17f2bd5ca375877944ccea66d1d79ea8df6b754bf9",
         "sources": [
           "HIS140 Syllabus.pdf, p.2",
           "HIS140 Syllabus.pdf, p.1",
@@ -1370,7 +1370,7 @@
     ],
     "s025": [
       {
-        "sent": "675b6c3ce2ce984c11f0a1e0a366c8bd0d81ef98a99cca9d21cb32299b434ee0",
+        "sent": "37ff018fb44e7f722b488a4b5cdf4e0e2ba144e2dc1d13de08d1d70788469612",
         "sources": [
           "HIS140 Syllabus.pdf, p.3",
           "HIS140 Syllabus.pdf, p.1",
@@ -1385,7 +1385,7 @@
     ],
     "s026": [
       {
-        "sent": "416c46d62cc9065c1eff779e7b28081d9a1d1f40e7e5dc161dd77b36ce356bd8",
+        "sent": "8442acf629fffe45e2f6fcbbdb577de9ffe9194e6c5f187c1faf4085e8d46e6e",
         "sources": [
           "HIS140 Syllabus.pdf, p.3",
           "HIS140 Syllabus.pdf, p.1",
@@ -1402,7 +1402,7 @@
     ],
     "s027": [
       {
-        "sent": "e15b18ce11f93ae7fe8a9ac223852e4e3c4e87cfa02303e78450588a82721a8a",
+        "sent": "fbb3e8726ff06624523be32d9bb1ca12317f76409041201b0fea8659016a29e1",
         "sources": [
           "HIS140 Syllabus.pdf, p.4",
           "Lecture 09 Decline.pdf, p.3",
@@ -1418,7 +1418,7 @@
     ],
     "s028": [
       {
-        "sent": "23af43fa0a9291a643d0398deba3cf2ef0c01559cba88f893f288e6e41acc8aa",
+        "sent": "1c888c508ab3bbbb9ad2068664dcaf1d93030ab9a075948cc91047126120ecfd",
         "sources": [
           "HIS140 Syllabus.pdf, p.1",
           "HIS140 Syllabus.pdf, p.4",
@@ -1433,7 +1433,7 @@
     ],
     "s029": [
       {
-        "sent": "209899727e4e7030327d201ec616ba2d70980d9c2aba1893d6aaf0cce2e9f093",
+        "sent": "c900ff090264753d8f077b14107a62072aa473a32df519bb10a5220e865e32cf",
         "sources": [
           "Lecture 02 Founding.pdf, p.1",
           "Lecture 02 Founding.pdf, p.2",
@@ -1450,7 +1450,7 @@
     ],
     "s030": [
       {
-        "sent": "2c78c9aee0344f6adba32c7a0316f2b6ae1db946265e0c90b5e8c77911706d33",
+        "sent": "38b4cde351ddffb24118b9457dbf8ef51f936a550bb5bf42cebcac8e82f0362d",
         "sources": [
           "Lecture 02 Founding.pdf, p.2",
           "Lecture 02 Founding.pdf, p.1",
@@ -1467,7 +1467,7 @@
     ],
     "s031": [
       {
-        "sent": "a9621e755c9ed392728a8d1f47639e8b421f548bb64a74b6a159053965118678",
+        "sent": "9915c5125ca8b1310a2e80a45ac6c2a780fc404d8fe117aa467b9fcfc0f147a2",
         "sources": [
           "Lecture 02 Founding.pdf, p.3",
           "Lecture 02 Founding.pdf, p.4",
@@ -1483,7 +1483,7 @@
     ],
     "s032": [
       {
-        "sent": "b531c163a8971f03145df072056506386331f8db643607147456ebf7e4475feb",
+        "sent": "0275dbaca40fe3b6905bf23c8af5e73958d8ed2f2ac20d79481a180c1f765299",
         "sources": [
           "Lecture 02 Founding.pdf, p.3",
           "Lecture 02 Founding.pdf, p.1",
@@ -1500,7 +1500,7 @@
     ],
     "s033": [
       {
-        "sent": "d4a1c0966beabc57a9b52752552aed0514d5f789096ccb6df982a2b999353b49",
+        "sent": "9d83f5120f7ebd7c7f01bae0e19b4f3cd98125217718d59148312022208ae067",
         "sources": [
           "Lecture 09 Decline.pdf, p.4",
           "Lecture 02 Founding.pdf, p.4",
@@ -1517,7 +1517,7 @@
     ],
     "s034": [
       {
-        "sent": "99ffd91a4161d46501d0fec703ed81fc806630acfca1befd92ef96b28aac79b6",
+        "sent": "a1319efa88a1ec4b49f9e1818597c37b3cc659e8b57b27f3c56b341d223c6283",
         "sources": [
           "Lecture 02 Founding.pdf, p.4",
           "Lecture 09 Decline.pdf, p.4",
@@ -1533,7 +1533,7 @@
     ],
     "s035": [
       {
-        "sent": "b36f23e3aaee28abf9e26896953c90186e24dce96bae98cfe4437d6fbfacea30",
+        "sent": "5cd14dc11a066961e9dec870ff5ae6165694420a3f5ccb818bca13758d8fbc30",
         "sources": [
           "Lecture 05 Goods.pdf, p.1",
           "Lecture 09 Decline.pdf, p.1",
@@ -1549,7 +1549,7 @@
     ],
     "s036": [
       {
-        "sent": "d9259851e889cf1d3cfb6056a4d4aa15b57727124d02dfe61c4b6a0309ce3e3d",
+        "sent": "11272ff4171606e98b22380e5fb9deac7acb6dd2a291537eeacf494c8e85be2f",
         "sources": [
           "Lecture 05 Goods.pdf, p.2",
           "Lecture 02 Founding.pdf, p.1",
@@ -1566,7 +1566,7 @@
     ],
     "s037": [
       {
-        "sent": "95322b4fe8e715fa02dcb45ef352b27f358f411b2e6156c581d624ff588adcce",
+        "sent": "27e9884c7a9df9706ae09a055546a2ee95a8cc1cb5d22595862627718934a847",
         "sources": [
           "Lecture 09 Decline.pdf, p.1",
           "Lecture 09 Decline.pdf, p.4",
@@ -1583,13 +1583,13 @@
     ],
     "s038": [
       {
-        "sent": "51f35816c8bbc5d81279739a4cb02a017ff2551cba2a9a9734e401a14eb8f48a",
+        "sent": "fffbbf2873a207795800d0b15a928b1fd8f9e86e8b901ae8f0380f6e0b6af09c",
         "sources": [
           "Lecture 09 Decline.pdf, p.1",
           "Lecture 05 Goods.pdf, p.1",
           "Reader Merchants.pdf, p.1",
           "Lecture 02 Founding.pdf, p.1",
-          "Lecture 02 Founding.pdf, p.4"
+          "Lecture 09 Decline.pdf, p.3"
         ],
         "reply": [
           "Rival merchants from the southern port of Calver took over the amberwool trade. [S1]",
@@ -1600,7 +1600,7 @@
     ],
     "s039": [
       {
-        "sent": "3e7c29524f9fe4db18eebb3cb97dc982fede6fc366a47779815fb5c64b778982",
+        "sent": "944d923fe780cd3d4e2f524b5a32980f8f5c977346378eed4b674d88f9800943",
         "sources": [
           "Lecture 09 Decline.pdf, p.3",
           "Reader Harbour Book.pdf, p.1",
@@ -1617,7 +1617,7 @@
     ],
     "s040": [
       {
-        "sent": "01dbcf9aa6a2ac73b1cd142bce0b0c697bfc5bce5da174a321432b02977db72b",
+        "sent": "cf3e7f598d3e8c1f2b24893d84886c7ffe0e8709d96606970b6531c30e2bcb27",
         "sources": [
           "Lecture 02 Founding.pdf, p.4",
           "Lecture 09 Decline.pdf, p.4",
@@ -1634,7 +1634,7 @@
     ],
     "s041": [
       {
-        "sent": "fda07e3f72bdad7aeb05dd8c711f1b6e0faf67f2e94b2ec784601d6920054720",
+        "sent": "9d59ae42b37703e53113126b21501a22abbacbeeb01ee34316e4b559f9363e1a",
         "sources": [
           "Lecture 11 Snowmelt.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.2",
@@ -1651,7 +1651,7 @@
     ],
     "s042": [
       {
-        "sent": "78357f9ad99642db85088811c85117555e5f9a0b6c4fc44bd2130b7a7d46f7fd",
+        "sent": "28a29b856c9f6104b656c6234aeafc8e9579c3f315f6e15d986b4db3573cecc7",
         "sources": [
           "Lecture 11 Snowmelt.pdf, p.2",
           "Lecture 11 Snowmelt.pdf, p.1",

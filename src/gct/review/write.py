@@ -48,6 +48,13 @@ def squeezed(text: str) -> str:
     return " ".join(comparable(text).split()).casefold()
 
 
+def copied(raw: str, line: re.Match[str], passage: str) -> str:
+    whole = " ".join(raw[line.start("text") :].split())
+    if squeezed(whole) in squeezed(passage):
+        return whole
+    return " ".join(line.group("text").split())
+
+
 def messages(passage: str) -> list[Message]:
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -62,7 +69,8 @@ def judged(raw: str, passage: str) -> Written | Unwritten:
     names = [each.group("name") for each in found]
     if names != ["QUESTION", "ANSWER"]:
         return Unwritten("the reply was not one QUESTION line and one ANSWER line")
-    question, reference = (" ".join(each.group("text").split()) for each in found)
+    question = " ".join(found[0].group("text").split())
+    reference = copied(raw, found[1], passage)
     if not question or len(question) > MAX_QUESTION_CHARS:
         return Unwritten("the question was empty or too long")
     if not reference or len(reference.split()) > MAX_REFERENCE_WORDS:

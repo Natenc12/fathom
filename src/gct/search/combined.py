@@ -76,30 +76,41 @@ def find(
         )
     by_words = keyword.rank(passages, question)
     if embedder is None:
-        return Found(_one_per_page(passages, by_words, k), notice)
+        return Found(_chunks(passages, _one_per_page(passages, by_words, k)), notice)
     try:
         by_meaning = meaning.rank(passages, question, embedder)
     except model.ModelError:
         notice = keyword_only_notice("the search model did not run")
-        return Found(_one_per_page(passages, by_words, k), notice)
+        return Found(_chunks(passages, _one_per_page(passages, by_words, k)), notice)
 
     fused: dict[int, float] = {}
     for ranking in (by_words, by_meaning):
         for place, (index, _) in enumerate(ranking, start=1):
             fused[index] = fused.get(index, 0.0) + 1.0 / (FUSION_CONSTANT + place)
     best = sorted(fused, key=lambda index: (-fused[index], index))
-    return Found(_one_per_page(passages, [(index, fused[index]) for index in best], k))
+    chosen = _one_per_page(passages, [(index, fused[index]) for index in best], k)
+    if by_meaning:
+        closest = by_meaning[0][0]
+        if passages[closest].place not in {passages[index].place for index, _ in chosen}:
+            chosen[-1] = (closest, fused[closest])
+    return Found(_chunks(passages, chosen))
 
 
 def _one_per_page(
     passages: Sequence[ClassPassage], ranking: Sequence[tuple[int, float]], k: int
-) -> list[RetrievedChunk]:
+) -> list[tuple[int, float]]:
     places: set[tuple[str, int, bool]] = set()
-    chosen: list[RetrievedChunk] = []
+    chosen: list[tuple[int, float]] = []
     for index, score in ranking:
         if len(chosen) == k:
             break
         if passages[index].place not in places:
             places.add(passages[index].place)
-            chosen.append(passages[index].chunk(score))
+            chosen.append((index, score))
     return chosen
+
+
+def _chunks(
+    passages: Sequence[ClassPassage], chosen: Sequence[tuple[int, float]]
+) -> list[RetrievedChunk]:
+    return [passages[index].chunk(score) for index, score in chosen]

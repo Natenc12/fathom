@@ -27,7 +27,8 @@ REPOSITORY = "sentence-transformers/all-MiniLM-L6-v2"
 REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 NAME = f"all-MiniLM-L6-v2@{REVISION[:12]}"
 DIMENSIONS = 384
-MAX_TOKENS = 256
+MAX_TOKENS = 512
+EARLIER_MAX_TOKENS = 256
 
 
 @dataclass(frozen=True)
@@ -247,6 +248,9 @@ class Embedder:
         except Exception as exc:
             raise ModelRunError(f"The search model did not run: {exc}") from exc
         return result
+
+    def was_cut_short(self, text: str) -> bool:
+        return len(self._tokenizer.encode(comparable(text)).ids) > EARLIER_MAX_TOKENS
 
     def _embed_one(self, text: str) -> npt.NDArray[np.float32]:
         encoding = self._tokenizer.encode(comparable(text))

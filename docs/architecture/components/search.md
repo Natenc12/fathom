@@ -7,7 +7,7 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 Given a question and a class, finds the passages most likely to answer it. It ranks the class's
 passages two ways, by the words in the question and by meaning, then combines the two rankings and
 keeps the best few, at most one per page, where a slide's speaker notes count as a place of their
-own. It always searches one class only.
+own. The page that fits best by meaning is always one of them. It always searches one class only.
 
 ## How it connects
 
@@ -30,6 +30,21 @@ own. It always searches one class only.
   from each page is kept, so one dense page cannot fill every slot. A slide's own text and its
   speaker notes count as two places, so both can reach the Grounder, as they could when they shared
   a passage. Keyword search still judges how rare a word is by the pages that hold it.
+- **The page that fits best by meaning always has a place.** Adding the two rankings favours pages
+  that both of them find, so in a full class a page that says the same thing in other words lost its
+  place to pages that only share words with the question. When the five leave out the page that comes
+  first by meaning, it takes the last place and the fifth page drops out. The other four, their order
+  and every score stay as they were. Without the search model there is no such page, and nothing
+  changes.
+- **Search by meaning reads a passage to its end.** The model reads a text as pieces of words, 512 at
+  most, which its own table of positions sets. A full 250-word passage of the readings measured was
+  about 280 to 400 pieces, so the limit of 256 used before left the end of it unread; only dense
+  pages of symbols, tables or references still run past 512. A text of 256 pieces or fewer gets the same
+  numbers under both limits, bit for bit, so only the vectors of longer passages were made again;
+  see [library](library.md).
+- **Line breaks change no search.** Passages keep the lines of their page for Claude to read. The
+  model splits text at any white space, so a line break or an indent gives the same vector as a
+  space, and keyword search reads the passage's words on one line.
 - **Only current passages are searched.** Passages a library update marked earlier stay for saved
   chats and review cards but are never ranked or prepared for search by meaning; see
   [library](library.md).
@@ -70,12 +85,15 @@ own. It always searches one class only.
 
 ## Code files
 
-- `src/gct/search/combined.py`: combines the two rankings and applies the one-per-page rule.
+- `src/gct/search/combined.py`: combines the two rankings, applies the one-per-page rule and keeps a
+  place for the page that fits best by meaning.
 - `src/gct/search/keyword.py`: keyword ranking over a temporary full text index.
-- `src/gct/search/meaning.py`: meaning ranking and preparing a class's passages.
+- `src/gct/search/meaning.py`: meaning ranking, preparing a class's passages, and reading passages
+  again that were cut short.
 - `src/gct/search/model.py`: the pinned model, its folder, its checks and its download command.
 - `src/gct/search/passages.py`: reads a class's passages from the library.
 - Tests: `tests/gct/search/test_keyword_search.py`, `tests/gct/search/test_keyword_search_unicode_forms.py`,
   `tests/gct/search/test_model_root.py`, `tests/gct/search/test_one_page_one_place.py`,
+  `tests/gct/search/test_closest_page.py`,
   `tests/gct/search/test_search_by_meaning.py`, `tests/gct/search/test_search_model.py`,
   `tests/gct/library/test_library_slides.py`, fixture `tests/gct/search/minilm_fixed_sentence.json`.

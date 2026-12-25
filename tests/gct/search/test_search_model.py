@@ -236,6 +236,62 @@ def test_needs_the_model_letters_a_pdf_joins_or_styles_are_read_as_plain_ones(
     assert np.array_equal(embedder.embed([extracted]), embedder.embed([plain]))
 
 
+def words_of(tokens: int) -> str:
+    """A text the model reads as this many pieces, its own start and end marks included."""
+    return " ".join(["water"] * (tokens - 2))
+
+
+def test_needs_the_model_a_page_of_dense_text_is_read_to_its_last_line(embedder):
+    page = f"{LONG_PAGE} {LONG_PAGE.split('.')[0]}."
+    salmon, treaty = embedder.embed(
+        [f"{page} Salmon return in autumn.", f"{page} The treaty was signed in Paris."]
+    )
+
+    assert 256 < len(embedder._tokenizer.encode(page).ids) < 512
+    assert not np.array_equal(salmon, treaty)
+
+
+def test_needs_the_model_a_text_as_long_as_the_model_can_read_still_runs(embedder):
+    longest, longer = embedder.embed([words_of(model.MAX_TOKENS), words_of(5_000)])
+
+    assert np.array_equal(longest, longer)
+
+
+def test_needs_the_model_only_what_was_cut_short_gets_other_numbers(embedder):
+    texts = [words_of(256), words_of(257)]
+    now = embedder.embed(texts)
+    embedder._tokenizer.enable_truncation(256)
+    try:
+        earlier = embedder.embed(texts)
+    finally:
+        embedder._tokenizer.enable_truncation(model.MAX_TOKENS)
+
+    assert [embedder.was_cut_short(text) for text in texts] == [False, True]
+    assert [np.array_equal(*pair) for pair in zip(earlier, now, strict=True)] == [True, False]
+
+
+@pytest.mark.parametrize(
+    ("extracted", "plain", "cut_short"),
+    [("\ufb02ow", "flow", False), ("\U0001d434\U0001d461\U0001d465", "Atx", True)],
+    ids=["joined letters", "styled maths letters"],
+)
+def test_needs_the_model_a_text_is_measured_with_plain_letters_as_it_is_read(
+    embedder, extracted, plain, cut_short
+):
+    """Left as they are, 200 joined words are more than 256 pieces and 200 styled ones fewer."""
+    as_extracted, as_read = " ".join([extracted] * 200), " ".join([plain] * 200)
+
+    assert (len(embedder._tokenizer.encode(as_extracted).ids) > 256) is not cut_short
+    assert embedder.was_cut_short(as_read) is cut_short
+    assert embedder.was_cut_short(as_extracted) is cut_short
+
+
+def test_needs_the_model_line_breaks_and_indents_change_no_number(embedder):
+    code = "def drain(wells):\n    for well in wells:\n\twell.pump()\n  return len(wells)"
+
+    assert np.array_equal(embedder.embed([code]), embedder.embed([" ".join(code.split())]))
+
+
 def test_needs_the_model_closer_meanings_score_higher(embedder):
     question, near, far = embedder.embed(
         ["What is base flow?", "Groundwater feeds a river between storms.", "The cat sat."]

@@ -829,3 +829,51 @@ stand-in cites Lecture 09 p.4 and the expected page.
 The stand-in's totals were pinned with the model only, and the test did not ask for it, so a run
 without the model failed it. `tests/gct/eval/test_synthetic_suite.py` now pins each: the
 model's totals need the model, and keyword search alone has its own pin.
+
+---
+
+## 2026-12-23 — the closest page by meaning keeps a place, and search by meaning reads twice as far
+
+Two changes to which passages search hands Claude, measured apart and together with the pinned
+search model. **A place kept:** when the five places leave out the page that comes first by meaning,
+it takes the last one. **Read further:** a passage's vector is made from up to 512 pieces of text
+instead of 256. Passages also keep their page's line breaks from now on, which changes no ranking.
+Pinned in `tests/gct/eval/test_search_questions.py`, `tests/gct/search/test_closest_page.py` and
+`tests/gct/search/test_search_model.py`.
+
+| found in the five places | before | a place kept | read further | both |
+|---|---|---|---|---|
+| the 20 in other words, two classes of up to 25 passages | 13 | 17 | 13 | **17** |
+| the same, all files in one class of 47 | 8 | 14 | 8 | **14** |
+| the same, filled up to 50 passages | 10 | 15 | 10 | **15** |
+| the same, filled up to 145 | 6 | 15 | 6 | **15** |
+| the same, filled up to 425 | 3 | 12 | 3 | **13** |
+| the existing 72, at 25, 50, 145 and 425 passages | 72 | 72 | 72 | **72** |
+
+The filler is made of 150-word pages of Python's own help text, the same pages in both classes. In
+the classes as they are, w006, w009, w016 and w020 are found now. w002, w008 and w017 still are not.
+
+**A fact on a page's last line.** 12 one-line facts, each asked about in other words, were put on
+pages of 238 words in a class of 60. Found in the five places:
+
+| | before | a place kept | read further | both |
+|---|---|---|---|---|
+| last line of a page of dense text (Python help) | 1 | 1 | 3 | **4** |
+| last line of a page of plain text (software licences) | 0 | 1 | 4 | **6** |
+| first line, dense text | 7 | 12 | 7 | **10** |
+| first line, plain text | 5 | 10 | 5 | **10** |
+
+The first-line rows show the cost: with more of the page in one vector, a single line weighs less,
+so with a place kept 10 of the dense first lines are found instead of 12.
+
+On pages of 220 words the last lines go from 0 to **5** (dense) and from 1 to **7** (plain) with both
+changes, and the first lines from 7 to **12** and from 5 to **11**, none of it lost to reading further.
+
+**What Claude is sent.** Both changes together alter the passages handed over for 14 of the 103
+practice questions, 3 of the 13 Guide me questions and none of the 5 worked examples. The list of
+pages they come from changes for 12 and 2 of these, but only 9 and 1 get a page that was not there
+before. The others get the same pages in another order, or another passage from one of them. The line
+breaks alter the text sent for every question, so all three Claude recordings have to be made
+again. The stand-in's own two recordings were made again: 1 of its 103 replies changed (r001), and
+1 of the 13 in Guide me (g010). Its totals did not (63 of 103 passed, 65 of 72 citing an expected
+page), and the same three Guide me questions fail.

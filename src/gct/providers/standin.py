@@ -204,7 +204,9 @@ class StandInGeneration:
         return [
             (
                 int(header.group("ordinal")),
-                context[header.end() : following.start() if following else len(context)].strip(),
+                " ".join(
+                    context[header.end() : following.start() if following else len(context)].split()
+                ),
             )
             for header, following in zip(headers, [*headers[1:], None], strict=True)
         ]

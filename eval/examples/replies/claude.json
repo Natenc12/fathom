@@ -7,7 +7,7 @@
   "questions": {
     "e001": [
       {
-        "sent": "14a60cea5b069f7ecdd1a2adbaba44441c65f9dc1e9c72b083711938d53cb02a",
+        "sent": "c47e430b354ffebea1383d867f51841042bb2dbd638600d99011fbcc36488788",
         "sources": [
           "Lecture 04 Storage.pdf, p.2",
           "Lecture 04 Storage.pdf, p.1",
@@ -17,16 +17,16 @@
         ],
         "reply": [
           "PROBLEM: The Kell Reservoir holds 40 million cubic metres and loses 0.5 percent of its storage to sediment each year. How much storage is lost in one year? [S1]",
-          "STEP 1: Write the loss rate as a fraction. 0.5 percent is 0.005. [S1]",
-          "STEP 2: Multiply the storage by the rate, because the loss is a share of what the reservoir holds. That is 40 million times 0.005. [S1]",
-          "STEP 3: Work out the product. 40 million times 0.005 is 0.2 million. [S1]",
+          "STEP 1: Write the loss rate as a fraction, so that it can be multiplied by the storage: 0.5 percent is 0.005. [S1]",
+          "STEP 2: Multiply the storage by the rate, because the loss is a share of what the reservoir holds: 40 million times 0.005. [S1]",
+          "STEP 3: Work out the product: 40 million times 0.005 is 0.2 million. [S1]",
           "ANSWER: The Kell Reservoir loses 0.2 million cubic metres of storage each year. [S1]"
         ]
       }
     ],
     "e002": [
       {
-        "sent": "8a8c4ec9233fc2afcea0727ed0b38b0428efc1c7635e03ccfbfd7472bf666a51",
+        "sent": "8f0fc4bf93edd60269dc3d3b0fc77aa094ce5c96dfee6d2f7e5702e2a321108f",
         "sources": [
           "Lecture 09 Recharge.pdf, p.2",
           "Lecture 04 Storage.pdf, p.2",
@@ -45,7 +45,7 @@
     ],
     "e003": [
       {
-        "sent": "515aee90821ee4149672278cad43f878b719c8b81f59efbc90a203f119bbb70e",
+        "sent": "d27a463dd1949e7297367fff35795237c98d4e0f8fb5a3e122f1ead97515d543",
         "sources": [
           "Lecture 04 Storage.pdf, p.2",
           "Lecture 09 Recharge.pdf, p.2",
@@ -55,13 +55,13 @@
           "Lecture 09 Recharge.pdf, p.1"
         ],
         "reply": [
-          "NO EXAMPLE: The sources contain worked examples on reservoir sediment loss (S1) and aquifer recharge volume (S2), but none that solve a problem about a pumping test."
+          "NO EXAMPLE: The sources contain no worked problem on a pumping test; they only solve sediment loss in a reservoir (Lecture 4) and recharge volume of an aquifer (Lecture 9)."
         ]
       }
     ],
     "e004": [
       {
-        "sent": "40fff561d95421ea0b506a1a827728729e1813c2610981594d5cc5870204e1cc",
+        "sent": "b9dfabb434ba5e5e4fd75077ff3a93cbd1c69571f9eb68266fb80e9b894115ab",
         "sources": [
           "Lecture 04 Storage.pdf, p.2",
           "Lecture 09 Recharge.pdf, p.2",
@@ -70,13 +70,13 @@
           "Lecture 09 Recharge.pdf, p.1"
         ],
         "reply": [
-          "NO EXAMPLE: The sources contain no worked problem on calculating the speed of a river. They only solve sediment loss in a reservoir (Lecture 4) and aquifer recharge volume (Lecture 9)."
+          "NO EXAMPLE: The sources do not contain a worked problem on calculating the speed of a river. They only solve problems on reservoir sediment loss (Lecture 4) and aquifer recharge volume (Lecture 9)."
         ]
       }
     ],
     "e005": [
       {
-        "sent": "71ef95b042fead2d9fb576835e6287ebdc93a7ceb69804ac9c51bfb241e09047",
+        "sent": "71ee5ce050fe028eec3d33120f20e491e8411edc9b1f55d81dd329dfa2a7efbe",
         "sources": [
           "Lecture 04 Storage.pdf, p.2",
           "Lecture 09 Recharge.pdf, p.2",
@@ -85,7 +85,7 @@
           "Lecture 04 Storage.pdf, p.1"
         ],
         "reply": [
-          "NO EXAMPLE: The sources contain no worked problem on the history of the Ostren League; they only cover reservoir sediment loss, aquifer recharge volume, the water table, spillways, and reservoir storage."
+          "NO EXAMPLE: The sources contain no worked problem about the history of the Ostren League; they only cover reservoir sediment loss, aquifer recharge volume, the water table, spillways, and reservoir storage."
         ]
       }
     ]

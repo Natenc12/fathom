@@ -58,7 +58,7 @@ from gct.providers.claude import (
 from gct.review import session
 from gct.review.check import Unchecked
 from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
-from gct.search import model
+from gct.search import meaning, model
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
@@ -1283,6 +1283,11 @@ class Helper:
     def _pictures(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             remaining = pictures.fill_some(library)
+            if not remaining:
+                try:
+                    remaining = meaning.read_some_further(library)
+                except model.ModelError:
+                    pass
         return _Reply(result={"remaining": remaining})
 
     def _pack(self, request: _Request, notices: io.StringIO) -> _Reply:

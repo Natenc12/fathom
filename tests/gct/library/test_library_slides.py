@@ -239,16 +239,17 @@ def rewind(path: Path, version: int) -> None:
                 unit = ParsedUnit(text, filename, page)
                 cut = chunk_units([unit], size=OLD_SIZE, overlap=OLD_OVERLAP)
                 for ordinal, chunk in enumerate(cut):
+                    on_one_line = " ".join(chunk.text.split())
                     connection.execute(
                         "INSERT INTO passages (stable_id, document_id, page_or_slide, ordinal, "
                         "text, search_text) VALUES (?, ?, ?, ?, ?, ?)",
                         (
-                            old_id(class_id, sha256, page, ordinal, chunk.text),
+                            old_id(class_id, sha256, page, ordinal, on_one_line),
                             document_id,
                             page,
                             ordinal,
-                            chunk.text,
-                            chunk.text,
+                            on_one_line,
+                            on_one_line,
                         ),
                     )
         connection.execute("DROP TRIGGER made_up_cites_nothing")
@@ -352,15 +353,15 @@ def test_speaker_notes_are_their_own_passage_marked_as_notes(imported: Path):
     map_slide = slide_passages(imported, 6)
 
     assert [(text, notes) for _, text, notes, _ in aquifers] == [
-        (" ".join(words(AQUIFERS)), False),
-        (f"Speaker notes: {' '.join(AQUIFER_NOTES.split())}", True),
+        ("\n".join(AQUIFERS), False),
+        (f"Speaker notes:\n{AQUIFER_NOTES}", True),
     ]
     assert [(text, notes) for _, text, notes, _ in wells] == [
-        (" ".join(words(WELL_SENTENCES)), False),
-        (f"Speaker notes: {' '.join(WELL_NOTES.split())}", True),
+        ("\n".join(WELL_SENTENCES), False),
+        (f"Speaker notes:\n{WELL_NOTES}", True),
     ]
     assert [(text, notes) for _, text, notes, _ in map_slide] == [
-        (f"Speaker notes: {' '.join(MAP_NOTES.split())}", True)
+        (f"Speaker notes:\n{MAP_NOTES}", True)
     ]
 
 
@@ -491,7 +492,13 @@ def test_unchanged_slides_keep_their_passages_and_changed_ones_keep_the_old_as_e
 
     Library(imported).close()
 
-    after = {slide: slide_passages(imported, slide) for slide in range(1, 7)}
+    after = {
+        slide: [
+            (stable_id, " ".join(text.split()), notes, earlier)
+            for stable_id, text, notes, earlier in slide_passages(imported, slide)
+        ]
+        for slide in range(1, 7)
+    }
     assert [len(before[slide]) for slide in range(1, 7)] == [1, 1, 2, 2, 1, 1]
     for unchanged in (1, 5):
         assert after[unchanged] == [(*before[unchanged][0], False, False)]
@@ -500,6 +507,25 @@ def test_unchanged_slides_keep_their_passages_and_changed_ones_keep_the_old_as_e
         assert [(stable_id, text) for stable_id, text, _, _ in kept] == before[changed]
         assert [earlier for _, _, _, earlier in kept] == [True] * len(kept)
         assert new and [earlier for _, _, _, earlier in new] == [False] * len(new)
+
+
+def test_every_passage_of_an_upgraded_deck_shows_the_lines_of_its_slide(imported: Path):
+    """An earlier passage, which a chat may still cite, gets the slide's lines like a new one."""
+    old_library(imported, 10)
+    Library(imported).close()
+
+    aquifers = [(text, earlier) for _, text, _, earlier in slide_passages(imported, 2)]
+    [(first, _), (second, _), *_] = [
+        (text, earlier) for _, text, _, earlier in slide_passages(imported, 4) if earlier
+    ]
+
+    assert aquifers == [
+        ("\n".join([*AQUIFERS, "Speaker notes:", AQUIFER_NOTES]), True),
+        ("\n".join(AQUIFERS), False),
+        (f"Speaker notes:\n{AQUIFER_NOTES}", False),
+    ]
+    assert first.startswith("\n".join(WELL_SENTENCES[:3]))
+    assert "\nSpeaker notes:\nBring the logger chart" in second
 
 
 def test_a_recut_deck_has_the_current_passages_a_fresh_import_gives(

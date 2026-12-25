@@ -382,7 +382,7 @@ class TestPptxGraphicFrames:
 
         assert unit.page_or_slide == 1
         assert chunk.text == (
-            "Row 1: Type | Example Row 2: Ex nihilo | Genesis Row 3: Emergence | Navaho"
+            "Row 1: Type | Example\nRow 2: Ex nihilo | Genesis\nRow 3: Emergence | Navaho"
         )
 
     def test_merged_cells_are_empty_and_empty_rows_dropped(self, tmp_path):

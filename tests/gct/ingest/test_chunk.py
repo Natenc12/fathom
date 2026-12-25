@@ -16,8 +16,9 @@ from gct.ingest.chunk import (
     TextChunk,
     _word_windows,
     chunk_units,
+    cut_slide,
 )
-from gct.ingest.parse import ParsedUnit
+from gct.ingest.parse import NOTES_HEADING, ParsedUnit
 
 
 def _unit(n_words: int, file: str = "lecture3.pdf", page: int = 1) -> ParsedUnit:
@@ -232,13 +233,13 @@ class TestChunkHappyPath:
         with pytest.raises(AttributeError):
             chunk.text = "mutated"  # frozen - provenance can't drift post-chunk
 
-    def test_chunk_text_is_flattened_join(self):
-        """Chunk text is a single-spaced join of its window words (decision 4, flattening)."""
-        unit = ParsedUnit(text="alpha\nbeta\n\ngamma", file="a.pdf", page_or_slide=1)
+    def test_chunk_text_keeps_the_pages_lines_and_not_its_blank_ones(self):
+        """Chunk text is its window's words, each line of the page on a line of its own."""
+        unit = ParsedUnit(text="alpha\nbeta  beta\n\n \ngamma \n", file="a.pdf", page_or_slide=1)
 
         [chunk] = chunk_units([unit])
 
-        assert chunk.text == "alpha beta gamma"
+        assert chunk.text == "alpha\nbeta beta\ngamma"
 
     def test_multiple_units_grouped_in_order(self):
         """Chunks come out grouped per source unit, preserving unit order."""
@@ -329,3 +330,50 @@ class TestNeverSpanProvenance:
     def test_a_chunk_carries_only_text_and_provenance(self):
         """Scope, the embedding and the chunk's identity are added by the library, never here."""
         assert [f.name for f in dataclasses.fields(TextChunk)] == ["text", "file", "page_or_slide"]
+
+
+CODE = """def mean(marks):
+    total = 0
+    for mark in marks:
+        total += mark
+
+    return total / len(marks)
+"""
+
+
+class TestLines:
+    """A passage is laid out the way its page is, so code reads the way the page shows it."""
+
+    def test_code_keeps_its_lines_and_the_indents_at_the_start_of_them(self):
+        [chunk] = chunk_units([ParsedUnit(CODE, "code.pdf", 1)])
+
+        assert chunk.text == CODE.replace("\n\n", "\n").rstrip("\n")
+
+    def test_a_tab_stays_a_tab_and_any_other_space_becomes_a_plain_one(self):
+        page = "if wet:\n\tdrain()\n\u00a0\u2003 stop()\r\nrun(1,\u00a02)\x0bend()"
+
+        [chunk] = chunk_units([ParsedUnit(page, "code.pdf", 1)])
+
+        assert chunk.text == "if wet:\n\tdrain()\n   stop()\nrun(1, 2)\nend()"
+
+    def test_a_passage_that_starts_at_a_line_keeps_that_lines_indent(self):
+        page = "one two\n  three four\n  five six"
+
+        chunks = chunk_units([ParsedUnit(page, "code.pdf", 1)], size=2, overlap=0)
+
+        assert [chunk.text for chunk in chunks] == ["one two", "  three four", "  five six"]
+
+    def test_a_passage_that_starts_inside_a_line_starts_at_its_word(self):
+        page = "one two\n  three four\n  five six"
+
+        chunks = chunk_units([ParsedUnit(page, "code.pdf", 1)], size=3, overlap=0)
+
+        assert [chunk.text for chunk in chunks] == ["one two\n  three", "four\n  five six"]
+
+    def test_a_slides_own_text_and_its_notes_keep_their_lines(self):
+        slide = f"Loops\n    for x in xs:\n        go(x)\n\n{NOTES_HEADING}\nSay it\nslowly."
+
+        assert [(each.text, each.notes) for each in cut_slide(slide)] == [
+            ("Loops\n    for x in xs:\n        go(x)", False),
+            (f"{NOTES_HEADING}\nSay it\nslowly.", True),
+        ]
