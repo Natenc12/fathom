@@ -1419,12 +1419,6 @@ def _citation(number: int, citation: SavedCitation) -> Message:
     }
 
 
-def _citations(saved: Exchange) -> list[Message]:
-    sources = {citation.label: citation for citation in saved.citations}
-    numbers = cli._numbers(saved.answer or "", sources)
-    return [_citation(number, sources[label]) for label, number in numbers.items()]
-
-
 def _plain_brackets(prose: str, cited: Collection[str]) -> list[int]:
     plain = [
         found["ordinal"] is None
@@ -1467,8 +1461,8 @@ def _picked(
 
 def _exchange(saved: Exchange) -> Message:
     saved = cli._as_shown(saved)
-    prose, places = cli._shown(saved)
-    numbered = _citations(saved)
+    shown = cli._shown(saved)
+    numbered = [_citation(number, source) for number, source in shown.citations]
     example = _example(saved, numbered)
     made_up = cli._made_up(saved)
     return {
@@ -1479,7 +1473,7 @@ def _exchange(saved: Exchange) -> Message:
         "heading": MADE_UP if made_up else cli.state_heading(saved.state),
         "example": example,
         "nothing_matched": saved.nothing_matched,
-        "answer": prose,
+        "answer": shown.prose,
         "plain_brackets": _plain_brackets(
             saved.answer or "", {each.label for each in saved.citations}
         ),
@@ -1491,8 +1485,9 @@ def _exchange(saved: Exchange) -> Message:
                 "file": file,
                 "unit": cli._unit(file),
                 "page_or_slide": page_or_slide,
+                **({"part": part} if part is not None else {}),
             }
-            for (file, page_or_slide), numbers in places.items()
+            for (file, page_or_slide, part), numbers in shown.places.items()
         ],
         "gaps": list(saved.gaps),
         "answered_by": saved.answered_by,

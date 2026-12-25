@@ -11,6 +11,7 @@ every slide's stored text, notes included, cut into 250-word passages overlappin
 from __future__ import annotations
 
 import hashlib
+import io
 import itertools
 import json
 import shutil
@@ -707,3 +708,42 @@ def test_a_saved_answer_citing_a_slide_today_says_slide_text(imported: Path):
         [saved] = library.conversation(class_id, 1)
 
     assert [each.part for each in saved.citations] == ["slide", "notes"]
+
+
+def test_source_lists_separate_a_slides_notes_from_its_visible_text(imported: Path):
+    slide, notes = slide_passages(imported, 2)
+    with Library(imported) as library:
+        library.save_exchange(
+            hydrology(library),
+            Exchange(
+                asked_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+                question="What does the deck say about the aquifer?",
+                state=GrounderState.GROUNDED,
+                answer="From the notes [S2]. From the slide [S1]. The notes again [S2].",
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(
+                    SavedCitation("S1", DECK, 2, slide[0]),
+                    SavedCitation("S2", DECK, 2, notes[0]),
+                ),
+                answered_by=StandInGeneration.model_id,
+            ),
+            conversation=None,
+        )
+
+    out = io.StringIO()
+    args = ["--library", str(imported), "show", "Hydrology", "1"]
+    assert cli.main(args, generator=StandInGeneration, out=out) == 0
+    assert "From the notes [1]. From the slide [2]. The notes again [1]." in out.getvalue()
+    assert f"  [1] {DECK}, slide 2 · speaker notes\n  [2] {DECK}, slide 2\n" in out.getvalue()
+
+    [reply] = helper_for(imported)("show", **{"class": "Hydrology"}, number=1)["exchanges"]
+    assert [(source["numbers"], source["part"]) for source in reply["sources"]] == [
+        ([1], "notes"),
+        ([2], "slide"),
+    ]
+    assert [(source["number"], source["part"]) for source in reply["citations"]] == [
+        (1, "notes"),
+        (2, "slide"),
+    ]
