@@ -3,8 +3,8 @@ import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, reme
 import type { QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
-import { blocksOf } from "./prose.ts";
-import type { Block } from "./prose.ts";
+import { blocksOf, sourceRows } from "./prose.ts";
+import type { Block, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { dropTarget, openBeside, plural, shutting, sidebarShown } from "./workspace.ts";
@@ -1796,25 +1796,20 @@ function homeScreen(now: Workspace): Node {
 	);
 }
 
-function sourceRows(source: { before: string; marked: string; after: string }): { number: number; pieces: { text: string; marked: boolean }[] }[] {
-	const rows: { number: number; pieces: { text: string; marked: boolean }[] }[] = [{ number: 1, pieces: [] }];
-	for (const [text, marked] of [[source.before, false], [source.marked, true], [source.after, false]] as const) {
-		text.split("\n").forEach((part, at) => {
-			if (at > 0) {
-				rows.push({ number: rows.length + 1, pieces: [] });
-			}
-			if (part !== "") {
-				rows.at(-1)?.pieces.push({ text: part, marked });
-			}
-		});
-	}
-	return rows;
-}
-
-function markedLines(source: { before: string; marked: string; after: string }): { rows: ReturnType<typeof sourceRows>; first: number; last: number } {
-	const rows = sourceRows(source);
-	const marked = rows.filter((row) => row.pieces.some((piece) => piece.marked)).map((row) => row.number);
-	return { rows, first: Math.min(...marked), last: Math.max(...marked) };
+function textPage(source: PageText): Node {
+	const { rows, first, last } = sourceRows(source);
+	return h(
+		"div",
+		{ class: "page" },
+		...rows.map((row) =>
+			h(
+				"div",
+				{ class: row.number >= first && row.number <= last ? "row marked" : "row" },
+				h("span", { class: "n", "aria-hidden": "true" }, String(row.number)),
+				h("span", { class: "t" }, ...row.pieces.map((piece) => (piece.marked ? h("mark", {}, piece.text) : piece.text))),
+			),
+		),
+	);
 }
 
 function headline(citation: Citation, source: SourceView | undefined): string {
@@ -1883,7 +1878,6 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 	if (source.shown !== "source") {
 		return status("trouble", source.message);
 	}
-	const { rows, first, last } = markedLines(source);
 	const copied = now.copied?.className === className && now.copied.reply === -1;
 	const pictured = source.picture !== null;
 	const noun = source.unit === "slide" ? "slide" : "page";
@@ -1900,19 +1894,7 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 		pictured && keyed("pager", pager(reading, source)),
 		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
 		pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: onCited ? "picture-note" : "note-room" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
-		!pictured &&
-			h(
-				"div",
-				{ class: "page" },
-				...rows.map((row) =>
-					h(
-						"div",
-						{ class: row.number >= first && row.number <= last ? "row marked" : "row" },
-						h("span", { class: "n", "aria-hidden": "true" }, String(row.number)),
-						h("span", { class: "t" }, ...row.pieces.map((piece) => (piece.marked ? h("mark", {}, piece.text) : piece.text))),
-					),
-				),
-			),
+		!pictured && textPage(source),
 	);
 }
 
@@ -2014,7 +1996,7 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 						{ class: "source-body", "data-enter": `file-${viewing.id}-${String(viewing.page)}` },
 						loaded.text.trim() === ""
 							? h("p", { class: "muted" }, `Fathom found no text on this ${loaded.unit}. It may be a scan or a picture.`)
-							: h("div", { class: "page" }, ...sourceRows({ before: loaded.text, marked: "", after: "" }).map((row) => h("div", { class: "row" }, h("span", { class: "n", "aria-hidden": "true" }, String(row.number)), h("span", { class: "t" }, ...row.pieces.map((piece) => piece.text))))),
+							: textPage({ before: loaded.text, marked: "", after: "" }),
 					);
 	return withBehaviour(
 		h(
