@@ -85,7 +85,9 @@ closed on.
   Sign in joins the first. Open the page again ends the running sign-in and starts a fresh one,
   because the address the program prints leads to a page that asks for a code to paste, and the
   window has nowhere to paste it. With no sign-in running it does nothing, and the window shows it
-  only while one runs. Cancel and quitting end the whole process group, so nothing the program
+  only while one runs. Pressing it twice while the first sign-in stops starts just one replacement.
+  Cancel and quitting wait for that same stop and prevent a pending replacement from starting.
+  They end the whole process group, so nothing the program
   opened is left behind: each process is asked to stop, anything still running two seconds later
   is killed, and quitting waits until the whole group is gone. Exit code 0 means signed in;
   anything else, or 10 minutes, means it did not finish. The bridge reads none of the program's

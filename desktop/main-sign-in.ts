@@ -15,13 +15,12 @@ const graceBeforeKill = 2000;
 interface Attempt {
 	readonly child: ChildProcess;
 	readonly ended: Promise<number | null>;
-	ours: boolean;
+	readonly timer: ReturnType<typeof setTimeout>;
 }
 
 interface Running {
 	readonly ended: Promise<SignInEnd>;
 	readonly finish: (end: SignInEnd) => void;
-	timer: ReturnType<typeof setTimeout>;
 }
 
 export class ClaudeSignIn {
@@ -29,6 +28,7 @@ export class ClaudeSignIn {
 	readonly #limit: number;
 	#attempt: Attempt | undefined;
 	#running: Running | undefined;
+	#stopping: Promise<void> | undefined;
 
 	constructor(how: SignInCommand, limit: number = signInLimit) {
 		this.#how = how;
@@ -43,22 +43,27 @@ export class ClaudeSignIn {
 		const ended = new Promise<SignInEnd>((resolve) => {
 			finish = resolve;
 		});
-		this.#running = { ended, finish, timer: this.#timer() };
-		this.#launch();
+		const running = { ended, finish };
+		this.#running = running;
+		if (this.#stopping === undefined) {
+			this.#launch();
+		} else {
+			void this.#stopping.then(() => {
+				if (this.#running === running) {
+					this.#launch();
+				}
+			});
+		}
 		return ended;
 	}
 
 	async again(): Promise<void> {
 		const running = this.#running;
-		const attempt = this.#attempt;
-		if (running === undefined || attempt === undefined) {
-			return;
+		if (running === undefined || this.#attempt === undefined) {
+			return this.#stopping;
 		}
-		attempt.ours = true;
-		await this.#kill(attempt);
+		await this.#kill();
 		if (this.#running === running) {
-			clearTimeout(running.timer);
-			running.timer = this.#timer();
 			this.#launch();
 		}
 	}
@@ -83,7 +88,7 @@ export class ClaudeSignIn {
 		child.stdin.on("error", () => undefined);
 		const attempt: Attempt = {
 			child,
-			ours: false,
+			timer: this.#timer(),
 			ended: new Promise((resolve) => {
 				child.once("error", () => {
 					resolve(null);
@@ -96,23 +101,16 @@ export class ClaudeSignIn {
 		this.#attempt = attempt;
 		void attempt.ended.then((code) => {
 			if (this.#attempt === attempt) {
+				clearTimeout(attempt.timer);
 				this.#attempt = undefined;
-			}
-			if (!attempt.ours) {
 				this.#settle(code === 0 ? "signed-in" : "not-finished");
 			}
 		});
 	}
 
-	async #end(end: SignInEnd): Promise<void> {
-		const attempt = this.#attempt;
-		if (attempt !== undefined) {
-			attempt.ours = true;
-		}
+	#end(end: SignInEnd): Promise<void> {
 		this.#settle(end);
-		if (attempt !== undefined) {
-			await this.#kill(attempt);
-		}
+		return this.#kill();
 	}
 
 	#settle(end: SignInEnd): void {
@@ -120,13 +118,20 @@ export class ClaudeSignIn {
 		if (running === undefined) {
 			return;
 		}
-		clearTimeout(running.timer);
 		this.#running = undefined;
 		running.finish(end);
 	}
 
-	async #kill(attempt: Attempt): Promise<void> {
-		await endGroup(attempt.child, graceBeforeKill);
-		await attempt.ended;
+	#kill(): Promise<void> {
+		const attempt = this.#attempt;
+		if (attempt === undefined) {
+			return this.#stopping ?? Promise.resolve();
+		}
+		clearTimeout(attempt.timer);
+		this.#attempt = undefined;
+		this.#stopping = Promise.all([endGroup(attempt.child, graceBeforeKill), attempt.ended]).then(() => {
+			this.#stopping = undefined;
+		});
+		return this.#stopping;
 	}
 }
