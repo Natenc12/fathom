@@ -265,6 +265,7 @@ class ReviewScope:
     filename: str
     first_page: int
     last_page: int
+    document_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -598,9 +599,12 @@ _NOT_ASKED = "id NOT IN (SELECT passage_id FROM review_questions WHERE class_id 
 def _in_scope(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
     if scope is None:
         return "", ()
+    column, value = (
+        ("filename", scope.filename) if scope.document_id is None else ("id", scope.document_id)
+    )
     return (
-        " AND documents.filename = ? AND passages.page_or_slide BETWEEN ? AND ?",
-        (scope.filename, scope.first_page, scope.last_page),
+        f" AND documents.{column} = ? AND passages.page_or_slide BETWEEN ? AND ?",
+        (value, scope.first_page, scope.last_page),
     )
 
 

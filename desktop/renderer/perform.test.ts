@@ -104,6 +104,11 @@ test("file reader: even a failed read comes back with the ticket for the page th
 	assert.deepEqual(messages, [{ kind: "paged", ticket: 7, view: trouble("readPage") }]);
 });
 
+test("Map passes the chosen document to the bridge when asking for page thumbnails", async () => {
+	const { seen } = await perform({ call: "thumbnails", className: "Hydrology", file: "Lecture.pdf", pages: [7], documentId: "d-2" });
+	assert.deepEqual(seen, [{ method: "thumbnails", args: ["Hydrology", "Lecture.pdf", [7], "d-2"] }]);
+});
+
 test("map (review): a thumbnails request reaches the bridge with its file and pages, and its reply comes back as thumbed", async () => {
 	const { seen, messages } = await perform({ call: "thumbnails", className: "Hydrology", file: "groundwater-week-5.pptx", pages: [7, 8] });
 	assert.deepEqual(seen, [{ method: "thumbnails", args: ["Hydrology", "groundwater-week-5.pptx", [7, 8]] }]);

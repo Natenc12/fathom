@@ -160,8 +160,8 @@ const bridge: TutorBridge = {
 	pagePicture: (className, passageId, page) => ipcRenderer.invoke(pagePicture, className, passageId, page) as Promise<PictureView>,
 	openInPreview: (className, passageId, page) => ipcRenderer.invoke(openInPreview, className, passageId, page) as Promise<DoneView>,
 	courseMap: (className) => ipcRenderer.invoke(courseMap, className) as Promise<MapView>,
-	thumbnails: (className, file, pages) =>
-		ipcRenderer.invoke(thumbnails, className, file, pages) as Promise<ThumbnailsView>,
+	thumbnails: (className, file, pages, documentId) =>
+		ipcRenderer.invoke(thumbnails, className, file, pages, ...(documentId === undefined ? [] : [documentId])) as Promise<ThumbnailsView>,
 	reviewOverview: () => ipcRenderer.invoke(reviewOverview) as Promise<ReviewOverviewView>,
 	startReview: (className, scope) => ipcRenderer.invoke(startReview, className, scope) as Promise<ReviewStartView>,
 	moreReview: (className, scope) => ipcRenderer.invoke(moreReview, className, scope) as Promise<ReviewMoreView>,

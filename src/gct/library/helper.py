@@ -189,11 +189,20 @@ class _Request:
             )
         return [int(each) for each in value]
 
+    def document_id(self) -> str | None:
+        if "document_id" not in self.fields:
+            return None
+        identifier = self.text("document_id")
+        if not identifier.strip():
+            raise _BadRequest("This request needs a non-empty document ID.")
+        return identifier
+
     def review_scope(self) -> ReviewScope | None:
+        document_id = self.document_id()
         filename, first, last = (
             self.fields.get(name) for name in ("file", "first_page", "last_page")
         )
-        if filename is None and first is None and last is None:
+        if document_id is None and filename is None and first is None and last is None:
             return None
         if (
             isinstance(filename, str)
@@ -203,7 +212,7 @@ class _Request:
             and not isinstance(last, bool)
             and 1 <= first <= last
         ):
-            return ReviewScope(filename, first, last)
+            return ReviewScope(filename, first, last, document_id)
         raise _BadRequest(
             "This request needs 'file' as text with 'first_page' and 'last_page' as whole "
             "numbers from 1 up, the first no later than the last, or none of the three."
@@ -1105,6 +1114,7 @@ class Helper:
             result={
                 "class": target.name,
                 "passage": passage.id,
+                "document_id": passage.document_id,
                 "file": passage.filename,
                 "unit": cli._unit(passage.filename),
                 "page_or_slide": passage.page_or_slide,
@@ -1146,6 +1156,7 @@ class Helper:
                         )
                         for page in library.document_pages(target.id, document.id)
                     ],
+                    document_id=document.id,
                 )
                 for document in documents
             ]
@@ -1156,6 +1167,7 @@ class Helper:
                 "class": target.name,
                 "files": [
                     {
+                        "document_id": document.id,
                         "filename": document.filename,
                         "unit": cli._unit(document.filename),
                         "page_count": document.page_count,
@@ -1187,18 +1199,21 @@ class Helper:
     def _thumbnails(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         file = request.text("file")
+        document_id = request.document_id()
         wanted = request.numbers("pages", most=MOST_THUMBNAILS)
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
-            documents = [
-                each for each in library.list_documents(target.id) if each.filename == file
-            ]
-            if not documents:
+            documents = library.list_documents(target.id)
+            if document_id is None:
+                document = next((each for each in documents if each.filename == file), None)
+            else:
+                document = next((each for each in documents if each.id == document_id), None)
+            if document is None:
                 raise UnknownDocumentError("That file is not in this class; refresh the list.")
             drawn: list[Message] = []
             for page in dict.fromkeys(wanted):
                 try:
-                    picture = pictures.ensure_page(library, documents[0].id, file, page)
+                    picture = pictures.ensure_page(library, document.id, document.filename, page)
                     small = None if picture is None else _thumbnail(picture.image)
                 except Exception:
                     small = None

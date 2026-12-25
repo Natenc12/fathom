@@ -50,6 +50,10 @@ export type Channels = typeof channels;
 
 export const bridgeName = "tutor";
 
+export function isDocumentId(value: unknown): value is string {
+	return typeof value === "string" && value.trim() !== "";
+}
+
 export type {
 	AddClassView,
 	AnswerState,

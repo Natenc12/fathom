@@ -457,6 +457,71 @@ def test_quiz_me_on_a_map_topic_reaches_the_helper_as_a_file_and_its_pages(start
     assert (finished["question"], finished["trouble"]) == (None, None)
 
 
+def test_topic_quiz_ignores_a_namesakes_due_cards_and_pages_even_after_a_rename(
+    start_helper, hydrology_path
+):
+    geology_pages(hydrology_path, 4)
+    with Library(hydrology_path) as library:
+        [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
+        [chosen] = library.list_documents(geology)
+        text = (
+            "An aquifer holds water in the spaces between grains of rock. "
+            "A well can draw that water to the surface."
+        )
+        pages = [ParsedUnit(file=chosen.filename, page_or_slide=n, text=text) for n in (1, 2, 3)]
+        other = library.save_document(geology, chosen.filename, b"aquifers", 3, pages).document
+        library.add_review_question(
+            geology,
+            library.page_passages(geology)[other.id][2],
+            question="Where is the water?",
+            reference="between grains of rock",
+            written_by="stand-in",
+            source="pages",
+            today=START.date(),
+        )
+    request = start_helper()
+    scope = dict(file=chosen.filename, document_id=chosen.id, first_page=2, last_page=3)
+    started = result(request("review-start", **GEOLOGY, **scope))
+    [first] = started["questions"]
+    assert (first["document_id"], first["page_or_slide"], started["total"]) == (chosen.id, 2, 2)
+    with Library(hydrology_path) as library:
+        library.rename_document(geology, chosen.id, "Samples.pdf")
+    next_card = result(request("review-more", **GEOLOGY, **scope))["question"]
+    assert (next_card["document_id"], next_card["page_or_slide"]) == (chosen.id, 3)
+    assert result(request("review-more", **GEOLOGY, **scope))["question"] is None
+    due = result(request("review-start", **GEOLOGY, **scope))["questions"]
+    assert due == [{**first, "file": "Samples.pdf"}, next_card]
+
+
+def test_topic_quiz_never_falls_back_to_a_filename_for_a_deleted_or_foreign_document(
+    start_helper, hydrology_path
+):
+    geology_pages(hydrology_path, 3)
+    with Library(hydrology_path) as library:
+        classes = {each.name: each.id for each in library.list_classes()}
+        [foreign] = library.list_documents(classes["Geology"])
+        hydrology = classes["Hydrology"]
+        name = RECHARGE_AND_WELLS["file"]
+        page = ParsedUnit(file=name, page_or_slide=1, text="Deleted document")
+        deleted = library.save_document(hydrology, name, b"deleted", 1, [page]).document
+        library.delete_document(hydrology, deleted.id)
+    request = start_helper()
+    for document_id in (foreign.id, deleted.id):
+        scope = {**RECHARGE_AND_WELLS, "document_id": document_id}
+        started = result(request("review-start", **HYDROLOGY, **scope))
+        assert (started["questions"], started["total"]) == ([], 0)
+        assert result(request("review-more", **HYDROLOGY, **scope))["question"] is None
+
+
+@pytest.mark.parametrize("op", ["review-start", "review-more"])
+def test_topic_quiz_refuses_an_invalid_id_or_an_id_without_a_range(start_helper, op):
+    request = start_helper()
+    for invalid in (None, False, " ", 12):
+        refused = request(op, **HYDROLOGY, **RECHARGE_AND_WELLS, document_id=invalid)
+        assert refused["ok"] is False
+    assert request(op, **HYDROLOGY, document_id="orphan")["ok"] is False
+
+
 @pytest.mark.parametrize(
     "scope",
     [

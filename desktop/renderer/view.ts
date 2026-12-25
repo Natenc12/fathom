@@ -1366,7 +1366,7 @@ function stateLine(topic: MapTopic): string {
 }
 
 function pageTile(now: Workspace, className: string, placed: Placed, page: { page: number; passage: string | null }): Node {
-	const thumb = now.thumbs[thumbKey(className, placed.file.filename, page.page)];
+	const thumb = now.thumbs[thumbKey(className, placed.file.filename, page.page, placed.file.documentId)];
 	const face = thumb === undefined ? h("span", { class: "thumb blank", "aria-hidden": "true" }) : h("img", { class: "thumb", src: thumb.src, width: String(thumb.width), height: String(thumb.height), alt: "", decoding: "async" });
 	const label = `${placed.file.unit} ${String(page.page)}`;
 	return page.passage === null
