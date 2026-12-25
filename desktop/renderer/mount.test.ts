@@ -703,7 +703,7 @@ test("worked example (review): with an example and a practice problem on screen,
 	const forms = open.root.querySelectorAll("form").filter((each) => each.getAttribute("class")?.split(" ").includes("try-form") === true);
 	assert.equal(forms.length, 2);
 	forms[1]?.fire("submit");
-	assert.deepEqual(open.sent.filter((each) => each.call === "checkAnswer"), [{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, at: 1, answer: "0.3 million" }]);
+	assert.deepEqual(open.sent.filter((each) => each.call === "checkAnswer"), [{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.3 million" }]);
 });
 
 test("question box (review): sending a question from the box empties it, in Answer now and in Guide me, so a second Enter cannot send it again", () => {

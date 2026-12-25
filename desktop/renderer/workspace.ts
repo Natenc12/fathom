@@ -107,7 +107,7 @@ export type Request =
 	| { call: "ask"; className: string; question: string; conversation: number | null; mode?: ExampleMode; files?: string[] }
 	| { call: "keepQuestion"; question: KeptQuestion | null }
 	| { call: "keptQuestion" }
-	| { call: "checkAnswer"; className: string; conversation: number; reply: number; at: number; answer: string }
+	| { call: "checkAnswer"; className: string; conversation: number; reply: number; answer: string }
 	| { call: "guide"; className: string; question: string; move: GuideMove; turns: GuideTurn[]; files?: string[]; conversation?: number }
 	| { call: "openSource"; className: string; passageId: string }
 	| { call: "peekSource"; className: string; passageId: string }
@@ -292,13 +292,12 @@ export interface Guided {
 	failed: string | undefined;
 }
 
-export interface Said {
+export type Said = {
 	reply: SavedReply;
-	unsaved: string | null;
 	mode?: "answer" | ExampleMode;
 	sourcesOpen?: boolean;
 	gapsOpen?: boolean;
-}
+} & ({ unsaved: null; savedIndex: number } | { unsaved: string; localWork?: Worked });
 
 export interface Talk {
 	conversation: number | null;
@@ -810,7 +809,8 @@ function answered(now: Workspace, asked: AskView): Step {
 			requests: peeksFor(now, view.className, [view.reply]),
 		};
 	}
-	const said: Said = { reply: view.reply, unsaved: null, mode };
+	const last = talkOf(now, view.className).replies.findLast((each) => each.unsaved === null);
+	const said: Said = { reply: view.reply, unsaved: null, savedIndex: last === undefined ? 0 : last.savedIndex + 1, mode };
 	const step = listing({ ...withReply(now, view.className, view.conversation, said), asking: undefined, note }, view.className);
 	const withMap = together(step, mapping(step.workspace, view.className));
 	return { workspace: withMap.workspace, requests: [...(withMap.requests ?? []), ...peeksFor(now, view.className, [view.reply])] };
@@ -823,7 +823,7 @@ function shown(now: Workspace, className: string, ticket: number, view: Conversa
 	}
 	const opened: Talk =
 		view.shown === "conversation"
-			? { ...newConversation, conversation: view.conversation, replies: view.replies.map((reply) => ({ reply, unsaved: null })) }
+			? { ...newConversation, conversation: view.conversation, replies: view.replies.map((reply, savedIndex) => ({ reply, unsaved: null, savedIndex })) }
 			: { ...talk, opening: undefined, failed: view.message };
 	const trouble = view.shown === "stopped" ? view.message : now.trouble;
 	const replies = view.shown === "conversation" ? view.replies : [];
@@ -1555,12 +1555,31 @@ function picked(now: Workspace, className: string): Step {
 	return listing(base, className);
 }
 
-export function workedKey(className: string, conversation: number | null, reply: number): string {
-	return `${className}\u0000${conversation === null ? "unsaved" : String(conversation)}\u0000${String(reply)}`;
+function workedKey(className: string, conversation: number, savedIndex: number): string {
+	return `${className}\u0000${String(conversation)}\u0000${String(savedIndex)}`;
 }
 
 export function workedOf(now: Workspace, className: string, reply: number): Worked {
-	return now.worked[workedKey(className, talkOf(now, className).conversation, reply)] ?? { revealed: 0, attempt: undefined, trying: false };
+	const { conversation, replies } = talkOf(now, className);
+	const said = replies[reply];
+	const initial: Worked = { revealed: 0, attempt: undefined, trying: false };
+	if (said?.unsaved !== null) {
+		return said?.localWork ?? initial;
+	}
+	return conversation === null ? initial : now.worked[workedKey(className, conversation, said.savedIndex)] ?? initial;
+}
+
+function withWorked(now: Workspace, className: string, reply: number, progress: Worked): Workspace {
+	const { conversation, replies } = talkOf(now, className);
+	const said = replies[reply];
+	if (said?.unsaved !== null) {
+		return withSaid(now, className, reply, (each) => ({ ...each, localWork: progress }));
+	}
+	if (conversation === null) {
+		return now;
+	}
+	const key = workedKey(className, conversation, said.savedIndex);
+	return { ...now, worked: { ...now.worked, [key]: progress } };
 }
 
 function fresh(now: Workspace, className: string): Step {
@@ -1575,7 +1594,6 @@ function fresh(now: Workspace, className: string): Step {
 		making: false,
 		expanded: { ...now.expanded, [className]: true },
 		talks: { ...now.talks, [className]: newConversation },
-		worked: Object.fromEntries(Object.entries(now.worked).filter(([key]) => !key.startsWith(`${className}\u0000unsaved\u0000`))),
 	};
 	return known ? { workspace: base } : listing(base, className);
 }
@@ -1799,18 +1817,16 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined || found === null || found === undefined) {
 				return { workspace: now };
 			}
-			const key = workedKey(chosen, talkOf(now, chosen).conversation, message.reply);
 			const here = workedOf(now, chosen, message.reply);
 			const revealed = message.all === true ? found.steps.length + 1 : Math.min(here.revealed + 1, found.steps.length + 1);
-			return { workspace: { ...now, worked: { ...now.worked, [key]: { ...here, revealed } } } };
+			return { workspace: withWorked(now, chosen, message.reply, { ...here, revealed }) };
 		}
 		case "workOut": {
 			const found = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply.example;
 			if (chosen === undefined || found === null || found === undefined) {
 				return { workspace: now };
 			}
-			const key = workedKey(chosen, talkOf(now, chosen).conversation, message.reply);
-			return { workspace: { ...now, worked: { ...now.worked, [key]: { ...workedOf(now, chosen, message.reply), trying: true } } } };
+			return { workspace: withWorked(now, chosen, message.reply, { ...workedOf(now, chosen, message.reply), trying: true }) };
 		}
 		case "check": {
 			const given = message.answer.trim();
@@ -1819,16 +1835,13 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined || conversation === null || said?.unsaved !== null || given === "") {
 				return { workspace: now };
 			}
-			const key = workedKey(chosen, conversation, message.reply);
-			const position = replies.slice(0, message.reply).filter((each) => each.unsaved === null).length + 1;
 			const here = workedOf(now, chosen, message.reply);
 			if (here.attempt !== undefined && here.attempt.view === undefined) {
 				return { workspace: now };
 			}
-			const worked = { ...now.worked, [key]: { ...here, attempt: { view: undefined } } };
 			return {
-				workspace: { ...now, worked },
-				requests: [{ call: "checkAnswer", className: chosen, conversation, reply: position, at: message.reply, answer: given }],
+				workspace: withWorked(now, chosen, message.reply, { ...here, attempt: { view: undefined } }),
+				requests: [{ call: "checkAnswer", className: chosen, conversation, reply: said.savedIndex + 1, answer: given }],
 			};
 		}
 		case "checked": {
