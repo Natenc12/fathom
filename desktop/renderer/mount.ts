@@ -821,7 +821,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
 			return;
 		case "review": {
-			if (["started", "graded", "next", "begin"].includes(message.message.kind)) {
+			if (message.message.kind === "next" || message.message.kind === "begin") {
 				autofocused()?.focus({ preventScroll: true });
 			}
 			return;
@@ -950,6 +950,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const boxCame = !hadBox && questionField() !== null && before.tab === now.tab && before.chosen === now.chosen;
 			if (boxCame && (cursor() === null || inside(cursor(), ".main") || inside(cursor(), ".class-toggle[aria-current]")) && page.getSelection?.()?.isCollapsed !== false) {
 				questionField()?.focus({ preventScroll: true });
+			}
+			const phase = before.review.session?.phase;
+			const reviewReady = (phase === "starting" || phase === "checking" || phase === "writing") && phase !== now.review.session?.phase;
+			if (reviewReady && openOver(now).length === 0 && page.getSelection?.()?.isCollapsed !== false) {
+				const current = cursor();
+				if (current === null ? now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
+					root.querySelector(".review-session")?.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
+				}
 			}
 			if (middle !== undefined && before.asking === undefined && now.asking !== undefined) {
 				slideFrom(middle, root);
