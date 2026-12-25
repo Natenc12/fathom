@@ -95,7 +95,7 @@ export interface Clock {
 }
 
 export type Request =
-	| { call: "listClasses" }
+	| { call: "listClasses"; ticket: number }
 	| { call: "status" }
 	| { call: "signIn" }
 	| { call: "signInAgain" }
@@ -210,7 +210,7 @@ export type Message =
 	| { kind: "askAgain" }
 	| { kind: "kept"; question: KeptQuestion | null }
 	| { kind: "questionProblem"; action: "restore" | "clear" | "save" }
-	| { kind: "classes"; view: ClassesView }
+	| { kind: "classes"; ticket?: number; view: ClassesView }
 	| { kind: "made"; view: AddClassView }
 	| { kind: "progress"; progress: ImportProgress }
 	| { kind: "imported"; view: ImportView }
@@ -340,6 +340,8 @@ export interface Copied {
 
 export interface Workspace {
 	classes: ClassesView | undefined;
+	classTicket: number;
+	homeProgress: "current" | "stale" | "refreshing";
 	chosen: string | undefined;
 	tab: Tab;
 	frame: Frame;
@@ -402,6 +404,8 @@ export interface Step {
 
 export const opening: Workspace = {
 	classes: undefined,
+	classTicket: 0,
+	homeProgress: "current",
 	chosen: undefined,
 	tab: "ask",
 	frame: firstFrame,
@@ -515,6 +519,36 @@ function withReply(now: Workspace, className: string, conversation: number | nul
 	const talk = talkOf(now, className);
 	const replies = [...talk.replies, said];
 	return { ...now, hint: 0, talks: { ...now.talks, [className]: { ...talk, conversation: conversation ?? talk.conversation, replies } } };
+}
+
+function classList(now: Workspace, changed: "library" | "progress" = "library"): Step {
+	const ticket = now.classTicket + 1;
+	const requests: Request[] = [{ call: "listClasses", ticket }];
+	if (changed === "library") {
+		requests.push({ call: "reviewOverview" });
+	}
+	return { workspace: { ...now, classTicket: ticket, homeProgress: changed === "progress" ? "refreshing" : "current" }, requests };
+}
+
+function homeShown(step: Step): Step {
+	return step.workspace.homeProgress === "stale" ? joined(step, classList(step.workspace, "progress")) : step;
+}
+
+function listedAfterImport(now: Workspace, view: ClassesView): Workspace {
+	const { importing } = now;
+	if (importing?.listing !== true) {
+		return now;
+	}
+	const tab = view.shown !== "classes" && asksForFiles(now, importing.className) ? "files" : now.tab;
+	return { ...now, tab, importing: { ...importing, listing: false } };
+}
+
+function progressChanged(step: Step): Step {
+	const { workspace } = step;
+	if (workspace.chosen === undefined) {
+		return joined(step, classList(workspace, "progress"));
+	}
+	return { ...step, workspace: { ...workspace, homeProgress: "stale" } };
 }
 
 function listing(now: Workspace, className: string): Step {
@@ -836,7 +870,9 @@ function answered(now: Workspace, asked: AskView): Step {
 	const said: Said = { reply: view.reply, unsaved: null, savedIndex: last === undefined ? 0 : last.savedIndex + 1, mode };
 	const step = listing({ ...withReply(now, view.className, view.conversation, said), asking: undefined, note }, view.className);
 	const withMap = together(step, mapping(step.workspace, view.className));
-	return { workspace: withMap.workspace, requests: [...(withMap.requests ?? []), ...peeksFor(now, view.className, [view.reply])] };
+	const saved = { workspace: withMap.workspace, requests: [...(withMap.requests ?? []), ...peeksFor(now, view.className, [view.reply])] };
+	const { state, citations } = view.reply;
+	return citations.length > 0 && (state === "GROUNDED" || state === "PARTIAL") ? progressChanged(saved) : saved;
 }
 
 function shown(now: Workspace, className: string, ticket: number, view: ConversationView): Step {
@@ -1175,6 +1211,9 @@ function troubled(now: Workspace, view: Trouble): Step {
 }
 
 function listFailed(now: Workspace, view: Trouble): Step {
+	if (view.shown === "problem" && now.toast?.undo !== undefined) {
+		return { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${view.message}` } } };
+	}
 	return now.classes?.shown === "classes" ? troubled(now, view) : { workspace: { ...now, classes: view } };
 }
 
@@ -1491,7 +1530,8 @@ function removing(now: Workspace, target: Target): Step {
 	if (target.kind === "file" && next.viewing?.id === target.id) {
 		next = { ...next, viewing: undefined };
 	}
-	return { workspace: next, requests: [...(flushed.requests ?? []), { call: "hold", id, ms: undoWindow }] };
+	const removed: Step = { workspace: next, requests: [...(flushed.requests ?? []), { call: "hold", id, ms: undoWindow }] };
+	return now.chosen !== undefined && next.chosen === undefined ? homeShown(removed) : removed;
 }
 
 function moved(now: Workspace, message: Extract<Message, { kind: "moved" }>): Step {
@@ -1527,7 +1567,7 @@ function moved(now: Workspace, message: Extract<Message, { kind: "moved" }>): St
 	}
 	const text = undoing ? `Moved back to ${to}` : `Moved to ${to}`;
 	const undo: Undo | undefined = undoing ? undefined : { kind: "unmove", from, to, number, conversation: view.conversation };
-	return joined(step, toasted(step.workspace, text, undo));
+	return progressChanged(joined(step, toasted(step.workspace, text, undo)));
 }
 
 export function dropTarget(now: Workspace): string | undefined {
@@ -1837,8 +1877,10 @@ function stepFor(now: Workspace, message: Message): Step {
 	switch (message.kind) {
 		case "pick":
 			return picked(now, message.className);
-		case "home":
-			return { workspace: { ...now, chosen: undefined, reading: undefined, returnTo: undefined, viewing: undefined, palette: undefined, menu: undefined, modes: false, adding: undefined, making: false, tab: "ask" }, requests: [{ call: "readClock" }, { call: "reviewOverview" }] };
+		case "home": {
+			const home: Step = { workspace: { ...now, chosen: undefined, reading: undefined, returnTo: undefined, viewing: undefined, palette: undefined, menu: undefined, modes: false, adding: undefined, making: false, tab: "ask" }, requests: [{ call: "readClock" }, { call: "reviewOverview" }] };
+			return homeShown(home);
+		}
 		case "fold": {
 			const { className } = message;
 			const turned = { ...now, expanded: { ...now.expanded, [className]: now.expanded[className] !== true } };
@@ -2294,35 +2336,36 @@ function stepFor(now: Workspace, message: Message): Step {
 			return now.toast?.undo === undefined ? toasted(now, text) : { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${text}` } } };
 		}
 		case "classes": {
-			const { importing } = now;
-			const tab = message.view.shown !== "classes" && importing?.listing === true && asksForFiles(now, importing.className) ? "files" : now.tab;
-			const listed = importing?.listing === true ? { ...now, tab, importing: { ...importing, listing: false } } : now;
-			return message.view.shown === "classes" ? { workspace: { ...listed, classes: message.view }, requests: [{ call: "reviewOverview" }] } : listFailed(listed, message.view);
+			if (message.ticket !== undefined && message.ticket !== now.classTicket) {
+				return { workspace: now };
+			}
+			const listed = listedAfterImport(now, message.view);
+			if (message.view.shown !== "classes") {
+				return listFailed({ ...listed, homeProgress: "stale" }, message.view);
+			}
+			const workspace: Workspace = { ...listed, classes: message.view, homeProgress: now.homeProgress === "refreshing" ? "current" : now.homeProgress };
+			return now.classes === undefined ? { workspace, requests: [{ call: "reviewOverview" }] } : { workspace };
 		}
 		case "launch": {
 			const step = listMissing(now);
 			return { workspace: unfolded(step.workspace), requests: [{ call: "keptQuestion" }, ...(step.requests ?? [])] };
 		}
 		case "made": {
-			if (message.view.shown === "made" && message.view.classes.shown === "classes" && chosen !== undefined && !now.making) {
-				return apply(now, { kind: "classes", view: message.view.classes });
-			}
 			const { view } = message;
-			if (view.shown === "made" && view.classes.shown === "classes") {
-				const into = picked({ ...now, classes: view.classes }, view.name);
-				return { workspace: into.workspace, requests: [...(into.requests ?? []), { call: "reviewOverview" }] };
-			}
 			if (view.shown === "problem") {
 				return now.making ? { workspace: { ...now, refusedName: view.message } } : toasted(now, view.message);
 			}
 			if (view.shown === "stopped") {
 				return { workspace: { ...now, trouble: view.message } };
 			}
+			const made: Workspace = { ...listedAfterImport(now, view.classes), classTicket: now.classTicket + 1, homeProgress: now.homeProgress === "refreshing" || view.classes.shown !== "classes" ? "stale" : now.homeProgress };
 			if (view.classes.shown === "classes") {
-				return picked({ ...now, classes: view.classes }, view.name);
+				const listed = { ...made, classes: view.classes };
+				const into: Step = chosen !== undefined && !now.making ? { workspace: listed } : picked(listed, view.name);
+				return { workspace: into.workspace, requests: [...(into.requests ?? []), { call: "reviewOverview" }] };
 			}
 			const held = now.classes?.shown === "classes" ? { ...now.classes, classes: [...now.classes.classes, { name: view.name, files: [], pagesCited: 0 }] } : now.classes;
-			const failed = listFailed({ ...now, classes: held }, view.classes);
+			const failed = listFailed({ ...made, classes: held }, view.classes);
 			return joined(failed, picked(failed.workspace, view.name));
 		}
 		case "progress": {
@@ -2339,7 +2382,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const again = missingAgain(now);
 			const tab = asksForFiles(now, importing.className) && !allAdded(importing.steps, message.view) ? "files" : now.tab;
-			const listed: Step = { workspace: { ...again.workspace, tab, stopping: false, importing: { ...importing, result: message.view, listing: true } }, requests: [{ call: "listClasses" }, ...(again.requests ?? [])] };
+			const refreshed = classList({ ...again.workspace, tab, stopping: false, importing: { ...importing, result: message.view, listing: true } });
+			const listed = { ...refreshed, requests: [...(refreshed.requests ?? []), ...(again.requests ?? [])] };
 			return now.maps[importing.className] === undefined ? listed : together(listed, mapping(listed.workspace, importing.className));
 		}
 		case "stage":
@@ -2484,7 +2528,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (now.reading?.className === from && reading !== undefined && view.name !== from) {
 				requests.push(...lookupFor(reading), ...drawingFor(reading));
 			}
-			return { workspace: mapped.workspace, requests: [...requests, { call: "listClasses" }] };
+			return joined({ workspace: mapped.workspace, requests }, classList(mapped.workspace));
 		}
 		case "renamed-chat": {
 			const { view, className } = message;
@@ -2509,7 +2553,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const known = renamedFile(now, className, id, view.name);
 			const classes = now.classes?.shown === "classes" ? { ...now.classes, classes: now.classes.classes.map((each) => (each.name === className ? { ...each, files: each.files.map((file) => (file.id === id ? { ...file, filename: view.name } : file)) } : each)) } : now.classes;
 			const viewing = now.viewing?.id === id && now.viewing.className === className ? { ...now.viewing, file: view.name } : now.viewing;
-			return { workspace: { ...known, classes, viewing, renaming: renamingThis ? undefined : now.renaming }, requests: [{ call: "listClasses" }] };
+			return classList({ ...known, classes, viewing, renaming: renamingThis ? undefined : now.renaming });
 		}
 		case "remove":
 			return removing(now, message.target);
@@ -2545,11 +2589,11 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const gone = without(rest, held.target);
 			if (held.target.kind === "chat") {
-				return listing(gone, held.target.className);
+				return progressChanged(listing(gone, held.target.className));
 			}
-			const listed: Step = { workspace: gone, requests: [{ call: "listClasses" }] };
+			const listed = classList(gone);
 			const className = owner(held.target);
-			return gone.maps[className] === undefined ? listed : together(listed, mapping(gone, className));
+			return gone.maps[className] === undefined ? listed : together(listed, mapping(listed.workspace, className));
 		}
 		case "move-chat": {
 			const { className, conversation, to } = message;

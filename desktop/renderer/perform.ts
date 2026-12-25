@@ -83,7 +83,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			return;
 		case "listClasses":
 			void tutor.listClasses().then((view) => {
-				reply({ kind: "classes", view });
+				reply({ kind: "classes", ticket: request.ticket, view });
 			});
 			return;
 		case "addClass":

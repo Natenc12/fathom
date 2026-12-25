@@ -49,6 +49,10 @@ it needs and draws what comes back.
   files, and an "Ask again" button that sends the same question again in the same chat, in the mode
   the message box shows. Its text, sources and the reasons it failed are not drawn, so it still looks
   unlike a checked or a partly answered reply.
+- **Home takes page counts from the library.** Saving a checked answer with citations or
+  moving or deleting a chat can change which pages count. If Home is visible it refreshes
+  the class list at once. Otherwise it waits until Home opens, so several answers need only
+  one read. Each request has a number so a late list cannot replace a newer one.
 - **Citations must render inline.** Citations are the trust surface, so they are drawn beside the text
   they support. A non-visual check cannot prove this, so the live run is the check.
 - **Speaker notes say so wherever they are cited.** A slide's notes are not on the slide, so a
