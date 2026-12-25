@@ -64,9 +64,11 @@ pictures of pages and slides for the window.
   each step opens the deck again. python-pptx's objects refer to each other, so an opened deck, with
   every image in it, would stay in memory until Python next looked for such loops. Each step asks for
   that before it ends.
-- **The copy is checked before parsing.** The importer works on a checked copy of the file, and a file
-  saved after a stop request is removed again. The importer looks for a stop after each page it reads
-  and between the steps of drawing pictures and preparing passages for meaning search.
+- **The parser reads the bytes the library will save.** The importer reads the original once into
+  memory. Parsing needs no second file under the student's filename. For PowerPoint, a temporary
+  file without a name still holds the checked parts of the deck while they are read.
+- **Stopping an import removes a file saved after the stop request.** The importer checks for a
+  stop after each page and between steps while drawing pictures and preparing passages for search.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
 - **A new file never takes a name its class already has.** The course map and other parts of the

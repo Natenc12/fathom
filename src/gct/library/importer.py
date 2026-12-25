@@ -3,7 +3,6 @@ from __future__ import annotations
 import errno
 import math
 import os
-import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -13,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from pypdf.errors import DependencyError
 
-from gct.ingest.parse import ParsedUnit, ParseError, Read, parse_file
+from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read, parse_file
 from gct.ingest.pictures import count_with_pictures
 from gct.library import pictures
 from gct.library.store import (
@@ -171,14 +170,8 @@ def _import(
     if kind is None:
         raise _Refusal(RefusalReason.UNSUPPORTED, _not_a_pdf_or_pptx(name))
     original = _read(path)
-    with (
-        _working_copy(name),
-        tempfile.TemporaryDirectory(prefix="gct-import-", ignore_cleanup_errors=True) as folder,
-    ):
-        snapshot = Path(folder) / name
-        snapshot.write_bytes(original)
-        with _installed(name):
-            count, units = _parse(snapshot, kind, read)
+    with _working_copy(name), _installed(name):
+        count, units = _parse(FileSnapshot(name, original), kind, read)
     try:
         free = _free_name(library, class_id, name)
         saved = library.save_document(class_id, free, original, count, units)
@@ -305,7 +298,7 @@ def _installed(name: str) -> Iterator[None]:
         ) from exc
 
 
-def _parse(snapshot: Path, kind: _Kind, read: Read | None) -> tuple[int, list[ParsedUnit]]:
+def _parse(snapshot: FileSnapshot, kind: _Kind, read: Read | None) -> tuple[int, list[ParsedUnit]]:
     name = snapshot.name
     count = 0
 
