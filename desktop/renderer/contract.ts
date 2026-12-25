@@ -381,7 +381,7 @@ export interface TutorBridge {
 	importFiles: (className: string, paths: string[], batch: number) => Promise<ImportView>;
 	onImportProgress: (listener: (progress: ImportProgress) => void) => void;
 	onAskStage: (listener: (stage: AskStage) => void) => void;
-	pathsOfDropped: (files: unknown) => string[];
+	pathsOfDropped: (files: readonly unknown[]) => string[];
 	stopImport: () => Promise<void>;
 	renameClass: (className: string, name: string) => Promise<RenamedView>;
 	deleteClass: (className: string) => Promise<DoneView>;

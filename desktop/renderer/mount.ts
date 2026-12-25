@@ -25,14 +25,14 @@ interface PageEvent {
 
 interface Transfer {
 	readonly types: readonly string[];
-	readonly files: unknown;
+	readonly files: ArrayLike<unknown>;
 	dropEffect: string;
 	effectAllowed: string;
 	setData: (format: string, data: string) => void;
 }
 
 export interface Drops {
-	pathsOf: (files: unknown) => string[];
+	pathsOf: (files: readonly unknown[]) => string[];
 }
 
 interface PageText {
@@ -1106,7 +1106,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	root.addEventListener("drop", (event) => {
 		if (carriesFiles(event)) {
 			event.preventDefault();
-			dispatch({ kind: "drop", paths: drops?.pathsOf(event.dataTransfer?.files) ?? [] });
+			dispatch({ kind: "drop", paths: drops?.pathsOf(Array.from(event.dataTransfer?.files ?? [])) ?? [] });
 		}
 	});
 	root.addEventListener("pointerdown", (event) => {

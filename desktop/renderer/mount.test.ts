@@ -1664,6 +1664,22 @@ test("quiz answer box (goal): keeping a typed answer does not redraw the page on
 	assert.equal(focused(open.root), box);
 });
 
+test("files dropped on the window (issue 590) reach the bridge as a plain list, because a FileList loses its files on the way to the preload", () => {
+	const root = new FakeElement(new FakeDocument(), "div");
+	const handed: unknown[] = [];
+	mount(root as unknown as PageRoot, () => undefined, undefined, {
+		pathsOf: (files) => {
+			handed.push(files);
+			return [];
+		},
+	});
+	const fileList = { 0: "notes.pdf", 1: "slides.pptx", length: 2 };
+
+	root.fire("drop", { dataTransfer: { types: ["Files"], files: fileList } });
+
+	assert.deepEqual(handed, [["notes.pdf", "slides.pptx"]]);
+});
+
 test("held presses (review): a progress message arriving between the press and the release of Undo does not replace the button, so the click lands", () => {
 	const document = new FakeDocument();
 	const root = new FakeElement(document, "div");

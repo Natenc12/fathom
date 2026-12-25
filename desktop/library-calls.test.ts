@@ -543,6 +543,7 @@ test("the preload gives the page only the forty-six named calls, each on its own
 				listened[channel] = listener;
 			},
 		},
+		webUtils: { getPathForFile: (file: unknown) => (file === "made in the page" ? "" : `/files/${String(file)}`) },
 	};
 	const source = stripTypeScriptTypes(readFileSync(path.join(import.meta.dirname, "preload.ts"), "utf8"));
 	runInNewContext(source, { require: (name: string) => (name === "electron" ? electron : undefined) });
@@ -597,6 +598,7 @@ test("the preload gives the page only the forty-six named calls, each on its own
 		"stopListening",
 		"thumbnails",
 	]);
+	assert.deepEqual([...(bridge["pathsOfDropped"]?.(["a.pdf", "made in the page", "b.pptx"]) as string[])], ["/files/a.pdf", "/files/b.pptx"]);
 	assert.equal(await bridge["listClasses"]?.(), "answered");
 	await bridge["addClass"]?.("Hydrology");
 	await bridge["chooseFiles"]?.();
