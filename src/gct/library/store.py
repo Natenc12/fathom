@@ -1765,16 +1765,28 @@ class Library:
 
     def check(self) -> list[str]:
         problems: list[str] = []
-        try:
-            for (found,) in self._connection.execute("PRAGMA integrity_check"):
-                if found != "ok":
-                    problems.append(f"SQLite integrity check: {found}")
-            for table, _, parent, _ in self._connection.execute("PRAGMA foreign_key_check"):
+        stopped: str | None = None
+
+        def rows(statement: str) -> Iterator[tuple[object, ...]]:
+            nonlocal stopped
+            try:
+                yield from self._connection.execute(statement)
+            except sqlite3.OperationalError as exc:
+                raise LibraryError(f"The check could not run: {_cause(exc)}.") from exc
+            except sqlite3.DatabaseError as exc:
+                if not _is_damaged(exc):
+                    raise
+                stopped = f"The check stopped early: {_cause(exc)}."
+
+        for (found,) in rows("PRAGMA integrity_check"):
+            if found != "ok":
+                problems.append(f"SQLite integrity check: {found}")
+        checks = ["PRAGMA foreign_key_check"]
+        if problems or stopped:
+            checks = [f"PRAGMA foreign_key_check('{name}')" for name in _OWNED_TABLES]
+        for statement in checks:
+            for table, _, parent, _ in rows(statement):
                 problems.append(f"A row in {table} points at a {parent} row that does not exist.")
-        except sqlite3.OperationalError as exc:
-            raise LibraryError(f"The check could not run: {_cause(exc)}.") from exc
-        except sqlite3.DatabaseError as exc:
-            if not _is_damaged(exc):
-                raise
-            problems.append(f"The check stopped early: {_cause(exc)}.")
+        if stopped:
+            problems.append(stopped)
         return problems

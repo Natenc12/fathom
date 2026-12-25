@@ -25,6 +25,9 @@ shape.
   create a new library and import the files again. When SQLite says the file is damaged, for example
   because a copy was cut short, the message says so and says to restore it from a backup. Nothing is
   changed in any of these cases.
+- **Keep useful findings from a damaged library.** If SQLite reports damage during `tutor check`,
+  Fathom checks the links in each table separately. One unreadable table can no longer hide
+  broken links in another. The check reports any interruption once, after the findings.
 - **Upgrades are all or nothing, and copied first.** Each step runs in one transaction, so a failing
   step undoes the earlier steps too. The file is copied before any step runs, and the copy is never
   overwritten by another.

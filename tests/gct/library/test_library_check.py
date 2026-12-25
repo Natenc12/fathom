@@ -62,13 +62,12 @@ def test_damaged_bytes_are_reported_with_what_was_found_before_them(
     assert all(problem.startswith("SQLite integrity check: ") for problem in found)
 
 
+@pytest.mark.parametrize("pages", [1, 50])
 def test_damage_met_while_looking_for_missing_parents_keeps_what_was_found(
-    library: Library, library_path: Path, class_id: str, add_document, damage
+    library: Library, library_path: Path, class_id: str, add_document, damage, pages: int
 ):
-    """SQLite ends its own check after 100 problems, and a damaged table with more pages than that
-    gives as many, so the look for missing parents is what stops. It reads conversations before
-    passages. There are two orphans because Python's sqlite3 drops the last row before an error."""
-    add_document(class_id, ["Rivers carry water. " * 400] * 50)
+    """Whether SQLite stops during its integrity check or later, unrelated rows still count."""
+    add_document(class_id, ["Rivers carry water. " * 400] * pages)
     library.close()
     careless = sqlite3.connect(library_path, isolation_level=None)
     careless.execute(
@@ -84,4 +83,5 @@ def test_damage_met_while_looking_for_missing_parents_keeps_what_was_found(
     assert last == (
         "The check stopped early: the library file is damaged; restore it from a backup."
     )
-    assert "A row in conversations points at a classes row that does not exist." in found
+    assert found.count("A row in conversations points at a classes row that does not exist.") == 2
+    assert all("stopped early" not in problem for problem in found)
