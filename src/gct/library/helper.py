@@ -82,12 +82,14 @@ READS_GO_AHEAD_OF = (
     "guide",
     "check-answer",
     "pictures",
+    "pack",
     "review-start",
     "review-more",
     "review-check",
     "review-add",
     "review",
 )
+IN_THE_BACKGROUND = ("pictures", "pack")
 MOST_THUMBNAILS = 24
 THUMBNAIL_WIDTH = 240
 COVER_LENGTH = 240
@@ -272,6 +274,7 @@ class Helper:
         self._stopping = threading.Lock()
         self._pending: set[str | int] = set()
         self._stops: set[str | int] = set()
+        self._ending = False
 
     def serve(self, lines: BinaryIO) -> None:
         with (
@@ -298,6 +301,9 @@ class Helper:
                     checker.submit(self._answer_status, parsed)
                     continue
                 op = None if parsed is None else parsed.fields.get("op")
+                if parsed is not None and op not in IN_THE_BACKGROUND:
+                    with self._stopping:
+                        self._pending.add(parsed.id)
                 may_read_now = reads_wait_for is not None and reads_wait_for.done()
                 is_change = parsed is not None and op not in READS + READS_GO_AHEAD_OF
                 if is_change and reads_wait_for is not None:
@@ -307,12 +313,11 @@ class Helper:
                 if parsed is not None and op in READS and may_read_now:
                     worker.submit(self._finish_read, reader.submit(self._read, parsed), line)
                     continue
-                if parsed is not None:
-                    with self._stopping:
-                        self._pending.add(parsed.id)
                 sent = worker.submit(self.handle, line)
                 if op not in READS + READS_GO_AHEAD_OF or reads_wait_for is None:
                     reads_wait_for = sent
+            with self._stopping:
+                self._ending = True
 
     def _stop_import(self, request: _Request) -> None:
         reply = _Reply()
@@ -359,12 +364,22 @@ class Helper:
         except Exception, pictures.NotDrawnYet:
             reply = _Reply(ok=False)
         if reply.ok:
+            self._finished(request.id)
             self._reply_to(request.id, reply, notices)
         return reply.ok
 
     def _finish_read(self, answered: Future[bool], line: bytes) -> None:
         if not answered.result():
             self.handle(line)
+
+    def _finished(self, request: str | int) -> None:
+        with self._stopping:
+            self._pending.discard(request)
+            self._stops.discard(request)
+
+    def _someone_waits(self) -> bool:
+        with self._stopping:
+            return self._ending or bool(self._pending)
 
     def _stop_requested(self, request: str | int) -> bool:
         with self._stopping:
@@ -382,9 +397,7 @@ class Helper:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
         if request is not None:
-            with self._stopping:
-                self._pending.discard(request)
-                self._stops.discard(request)
+            self._finished(request)
         self._reply_to(request, reply, notices)
 
     def _reply_to(self, request: str | int | None, reply: _Reply, notices: io.StringIO) -> None:
@@ -434,6 +447,7 @@ class Helper:
             "check-answer": self._check_answer,
             "status": self._status,
             "pictures": self._pictures,
+            "pack": self._pack,
             "map": self._map,
             "thumbnails": self._thumbnails,
             "page-picture": self._page_picture,
@@ -1248,6 +1262,11 @@ class Helper:
         with self._existing(notices) as library:
             remaining = pictures.fill_some(library)
         return _Reply(result={"remaining": remaining})
+
+    def _pack(self, request: _Request, notices: io.StringIO) -> _Reply:
+        with self._existing(notices) as library:
+            packed = library.pack(self._someone_waits)
+        return _Reply(result={"remaining": 0 if packed else 1})
 
     def _status(self, request: _Request, notices: io.StringIO) -> _Reply:
         return _Reply(

@@ -1143,6 +1143,62 @@ test("a library from before page pictures is filled one step at a time until non
 	assert.deepEqual(failing.ops(), ["pictures"]);
 });
 
+test("a delete is answered at once, and only five seconds later is the library file asked to give the space back, again after each put-off until none is left", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const deletes = [
+		(calls: LibraryCalls) => calls.deleteClass("Hydrology"),
+		(calls: LibraryCalls) => calls.deleteFile("Hydrology", "d1"),
+	];
+	for (const remove of deletes) {
+		const helper = new StandInHelper();
+		const sent = async (): Promise<unknown[]> => {
+			await settled();
+			return helper.ops().slice(1);
+		};
+
+		const deleted = remove(new LibraryCalls(helper));
+		helper.answer(0, true, { class: "Hydrology" });
+		assert.deepEqual(await deleted, { shown: "done" });
+		t.mock.timers.tick(4999);
+		assert.deepEqual(await sent(), []);
+		t.mock.timers.tick(1);
+		assert.deepEqual(await sent(), ["pack"]);
+
+		helper.answer(1, true, { remaining: 1 });
+		assert.deepEqual(await sent(), ["pack"]);
+		t.mock.timers.tick(5000);
+		assert.deepEqual(await sent(), ["pack", "pack"]);
+
+		helper.answer(2, true, { remaining: 0 });
+		await settled();
+		t.mock.timers.tick(5000);
+		assert.deepEqual(await sent(), ["pack", "pack"]);
+	}
+});
+
+test("a delete that was refused asks for no space back, and a refused try to give it back is the last one and is not shown", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const refusing = new StandInHelper();
+	const refused = new LibraryCalls(refusing).deleteFile("Hydrology", "d1");
+	refusing.answer(0, false, {}, "That document is not in this class; refresh the list.");
+	assert.equal((await refused).shown, "problem");
+	t.mock.timers.tick(5000);
+	await settled();
+	assert.deepEqual(refusing.ops(), ["delete-file"]);
+
+	const full = new StandInHelper();
+	const deleted = new LibraryCalls(full).deleteFile("Hydrology", "d1");
+	full.answer(0, true, { class: "Hydrology", file: "d1" });
+	assert.deepEqual(await deleted, { shown: "done" });
+	t.mock.timers.tick(5000);
+	await settled();
+	full.answer(1, false, {}, "The library file was not packed: the disk is full; free some space and try again.");
+	await settled();
+	t.mock.timers.tick(5000);
+	await settled();
+	assert.deepEqual(full.ops(), ["delete-file", "pack"]);
+});
+
 test("any other reply that breaks the contract becomes a problem in the unfinished wording", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);

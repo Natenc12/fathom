@@ -30,11 +30,12 @@ closed on.
   compromised page from reaching the file system.
 - **Only the tutor's own page may call the tutor.** The window's calls are checked on each one, not
   only at start-up.
-- **Quitting leaves nothing running.** The window closes at once, and the app ends when everything it
-  started has stopped. The helper gets three seconds to finish. Then it and every program it started
-  are asked to stop, which is what ends Claude in the middle of an answer, and anything still running
-  two seconds later is killed. The programs of a helper that ends first, or crashes, are ended the
-  same way.
+- **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
+  it started has stopped. The helper gets three seconds to finish. If it is packing the library
+  file, that is waited for first, up to a minute, so that a delete sent as the window closes is
+  still saved. Then it and every program it started are asked to stop, which is what ends Claude in
+  the middle of an answer, and anything still running two seconds later is killed. The programs of a
+  helper that ends first, or crashes, are ended the same way.
 - **Python runs isolated.** The helper starts with isolated-mode and no bytecode writes, so the
   helper does not load stray files from the folder it runs in. That is the built app's helper; a
   dev run starts its own through `uv`, without either setting.
@@ -62,6 +63,10 @@ closed on.
   (`desktop/kept-question.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
+- **Space is given back after the delete, not during it.** The window hears that a class or file is
+  deleted as soon as it is. Five seconds later, to let the window's own lookups pass, the bridge
+  asks the helper to pack the library file, and asks again five seconds after each time it is put
+  off. The window is not told how it went. (`desktop/main-helper.ts`)
 - **The window closes before the helper stops.** As it closes, the window sends a delete that is
   still waiting for its Undo, so on quit the helper is stopped only once the window has closed.
   The bridge tells the helper `quit` before it closes the helper's input, so a delete, rename or move
