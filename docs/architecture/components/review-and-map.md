@@ -31,7 +31,14 @@ Two study aids built from one class's files.
   each question. Review uses that ID to update the source label while keeping the typed answer
   and topic page range. A question that arrives late follows the same changes. A deleted file
   cannot supply another question. Older helpers supply only a name, which can be ambiguous in
-  libraries with duplicate names. The initial map request still uses a filename and page range.
+  libraries with duplicate names.
+- **Map keeps same-named files separate.** Some older classes contain two files with the
+  same name. Their topics have distinct IDs even when the page numbers match. The document
+  ID travels with a request for thumbnails and with the page range for starting, continuing
+  or resuming a quiz. An unknown ID cannot redirect a request to another file of
+  that name. Requests from older versions that omit the ID still use the filename.
+  Where this sits uses the cited passage to choose between duplicates and skips a citation
+  when the map cannot tell which file the passage belongs to.
 - **Fixed review gaps.** A question comes back after 3, 7, 14, 30 and 60 days. The gap after a
   right answer moves one step along; a miss brings the question back the next day, and the gaps start
   again from the first step. The daily goal is six questions, about five minutes in total.
@@ -60,7 +67,10 @@ Two study aids built from one class's files.
   class list's pages cited, read citations only from fully or partly answered replies. An answer
   whose sources could not be checked keeps its citations in the library, but its pages do not count.
   When you move a chat, a citation that still points to a passage in the original class gives
-  no credit to a file with the same name in the new class.
+  no credit to a file with the same name in the new class. The class list reads distinct cited
+  pages across all classes together and checks them against the file names and page counts already
+  read for the covers. For an older citation with no matching passage, a page counts once if any
+  file of that name in the class has that page.
 - **Review is scoped to one class.** Its passages and questions never come from another class.
   A chat moved from another class still opens its own sources, but their pages cannot be added to
   this class's review.

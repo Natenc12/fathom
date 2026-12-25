@@ -121,12 +121,11 @@ test("sign-in to Claude (issue #418's plan): Cancel ends the whole process group
 	assert.equal(alive(grandchild), false);
 });
 
+const withStubbornChild = `require("node:child_process").spawn(process.execPath, ["-e", "process.on('SIGTERM', () => undefined); require('node:fs').appendFileSync(process.argv[1], process.pid + '\\\\n'); setInterval(() => undefined, 60000);", record], { stdio: "ignore" });
+	wait();`;
+
 test("sign-in to Claude (issue #418's plan): Cancel and quitting end a program that ignores the polite stop, and return only once the whole group is gone", { timeout: 30_000 }, async (t) => {
-	const { how, started } = standIn(
-		t,
-		`require("node:child_process").spawn(process.execPath, ["-e", "process.on('SIGTERM', () => undefined); require('node:fs').appendFileSync(process.argv[1], process.pid + '\\\\n'); setInterval(() => undefined, 60000);", record], { stdio: "ignore" });
-		wait();`,
-	);
+	const { how, started } = standIn(t, withStubbornChild);
 	const signIn = new ClaudeSignIn(how);
 
 	const ended = signIn.start();
@@ -150,6 +149,96 @@ test("sign-in to Claude (issue #418's plan): Open the page again ends the runnin
 	assert.equal(await ended, "signed-in");
 	assert.equal(started().length, 2);
 	assert.ok(first !== undefined && !alive(first));
+});
+
+test("two quick presses of Open the page again start one replacement and Cancel ends it", { timeout: 30_000 }, async (t) => {
+	const { how, started } = standIn(t, "setTimeout(() => process.exit(1), 15000);");
+	const signIn = new ClaudeSignIn(how);
+	const ended = signIn.start();
+	await startedOnce(started);
+	await Promise.all([signIn.again(), signIn.again()]);
+	await startedOnce(started, 2);
+	await signIn.cancel();
+
+	assert.equal(await ended, "cancelled");
+	assert.equal(started().length, 2);
+	assert.deepEqual(started().filter(alive), []);
+});
+
+test("Open the page again just before the deadline gives the replacement ten minutes from launch", { timeout: 30_000 }, async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const tenMinutes = 10 * 60 * 1000;
+	for (const cancel of [false, true]) {
+		const { how, started } = standIn(t, "wait();");
+		const signIn = new ClaudeSignIn(how);
+		const ended = signIn.start();
+		const status = (): Promise<string> => Promise.race([ended, Promise.resolve("still waiting")]);
+		await startedOnce(started);
+		t.mock.timers.tick(tenMinutes - 1);
+		const reopening = signIn.again();
+		t.mock.timers.tick(2);
+		await reopening;
+		assert.equal(await status(), "still waiting");
+		await startedOnce(started, 2);
+		t.mock.timers.tick(tenMinutes - 1);
+		assert.equal(await status(), "still waiting");
+		if (cancel) {
+			await signIn.cancel();
+		} else {
+			t.mock.timers.tick(1);
+		}
+		assert.equal(await status(), cancel ? "cancelled" : "not-finished");
+		await signIn.stop();
+		assert.equal(started().length, 2);
+		assert.deepEqual(started().filter(alive), []);
+	}
+});
+
+test("quitting while reopening waits for the old program's child and starts no replacement", { timeout: 30_000 }, async (t) => {
+	const { how, started } = standIn(t, withStubbornChild);
+	const signIn = new ClaudeSignIn(how);
+	const ended = signIn.start();
+	const [program, stubborn] = await startedOnce(started, 2);
+	assert.ok(program !== undefined && stubborn !== undefined);
+	const reopening = signIn.again();
+	await gone(program);
+	await signIn.stop();
+	const stillRunningAtQuit = alive(stubborn);
+	await reopening;
+
+	assert.equal(stillRunningAtQuit, false);
+	assert.equal(await ended, "cancelled");
+	assert.equal(started().length, 2);
+});
+
+test("a failed replacement finishes the sign-in and allows a new attempt", { timeout: 30_000 }, async (t) => {
+	const { how, started } = standIn(t, "if (attempt === 1) { wait(); } else { process.exit(attempt === 2 ? 1 : 0); }");
+	const signIn = new ClaudeSignIn(how);
+	const ended = signIn.start();
+	await startedOnce(started);
+	await signIn.again();
+
+	assert.equal(await ended, "not-finished");
+	assert.equal(await signIn.start(), "signed-in");
+	assert.equal(started().length, 3);
+});
+
+test("a sign-in requested during cancellation starts once and can itself be cancelled before launch", { timeout: 30_000 }, async (t) => {
+	const { how, started } = standIn(t, "if (attempt === 1) { wait(); } else { process.exit(0); }");
+	const signIn = new ClaudeSignIn(how);
+	const first = signIn.start();
+	await startedOnce(started);
+	const stopping = signIn.cancel();
+	const queued = signIn.start();
+	const cancelled = signIn.cancel();
+	const fresh = signIn.start();
+	assert.equal(signIn.start(), fresh);
+	await Promise.all([stopping, cancelled]);
+
+	assert.equal(await first, "cancelled");
+	assert.equal(await queued, "cancelled");
+	assert.equal(await fresh, "signed-in");
+	assert.equal(started().length, 2);
 });
 
 test("sign-in to Claude (issue #418's plan): a sign-in still waiting after 10 minutes is ended and did not finish", { timeout: 30_000 }, async (t) => {

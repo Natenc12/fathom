@@ -158,7 +158,7 @@ def test_a_file_from_before_dates_were_kept_lists_a_null_added_at(
     assert [file["added_at"] for file in hydrology["files"]] == [None, None]
 
 
-def test_listing_more_files_needs_no_extra_queries_and_keeps_each_cover_with_its_file(
+def test_listing_more_classes_and_files_needs_no_extra_queries_and_keeps_each_cover_with_its_file(
     request_: Callable[..., Reply],
     path: Path,
     seeded: dict[str, str],
@@ -178,6 +178,7 @@ def test_listing_more_files_needs_no_extra_queries_and_keeps_each_cover_with_its
 
     expected = {}
     with Library(path) as library:
+        library.create_class("Physics")
         for course in library.list_classes():
             for number in range(8):
                 name = f"lesson-{number}.pdf"
@@ -187,10 +188,12 @@ def test_listing_more_files_needs_no_extra_queries_and_keeps_each_cover_with_its
                     course.id, name, name.encode(), len(pages), _units(name, pages)
                 )
                 expected[saved.document.id] = (course.name, " ".join(text.split()))
+        library.create_class("Zoology")
 
     statements.clear()
     classes = _ok(request_("list"))["classes"]
     assert len(statements) <= before
+    assert classes[-1] == {"name": "Zoology", "pages_cited": 0, "files": []}
     assert [file for file in classes[1]["files"] if file["id"] in seeded.values()] == original[
         "files"
     ]
@@ -662,6 +665,43 @@ def test_a_moved_chat_can_still_open_its_sources_from_the_file_left_behind(
     assert opened["page_count"] == 2
     assert opened["marked"] == "Base flow is fed by groundwater."
     assert opened["passage"] == again["passage"] == stable
+
+
+def test_listing_counts_checked_pages_in_their_own_class_after_a_move_and_for_legacy_citations(
+    request_: Callable[..., Reply], path: Path
+):
+    def counts() -> dict[str, int]:
+        return {each["name"]: each["pages_cited"] for each in _ok(request_("list"))["classes"]}
+
+    _citing_the_file(path)
+    with Library(path) as library:
+        geology, hydrology = library.list_classes()
+        for content, pages in [(b"longer", PAGES), (b"short", PAGES[:1])]:
+            library.save_document(
+                geology.id, "notes.pdf", content, len(pages), _units("notes.pdf", pages)
+            )
+    assert counts() == {"Geology": 0, "Hydrology": 1}
+    _ok(request_("move-conversation", **{"class": "Hydrology", "number": 1, "to": "Geology"}))
+    assert counts() == {"Geology": 0, "Hydrology": 0}
+
+    with Library(path) as library:
+        for course in [geology, hydrology]:
+            library.save_exchange(
+                course.id,
+                _exchange("What is base flow?", 3, (("notes.pdf", 1), ("missing.pdf", 1))),
+                conversation=None,
+            )
+        library.save_exchange(
+            geology.id,
+            _exchange(
+                "What about recharge?",
+                4,
+                (("notes.pdf", 1), ("notes.pdf", 2), ("notes.pdf", 3), ("Notes.pdf", 1)),
+                GrounderState.PARTIAL,
+            ),
+            conversation=None,
+        )
+    assert counts() == {"Geology": 2, "Hydrology": 1}
 
 
 def test_a_chat_moved_back_with_a_wanted_number_takes_it_only_when_it_is_free(

@@ -8,6 +8,7 @@ import re
 import shutil
 import sqlite3
 import uuid
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
@@ -94,15 +95,15 @@ _CHECKED_ANSWERS = {
     "grounded": GrounderState.GROUNDED.value,
     "partial": GrounderState.PARTIAL.value,
 }
-_CLASS_CITATIONS = (
+_CHECKED_CITATIONS = (
     "FROM citations JOIN messages ON messages.id = citations.message_id "
     "JOIN conversations ON conversations.id = messages.conversation_id "
     "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
     "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
-    "WHERE conversations.class_id = :class "
-    "AND (passages.id IS NULL OR cited.class_id = :class) "
+    "WHERE (passages.id IS NULL OR cited.class_id = conversations.class_id) "
     "AND messages.state IN (:grounded, :partial)"
 )
+_CLASS_CITATIONS = f"{_CHECKED_CITATIONS} AND conversations.class_id = :class"
 
 
 @dataclass(frozen=True)
@@ -264,6 +265,7 @@ class ReviewScope:
     filename: str
     first_page: int
     last_page: int
+    document_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -597,9 +599,12 @@ _NOT_ASKED = "id NOT IN (SELECT passage_id FROM review_questions WHERE class_id 
 def _in_scope(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
     if scope is None:
         return "", ()
+    column, value = (
+        ("filename", scope.filename) if scope.document_id is None else ("id", scope.document_id)
+    )
     return (
-        " AND documents.filename = ? AND passages.page_or_slide BETWEEN ? AND ?",
-        (scope.filename, scope.first_page, scope.last_page),
+        f" AND documents.{column} = ? AND passages.page_or_slide BETWEEN ? AND ?",
+        (value, scope.first_page, scope.last_page),
     )
 
 
@@ -976,19 +981,35 @@ class Library:
             raise UnknownDocumentError("That document is not in this class; refresh the list.")
         return str(row[0])
 
-    def pages_cited_once(self, class_id: str) -> set[tuple[str, int]]:
+    def _counted_pages(
+        self,
+        files: Mapping[str, Sequence[Document | DocumentCover]],
+        *,
+        only: str | None = None,
+    ) -> Iterator[tuple[str, str, int]]:
+        last_page: dict[tuple[str, str], int] = {}
+        for class_id, documents in files.items():
+            for document in documents:
+                key = class_id, document.filename
+                last_page[key] = max(last_page.get(key, 0), document.page_count)
+
+        citations = _CHECKED_CITATIONS if only is None else _CLASS_CITATIONS
         with self._reading("The cited pages could not be read"):
-            self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
-                "SELECT DISTINCT coalesce(cited.filename, citations.file), "
-                "citations.page_or_slide "
-                f"{_CLASS_CITATIONS} AND EXISTS ("
-                "SELECT 1 FROM documents WHERE documents.class_id = :class "
-                "AND documents.filename = coalesce(cited.filename, citations.file) "
-                "AND documents.page_count >= citations.page_or_slide)",
-                {"class": class_id, **_CHECKED_ANSWERS},
-            ).fetchall()
-        return {(row[0], row[1]) for row in rows}
+                "SELECT DISTINCT conversations.class_id, coalesce(cited.filename, citations.file), "
+                f"citations.page_or_slide {citations}",
+                {"class": only, **_CHECKED_ANSWERS},
+            )
+            for class_id, filename, page in rows:
+                if page <= last_page.get((class_id, filename), 0):
+                    yield class_id, filename, page
+
+    def cited_page_counts(self, covers: Mapping[str, Sequence[DocumentCover]]) -> Counter[str]:
+        return Counter(class_id for class_id, _, _ in self._counted_pages(covers))
+
+    def pages_cited_once(self, class_id: str) -> set[tuple[str, int]]:
+        files = {class_id: self.list_documents(class_id)}
+        return {(name, page) for _, name, page in self._counted_pages(files, only=class_id)}
 
     def read_page(self, class_id: str, document_id: str, number: int) -> DocumentPage:
         with self._reading("The page could not be read"):

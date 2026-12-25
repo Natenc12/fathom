@@ -1371,9 +1371,12 @@ def test_a_cited_passage_opens_with_its_page_split_around_the_passage(tmp_path: 
     before, marked, after = source.pop("before"), source.pop("marked"), source.pop("after")
     source.pop("picture")
 
+    with Library(library) as opened:
+        [document] = opened.list_documents(named(opened, "Hydrology").id)
     assert source == {
         "class": "Hydrology",
         "passage": middle,
+        "document_id": document.id,
         "file": "gauge-log.pdf",
         "unit": "page",
         "page_or_slide": 1,

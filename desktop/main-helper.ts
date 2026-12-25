@@ -5,6 +5,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import type { OpenDialogOptions } from "electron";
 import { endGroup } from "./main-process-group.ts";
+import { isDocumentId } from "./preload-bridge.ts";
 import type {
 	AddClassView,
 	AnswerState,
@@ -524,6 +525,7 @@ function sourceView(outcome: Outcome): SourceView {
 	const {
 		class: className,
 		passage: passageId,
+		document_id: documentId,
 		file,
 		unit,
 		page_or_slide: pageOrSlide,
@@ -536,6 +538,7 @@ function sourceView(outcome: Outcome): SourceView {
 	} = result;
 	return isText(className) &&
 		isText(passageId) &&
+		(documentId === undefined || isDocumentId(documentId)) &&
 		isText(file) &&
 		isUnit(unit) &&
 		isWholeNumber(pageOrSlide) &&
@@ -543,7 +546,7 @@ function sourceView(outcome: Outcome): SourceView {
 		isText(before) &&
 		isText(marked) &&
 		isText(after)
-		? { shown: "source", className, passageId, file, unit, pageOrSlide, pageCount, ...partOf(part), before, marked, after, picture: sourcePicture(picture) }
+		? { shown: "source", className, passageId, ...(documentId === undefined ? {} : { documentId }), file, unit, pageOrSlide, pageCount, ...partOf(part), before, marked, after, picture: sourcePicture(picture) }
 		: failed(outcome);
 }
 
@@ -575,9 +578,11 @@ function mapFile(found: unknown): MapFile | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { filename, unit, page_count: pageCount } = found;
+	const { filename, unit, page_count: pageCount, document_id: documentId } = found;
 	const topics = shownList(found["topics"], mapTopic);
-	return isText(filename) && isUnit(unit) && isWholeNumber(pageCount) && topics !== undefined ? { filename, unit, pageCount, topics } : undefined;
+	return isText(filename) && isUnit(unit) && isWholeNumber(pageCount) && topics !== undefined && (documentId === undefined || isDocumentId(documentId))
+		? { filename, unit, pageCount, topics, ...(documentId === undefined ? {} : { documentId }) }
+		: undefined;
 }
 
 function mapLink(found: unknown): MapLink | undefined {
@@ -606,9 +611,9 @@ function thumbnail(found: unknown): Thumbnail | undefined {
 		: undefined;
 }
 
-function thumbnailsView(outcome: Outcome, className: string, file: string): ThumbnailsView {
+function thumbnailsView(outcome: Outcome, className: string, file: string, documentId?: string): ThumbnailsView {
 	const thumbnails = shownList(answered(outcome)?.["thumbnails"], thumbnail);
-	return thumbnails !== undefined ? { shown: "thumbnails", className, file, thumbnails } : failed(outcome);
+	return thumbnails !== undefined ? { shown: "thumbnails", className, file, thumbnails, ...(documentId === undefined ? {} : { documentId }) } : failed(outcome);
 }
 
 function reviewDay(found: unknown): ReviewDay | undefined {
@@ -666,8 +671,12 @@ function reviewOverviewView(outcome: Outcome): ReviewOverviewView {
 	return classes === undefined ? failed(outcome) : { shown: "overview", classes };
 }
 
+function documentField(documentId: string | undefined): { document_id?: string } {
+	return documentId === undefined ? {} : { document_id: documentId };
+}
+
 function scopeFields(scope: ReviewScope | null): Record<string, string | number> {
-	return scope === null ? {} : { file: scope.file, first_page: scope.firstPage, last_page: scope.lastPage };
+	return scope === null ? {} : { file: scope.file, first_page: scope.firstPage, last_page: scope.lastPage, ...documentField(scope.documentId) };
 }
 
 function reviewStartView(outcome: Outcome): ReviewStartView {
@@ -975,8 +984,9 @@ export class LibraryCalls {
 		return mapView(await this.#helper.request({ op: "map", class: className }));
 	}
 
-	async thumbnails(className: string, file: string, pages: number[]): Promise<ThumbnailsView> {
-		return thumbnailsView(await this.#helper.request({ op: "thumbnails", class: className, file, pages }), className, file);
+	async thumbnails(className: string, file: string, pages: number[], documentId?: string): Promise<ThumbnailsView> {
+		const result = await this.#helper.request({ op: "thumbnails", class: className, file, pages, ...documentField(documentId) });
+		return thumbnailsView(result, className, file, documentId);
 	}
 
 	async reviewOverview(): Promise<ReviewOverviewView> {
