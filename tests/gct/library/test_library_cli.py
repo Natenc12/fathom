@@ -35,6 +35,7 @@ from gct.sandbox import sandbox
 from gct.search.combined import KEYWORD_ONLY, Found
 from gct.search.passages import class_passages
 
+USUAL = "Library/Application Support/Fathom/tutor.sqlite3"
 HYDROLOGY_PAGES = [
     "Hydrology studies how water moves over and under the land.",
     "The base flow of a river is the part of its flow fed by groundwater.",
@@ -211,6 +212,18 @@ def test_a_file_that_is_not_a_library_is_refused_and_left_alone(tmp_path: Path):
     assert pdf.read_bytes() == before
 
 
+def test_a_damaged_list_of_classes_is_a_plain_message(run, library: Path, damage):
+    run("add-class", "Hydrology")
+    damage(library, "classes")
+
+    code, _, err = run("list")
+
+    assert code == 1
+    assert err == (
+        "The classes could not be listed: the library file is damaged; restore it from a backup.\n"
+    )
+
+
 def test_a_library_open_in_another_window_is_a_plain_message(run, library: Path, monkeypatch):
     run("add-class", "Hydrology")
     monkeypatch.setattr(cli, "Library", functools.partial(Library, timeout=0.05))
@@ -327,6 +340,20 @@ def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(
         "Imported lecture-03.pdf (2 pages).",
     ]
     assert [record.name for record in caplog.records if record.name.startswith("pypdf")] == []
+
+
+def test_the_lock_file_powerpoint_leaves_beside_an_open_deck_does_not_stop_the_import(
+    run, tmp_path: Path, monkeypatch
+):
+    run("add-class", "Hydrology")
+    write_pptx(tmp_path / "Lecture 3.pptx", ["Recharge is slow under clay."])
+    (tmp_path / "~$Lecture 3.pptx").write_bytes(b"\x05Owner" + bytes(159))
+    monkeypatch.chdir(tmp_path)
+
+    code, out, err = run("import", "Hydrology", "Lecture 3.pptx", "~$Lecture 3.pptx")
+
+    assert (code, err) == (1, "")
+    assert out.startswith("Imported Lecture 3.pptx (1 slide).\n~$Lecture 3.pptx could not be read.")
 
 
 def cut_pdf(path: Path) -> Path:
@@ -459,7 +486,7 @@ def test_a_source_in_a_powerpoint_is_named_by_its_slide(run, tmp_path: Path):
 def test_ask_says_plainly_when_nothing_in_the_files_matched(run, hydrology: Path, no_search_model):
     assert run("ask", "Hydrology", "Who won the 1966 World Cup?") == (
         0,
-        "\nREFUSAL: not answered, because your files for this class do not cover it.\n"
+        "\nREFUSAL: not answered, because it was not found in your files for this class.\n"
         "\n"
         "Nothing in your files for this class matched this question.\n"
         "\n"
@@ -503,7 +530,7 @@ def test_with_the_model_missing_a_question_of_only_filler_words_shows_the_fallba
 
     assert run("ask", "Hydrology", "What is this about?", generator=lambda: model) == (
         0,
-        "\nREFUSAL: not answered, because your files for this class do not cover it.\n"
+        "\nREFUSAL: not answered, because it was not found in your files for this class.\n"
         "\n"
         "Nothing in your files for this class matched this question.\n"
         "\n"
@@ -611,7 +638,7 @@ def handing_over_both_passages_of_page_one(
 ) -> Found:
     """Search hands over one passage per page (#334), so this hands over two passages of page 1
     and the one of page 3 directly."""
-    passages = class_passages(library, class_id, document_id=None, model=None, dimensions=0)
+    passages = class_passages(library, class_id, model=None, dimensions=0)
     chosen = [p for p in passages if p.page_or_slide == 1][:2] + [
         p for p in passages if p.page_or_slide == 3
     ]
@@ -641,6 +668,86 @@ def test_bold_marks_inside_words_or_without_a_partner_are_left_as_written(run, h
     out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
 
     assert "\nA snake__case__name and 2**10 stay [1]. One ** alone stays.\n" in out
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "math.sqrt(x**2 + y**2)\n(x2-x1)**2 + (y2-y1)**2\n(x+1)**(1/2) + a[0]**-1 + b**0.5 + b**.5",
+        "N0 * e**(-k*t) is above 10**-3 and 10**\u22123",
+        "2**n + 3**n grows faster than n**2\nx**n + y**n = z**n\ne**-t falls below 10**-3",
+        "A = P*(1+r)**n and PV = A/(1+r)**n\nx[0]**n + x[1]**n\n{a}**n + {b}**n",
+        "PV = 5*(1+r)**-1 + 5*(1+r)**-2\nx[0]**-1 + x[1]**-1\n{a}**-1 + {b}**-1",
+        "f(**kwargs) returns x**2+y**2",
+        "The method __init__ runs first",
+        "if __name__ == '__main__': main()",
+        "`**` raises to a power, and `**` binds tighter than `*`",
+        "```\nprint('**' + word + '**')\n```",
+        "Base flow comes from _____ and _____",
+    ],
+)
+def test_powers_names_code_and_blanks_in_an_answer_are_printed_as_written(
+    run, hydrology: Path, written
+):
+    reply = f"{written} [S1]\nCOVERAGE: complete"
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert f"\n{written} [1]\n" in out
+
+
+@pytest.mark.parametrize(
+    ("written", "shown"),
+    [
+        (
+            "Use f(**kwargs) to **unpack** it, **not** *args, and call it with **`name`**",
+            "Use f(**kwargs) to unpack it, not *args, and call it with `name`",
+        ),
+        (
+            "```python\nprint(2**3)\n```\n**Key point:** `**` raises, `**` binds tighter than `*`",
+            "```python\nprint(2**3)\n```\nKey point: `**` raises, `**` binds tighter than `*`",
+        ),
+        (
+            "- **Exponent (`**`)**: raises\n- **`x*2`**: doubles",
+            "- Exponent (`**`): raises\n- `x*2`: doubles",
+        ),
+        ("__Constructor (`__init__`)__: sets up", "Constructor (`__init__`): sets up"),
+        ("**Note: k = 10**-3 M** is small", "Note: k = 10**-3 M is small"),
+        ("**y = x**(1/2)** or **y = x**.5** is a root", "y = x**(1/2) or y = x**.5 is a root"),
+        ("**Rule 10**(b): x**(1/2) and y**(1/2)", "Rule 10(b): x**(1/2) and y**(1/2)"),
+        ("**N = N0 * e**(-k*t) = 10**\u22123**", "N = N0 * e**(-k*t) = 10**\u22123"),
+        ("**x**2 + y**2 = r**2** is a circle", "x**2 + y**2 = r**2 is a circle"),
+    ],
+)
+def test_bold_around_or_beside_code_and_powers_loses_only_its_own_marks(
+    run, hydrology: Path, written, shown
+):
+    reply = f"{written} [S1]\nCOVERAGE: complete"
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert f"\n{shown} [1]\n" in out
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "**base flow**s, **Vitamin B**-12, **CO**2, **softmax**(x) and the**key idea**",
+        "**T**ransmission **C**ontrol **P**rotocol\n\u4f7f\u7528**Darcy \u5b9a\u5f8b**\u8ba1\u7b97",
+        "**F** = m**a**\n**F**(x, y) = x**i** + y**j**\nc1**v**1 + c2**v**2 = c\u2081**v**\u2081",
+        "(**A**-2**I**)**x** = **0**\n2**u**-3**v** = c**u**-d**v**\ndet(\u03bb**I**-A) = 0",
+        "(**X**\u1d40**X**)\u207b\u00b9**X**\u1d40**y** = z**k\u0302**\n**A****x** = \u03bb**x**",
+        "```\na\n```\n**or**\n```\nb\n```\nA stray ` stays.\n__Base flow__ and **it**",
+    ],
+)
+def test_bold_letters_and_words_lose_their_marks_whatever_they_stand_beside(
+    run, hydrology: Path, written
+):
+    reply = f"{written} [S1]\nCOVERAGE: complete"
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert f"\n{written.replace('**', '').replace('__', '')} [1]\n" in out
 
 
 def test_a_label_written_with_a_leading_zero_is_renumbered_like_the_source_it_names(
@@ -817,17 +924,18 @@ def run_plain(*argv: str, generator: Callable[[], Generation] = StandInGeneratio
     return code, out.getvalue(), err.getvalue()
 
 
-def test_with_no_library_given_the_default_is_tutor_sqlite3_in_your_home(home: Path):
+def test_with_no_library_given_the_default_is_tutor_sqlite3_in_fathoms_folder(home: Path):
     code, out, _ = run_plain("add-class", "Hydrology")
 
     assert code == 0
     assert out == (
-        f"Library: {home / 'tutor.sqlite3'}\n"
+        f"Library: {home / USUAL}\n"
         "This is a new library; it was made just now.\n"
         "Made the class Hydrology. Add files to it with:\n"
         "  uv run tutor import Hydrology FILE\n"
     )
-    assert (home / "tutor.sqlite3").exists()
+    assert (home / USUAL).exists()
+    assert not (home / "tutor.sqlite3").exists()
 
 
 def test_the_library_variable_wins_over_the_default(home: Path, monkeypatch):
@@ -837,7 +945,7 @@ def test_the_library_variable_wins_over_the_default(home: Path, monkeypatch):
 
     assert code == 0
     assert out.startswith(f"Library: {home / 'term.sqlite3'}\n")
-    assert not (home / "tutor.sqlite3").exists()
+    assert [each.name for each in home.iterdir()] == ["term.sqlite3"]
 
 
 def test_the_library_flag_wins_over_the_variable(home: Path, tmp_path: Path, monkeypatch):
@@ -852,6 +960,17 @@ def test_the_library_flag_wins_over_the_variable(home: Path, tmp_path: Path, mon
     assert not (home / "term.sqlite3").exists()
 
 
+def test_a_library_path_naming_no_ones_home_folder_is_a_plain_message(monkeypatch):
+    monkeypatch.setenv(cli.LIBRARY_ENV, "~$term.sqlite3")
+
+    from_the_variable = run_plain("list", generator=never)
+    from_the_flag = run_plain("list", "--library", "~$flag.sqlite3", generator=never)
+
+    assert (from_the_variable[0], from_the_flag[0]) == (1, 1)
+    assert from_the_variable[2].startswith("There is no library at ~$term.sqlite3.")
+    assert from_the_flag[2].startswith("There is no library at ~$flag.sqlite3.")
+
+
 @pytest.mark.parametrize(
     "command", [["list"], ["check"], ["import", "X", "a.pdf"], ["ask", "X", "q"]]
 )
@@ -859,7 +978,7 @@ def test_only_add_class_makes_the_default_library(home: Path, command):
     code, out, err = run_plain(*command, generator=never)
 
     assert code == 1
-    assert out == f"Library: {home / 'tutor.sqlite3'}\n"
+    assert out == f"Library: {home / USUAL}\n"
     assert err.endswith("make a new library with:\n  uv run tutor add-class CLASS\n")
     assert list(home.iterdir()) == []
 
@@ -938,6 +1057,15 @@ def test_every_help_page_has_an_example():
             cli.main([*command, "--help"], generator=never)
         assert done.value.code == 0
         assert "Example: uv run tutor" in out.getvalue()
+
+
+def test_the_library_help_names_both_places_the_library_can_come_from():
+    out = io.StringIO()
+    with pytest.raises(SystemExit), contextlib.redirect_stdout(out):
+        cli.main(["list", "--help"], generator=never)
+
+    told = " ".join(out.getvalue().split())
+    assert f"instead of the one GCT_LIBRARY names or ~/{USUAL}" in told
 
 
 def test_a_question_without_quotes_is_joined_into_one(run, hydrology: Path):
@@ -1057,6 +1185,21 @@ def test_a_class_name_differing_only_in_capitals_is_refused(run, library: Path):
     )
     with Library(library) as opened:
         assert [found.name for found in opened.list_classes()] == ["Biology"]
+
+
+@pytest.mark.parametrize(("chosen", "used"), [(None, USUAL), ("~/term.sqlite3", "term.sqlite3")])
+def test_the_overview_names_the_library_actually_in_use(home: Path, monkeypatch, chosen, used):
+    if chosen is not None:
+        monkeypatch.setenv(cli.LIBRARY_ENV, chosen)
+
+    code, out, _ = usage()
+
+    assert code == 0
+    assert (
+        f"Your library is {home / used}. To use another, add --library PATH or set GCT_LIBRARY."
+        in out.splitlines()
+    )
+    assert list(home.iterdir()) == []
 
 
 @pytest.mark.usefixtures("normal_checkout")
@@ -1184,7 +1327,7 @@ def test_from_a_sandbox_the_default_library_in_the_owners_home_is_refused(
 
     code, out, err = usage("add-class", "Hydrology")
 
-    owners = owner_home / "tutor.sqlite3"
+    owners = owner_home / USUAL
     assert (code, out) == (1, f"Library: {owners}\n")
     assert err == (
         f"{owners} was not opened: this tutor runs from the git worktree {fake_sandbox}, and "

@@ -17,12 +17,15 @@ follow the same rule of saying what is invented and what is from the files.
   know which model answered.
 - The Grounder returns one of five result classes. The Terminal command and the helper match on them,
   and the eval scores them.
-- A follow-up question is first rewritten into a standalone question, which is also checked.
+- A follow-up question is first rewritten into a standalone question, which is also checked. So is
+  the question that starts Guide me inside a chat.
 
 ## Key decisions and why
 
 - **Five states, one class each.** Grounded, Partial, Refusal, Integrity flagged and Failed. Callers
-  must handle every one; an unhandled state is a type error. Failed is for transport problems only.
+  must handle every one; an unhandled state is a type error. Failed is no judgment about the
+  materials: the model or the sign-in did not work, the search could not run, the class or file is
+  gone, or a follow-up could not be rewritten.
 - **Passages are labelled `S1` to `Sn` per request.** Labels are numbered in rank order for this
   request, and the map from label to passage stays on our side. A citation the model invents cannot
   reach the person.
@@ -39,8 +42,9 @@ follow the same rule of saying what is invented and what is from the files.
   0014.)
 - **Validation is structural, and retries once.** Labels must be in range, a non-empty answer must cite
   something, and there must be exactly one coverage line. On a structural failure the model is asked
-  once more; after the last attempt the answer is flagged. The app makes at most two attempts per ask.
-  (Decisions 0015 and 0016.)
+  once more; after the last attempt the answer is flagged. An answer gets at most two attempts,
+  and so does the rewriting of a follow-up before it, so one ask makes at most four calls to the
+  model. (Decisions 0015 and 0016.)
 - **No retrieval, no model call.** When search finds nothing, the answer is a fixed refusal, without
   calling the model. (Decision 0016.) The window words every refusal itself (see the window page); the sentence the helper
   writes for it, and the command line's, are unchanged.
@@ -49,8 +53,33 @@ follow the same rule of saying what is invented and what is from the files.
 - **Structure, not truth.** The Grounder checks that citations are valid and that coverage is present.
   It does not check that every sentence is cited, or that a cited passage really supports its claim.
   A wrong-passage citation is not caught. (Decision 0014, accepted limitation.)
-- **Worked examples and hints are labelled.** Generated examples are marked as made up by Claude, not
+- **Worked examples and hints are labelled.** A worked example comes from the files, and each part is
+  cited. A practice problem, with its steps and answer, is marked as made up by Claude, not
   from the files. A hint must not give away the expected answer.
+- **Guide me remembers the chat it starts in.** The question typed there is rewritten once, the way a
+  follow-up is, so starting costs one more call to the model. Search and every hint work on the full
+  question, which the window shows in place of the typed one. Nothing is rewritten in a new chat, for
+  a later hint, or when Guide me starts from an answer or a map topic, whose question already stands
+  on its own. (The owner approved the extra call.)
+- **Practice is saved and read back as made up.** A practice problem is saved under its own Made up
+  label, which is not one of the five states, so the eval never scores it. When a follow-up is
+  rewritten, an earlier practice turn reads "Answer N (made up by Claude as practice, not from the
+  student's files)", and the rewrite's rule 6 says to name it as the made-up practice problem and
+  never state its invented details as facts. (Issue #417; the owner approved the wording.)
+- **A follow-up keeps the question when a reply could not be verified.** The rewrite sees
+  the same question and a notice in place of the unchecked reply. It still sees the supported
+  part of a partial answer. The saved chat stays unchanged.
+- **A follow-up reads an earlier example whole.** The rewrite is given its problem, its numbered steps
+  and its answer on the one line "Answer N: Problem: … Step 1: … Answer: …", so "Why do we do that in
+  step 2?" can be understood. A practice problem is given the same way, after its made-up mark. The
+  step that writes the answer still sees only the rewritten question and the passages. (The owner
+  approved giving Claude the steps.)
+- **A typed answer is checked by Claude unless it matches.** It is marked correct without a model call
+  only when it has the same words, numbers and symbols in the same order. Spacing, full stops, a comma
+  before a word or a number, a decimal's trailing zeros and the capital that starts a word of seven
+  letters or more do not count. A comma before a symbol does, because 3, −5 and 3 − 5 are different
+  answers. Shorter words keep their capitals, because Aabb and aabb, or Mbar and mbar, are different
+  answers too.
 - **The prompt is the owner's call.** The system prompt, what counts as a cited answer or a refusal,
   and the model choice need the owner's approval on each change.
 
@@ -59,7 +88,8 @@ follow the same rule of saying what is invented and what is from the files.
 - `src/gct/grounder/answer.py`: the cited answer: labels, prompt, parsing, validation and the five states.
 - `src/gct/grounder/example.py`: worked examples, practice problems and checking a typed answer.
 - `src/gct/grounder/guide.py`: study-guide questions and hints.
-- `src/gct/library/ask.py`: the ask flow that calls search and the Grounder, and saves the exchange.
+- `src/gct/library/ask.py`: the ask flow that calls search and the Grounder, and builds the exchange
+  that the Terminal command and the helper save.
 - `src/gct/library/rewrite.py`: rewrites a follow-up into a standalone question.
 - `src/gct/library/guided.py`: the guided-study step that the helper's guide operation calls.
 - `src/gct/contracts.py`: the passage record (`RetrievedChunk`) that search hands to the Grounder, and the ask result.

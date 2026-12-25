@@ -118,6 +118,120 @@ class TestPptxHappyPath:
         assert "Grouped text one" in unit.text
         assert "Grouped text two" in unit.text
 
+    @pytest.mark.parametrize("grouped", [False, True], ids=["on the slide", "in a group"])
+    def test_a_text_box_and_a_table_with_an_equation_keep_their_words_once(self, tmp_path, grouped):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        slide = _blank_slide(deck)
+        box = slide.shapes.add_textbox(0, 0, 100, 100)
+        box.text_frame.text = "Discharge "
+        box.text_frame.paragraphs[0].add_run().text = " follows the gradient"
+        _add_equation(box.text_frame.paragraphs[0])
+        slide.shapes.add_textbox(0, 200, 100, 100).text_frame.text = "Where K is conductivity"
+        saved = [box]
+        if grouped:
+            saved.append(slide.shapes.add_group_shape(list(slide.shapes)))
+        table = slide.shapes.add_table(1, 1, 0, 400, 100, 100)
+        table.table.cell(0, 0).text = "Flux"
+        _add_equation(table.table.cell(0, 0).text_frame.paragraphs[0])
+        saved.append(table)
+        for shape in saved:
+            _save_in_versions(shape)
+        path = tmp_path / "equation.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == [
+            "Discharge  follows the gradient",
+            "Where K is conductivity",
+            "Row 1: Flux",
+        ]
+
+    @pytest.mark.parametrize("wrapped", [False, True], ids=["bare", "as PowerPoint saves it"])
+    @pytest.mark.parametrize("grouped", [False, True], ids=["on the slide", "in a group"])
+    def test_a_slide_with_ink_still_imports(self, tmp_path, grouped, wrapped):
+        from lxml import etree
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        slide = _blank_slide(deck)
+        slide.shapes.add_textbox(0, 0, 100, 100).text_frame.text = "Water table"
+        shapes = slide.shapes.add_group_shape().shapes if grouped else slide.shapes
+        ink = f'<p:contentPart xmlns:p="{_P_URI}"/>'
+        if wrapped:
+            ink = (
+                f'<mc:AlternateContent xmlns:mc="{_MC_URI}"><mc:Choice Requires="p14">{ink}'
+                "</mc:Choice></mc:AlternateContent>"
+            )
+        shapes._spTree.append(etree.fromstring(ink))
+        path = tmp_path / "ink.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "Water table"
+
+    def test_a_shape_saved_without_a_geometry_does_not_refuse_the_deck(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+        from pptx.enum.shapes import MSO_SHAPE
+
+        deck = PresentationBuilder()
+        slide = _blank_slide(deck)
+        slide.shapes.add_textbox(0, 0, 100, 100).text_frame.text = "Hello there"
+        shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 200, 100, 100)
+        shape.text_frame.text = "Inner words"
+        shape._element.spPr.remove(shape._element.spPr.prstGeom)
+        path = tmp_path / "no-geometry.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "Hello there\nInner words"
+
+    def test_a_line_break_inside_a_paragraph_separates_the_words(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        slide = deck.slides.add_slide(deck.slide_layouts[1])
+        slide.shapes.title.text_frame.text = "Introduction to\vHydrology"
+        slide.placeholders[1].text_frame.text = "Base flow is sustained by\vgroundwater\n\v\nEnd"
+        table = slide.shapes.add_table(1, 1, 0, 0, 100, 100).table
+        table.cell(0, 0).text = "Peak\vflow"
+        _add_smartart(slide, _smartart_data(["Recharge</a:t></a:r><a:br/><a:r><a:t>zone"]))
+        path = tmp_path / "breaks.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == [
+            "Introduction to Hydrology",
+            "Base flow is sustained by groundwater",
+            "End",
+            "Row 1: Peak flow",
+            "Recharge zone",
+        ]
+
+    def test_a_slide_number_adds_no_text(self, tmp_path):
+        from lxml import etree
+        from pptx import Presentation as PresentationBuilder
+
+        deck = PresentationBuilder()
+        box = _blank_slide(deck).shapes.add_textbox(0, 0, 100, 100)
+        box.text_frame.text = "Slide"
+        box.text_frame.paragraphs[0]._p.append(
+            etree.fromstring(
+                f'<a:fld xmlns:a="{_A_URI}" id="{{0}}" type="slidenum"><a:t>7</a:t></a:fld>'
+            )
+        )
+        path = tmp_path / "number.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "Slide"
+
     def test_a_picture_adds_no_text_and_a_picture_only_slide_is_skipped(self, tmp_path):
         """#203: a shape with no text (a picture) is read past, not refused."""
         import io
@@ -143,6 +257,35 @@ class TestPptxHappyPath:
 
 _DGM_URI = "http://schemas.openxmlformats.org/drawingml/2006/diagram"
 _A_URI = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_MC_URI = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+_P_URI = "http://schemas.openxmlformats.org/presentationml/2006/main"
+
+
+def _add_equation(paragraph):
+    from lxml import etree
+
+    equation = (
+        '<a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+        'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        "<m:oMath><m:r><m:t>Q</m:t></m:r></m:oMath></a14:m>"
+    )
+    paragraph._p.r_lst[0].addnext(etree.fromstring(equation))
+
+
+def _save_in_versions(shape):
+    from copy import deepcopy
+
+    from lxml import etree
+
+    versions = etree.fromstring(
+        f'<mc:AlternateContent xmlns:mc="{_MC_URI}"><mc:Choice Requires="a14"/>'
+        "<mc:Fallback/></mc:AlternateContent>"
+    )
+    shape._element.addprevious(versions)
+    versions[1].append(deepcopy(shape._element))
+    for text in versions[1].iter(f"{{{_A_URI}}}t"):
+        text.text = "For older versions"
+    versions[0].append(shape._element)
 
 
 def _blank_slide(deck):
@@ -380,6 +523,37 @@ class TestTerminalFailures:
             parse_file(path)
 
         assert exc_info.value.reason == "unparseable"
+
+    def test_a_pdf_that_breaks_while_its_pages_are_counted_is_unparseable(self, pdf_factory):
+        path = pdf_factory("cut-short.pdf", ["Page one content"])
+        whole = path.read_bytes()
+        assert whole.count(b"/Pages 6 0 R") == 1
+        path.write_bytes(whole.replace(b"/Pages 6 0 R", b"/Pages 9 0 R"))
+
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+
+        assert exc_info.value.reason == "unparseable"
+
+    def test_a_pdf_with_a_broken_encryption_key_is_unparseable(self, pdf_factory):
+        """pypdf raises a plain ValueError for this one, not one of its own errors."""
+        path = pdf_factory("reading.pdf", ["Page one content"])
+        writer = PdfWriter(clone_from=path)
+        writer.encrypt(user_password="", owner_password="prof", algorithm="RC4-128")
+        writer.write(path)
+        whole = path.read_bytes()
+        assert whole.count(b"/Length 128") == 1
+        path.write_bytes(whole.replace(b"/Length 128", b"/Length 008"))
+
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+
+        assert exc_info.value.reason == "unparseable"
+        assert isinstance(exc_info.value.__cause__, ValueError)
+
+    def test_a_pdf_that_is_not_there_is_not_called_damaged(self, tmp_path):
+        with pytest.raises(FileNotFoundError):
+            parse_file(tmp_path / "moved.pdf")
 
     def test_unparseable_pptx(self, tmp_path):
         path = tmp_path / "corrupt.pptx"
@@ -686,6 +860,76 @@ class TestNulSanitization:
         assert excinfo.value.reason == "empty"
 
 
+def _pdf_with_character_map(path, page_texts, character_map):
+    """A PDF whose font says what each character code in `character_map` (hex) stands for."""
+    writer = PdfWriter()
+    named = {f"{ord(letter):02X}": f"{ord(letter):04X}" for letter in " abcdefghijklmnopqrstuvwxyz"}
+    entries = [f"<{code}> <{target}>" for code, target in (named | character_map).items()]
+    character_map_stream = DecodedStreamObject()
+    character_map_stream.set_data(
+        "\n".join(
+            [
+                "begincmap",
+                "1 begincodespacerange",
+                "<00> <FF>",
+                "endcodespacerange",
+                f"{len(entries)} beginbfchar",
+                *entries,
+                "endbfchar",
+                "endcmap",
+            ]
+        ).encode()
+    )
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+            NameObject("/ToUnicode"): writer._add_object(character_map_stream),
+        }
+    )
+    fonts = DictionaryObject({NameObject("/F1"): writer._add_object(font)})
+    for text in page_texts:
+        page = writer.add_blank_page(width=612, height=792)
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): fonts})
+        stream = DecodedStreamObject()
+        stream.set_data(f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode())
+        page[NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+    return path
+
+
+class TestHalvedCharacters:
+    """A symbol above U+FFFF is two halves in UTF-16, and a PDF font can list them one by one.
+    The library cannot store half a character, so one of these used to refuse the whole file."""
+
+    def test_a_symbol_stored_as_two_halves_is_joined(self, tmp_path):
+        path = _pdf_with_character_map(
+            tmp_path / "darcy.pdf", ["the flux is AB times"], {"41": "D835", "42": "DC00"}
+        )
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "the flux is \U0001d400 times"
+
+    @pytest.mark.parametrize("half", ["D835", "DC00"])
+    def test_half_a_symbol_becomes_the_unreadable_character_mark(self, tmp_path, half):
+        path = _pdf_with_character_map(
+            tmp_path / "darcy.pdf", ["A flux is A times A"], {"41": half}
+        )
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "\ufffd flux is \ufffd times \ufffd"
+
+    def test_a_page_of_only_halves_is_dropped_like_an_empty_page(self, tmp_path):
+        path = _pdf_with_character_map(
+            tmp_path / "darcy.pdf", ["first", "A AA", "third"], {"41": "D835"}
+        )
+
+        assert [(u.text, u.page_or_slide) for u in parse_file(path)] == [("first", 1), ("third", 3)]
+
+
 def _pdf_with_compressed_page(path, decoded_size):
     writer = PdfWriter()
     page = writer.add_blank_page(width=612, height=792)
@@ -936,6 +1180,24 @@ class TestPdfExpansionLimit:
         [unit] = parse_file(path)
 
         assert "Visible fact" in unit.text
+
+    @pytest.mark.parametrize("snapshot", [False, True])
+    def test_repair_allowance_ends_before_reading_pages(self, tmp_path, monkeypatch, snapshot):
+        limit = 4096
+        monkeypatch.setattr(parse_mod, "_PDF_STREAM_MAX_BYTES", limit)
+        path = _pdf_with_compressed_page(tmp_path / "slides.pdf", 1000)
+        _add_pictures(path, count=2, size=limit)
+        assert path.stat().st_size > limit
+        source = parse_mod.FileSnapshot(path.name, path.read_bytes()) if snapshot else path
+        seen = []
+
+        def page_read(page, total):
+            seen.append((page, total, get_configuration().maximum_declared_stream_length))
+
+        [unit] = parse_file(source, read=page_read)
+
+        assert "Visible fact" in unit.text
+        assert seen == [(1, 1, limit)]
 
     def test_limits_do_not_outlive_the_parse(self, tmp_path):
         before = get_configuration()

@@ -7,7 +7,7 @@ COMMIT, which is exactly where a document save with a missing page fails (#227),
 by a second window makes COMMIT itself fail.
 
 The failure messages say what the person can do about it: another window has the library open,
-the file is read-only, the disk is full, or something else.
+the file is read-only, the disk is full, the file is damaged, or something else.
 """
 
 from __future__ import annotations
@@ -28,7 +28,8 @@ from gct.library import Library, LibraryError
 LOCKED = "another window is using the library"
 READ_ONLY = "the library file is read-only"
 DISK_FULL = "the disk is full"
-OTHER = "something went wrong"
+DAMAGED = "the library file is damaged; restore it from a backup"
+OTHER = "something went wrong; try again, and if it keeps happening, quit and open the app again"
 
 
 @pytest.fixture
@@ -156,16 +157,30 @@ def test_a_write_on_a_full_disk_says_so(library: Library):
     library.create_class("Hydrology")
 
 
-def test_check_on_a_read_only_library_says_it_could_not_run(read_only: Path):
+def test_a_delete_that_meets_damaged_bytes_says_the_library_is_damaged(
+    library: Library, library_path: Path, add_document, damage
+):
+    hydrology = library.create_class("Hydrology")
+    add_document(hydrology.id, ["Rivers carry water."])
+    library.close()
+    damage(library_path, "passages")
+
+    with Library(library_path) as damaged:
+        with pytest.raises(LibraryError, match=f"was not saved: {DAMAGED}"):
+            damaged.delete_class(hydrology.id)
+
+        assert _names(damaged) == ["Hydrology"]
+
+
+def test_check_runs_on_a_read_only_library(read_only: Path):
     with Library(read_only) as library:
-        with pytest.raises(LibraryError, match=f"could not run: {READ_ONLY}"):
-            library.check()
+        assert library.check() == []
 
 
-def test_check_while_another_window_is_writing_says_it_could_not_run(
+def test_check_while_another_window_is_saving_says_it_could_not_run(
     impatient: Library, other_window: sqlite3.Connection
 ):
-    other_window.execute("BEGIN IMMEDIATE")
+    other_window.execute("BEGIN EXCLUSIVE")
     other_window.execute("INSERT INTO classes (id, name) VALUES ('b', 'B')")
 
     with pytest.raises(LibraryError, match=f"could not run: {LOCKED}"):

@@ -18,6 +18,14 @@ test("an empty chat suggests a main-ideas question per material, named from the 
 	assert.deepEqual(suggestFromFiles([]), []);
 });
 
+test("the number a copy's name ends with is left out of its suggested question", () => {
+	assert.deepEqual(suggestFromFiles(["Lecture 5.pdf", "Lecture 5 (2).pdf"]), []);
+	assert.deepEqual(suggestFromFiles(["watershed-notes (2).pdf", "watershed-notes.pdf", "groundwater week 5 (1) (2).pdf"]), [
+		"What are the main ideas in watershed notes?",
+		"What are the main ideas in groundwater?",
+	]);
+});
+
 test("a follow-up is picked from the heading beside the cited passage, not from its sentences or the passage itself", () => {
 	assert.deepEqual(suggestFromSource(page3, []), ["What does the material say about stream flow and its parts?"]);
 });

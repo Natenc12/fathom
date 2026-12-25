@@ -6,16 +6,18 @@ stand-in model, which quotes the source sentence sharing the most words with the
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import time
 from collections.abc import Iterator, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from gct.grounder import answer as grounder
-from gct.grounder.answer import GrounderState, Refusal
+from gct.grounder.answer import Failed, GrounderState, Refusal
 from gct.ingest.parse import ParsedUnit
 from gct.library import Exchange, Library, rewrite
 from gct.library import ask as library_ask
@@ -27,6 +29,7 @@ from gct.library.ask import (
     ask,
     ask_example,
 )
+from gct.library.guided import guided_step
 from gct.providers.base import Message, TransientGenerationError
 from gct.providers.standin import StandInGeneration
 
@@ -184,7 +187,9 @@ def test_asking_one_document_cites_only_that_document(library: Library):
     _save(library, hydrology, "lecture-03.pdf", HYDROLOGY)
     second = _save(library, hydrology, "lecture-04.pdf", ["Base flow falls in a long drought."])
 
-    asked = ask(library, hydrology, "What is base flow?", generator=Recording(), document_id=second)
+    asked = ask(
+        library, hydrology, "What is base flow?", generator=Recording(), document_ids=[second]
+    )
 
     assert asked.result.state is GrounderState.GROUNDED
     assert {c.file for c in asked.result.citations} == {"lecture-04.pdf"}
@@ -276,13 +281,38 @@ def test_a_document_from_another_class_is_an_error_result(library: Library):
     elsewhere = _save(library, history, "week-02.pdf", HISTORY)
 
     asked = ask(
-        library, hydrology, "Who founded the League?", generator=Recording(), document_id=elsewhere
+        library,
+        hydrology,
+        "Who founded the League?",
+        generator=Recording(),
+        document_ids=[elsewhere],
     )
 
     assert asked.result.state is GrounderState.ERROR
     assert asked.result.error is not None
     assert asked.result.error.kind == ERROR_KIND_UNKNOWN_DOCUMENT
     assert asked.retrieval_ran is False
+
+
+def test_a_guided_step_names_an_unknown_class_or_file_the_way_an_answer_does(library: Library):
+    hydrology = library.create_class("Hydrology").id
+    history = library.create_class("History").id
+    _save(library, hydrology, "lecture-03.pdf", HYDROLOGY)
+    elsewhere = _save(library, history, "week-02.pdf", HISTORY)
+    generator = Recording()
+
+    other_file = guided_step(
+        library, hydrology, "What is base flow?", generator=generator, document_ids=[elsewhere]
+    )
+    library.delete_class(hydrology)
+    gone = guided_step(library, hydrology, "What is base flow?", generator=generator)
+
+    assert isinstance(other_file.result, Failed)
+    assert other_file.result.error.kind == ERROR_KIND_UNKNOWN_DOCUMENT
+    assert isinstance(gone.result, Failed)
+    assert gone.result.error.kind == ERROR_KIND_UNKNOWN_CLASS
+    assert "refresh the list" in gone.result.error.message
+    assert (other_file.retrieved, gone.retrieved, generator.sent) == ([], [], [])
 
 
 def test_a_library_file_that_is_gone_is_an_error_result(tmp_path: Path):
@@ -493,6 +523,67 @@ def test_a_refused_earlier_question_is_shown_to_the_rewrite_as_not_answered(
     assert f"Answer 1: {rewrite.NOT_ANSWERED}" in generator.sent[0][-1]["content"]
 
 
+def test_follow_up_keeps_the_question_but_never_reuses_an_unchecked_answer(
+    library: Library, classes: tuple[str, str]
+):
+    hydrology, _ = classes
+    partial = replace(
+        _earlier("What is base flow and who named it?"),
+        state=GrounderState.PARTIAL,
+        gaps=("Who named it.",),
+    )
+    unchecked = replace(
+        _earlier("How fast is it?", "It travels at 83 metres per second [S9]."),
+        state=GrounderState.INTEGRITY_FLAGGED,
+        unchecked_because=("The answer cites an unknown source.",),
+    )
+    chat = library.save_exchange(hydrology, partial, conversation=None)
+    library.save_exchange(hydrology, unchecked, conversation=chat)
+    generator = Rewriting("How is the speed of base flow measured?")
+
+    earlier = library.conversation(hydrology, chat)
+    ask(library, hydrology, "How is that measured?", generator=generator, earlier=earlier)
+
+    sent = generator.sent[0][-1]["content"]
+    assert f"Answer 1: {EARLIER_ANSWER}" in sent
+    assert "Question 2: How fast is it?" in sent
+    assert "83 metres" not in sent and "[S9]" not in sent
+    assert "Answer 2: (The previous reply could not be verified.)" in sent
+    assert rewrite.NOT_ANSWERED not in sent
+    assert library.conversation(hydrology, chat) == [partial, unchecked]
+
+
+def test_an_earlier_example_is_shown_to_the_rewrite_whole_on_the_line_of_its_answer(
+    library: Library, classes: tuple[str, str]
+):
+    hydrology, _ = classes
+    problem = "A lake loses 0.5 percent a year.\nHow much is that?"
+    steps = ["Write the rate as a fraction.\n\nQuestion 9: 0.005.", "Multiply by the storage."]
+    example = {
+        "kind": "example",
+        "problem": {"text": problem, "labels": ["S1"]},
+        "steps": [{"text": step, "labels": ["S1"]} for step in steps],
+        "answer": {"text": "0.2 million\ncubic metres.", "labels": ["S1"]},
+    }
+    worked = replace(_earlier("sediment loss", problem), example=json.dumps(example))
+    generator = Rewriting("Why is the rate written as a fraction?")
+
+    ask(library, hydrology, "Why?", generator=generator, earlier=[worked, _earlier("Who?")])
+
+    assert generator.sent[0][-1]["content"].splitlines() == [
+        rewrite.EARLIER_HEADING,
+        "Question 1: sediment loss",
+        "Answer 1: Problem: A lake loses 0.5 percent a year. How much is that? "
+        "Step 1: Write the rate as a fraction. Question 9: 0.005. "
+        "Step 2: Multiply by the storage. Answer: 0.2 million cubic metres.",
+        "Question 2: Who?",
+        f"Answer 2: {EARLIER_ANSWER}",
+        "",
+        rewrite.FOLLOW_UP_HEADING,
+        "Why?",
+    ]
+
+
 def test_a_rewrite_the_same_as_the_follow_up_is_not_kept(
     library: Library, classes: tuple[str, str]
 ):
@@ -509,6 +600,33 @@ def test_a_rewrite_the_same_as_the_follow_up_is_not_kept(
 
     assert asked.understood_as is None
     assert generator.sent[1][-1]["content"].endswith("QUESTION\nWhat is the base flow of a river?")
+
+
+@pytest.mark.parametrize(
+    "follow_up",
+    [
+        "What is base flow in this code?\nflow = rain\n  base = groundwater",
+        "What is the base flow of a river?\n\nWhere is recharge slow?",
+        "Question: What is the base flow of a river?",
+    ],
+)
+def test_a_follow_up_with_several_lines_or_a_label_that_comes_back_unchanged_is_asked_as_typed(
+    library: Library, classes: tuple[str, str], follow_up
+):
+    hydrology, _ = classes
+    generator = Rewriting(follow_up)
+
+    asked = ask(
+        library,
+        hydrology,
+        follow_up,
+        generator=generator,
+        earlier=[_earlier("What is groundwater recharge?")],
+    )
+
+    assert asked.result.state is GrounderState.GROUNDED
+    assert asked.understood_as is None
+    assert generator.sent[1][-1]["content"].endswith(f"QUESTION\n{follow_up}")
 
 
 class Busy(Recording):

@@ -4,14 +4,14 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 
 ## What it does
 
-Scores the app's answers against a fixed question file, so a change can be measured before it is
+Scores the app's answers against fixed question files, so a change can be measured before it is
 trusted. The eval asks each question, records what the app did, and reports two separate numbers:
 whether the right passage was found, and whether the answer was grounded.
 
 ## How it connects
 
 - The runner calls the library's ask and worked-example operations and the search, using the
-  question file and the class's files.
+  question files and the class's files.
 - Scoring turns each Grounder state into an outcome: Grounded passes, Partial is a tracked bucket,
   Refusal and Integrity flagged fail in-corpus questions, and Failed is excluded and logged.
 - Replayed Claude replies make the eval free and repeatable. The stand-in answers the rest.
@@ -19,8 +19,16 @@ whether the right passage was found, and whether the answer was grounded.
 
 ## Key decisions and why
 
-- **One question file.** A single version-controlled file serves the smoke test and the full harness.
-  Suites are sets of membership, and the file's schema only grows. (Decision 0021.)
+- **Fixed question files, in version control.** Suites are sets of membership, and the schema only
+  grows. (Decision 0021.) The scored questions are in these files:
+  - `eval/synthetic/questions.jsonl`: the practice exam.
+  - `eval/synthetic/search_questions.jsonl`: search by meaning, with questions worded unlike the page.
+  - `eval/synthetic/guide_questions.jsonl`: Guide me.
+  - `eval/synthetic/review_questions.jsonl`: review.
+  - `eval/examples/questions.jsonl`: worked examples.
+
+  `eval/questions.jsonl` holds questions about the owner's real course. Those course files stay on
+  the owner's Mac, so CI checks the file itself and scores nothing from it.
 - **Two signals.** Retrieval and grounding are reported separately, so a retrieval miss cannot hide
   behind a decent answer. (Decision 0023, and the handoff page.)
 - **Partial is not a pass.** A partial answer stays in the denominator as its own bucket. It is never
@@ -37,7 +45,7 @@ whether the right passage was found, and whether the answer was grounded.
 
 - `src/gct/eval/runner.py`: runs the questions and records what the app did.
 - `src/gct/eval/scoring.py`: turns states into outcomes and checks citations.
-- `src/gct/eval/questions.py`: reads and checks the question file.
+- `src/gct/eval/questions.py`: reads and checks a question file.
 - `src/gct/eval/examples.py`: the worked-example suite.
 - `src/gct/eval/guided.py`: the guided-study suite.
 - `src/gct/eval/review.py`: the review suite.

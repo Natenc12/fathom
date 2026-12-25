@@ -29,7 +29,7 @@ export type AddClassView = { shown: "made"; name: string; classes: ClassesView }
 export type ImportStep =
 	| { step: "started"; file: string }
 	| { step: "read"; file: string; unit: Unit; number: number; of: number }
-	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null };
+	| { step: "finished"; file: string; imported: boolean; message: string; length: string | null; partlyRead?: string };
 
 export type ImportProgress = ImportStep & { batch: number };
 
@@ -70,7 +70,7 @@ export type AskStage =
 	| { stage: "writing" }
 	| { stage: "checking"; citations: number | null };
 
-export type AnswerState = "GROUNDED" | "PARTIAL" | "REFUSAL" | "INTEGRITY_FLAGGED";
+export type AnswerState = "GROUNDED" | "PARTIAL" | "REFUSAL" | "INTEGRITY_FLAGGED" | "MADE_UP";
 
 export interface Citation {
 	number: number;
@@ -103,6 +103,7 @@ export interface SavedReply {
 	heading: string;
 	nothingMatched: boolean;
 	answer: string;
+	plainBrackets?: number[];
 	citations: Citation[];
 	gaps: string[];
 	uncheckedBecause: string[];
@@ -143,7 +144,9 @@ export interface GuideHint {
 	shown: "hint";
 	className: string;
 	notice: string | null;
+	understoodAs?: string;
 	hint: string;
+	plainBrackets?: number[];
 	citations: Citation[];
 	question: string;
 	choices: string[];
@@ -151,8 +154,8 @@ export interface GuideHint {
 
 export type GuideView =
 	| GuideHint
-	| { shown: "refusal"; className: string; notice: string | null; gaps: string[] }
-	| { shown: "unchecked"; className: string; notice: string | null; reasons: string[] }
+	| { shown: "refusal"; className: string; notice: string | null; understoodAs?: string; gaps: string[] }
+	| { shown: "unchecked"; className: string; notice: string | null; understoodAs?: string; reasons: string[] }
 	| Trouble;
 
 export type ConversationView =
@@ -171,6 +174,7 @@ export interface SourcePicture {
 	width: number;
 	height: number;
 	marks: PictureMark[];
+	earlier?: true;
 }
 
 export type PictureView = { shown: "picture"; picture: SourcePicture } | Trouble;
@@ -247,6 +251,8 @@ export interface ReviewClass {
 	name: string;
 	due: number;
 	minutes: number;
+	total: number;
+	totalMinutes: number;
 	daily: number;
 	week: ReviewDay[];
 	next: { label: string; count: number } | null;
@@ -262,6 +268,7 @@ export interface ReviewCard {
 	unit: Unit;
 	pageOrSlide: number;
 	passageId: string;
+	part?: Part;
 }
 
 export interface ReviewScope {
@@ -291,6 +298,7 @@ export type ReviewResultView =
 			unit: Unit;
 			pageOrSlide: number;
 			passageId: string;
+			part?: Part;
 			days: number;
 	  }
 	| Trouble;
@@ -304,6 +312,12 @@ export type LookChoice = Look | "system";
 export interface LookView {
 	choice: LookChoice;
 	shown: Look;
+}
+
+export interface Frame {
+	sidebar: number;
+	panel: number;
+	sidebarHidden?: boolean;
 }
 
 export type ClaudeView =
@@ -337,6 +351,15 @@ export type Command =
 	| "toggle-sidebar"
 	| "back";
 
+export interface KeptQuestion {
+	className: string;
+	conversation: number | null;
+	question: string;
+	mode: "answer" | "guide" | ExampleMode;
+	files: string[];
+	chatGone?: true;
+}
+
 export interface TutorBridge {
 	status: () => Promise<StatusView>;
 	signIn: () => Promise<SignInEnd>;
@@ -345,6 +368,8 @@ export interface TutorBridge {
 	onCommand: (listener: (command: string) => void) => void;
 	look: () => Promise<LookView>;
 	setLook: (choice: LookChoice) => Promise<LookView>;
+	frame: () => Promise<Frame>;
+	setFrame: (frame: Frame) => Promise<void>;
 	listClasses: () => Promise<ClassesView>;
 	addClass: (name: string) => Promise<AddClassView>;
 	chooseFiles: () => Promise<string[]>;
@@ -363,6 +388,8 @@ export interface TutorBridge {
 	moveConversation: (className: string, conversation: number, to: string, want?: number) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
+	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
+	keptQuestion: () => Promise<KeptQuestion | null>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,
@@ -370,11 +397,12 @@ export interface TutorBridge {
 		move: GuideMove,
 		turns: GuideTurn[],
 		files?: string[],
+		conversation?: number,
 	) => Promise<GuideView>;
 	showConversation: (className: string, conversation: number) => Promise<ConversationView>;
 	openSource: (className: string, passageId: string) => Promise<SourceView>;
-	pagePicture: (className: string, file: string, page: number) => Promise<PictureView>;
-	openInPreview: (className: string, file: string, page: number) => Promise<DoneView>;
+	pagePicture: (className: string, passageId: string, page: number) => Promise<PictureView>;
+	openInPreview: (className: string, passageId: string, page: number) => Promise<DoneView>;
 	courseMap: (className: string) => Promise<MapView>;
 	thumbnails: (className: string, file: string, pages: number[]) => Promise<ThumbnailsView>;
 	reviewOverview: () => Promise<ReviewOverviewView>;

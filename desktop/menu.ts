@@ -5,9 +5,10 @@ export interface MenuSetup {
 	name: string;
 	isPackaged: boolean;
 	send: (command: Command) => void;
+	showLibrary: () => void;
 }
 
-export function menuTemplate({ name, isPackaged, send }: MenuSetup): MenuItemConstructorOptions[] {
+export function menuTemplate({ name, isPackaged, send, showLibrary }: MenuSetup): MenuItemConstructorOptions[] {
 	const go = (command: Command) => (): void => {
 		send(command);
 	};
@@ -34,6 +35,8 @@ export function menuTemplate({ name, isPackaged, send }: MenuSetup): MenuItemCon
 				{ label: "New class", accelerator: "Shift+CmdOrCtrl+N", click: go("new-class") },
 				{ label: "Add files…", accelerator: "CmdOrCtrl+O", click: go("add-files") },
 				{ type: "separator" },
+				{ label: "Show library in Finder", click: showLibrary },
+				{ type: "separator" },
 				{ role: "close" },
 			],
 		},
@@ -56,9 +59,9 @@ export function menuTemplate({ name, isPackaged, send }: MenuSetup): MenuItemCon
 				{ label: "Show or hide sidebar", accelerator: "Ctrl+CmdOrCtrl+S", click: go("toggle-sidebar") },
 				{ type: "separator" },
 				{ label: "Ask", accelerator: "CmdOrCtrl+1", click: go("tab-ask") },
-				{ label: "Files", accelerator: "CmdOrCtrl+2", click: go("tab-files") },
-				{ label: "Review", accelerator: "CmdOrCtrl+3", click: go("tab-review") },
-				{ label: "Map", accelerator: "CmdOrCtrl+4", click: go("tab-map") },
+				{ label: "Review", accelerator: "CmdOrCtrl+2", click: go("tab-review") },
+				{ label: "Map", accelerator: "CmdOrCtrl+3", click: go("tab-map") },
+				{ label: "Files", accelerator: "CmdOrCtrl+4", click: go("tab-files") },
 				{ type: "separator" },
 				...development,
 				{ role: "resetZoom" },

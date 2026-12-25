@@ -1,15 +1,16 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, screen } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, screen, shell } from "electron";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
-import { chosenFiles, Helper, LibraryCalls } from "./main-helper.ts";
+import { keepingIn } from "./kept-question.ts";
+import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose } from "./main-helper.ts";
 import { Listening, listenerCommand } from "./main-listen.ts";
 import { ClaudeSignIn } from "./main-sign-in.ts";
 import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
 import { menuTemplate, contextTemplate } from "./menu.ts";
 import { channels } from "./preload-bridge.ts";
-import { fallback, readLook, readState, savedAfterStill, smallest, writeLook, writeState, type WindowState } from "./window-state.ts";
+import { fallback, readFrame, readLook, readState, savedAfterStill, smallest, writeFrame, writeLook, writeState, type WindowState } from "./window-state.ts";
 
 const repositoryRoot = path.dirname(import.meta.dirname);
 
@@ -40,9 +41,13 @@ const appearance: Appearance = {
 		writeLook(app.getPath("userData"), choice === "system" ? undefined : choice);
 		return appearance.look();
 	},
+	frame: () => readFrame(app.getPath("userData")),
+	setFrame: (frame) => {
+		writeFrame(app.getPath("userData"), frame);
+	},
 };
 
-function openWindow(preload: string, setup: Setup): BrowserWindow {
+function openWindow(preload: string, setup: Setup, showLibrary: () => void): BrowserWindow {
 	const folder = app.getPath("userData");
 	const remembered = readState(
 		folder,
@@ -115,6 +120,7 @@ function openWindow(preload: string, setup: Setup): BrowserWindow {
 						window.webContents.send(channels.command, command);
 					}
 				},
+				showLibrary,
 			}),
 		),
 	);
@@ -146,7 +152,16 @@ function start(setup: Setup): void {
 	protocol.handle(scheme, (request) => servePage(request));
 
 	nativeTheme.themeSource = readLook(app.getPath("userData")) ?? "system";
-	const window = openWindow(writePreload(), setup);
+	const window = openWindow(writePreload(), setup, () => {
+		void libraryCalls.showLibrary(
+			(file) => {
+				shell.showItemInFolder(file);
+			},
+			(message) => {
+				void dialog.showMessageBox(window, { message });
+			},
+		);
+	});
 
 	const helper = new Helper(setup.helper, (message) => {
 		if (!window.isDestroyed()) {
@@ -169,24 +184,14 @@ function start(setup: Setup): void {
 		appearance,
 		listening,
 		signIn,
+		keepingIn(app.getPath("userData"), setup.helper.env["GCT_LIBRARY"]?.trim() ?? ""),
 	);
 	for (const [channel, call] of Object.entries(calls)) {
 		ipcMain.handle(channel, call);
 	}
 	void libraryCalls.fillPictures();
 
-	let helperEnded = false;
-
-	app.on("before-quit", (event) => {
-		if (helperEnded) {
-			return;
-		}
-		event.preventDefault();
-		void Promise.all([helper.stop(), listening.stop(), signIn.stop()]).then(() => {
-			helperEnded = true;
-			app.quit();
-		});
-	});
+	stopOnceWindowsClose(app, () => Promise.all([helper.stop(), listening.stop(), signIn.stop()]));
 
 	app.on("window-all-closed", () => {
 		app.quit();

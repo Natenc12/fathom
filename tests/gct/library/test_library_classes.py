@@ -8,7 +8,13 @@ from __future__ import annotations
 
 import pytest
 
-from gct.library import ClassNameError, Library, LibraryClass, UnknownClassError
+from gct.library import (
+    ClassNameError,
+    Library,
+    LibraryClass,
+    LibraryError,
+    UnknownClassError,
+)
 
 
 def test_created_classes_are_listed_by_name(library: Library):
@@ -80,6 +86,14 @@ def test_rename_refuses_a_blank_name(library: Library):
     assert library.list_classes() == [hydrology]
 
 
+def test_a_stored_name_that_is_not_text_is_a_plain_message(library: Library, raw_connection):
+    library.create_class("Hydrology")
+    raw_connection.execute("UPDATE classes SET name = CAST(x'ff' AS TEXT)")
+
+    with pytest.raises(LibraryError, match="could not be listed: something went wrong; try again"):
+        library.list_classes()
+
+
 def test_rename_and_delete_of_an_unknown_class_are_refused(library: Library):
     with pytest.raises(UnknownClassError):
         library.rename_class("no-such-class", "Anything")
@@ -87,9 +101,7 @@ def test_rename_and_delete_of_an_unknown_class_are_refused(library: Library):
         library.delete_class("no-such-class")
 
 
-def test_deleting_a_class_removes_everything_under_it(
-    library: Library, add_document, count, raw_connection
-):
+def test_deleting_a_class_removes_everything_under_it(library: Library, add_document, count):
     hydrology = library.create_class("Hydrology")
     geology = library.create_class("Geology")
     add_document(hydrology.id, ["Rivers carry water.", "", "Aquifers store groundwater."])
@@ -100,9 +112,6 @@ def test_deleting_a_class_removes_everything_under_it(
 
     assert library.list_classes() == [geology]
     assert (count("documents"), count("pages"), count("passages")) == (1, 1, 1)
-    assert raw_connection.execute(
-        "SELECT count(*) FROM passages_fts WHERE passages_fts MATCH 'rivers OR floods'"
-    ).fetchone() == (0,)
     assert library.check() == []
 
 

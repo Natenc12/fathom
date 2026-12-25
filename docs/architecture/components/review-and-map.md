@@ -14,12 +14,15 @@ Two study aids built from one class's files.
 
 ## How it connects
 
-- The helper's review operations start a session, add or check questions, and report what is due.
-  They call the review session.
+- The helper's review operations start a session, add or check questions, and report what is due and
+  how long each class's next review is. They call the review session.
 - The review session picks passages, asks the write and check steps to make questions and verdicts
   through the Claude link, and saves the schedule in the library.
 - The course map is built by the helper's map operation from the library's passages and headings.
-- The window shows the review screen and the map panel.
+- The window shows the review screen and the map panel. It asks again what is due after every
+  checked answer and every new question, so the class list is right when a review is left halfway.
+  When the day changes while the window is open, it asks again too and closes a finished review. A
+  review that found nothing to ask also closes once a question in its class is due.
 - The guided study step (in the grounder's area) is separate from review and the map.
 
 ## Key decisions and why
@@ -27,18 +30,33 @@ Two study aids built from one class's files.
 - **Fixed review gaps.** A question comes back after 3, 7, 14, 30 and 60 days. The gap after a
   right answer moves one step along; a miss brings the question back the next day, and the gaps start
   again from the first step. The daily goal is six questions, about five minutes in total.
+- **The start line gives the review's real length.** A review asks at most six of the questions that
+  are due, and fills up to six with new ones while the class has pages left to ask about. The start
+  line, shown when a question is due, and the review take their number from one function. While the
+  window knows that Claude is signed out, no new question can be written, so the line gives only the
+  questions that are due, up to six. Working out the length never asks Claude, so the line cannot
+  know beforehand that Claude is busy, that its sign-in will expire partway through or that a page
+  will give no question. The review can then be shorter, and its last card says why. The ring, the
+  class list, Home and the class cards still count only what is due.
 - **Spare passages.** The session keeps a few spare passages, in case a chosen one cannot make a
-  question.
+  question. A passage that gave no question is not sent to Claude again until the app restarts.
+- **Busy is not declined.** If Claude is still busy after one retry, writing stops, the window shows
+  Claude's reason, and the passage stays available for the next try.
 - **Strict reply formats.** The model must reply in the fixed shape (a verdict and a quote, or a
   question and an answer). A reply in the wrong shape gets one retry (two attempts in all), then is refused, so a broken reply
-  never reaches the person as a question.
+  never reaches the person as a question. A passage with nothing worth asking is a proper reply and
+  is not retried.
 - **Short references.** A question's reference passage is capped at 45 words.
+- **One question per passage.** Add to Review looks for the passage's saved question first, so
+  one already in Review costs no call to Claude.
 - **Map headings are kept only when they are real.** Short or generic titles are weak and are not
   used as links, and "(cont.)" suffixes are stripped, so one topic is not split across two headings.
 - **Only checked answers count as progress.** The map's pages cited and answers per topic, and the
   class list's pages cited, read citations only from fully or partly answered replies. An answer
   whose sources could not be checked keeps its citations in the library, but its pages do not count.
 - **Review is scoped to one class.** Its passages and questions never come from another class.
+  A chat moved from another class still opens its own sources, but their pages cannot be added to
+  this class's review.
 
 ## Code files
 

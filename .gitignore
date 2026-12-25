@@ -44,6 +44,7 @@ data/staging/
 # checks/repository.test.ts also fails if one is ever tracked; these rules keep it from being staged.
 *.sqlite
 *.sqlite3
+*.sqlite-journal
 *.sqlite3-journal
 
 # --- Results of the removed planted-bug audit; ignored so any old local output stays untracked ---

@@ -10,10 +10,12 @@ import itertools
 import json
 import sqlite3
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
+import numpy.typing as npt
 import pytest
 from reportlab.pdfgen import canvas
 
@@ -22,10 +24,11 @@ from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import Box, PagePicture
 from gct.library import Library, importer, pictures
-from gct.library.helper import COVER_LENGTH, NOT_STARTED, OPERATIONS, STOPPED_READING, Helper
+from gct.library.helper import COVER_LENGTH, NOT_STARTED, STOPPED_READING, Helper
 from gct.library.store import Exchange, SavedCitation
 from gct.providers import active
 from gct.providers.standin import StandInGeneration
+from gct.search import meaning, model
 
 Reply = dict[str, object]
 PAGES = ["Hydrology studies\nhow water   moves.", "Base flow is fed by groundwater."]
@@ -109,7 +112,11 @@ def seeded(path: Path) -> dict[str, str]:
     return {"notes": notes.id, "long": long.id}
 
 
-def test_every_new_operation_is_listed():
+def test_every_new_operation_is_listed(
+    request_: Callable[..., Reply], capsys: pytest.CaptureFixture[str]
+):
+    assert request_("no-such-operation")["ok"] is False
+    listed = capsys.readouterr().err.split("The operations are ")[1].strip().rstrip(".")
     assert {
         "rename-class",
         "delete-class",
@@ -120,7 +127,7 @@ def test_every_new_operation_is_listed():
         "page",
         "rename-file",
         "stop-import",
-    } <= set(OPERATIONS)
+    } <= set(listed.split(", "))
 
 
 def test_the_list_gives_each_class_its_cited_page_count_and_each_file_its_cover_and_date(
@@ -149,6 +156,50 @@ def test_a_file_from_before_dates_were_kept_lists_a_null_added_at(
     [_, hydrology] = _ok(request_("list"))["classes"]
 
     assert [file["added_at"] for file in hydrology["files"]] == [None, None]
+
+
+def test_listing_more_files_needs_no_extra_queries_and_keeps_each_cover_with_its_file(
+    request_: Callable[..., Reply],
+    path: Path,
+    seeded: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    statements: list[str] = []
+    enter = Library.__enter__
+
+    def traced(library: Library) -> Library:
+        library._connection.set_trace_callback(statements.append)
+        return enter(library)
+
+    monkeypatch.setattr(Library, "__enter__", traced)
+    [_, original] = _ok(request_("list"))["classes"]
+    before = len(statements)
+    assert before > 0
+
+    expected = {}
+    with Library(path) as library:
+        for course in library.list_classes():
+            for number in range(8):
+                name = f"lesson-{number}.pdf"
+                text = f"{course.name}   lesson\n{number}" if number else ""
+                pages = [text, "This second page should never be on the cover."]
+                saved = library.save_document(
+                    course.id, name, name.encode(), len(pages), _units(name, pages)
+                )
+                expected[saved.document.id] = (course.name, " ".join(text.split()))
+
+    statements.clear()
+    classes = _ok(request_("list"))["classes"]
+    assert len(statements) <= before
+    assert [file for file in classes[1]["files"] if file["id"] in seeded.values()] == original[
+        "files"
+    ]
+    assert {
+        file["id"]: (course["name"], file["first_page"])
+        for course in classes
+        for file in course["files"]
+        if file["id"] not in seeded.values()
+    } == expected
 
 
 def test_the_list_counts_a_page_once_a_checked_answer_cites_it_and_not_before(
@@ -744,6 +795,7 @@ def _nothing_kept(path: Path) -> None:
             "passage_marks",
             "document_pictures",
             "document_added",
+            "passage_vectors",
         ):
             assert connection.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,), table
 
@@ -774,6 +826,60 @@ def test_stopping_after_the_pictures_and_before_search_is_prepared_drops_the_sav
     [outcome] = result["files"]
     assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
     _nothing_kept(path)
+
+
+def _stopped_while_preparing(path: Path, file: Path, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    written: list[str] = []
+    helper = Helper(cli._place(str(path)), StandInGeneration, written.append)
+    embedded: list[int] = []
+
+    class StopPressed:
+        def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+            embedded.append(len(texts))
+            helper._stops.add("import-1")
+            return np.zeros((len(texts), model.DIMENSIONS), dtype=np.float32)
+
+    monkeypatch.setattr(meaning, "load_model", StopPressed)
+    helper.handle(_line("import-1", "import", **{"class": "Hydrology", "files": [str(file)]}))
+    [reply] = [each for each in map(json.loads, written) if each["type"] == "reply"]
+    result = _ok(reply)
+    assert result["stopped"] is True
+    [outcome] = result["files"]
+    assert (outcome["imported"], outcome["message"]) == (False, STOPPED_READING)
+    return embedded
+
+
+@pytest.mark.parametrize("steps", [1, 3])
+def test_stopping_while_search_is_prepared_ends_at_the_next_step_and_drops_the_saved_file(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, steps: int
+):
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    file = _written_pdf(tmp_path / "long.pdf", meaning.PASSAGES_PER_STEP * steps)
+
+    embedded = _stopped_while_preparing(path, file, monkeypatch)
+
+    assert embedded == [meaning.PASSAGES_PER_STEP]
+    _nothing_kept(path)
+
+
+def test_stopping_while_search_is_prepared_keeps_a_file_that_was_already_in_the_class(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    def missing() -> meaning.Embeds:
+        raise model.ModelMissingError("The search model is not at /nowhere.")
+
+    file = _written_pdf(tmp_path / "long.pdf", meaning.PASSAGES_PER_STEP + 1)
+    with Library(path) as library:
+        hydrology = library.create_class("Hydrology").id
+        importer.import_file(library, hydrology, file, load_model=missing)
+
+    _stopped_while_preparing(path, file, monkeypatch)
+
+    with Library(path) as library:
+        assert [each.filename for each in library.list_documents(hydrology)] == ["long.pdf"]
+        left = library.unprepared_passages(hydrology, model.NAME, model.DIMENSIONS)
+        assert len(left) == 1, "what was prepared before the stop is kept too"
 
 
 def test_the_map_counts_the_pages_a_renamed_file_was_cited_for(

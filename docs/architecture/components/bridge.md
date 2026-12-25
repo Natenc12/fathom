@@ -7,7 +7,8 @@ Layer 2 design doc. Part of the [overview](../overview.md).
 The bridge is the only door between the window and everything that does work. On one side it
 offers the window a fixed set of named calls. On the other it sends those calls, one JSON line at a
 time, to the Python helper, and it starts the voice listener. It also opens the window itself, sets
-its menu, and remembers where the window was.
+its menu, and remembers where the window was, how wide its sidebars were and a question Fathom was
+closed on.
 
 ## How it connects
 
@@ -29,20 +30,56 @@ its menu, and remembers where the window was.
   compromised page from reaching the file system.
 - **Only the tutor's own page may call the tutor.** The window's calls are checked on each one, not
   only at start-up.
+- **Quitting leaves nothing running.** The window closes at once, and the app ends when everything
+  it started has stopped. The helper gets three seconds to finish. If it is packing the library
+  file, that is waited for first, up to a minute, so that a delete sent as the window closes is
+  still saved. Then it and every program it started are asked to stop, which is what ends Claude in
+  the middle of an answer, and anything still running two seconds later is killed. The programs of a
+  helper that ends first, or crashes, are ended the same way.
 - **Python runs isolated.** The helper starts with isolated-mode and no bytecode writes, so the
-  helper does not load stray files from the folder it runs in.
-- **A dev run keeps its data in the worktree.** In development the app's data folder is redirected
-  into the checkout's scratch folder, so a dev run never touches the packaged app's data.
+  helper does not load stray files from the folder it runs in. That is the built app's helper; a
+  dev run starts its own through `uv`, without either setting.
+- **A dev run from a git worktree keeps its data there.** The app's data folder is redirected into
+  the worktree's `.work` folder, and the helper refuses a library in the home folder outside the
+  worktree. A dev run from an ordinary checkout has neither guard: it opens, and may move, the same
+  library as the built app unless `GCT_LIBRARY` is set.
 - **A built app does not open inside a git worktree.** Its helper would meet the worktree's guards
   on the library, the search model folder and Claude, whose advice needs shell settings that a
   Finder launch cannot give. So the app stops before its window, and its message asks for the app
   to be moved out of the worktree first.
+- **The helper says where the library is.** File > Show library in Finder asks the helper which file
+  it really uses, because the usual library can be in one of two places and a setting can name
+  another. With no library there, a message says so. The bridge looks for itself only to tell whether
+  someone is new: neither usual place holds anything and no setting names a file.
+  `tests/desktop/test_usual_library.py` holds it to the helper's two places.
 - **Window position is saved with a short delay.** The position is written 500 ms after the last
-  change, and a window on a display that is no longer there is brought back on screen.
+  change, and a window on a display that is no longer there is brought back on screen. The look, the
+  sidebars' widths and whether the class list is hidden are in the same file, each kept when another is
+  written. A width outside its limits is refused, and one that is missing or wrong in the file is read as
+  the first width.
+  (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
+- **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
+  window's position in the app's own data folder. Each library has its own entry. Fathom writes
+  a private file in the same folder and flushes it before replacing the previous file in one
+  rename. A failed write leaves the previous questions intact. When no question remains, Fathom
+  removes the file. A failure to save, clear or read a question shows a notice in the window.
+  The helper can still save an answer in the three seconds after the window closes. At startup
+  Fathom checks the chat, or the class's chats for a new question, for an answer saved since.
+  If the question changed during this check, Fathom leaves the new entry alone.
+  (`desktop/kept-question.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
+- **Space is given back after the delete, not during it.** The window hears that a class or file is
+  deleted as soon as it is. Five seconds later, to let the window's own lookups pass, the bridge
+  asks the helper to pack the library file, and asks again five seconds after each time it is put
+  off. The window is not told how it went. (`desktop/main-helper.ts`)
+- **The window closes before the helper stops.** As it closes, the window sends a delete that is
+  still waiting for its Undo, so on quit the helper is stopped only once the window has closed.
+  The bridge tells the helper `quit` before it closes the helper's input, so a delete, rename or move
+  behind an import or an answer is saved in the helper's three seconds, not lost.
+  (`desktop/main-helper.ts`)
 - **Claude's sign-in runs beside the helper, never through it.** The helper answers one request at a
-  time, and a sign-in can wait for minutes in the browser. So the main process starts
+  time, lookups aside, and a sign-in can wait for minutes in the browser. So the main process starts
   `gct.providers.sign_in` as its own process group and holds its input open. That module watches
   its input, so the sign-in also ends if the app dies. Only one sign-in runs at a time: a second
   Sign in joins the first. Open the page again ends the running sign-in and starts a fresh one,
@@ -65,11 +102,15 @@ its menu, and remembers where the window was.
 - `desktop/main-listen.ts`: the voice listener's process (see [voice input](voice-input.md)).
 - `desktop/main-sign-in.ts`: Claude's sign-in process: one at a time, its time limit, Cancel and
   quit.
+- `desktop/main-process-group.ts`: ends a process together with everything it started.
 - `desktop/preload.ts`: builds the `tutor` object.
 - `desktop/preload-bridge.ts`: the channel names and the object's name.
 - `desktop/menu.ts`: the application menu.
 - `desktop/install.ts`: picks the setup (development or packaged), and the helper's and the
   sign-in's arguments.
-- `desktop/window-state.ts`: saves and restores the window's position.
-- Tests: `desktop/library-calls.test.ts`, `desktop/install.test.ts`, `desktop/main-sign-in.test.ts`,
-  `desktop/menu.test.ts`, `desktop/served-paths.test.ts`, `desktop/window-state.test.ts`.
+- `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
+  widths.
+- `desktop/kept-question.ts`: keeps the question that waits for its answer.
+- Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/install.test.ts`,
+  `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
+  `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`.

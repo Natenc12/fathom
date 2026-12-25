@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from old_library import undo_version_13
 from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
@@ -534,6 +535,7 @@ def _without_added_dates(path: Path) -> None:
         connection.commit()
     finally:
         connection.close()
+    undo_version_13(path)
 
 
 def _version_3_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -546,6 +548,7 @@ def _version_3_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
             *schema.REVIEW,
             schema.WORKED_EXAMPLES,
             schema.CONVERSATION_TITLES,
+            schema.MADE_UP_CITES_NOTHING,
         )
         version_3 = tuple(s for s in schema.STATEMENTS if s not in later)
         before_310.setattr(schema, "STATEMENTS", version_3)
@@ -770,6 +773,7 @@ def _version_4_library(path: Path, monkeypatch: pytest.MonkeyPatch, search_model
             *schema.REVIEW,
             schema.WORKED_EXAMPLES,
             schema.CONVERSATION_TITLES,
+            schema.MADE_UP_CITES_NOTHING,
         )
         version_4 = tuple(s for s in schema.STATEMENTS if s not in later)
         before_311.setattr(schema, "STATEMENTS", version_4)

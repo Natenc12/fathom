@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
@@ -24,6 +24,7 @@ const orphanedBrowserLimitMs = 10 * 60_000;
 const removerPollMs = 500;
 const processListLimitBytes = 64 * 1024 * 1024;
 const pageScript = '<script type="module" src="page.ts"></script>';
+const keepThePageShownWhileTheDisplaySleeps = "--disable-backgrounding-occluded-windows";
 const run = promisify(execFile);
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
@@ -36,7 +37,7 @@ interface Reply {
 export interface WindowPage {
 	evaluate<T>(expression: string): Promise<T>;
 	click(selector: string): Promise<void>;
-	pressAt(x: number, y: number): Promise<void>;
+	pressAt(x: number, y: number, clickCount?: number): Promise<void>;
 	centreOf(selector: string): Promise<{ x: number; y: number }>;
 	type(text: string): Promise<void>;
 	key(name: string, code: string, keyCode: number, modifiers?: number): Promise<void>;
@@ -144,6 +145,20 @@ async function removeProfileOnceThisProcessEnds(profile: string): Promise<ChildP
 	return remover;
 }
 
+const standsStill = (selector: string): string =>
+	`new Promise((still, never) => {
+		const until = performance.now() + ${String(updateCeilingMs)};
+		let last;
+		const look = () => {
+			const box = JSON.stringify(${selector}?.getBoundingClientRect());
+			if (box === last && !document.getAnimations().some((each) => each.pending)) return still();
+			if (performance.now() > until) return never(new Error("it keeps moving"));
+			last = box;
+			requestAnimationFrame(() => requestAnimationFrame(look));
+		};
+		look();
+	})`;
+
 function driveWith(send: Send): WindowPage {
 	const evaluate = async <T>(expression: string): Promise<T> => {
 		const result = (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as { exceptionDetails?: { text: string; exception?: { description?: string } }; result: { value: T } };
@@ -168,14 +183,15 @@ function driveWith(send: Send): WindowPage {
 			if (!(await page.waitUntil(expression, ms))) throw new Error(`timed out waiting for ${expression}`);
 		},
 		async centreOf(selector) {
+			await evaluate(standsStill(selector));
 			const box = await evaluate<{ x: number; y: number } | null>(`(() => { const e = ${selector}; if (!e) return null; e.scrollIntoView({ block: "nearest" }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
 			if (box === null) throw new Error(`no element for ${selector}`);
 			return box;
 		},
-		async pressAt(x, y) {
+		async pressAt(x, y, clickCount = 1) {
 			await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-			await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
-			await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+			await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount });
+			await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount });
 			await wait(150);
 		},
 		async click(selector) {
@@ -198,15 +214,32 @@ function driveWith(send: Send): WindowPage {
 	return page;
 }
 
-function startChromeThatQuitsWithThisProcess(chromeArguments: string[]): ChildProcess {
-	return spawn(chromePath, ["--remote-debugging-pipe", ...chromeArguments], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+function startChromeThatQuitsWithThisProcess(chromeArguments: string[], folder: string): ChildProcess {
+	return spawn(chromePath, ["--remote-debugging-pipe", ...chromeArguments], { cwd: folder, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
 }
 
-export async function openWindow(t: Pick<TestContext, "after">, query: string, size = { width: 1280, height: 800 }): Promise<WindowPage & { close: () => Promise<void> }> {
+export type ScrollBars = "always" | "when-scrolling";
+
+const showScrollBars: Record<ScrollBars, string> = { always: "Always", "when-scrolling": "WhenScrolling" };
+
+function firstPageSettingScrollBars(profile: string, scrollBars: ScrollBars | undefined): string[] {
+	if (scrollBars === undefined) {
+		return ["about:blank"];
+	}
+	const setting = showScrollBars[scrollBars];
+	const emptyLocalPageNamedLikeTheSetting = path.join(profile, setting);
+	writeFileSync(emptyLocalPageNamedLikeTheSetting, "");
+	return ["-AppleShowScrollBars", setting];
+}
+
+export async function openWindow(t: Pick<TestContext, "after">, query: string, size = { width: 1280, height: 800 }, scrollBars?: ScrollBars): Promise<WindowPage & { close: () => Promise<void> }> {
 	const profile = scratchFolder(t, "window-chrome-");
 	const remover = await removeProfileOnceThisProcessEnds(profile);
 	const served = await serveRenderer();
-	const chrome = startChromeThatQuitsWithThisProcess(["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", `--window-size=${String(size.width)},${String(size.height)}`, "about:blank"]);
+	const chrome = startChromeThatQuitsWithThisProcess(
+		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, `--window-size=${String(size.width)},${String(size.height)}`, ...firstPageSettingScrollBars(profile, scrollBars)],
+		profile,
+	);
 	const exited = new Promise<void>((done) => {
 		chrome.once("exit", () => {
 			done();
@@ -310,8 +343,8 @@ export async function openWindow(t: Pick<TestContext, "after">, query: string, s
 	}
 }
 
-export async function withWindow<T>(t: Pick<TestContext, "after">, query: string, work: (page: WindowPage) => Promise<T>, size?: { width: number; height: number }): Promise<T> {
-	const page = await openWindow(t, query, size);
+export async function withWindow<T>(t: Pick<TestContext, "after">, query: string, work: (page: WindowPage) => Promise<T>, size?: { width: number; height: number }, scrollBars?: ScrollBars): Promise<T> {
+	const page = await openWindow(t, query, size, scrollBars);
 	try {
 		return await work(page);
 	} finally {

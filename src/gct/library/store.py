@@ -9,9 +9,10 @@ import shutil
 import sqlite3
 import uuid
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from enum import StrEnum
 from functools import cache
 from pathlib import Path
 
@@ -27,6 +28,10 @@ from gct.text_forms import comparable
 
 
 class LibraryError(Exception):
+    pass
+
+
+class LibraryUnavailableError(LibraryError):
     pass
 
 
@@ -83,6 +88,8 @@ class ConversationTitleError(LibraryError):
 
 
 TITLE_LIMIT = 120
+PACK_FROM_BYTES = 50_000_000
+PACK_FROM_SHARE = 0.1
 _CHECKED_ANSWERS = {
     "grounded": GrounderState.GROUNDED.value,
     "partial": GrounderState.PARTIAL.value,
@@ -116,6 +123,15 @@ class Document:
     filename: str
     sha256: str
     page_count: int
+
+
+@dataclass(frozen=True)
+class DocumentCover:
+    id: str
+    filename: str
+    page_count: int
+    first_page: str
+    added_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -173,11 +189,22 @@ class SavedFile:
     filename: str
 
 
+class MadeUp(StrEnum):
+    MADE_UP = "MADE_UP"
+
+
+type SavedState = GrounderState | MadeUp
+
+
+def _saved_state(text: str) -> SavedState:
+    return MadeUp.MADE_UP if text == MadeUp.MADE_UP else GrounderState(text)
+
+
 @dataclass(frozen=True)
 class Exchange:
     asked_at: datetime
     question: str
-    state: GrounderState
+    state: SavedState
     answer: str | None
     nothing_matched: bool
     gaps: tuple[str, ...]
@@ -187,6 +214,13 @@ class Exchange:
     understood_as: str | None = None
     example: str | None = None
     picked: tuple[SavedFile, ...] = ()
+
+    def example_parts(self) -> list[tuple[str, list[str]]]:
+        if self.example is None:
+            return []
+        saved = json.loads(self.example)
+        parts = [saved["problem"], *saved["steps"], saved["answer"]]
+        return [(part["text"], part["labels"]) for part in parts]
 
 
 @dataclass(frozen=True)
@@ -212,6 +246,7 @@ class ReviewQuestion:
     source: str
     due_on: date
     streak: int
+    part: Part | None = None
 
 
 @dataclass(frozen=True)
@@ -230,6 +265,7 @@ class ReviewTopic:
 
 @dataclass(frozen=True)
 class ReviewOverview:
+    class_id: str
     class_name: str
     due: int
     week: tuple[tuple[date, int], ...]
@@ -247,7 +283,6 @@ _OWNED_TABLES = (
     "documents",
     "pages",
     "passages",
-    "passages_fts",
     "passage_vectors",
     "conversations",
     "messages",
@@ -264,6 +299,7 @@ _OWNED_TABLES = (
     "message_files",
     "notes_passages",
     "earlier_passages",
+    "earlier_pictures",
 )
 
 Shape = tuple[object, ...]
@@ -281,8 +317,7 @@ def _shape(connection: sqlite3.Connection) -> Shape:
             (kind, name, table, _normalised(sql))
             for kind, name, table, sql in connection.execute(
                 "SELECT type, name, tbl_name, sql FROM sqlite_schema "
-                "WHERE type <> 'index' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' "
-                "AND NOT (type = 'table' AND name LIKE 'passages\\_fts\\_%' ESCAPE '\\')"
+                "WHERE type <> 'index' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
             )
         )
     )
@@ -321,7 +356,13 @@ def _expected_shape(statements: tuple[str, ...]) -> Shape:
         connection.close()
 
 
+def _is_damaged(exc: sqlite3.Error) -> bool:
+    return getattr(exc, "sqlite_errorcode", 0) & 0xFF == sqlite3.SQLITE_CORRUPT
+
+
 def _cause(exc: sqlite3.Error) -> str:
+    if _is_damaged(exc):
+        return "the library file is damaged; restore it from a backup"
     text = str(exc).lower()
     if "locked" in text or "busy" in text:
         return "another window is using the library; close it and try again"
@@ -329,7 +370,7 @@ def _cause(exc: sqlite3.Error) -> str:
         return "the library file is read-only; make it writable and try again"
     if "disk is full" in text:
         return "the disk is full; free some space and try again"
-    return "something went wrong; try again, and run a check if it keeps happening"
+    return "something went wrong; try again, and if it keeps happening, quit and open the app again"
 
 
 def _os_cause(exc: OSError) -> str:
@@ -338,6 +379,22 @@ def _os_cause(exc: OSError) -> str:
     if exc.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
         return "the library's folder cannot be written to; make it writable and try again"
     return f"{exc.strerror or exc}; try again"
+
+
+_PASSING_CODES = (
+    sqlite3.SQLITE_BUSY,
+    sqlite3.SQLITE_LOCKED,
+    sqlite3.SQLITE_READONLY,
+    sqlite3.SQLITE_FULL,
+)
+
+_NOT_NOW_CODES = (sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_BUSY)
+
+
+def _library_error(failure: str, exc: sqlite3.Error) -> LibraryError:
+    passing = getattr(exc, "sqlite_errorcode", 0) & 0xFF in _PASSING_CODES
+    kind = LibraryUnavailableError if passing else LibraryError
+    return kind(f"{failure}: {_cause(exc)}.")
 
 
 def _unused_copy_path(library: Path, version: int) -> Path:
@@ -484,7 +541,24 @@ def _recut_slide_decks(connection: sqlite3.Connection) -> None:
             _insert_passages(connection, document_id, page, new, first)
 
 
-_PYTHON_STEPS: Mapping[int, Callable[[sqlite3.Connection], None]] = {10: _recut_slide_decks}
+def _redraw_slide_decks(connection: sqlite3.Connection) -> None:
+    decks = [
+        (document_id,)
+        for document_id, filename in connection.execute("SELECT id, filename FROM documents")
+        if is_slide_deck(filename)
+    ]
+    connection.executemany(
+        "INSERT OR IGNORE INTO earlier_pictures (document_id, page_or_slide) "
+        "SELECT document_id, page_or_slide FROM page_pictures WHERE document_id = ?",
+        decks,
+    )
+    connection.executemany("DELETE FROM document_pictures WHERE document_id = ?", decks)
+
+
+_PYTHON_STEPS: Mapping[int, Callable[[sqlite3.Connection], None]] = {
+    10: _recut_slide_decks,
+    12: _redraw_slide_decks,
+}
 
 
 def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
@@ -492,6 +566,22 @@ def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
     return Passage(
         stable_id, document_id, filename, page, text, ordinal, bool(notes), bool(earlier)
     )
+
+
+_FILE_ORDER = "documents.filename COLLATE NOCASE, documents.filename, documents.sha256"
+
+_ASKABLE = (
+    "FROM passages JOIN documents ON documents.id = passages.document_id "
+    "WHERE documents.class_id = ? AND length(passages.text) >= 80 "
+    f"AND {schema.CURRENT} AND NOT EXISTS ("
+    "SELECT 1 FROM review_questions "
+    "JOIN passages AS asked ON asked.id = review_questions.passage_id "
+    "JOIN earlier_passages ON earlier_passages.passage_id = asked.id "
+    "WHERE review_questions.class_id = documents.class_id "
+    "AND asked.document_id = passages.document_id "
+    "AND asked.page_or_slide = passages.page_or_slide)"
+)
+_NOT_ASKED = "id NOT IN (SELECT passage_id FROM review_questions WHERE class_id = ?)"
 
 
 def _in_scope(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
@@ -510,25 +600,49 @@ def _week(due_days: Sequence[date], today: date) -> Iterator[tuple[date, int]]:
         yield day, sum(1 for each in due_days if each == day)
 
 
+@contextmanager
+def _transaction(
+    connection: sqlite3.Connection, failure: str, *, keep_others_out: bool = False
+) -> Iterator[None]:
+    try:
+        try:
+            connection.execute("BEGIN EXCLUSIVE" if keep_others_out else "BEGIN IMMEDIATE")
+            yield
+            connection.execute("COMMIT")
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+    except sqlite3.Error as exc:
+        raise _library_error(failure, exc) from exc
+
+
 class Library:
-    def __init__(self, path: str | Path, *, timeout: float = 5.0) -> None:
+    def __init__(self, path: str | Path, *, timeout: float = 5.0, create: bool = True) -> None:
         self.path = Path(path)
         self.upgraded: Upgrade | None = None
         refusal = library_refusal(self.path)
         if refusal is not None:
             raise OutsideSandboxError(refusal)
         try:
-            self._connection = sqlite3.connect(self.path, timeout=timeout, isolation_level=None)
+            self._connection = sqlite3.connect(
+                self.path if create else f"{self.path.absolute().as_uri()}?mode=rw",
+                uri=not create,
+                timeout=timeout,
+                isolation_level=None,
+            )
         except sqlite3.Error as exc:
             raise LibraryError(f"Could not open {self.path}; check the folder exists.") from exc
         try:
-            self._connection.execute("PRAGMA foreign_keys = ON")
-            if self._connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
-                raise LibraryError("This Python's SQLite cannot enforce foreign keys.")
+            self._enforce_foreign_keys()
             self._prepare()
         except BaseException:
             self._connection.close()
             raise
+
+    def _enforce_foreign_keys(self) -> None:
+        self._connection.execute("PRAGMA foreign_keys = ON")
+        if self._connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
+            raise LibraryError("This Python's SQLite cannot enforce foreign keys.")
 
     def __enter__(self) -> Library:
         return self
@@ -548,10 +662,12 @@ class Library:
     def _prepare(self) -> None:
         try:
             stamp = self._stamp()
-        except sqlite3.OperationalError as exc:
-            raise LibraryError(f"Could not open {self.path}: {_cause(exc)}.") from exc
         except sqlite3.DatabaseError as exc:
-            raise NotALibraryError(f"{self.path} is not a class library; choose another.") from exc
+            if exc.sqlite_errorcode == sqlite3.SQLITE_NOTADB:
+                raise NotALibraryError(
+                    f"{self.path} is not a class library; choose another."
+                ) from exc
+            raise LibraryError(f"Could not open {self.path}: {_cause(exc)}.") from exc
         if stamp == (0, 0, True):
             with self._transaction(f"Could not create a library at {self.path}"):
                 stamp = self._stamp()
@@ -574,7 +690,9 @@ class Library:
         ):
             self._upgrade(version)
             return
-        if version != schema.VERSION or not self._has_expected_shape():
+        with self._reading(f"Could not open {self.path}"):
+            expected = version == schema.VERSION and self._has_expected_shape()
+        if not expected:
             raise OutdatedLibraryError(
                 f"{self.path} was made by an earlier build of the tutor and cannot be opened; "
                 "create a new library and import your course files again."
@@ -588,6 +706,7 @@ class Library:
         copy: Path | None = None
         upgraded: Upgrade | None = None
         try:
+            self._connection.execute("PRAGMA foreign_keys = OFF")
             with (
                 ExitStack() as closed_after_the_transaction,
                 self._transaction(f"The upgrade of {self.path} did not finish"),
@@ -611,6 +730,11 @@ class Library:
                             f"The upgrade of {self.path} did not finish: the upgraded library "
                             f"did not come out as this version expects. {unchanged}"
                         )
+                    if self._connection.execute("PRAGMA foreign_key_check").fetchone():
+                        raise UpgradeError(
+                            f"The upgrade of {self.path} did not finish: a saved row in the "
+                            f"upgraded library lost what it belongs to. {unchanged}"
+                        )
                     self._connection.execute(f"PRAGMA user_version = {schema.VERSION}")
                     upgraded = Upgrade(version, schema.VERSION, copy)
         except BaseException as exc:
@@ -621,6 +745,8 @@ class Library:
                 kept = f" A copy from before the upgrade is at {copy}." if copy else ""
                 raise UpgradeError(f"{exc} {unchanged}{kept}") from exc
             raise
+        finally:
+            self._enforce_foreign_keys()
         if upgraded is None:
             self._prepare()
             return
@@ -628,16 +754,8 @@ class Library:
 
     @contextmanager
     def _transaction(self, failure: str = "The change was not saved") -> Iterator[None]:
-        try:
-            try:
-                self._connection.execute("BEGIN IMMEDIATE")
-                yield
-                self._connection.execute("COMMIT")
-            finally:
-                if self._connection.in_transaction:
-                    self._connection.execute("ROLLBACK")
-        except sqlite3.Error as exc:
-            raise LibraryError(f"{failure}: {_cause(exc)}.") from exc
+        with _transaction(self._connection, failure):
+            yield
 
     def _refuse_taken_name(self, name: str, *, except_id: str | None = None) -> None:
         taken = self._connection.execute(
@@ -656,9 +774,10 @@ class Library:
         return created
 
     def list_classes(self) -> list[LibraryClass]:
-        rows = self._connection.execute(
-            "SELECT id, name FROM classes ORDER BY name COLLATE NOCASE, name, id"
-        )
+        with self._reading("The classes could not be listed"):
+            rows = self._connection.execute(
+                "SELECT id, name FROM classes ORDER BY name COLLATE NOCASE, name, id"
+            ).fetchall()
         return [LibraryClass(id=row[0], name=row[1]) for row in rows]
 
     def rename_class(self, class_id: str, name: str) -> LibraryClass:
@@ -682,8 +801,10 @@ class Library:
     def _reading(self, failure: str) -> Iterator[None]:
         try:
             yield
+        except sqlite3.ProgrammingError:
+            raise
         except sqlite3.Error as exc:
-            raise LibraryError(f"{failure}: {_cause(exc)}.") from exc
+            raise _library_error(failure, exc) from exc
 
     def _refuse_unknown_class(self, class_id: str) -> None:
         if self._connection.execute("SELECT 1 FROM classes WHERE id = ?", (class_id,)).fetchone():
@@ -789,12 +910,39 @@ class Library:
                 "documents.page_count "
                 "FROM classes LEFT JOIN documents ON documents.class_id = classes.id "
                 "WHERE classes.id = ? "
-                "ORDER BY documents.filename COLLATE NOCASE, documents.filename, documents.sha256",
+                f"ORDER BY {_FILE_ORDER}",
                 (class_id,),
             ).fetchall()
         if not rows:
             raise UnknownClassError("That class is not in this library; refresh the list.")
         return [Document(*row) for row in rows if row[0] is not None]
+
+    def document_covers(self) -> dict[str, list[DocumentCover]]:
+        covers: dict[str, list[DocumentCover]] = {}
+        with self._reading("The documents could not be listed"):
+            rows = self._connection.execute(
+                "SELECT documents.class_id, documents.id, documents.filename, "
+                "documents.page_count, pages.text, document_added.added_at "
+                "FROM documents LEFT JOIN pages ON pages.document_id = documents.id "
+                "AND pages.page_or_slide = 1 "
+                "LEFT JOIN document_added ON document_added.document_id = documents.id "
+                f"ORDER BY documents.class_id, {_FILE_ORDER}"
+            )
+            for class_id, document_id, filename, count, text, added in rows:
+                if text is None:
+                    raise UnknownDocumentError(
+                        "That document is not in this class; refresh the list."
+                    )
+                covers.setdefault(class_id, []).append(
+                    DocumentCover(
+                        document_id,
+                        filename,
+                        count,
+                        text,
+                        datetime.fromisoformat(added) if added is not None else None,
+                    )
+                )
+        return covers
 
     def document_added(self, class_id: str) -> dict[str, datetime]:
         with self._reading("The dates the documents were added could not be read"):
@@ -943,6 +1091,29 @@ class Library:
             if cursor.rowcount == 0:
                 raise UnknownDocumentError("That document is not in this class; refresh the list.")
 
+    def pack(self, stop: Callable[[], bool]) -> bool:
+        failure = "The library file was not packed"
+        with self._reading(failure):
+            empty, pages, page_size = (
+                self._connection.execute(f"PRAGMA {name}").fetchone()[0]
+                for name in ("freelist_count", "page_count", "page_size")
+            )
+        if empty * page_size < PACK_FROM_BYTES or empty < pages * PACK_FROM_SHARE:
+            return True
+        if shutil.disk_usage(self.path.parent).free < 2 * (pages - empty) * page_size:
+            raise LibraryUnavailableError(f"{failure}: the disk does not have enough free space.")
+        try:
+            with closing(sqlite3.connect(self.path, timeout=0, isolation_level=None)) as connection:
+                connection.execute("PRAGMA fullfsync = ON")
+                connection.execute("PRAGMA cache_size = -64000")
+                connection.set_progress_handler(stop, 1)
+                connection.execute("VACUUM")
+        except sqlite3.Error as exc:
+            if getattr(exc, "sqlite_errorcode", 0) & 0xFF in _NOT_NOW_CODES:
+                return False
+            raise _library_error(failure, exc) from exc
+        return True
+
     def passage(self, class_id: str, passage_id: str) -> Passage:
         with self._reading("The passage could not be read"):
             row = self._connection.execute(
@@ -962,6 +1133,18 @@ class Library:
                 "That passage is not in this class; it may have been deleted."
             )
         return _passage(row)
+
+    def _own_passage(self, class_id: str, passage_id: str) -> int:
+        self.passage(class_id, passage_id)
+        row = self._connection.execute(
+            "SELECT passages.id FROM passages "
+            "JOIN documents ON documents.id = passages.document_id "
+            "WHERE passages.stable_id = ? AND documents.class_id = ?",
+            (passage_id, class_id),
+        ).fetchone()
+        if row is None:
+            raise UnknownPassageError("That page belongs to another class.")
+        return int(row[0])
 
     def document_to_draw(self) -> tuple[str, str, int] | None:
         with self._reading("The documents could not be listed"):
@@ -988,7 +1171,10 @@ class Library:
                 "SELECT pages.page_or_slide FROM pages "
                 "LEFT JOIN page_pictures ON page_pictures.document_id = pages.document_id "
                 "AND page_pictures.page_or_slide = pages.page_or_slide "
-                "WHERE pages.document_id = ? AND page_pictures.document_id IS NULL "
+                "LEFT JOIN earlier_pictures ON earlier_pictures.document_id = pages.document_id "
+                "AND earlier_pictures.page_or_slide = pages.page_or_slide "
+                "WHERE pages.document_id = ? AND (page_pictures.document_id IS NULL "
+                "OR earlier_pictures.document_id IS NOT NULL) "
                 "ORDER BY pages.page_or_slide",
                 (document_id,),
             ).fetchall()
@@ -1070,6 +1256,10 @@ class Library:
                 "VALUES (?, ?, ?)",
                 (document_id, state, json.dumps(left_out)),
             )
+            if state != "drawing":
+                self._connection.execute(
+                    "DELETE FROM earlier_pictures WHERE document_id = ?", (document_id,)
+                )
 
     def page_picture(self, document_id: str, page_or_slide: int) -> PagePicture | None:
         with self._reading("The page picture could not be read"):
@@ -1079,6 +1269,14 @@ class Library:
                 (document_id, page_or_slide),
             ).fetchone()
         return None if row is None else PagePicture(page_or_slide, row[0], row[1], bytes(row[2]))
+
+    def is_earlier_picture(self, document_id: str, page_or_slide: int) -> bool:
+        with self._reading("The page picture could not be read"):
+            row = self._connection.execute(
+                "SELECT 1 FROM earlier_pictures WHERE document_id = ? AND page_or_slide = ?",
+                (document_id, page_or_slide),
+            ).fetchone()
+        return row is not None
 
     def marks_in_document(self, document_id: str, passage_id: str) -> list[Box]:
         with self._reading("The passage's place could not be read"):
@@ -1369,7 +1567,7 @@ class Library:
             Exchange(
                 asked_at=datetime.fromisoformat(asked_at),
                 question=question,
-                state=GrounderState(state),
+                state=_saved_state(state),
                 answer=answer,
                 nothing_matched=bool(nothing_matched),
                 gaps=tuple(json.loads(gaps)),
@@ -1408,17 +1606,14 @@ class Library:
     ) -> tuple[ReviewQuestion, bool]:
         with self._transaction("The review question was not saved"):
             self._refuse_unknown_class(class_id)
-            passage = self.passage(class_id, passage_id)
-            row = self._connection.execute(
-                "SELECT id FROM passages WHERE stable_id = ?", (passage.id,)
-            ).fetchone()
+            passage = self._own_passage(class_id, passage_id)
             cursor = self._connection.execute(
                 "INSERT OR IGNORE INTO review_questions (class_id, passage_id, question, "
                 "reference, written_by, source, created_on, due_on, streak) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)",
                 (
                     class_id,
-                    row[0],
+                    passage,
                     question,
                     reference,
                     written_by,
@@ -1432,6 +1627,14 @@ class Library:
                 "review_questions.class_id = ? AND passages.stable_id = ?", (class_id, passage_id)
             )
         return found[0], created
+
+    def review_question_on(self, class_id: str, passage_id: str) -> ReviewQuestion | None:
+        with self._reading("The review question could not be read"):
+            self._own_passage(class_id, passage_id)
+            found = self._review_where(
+                "review_questions.class_id = ? AND passages.stable_id = ?", (class_id, passage_id)
+            )
+        return found[0] if found else None
 
     def review_question(self, class_id: str, question_id: int) -> ReviewQuestion:
         with self._reading("The review question could not be read"):
@@ -1450,9 +1653,11 @@ class Library:
             "SELECT review_questions.id, review_questions.class_id, passages.stable_id, "
             "documents.filename, passages.page_or_slide, review_questions.question, "
             "review_questions.reference, review_questions.written_by, review_questions.source, "
-            "review_questions.due_on, review_questions.streak FROM review_questions "
+            "review_questions.due_on, review_questions.streak, "
+            f"{schema.IS_NOTES}, {schema.IS_EARLIER} FROM review_questions "
             "JOIN passages ON passages.id = review_questions.passage_id "
             "JOIN documents ON documents.id = passages.document_id "
+            "AND documents.class_id = review_questions.class_id "
             f"WHERE {where} ORDER BY review_questions.due_on, review_questions.id",
             tuple(values),
         ).fetchall()
@@ -1469,6 +1674,7 @@ class Library:
                 source=row[8],
                 due_on=date.fromisoformat(row[9]),
                 streak=row[10],
+                part=passage_part(row[3], notes=bool(row[11]), earlier=bool(row[12])),
             )
             for row in rows
         ]
@@ -1497,20 +1703,27 @@ class Library:
                 f"{schema.IS_NOTES} AS notes, "
                 "row_number() OVER (PARTITION BY documents.id ORDER BY "
                 f"passages.page_or_slide, {schema.IS_NOTES}, passages.ordinal) AS place "
-                "FROM passages JOIN documents ON documents.id = passages.document_id "
-                "WHERE documents.class_id = ? AND length(passages.text) >= 80 "
-                f"AND {schema.CURRENT}{where} AND NOT EXISTS ("
-                "SELECT 1 FROM review_questions "
-                "JOIN passages AS asked ON asked.id = review_questions.passage_id "
-                "JOIN earlier_passages ON earlier_passages.passage_id = asked.id "
-                "WHERE review_questions.class_id = documents.class_id "
-                "AND asked.document_id = passages.document_id "
-                "AND asked.page_or_slide = passages.page_or_slide)) "
-                "WHERE id NOT IN (SELECT passage_id FROM review_questions "
-                "WHERE class_id = ?) ORDER BY place, filename LIMIT ?",
+                f"{_ASKABLE}{where}) WHERE {_NOT_ASKED} ORDER BY place, filename LIMIT ?",
                 (class_id, *values, class_id, limit),
             ).fetchall()
         return [_passage((*row, 0)) for row in rows]
+
+    def passages_left_to_ask_about(
+        self,
+        class_id: str,
+        limit: int,
+        declined: set[str],
+        scope: ReviewScope | None = None,
+    ) -> int:
+        where, values = _in_scope(scope)
+        with self._reading("The passages could not be read"):
+            self._refuse_unknown_class(class_id)
+            (left,) = self._connection.execute(
+                f"SELECT count(*) FROM (SELECT 1 {_ASKABLE}{where} AND passages.{_NOT_ASKED} "
+                "AND passages.stable_id NOT IN (SELECT value FROM json_each(?)) LIMIT ?)",
+                (class_id, *values, class_id, json.dumps(list(declined)), limit),
+            ).fetchone()
+        return int(left)
 
     def record_review(
         self,
@@ -1550,7 +1763,12 @@ class Library:
                 due_days = [
                     date.fromisoformat(row[0])
                     for row in self._connection.execute(
-                        "SELECT due_on FROM review_questions WHERE class_id = ?", (found.id,)
+                        "SELECT review_questions.due_on FROM review_questions "
+                        "JOIN passages ON passages.id = review_questions.passage_id "
+                        "JOIN documents ON documents.id = passages.document_id "
+                        "AND documents.class_id = review_questions.class_id "
+                        "WHERE review_questions.class_id = ?",
+                        (found.id,),
                     )
                 ]
                 week = tuple(_week(due_days, today))
@@ -1564,6 +1782,7 @@ class Library:
                         "avg(min(review_questions.streak, 5)) FROM documents "
                         "LEFT JOIN passages ON passages.document_id = documents.id "
                         "LEFT JOIN review_questions ON review_questions.passage_id = passages.id "
+                        "AND review_questions.class_id = documents.class_id "
                         "WHERE documents.class_id = ? GROUP BY documents.id "
                         "ORDER BY documents.filename",
                         (found.id,),
@@ -1571,6 +1790,7 @@ class Library:
                 )
                 overviews.append(
                     ReviewOverview(
+                        class_id=found.id,
                         class_name=found.name,
                         due=week[0][1],
                         week=week,
@@ -1582,24 +1802,29 @@ class Library:
         return overviews
 
     def check(self) -> list[str]:
-        try:
-            problems = [
-                f"SQLite integrity check: {row[0]}"
-                for row in self._connection.execute("PRAGMA integrity_check")
-                if row[0] != "ok"
-            ]
-            problems += [
-                f"A row in {table} points at a {parent} row that does not exist."
-                for table, _, parent, _ in self._connection.execute("PRAGMA foreign_key_check")
-            ]
+        problems: list[str] = []
+        stopped: str | None = None
+
+        def rows(statement: str) -> Iterator[tuple[object, ...]]:
+            nonlocal stopped
             try:
-                self._connection.execute(
-                    "INSERT INTO passages_fts (passages_fts, rank) VALUES ('integrity-check', 1)"
-                )
-            except sqlite3.OperationalError:
-                raise
-            except sqlite3.DatabaseError:
-                problems.append("The keyword-search index does not match the passages.")
-        except sqlite3.OperationalError as exc:
-            raise LibraryError(f"The check could not run: {_cause(exc)}.") from exc
+                yield from self._connection.execute(statement)
+            except sqlite3.OperationalError as exc:
+                raise LibraryError(f"The check could not run: {_cause(exc)}.") from exc
+            except sqlite3.DatabaseError as exc:
+                if not _is_damaged(exc):
+                    raise
+                stopped = f"The check stopped early: {_cause(exc)}."
+
+        for (found,) in rows("PRAGMA integrity_check"):
+            if found != "ok":
+                problems.append(f"SQLite integrity check: {found}")
+        checks = ["PRAGMA foreign_key_check"]
+        if problems or stopped:
+            checks = [f"PRAGMA foreign_key_check('{name}')" for name in _OWNED_TABLES]
+        for statement in checks:
+            for table, _, parent, _ in rows(statement):
+                problems.append(f"A row in {table} points at a {parent} row that does not exist.")
+        if stopped:
+            problems.append(stopped)
         return problems

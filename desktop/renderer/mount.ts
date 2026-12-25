@@ -1,21 +1,26 @@
-import { view } from "./view.ts";
+import type { Edge } from "./frame.ts";
+import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { listeningNow, opening, update, wantsWords } from "./workspace.ts";
+import { hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface PageEvent {
 	readonly target?: unknown;
 	readonly key?: string;
+	readonly detail?: number;
+	readonly timeStamp?: number;
 	readonly shiftKey?: boolean;
 	readonly metaKey?: boolean;
 	readonly ctrlKey?: boolean;
 	readonly isComposing?: boolean;
 	readonly clientX?: number;
 	readonly clientY?: number;
+	readonly pointerId?: number;
+	readonly defaultPrevented?: boolean;
 	readonly relatedTarget?: unknown;
-	readonly button?: number;
 	readonly dataTransfer?: Transfer | null;
 	preventDefault: () => void;
+	stopPropagation?: () => void;
 }
 
 interface Transfer {
@@ -49,17 +54,26 @@ export interface Rect {
 
 interface PageElement {
 	scrollHeight?: number;
+	scrollTop?: number;
+	clientHeight?: number;
+	clientWidth?: number;
+	clientLeft?: number;
 	value?: string;
 	style?: { animationDelay: string; height: string };
+	readonly selectionStart?: number | null;
+	readonly selectionEnd?: number | null;
 	setSelectionRange?: (start: number, end: number, direction: Direction) => void;
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "submit" | "keydown" | "input" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
+		capture?: boolean,
 	) => void;
 	closest?: (selector: string) => PageElement | null;
 	getBoundingClientRect?: () => Rect;
+	setPointerCapture?: (pointerId: number) => void;
+	getAnimations?: (options?: { subtree: boolean }) => { readonly finished: Promise<unknown> }[];
 	append: (...children: (PageElement | PageText)[]) => void;
 	readonly childNodes: ArrayLike<PageChild>;
 	insertBefore: (child: PageChild, before: PageChild | null) => unknown;
@@ -68,22 +82,25 @@ interface PageElement {
 	querySelector: (selector: string) => PageElement | null;
 	querySelectorAll: (selector: string) => Iterable<PageElement>;
 	focus: (options: { preventScroll: boolean }) => void;
-	scrollIntoView: (options: { block: "nearest" | "center" }) => void;
+	scrollIntoView: (options: { block: "nearest" | "center" | "end" }) => void;
 	requestSubmit?: () => void;
+	animate?: (frames: { translate: string }[], timing: { duration: number; easing: string }) => unknown;
 }
 
-interface DarkQuery {
+interface PageQuery {
 	readonly matches: boolean;
 	addEventListener: (type: "change", listener: (event: { readonly matches: boolean }) => void) => void;
 }
 
 interface PageDocument {
 	readonly activeElement: PageElement | null;
-	readonly defaultView?: { matchMedia?: (query: string) => DarkQuery } | null;
+	readonly body?: PageElement | null;
+	readonly defaultView?: { matchMedia?: (query: string) => PageQuery; requestAnimationFrame?: (run: () => void) => unknown } | null;
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
 	createTextNode: (text: string) => PageText;
-	startViewTransition?: (change: () => void) => unknown;
+	addEventListener?: (type: "keydown", listener: (event: PageEvent) => void) => void;
+	getSelection?: () => { readonly isCollapsed: boolean } | null;
 }
 
 export interface PageRoot extends PageElement {
@@ -111,23 +128,17 @@ function later(clock: Clock, ms: number, run: () => void): void {
 const svgTags = new Set(["svg", "g", "path", "circle", "rect", "line"]);
 const svgSpace = "http://www.w3.org/2000/svg";
 
-const clearedOnSend: Partial<Record<Message["kind"], string>> = { send: "question", make: "name", rename: "rename" };
-
 const reviewStarts = new Set(["begin", "next", "end"]);
 
 function clearedBy(message: Message): string | undefined {
 	if (message.kind === "review") {
 		return reviewStarts.has(message.message.kind) ? "answer" : undefined;
 	}
-	return clearedOnSend[message.kind];
+	return message.kind === "send" ? "question" : undefined;
 }
 
-function pageShowsAlready(message: Message): boolean {
-	return message.kind === "draft" || (message.kind === "review" && message.message.kind === "typed");
-}
-
-function takesWords(now: Workspace): boolean {
-	return now.voice?.phase === "listening" || now.voice?.phase === "finishing";
+function pageShowsAlready(now: Workspace, message: Message, next: Workspace): boolean {
+	return (message.kind === "draft" && !hearing(now) && next.failedAsk === now.failedAsk) || (message.kind === "review" && message.message.kind === "typed");
 }
 
 interface Around {
@@ -144,14 +155,19 @@ function typedFields(within: PageElement): [string, string][] {
 
 const settled = 60_000;
 
+const grownAt = new WeakMap<object, number | undefined>();
+
 function grow(field: PageElement): void {
 	if (field.style !== undefined && field.value === "") {
 		field.style.height = "";
-		return;
-	}
-	if (field.style !== undefined && field.scrollHeight !== undefined) {
+	} else if (field.style !== undefined && field.scrollHeight !== undefined) {
 		field.style.height = "auto";
 		field.style.height = `${String(Math.min(field.scrollHeight, 160))}px`;
+	}
+	grownAt.set(field, field.clientWidth);
+	const messageBox = field.closest?.(".composer") ?? null;
+	if (messageBox !== null) {
+		keepEndClearOf(messageBox);
 	}
 }
 
@@ -165,27 +181,94 @@ export function placePreview(target: unknown): void {
 	const wrap = (target as Partial<PageElement> | null)?.closest?.(".cite-wrap") ?? null;
 	const preview = wrap?.querySelector(".preview") ?? null;
 	const frame = wrap?.closest?.(".scroll") ?? null;
+	const messageBox = wrap?.closest?.(".chat")?.querySelector(".composer") ?? null;
 	const chip = wrap?.getBoundingClientRect?.();
 	const room = frame?.getBoundingClientRect?.();
 	const size = preview?.getBoundingClientRect?.();
 	if (preview === null || chip === undefined || room === undefined || size === undefined) {
 		return;
 	}
+	const visibleRight = frame?.clientWidth === undefined ? room.right : room.left + (frame.clientLeft ?? 0) + frame.clientWidth;
 	const centred = chip.left + chip.width / 2 - size.width / 2;
-	const left = Math.max(room.left + previewGap, Math.min(centred, room.right - previewGap - size.width));
-	const fitsBelow = chip.bottom + previewGap + size.height <= room.bottom;
+	const left = Math.max(room.left + previewGap, Math.min(centred, visibleRight - previewGap - size.width));
+	const visibleBottom = messageBox?.getBoundingClientRect?.().top ?? room.bottom;
+	const fitsBelow = chip.bottom + previewGap + size.height <= visibleBottom;
 	preview.setAttribute("style", `--nudge: ${String(Math.round(left - centred))}px`);
 	preview.setAttribute("data-side", fitsBelow ? "below" : "above");
+}
+
+const nearTheEnd = 40;
+
+function keepEndClearOf(messageBox: PageElement): void {
+	const chat = messageBox.closest?.(".chat") ?? null;
+	const scroll = chat?.querySelector(".scroll") ?? null;
+	const box = messageBox.getBoundingClientRect?.();
+	if (chat === null || scroll === null || box === undefined) {
+		return;
+	}
+	const toEnd = (): number => (scroll.scrollHeight ?? 0) - (scroll.clientHeight ?? 0) - (scroll.scrollTop ?? 0);
+	const before = toEnd();
+	chat.setAttribute("style", `--box-height: ${String(box.height)}px`);
+	if (before <= nearTheEnd) {
+		scroll.scrollTop = (scroll.scrollTop ?? 0) + toEnd() - before;
+	}
+}
+
+declare const ResizeObserver: (new (resized: () => void) => { observe: (target: PageElement) => void }) | undefined;
+
+function fitToWidth(chat: PageElement): void {
+	const field = chat.querySelector('[name="question"]');
+	if (field !== null && field.clientWidth !== grownAt.get(field)) {
+		grow(field);
+	}
+}
+
+const watched = new WeakSet<object>();
+
+function whenResized(target: PageElement, resized: () => void): void {
+	if (!watched.has(target) && typeof ResizeObserver !== "undefined") {
+		watched.add(target);
+		new ResizeObserver(resized).observe(target);
+	}
+}
+
+function followMessageBox(root: PageRoot): void {
+	const messageBox = root.querySelector(".composer");
+	if (messageBox === null) {
+		return;
+	}
+	keepEndClearOf(messageBox);
+	whenResized(messageBox, () => {
+		keepEndClearOf(messageBox);
+	});
+	const chat = messageBox.closest?.(".chat") ?? null;
+	if (chat !== null) {
+		fitToWidth(chat);
+		whenResized(chat, () => {
+			fitToWidth(chat);
+		});
+	}
+}
+
+function slideFrom(top: number, root: PageRoot): void {
+	const box = root.querySelector(".composer .box");
+	const now = box?.getBoundingClientRect?.().top ?? top;
+	if (root.ownerDocument.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches !== true) {
+		box?.animate?.([{ translate: `0 ${String(top - now)}px` }, { translate: "0 0" }], { duration: 240, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
+	}
 }
 
 export function keyName(event: PageEvent): string | undefined {
 	if (event.key === undefined || event.isComposing === true) {
 		return undefined;
 	}
+	if (event.key === "Tab" && event.shiftKey === true) {
+		return "Shift+Tab";
+	}
 	if (event.key === "Enter" && (event.metaKey === true || event.ctrlKey === true)) {
 		return "Meta+Enter";
 	}
-	return event.key === "Enter" && event.shiftKey === true ? undefined : event.key;
+	return event.shiftKey === true && (event.key === "Enter" || event.key === "Tab") ? undefined : event.key;
 }
 
 function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispatch, submitForm: () => void, filled: () => void): void {
@@ -216,6 +299,8 @@ const drawnAs = new WeakMap<object, Node | string>();
 const formOf = new WeakMap<object, Around>();
 const listening = new WeakMap<object, Set<string>>();
 const entered = new WeakMap<object, string>();
+const slidingAway = new WeakSet<object>();
+const pressedAfresh = new WeakSet<object>();
 
 interface Patching {
 	page: PageDocument;
@@ -256,6 +341,9 @@ function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
 	const form = (): Around => formOf.get(made) ?? { submit: () => undefined, drag: { current: undefined } };
 	if (node.click !== undefined || node.clickAt !== undefined) {
 		listen(made, "click", (now, event) => {
+			if (now.attrs["data-one-click"] === "true" && (event.detail ?? 0) > 1 && !pressedAfresh.has(made)) {
+				return;
+			}
 			if (now.click !== undefined && (now.attrs["data-self-click"] !== "true" || event.target === made)) {
 				dispatch(now.click);
 			}
@@ -325,6 +413,9 @@ function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
 			}
 		});
 	}
+	if (node.edge !== undefined) {
+		dragEdge(made, node.edge, dispatch);
+	}
 	if (node.keys !== undefined) {
 		listen(made, "keydown", (now, event) => {
 			const name = keyName(event);
@@ -341,6 +432,55 @@ function wire(made: PageElement, node: Node, dispatch: Dispatch): void {
 			}
 		});
 	}
+}
+
+const arrowStep = 10;
+const sized = {
+	sidebar: { element: ".sidebar", grows: 1 },
+	panel: { element: ".source-panel, .topic-panel", grows: -1 },
+} as const;
+
+function dragEdge(made: PageElement, edge: Edge, dispatch: Dispatch): void {
+	const { element, grows } = sized[edge];
+	const shown = (): number => made.closest?.(".app")?.querySelector(element)?.getBoundingClientRect?.().width ?? 0;
+	const start = (x: number): { x: number; chosen: number; width: number; moved: boolean } => ({ x, chosen: Number(made.getAttribute("aria-valuenow")), width: shown(), moved: false });
+	let held: ReturnType<typeof start> | undefined;
+	const move = (from: ReturnType<typeof start>, x: number): void => {
+		from.moved = true;
+		dispatch({ kind: "resize", edge, width: from.width + (x - from.x) * grows });
+	};
+	const letGo = (from: ReturnType<typeof start>): void => {
+		const width = shown();
+		const slides = made.closest?.(".app")?.getAnimations?.() ?? [];
+		if (width > 0 && slides.length === 0) {
+			dispatch({ kind: "resize", edge, width: width === from.width ? from.chosen : width });
+		}
+		dispatch({ kind: "resized" });
+	};
+	listen(made, "pointerdown", (_, event) => {
+		event.preventDefault();
+		made.setPointerCapture?.(event.pointerId ?? 0);
+		held = start(event.clientX ?? 0);
+	});
+	listen(made, "pointermove", (_, event) => {
+		if (held !== undefined) {
+			move(held, event.clientX ?? 0);
+		}
+	});
+	listen(made, "lostpointercapture", () => {
+		if (held?.moved === true) {
+			letGo(held);
+		}
+		held = undefined;
+	});
+	listen(made, "keydown", (_, event) => {
+		if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+			event.preventDefault();
+			const from = start(0);
+			move(from, event.key === "ArrowRight" ? arrowStep : -arrowStep);
+			letGo(from);
+		}
+	});
 }
 
 function formFor(made: PageElement, node: Node, form: Around): Around {
@@ -385,8 +525,27 @@ function sameKind(live: PageChild, next: Node | string): boolean {
 	return was.tag === next.tag && was.key === next.key && was.attrs["name"] === next.attrs["name"] && !reEnters;
 }
 
+const slides = (drawn: Node | string | undefined): boolean => typeof drawn === "object" && drawn.slidesAway === true;
+
+function remove(parent: PageElement, child: PageChild, atOnce: boolean): void {
+	const running = atOnce || !slides(drawnAs.get(child)) ? [] : (parent.getAnimations?.() ?? []);
+	if (running.length === 0) {
+		slidingAway.delete(child);
+		parent.removeChild(child);
+		return;
+	}
+	slidingAway.add(child);
+	(child as PageElement).setAttribute("inert", "");
+	void Promise.allSettled(running.map((each) => each.finished)).then(() => {
+		if (slidingAway.has(child)) {
+			remove(parent, child, true);
+		}
+	});
+}
+
 function patchChildren(parent: PageElement, next: (Node | string)[], at: Patching, form: Around): void {
-	const live = Array.from(parent.childNodes);
+	const before = Array.from(parent.childNodes);
+	const live = before.filter((each) => !slidingAway.has(each));
 	const keyed = new Map<string, PageChild>();
 	const loose: (PageChild | undefined)[] = [];
 	for (const each of live) {
@@ -436,13 +595,18 @@ function patchChildren(parent: PageElement, next: (Node | string)[], at: Patchin
 		return reuse;
 	});
 	const kept = new Set(placed);
-	for (const each of live) {
+	const takesItsPlace = next.some(slides);
+	for (const each of before) {
 		if (!kept.has(each)) {
-			parent.removeChild(each);
+			remove(parent, each, takesItsPlace);
 		}
 	}
+	let passed = 0;
 	placed.forEach((child, index) => {
-		const there = parent.childNodes[index] ?? null;
+		while (slidingAway.has(parent.childNodes[index + passed] ?? parent)) {
+			passed += 1;
+		}
+		const there = parent.childNodes[index + passed] ?? null;
 		if (there !== child) {
 			parent.insertBefore(child, there);
 		}
@@ -498,8 +662,54 @@ function startEntrances(root: PageRoot, quiet: boolean): void {
 	}
 }
 
-function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"]): void {
+function openOver(now: Workspace): string[] {
+	return (["palette", "menu", "modes", "adding", "renaming", "making"] as const).filter((each) => now[each] !== undefined && now[each] !== false);
+}
+
+function inside(place: PageElement | null, selector: string): boolean {
+	return (place?.closest?.(selector) ?? null) !== null;
+}
+
+function opensPage(before: Workspace, now: Workspace): boolean {
+	return now.reading !== undefined && now.reading !== before.reading;
+}
+
+function changesChatOrClass(message: Message | undefined): boolean {
+	return ["rename-start", "rename", "renamed-class", "remove", "move-chat", "moved"].includes(message?.kind ?? "");
+}
+
+function closesPanel(before: Workspace, now: Workspace): boolean {
+	return (before.reading !== undefined && now.reading === undefined) || (before.viewing !== undefined && now.viewing === undefined);
+}
+
+function keepInView(root: PageRoot, seen: PageElement | null, moving: () => readonly unknown[]): void {
+	followMessageBox(root);
+	seen?.scrollIntoView({ block: "nearest" });
+	if (moving().length > 0) {
+		root.ownerDocument.defaultView?.requestAnimationFrame?.(() => {
+			keepInView(root, seen, moving);
+		});
+	}
+}
+
+function openInList(now: Workspace): string | undefined {
+	return now.chosen === undefined || !sidebarShown(now) ? undefined : `${now.chosen}\u0000${String(talkOf(now, now.chosen).conversation)}`;
+}
+
+function showInList(root: PageRoot, row: string | undefined, renamed: string | undefined): void {
+	const list = root.querySelector(".tree");
+	const rows = (selector: string): PageElement[] => [...(list?.querySelectorAll(selector) ?? [])];
+	const seen = row === undefined ? rows(".class").find((each) => nodeOf(each)?.key === `class-${renamed ?? ""}`)?.querySelector(".class-row") : rows(row).at(-1);
+	if (seen) {
+		keepInView(root, seen, () => list?.getAnimations?.({ subtree: true }) ?? []);
+	}
+}
+
+function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"], pageOpened: boolean): void {
 	const at: Patching = { page: root.ownerDocument, dispatch, cleared: message === undefined ? undefined : clearedBy(message), grown: [], fresh: [] };
+	const mapDrawn = root.querySelector(".topic-row") !== null;
+	const atOnce = message === undefined || message.kind === "narrow" || (message.kind === "command" && message.command !== "toggle-sidebar");
+	root.querySelector(".app")?.setAttribute("data-slides", String(!atOnce));
 	patchChildren(root, [view(now)], at, { submit: () => undefined, drag });
 	for (const field of at.grown) {
 		grow(field);
@@ -509,12 +719,20 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		field.setSelectionRange?.(end, end, "none");
 		grow(field);
 	}
+	followMessageBox(root);
 	startEntrances(root, message?.kind === "command");
+	if (!mapDrawn || message?.kind === "topic") {
+		root.querySelector(".topic-row[aria-current], .topic-row[data-return]")?.scrollIntoView({ block: message?.kind === "sits" ? "center" : "nearest" });
+	}
 	const focusQuestion = (): void => {
 		root.querySelector('[name="question"]')?.focus({ preventScroll: true });
 	};
+	const autofocused = (): PageElement | null => root.querySelector(".palette [data-autofocus], .popup [data-autofocus]") ?? root.querySelector("[data-autofocus]");
+	const focusPanel = (): void => {
+		root.querySelector(".back")?.focus({ preventScroll: true });
+	};
 	const focusWhatOpened = (returning: boolean): void => {
-		const target = root.querySelector("[data-autofocus]") ?? (returning ? root.querySelector("[data-return]") : null);
+		const target = autofocused() ?? (returning ? root.querySelector("[data-return]") : null);
 		if (target === null) {
 			focusQuestion();
 		} else {
@@ -523,8 +741,15 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	};
 	switch (message?.kind) {
 		case "open":
-			root.querySelector('.cite[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
-			root.querySelector(".back")?.focus({ preventScroll: true });
+		case "showPage":
+		case "openPage":
+			keepInView(root, root.querySelector('.cite[aria-pressed="true"]'), () => root.querySelector(".app")?.getAnimations?.() ?? []);
+			focusPanel();
+			return;
+		case "open-file":
+			if (!inside(root.ownerDocument.activeElement, ".source-panel")) {
+				focusPanel();
+			}
 			return;
 		case "source":
 			root.querySelector(".row.marked")?.scrollIntoView({ block: "center" });
@@ -532,7 +757,11 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "search":
 		case "making":
 		case "menu":
-			root.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
+		case "menu-move":
+			autofocused()?.focus({ preventScroll: true });
+			return;
+		case "adding":
+			root.querySelector(".plus .files .menu-item")?.focus({ preventScroll: true });
 			return;
 		case "rename-start": {
 			const field = root.querySelector('[name="rename"]');
@@ -552,34 +781,62 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "guideHow":
 			root.querySelector('[name="answer"]')?.focus({ preventScroll: true });
 			return;
+		case "guided":
+		case "stopGuide":
+		case "explain": {
+			const page = root.ownerDocument;
+			const nowhere = page.activeElement === null || page.activeElement === page.body;
+			const textSelected = page.getSelection?.()?.isCollapsed === false;
+			if (nowhere && !textSelected) {
+				(root.querySelector('.guide-free [name="answer"]') ?? root.querySelector('[name="question"]'))?.focus({ preventScroll: true });
+			}
+			return;
+		}
 		case "workOut":
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
 			return;
+		case "typed":
+		case "move":
+			root.querySelector('#palette-results [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+			return;
 		case "choose":
-			focusWhatOpened(false);
+			if (pageOpened) {
+				focusPanel();
+			} else {
+				focusWhatOpened(false);
+			}
 			return;
 		case "listen":
 		case "unlisten":
 		case "fresh":
 		case "pick":
+		case "send":
 		case "chat":
+		case "mode":
 		case "tab":
 			focusQuestion();
 			return;
+		case "kept":
+			focusQuestion();
+			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
+			return;
 		case "review": {
 			if (["started", "graded", "next", "begin"].includes(message.message.kind)) {
-				root.querySelector("[data-autofocus]")?.focus({ preventScroll: true });
+				autofocused()?.focus({ preventScroll: true });
 			}
 			return;
 		}
-		case "ask":
-		case "asked":
 		case "shown":
-			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "nearest" });
+			if (message.className === now.chosen) {
+				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.failedAsk?.leftByQuit !== undefined ? "end" : "nearest" });
+			}
+			return;
+		case "topic-shut":
+			root.querySelector("[data-return]")?.focus({ preventScroll: true });
 			return;
 		case "back": {
 			const returnTo = root.querySelector("[data-return]");
-			returnTo?.focus({ preventScroll: true });
+			(returnTo ?? autofocused())?.focus({ preventScroll: true });
 			returnTo?.scrollIntoView({ block: "center" });
 			return;
 		}
@@ -588,33 +845,133 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	}
 }
 
-export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops): Dispatch {
-	let now = opening;
-	let drawn = opening;
+function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void {
+	const question = now.asking ?? before.asking;
+	const sentOrAnswered = (now.asking === undefined) !== (before.asking === undefined);
+	if (!sentOrAnswered || question === undefined || question.className !== now.chosen) {
+		return;
+	}
+	const answered = now.asking === undefined;
+	const guiding = question.guide === true;
+	const last = root.querySelector(".replies > li:last-child");
+	last?.scrollIntoView({ block: answered && !guiding ? "nearest" : "end" });
+	const questionStarts = last?.getBoundingClientRect?.().top ?? 0;
+	const chatStarts = root.querySelector(".chat > .scroll")?.getBoundingClientRect?.().top ?? 0;
+	if (answered && !guiding && questionStarts < chatStarts - 1) {
+		last?.querySelector(".answer")?.scrollIntoView({ block: "nearest" });
+	}
+	if (answered && guiding && now.guides[question.className]?.failed === undefined) {
+		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
+	}
+}
+
+const longestDoubleClick = 2000;
+
+function sameButton(first: PageElement, button: PageElement | null): boolean {
+	const repeats = first.getAttribute("data-repeats");
+	return first === button || (repeats !== null && repeats === button?.getAttribute("data-repeats"));
+}
+
+function pressOnce(root: PageRoot): void {
+	let first: PageElement | null = null;
+	let last = 0;
+	let ignored = false;
+	root.addEventListener("mousedown", (event) => {
+		const button = (event.target as PageElement | null)?.closest?.("button") ?? null;
+		const time = event.timeStamp ?? 0;
+		const again = (event.detail ?? 0) > 1 && time - last <= longestDoubleClick;
+		last = time;
+		if (!again) {
+			first = button;
+			if (button !== null) {
+				pressedAfresh.add(button);
+			}
+		}
+		ignored = again && (button?.getAttribute("data-one-click") === "true" || (first !== null && !sameButton(first, button)));
+		if (ignored) {
+			event.preventDefault();
+		}
+	});
+	root.addEventListener("click", (event) => {
+		if (ignored && (event.detail ?? 0) > 1) {
+			event.preventDefault();
+			event.stopPropagation?.();
+		}
+	}, true);
+}
+
+export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops, start: Workspace = opening): Dispatch {
+	let now = start;
+	let drawn = start;
 	const drag: Around["drag"] = { current: undefined };
 	let spokenOver = "";
 	let owed: PageElement | undefined;
+	let cameFrom: PageElement | null = null;
+	let panelFrom: PageElement | null = null;
+	let inSight: string | undefined;
+	let renamed: string | undefined;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
 		const before = drawn;
 		drawn = now;
-		const slides = message !== undefined && message.kind !== "command" && (before.reading !== undefined) !== (now.reading !== undefined);
 		const page = root.ownerDocument;
+		const cursor = (): PageElement | null => (page.activeElement === page.body || inside(page.activeElement, '[inert], [data-panel="closed"] [data-edge="panel"]') ? null : page.activeElement);
+		const at = cursor();
+		if (at === null ? openOver(before).length === 0 : !inside(at, ".palette, .popup, .menu, .make")) {
+			cameFrom = at;
+		}
+		const closes = openOver(before).some((each) => !openOver(now).includes(each));
+		const returnTo = closes ? cameFrom : panelFrom;
+		const returns = closes || closesPanel(before, now);
 		const paint = (): void => {
+			if (message?.kind === "guided" && questionField() !== null) {
+				owed = undefined;
+			}
 			const held = page.activeElement;
-			draw(root, now, dispatch, message, drag);
+			const hadBox = questionField() !== null;
+			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
+			draw(root, now, dispatch, message, drag, opensPage(before, now));
+			const open = openInList(now);
+			const opens = open !== undefined && open !== inSight && message?.kind !== "asked" && !changesChatOrClass(message);
+			const opened = message?.kind === "pick" ? '[aria-current="true"]' : "[aria-current]";
+			const listed = message?.kind === "classes";
+			showInList(root, message?.kind === "rename-start" ? ".editing" : opens ? opened : undefined, listed ? renamed : undefined);
+			inSight = open;
+			renamed = message?.kind === "renamed-class" && message.view.shown === "renamed" ? message.view.name : listed ? undefined : renamed;
+			if (inside(cursor(), ".source-panel") && !inside(cameFrom, ".source-panel")) {
+				panelFrom = cameFrom;
+			}
+			if (returns && cursor() === null && !changesChatOrClass(message)) {
+				(message?.kind === "made" ? root.querySelector(".empty h2") : returnTo)?.focus({ preventScroll: true });
+				if (cursor() === null) {
+					questionField()?.focus({ preventScroll: true });
+				}
+			}
+			const boxCame = !hadBox && questionField() !== null && before.tab === now.tab && before.chosen === now.chosen;
+			if (boxCame && (cursor() === null || inside(cursor(), ".main") || inside(cursor(), ".class-toggle[aria-current]")) && page.getSelection?.()?.isCollapsed !== false) {
+				questionField()?.focus({ preventScroll: true });
+			}
+			if (middle !== undefined && before.asking === undefined && now.asking !== undefined) {
+				slideFrom(middle, root);
+			}
 			if (owed?.getAttribute("disabled") === null) {
 				const back = owed;
 				owed = undefined;
 				back.focus({ preventScroll: true });
-			} else if (held?.getAttribute("disabled") !== null && held !== null) {
+			} else if (held !== null && held === page.activeElement && held.getAttribute("disabled") !== null) {
 				owed = held;
 			}
+			followQuestion(root, before, now);
 		};
-		if (slides && page.startViewTransition !== undefined) {
-			page.startViewTransition(paint);
-		} else {
-			paint();
+		paint();
+	};
+	let kept = JSON.stringify(unanswered(now));
+	const keepUnanswered = (dispatch: Dispatch): void => {
+		const question = unanswered(now);
+		const words = JSON.stringify(question);
+		if (words !== kept) {
+			kept = words;
+			send([{ call: "keepQuestion", question }], dispatch);
 		}
 	};
 	const dispatch: Dispatch = (message) => {
@@ -639,20 +996,43 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			return;
 		}
-		if (pageShowsAlready(message)) {
+		if (message.kind === "resize") {
 			now = update(now, message).workspace;
+			root.querySelector(".app")?.setAttribute("style", frameStyle(now.frame));
+			root.querySelector(`[data-edge="${message.edge}"]`)?.setAttribute("aria-valuenow", String(now.frame[message.edge]));
 			return;
 		}
 		const step = update(now, message);
+		if (pageShowsAlready(now, message, step.workspace)) {
+			now = step.workspace;
+			keepUnanswered(dispatch);
+			return;
+		}
 		const requests = step.requests ?? [];
 		if (step.workspace !== now) {
 			const previous = now;
 			now = step.workspace;
-			const dictationEnded = takesWords(previous) && now.voice?.phase !== previous.voice?.phase;
+			const dictationEnded = hearing(previous) && now.voice?.phase !== previous.voice?.phase;
 			redraw(dispatch, message);
-			const shown = dictationEnded ? questionField()?.value : undefined;
+			const shown = dictationEnded && questionField()?.value !== previous.draft ? questionField()?.value : undefined;
 			if (shown !== undefined) {
-				now = update(now, { kind: "draft", question: shown }).workspace;
+				now = { ...now, draft: shown };
+			}
+			const field = questionField();
+			if (field?.value === previous.draft && now.draft !== previous.draft) {
+				field.value = now.draft;
+				spokenOver = spacedForSpeech(now.draft);
+				grow(field);
+				if (message.kind === "asked" || message.kind === "guided") {
+					root.querySelector(".replies > li:last-child .answer")?.scrollIntoView({ block: "nearest" });
+				}
+			}
+			const nameBox = root.querySelector('[name="name"]');
+			const end = nameBox?.value?.length ?? 0;
+			if (message.kind === "make" || (previous.refusedName !== undefined && now.refusedName === undefined)) {
+				nameBox?.setSelectionRange?.(0, end, "none");
+			} else if (message.kind === "made" && now.namesSent.length === 0 && nameBox?.selectionStart === 0 && nameBox.selectionEnd === end) {
+				nameBox.setSelectionRange?.(end, end, "none");
 			}
 		}
 		if (message.kind === "copied" && message.ok) {
@@ -660,19 +1040,23 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				dispatch({ kind: "uncopy" });
 			});
 		}
+		keepUnanswered(dispatch);
 		if (requests.length > 0) {
 			send(requests, dispatch);
 		}
 	};
-	const dark = root.ownerDocument.defaultView?.matchMedia?.("(prefers-color-scheme: dark)");
-	if (dark !== undefined) {
-		const shown = (matches: boolean): Message => ({ kind: "lookSeen", look: matches ? "dark" : "light" });
-		now = update(now, shown(dark.matches)).workspace;
-		dark.addEventListener("change", (event) => {
-			dispatch(shown(event.matches));
-		});
-	}
-	draw(root, now, dispatch, undefined, drag);
+	const follow = (query: string, seen: (matches: boolean) => Message): void => {
+		const asked = root.ownerDocument.defaultView?.matchMedia?.(query);
+		if (asked !== undefined) {
+			now = update(now, seen(asked.matches)).workspace;
+			asked.addEventListener("change", (event) => {
+				dispatch(seen(event.matches));
+			});
+		}
+	};
+	follow("(prefers-color-scheme: dark)", (matches) => ({ kind: "lookSeen", look: matches ? "dark" : "light" }));
+	follow("(width < 880px)", (narrow) => ({ kind: "narrow", narrow }));
+	draw(root, now, dispatch, undefined, drag, false);
 	const carriesFiles = (event: PageEvent): boolean => event.dataTransfer?.types.includes("Files") === true;
 	root.addEventListener("dragenter", (event) => {
 		if (carriesFiles(event)) {
@@ -699,6 +1083,22 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			dispatch({ kind: "drop", paths: drops?.pathsOf(event.dataTransfer?.files) ?? [] });
 		}
 	});
+	root.addEventListener("pointerdown", (event) => {
+		if (!inside(event.target as PageElement | null, ".mode, .plus")) {
+			dispatch({ kind: "modes", open: false });
+			dispatch({ kind: "adding", open: undefined });
+		}
+	});
+	root.ownerDocument.addEventListener?.("keydown", (event) => {
+		const beside = openBeside(now);
+		const covered = openOver(now).some((each) => each !== "making" && each !== "renaming");
+		const taken = event.defaultPrevented === true || covered || inside(event.target as PageElement | null, "input, textarea");
+		if (beside !== undefined && !taken && keyName(event) === "Escape") {
+			event.preventDefault();
+			dispatch(shutting[beside]);
+		}
+	});
+	pressOnce(root);
 	root.addEventListener("pointerover", (event) => {
 		placePreview(event.target);
 	});

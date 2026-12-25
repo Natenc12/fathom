@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
-import { readLook, readState, restoredState, savedAfterStill, writeLook, writeState, type Rectangle } from "./window-state.ts";
+import { readFrame, readLook, readState, restoredState, savedAfterStill, stateFile, writeFrame, writeLook, writeState, type Rectangle } from "./window-state.ts";
 
 const laptop: Rectangle = { x: 0, y: 0, width: 1512, height: 982 };
 const external: Rectangle = { x: 1512, y: 0, width: 2560, height: 1440 };
@@ -46,6 +47,63 @@ test("a look chosen before the window has ever been placed is kept", (t) => {
 	writeLook(folder, "light");
 	assert.equal(readLook(folder), "light");
 	assert.equal(readState(folder, [laptop]), undefined);
+});
+
+test("the sidebars' widths, the look and the window's place are saved side by side, and each stays when another is saved", (t) => {
+	const folder = path.join(scratchFolder(t, "window-frame-"), "app");
+	assert.deepEqual(readFrame(folder), { sidebar: 264, panel: 360 });
+	writeFrame(folder, { sidebar: 300, panel: 420 });
+	assert.deepEqual(readFrame(folder), { sidebar: 300, panel: 420 });
+	assert.equal(readState(folder, [laptop]), undefined);
+
+	writeState(folder, saved);
+	writeLook(folder, "dark");
+	writeFrame(folder, { sidebar: 220, panel: 520 });
+	assert.equal(readLook(folder), "dark");
+	assert.deepEqual(readState(folder, [laptop, external]), saved);
+	writeState(folder, { ...saved, maximized: true });
+	writeLook(folder, undefined);
+	writeLook(folder, "light");
+	assert.deepEqual(readFrame(folder), { sidebar: 220, panel: 520 });
+	assert.equal(readLook(folder), "light");
+	assert.deepEqual(readState(folder, [laptop, external]), { ...saved, maximized: true });
+});
+
+test("a hidden class list stays hidden when the window's place and the look are saved, and only true in the file hides it", (t) => {
+	const folder = path.join(scratchFolder(t, "window-frame-"), "app");
+	const hidden = { sidebar: 300, panel: 420, sidebarHidden: true };
+	writeFrame(folder, hidden);
+	writeState(folder, saved);
+	writeLook(folder, "dark");
+	assert.deepEqual(readFrame(folder), hidden);
+	for (const shown of [false, "true", 1, null, undefined]) {
+		writeFileSync(stateFile(folder), JSON.stringify({ ...saved, frame: { ...hidden, sidebarHidden: shown } }));
+		assert.deepEqual(readFrame(folder), { sidebar: 300, panel: 420 }, `opened with ${JSON.stringify(shown)}`);
+	}
+});
+
+test("a saved sidebar width that is missing, no number or outside its limits opens at the first width, and the other one stays as saved", (t) => {
+	const folder = path.join(scratchFolder(t, "window-frame-"), "app");
+	mkdirSync(folder);
+	const read = (frame: unknown): { sidebar: number; panel: number } => {
+		writeFileSync(stateFile(folder), JSON.stringify({ ...saved, frame }));
+		return readFrame(folder);
+	};
+	assert.deepEqual(read({ sidebar: 300 }), { sidebar: 300, panel: 360 }, "a file saved before the right sidebar had a width");
+	for (const frame of [{ sidebar: 220, panel: 300 }, { sidebar: 360, panel: 520 }]) {
+		assert.deepEqual(read(frame), frame);
+	}
+	for (const damaged of [219, 361, "300", null]) {
+		assert.deepEqual(read({ sidebar: damaged, panel: 480 }), { sidebar: 264, panel: 480 }, `opened with a class list of ${JSON.stringify(damaged)}`);
+	}
+	for (const damaged of [299, 521, "400", null]) {
+		assert.deepEqual(read({ sidebar: 300, panel: damaged }), { sidebar: 300, panel: 360 }, `opened with a right sidebar of ${JSON.stringify(damaged)}`);
+	}
+	for (const damaged of [{}, null, "wide", 300, [300, 400]]) {
+		assert.deepEqual(read(damaged), { sidebar: 264, panel: 360 }, `opened with ${JSON.stringify(damaged)}`);
+	}
+	writeFileSync(stateFile(folder), "{not json");
+	assert.deepEqual(readFrame(folder), { sidebar: 264, panel: 360 });
 });
 
 test("a burst of moves writes once, 500 ms after the last, and closing writes at once", () => {

@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import queue
+import re
 import sqlite3
 import subprocess
 import sys
@@ -22,6 +23,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from old_library import undo_version_13
+from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches
 from reportlab.pdfgen import canvas
@@ -30,10 +33,11 @@ import gct.library.cli as cli
 import gct.library.helper as helper_module
 from gct.grounder.answer import GrounderState
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
+from gct.library import rewrite, schema
 from gct.library.helper import Helper, checked_claude_state
 from gct.library.store import Exchange, Library, LibraryClass, SavedCitation
 from gct.providers import active
-from gct.providers.base import Generation, Message
+from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.claude import (
     NOT_SIGNED_IN,
     WINDOW_NOT_SIGNED_IN,
@@ -42,6 +46,7 @@ from gct.providers.claude import (
     SignInState,
 )
 from gct.providers.standin import StandInGeneration
+from gct.search.combined import find
 from gct.search.passages import class_passages
 
 PDF_PAGES: list[str | None] = [
@@ -364,6 +369,34 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
     ]
 
 
+def test_a_damaged_pdf_is_named_and_the_files_after_it_are_still_added(start, tmp_path: Path):
+    before, broken, after = (
+        write_pdf(tmp_path / f"{name}.pdf", [f"{name} the storm, base flow rises."])
+        for name in ("Before", "Broken", "After")
+    )
+    whole = broken.read_bytes()
+    assert whole.count(b"/Pages 6 0 R") == 1
+    broken.write_bytes(whole.replace(b"/Pages 6 0 R", b"/Pages 9 0 R"))
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    reply = helper.request("import", **HYDROLOGY, files=[str(before), str(broken), str(after)])[1]
+
+    refused = (
+        "Broken.pdf could not be read. It may be damaged, only partly downloaded, or not really a "
+        "PDF. Download it again, or open it and save a fresh copy, then import that."
+    )
+    assert reply["error"] == refused
+    assert reply["result"] == {
+        "class": "Hydrology",
+        "files": [
+            {"file": str(before), "imported": True, "message": "Imported Before.pdf (1 page)."},
+            {"file": str(broken), "imported": False, "message": refused},
+            {"file": str(after), "imported": True, "message": "Imported After.pdf (1 page)."},
+        ],
+    }
+
+
 def test_a_failed_request_gets_the_windows_words_and_the_helper_answers_the_next(
     start, course: tuple[Path, Path], tmp_path: Path
 ):
@@ -478,6 +511,36 @@ def test_each_listed_and_newly_added_file_carries_its_length_as_the_terminal_lis
         for each in classes
     )
     assert out == "Hydrology\n  hydrology-notes.pdf (4 pages)\n  one-slide.pptx (1 slide)\n"
+
+
+def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    pdf, _ = course
+    reader, newer = tmp_path / "course-reader.pdf", tmp_path / "newer" / "course-reader.pdf"
+    newer.parent.mkdir()
+    for path, scans in ((reader, 3), (newer, 4)):
+        page = canvas.Canvas(str(path))
+        page.drawString(72, 700, "Readings for Hydrology")
+        for _ in range(scans):
+            page.showPage()
+            page.drawInlineImage(Image.new("RGB", (200, 260), (235, 230, 220)), 36, 36)
+        page.save()
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    files = [str(pdf), str(reader), str(reader), str(newer)]
+    progress, _ = helper.request("import", **HYDROLOGY, files=files)
+
+    plain, scanned, again, second = (each for each in progress if each["step"] == "finished")
+    [listed] = result(helper.request("list")[1])["classes"]
+    names = {file["id"]: file["filename"] for file in listed["files"]}
+    assert names[scanned["partly_read"]] == "course-reader.pdf"
+    assert "Answers cannot use 3 of its pages" in str(scanned["message"])
+    assert "partly_read" not in plain
+    assert "partly_read" not in again
+    assert second["partly_read"] != scanned["partly_read"]
+    assert str(second["message"]).startswith(f"Imported {names[second['partly_read']]} (")
 
 
 UNREADABLE = {
@@ -815,6 +878,16 @@ class Failing:
         raise self.failure
 
 
+class Saying:
+    model_id = "saying"
+
+    def __init__(self, reply: str) -> None:
+        self.reply = reply
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        return self.reply
+
+
 def in_process(place: cli._Place, generator: Callable[[], Generation]) -> Callable[..., Reply]:
     written: list[str] = []
     helper = Helper(place, generator, written.append)
@@ -984,7 +1057,8 @@ def test_from_a_sandbox_the_helper_does_not_open_the_library_in_the_owners_home(
     refused = request("add-class", name="Hydrology")
 
     assert refused["ok"] is False
-    assert str(refused["error"]).startswith(f"{owner_home / 'tutor.sqlite3'} was not opened")
+    usual = owner_home / "Library/Application Support/Fathom/tutor.sqlite3"
+    assert str(refused["error"]).startswith(f"{usual} was not opened")
     assert sorted(owner_home.rglob("*")) == before
 
 
@@ -1007,6 +1081,40 @@ def test_closing_the_helpers_input_ends_it_cleanly_and_leaves_the_library_sound(
         "",
     )
     assert terminal(tmp_path / "helper.sqlite3", "list")[1] == (LISTED)
+
+
+def test_quitting_while_a_long_file_is_read_deletes_the_waiting_classes_before_its_last_page(
+    start, tmp_path: Path
+):
+    """The app ends the helper a few seconds after it says quit. Reading a PDF keeps Python busy,
+    and one delete beside it could take all of that time."""
+    names = [f"Class {number}" for number in range(8)]
+    pages = 500
+    book = canvas.Canvas(str(tmp_path / "book.pdf"))
+    for _ in range(pages):
+        for row in range(100):
+            book.drawString(72, 740 - row * 7, "water moves through clay")
+        book.showPage()
+    book.save()
+    helper = start()
+    for name in ("Hydrology", *names):
+        result(helper.request("add-class", name=name)[1])
+    helper.send("import", **HYDROLOGY, files=[str(tmp_path / "book.pdf")])
+    while json.loads(helper.lines.get(timeout=WAIT) or "{}")["step"] != "read":
+        pass
+    waiting = [helper.send("delete-class", **{"class": name}) for name in names]
+    helper.send("quit")
+
+    deleted, page = [], 0
+    while len(deleted) < len(waiting):
+        message = json.loads(helper.lines.get(timeout=WAIT) or "{}")
+        if message["type"] == "reply":
+            deleted.append((message["id"], message["ok"]))
+        elif message["step"] == "read":
+            page = message["number"]
+
+    assert deleted == [(number, True) for number in waiting]
+    assert page < pages
 
 
 def test_a_request_that_hits_an_unexpected_fault_is_answered_and_the_helper_keeps_going(
@@ -1064,7 +1172,7 @@ def page_and_passages(library_path: Path, name: str) -> tuple[str, list[str]]:
         found = named(library, name)
         [document] = library.list_documents(found.id)
         [page] = library.document_pages(found.id, document.id)
-        passages = class_passages(library, found.id, document_id=None, model=None, dimensions=0)
+        passages = class_passages(library, found.id, model=None, dimensions=0)
     return page.text, [each.stable_id for each in passages]
 
 
@@ -1192,6 +1300,65 @@ def test_two_citations_on_one_page_keep_their_own_passages(tmp_path: Path):
     assert [mark.split("\n", 1)[0] for mark in opened_marks] == [GAUGE_LOG[0], GAUGE_LOG[21]]
 
 
+def cited_numbers(text: object, plain_brackets: object) -> list[str]:
+    """The numbers the window turns into source buttons."""
+    assert isinstance(text, str) and isinstance(plain_brackets, list)
+    bracketed = re.findall(r"\[[0-9]+\]", text)
+    return [each for at, each in enumerate(bracketed) if at not in plain_brackets]
+
+
+@pytest.mark.parametrize(
+    ("written", "answer"),
+    [
+        (
+            "The second is scores[1] and the third is scores[2] [S1].\n\nA gauge is 5.4 m [S2].",
+            "The second is scores[1] and the third is scores[2] [1].\n\nA gauge is 5.4 m [2].",
+        ),
+        (
+            "Lane [2] says so [S2], and x = [1] [S1]. [10] is a list.",
+            "Lane [2] says so [1], and x = [1] [2]. [10] is a list.",
+        ),
+        (
+            "**[1]** and a[**2**] [S01]; [\u0662] and [S9] stay, as does b[3] [S2].",
+            "[1] and a[2] [1]; [\u0662] and [S9] stay, as does b[3] [2].",
+        ),
+        (
+            "Gauge 4 read 5.4 m [S1]. So did gauge 24 [S2].",
+            "Gauge 4 read 5.4 m [1]. So did gauge 24 [2].",
+        ),
+    ],
+)
+def test_a_saved_answer_tells_its_citations_from_the_bracketed_numbers_in_its_own_words(
+    written: str, answer: str, tmp_path: Path
+):
+    library, request = one_page_class(tmp_path, GAUGE_LOG)
+    _, [first, middle, _] = page_and_passages(library, "Hydrology")
+    with Library(library) as opened:
+        opened.save_exchange(
+            named(opened, "Hydrology").id,
+            Exchange(
+                asked_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+                question="Which gauges read 5.4 metres?",
+                state=GrounderState.GROUNDED,
+                answer=written,
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(
+                    SavedCitation("S1", "gauge-log.pdf", 1, first),
+                    SavedCitation("S2", "gauge-log.pdf", 1, middle),
+                ),
+                answered_by=StandInGeneration.model_id,
+            ),
+            conversation=None,
+        )
+
+    [shown] = result(request("show", **HYDROLOGY, number=1))["exchanges"]  # type: ignore[misc]
+
+    assert shown["answer"] == answer
+    assert cited_numbers(shown["answer"], shown["plain_brackets"]) == ["[1]", "[2]"]
+
+
 def test_a_cited_passage_opens_with_its_page_split_around_the_passage(tmp_path: Path):
     library, request = one_page_class(tmp_path, GAUGE_LOG)
     page, [_, middle, _] = page_and_passages(library, "Hydrology")
@@ -1316,6 +1483,22 @@ def test_a_guide_step_is_a_cited_hint_with_one_question_and_choices_and_saves_no
         assert library.list_conversations(named(library, "Hydrology").id) == []
 
 
+def test_a_hint_tells_its_citation_from_a_bracketed_number_in_its_own_words(tmp_path: Path):
+    library, _ = one_page_class(tmp_path, GAUGE_LOG)
+    reply = (
+        "HINT: See what readings[1] is [S1], not readings[2].\nQUESTION: Which gauge is it?\n"
+        "CHOICE: Gauge 1\nCHOICE: Gauge 2\nCOVERAGE: complete"
+    )
+    request = in_process(cli._place(str(library)), lambda: Saying(reply))
+
+    step = result(
+        request("guide", **HYDROLOGY, question="Which gauge read 5.4?", move="next", turns=[])
+    )
+
+    assert step["hint"] == "See what readings[1] is [1], not readings[2]."
+    assert step["plain_brackets"] == [0, 2]
+
+
 def test_a_guide_step_for_something_the_files_do_not_cover_is_a_refusal_with_its_gaps(
     start, course: tuple[Path, Path]
 ):
@@ -1366,6 +1549,152 @@ def test_a_guide_step_and_an_ask_limited_to_picked_files_search_only_those_files
         "ask", **HYDROLOGY, question="What is base flow?", conversation=None, files=["nope"]
     )[1]
     assert unknown["ok"] is False
+
+
+def test_guide_me_inside_a_chat_works_on_the_full_question_and_saves_nothing(
+    start, course: tuple[Path, Path], tmp_path: Path
+):
+    """The owner's yes: after "What is base flow?", Guide me understands "How is it measured?"."""
+    pdf, _ = course
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+    result(helper.request("import", **HYDROLOGY, files=[str(pdf)])[1])
+    chat = result(helper.request("ask", **HYDROLOGY, question="What is base flow?")[1])
+
+    def guided(question: str, **fields: object) -> tuple[list[object], dict[str, object]]:
+        progress, reply = helper.request(
+            "guide", **HYDROLOGY, question=question, move="next", turns=[], **fields
+        )
+        return [each["stage"] for each in progress], result(reply)
+
+    stages, step = guided("How is it measured?", conversation=chat["conversation"])
+    assert stages == ["reading", "searching", "writing", "checking"]
+    assert step["understood_as"] == "How is base flow measured?"
+    assert (step["shown"], step["citations"][0]["page_or_slide"]) == ("hint", 2)  # type: ignore[index]
+
+    stages, alone = guided("How is it measured?")
+    assert stages == ["searching", "writing", "checking"]
+    assert (alone["shown"], alone["understood_as"]) == ("refusal", None)
+
+    _, uncovered = guided(
+        "Who sold it to the harbour towns in winter?", conversation=chat["conversation"]
+    )
+    full = "Who sold base flow to the harbour towns in winter?"
+    assert uncovered["shown"] == "refusal"
+    assert (uncovered["understood_as"], uncovered["gaps"]) == (full, [full])
+    with Library(tmp_path / "helper.sqlite3") as library:
+        [saved] = library.list_conversations(named(library, "Hydrology").id)
+    assert saved.questions == 1
+
+
+class Recording(StandInGeneration):
+    def __init__(self) -> None:
+        self.sent: list[list[Message]] = []
+
+    def generate(self, messages: Sequence[Message]) -> str:
+        self.sent.append(list(messages))
+        return super().generate(messages)
+
+
+def test_guide_me_asks_claude_once_more_only_when_it_starts_inside_a_chat(
+    course: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    model = Recording()
+    request = in_process(cli._place(str(imported(course, tmp_path))), lambda: model)
+    chat = result(request("ask", **HYDROLOGY, question="What is base flow?"))
+    searched: list[str] = []
+
+    def recorded(library, class_id, question, **options):
+        searched.append(question)
+        return find(library, class_id, question, **options)
+
+    monkeypatch.setattr("gct.library.guided.find", recorded)
+    model.sent.clear()
+
+    def guided(question: str, *turns: dict[str, object], **fields: object) -> dict[str, object]:
+        asked = {"question": question, "move": "next", "turns": list(turns), **fields}
+        return result(request("guide", **HYDROLOGY, **asked))
+
+    first = guided("How is it measured?", conversation=chat["conversation"])
+    full = str(first["understood_as"])
+    said = {"hint": first["hint"], "question": first["question"], "said": "By a gauge"}
+    guided(full, said)
+    guided("What is base flow?")
+
+    rewrites = [sent[0]["content"] == rewrite.SYSTEM_PROMPT for sent in model.sent]
+    assert rewrites == [True, False, False, False]
+    assert "Question 1: What is base flow?" in model.sent[0][-1]["content"]
+    worked_on = [sent[-1]["content"].rpartition("\n\nQUESTION\n")[2] for sent in model.sent[1:]]
+    assert worked_on == searched == [full, full, "What is base flow?"]
+    assert full == "How is base flow measured?"
+
+
+def test_a_practice_problem_inside_a_chat_is_never_made_into_a_full_question_first(
+    course: tuple[Path, Path], tmp_path: Path
+):
+    model = Recording()
+    request = in_process(cli._place(str(imported(course, tmp_path))), lambda: model)
+    chat = result(request("ask", **HYDROLOGY, question="What is base flow?"))
+    model.sent.clear()
+
+    fields = {"question": "How is it measured?", "mode": "practice"}
+    practice = result(request("ask", **HYDROLOGY, **fields, conversation=chat["conversation"]))
+
+    assert practice["understood_as"] is None
+    [asked] = model.sent
+    assert asked[-1]["content"].endswith("\n\nTOPIC\nHow is it measured?")
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        Saying("How is base flow measured?\nHow is it measured in dry weather?"),
+        Failing(TransientGenerationError("The model is busy. Try again in a minute.")),
+        Failing(ClaudeNotSignedInError(NOT_SIGNED_IN)),
+    ],
+    ids=["two-lines", "busy", "signed-out"],
+)
+def test_a_guide_question_that_cannot_be_made_full_fails_in_an_asks_words_before_any_search(
+    course: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, model: Generation
+):
+    place = cli._place(str(imported(course, tmp_path)))
+    chat = result(in_process(place, StandInGeneration)("ask", **HYDROLOGY, question="Base flow?"))
+    fields = {**HYDROLOGY, "question": "How is it measured?", "conversation": chat["conversation"]}
+    searched: list[object] = []
+    monkeypatch.setattr("gct.library.guided.find", lambda *asked, **_: searched.append(asked))
+    request = in_process(place, lambda: model)
+
+    asked = request("ask", **fields)
+    guided = request("guide", **fields, move="next", turns=[])
+
+    assert (guided["ok"], guided["result"], searched) == (False, {}, [])
+    assert asked["error"] == f"ERROR: no answer.\n\n{guided['error']}"
+    assert guided.get("error_kind") == asked.get("error_kind")
+
+
+@pytest.mark.parametrize(
+    ("fields", "words"),
+    [
+        (
+            {"question": "How is it measured?", "conversation": 9},
+            "This chat is no longer in Hydrology.",
+        ),
+        ({"question": "???"}, "Type a question with words in it."),
+    ],
+    ids=["chat-gone", "no-words"],
+)
+def test_guide_me_refuses_what_an_ask_refuses_before_claude_is_asked(
+    course: tuple[Path, Path], tmp_path: Path, fields: dict[str, object], words: str
+):
+    model = Recording()
+    request = in_process(cli._place(str(imported(course, tmp_path))), lambda: model)
+
+    guided = request("guide", **HYDROLOGY, **fields, move="next", turns=[])
+
+    assert guided["ok"] is False
+    assert str(guided["error"]).startswith(words)
+    assert guided["error"] == request("ask", **HYDROLOGY, **fields)["error"]
+    assert model.sent == []
 
 
 def _shown_picks(helper: Running, number: int) -> list[list[str]]:
@@ -1495,7 +1824,9 @@ def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_
     result(helper.request("ask", **HYDROLOGY, question="What is base flow?", conversation=None)[1])
     helper.close()
     path = tmp_path / "helper.sqlite3"
+    undo_version_13(path)
     connection = sqlite3.connect(path)
+    connection.execute("DROP TRIGGER made_up_cites_nothing")
     connection.execute("DROP TABLE message_files")
     connection.execute("DROP TABLE notes_passages")
     connection.execute("DROP TABLE earlier_passages")
@@ -1507,7 +1838,7 @@ def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_
     assert _shown_picks(reopened, 1) == [[]]
     reopened.close()
     connection = sqlite3.connect(path)
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 11
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == schema.VERSION
     assert connection.execute("SELECT count(*) FROM message_files").fetchone()[0] == 0
     connection.close()
     backups = [each for each in tmp_path.iterdir() if each != path and "helper" in each.name]

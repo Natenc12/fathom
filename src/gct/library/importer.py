@@ -3,20 +3,17 @@ from __future__ import annotations
 import errno
 import math
 import os
-import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pptx import Presentation
-from pypdf import PdfReader
 from pypdf.errors import DependencyError
 
-from gct.ingest import parse
-from gct.ingest.parse import ParsedUnit, ParseError, Read, parse_file
+from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read, parse_file
+from gct.ingest.pictures import count_with_pictures
 from gct.library import pictures
 from gct.library.store import (
     Document,
@@ -32,6 +29,7 @@ if TYPE_CHECKING:
 MAX_FILE_BYTES = 250_000_000
 MAX_PDF_PAGES = 2_000
 MAX_SLIDES = 500
+UNSEARCHABLE_SHARE = 1 / 4
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
 
@@ -57,6 +55,7 @@ class RefusalReason(Enum):
 class Imported:
     document: Document
     already_in_class: bool
+    unsearchable: int = 0
 
     @property
     def message(self) -> str:
@@ -64,7 +63,15 @@ class Imported:
         if self.already_in_class:
             return f"{name} is already in this class, so nothing was added."
         kind = _KINDS[Path(name).suffix.lower()]
-        return f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
+        imported = f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
+        if not self.unsearchable:
+            return imported
+        return (
+            f"{imported} Answers cannot use {self.unsearchable:,} of its {kind.unit}s: scans and "
+            f"pictures have no text the tutor can search. To use every {kind.unit}, run text "
+            "recognition (OCR) on the file, or find a version with text you can select, and "
+            "import that."
+        )
 
 
 @dataclass(frozen=True)
@@ -80,7 +87,6 @@ class _Kind:
     max_units: int
     split: str
     too_long: str
-    count: Callable[[Path], int]
 
 
 _KINDS = {
@@ -92,7 +98,6 @@ _KINDS = {
         too_long="{name} has a page too detailed for the tutor to read: it unpacks to more than "
         "16 MB. Make a fresh copy with File > Print > Save as PDF, or split off the pages you "
         "need, and import that.",
-        count=lambda path: len(PdfReader(path).pages),
     ),
     ".pptx": _Kind(
         noun="PowerPoint file",
@@ -102,7 +107,6 @@ _KINDS = {
         too_long="{name} is too big for the tutor once unpacked: the limits are 1 GB in all, "
         "512 MB for any one picture or video, and 10,000 slides, pictures and other pieces. "
         "Remove large videos or pictures, or split the deck, and import it again.",
-        count=lambda path: len(Presentation(str(path)).slides),
     ),
 }
 
@@ -126,24 +130,28 @@ def import_file(
         imported = _import(library, class_id, Path(path), read, stop)
     except _Refusal as refusal:
         return refusal.refused
-    if stop is not None:
-        try:
-            stop()
-        except BaseException:
-            _drop(library, class_id, imported)
-            raise
-    _prepare_for_search_by_meaning(library, class_id, load_model)
+
+    def check() -> None:
+        if stop is not None:
+            try:
+                stop()
+            except BaseException:
+                _drop(library, class_id, imported)
+                raise
+
+    check()
+    _prepare_for_search_by_meaning(library, class_id, load_model, check)
     return imported
 
 
 def _prepare_for_search_by_meaning(
-    library: Library, class_id: str, load_model: ModelLoader | None
+    library: Library, class_id: str, load_model: ModelLoader | None, stop: Callable[[], None]
 ) -> None:
     from gct.search import meaning
     from gct.search.model import ModelError
 
     try:
-        meaning.prepare(library, class_id, (load_model or meaning.load_model)())
+        meaning.prepare(library, class_id, (load_model or meaning.load_model)(), stop)
     except ModelError, LibraryError:
         pass
 
@@ -162,24 +170,11 @@ def _import(
     if kind is None:
         raise _Refusal(RefusalReason.UNSUPPORTED, _not_a_pdf_or_pptx(name))
     original = _read(path)
-    with (
-        _working_copy(name),
-        parse.room_to_repair(len(original)),
-        tempfile.TemporaryDirectory(prefix="gct-import-", ignore_cleanup_errors=True) as folder,
-    ):
-        snapshot = Path(folder) / name
-        snapshot.write_bytes(original)
-        with _installed(name):
-            units = _parse(snapshot, kind, read)
-            count = kind.count(snapshot)
-    if count > kind.max_units:
-        raise _Refusal(
-            RefusalReason.TOO_MANY_PAGES,
-            f"{name} has {_units(count, kind.unit)}, and the tutor takes up to "
-            f"{_units(kind.max_units, kind.unit)} per file. {kind.split}",
-        )
+    with _working_copy(name), _installed(name):
+        count, units = _parse(FileSnapshot(name, original), kind, read)
     try:
-        saved = library.save_document(class_id, name, original, count, units)
+        free = _free_name(library, class_id, name)
+        saved = library.save_document(class_id, free, original, count, units)
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
     except DocumentContentError as exc:
@@ -193,11 +188,21 @@ def _import(
     imported = Imported(saved.document, saved.already_in_class)
     if not saved.already_in_class:
         try:
+            imported = replace(imported, unsearchable=_unsearchable(original, name, count, units))
             _draw_pictures(library, saved.document, stop)
         except BaseException:
             _drop(library, class_id, imported)
             raise
     return imported
+
+
+def _free_name(library: Library, class_id: str, name: str) -> str:
+    taken = {each.filename.lower() for each in library.list_documents(class_id)}
+    path, free, number = Path(name), name, 2
+    while free.lower() in taken:
+        free = f"{path.stem} ({number}){path.suffix}"
+        number += 1
+    return free
 
 
 def _drop(library: Library, class_id: str, imported: Imported) -> None:
@@ -217,6 +222,18 @@ def _draw_pictures(library: Library, document: Document, stop: Callable[[], None
                 return
         except Exception:
             return
+
+
+def _unsearchable(original: bytes, name: str, count: int, units: list[ParsedUnit]) -> int:
+    enough = count * UNSEARCHABLE_SHARE
+    without_text = set(range(1, count + 1)) - {unit.page_or_slide for unit in units}
+    if len(without_text) < enough:
+        return 0
+    try:
+        found = count_with_pictures(original, Path(name).suffix, without_text)
+    except Exception:
+        return 0
+    return found if found >= enough else 0
 
 
 def _read(path: Path) -> bytes:
@@ -281,13 +298,28 @@ def _installed(name: str) -> Iterator[None]:
         ) from exc
 
 
-def _parse(snapshot: Path, kind: _Kind, read: Read | None) -> list[ParsedUnit]:
+def _parse(snapshot: FileSnapshot, kind: _Kind, read: Read | None) -> tuple[int, list[ParsedUnit]]:
     name = snapshot.name
+    count = 0
+
+    def read_within_limit(number: int, total: int) -> None:
+        nonlocal count
+        count = total
+        if total > kind.max_units:
+            raise _Refusal(
+                RefusalReason.TOO_MANY_PAGES,
+                f"{name} has {_units(total, kind.unit)}, and the tutor takes up to "
+                f"{_units(kind.max_units, kind.unit)} per file. {kind.split}",
+            )
+        if read is not None:
+            read(number, total)
+
     try:
-        return parse_file(snapshot, read=read)
+        units = parse_file(snapshot, read=read_within_limit)
     except ParseError as exc:
         reason = RefusalReason(exc.reason)
         raise _Refusal(reason, _parse_message(reason, name, kind)) from exc
+    return count, units
 
 
 def _parse_message(reason: RefusalReason, name: str, kind: _Kind) -> str:

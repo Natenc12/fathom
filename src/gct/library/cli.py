@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import os
 import re
@@ -27,9 +26,18 @@ from gct.grounder.answer import (
     ReportStage,
 )
 from gct.ingest.parse import Read
-from gct.library.ask import ERROR_KIND_REWRITE_UNUSABLE, ask, exchange
+from gct.library import usual
+from gct.library.ask import ask, exchange
 from gct.library.importer import Imported, RefusalReason, Refused, import_file
-from gct.library.store import Exchange, Library, LibraryClass, LibraryError, SavedCitation
+from gct.library.store import (
+    Exchange,
+    Library,
+    LibraryClass,
+    LibraryError,
+    MadeUp,
+    SavedCitation,
+    SavedState,
+)
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
 from gct.providers.base import Generation, Message
 from gct.providers.claude import INSTALL_HINT, PART_MISSING, ClaudeGeneration, sdk_installed
@@ -39,34 +47,46 @@ from gct.search.combined import NEEDS_THE_MODEL
 
 PROG = "uv run tutor"
 LIBRARY_ENV = "GCT_LIBRARY"
-DEFAULT_LIBRARY = "~/tutor.sqlite3"
+DEFAULT_LIBRARY = f"~/{usual.NEW}"
 USAGE_MISTAKE = 2
 INTERRUPTED = 130
 LONGEST_GAP = 160
 LONGEST_FIRST_QUESTION = 70
 COMMANDS = "add-class, import, ask, conversations, show, list and check"
 FETCH_THE_MODEL = "To turn search by meaning on, run: uv run python -m gct.search.model"
+COPY_GOES_BY_ITSELF = "If you leave the copy, the Fathom app deletes it once it is two weeks old."
+SECOND_LIBRARY = (
+    "There are two Fathom libraries on this Mac. Fathom uses {used} and leaves {other} alone. If a "
+    "class or a chat seems to be missing, it may be in the second one. Fathom says this each time "
+    "it opens, until you rename or move the one you do not need."
+)
 QUOTES_WHY = (
     "Keep the question in quotes. Without them, a question ending in ? gets 'no matches found' "
     "from Terminal before the tutor runs."
 )
+_CODE_OR_NAME = re.compile(r"(?s:```.*?```)|`++[^`\n]++`++|__\w+__")
+_POWER = r"[\w)\]}]\*\*(?=[-\u2212]?(?:\.?\d|\())"
 _BOLD = re.compile(
-    r"\*\*(?=\S)(?P<stars>.+?)(?<=\S)\*\*|(?<!\w)__(?=\S)(?P<underscores>.+?)(?<=\S)__(?!\w)"
+    rf"{_POWER}|\*\*(?=\S)(?P<stars>(?:{_POWER}|(?!\*\*).)++(?=\*\*(?!\w))"
+    r"|[^\s*]++|(?<![A-Za-z\d)\]}]\*\*)(?:(?!\*\*).)++(?!\*\*\d))(?<=\S)\*\*"
+    r"|(?<!\w)__(?=\S)(?P<underscores>(?:(?!__).)++)(?<=\S)__(?!\w)"
 )
 
 
-def state_heading(state: GrounderState) -> str:
+def state_heading(state: SavedState) -> str:
     match state:
         case GrounderState.GROUNDED:
             return "answered from your files."
         case GrounderState.PARTIAL:
             return "partly answered from your files; some of the question is not covered."
         case GrounderState.REFUSAL:
-            return "not answered, because your files for this class do not cover it."
+            return "not answered, because it was not found in your files for this class."
         case GrounderState.INTEGRITY_FLAGGED:
             return "not shown, because it could not be checked against your files."
         case GrounderState.ERROR:
             return "no answer."
+        case MadeUp.MADE_UP:
+            return "made up by Claude, not from your files."
         case _:
             assert_never(state)
 
@@ -110,7 +130,6 @@ Your class tutor: ask questions of your own course files and get answers with th
   {PROG} list                                     see your classes and their files
   {PROG} check                                    check the library is sound
 
-Your library is {DEFAULT_LIBRARY} unless you add --library PATH.
 Keep the question in quotes. Without them, a question ending in ? gets 'no matches found'
 from Terminal before the tutor runs.
 More about one command: {PROG} ask --help
@@ -136,8 +155,21 @@ class _Parser(argparse.ArgumentParser):
 
 @dataclass(frozen=True)
 class _Place:
-    path: Path
+    chosen: Path | None
     typed: bool
+
+    @property
+    def path(self) -> Path:
+        return usual.current() if self.chosen is None else self.chosen
+
+    def settle(self) -> None:
+        if self.chosen is None:
+            usual.settle()
+
+    @property
+    def second_library(self) -> str | None:
+        other = usual.left_beside() if self.chosen is None else None
+        return None if other is None else SECOND_LIBRARY.format(used=self.path, other=other)
 
 
 def provider() -> str:
@@ -193,6 +225,11 @@ def main(
     err = err or sys.stderr
     if not argv:
         print(OVERVIEW, file=out, end="")
+        print(
+            f"Your library is {_place(None).path}. To use another, add --library PATH or set "
+            f"{LIBRARY_ENV}.",
+            file=out,
+        )
         try:
             print(PROVIDER_LINES[provider()], file=out)
         except _Stop as exc:
@@ -205,8 +242,11 @@ def main(
         print(f"For example: {EXAMPLES[mistake.command]}", file=err)
         return USAGE_MISTAKE
     arguments.library = _place(getattr(arguments, "library", None))
-    print(f"Library: {arguments.library.path}", file=out, flush=True)
     try:
+        arguments.library.settle()
+        print(f"Library: {arguments.library.path}", file=out, flush=True)
+        if (second := arguments.library.second_library) is not None:
+            print(second, file=out, flush=True)
         with _pdf_reader_quiet():
             return arguments.command(arguments, generator, out)
     except (_Stop, LibraryError) as exc:
@@ -256,11 +296,18 @@ def _plain(mistake: _Usage) -> str:
     return f"{message[:1].upper()}{message[1:]}."
 
 
+def _path(text: str) -> Path:
+    try:
+        return Path(text).expanduser()
+    except RuntimeError:
+        return Path(text)
+
+
 def _place(typed: str | None) -> _Place:
     if typed is not None:
-        return _Place(Path(typed).expanduser(), typed=True)
-    chosen = os.environ.get(LIBRARY_ENV, "").strip() or DEFAULT_LIBRARY
-    return _Place(Path(chosen).expanduser(), typed=False)
+        return _Place(_path(typed), typed=True)
+    chosen = os.environ.get(LIBRARY_ENV, "").strip()
+    return _Place(_path(chosen) if chosen else None, typed=False)
 
 
 def _add_library_option(parser: argparse.ArgumentParser) -> None:
@@ -268,7 +315,7 @@ def _add_library_option(parser: argparse.ArgumentParser) -> None:
         "--library",
         metavar="PATH",
         default=argparse.SUPPRESS,
-        help=f"use this library file instead of {DEFAULT_LIBRARY}",
+        help=f"use this library file instead of the one {LIBRARY_ENV} names or {DEFAULT_LIBRARY}",
     )
 
 
@@ -307,7 +354,7 @@ def _parser() -> argparse.ArgumentParser:
     importing.add_argument(
         "files",
         nargs="+",
-        type=lambda text: Path(text).expanduser(),
+        type=_path,
         metavar="FILE",
         help="one or more files; you can drag a file from Finder onto Terminal",
     )
@@ -361,17 +408,30 @@ def _pdf_reader_quiet() -> Iterator[None]:
         reader_log.setLevel(level)
 
 
+def _refuse_the_place_it_left(place: _Place) -> None:
+    if usual.moved_away(place.path):
+        gone = f"There is no library at {place.path}. Fathom keeps yours at {usual.new_place()}."
+        raise _Stop(
+            f"{gone} To use it, leave out --library and {LIBRARY_ENV}.",
+            window=f"{gone} To use it, start Fathom without {LIBRARY_ENV}.",
+        )
+
+
 @contextmanager
-def _opened(place: _Place, out: TextIO) -> Iterator[Library]:
-    with Library(place.path) as library:
+def _opened(place: _Place, out: TextIO, *, new: bool = False) -> Iterator[Library]:
+    _refuse_the_place_it_left(place)
+    with usual.opened(new=new) if place.chosen is None else Library(place.chosen) as library:
         if library.upgraded is not None:
             print(library.upgraded.message, file=out, flush=True)
+            if place.chosen is None:
+                print(COPY_GOES_BY_ITSELF, file=out, flush=True)
         yield library
 
 
 @contextmanager
 def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
     if not place.path.exists():
+        _refuse_the_place_it_left(place)
         raise _Stop(
             f"There is no library at {place.path}. Check the path, or make a new library with:\n"
             f"  {_command('add-class', place, 'CLASS')}",
@@ -428,7 +488,7 @@ def _units(filename: str, count: int) -> str:
 def _add_class(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
     place = arguments.library
     new = not place.path.exists()
-    with _opened(place, out) as library:
+    with _opened(place, out, new=new) as library:
         made = _new_class(library, arguments.name)
     if new:
         print("This is a new library; it was made just now.", file=out)
@@ -498,6 +558,7 @@ def _import_one(
     missing: Callable[[Path], str] = _no_typed_file,
     stop: Callable[[], None] | None = None,
     incomplete: Callable[[str], str] | None = None,
+    partly_read: Callable[[str], None] | None = None,
 ) -> tuple[bool, str, str | None]:
     if file.is_dir():
         return (
@@ -518,6 +579,8 @@ def _import_one(
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
     added = outcome.document
+    if outcome.unsearchable and partly_read is not None:
+        partly_read(added.id)
     return True, outcome.message, _units(added.filename, added.page_count)
 
 
@@ -650,8 +713,6 @@ def _print_failure(
         _print_understood(asked.understood_as, out)
     print(f"\n{failed.state.value}: {state_heading(failed.state)}", file=out)
     failure = failed.error.message if model.failure is None else said(model.failure)
-    if failed.error.kind == ERROR_KIND_REWRITE_UNUSABLE:
-        failure = failed.error.message
     print(f"\n{failure}", file=out)
     if asked.notice:
         print(f"\n{notice(asked.notice)}", file=out)
@@ -667,7 +728,7 @@ def _print_answer(saved: Exchange, notice: str | None, out: TextIO) -> None:
 
 
 def _made_up(saved: Exchange) -> bool:
-    return saved.example is not None and json.loads(saved.example).get("kind") == "practice"
+    return saved.state is MadeUp.MADE_UP
 
 
 def _as_shown(saved: Exchange) -> Exchange:
@@ -679,13 +740,15 @@ def _as_shown(saved: Exchange) -> Exchange:
 def _print_exchange(saved: Exchange, out: TextIO) -> None:
     saved = _as_shown(saved)
     if _made_up(saved):
-        print("\nMADE UP: made up by Claude, not from your files.", file=out)
+        print(f"\nMADE UP: {state_heading(saved.state)}", file=out)
     else:
         print(f"\n{saved.state.value}: {state_heading(saved.state)}", file=out)
     if saved.nothing_matched:
         print("\nNothing in your files for this class matched this question.", file=out)
         return
     prose, places = _shown(saved)
+    if saved.example is not None:
+        prose = _example_text(saved)
     if prose:
         print(f"\n{prose}", file=out)
     if saved.unchecked_because:
@@ -702,6 +765,17 @@ def _print_exchange(saved: Exchange, out: TextIO) -> None:
         for gap in saved.gaps:
             print(f"  {_shortened(gap)}", file=out)
     print(f"\nAnswered by {saved.answered_by}.", file=out)
+
+
+def _example_text(saved: Exchange) -> str:
+    numbers = _numbers(saved.answer or "", {each.label: each for each in saved.citations})
+    problem, *steps, answer = [
+        _printable(text, numbers)
+        + "".join(f" [{numbers[label]}]" for label in labels if label in numbers)
+        for text, labels in saved.example_parts()
+    ]
+    numbered = [f"Step {number}. {step}" for number, step in enumerate(steps, start=1)]
+    return "\n\n".join([problem, *numbered, f"Answer: {answer}"])
 
 
 def _shown(saved: Exchange) -> tuple[str, dict[tuple[str, int], list[int]]]:
@@ -737,8 +811,10 @@ def _edited(text: str, edits: Sequence[tuple[int, int, str]]) -> str:
 def _printable(prose: str, numbers: dict[str, int]) -> str:
     labels = len(_LABEL_RE.findall(prose))
     unbolded: list[tuple[int, int, str]] = []
-    for found in _BOLD.finditer(prose):
-        start, end = found.span("stars" if found["stars"] is not None else "underscores")
+    for found in _BOLD.finditer(_CODE_OR_NAME.sub(lambda kept: "x" * len(kept[0]), prose)):
+        if found.lastgroup is None:
+            continue
+        start, end = found.span(found.lastgroup)
         marks = [(found.start(), start, ""), (end, found.end(), "")]
         if len(_LABEL_RE.findall(_edited(prose, [*unbolded, *marks]))) == labels:
             unbolded += marks
@@ -832,6 +908,7 @@ class _Watched:
         return self.model_id
 
     def generate(self, messages: Sequence[Message]) -> str:
+        self.failure = None
         try:
             return self._inner.generate(messages)
         except Exception as exc:

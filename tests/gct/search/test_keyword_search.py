@@ -116,6 +116,88 @@ def test_words_in_capitals_and_subject_words_are_kept(library: Library):
     assert search(library, class_id, "who is it?") != search(library, class_id, "WHO")
 
 
+@pytest.fixture
+def possessives(library: Library) -> str:
+    """A class where the letters a contraction leaves behind (s, t, re, ve, ll, d, m) all occur."""
+    class_id = library.create_class("Rivers").id
+    _save(
+        library,
+        class_id,
+        "lecture-11.pdf",
+        [
+            "Snowmelt is water released when snow warms in spring.",
+            "The basin's river and the dam's gate; the season's flow is the river's own.",
+            "Well T-14 is 9 m deep, and curve d is drawn in red.",
+            "Notes re the survey: sections ll and ve are missing.",
+            "Rain falls on rock.",
+        ],
+    )
+    return class_id
+
+
+APOSTROPHES = pytest.mark.parametrize("apostrophe", ["'", "\u2019"], ids=["straight", "curly"])
+
+
+@APOSTROPHES
+@pytest.mark.parametrize(
+    "contracted",
+    [
+        "What's snowmelt?",
+        "WHAT'S snowmelt?",
+        "Where's the snowmelt, and who's it for?",
+        "Isn't it snowmelt?",
+        "Can't they, won't they or don't they do snowmelt?",
+        "We're on snowmelt",
+        "I've had snowmelt",
+        "I'm on snowmelt, and they'll be on it",
+        "He'd do snowmelt, and we should've been on it",
+        "Let's do snowmelt",
+    ],
+)
+def test_a_contraction_is_searched_like_the_words_it_stands_for(
+    library: Library, possessives: str, contracted: str, apostrophe: str
+):
+    question = contracted.replace("'", apostrophe)
+    plain = search(library, possessives, "What is snowmelt?")
+    assert _places(plain) == [("lecture-11.pdf", 1)]
+    assert search(library, possessives, question) == plain
+
+
+@APOSTROPHES
+def test_a_question_of_only_contractions_and_small_words_finds_nothing(
+    library: Library, possessives: str, apostrophe: str
+):
+    question = "Why don't they, and what's this?".replace("'", apostrophe)
+    assert search(library, possessives, question) == []
+
+
+@APOSTROPHES
+def test_a_subject_word_with_an_apostrophe_is_not_a_contraction(library: Library, apostrophe: str):
+    class_id = library.create_class("Health science").id
+    _save(
+        library,
+        class_id,
+        "lecture-02.pdf",
+        [
+            "The WHO sets drinking water limits.",
+            "The van 't Hoff factor counts dissolved particles.",
+            "The League taxed wool.",
+            "DNA is copied in the S phase.",
+            "Air is thin at the summit.",
+            "Rain falls on rock.",
+        ],
+    )
+    for question, page in [
+        ("What are the WHO's?", 1),
+        ("What is van't?", 2),
+        ("What is the League's?", 3),
+        ("What's S?", 4),
+        ("What is the summit's?", 5),
+    ]:
+        found = search(library, class_id, question.replace("'", apostrophe), k=1)
+        assert _places(found) == [("lecture-02.pdf", page)], question
+
+
 def test_a_quoted_phrase_does_not_have_to_appear_as_a_phrase(library: Library, hydrology: str):
     assert _places(search(library, hydrology, '"river groundwater"', k=1)) == [
         ("lecture-03.pdf", 1)
@@ -157,13 +239,50 @@ def test_accents_and_non_english_letters_are_searchable(library: Library):
     assert _places(search(library, class_id, "Was ist ein Cafe?", k=1)) == [("kurs.pdf", 3)]
 
 
+def test_a_word_the_index_splits_is_matched_whole_and_in_order(library: Library):
+    """SQLite cuts a word at some letters (New Tai Lue vowels) that Python keeps inside one."""
+    class_id = library.create_class("Hydrology").id
+    _save(library, class_id, "notes.pdf", ["base\u19b0flow", "flow\u19b0base", "base", "flow"])
+    assert _places(search(library, class_id, "base\u19b0flow")) == [("notes.pdf", 1)]
+    assert _places(search(library, class_id, "flow\u19b0base")) == [("notes.pdf", 2)]
+
+
 def test_a_very_long_question_still_searches(library: Library, hydrology: str):
     question = " ".join(f"filler{n}" for n in range(20_000)) + " evapotranspiration?"
     assert _places(search(library, hydrology, question, k=1)) == [("lecture-03.pdf", 4)]
 
 
+def test_a_question_ten_times_longer_is_about_ten_times_the_work(
+    library: Library, hydrology: str, monkeypatch: pytest.MonkeyPatch
+):
+    """Counts SQLite's own steps, not seconds, so a busy machine cannot change the result."""
+    steps = 0
+
+    def step() -> None:
+        nonlocal steps
+        steps += 1
+
+    connect = keyword.sqlite3.connect
+
+    def counted(*args: object, **kwargs: object) -> sqlite3.Connection:
+        connection = connect(*args, **kwargs)
+        connection.set_progress_handler(step, 100)
+        return connection
+
+    monkeypatch.setattr(keyword.sqlite3, "connect", counted)
+
+    def work(words: int) -> int:
+        nonlocal steps
+        steps = 0
+        search(library, hydrology, " ".join(f"filler{n}" for n in range(words)))
+        return steps
+
+    assert 0 < work(1_000) < 20 * work(100)
+
+
 @pytest.mark.parametrize(
-    "question", ["?", "", "   ", "!!! ...", "What is this?", "I A", "Who are they and why?", "_ __"]
+    "question",
+    ["?", "", "   ", "!!! ...", "What is this?", "I A", "Who are they and why?", "_ __", "\u19b0"],
 )
 def test_a_question_with_no_searchable_words_finds_nothing(
     library: Library, hydrology: str, question: str
@@ -260,9 +379,9 @@ def test_limiting_to_one_document_returns_only_its_passages(library: Library):
     class_id = library.create_class("Hydrology").id
     wanted = _save(library, class_id, "lecture-01.pdf", ["Aquifers recharge.", "Rivers flow."])
     _save(library, class_id, "lecture-02.pdf", ["Aquifers recharge, aquifers, aquifers."])
-    found = search(library, class_id, "aquifers recharge", document_id=wanted, k=10)
+    found = search(library, class_id, "aquifers recharge", document_ids=[wanted], k=10)
     assert _places(found) == [("lecture-01.pdf", 1)]
-    assert search(library, class_id, "?", document_id=wanted) == []
+    assert search(library, class_id, "?", document_ids=[wanted]) == []
 
 
 def test_a_document_from_another_class_is_refused(library: Library):
@@ -270,9 +389,9 @@ def test_a_document_from_another_class_is_refused(library: Library):
     other = library.create_class("History").id
     elsewhere = _save(library, other, "lecture-01.pdf", ["Aquifers recharge."])
     with pytest.raises(UnknownDocumentError):
-        search(library, class_id, "aquifers", document_id=elsewhere)
+        search(library, class_id, "aquifers", document_ids=[elsewhere])
     with pytest.raises(UnknownDocumentError):
-        search(library, class_id, "?", document_id="no-such-document")
+        search(library, class_id, "?", document_ids=["no-such-document"])
 
 
 def test_an_unknown_class_is_refused_even_for_an_empty_question(library: Library):
@@ -326,11 +445,11 @@ def test_search_sees_changes_made_through_another_window(library: Library, hydro
     other = Library(library.path)
     try:
         doomed = _save(other, hydrology, "lecture-09.pdf", ["Aquifers in karst."])
-        found = search(library, hydrology, "karst aquifers", document_id=doomed)
+        found = search(library, hydrology, "karst aquifers", document_ids=[doomed])
         other.delete_document(hydrology, doomed)
         assert _places(found) == [("lecture-09.pdf", 1)]
         with pytest.raises(UnknownDocumentError):
-            search(library, hydrology, "karst aquifers", document_id=doomed)
+            search(library, hydrology, "karst aquifers", document_ids=[doomed])
     finally:
         other.close()
 

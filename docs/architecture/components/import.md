@@ -24,10 +24,6 @@ pictures of pages and slides for the window.
 - **PDF passages are a few hundred words, with a short overlap.** A PDF page is cut into
   250-word passages that overlap by 40. The size is a starting value. The chunking strategy is tuned
   against the eval, not guessed, because it is the largest quality lever in retrieval.
-- **A big damaged PDF can still be opened.** When the index in a PDF is wrong, pypdf finds the pages by
-  reading the whole file, but only if the file is no bigger than the most it lets one stream hold.
-  That is 75 MB, or the tutor's own 16 MB while it reads a file. So the tutor raises it to the file's
-  size to open a PDF and count its pages, and goes back to 16 MB for each page's text.
 - **A slide's own text is one whole passage; its speaker notes are another.** This is vision line 4:
   a slide's picture carries no mark, so the cited text must be the whole slide, however long. The
   reader stores a slide's notes after its own text under a
@@ -39,18 +35,51 @@ pictures of pages and slides for the window.
   passage. In a passage's id, the slide's own text takes position 0 and its notes position 1, so a
   slide of 250 words or fewer without notes keeps the id it had when slides were cut every 250
   words.
+- **A slide's words are read and drawn as the slide shows them.** PowerPoint saves a shape that holds
+  an equation or ink as several versions in one wrapper, which python-pptx skips. The reader and the
+  slide's picture use the first version that holds a shape python-pptx can open, never two, so its
+  words appear once. A newer chart opens but cannot be read, so it is drawn as the grey "Diagram" box,
+  even when PowerPoint kept a picture of it. Ink itself is left out, because python-pptx fails on it.
+  An equation's own symbols are not read or drawn, so the words around it stand with a gap. A drawn
+  shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
+  `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
+  and a slide number adds nothing.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.
+- **A file that is partly scans says so.** A page or slide without text is skipped, so nothing on it can
+  be found or cited. When a quarter or more of a file's pages hold a picture and no text, the file is
+  still added, and the message says how many of its pages answers cannot use. Handwriting (ink), a shape
+  filled with a picture, and a chart or embedded object whose words cannot be read, count as pictures on
+  a slide; blank pages, other drawn shapes and empty tables are not counted. Once the import ends, the
+  window shows the message above the class's files, or under the refusal the files were added from,
+  until the file is deleted, more files are added or the app closes.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
-  cap: the ceiling refuses oversize input before any work is done. The exact numbers have been revised
-  since the first design; the principle stands.
+  cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
+  it is read, and its number of pages or slides as soon as the first one has been read. The exact
+  numbers have been revised since the first design; the principle stands.
+- **PDF repair is limited to opening and counting pages.** To read a PDF with a damaged index,
+  pypdf may need to scan the whole file. During that step the declared stream limit can grow
+  to the size of the open file. Page extraction and progress callbacks use the usual limits
+  again. The 16 MB stream limit also covers ASCII85 decoding.
 - **Slow parsing never runs on the window's path.** Parsing runs in the helper, so the window stays
   responsive.
-- **The copy is checked before parsing.** The importer works on a checked copy of the file, and a file
-  saved after a stop request is removed again.
+- **A deck leaves memory after each step of drawing.** Pictures are drawn twelve pages at a time, and
+  each step opens the deck again. python-pptx's objects refer to each other, so an opened deck, with
+  every image in it, would stay in memory until Python next looked for such loops. Each step asks for
+  that before it ends.
+- **The parser reads the bytes the library will save.** The importer reads the original once into
+  memory. Parsing needs no second file under the student's filename. For PowerPoint, a temporary
+  file without a name still holds the checked parts of the deck while they are read.
+- **Stopping an import removes a file saved after the stop request.** The importer checks for a
+  stop after each page and between steps while drawing pictures and preparing passages for search.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
+- **A new file never takes a name its class already has.** The course map and other parts of the
+  window find a file by its name, so a different file with a taken name, whatever its capitals, is
+  saved with the next free number: `Lecture 5 (2).pdf`, then `(3)`. The same file added again is
+  recognised by its contents and adds nothing. A class that already holds two files of one name keeps
+  both names until one is renamed.
 
 ## Code files
 
@@ -59,7 +88,7 @@ pictures of pages and slides for the window.
   slide's stored text at its notes heading.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
-- `src/gct/ingest/pictures.py`: draws pages and slides as images.
+- `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,

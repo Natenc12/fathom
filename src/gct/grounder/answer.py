@@ -179,15 +179,23 @@ def _parse_coverage(body: str) -> Coverage | None:
     return None
 
 
+def _labels(text: str) -> tuple[list[int], list[str]]:
+    found = [m.group("ordinal") for m in _LABEL_RE.finditer(text)]
+    return (
+        [int(label) for label in found if len(label) <= _MAX_LABEL_DIGITS],
+        [label for label in found if len(label) > _MAX_LABEL_DIGITS],
+    )
+
+
 def _parse(raw: str) -> _ParsedAnswer:
     matches = list(_COVERAGE_RE.finditer(raw))
     prose = _COVERAGE_RE.sub("", raw).strip()
     coverage = _parse_coverage(matches[0].group("body")) if len(matches) == 1 else None
-    labels = [m.group("ordinal") for m in _LABEL_RE.finditer(prose)]
+    ordinals, oversized = _labels(prose)
     return _ParsedAnswer(
         prose=prose,
-        ordinals=[int(label) for label in labels if len(label) <= _MAX_LABEL_DIGITS],
-        oversized=[label for label in labels if len(label) > _MAX_LABEL_DIGITS],
+        ordinals=ordinals,
+        oversized=oversized,
         coverage=coverage,
         marker_count=len(matches),
     )

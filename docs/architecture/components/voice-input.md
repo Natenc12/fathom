@@ -14,8 +14,8 @@ the person falls silent. The words land in the Ask box; nothing is asked on the 
 - The bridge starts the listener as a child process and reads its output one JSON line per event.
 - Each event is either a meter reading, a partial transcript, a final transcript, a quiet stop, or a
   failure. The bridge drops any reading that arrives after a stop.
-- The listener is built and signed as its own small app with the two privacy usage strings in its
-  property list. The build step checks those strings are present.
+- The listener is compiled into one program that carries its own property list, with the two privacy
+  usage strings. The build step checks those strings are present.
 
 ## Key decisions and why
 
@@ -26,6 +26,9 @@ the person falls silent. The words land in the Ask box; nothing is asked on the 
   button explains this instead of starting a listener.
 - **One session at a time.** Starting a new session ends the earlier one first, so two listeners never
   run at once.
+- **Typing takes over.** Typing in the question box stops a session that is on. Words heard after
+  that, including the last ones after a stop, are dropped, so they never replace what was typed.
+  (`desktop/renderer/workspace.ts`)
 - **Silence is not an error.** When the person says nothing, the listener stops quietly. Only real
   failures are reported.
 - **A stop has a grace period.** The bridge asks the listener to stop, waits three seconds, and only

@@ -1,23 +1,39 @@
 :root {
 	color-scheme: light dark;
 	--bg: light-dark(#f7f7f5, #1a1a19);
-	--sb: light-dark(#efefec, #151514);
+	--sb: light-dark(rgb(235, 235, 231), #0e0e0d);
 	--sf: light-dark(#fdfdfc, #222221);
 	--s2: light-dark(#f0f0ed, #2a2a28);
 	--ln: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
 	--ln-strong: light-dark(rgba(28, 28, 24, 0.22), rgba(255, 255, 245, 0.2));
+	--ink: light-dark(rgb(28, 28, 26), #ececea);
+	--on-ink: light-dark(rgb(255, 255, 255), #1c1c1a);
+	--box: light-dark(#ffffff, var(--sf));
+	--box-ln: light-dark(rgba(28, 28, 24, 0.16), var(--ln-strong));
+	--box-ln-on: light-dark(rgba(28, 28, 24, 0.26), rgba(255, 255, 245, 0.3));
+	--box-lift: 0 1px 2px light-dark(rgba(28, 28, 24, 0.06), rgba(0, 0, 0, 0.3)), 0 8px 28px light-dark(rgba(28, 28, 24, 0.13), rgba(0, 0, 0, 0.45));
+	--box-lift-on: 0 1px 2px light-dark(rgba(28, 28, 24, 0.06), rgba(0, 0, 0, 0.3)), 0 10px 32px light-dark(rgba(28, 28, 24, 0.16), rgba(0, 0, 0, 0.55));
 	--t1: light-dark(#1c1c1a, #ececea);
 	--t2: light-dark(#56564f, #bdbdb7);
 	--t3: light-dark(#6c6c65, #97978f);
+	--sb-t3: light-dark(rgb(100, 100, 94), #97978f);
+	--sb-on: light-dark(rgba(28, 28, 24, 0.065), rgba(255, 255, 245, 0.08));
 	--hv: light-dark(rgba(28, 28, 24, 0.05), rgba(255, 255, 245, 0.06));
+	--strip: light-dark(rgba(28, 28, 24, 0.06), rgba(255, 255, 245, 0.06));
 	--pz: light-dark(rgba(28, 28, 24, 0.09), rgba(255, 255, 245, 0.1));
 	--ac: #2f6f68;
 	--ac-text: light-dark(#2f6f68, #73c4b9);
 	--ac-fill: #2f6f68;
 	--on-ac: #ffffff;
 	--ac-tint: color-mix(in srgb, var(--ac) 12%, transparent);
+	--tab-on: light-dark(var(--sf), #3c3c39);
 	--tag-bg: light-dark(rgba(28, 28, 24, 0.08), rgba(255, 255, 245, 0.12));
 	--tag-on-bg: light-dark(#d6d6d0, #4a4a46);
+	--class-blue: light-dark(rgb(74, 111, 165), #8fb0e0);
+	--class-green: light-dark(rgb(47, 111, 104), #73c4b9);
+	--class-violet: light-dark(rgb(122, 92, 196), #b39df0);
+	--class-orange: light-dark(rgb(168, 98, 42), #e0a06a);
+	--class-pink: light-dark(rgb(166, 66, 96), #e58fa8);
 	--ev: light-dark(#b07610, #e6b84f);
 	--hl: light-dark(rgba(232, 183, 60, 0.28), rgba(230, 184, 79, 0.18));
 	--ok: light-dark(#2f6f68, #73c4b9);
@@ -33,27 +49,29 @@
 	--fast: 120ms;
 	--base: 200ms;
 	--pane: 240ms;
+	--open: 260ms;
 	--eo: cubic-bezier(0.23, 1, 0.32, 1);
+	--fold: 260ms;
 	--rise: 6px;
-	--slide: 16px;
 	--lift: -2px;
 	--lift-small: -1px;
 	--pop: 4px;
 	--column: 36rem;
+	--scroll-bar: 0px;
+	--bar: 48px;
 }
 
 @media (prefers-reduced-motion: reduce) {
 	:root {
 		--rise: 0px;
-		--slide: 0px;
+		--open: 0ms;
 		--lift: 0px;
 		--lift-small: 0px;
 		--pop: 0px;
+		--fold: 0ms;
 	}
-	.fold[data-enter],
 	.worked-step[data-enter],
-	.class-toggle .icon[data-enter],
-	.tab-name[data-enter],
+	.fill.moving,
 	.waiting::before,
 	.working::before {
 		animation: none !important;
@@ -113,6 +131,12 @@ textarea {
 	-webkit-app-region: no-drag;
 }
 
+input::placeholder,
+textarea::placeholder {
+	color: var(--t3);
+	opacity: 1;
+}
+
 ul,
 ol {
 	list-style: none;
@@ -131,7 +155,7 @@ kbd {
 }
 
 :focus-visible {
-	outline: 2px solid color-mix(in srgb, var(--ac) 55%, transparent);
+	outline: 2px solid var(--ac-text);
 	outline-offset: 1px;
 }
 
@@ -151,51 +175,157 @@ kbd {
 	color: var(--t3);
 }
 
+/* Not inherited, so that a move of an edge does not restyle everything in the page. */
+@property --sidebar-width {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 264px;
+}
+
+@property --panel-width {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 360px;
+}
+
+@property --panel-shown {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 360px;
+}
+
+@property --sidebar-in {
+	syntax: "<number>";
+	inherits: false;
+	initial-value: 1;
+}
+
+@property --panel-in {
+	syntax: "<number>";
+	inherits: false;
+	initial-value: 0;
+}
+
+/* The page keeps 360px. When both sidebars do not fit beside it, the class list narrows first, to 220px, and then the
+   right sidebar, to 300px, or further in a small window that is zoomed in. Below 880px the class list steps aside while
+   the right sidebar is open (workspace.ts). */
 .app {
+	--panel-shown: clamp(0px, 100vw - 360px, var(--panel-width));
 	display: grid;
-	grid-template-columns: 212px minmax(0, 1fr);
+	grid-template-columns:
+		calc(var(--sidebar-in) * clamp(220px, 100vw - 360px - var(--panel-in) * var(--panel-shown), var(--sidebar-width)))
+		minmax(0, 1fr)
+		calc(var(--panel-in) * var(--panel-shown));
 	height: 100%;
+	overflow: clip;
+}
+
+@media (width >= 880px) {
+	.app[data-sidebar="open"] {
+		--panel-shown: min(100vw - 580px, var(--panel-width));
+	}
+}
+
+.app[data-panel="open"] {
+	--panel-in: 1;
 }
 
 .app[data-sidebar="closed"] {
-	grid-template-columns: minmax(0, 1fr);
+	--sidebar-in: 0;
 }
 
-.app[data-sidebar="closed"] .sidebar {
+.app[data-slides="true"] {
+	transition: --sidebar-in var(--open) var(--eo), --panel-in var(--open) var(--eo);
+}
+
+.app[data-slides="true"] > .sidebar {
+	transition: display var(--open) allow-discrete;
+}
+
+.app[data-slides="true"] :is(.crumb, .head-actions) {
+	transition: padding-left var(--open) var(--eo), flex-basis var(--open) var(--eo);
+}
+
+.app[data-sidebar="closed"] .sidebar,
+.app[data-sidebar="closed"] .drag-edge[data-edge="sidebar"],
+.app[data-panel="closed"] .drag-edge[data-edge="panel"] {
 	display: none;
 }
 
+/* With the class list away, the top bar leaves room for the window's own buttons and the one that brings the list back. */
 .app[data-sidebar="closed"] .head {
-	padding-left: 80px;
+	--window-buttons: 68px;
+	--sidebar-button: 40px;
+	--names: 160px;
 }
 
-@media (max-width: 900px) {
-	.app[data-panel="open"] {
-		grid-template-columns: minmax(0, 1fr);
-	}
-	.app[data-panel="open"] .sidebar {
-		display: none;
-	}
-	.app[data-panel="open"] .head {
-		padding-left: 80px;
-	}
+/* The strip along the top moves the window. It comes first in the page, because all that can be pressed on it has to come
+   later (view.ts), and it ends where the right sidebar starts, which has a header that moves the window. */
+.titlebar {
+	position: fixed;
+	inset: 0 anchor(--page right) auto 0;
+	height: var(--bar);
+	pointer-events: none;
+	-webkit-app-region: drag;
+}
+
+/* One button in the class list's top right corner. It goes along with the list's edge and stops beside the window's own
+   three buttons. */
+.icon-button.sidebar-button {
+	position: fixed;
+	z-index: 3;
+	top: 10px;
+	left: max(82px, anchor(--sidebar right, 0px) - 40px);
 }
 
 .sidebar {
+	anchor-name: --sidebar;
+	grid-area: 1 / 1;
+	justify-self: end;
 	display: flex;
 	flex-direction: column;
 	gap: 2px;
+	width: max(100%, 220px);
 	min-height: 0;
-	padding: 0 10px 10px;
+	padding: calc(var(--bar) + 2px) 10px 0;
 	background: var(--sb);
-	border-right: 1px solid var(--ln);
 }
 
-.titlebar {
-	flex: none;
-	height: 48px;
-	margin: 0 -10px;
-	-webkit-app-region: drag;
+/* Most of the strip lies to the right of its line, clear of the scroll bar on its left. Where areas that do and do
+   not move the window overlap, the later one decides, so each strip comes after the headers it lies over (view.ts). */
+.drag-edge {
+	position: fixed;
+	inset: 0 auto 0 calc(anchor(--sidebar right) - 2px);
+	z-index: 3;
+	width: 9px;
+	outline: 0;
+	cursor: col-resize;
+	touch-action: none;
+	-webkit-app-region: no-drag;
+}
+
+.drag-edge[data-edge="panel"] {
+	left: calc(anchor(--page right) - 2px);
+}
+
+.drag-edge::before {
+	content: "";
+	position: absolute;
+	inset: 0 auto 0 1px;
+	width: 2px;
+	background: var(--ln-strong);
+	opacity: 0;
+	transition: opacity var(--fast) ease;
+}
+
+.drag-edge:hover::before,
+.drag-edge:active::before,
+.drag-edge:focus-visible::before {
+	opacity: 1;
+}
+
+.drag-edge:focus-visible::before {
+	background: var(--ac-text);
 }
 
 .search,
@@ -205,170 +335,298 @@ kbd {
 .draft-row {
 	display: flex;
 	align-items: center;
-	gap: 8px;
-	width: 100%;
-	height: 28px;
-	padding: 0 8px;
-	border-radius: 8px;
+	gap: 10px;
 	color: var(--t2);
 	white-space: nowrap;
 	transition: background-color var(--fast) ease, color var(--fast) ease;
 }
 
+.search,
+.nav-row {
+	flex: none;
+	height: 32px;
+	padding: 0 9px;
+	border-radius: 9px;
+	font-size: 14px;
+}
+
 .search {
-	margin-bottom: 10px;
-	border-radius: 7px;
-	background: var(--sf);
-	border: 1px solid var(--ln);
-	color: var(--t3);
+	margin: 3px -2px 0 1px;
 }
 
-.search kbd {
-	margin-left: auto;
-}
-
-.search:hover {
-	color: var(--t1);
-	border-color: var(--ln-strong);
-}
-
+.search:hover,
 .nav-row:hover,
-.class-toggle:hover,
+.class-row:hover,
 .chat-row:hover,
 .draft-row:hover {
 	background: var(--hv);
 	color: var(--t1);
 }
 
-.nav-row[aria-current],
-.nav-row[aria-current]:hover,
-.chat-row[aria-current],
-.chat-row[aria-current]:hover,
-.draft-row[aria-current],
-.draft-row[aria-current]:hover {
-	background: var(--sf);
+.nav-row[aria-current] {
 	color: var(--t1);
-	font-weight: 500;
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 0 0 0.5px var(--ln);
+	font-weight: 600;
 }
 
-.nav-row .icon,
-.class-toggle .icon {
-	color: var(--t3);
+/* What is open, Home or a class with its chats, lies on one panel of the page's colour that runs into the page. A class's
+   panel lies behind the list, not in it, so that a scroll bar that takes room never cuts it off from the page. */
+.joined {
+	position: absolute;
+	z-index: -1;
+	inset: 0 0 0 8px;
+	border-radius: 12px 0 0 12px;
+	background: var(--bg);
 }
 
-.nav-row[aria-current] .icon {
-	color: var(--ac-text);
+.joined::before,
+.joined::after {
+	content: "";
+	position: absolute;
+	right: 0;
+	width: 12px;
+	height: 12px;
+}
+
+.joined::before {
+	bottom: 100%;
+	background: radial-gradient(circle at 0 0, transparent 11.5px, var(--bg) 12px);
+}
+
+.joined::after {
+	top: 100%;
+	background: radial-gradient(circle at 0 100%, transparent 11.5px, var(--bg) 12px);
+}
+
+.home-place {
+	position: relative;
+	z-index: 0;
+	display: grid;
+	flex: none;
+	margin: -2px -10px 14px;
+	padding: 3px 8px 3px 11px;
+}
+
+.home-place:has(.joined) {
+	margin-top: 6px;
+	margin-bottom: 6px;
 }
 
 .section-head {
 	display: flex;
+	flex: none;
 	align-items: center;
 	justify-content: space-between;
 	height: 28px;
-	margin-top: 10px;
-	padding: 0 2px 0 8px;
-	font-size: 11px;
-	font-weight: 600;
-	letter-spacing: 0.02em;
-	color: var(--t3);
+	padding: 0 2px 0 10px;
+	font-size: 12px;
+	font-weight: 500;
+	color: var(--sb-t3);
+}
+
+.tree-place {
+	position: relative;
+	z-index: 0;
+	display: flex;
+	flex: 1;
+	min-height: 0;
+	margin: -6px -10px 0;
+	overflow: clip;
+}
+
+.tree-place > .joined {
+	position-anchor: --class-open;
+	top: anchor(top);
+	bottom: anchor(bottom);
 }
 
 .tree {
 	flex: 1;
-	min-height: 0;
-	margin: 0 -10px;
-	padding: 0 10px 32px;
+	min-width: 0;
+	margin-top: 4px;
+	padding-bottom: 32px;
 	overflow-x: hidden;
 	overflow-y: auto;
 	overscroll-behavior: contain;
+	scrollbar-color: var(--ln-strong) transparent;
 }
 
+.tree :focus-visible {
+	outline-offset: -2px;
+}
+
+.class {
+	margin-left: 8px;
+	padding: 3px 8px 3px 3px;
+	transition: margin var(--fold) var(--eo), padding var(--fold) var(--eo);
+}
+
+.class[data-chosen] {
+	anchor-name: --class-open;
+	margin-top: 8px;
+	margin-bottom: 8px;
+}
+
+.class:has(.chat-item:not([inert])),
+.class[data-chosen]:not(:has(.chats)) {
+	padding-bottom: 7px;
+}
+
+/* The name makes room for the row's buttons only while they show. Beside an arrow or a count it always does, so the arrow stays
+   where it is when the pointer comes to it. */
 .class-row {
 	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	min-height: 34px;
+	padding-right: 10px;
+	border-radius: 9px;
+	transition: background-color var(--fast) ease;
+}
+
+.class[data-chosen] .class-row {
+	padding-right: 36px;
+}
+
+.class .class-row:is(:hover, :has(:focus-visible, .class-fold, .due)) {
+	padding-right: 62px;
+}
+
+.class .class-row:has(.editing) {
+	padding-right: 4px;
 }
 
 .class-toggle {
+	flex: 0 1 auto;
+	min-width: 0;
+	height: 34px;
+	padding-left: 9px;
+	border-radius: 9px;
 	color: var(--t1);
+	font-size: 14px;
 	font-weight: 500;
-	gap: 6px;
-	padding-left: 4px;
 }
 
-.class-toggle .icon[data-enter] {
-	animation: turn var(--pane) var(--eo) both;
+/* Room for the keyboard's focus ring after the name. It takes no place in the row. */
+.class-toggle:not(.editing) {
+	margin-right: -4px;
+	padding-right: 4px;
 }
 
-.class-toggle[aria-expanded="true"] .icon {
-	transform: rotate(90deg);
-}
-
-.class-row .add {
+/* The whole row opens the class, but for the buttons on it. */
+.class-toggle:not(.editing)::after {
+	content: "";
 	position: absolute;
-	right: 2px;
-	top: 2px;
-	opacity: 0;
+	inset: 0;
+	border-radius: 9px;
 }
 
-.count {
+.class-toggle .label {
+	position: relative;
+	z-index: 1;
+}
+
+.class-fold {
+	position: relative;
+	display: grid;
 	flex: none;
-	margin-left: auto;
-	font-size: 11px;
-	font-weight: 400;
-	color: var(--t3);
+	place-items: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 6px;
+	color: var(--sb-t3);
+}
+
+.class-fold:hover {
+	background: var(--pz);
+	color: var(--t1);
+}
+
+.class-fold .icon {
+	transition: transform var(--fold) var(--eo);
+}
+
+.class-fold[aria-expanded="false"] .icon {
+	transform: rotate(-90deg);
+}
+
+.due {
+	position: absolute;
+	right: 10px;
+	font-size: 12px;
+	color: var(--sb-t3);
 	font-variant-numeric: tabular-nums;
-	transition: opacity var(--fast) ease;
 }
 
-.class-row:hover .count,
-.class-row:has(.add:focus-visible) .count {
+.class-row .add,
+.class-row .more {
+	position: absolute;
+	top: 3px;
+	right: 4px;
+}
+
+.class-row .more {
+	top: 5px;
+	right: 34px;
+}
+
+.class-row:is(:hover, :has(:focus-visible)) .due {
+	display: none;
+}
+
+.class-row:not(:hover, :has(:focus-visible)) .more,
+.class:not([data-chosen]) .class-row:not(:hover, :has(:focus-visible)) .add {
 	opacity: 0;
-}
-
-.class-row:hover .add,
-.class-row .add:focus-visible {
-	opacity: 1;
 }
 
 .swatch {
 	flex: none;
-	width: 8px;
-	height: 8px;
-	border-radius: 3px;
-	background: var(--swatch, var(--ac));
+	fill: var(--swatch);
+	fill-opacity: 0.16;
+	stroke: var(--swatch);
+	stroke-width: 1.75;
+	stroke-linecap: round;
+	stroke-linejoin: round;
 }
 
-.fold {
-	display: grid;
-	grid-template-rows: 0fr;
+/* A folded class hides its chats one by one, so the one that is open can stay. */
+.chat-item {
+	position: relative;
+	height: 30px;
+	transition: height var(--fold) var(--eo), opacity calc(var(--fold) * 0.6) ease;
 }
 
-.fold[data-enter] {
-	animation: unfold var(--pane) var(--eo) both;
-}
-
-.class[data-open="true"] .fold {
-	grid-template-rows: 1fr;
-}
-
-.fold-inner {
-	min-height: 0;
+.chat-item:not(:hover, :focus-within) {
 	overflow: hidden;
 }
 
-.chats {
-	position: relative;
+.chat-item[inert] {
+	height: 0;
+	opacity: 0;
 }
 
 .chat-row,
 .draft-row {
-	height: 26px;
-	padding: 0 28px 0 30px;
-	font-size: 12.5px;
+	width: 100%;
+	height: 30px;
+	padding: 0 10px 0 35px;
+	border-radius: 8px;
+	font-size: 13px;
 }
 
-.fold-inner .quiet {
-	padding: 4px 8px 4px 30px;
+.chat-item:is(:hover, :has(:focus-visible)) .chat-row:not(.editing) {
+	padding-right: 36px;
+}
+
+.chat-row[aria-current],
+.draft-row[aria-current] {
+	background: var(--sb-on);
+	color: var(--t1);
+	font-weight: 500;
+}
+
+.class .trouble {
+	margin: 4px 0;
 	font-size: 12px;
 }
 
@@ -385,6 +643,12 @@ kbd {
 	outline: 0;
 	background: var(--sf);
 	box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 50%, transparent);
+}
+
+.make .quiet {
+	margin-top: 4px;
+	padding: 0 4px;
+	font-size: 12px;
 }
 
 .refused {
@@ -416,10 +680,6 @@ kbd {
 	color: var(--t1);
 }
 
-.icon-button[aria-pressed="true"] {
-	color: var(--t1);
-}
-
 [data-tip] {
 	position: relative;
 }
@@ -443,27 +703,37 @@ kbd {
 }
 
 [data-tip]:hover:not(:disabled)::after,
+.menu-item[data-tip]:hover::after,
 [data-tip]:focus-visible::after {
 	opacity: 1;
 	transition-delay: 400ms;
 }
 
-.sidebar .search[data-tip]::after,
-.sidebar .section-head [data-tip]::after {
-	left: 0;
-	transform: none;
-}
-
 .sidebar .section-head [data-tip]::after,
 .tree [data-tip]::after,
 .head-actions [data-tip]::after,
-.source-head .back[data-tip]::after {
+.link-list [data-tip]::after,
+.back[data-tip]::after {
 	left: auto;
 	right: 0;
 	transform: none;
 }
 
-.tab[aria-selected="true"]::after {
+.link-list [data-tip]::after {
+	width: max-content;
+	max-width: 260px;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.chat-item [data-tip]::after {
+	top: 50%;
+	right: calc(100% + 6px);
+	transform: translateY(-50%);
+}
+
+.plus-button[aria-expanded="true"]::after,
+.section-head:has(+ .make) [data-tip]::after {
 	display: none;
 }
 
@@ -477,6 +747,8 @@ kbd {
 }
 
 .main {
+	anchor-name: --page;
+	grid-area: 1 / 2;
 	display: flex;
 	flex-direction: column;
 	min-width: 0;
@@ -485,64 +757,113 @@ kbd {
 
 .head {
 	flex: none;
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+	display: flex;
 	align-items: center;
-	gap: 12px;
-	height: 52px;
-	padding: 0 12px 0 20px;
-	-webkit-app-region: drag;
+	gap: 10px;
+	height: var(--bar);
+	padding: 0 12px;
+}
+
+/* Both sides of the four icons are equally wide, which keeps the icons in the middle of the chat. With too little room
+   for that, the right side narrows first, down to its buttons, and the title keeps 72px as long as it can, or 160px
+   with the class before it. */
+.crumb,
+.head-actions {
+	flex: 1 1 calc(var(--window-buttons, 0px) + var(--sidebar-button, 0px) + var(--names, 72px));
 }
 
 .crumb {
 	display: flex;
 	align-items: baseline;
-	gap: 7px;
+	gap: 4px;
 	min-width: 0;
+	padding-left: calc(var(--window-buttons, 0px) + var(--sidebar-button, 0px));
 	white-space: nowrap;
+	container-type: inline-size;
 }
 
-.crumb .title,
+.crumb .swatch {
+	align-self: center;
+	margin-right: 4px;
+}
+
+/* A long chat title gives way first: the class name stays whole up to 60% of their line, but leaves the title 60px to
+   click. */
 .crumb .class-name {
 	flex: 0 1 auto;
 	font-weight: 600;
-	font-size: 13.5px;
-	min-width: 0;
+	min-width: calc-size(max-content, min(size, 60% - 14px, 100% - 94px));
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
 
-.crumb .chat-name {
-	flex: 0 1 auto;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
+.crumb .slash {
+	margin: 0 -6px 0 2px;
 	color: var(--t3);
-}
-
-.crumb .chat-name::before {
-	content: "/";
-	margin-right: 7px;
 	opacity: 0.55;
 }
 
+.crumb .chat-name {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: min(60px, 100%);
+	height: 28px;
+	padding: 0 8px;
+	border-radius: 8px;
+	overflow: hidden;
+	color: var(--t2);
+	font-weight: 500;
+	transition: background-color var(--fast) ease, color var(--fast) ease;
+}
+
+.crumb button.chat-name:hover {
+	background: var(--hv);
+	color: var(--t1);
+}
+
+/* What has no room for a letter and its dots is left out: first the class before a chat title, whose words then start in
+   its place, then the title's words, which leaves the arrow that opens the chat's menu. Without a title the class keeps
+   its shape. */
+@container (width < 122px) {
+	.crumb :has(~ .slash),
+	.crumb .slash {
+		display: none;
+	}
+
+	.crumb .slash + .chat-name {
+		margin-left: -8px;
+	}
+}
+
+@container (width < 52px) {
+	.crumb .class-name {
+		display: none;
+	}
+}
+
+@container (width < 60px) {
+	.crumb .chat-name .label {
+		display: none;
+	}
+}
+
 .tabs {
-	display: inline-flex;
+	flex: none;
+	display: flex;
 	gap: 2px;
 	padding: 3px;
 	border-radius: 10px;
-	background: var(--hv);
+	background: var(--strip);
 }
 
 .tab {
-	display: inline-flex;
-	align-items: center;
-	height: 28px;
-	padding: 0 9px;
+	display: grid;
+	place-items: center;
+	width: 36px;
+	height: 26px;
 	border-radius: 7px;
-	color: var(--t2);
-	font-size: 12.5px;
-	font-weight: 500;
+	color: var(--sb-t3);
 	transition: background-color var(--fast) ease, color var(--fast) ease;
 }
 
@@ -553,39 +874,17 @@ kbd {
 
 .tab[aria-selected="true"],
 .tab[aria-selected="true"]:hover {
-	background: var(--sf);
+	background: var(--tab-on);
 	color: var(--t1);
 	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
 }
 
-.tab[aria-selected="true"] .icon {
-	color: var(--ac-text);
-}
-
-.tab-name {
-	display: block;
-	max-width: 0;
-	margin-left: 0;
-	opacity: 0;
-	overflow: hidden;
-	white-space: nowrap;
-}
-
-.tab-name[data-enter] {
-	animation: grow-name var(--pane) var(--eo) both;
-}
-
-.tab[aria-selected="true"] .tab-name {
-	max-width: 64px;
-	margin-left: 6px;
-	opacity: 1;
-}
-
 .head-actions {
-	grid-column: 3;
-	justify-self: end;
+	flex-shrink: 1000;
 	display: flex;
+	justify-content: flex-end;
 	gap: 2px;
+	min-width: max-content;
 }
 
 .banner {
@@ -600,9 +899,20 @@ kbd {
 	user-select: text;
 }
 
+/* In a narrow chat the buttons go under the words. */
+.banner.sign-in {
+	flex-wrap: wrap;
+}
+
 .banner.sign-in p {
-	flex: 1;
+	flex: 1 1 10em;
 	margin: 0;
+}
+
+.banner-buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
 }
 
 .banner.sign-in .primary-small,
@@ -636,7 +946,7 @@ kbd {
 	flex: none;
 	align-items: center;
 	gap: 8px;
-	margin-top: auto;
+	margin: auto 0 10px;
 	padding: 8px 10px;
 	border-radius: 8px;
 	color: var(--t2);
@@ -651,10 +961,17 @@ kbd {
 	background: var(--t3);
 }
 
+.claude-foot > span {
+	min-width: 0;
+}
+
 .claude-foot .who {
 	display: block;
+	overflow: hidden;
 	color: var(--t3);
 	font-size: 11px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .claude-foot.ready .dot {
@@ -707,14 +1024,94 @@ kbd {
 
 .chat {
 	--column: 37.5rem;
-	min-width: 360px;
+	--end-gap: 26px;
+	position: relative;
+	padding-bottom: 32px;
+}
+
+.chat:has(> .composer) {
+	--behind-box: calc(var(--box-height, 32px) - 32px);
+}
+
+/* The Undo notice sits above the message box, so while it shows the chat can be scrolled clear of it too. */
+.app:has(> .toast) .chat {
+	--end-gap: 58px;
 }
 
 .scroll {
+	--fade: 24px;
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
 	overscroll-behavior: contain;
+	scroll-padding-block: var(--fade);
+	container-type: scroll-state;
+}
+
+/* Words soften as they reach the top bar. The fade sticks to the top of the scrolled page itself, so it leaves the
+   scroll bar free. It shows only once the page is scrolled, and whatever is scrolled to stops clear of it. */
+.scroll::before {
+	content: "";
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	display: block;
+	height: var(--fade);
+	margin-bottom: calc(-1 * var(--fade));
+	background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 72%, transparent) 45%, transparent);
+	pointer-events: none;
+	opacity: 0;
+	transition: opacity var(--fast) ease;
+}
+
+@container scroll-state(scrollable: top) {
+	.scroll::before {
+		opacity: 1;
+	}
+}
+
+/* The message box lies over the end of the chat, which stops where the box's lower corners begin to
+   curve, so no words show beside or below them. mount.ts keeps --box-height at the height of the box and
+   its margin, all but the lowest 32px of which cover the chat: that much room is left under the last
+   message, and whatever is scrolled to stops above the box. The chat is its own layer, so nothing in it
+   is drawn over the box or its menus. */
+.chat > .scroll {
+	isolation: isolate;
+	scroll-padding-bottom: calc(var(--behind-box, 0px) + var(--end-gap));
+}
+
+.chat > .scroll > .column {
+	--column-end: var(--behind-box, 0px);
+}
+
+.chat > .scroll > .column > :last-child {
+	margin-bottom: var(--end-gap);
+}
+
+/* A hidden source preview keeps its box, so one near the conversation's right edge would let a sideways swipe shift the whole conversation. placePreview keeps a shown preview inside the conversation's visible width, so cutting the sideways overflow hides no part of one. A preview also rests above its chip until placePreview places it, so one in the last line adds no empty room under the last message. */
+.chat > .scroll {
+	overflow-x: hidden;
+}
+
+/* Where the Mac always shows scroll bars, the chat keeps a scroll bar's width free on both sides,
+   whether or not the conversation is long enough to scroll, so the column stays centred and never
+   jumps when the bar appears. The message box lies over this area, outside it, and is padded by the
+   same width (--scroll-bar) to keep the same edges and leave the bar uncovered. */
+.chat > .scroll {
+	scrollbar-gutter: stable both-edges;
+}
+
+/* page.ts reads --scroll-bar from this: it always has a scroll bar, so its content is narrower than
+   it by the width a scroll bar takes, which is 0 where scroll bars only show while scrolling. */
+.scroll-bar-ruler {
+	position: fixed;
+	top: 0;
+	left: 0;
+	width: 100px;
+	height: 100px;
+	overflow-y: scroll;
+	visibility: hidden;
+	pointer-events: none;
 }
 
 .column {
@@ -738,9 +1135,7 @@ kbd {
 }
 
 .reply {
-	--after-reply: 26px;
-	margin-bottom: var(--after-reply);
-	scroll-margin-bottom: calc(var(--after-reply) + var(--column-end));
+	margin-bottom: 26px;
 }
 
 .question {
@@ -752,6 +1147,7 @@ kbd {
 	background: var(--s2);
 	font-size: 15px;
 	line-height: 24px;
+	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 	user-select: text;
 	-webkit-user-select: text;
@@ -806,8 +1202,47 @@ kbd {
 }
 
 .answer .text {
-	white-space: pre-line;
+	white-space: pre-wrap;
 	font-variant-numeric: tabular-nums;
+}
+
+.answer .points {
+	margin: 0 0 0.6em;
+	padding-left: 28px;
+	list-style: disc;
+}
+
+.answer ol.points {
+	list-style: decimal;
+	font-variant-numeric: tabular-nums;
+}
+
+.answer .points li + li {
+	margin-top: 0.25em;
+}
+
+.answer .points p:has(+ .points) {
+	margin-bottom: 0.25em;
+}
+
+.answer .points li > :is(p, .points):last-child {
+	margin-bottom: 0;
+}
+
+.answer .code {
+	position: relative;
+	margin: 0 0 0.6em;
+	border-radius: 8px;
+	background: var(--hv);
+	font: 400 13px/20px var(--mono);
+}
+
+.answer .code code {
+	display: block;
+	overflow-x: auto;
+	padding: 10px 14px;
+	border-radius: inherit;
+	font: inherit;
 }
 
 .answer .listed ul {
@@ -998,6 +1433,25 @@ kbd {
 	transition-delay: 0s;
 }
 
+/* A source button inside code sits in a box that scrolls sideways, which would cut its preview off. The preview is placed against the whole code block instead, at its button. */
+.code .cite-wrap {
+	position: static;
+	anchor-name: --cite;
+	anchor-scope: --cite;
+}
+
+.code .preview {
+	position-anchor: --cite;
+	left: anchor(center);
+	top: calc(anchor(bottom) + 8px);
+	font-family: var(--font);
+}
+
+.code .preview[data-side="above"] {
+	top: auto;
+	bottom: calc(anchor(top) + 8px);
+}
+
 .preview-where {
 	display: block;
 }
@@ -1129,6 +1583,12 @@ kbd {
 	margin: 0;
 }
 
+.sources,
+.sources li,
+.source-pill {
+	max-width: 100%;
+}
+
 .source-pill {
 	display: flex;
 	align-items: center;
@@ -1206,10 +1666,6 @@ kbd {
 	box-shadow: 0 4px 12px -6px rgba(20, 20, 15, 0.25);
 }
 
-.source-card[aria-pressed="true"] {
-	border-color: var(--ac);
-}
-
 .source-card .label b {
 	font-weight: 500;
 	color: var(--t1);
@@ -1281,6 +1737,7 @@ kbd {
 }
 
 .empty h2 {
+	outline: 0;
 	color: var(--t1);
 	font-size: 15px;
 	font-weight: 600;
@@ -1297,54 +1754,103 @@ kbd {
 	color: var(--ac-text);
 }
 
-.empty-mark.classed {
-	width: 30px;
-	height: 30px;
-	margin-bottom: 10px;
-	border-radius: 9px;
-	background: var(--swatch, var(--ac));
+/* A new chat: the class's shape and name and the message box stand together a little above the middle.
+   The lines above the box end at the same height whatever the box holds, so it grows downward and they
+   stay put. */
+.begin {
+	padding-bottom: 0;
+	overflow-y: auto;
 }
 
-.empty .summary {
-	font-size: 11px;
+.begin > .scroll {
+	flex: none;
+	display: grid;
+	align-content: end;
+	min-height: calc(50% - 62px);
+	overflow: visible;
+	scrollbar-gutter: auto;
+}
+
+.begin > .scroll:last-child {
+	min-height: 100%;
+	align-content: center;
+	padding-bottom: 112px;
+}
+
+.begin > .scroll > .column {
+	--column-end: 0px;
+	width: 100%;
+}
+
+.begin > .scroll > .column > :last-child {
+	margin-bottom: 0;
+}
+
+.chat .empty {
+	gap: 0;
+	margin-top: 0;
+}
+
+.reply > .empty {
+	margin-top: 32px;
+}
+
+.chat .empty h2 {
+	max-width: 100%;
+	font-size: 26px;
+	line-height: 32px;
+	font-weight: 500;
+	letter-spacing: -0.02em;
+	overflow-wrap: anywhere;
+	text-wrap: balance;
+}
+
+.empty .swatch {
+	margin-bottom: 14px;
+	stroke-width: 1.5;
 }
 
 .empty .empty-lead {
-	max-width: 22rem;
-	margin: 6px 0 12px;
+	max-width: 360px;
+	margin-top: 8px;
 	color: var(--t2);
-	font-size: 12.5px;
-	line-height: 18px;
+	font-size: 15px;
+	line-height: 24px;
 }
 
-.empty .empty-drop {
+.holds {
 	margin-top: 6px;
-	font-size: 11px;
+	padding: 0 8px;
+	border-radius: 6px;
+	color: var(--sb-t3);
+	font-size: 13px;
+	line-height: 22px;
+	text-align: center;
+}
+
+.holds:hover {
+	background: var(--hv);
+	color: var(--t1);
+}
+
+.add-files {
+	height: 34px;
+	margin-top: 20px;
+	padding: 0 16px;
+	border-radius: 9px;
+	background: var(--ink);
+	color: var(--on-ink);
+	font-weight: 500;
+	transition: background-color var(--fast) ease;
+}
+
+.add-files:hover:not(:disabled) {
+	background: color-mix(in srgb, var(--ink) 86%, var(--bg));
 }
 
 @keyframes pulse {
 	50% {
 		opacity: 0.35;
-	}
-}
-
-@keyframes unfold {
-	from {
-		grid-template-rows: 0fr;
-	}
-}
-
-@keyframes turn {
-	from {
-		transform: rotate(0deg);
-	}
-}
-
-@keyframes grow-name {
-	from {
-		max-width: 0;
-		margin-left: 0;
-		opacity: 0;
 	}
 }
 
@@ -1373,65 +1879,70 @@ kbd {
 }
 
 .composer {
-	flex: none;
-	width: 100%;
-	max-width: calc(var(--column) + 56px);
-	margin: 0 auto;
-	padding: 0 28px 16px;
-	position: relative;
-}
-
-.composer::before {
-	content: "";
+	anchor-name: --question-box;
 	position: absolute;
 	left: 0;
 	right: 0;
-	bottom: 100%;
-	height: 28px;
-	background: linear-gradient(transparent, var(--bg));
+	bottom: 0;
+	max-width: calc(var(--column) + 56px + 2 * var(--scroll-bar));
+	margin: 0 auto;
+	padding: 0 calc(28px + var(--scroll-bar)) 16px;
 	pointer-events: none;
+}
+
+.composer > .box {
+	pointer-events: auto;
+}
+
+/* When the box has no room left to grow downward, its foot stays at the bottom of the window. */
+.begin > .composer {
+	anchor-name: none;
+	position: sticky;
+	flex: none;
+	width: 100%;
+	margin-top: 28px;
+}
+
+.begin .box {
+	anchor-name: --box-in-the-middle;
 }
 
 .box {
 	position: relative;
-	padding: 11px 8px 8px 14px;
-	border: 1px solid var(--ln);
+	padding: 12px 12px 12px 16px;
+	border: 1px solid var(--box-ln);
 	border-radius: 16px;
-	background: var(--sf);
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 30px -16px rgba(20, 20, 15, 0.28);
+	background: var(--box);
+	box-shadow: var(--box-lift);
 	transition: border-color var(--fast) ease, box-shadow var(--fast) ease;
 }
 
 .box:hover {
-	border-color: color-mix(in srgb, var(--t1) 20%, transparent);
+	box-shadow: var(--box-lift-on);
 }
 
+.box:hover,
 .box:focus-within {
-	border-color: color-mix(in srgb, var(--t1) 22%, transparent);
+	border-color: var(--box-ln-on);
 }
 
 .box textarea {
 	display: block;
 	width: 100%;
-	height: 21px;
+	height: 24px;
 	max-height: 160px;
 	padding: 0;
 	border: 0;
 	outline: 0;
 	resize: none;
 	background: none;
-	font-size: 14px;
-	line-height: 21px;
+	font-size: 15px;
+	line-height: 24px;
 }
 
 .box textarea.hearing {
 	color: var(--t3);
 	font-style: italic;
-}
-
-.box textarea::placeholder {
-	color: var(--t3);
-	opacity: 1;
 }
 
 .box:has(.ghost) textarea::placeholder {
@@ -1446,12 +1957,12 @@ kbd {
 	position: absolute;
 	top: 0;
 	left: 0;
-	right: -8px;
+	right: 0;
 	display: none;
 	align-items: center;
-	height: 21px;
-	font-size: 14px;
-	line-height: 21px;
+	height: 24px;
+	font-size: 15px;
+	line-height: 24px;
 	color: var(--t3);
 	white-space: pre;
 	pointer-events: none;
@@ -1514,16 +2025,34 @@ kbd {
 	color: var(--t1);
 }
 
+.plus-button[data-tip]::after {
+	top: auto;
+	bottom: calc(100% + 6px);
+	left: 0;
+	transform: none;
+}
+
 .menu-item:disabled {
 	opacity: 0.5;
 	cursor: default;
 }
 
+/* However many files are picked, the box keeps its line and buttons in the smallest window. The half row at the end shows
+   that there are more to scroll to. */
 .aims {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 6px;
+	max-height: 109px;
 	margin-bottom: 8px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+/* On a new chat the box has the lower half of the window. With two files picked or more, a long question scrolls after
+   three lines in the smallest window, and later in a higher one. */
+.begin .aims:has(> :nth-child(2)) + .field textarea {
+	max-height: clamp(72px, 50vh - 188px, 160px);
 }
 
 .aim {
@@ -1568,8 +2097,7 @@ kbd {
 	padding: 0 7px;
 	border-radius: 8px;
 	color: var(--t2);
-	font-size: 12.5px;
-	font-weight: 500;
+	font-size: 13px;
 	transition: background-color var(--fast) ease, color var(--fast) ease;
 }
 
@@ -1586,7 +2114,7 @@ kbd {
 
 .menu {
 	position: absolute;
-	z-index: 30;
+	z-index: 47;
 	left: 0;
 	bottom: calc(100% + 6px);
 	width: 300px;
@@ -1595,6 +2123,25 @@ kbd {
 	border-radius: 12px;
 	background: var(--sf);
 	box-shadow: 0 14px 34px -10px rgba(20, 20, 15, 0.3), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+}
+
+/* On a new chat the menus open below the message box, or above it when there is no room below
+   (a small window, or a long question). */
+.begin :is(.plus, .mode) {
+	anchor-name: --menu-button;
+	anchor-scope: --menu-button;
+}
+
+.begin .menu {
+	position: fixed;
+	position-anchor: --box-in-the-middle;
+	position-area: bottom span-all;
+	position-try-fallbacks: flip-block;
+	left: anchor(--menu-button left);
+	bottom: auto;
+	justify-self: start;
+	margin-top: 6px;
+	margin-bottom: 8px;
 }
 
 .menu-item {
@@ -1614,6 +2161,16 @@ kbd {
 	overflow-y: auto;
 }
 
+.begin .menu.files {
+	max-height: min(320px, max(100% - 14px, 200px));
+}
+
+/* The list says which files are picked, so their names come into the box once it closes: a box that grew
+   with each pick would move the list under the pointer. */
+.begin .box:has(.menu.files) .aims {
+	display: none;
+}
+
 .menu-item .tile {
 	display: grid;
 	flex: none;
@@ -1625,19 +2182,9 @@ kbd {
 	color: var(--t2);
 }
 
-.menu-item[aria-checked="true"] .tile {
-	background: var(--ac-tint);
-	color: var(--ac-text);
-}
-
 .menu.files .menu-item[aria-checked="true"] .tile {
 	background: var(--ac-tint);
 	color: var(--ac-text);
-}
-
-.mode-menu .menu-item[aria-checked="true"] .tile {
-	background: var(--s2);
-	color: var(--t2);
 }
 
 .menu-item .label {
@@ -1648,6 +2195,7 @@ kbd {
 .menu-item .name {
 	display: block;
 	font-weight: 500;
+	overflow-wrap: anywhere;
 }
 
 .menu-item small {
@@ -1662,11 +2210,10 @@ kbd {
 .menu-item:hover:not(:disabled),
 .menu-item:focus-visible {
 	background: var(--ac-tint);
-	outline: 0;
 }
 
-.menu-item:disabled {
-	opacity: 1;
+.menu-item:focus-visible {
+	outline-offset: -2px;
 }
 
 .actions {
@@ -1738,7 +2285,7 @@ kbd {
 	display: inline-flex;
 	align-items: center;
 	gap: 9px;
-	height: 21px;
+	height: 24px;
 	font-size: 13px;
 	font-weight: 500;
 	color: var(--ac-text);
@@ -1777,29 +2324,16 @@ kbd {
 	cursor: pointer;
 }
 
-.quiet-button {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	padding: 6px 12px;
-	border-radius: 8px;
-	background: var(--s2);
-	color: var(--t1);
-	font-size: 12.5px;
-	font-weight: 500;
-	transition: background-color var(--fast) ease;
-}
-
-.quiet-button:hover:not(:disabled) {
-	background: color-mix(in srgb, var(--t1) 10%, var(--s2));
-}
-
 .files-head {
 	display: flex;
 	align-items: flex-end;
 	justify-content: space-between;
 	gap: 16px;
 	margin-bottom: 16px;
+}
+
+.files-head + .file-list {
+	margin: 0 0 16px;
 }
 
 .files-head h2 {
@@ -1842,6 +2376,8 @@ kbd {
 	border: 1px solid var(--ln);
 	border-radius: 12px;
 	background: var(--sf);
+	font-size: 13px;
+	line-height: 1.45;
 }
 
 .cover {
@@ -1884,17 +2420,22 @@ kbd {
 }
 
 .bar {
-	grid-column: 2;
 	height: 2px;
 	border-radius: 1px;
 	background: var(--ln);
-	overflow: hidden;
+}
+
+.bar[data-tip]::before {
+	content: "";
+	position: absolute;
+	inset: -8px 0;
 }
 
 .fill {
 	display: block;
 	height: 100%;
-	background: var(--ac);
+	border-radius: inherit;
+	background: var(--ac-text);
 }
 
 .cards,
@@ -1933,7 +2474,7 @@ kbd {
 	border: 1px solid var(--ln);
 	border-radius: 3px;
 	background: var(--s2);
-	color: var(--ac);
+	color: var(--ac-text);
 }
 
 .resume-text {
@@ -1989,11 +2530,11 @@ kbd {
 	border: 1px solid var(--ln);
 	border-radius: 12px;
 	background: var(--sf);
-	overflow: hidden;
 	transition: transform var(--base) var(--eo), border-color var(--fast) ease, background-color var(--fast) ease;
 }
 
 .class-card:hover {
+	z-index: 1;
 	transform: translateY(var(--lift));
 	border-color: var(--ln-strong);
 }
@@ -2003,12 +2544,14 @@ kbd {
 	flex: 1;
 	flex-direction: column;
 	min-width: 0;
+	border-radius: 11px;
 	text-align: left;
 }
 
 .card-cover {
 	display: block;
 	height: 64px;
+	border-radius: 11px 11px 0 0;
 	background: linear-gradient(135deg, var(--swatch), color-mix(in srgb, var(--swatch) 55%, var(--sf)));
 }
 
@@ -2102,6 +2645,7 @@ kbd {
 }
 
 .file-card:hover:not(.loading) {
+	z-index: 1;
 	transform: translateY(var(--lift));
 }
 
@@ -2232,8 +2776,18 @@ kbd {
 }
 
 .file-card .bar {
-	grid-column: auto;
 	margin: 0 12px 12px;
+}
+
+.fill.moving {
+	width: 40%;
+	animation: along 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes along {
+	to {
+		transform: translateX(150%);
+	}
 }
 
 .shelf-add {
@@ -2276,41 +2830,17 @@ kbd {
 	margin-top: 12px;
 }
 
-li.chat-item {
-	position: relative;
-	list-style: none;
-}
-
-.chat-item .more,
-.class-row .more {
-	position: absolute;
-	top: 1px;
-	opacity: 0;
-}
-
 .chat-item .more {
-	right: 2px;
+	position: absolute;
+	top: 3px;
+	right: 6px;
 }
 
-.class-row .more {
-	right: 28px;
-}
-
-.chat-item:hover .more,
-.class-row:hover .more,
-.chat-item .more:focus-visible,
-.class-row .more:focus-visible {
-	opacity: 1;
-}
-
-.class-row:hover .count,
-.class-row:has(.more:focus-visible) .count {
+.chat-item:not(:hover) .more:not(:focus-visible) {
 	opacity: 0;
 }
 
-.class-row[data-drop="over"],
-.chat-item[data-drop="over"] {
-	border-radius: 8px;
+.class-row[data-drop="over"] {
 	background: var(--ac-tint);
 	box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--ac) 55%, transparent);
 }
@@ -2328,21 +2858,20 @@ li.chat-item {
 }
 
 .chat-row.editing {
-	padding-left: 30px;
+	padding: 0 4px 0 29px;
 }
 
-.class-toggle.editing,
-.chat-row.editing {
+.class-toggle.editing {
+	flex: 1;
 	align-items: flex-start;
+	gap: 4px;
 	height: auto;
-	min-height: 28px;
-	padding-top: 2px;
-	padding-bottom: 2px;
+	padding: 5px 0 5px 9px;
 	white-space: normal;
 }
 
 .class-toggle.editing .swatch {
-	margin-top: 7px;
+	margin-top: 4px;
 }
 
 .file-card.editing {
@@ -2373,6 +2902,7 @@ li.chat-item {
 	position: fixed;
 	inset: 0;
 	z-index: 45;
+	-webkit-app-region: no-drag;
 }
 
 .popup {
@@ -2388,8 +2918,14 @@ li.chat-item {
 	animation: fade var(--fast) var(--eo) both;
 }
 
+.popup:has(.menu-title) {
+	max-height: calc(100vh - 16px);
+	overflow-y: auto;
+}
+
 .popup .menu-item {
 	display: flex;
+	flex: none;
 	align-items: center;
 	gap: 8px;
 	width: 100%;
@@ -2401,6 +2937,10 @@ li.chat-item {
 	transition: background-color var(--fast) ease;
 }
 
+.popup .menu-item .label {
+	white-space: nowrap;
+}
+
 .popup .menu-item:hover:not(:disabled),
 .popup .menu-item:focus-visible {
 	background: var(--hv);
@@ -2408,6 +2948,13 @@ li.chat-item {
 
 .popup .menu-item:disabled {
 	color: var(--t3);
+	opacity: 1;
+}
+
+.popup .menu-item[data-tip]::after {
+	top: 50%;
+	left: calc(100% + 10px);
+	transform: translateY(-50%);
 }
 
 .popup .menu-item.danger {
@@ -2423,13 +2970,14 @@ li.chat-item {
 
 .toast {
 	position: fixed;
-	left: 50%;
-	bottom: 20px;
-	z-index: 60;
+	left: anchor(--page center);
+	bottom: calc(anchor(--question-box top, 14px) + 6px);
+	z-index: 44;
 	display: flex;
 	align-items: center;
 	gap: 12px;
-	max-width: min(520px, 86%);
+	width: max-content;
+	max-width: min(520px, anchor-size(--page width) - 32px);
 	padding: 8px 8px 8px 14px;
 	border-radius: 10px;
 	background: #262624;
@@ -2460,6 +3008,11 @@ li.chat-item {
 	background: rgba(255, 255, 255, 0.22);
 }
 
+.toast-undo:focus-visible,
+.class-card .more:focus-visible {
+	outline-color: currentColor;
+}
+
 @media (prefers-color-scheme: dark) {
 	.toast {
 		background: #e8e8e5;
@@ -2483,17 +3036,13 @@ li.chat-item {
 
 .drop-overlay {
 	position: fixed;
-	inset: 0;
+	inset: 0 0 0 anchor(--sidebar right, 0px);
 	z-index: 55;
 	display: grid;
 	place-items: center;
 	background: color-mix(in srgb, var(--bg) 70%, transparent);
 	pointer-events: none;
 	animation: fade var(--fast) ease both;
-}
-
-.app[data-sidebar="open"] .drop-overlay {
-	padding-left: 212px;
 }
 
 .drop-card {
@@ -2512,21 +3061,32 @@ li.chat-item {
 	color: var(--t3);
 }
 
-.source-panel {
-	flex: 0 0 340px;
+.source-panel,
+.topic-panel {
+	--panel-shown: inherit;
+	grid-area: 1 / 3;
 	display: flex;
 	flex-direction: column;
-	width: 340px;
+	width: var(--panel-shown);
 	min-height: 0;
 	border-left: 1px solid var(--ln);
-	background: var(--sf);
-	view-transition-name: source-panel;
+	background: var(--bg);
+}
+
+.source-head,
+.topic-head {
+	-webkit-app-region: drag;
+}
+
+/* These headers come after Search and the menus in the page, so while one of those is open they must not move the window. */
+.app:has(> .scrim, > .menu-scrim, .composer .menu) :is(.source-head, .topic-head) {
+	-webkit-app-region: no-drag;
 }
 
 .source-head {
 	flex: none;
 	display: flex;
-	align-items: center;
+	align-items: flex-start;
 	gap: 8px;
 	padding: 12px 12px 10px 16px;
 	border-bottom: 1px solid var(--ln);
@@ -2537,12 +3097,19 @@ li.chat-item {
 	min-width: 0;
 }
 
+.source-head .icon-button {
+	margin-top: -2px;
+}
+
 .source-title {
 	display: block;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+	font-size: 15px;
+	line-height: 24px;
 	font-weight: 600;
+	letter-spacing: -0.01em;
 }
 
 .source-line {
@@ -2647,6 +3214,10 @@ mark {
 	color: var(--wa);
 }
 
+.missing .quiet-button {
+	margin: 8px 0 4px;
+}
+
 .scrim {
 	position: fixed;
 	inset: 0;
@@ -2675,10 +3246,6 @@ mark {
 	outline: 0;
 	background: none;
 	font-size: 15px;
-}
-
-.palette input::placeholder {
-	color: var(--t3);
 }
 
 .palette ul {
@@ -2729,43 +3296,6 @@ mark {
 
 .palette li.none:hover {
 	background: none;
-}
-
-::view-transition-group(root) {
-	animation: none;
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-	animation: none;
-	mix-blend-mode: normal;
-}
-
-::view-transition-group(source-panel) {
-	animation-duration: var(--pane);
-	animation-timing-function: var(--eo);
-}
-
-::view-transition-old(source-panel) {
-	animation: panel-out var(--base) var(--eo) both;
-}
-
-::view-transition-new(source-panel) {
-	animation: panel-in var(--pane) var(--eo) both;
-}
-
-@keyframes panel-in {
-	from {
-		opacity: 0;
-		transform: translateX(var(--slide));
-	}
-}
-
-@keyframes panel-out {
-	to {
-		opacity: 0;
-		transform: translateX(var(--slide));
-	}
 }
 
 .acts {
@@ -2873,7 +3403,6 @@ mark {
 
 .page-picture {
 	position: relative;
-	margin: 0 0 14px;
 	border: 1px solid var(--ln);
 	border-radius: 6px;
 	overflow: hidden;
@@ -2895,7 +3424,6 @@ mark {
 }
 
 .picture-note {
-	margin: -6px 0 14px;
 	font-size: 11.5px;
 	color: var(--t3);
 }
@@ -3007,6 +3535,7 @@ mark {
 
 .guide-panel {
 	margin: -4px 0 0 -12px;
+	scroll-margin-top: var(--rise);
 	padding: 14px 16px 12px;
 }
 
@@ -3143,8 +3672,8 @@ mark {
 	display: flex;
 	align-items: center;
 	gap: 12px;
-	height: 44px;
-	padding: 0 14px;
+	min-height: 44px;
+	padding: 7px 14px;
 	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
 	border-radius: 10px;
 	background: var(--sf);
@@ -3175,6 +3704,35 @@ mark {
 .guide-acts .guide-act:disabled,
 .acts .guide-act:disabled {
 	opacity: 0.5;
+}
+
+/* In a low window a Guide me step has less empty room, so that its question stays clear of the top bar's fade while its
+   last row is above the message box. */
+@media (height < 620px) {
+	.guide-panel {
+		padding-bottom: 4px;
+	}
+	.guide-card .guide-question {
+		line-height: 26px;
+	}
+	.guide-panel .hint {
+		margin-top: 2px;
+	}
+	.guide-panel .choices {
+		gap: 6px;
+		margin-top: 8px;
+	}
+	.guide-panel .choice {
+		min-height: 36px;
+		padding-block: 3px;
+		line-height: 22px;
+	}
+	.guide-free {
+		margin-top: 8px;
+	}
+	.guide-acts {
+		margin-top: 2px;
+	}
 }
 
 .map-screen {
@@ -3225,10 +3783,11 @@ mark {
 }
 
 .ring-value {
-	stroke: var(--ac);
+	stroke: var(--ac-text);
 }
 
 .topics {
+	container-type: inline-size;
 	display: flex;
 	flex-direction: column;
 	gap: 1px;
@@ -3273,6 +3832,7 @@ mark {
 }
 
 .topic-dot {
+	flex: none;
 	width: 8px;
 	height: 8px;
 	border-radius: 50%;
@@ -3280,7 +3840,7 @@ mark {
 }
 
 .topic-dot[data-state="asked"] {
-	background: var(--ac);
+	background: var(--ac-text);
 	box-shadow: none;
 }
 
@@ -3293,6 +3853,29 @@ mark {
 	grid-template-columns: 10px minmax(0, 1fr) auto 56px;
 }
 
+/* In a narrow list the topic's name comes first: the bar goes, then the pages, which the row's label still says. */
+@container (max-width: 320px) {
+	.topic-row,
+	.topic-row:not(:has(.link-mark)) {
+		grid-template-columns: 10px minmax(0, 1fr);
+		grid-auto-flow: column;
+	}
+	.topic-row .mini-bar {
+		display: none;
+	}
+}
+
+@container (max-width: 260px) {
+	.topic-row .span {
+		display: none;
+	}
+	.topic-row .link-mark::after {
+		left: auto;
+		right: 0;
+		transform: none;
+	}
+}
+
 .mini-bar {
 	display: block;
 	height: 3px;
@@ -3303,20 +3886,10 @@ mark {
 
 .mini-bar.wide {
 	width: 100%;
-	margin-top: 8px;
-}
-
-.topic-panel {
-	flex: 0 0 340px;
-	display: flex;
-	flex-direction: column;
-	width: 340px;
-	min-height: 0;
-	border-left: 1px solid var(--ln);
-	background: var(--sf);
 }
 
 .topic-head {
+	position: relative;
 	flex: none;
 	padding: 14px 16px 12px;
 	border-bottom: 1px solid var(--ln);
@@ -3355,11 +3928,6 @@ mark {
 	letter-spacing: 0.04em;
 	text-transform: uppercase;
 	color: var(--t3);
-}
-
-.state[data-state="asked"] {
-	color: var(--ac-text);
-	font-weight: 500;
 }
 
 .page-tiles {
@@ -3452,9 +4020,6 @@ button.page-tile:hover {
 .link-row small {
 	white-space: normal;
 	overflow-wrap: anywhere;
-}
-
-.link-row small {
 	font-size: 11px;
 	color: var(--t3);
 }
@@ -3511,17 +4076,6 @@ button.page-tile:hover {
 	opacity: 0.5;
 }
 
-@media (max-width: 900px) {
-	.topic-panel {
-		flex-basis: 300px;
-		width: 300px;
-	}
-}
-
-.topic-panel[data-enter] {
-	animation: panel-in var(--pane) var(--eo) both;
-}
-
 .legend {
 	display: flex;
 	flex-wrap: wrap;
@@ -3537,8 +4091,15 @@ button.page-tile:hover {
 	gap: 6px;
 }
 
+.topic-head .back {
+	position: absolute;
+	top: 10px;
+	right: 12px;
+}
+
 .topic-head .state {
 	display: inline-flex;
+	max-width: calc(100% - 36px);
 	align-items: center;
 	gap: 7px;
 	margin-bottom: 6px;
@@ -3660,7 +4221,7 @@ button.page-tile:hover {
 .big-button kbd {
 	font: inherit;
 	font-size: 11px;
-	opacity: 0.75;
+	color: inherit;
 }
 
 .quiet-button {
@@ -3745,7 +4306,7 @@ button.page-tile:hover {
 }
 
 .week .day.today i {
-	background: var(--ac-fill);
+	background: var(--ac-text);
 }
 
 .week .day .n {
@@ -3797,7 +4358,7 @@ button.page-tile:hover {
 }
 
 .pips i.on {
-	background: var(--ac-fill);
+	background: var(--ac-text);
 }
 
 .review-session {
@@ -3879,11 +4440,6 @@ button.page-tile:hover {
 	color: var(--t1);
 	font: inherit;
 	resize: none;
-}
-
-.q-card textarea:focus-visible {
-	outline: 2px solid var(--ac);
-	outline-offset: 1px;
 }
 
 .q-card textarea[readonly] {
@@ -4035,9 +4591,14 @@ button.page-tile:hover {
 	margin: 0;
 }
 
-.worked-problem p + p,
-.worked-step p + p {
-	margin-top: 0.6em;
+.worked-problem p:not(:last-child),
+.worked-step p:not(:last-child) {
+	margin-bottom: 0.6em;
+}
+
+.worked-problem > :last-child,
+.worked-step > :last-child {
+	margin-bottom: 0;
 }
 
 .worked-top {
@@ -4178,11 +4739,6 @@ button.page-tile:hover {
 	background: var(--sf);
 	color: var(--t1);
 	font: 15px/24px var(--font);
-}
-
-.tryi:focus-visible {
-	outline: 2px solid var(--ac);
-	outline-offset: 1px;
 }
 
 .try .check-button {
@@ -4341,21 +4897,9 @@ button.page-tile:hover {
 	line-height: 20px;
 }
 
-.source-panel.reader {
-	flex-basis: 360px;
-	width: 360px;
-}
-
 .reader .source-head {
-	align-items: flex-start;
-	padding: 24px 18px 16px 24px;
+	padding: 12px 12px 16px 24px;
 	border-bottom: 0;
-}
-
-.reader .source-title {
-	font-size: 15px;
-	line-height: 24px;
-	letter-spacing: -0.01em;
 }
 
 .reader .source-scroll {
@@ -4370,8 +4914,14 @@ button.page-tile:hover {
 	margin: 0;
 }
 
-.reader .picture-note {
+.reader .picture-note,
+.reader .note-room {
 	margin: 6px 0 0;
+	font-size: 11.5px;
+}
+
+.reader .note-room {
+	visibility: hidden;
 }
 
 .picture-wait {

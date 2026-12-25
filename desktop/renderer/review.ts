@@ -27,6 +27,7 @@ export interface ReviewSession {
 	cards: ReviewCard[];
 	total: number;
 	fetching: boolean;
+	gone: string | undefined;
 	shortBecause: string | undefined;
 	at: number;
 	phase: ReviewPhase;
@@ -34,6 +35,7 @@ export interface ReviewSession {
 	graded: Graded | undefined;
 	message: string | undefined;
 	typed: string;
+	outdated: ReviewClass | undefined;
 }
 
 export interface ReviewState {
@@ -87,10 +89,6 @@ export function dueIn(review: ReviewState, className: string): number {
 	return review.overviews[className]?.due ?? 0;
 }
 
-export function totalDue(review: ReviewState): number {
-	return Object.values(review.overviews).reduce((sum, each) => sum + each.due, 0);
-}
-
 export function busy(session: ReviewSession | undefined): boolean {
 	return session?.phase === "starting" || session?.phase === "checking";
 }
@@ -107,6 +105,26 @@ export function dayWords(days: number): string {
 	return days === 1 ? "tomorrow" : `in ${String(days)} days`;
 }
 
+function moreFor(session: ReviewSession): ReviewRequest {
+	return { call: "moreReview", className: session.className, ticket: session.ticket, ...scopeOf(session.topic) };
+}
+
+export function withoutFile(now: ReviewState, className: string, file: string): ReviewState {
+	const { session } = now;
+	if (session?.className !== className) {
+		return now;
+	}
+	const answered = session.phase === "asking" ? session.at : session.at + 1;
+	const cards = session.cards.filter((card, at) => at < answered || card.file !== file);
+	if (session.phase === "asking" && cards.length === answered) {
+		return { ...now, session: undefined };
+	}
+	const total = session.total - session.cards.length + cards.length;
+	const gone = session.phase === "checking" && cardOf(session)?.file === file ? file : session.gone;
+	const same = cards[session.at] === cardOf(session);
+	return { ...now, session: { ...session, cards, total, gone, ...(same ? {} : { message: undefined, typed: "" }) } };
+}
+
 function inSession(session: ReviewSession | undefined, ticket: number): session is ReviewSession {
 	return session?.ticket === ticket;
 }
@@ -115,6 +133,10 @@ const refreshed: ReviewRequest = { call: "reviewOverview" };
 
 function scopeOf(topic: QuizTopic | undefined): { scope?: ReviewScope } {
 	return topic === undefined ? {} : { scope: topic.scope };
+}
+
+function outOfDate(session: ReviewSession | undefined, classes: ReviewClass[]): boolean {
+	return session?.phase === "done" && session.topic === undefined && session.cards.length === 0 && classes.some((each) => each.name === session.className && each.due > 0);
 }
 
 export function updateReview(now: ReviewState, message: ReviewMessage): ReviewStep {
@@ -127,12 +149,13 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 							...now,
 							overviews: Object.fromEntries(message.view.classes.map((each) => [each.name, each])),
 							overviewProblem: undefined,
+							session: outOfDate(session, message.view.classes) ? undefined : session,
 						},
 						requests: [],
 					}
 				: { review: { ...now, overviewProblem: message.view.message }, requests: [] };
 		case "begin": {
-			if (busy(session)) {
+			if (session?.phase === "checking" || (session?.phase === "starting" && session.className === message.className)) {
 				return { review: now, requests: [] };
 			}
 			const ticket = now.ticket + 1;
@@ -143,6 +166,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 				cards: [],
 				total: 0,
 				fetching: false,
+				gone: undefined,
 				shortBecause: undefined,
 				at: 0,
 				phase: "starting",
@@ -150,6 +174,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 				graded: undefined,
 				message: undefined,
 				typed: "",
+				outdated: undefined,
 			};
 			return {
 				review: { ...now, ticket, session: started },
@@ -170,7 +195,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 					requests: [refreshed],
 				};
 			}
-			return { review: { ...now, session: { ...session, cards: view.cards, total: Math.max(view.total, view.cards.length), phase: "asking", message: undefined } }, requests: [] };
+			return { review: { ...now, session: { ...session, cards: view.cards, total: Math.max(view.total, view.cards.length), phase: "asking", message: undefined } }, requests: [refreshed] };
 		}
 		case "typed":
 			if (session?.phase !== "asking") {
@@ -197,7 +222,8 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			}
 			const { view } = message;
 			if (view.shown === "problem" || view.shown === "stopped") {
-				return { review: { ...now, session: { ...session, phase: "asking", message: view.message } }, requests: [] };
+				const asking: ReviewState = { ...now, session: { ...session, phase: "asking", gone: undefined, message: view.message } };
+				return { review: session.gone === undefined ? asking : withoutFile(asking, session.className, session.gone), requests: [] };
 			}
 			const asking = !session.fetching && session.cards.length < session.total && session.at + 1 === session.cards.length;
 			return {
@@ -208,11 +234,12 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 						phase: "graded",
 						graded: view,
 						results: [...session.results, view.outcome],
+						outdated: now.overviews[session.className],
 						message: undefined,
 						fetching: session.fetching || asking,
 					},
 				},
-				requests: asking ? [{ call: "moreReview", className: session.className, ticket: session.ticket, ...scopeOf(session.topic) }] : [],
+				requests: [refreshed, ...(asking ? [moreFor(session)] : [])],
 			};
 		}
 		case "more": {
@@ -225,7 +252,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 				const grown = { ...session, cards: [...session.cards, card], fetching: false };
 				return {
 					review: { ...now, session: session.phase === "writing" ? { ...grown, at: session.at + 1, phase: "asking", graded: undefined } : grown },
-					requests: [],
+					requests: [refreshed],
 				};
 			}
 			const because = view.shown === "more" ? noMoreLine : view.message;
@@ -242,8 +269,8 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			if (session.at + 1 < session.cards.length) {
 				return { review: { ...now, session: { ...moving, at: session.at + 1, phase: "asking", graded: undefined } }, requests: [] };
 			}
-			if (session.fetching) {
-				return { review: { ...now, session: { ...moving, phase: "writing" } }, requests: [] };
+			if (session.fetching || session.cards.length < session.total) {
+				return { review: { ...now, session: { ...moving, phase: "writing", fetching: true } }, requests: session.fetching ? [] : [moreFor(session)] };
 			}
 			return { review: { ...now, session: { ...moving, phase: "done", graded: undefined, message: session.shortBecause } }, requests: [refreshed] };
 		}

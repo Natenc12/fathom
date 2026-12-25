@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 import pytest
+from old_library import undo_version_13
 from pptx import Presentation
 from pptx.util import Inches
 
@@ -222,6 +223,7 @@ def old_id(class_id: str, sha256: str, page: int, ordinal: int, text: str) -> st
 
 def rewind(path: Path, version: int) -> None:
     """Make the library what version 9 or 10 saved for the same file: the old cut, no marks."""
+    undo_version_13(path)
     connection = sqlite3.connect(path, isolation_level=None)
     connection.execute("PRAGMA foreign_keys = ON")
     try:
@@ -248,6 +250,7 @@ def rewind(path: Path, version: int) -> None:
                             chunk.text,
                         ),
                     )
+        connection.execute("DROP TRIGGER made_up_cites_nothing")
         connection.execute("DROP TABLE notes_passages")
         connection.execute("DROP TABLE earlier_passages")
         if version < 10:
@@ -405,6 +408,26 @@ def test_answers_saved_chats_and_the_source_say_slide_text_or_notes(imported: Pa
     assert slide["after"] == "\n\nSpeaker notes:\n" + AQUIFER_NOTES
 
 
+def test_review_keeps_the_slide_and_its_notes_distinct_through_grading(imported: Path):
+    request = helper_for(imported)
+    scope = {"class": "Hydrology", "file": DECK, "first_page": 4, "last_page": 4}
+    cards = request("review-start", **scope)["questions"]
+    assert isinstance(cards, list)
+    [slide] = cards
+    notes = request("review-more", **scope)["question"]
+    assert isinstance(notes, dict)
+    assert [(card["page_or_slide"], card["part"]) for card in (slide, notes)] == [
+        (4, "slide"),
+        (4, "notes"),
+    ]
+    assert slide["passage_id"] != notes["passage_id"]
+    for card in (slide, notes):
+        checked = request(
+            "review-check", **{"class": "Hydrology"}, question=card["id"], answer=None
+        )
+        assert (checked["part"], checked["passage_id"]) == (card["part"], card["passage_id"])
+
+
 @pytest.mark.parametrize("version", [9, 10])
 def test_an_older_library_upgrades_with_a_copy_and_keeps_its_chats_and_review_cards(
     imported: Path, version: int
@@ -443,6 +466,7 @@ def test_an_older_library_upgrades_with_a_copy_and_keeps_its_chats_and_review_ca
     assert str(opened["marked"]).split() == stored.split()[stride:]
     assert opened["after"] == ""
     assert (card.passage_id, card.due_on, card.streak) == (carded, DUE, STREAK)
+    assert card.part is None
     reviewed = request("source", **{"class": "Hydrology"}, passage=carded)
     assert str(reviewed["marked"]).split() == words(AQUIFERS) + ["Speaker", "notes:"] + (
         AQUIFER_NOTES.split()
@@ -486,9 +510,7 @@ def test_a_recut_deck_has_the_current_passages_a_fresh_import_gives(
         class_id = hydrology(library)
         recut = [
             (each.stable_id, each.text)
-            for each in class_passages(
-                library, class_id, document_id=None, model=None, dimensions=0
-            )
+            for each in class_passages(library, class_id, model=None, dimensions=0)
         ]
     again = tmp_path / "again.sqlite3"
     shutil.copy(imported, again)
@@ -500,9 +522,7 @@ def test_a_recut_deck_has_the_current_passages_a_fresh_import_gives(
     with Library(again) as library:
         fresh = [
             (each.stable_id, each.text)
-            for each in class_passages(
-                library, class_id, document_id=None, model=None, dimensions=0
-            )
+            for each in class_passages(library, class_id, model=None, dimensions=0)
         ]
 
     assert len(recut) == 8

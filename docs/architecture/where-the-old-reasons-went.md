@@ -103,12 +103,12 @@ Notes are named by number only. Each reason is stated in the page shown.
 | 0013 | Generation is text in, text out; the Grounder parses citations; provider-agnosticism has a ceiling. | [claude link](components/claude-link.md) |
 | 0014 | A citation asserts support; the coverage line is always written; a parse failure flags and never reads as grounded; structure, not entailment. | [grounder](components/grounder.md) |
 | 0015 | Labels are per-request ordinals, not database ids; validate, retry once, then flag; verified and flagged answers must look different; refusal is calm, never an error. | [grounder](components/grounder.md); [window](components/window.md) |
-| 0016 | Empty retrieval gets a fixed refusal with no model call; a provider error is an error, never a refusal; at most two attempts per ask. | [grounder](components/grounder.md) |
+| 0016 | Empty retrieval gets a fixed refusal with no model call; a provider error is an error, never a refusal; at most two attempts per answer. | [grounder](components/grounder.md) |
 | 0017 | The score seam speaks relevance: higher is better, converted at the boundary. | [search](components/search.md) |
 | 0018 | Kept: two models are never mixed in one ranking. Not kept: a mismatch fails loudly; the app re-makes the vector instead. | [search](components/search.md) |
 | 0019 | Each chunk carries its file and page, and sits within one page or slide; the strategy is measured, the contract is fixed. | [import](components/import.md) |
 | 0020 | Kept: bad input is refused at once with a plain reason; a document is saved all or nothing. Not kept: automatic retry; transient failures are refused with a try-again message. | [import](components/import.md); [library](components/library.md) |
-| 0021 | One question file serves the smoke test and the harness; suites are membership; the schema only grows. | [eval](components/eval.md) |
+| 0021 | Kept: the questions are version-controlled; suites are membership; the schema only grows. Not kept: one file for the smoke test and the harness. | [eval](components/eval.md) |
 | 0022 | Validate on the bench before tuning. | [eval](components/eval.md) |
 | 0023 | Two signals; PARTIAL is a tracked bucket, never folded into pass or fail; ERROR is excluded and logged. | [eval](components/eval.md) |
 | 0024 | The score is clamped at the boundary where it is made. | [search](components/search.md) |

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import ctypes
+import gc
 import io
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
+from itertools import pairwise
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -19,6 +21,9 @@ from pptx.enum.text import PP_ALIGN
 from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml import parse_xml
 from pptx.shapes.graphfrm import GraphicFrame
+from pptx.shapes.picture import Picture
+
+from gct.ingest.parse import paragraph_text, slide_shapes
 
 PICTURE_WIDTH = 1000
 MAX_PICTURE_SIDE = 2000
@@ -68,6 +73,7 @@ _BULLET_INDENT = 0.9
 _BULLET_GAP = 0.9
 _LINE_GAP_MAX_FRACTION = 0.5
 _COLUMN_GAP_HEIGHTS = 3.0
+_PICTURE_SHAPES = ".//p:pic | .//a:blipFill | .//p:contentPart | .//p:graphicFrame[not(.//a:tbl)]"
 
 
 @dataclass(frozen=True)
@@ -107,8 +113,40 @@ def draw_pages(
     if suffix == ".pdf":
         return _draw_pdf(original, pages, passages)
     if suffix == ".pptx":
-        return Drawn(_draw_slides(original, pages), {})
+        slides = _draw_slides(original, pages)
+        gc.collect()
+        return Drawn(slides, {})
     raise ValueError(f"cannot draw a {suffix or 'file without an ending'}")
+
+
+def count_with_pictures(original: bytes, suffix: str, pages: Iterable[int]) -> int:
+    if suffix.lower() == ".pptx":
+        slides = list(Presentation(io.BytesIO(original)).slides)
+        trees = (slides[page - 1].shapes._spTree for page in pages)
+        return sum(bool(tree.xpath(_PICTURE_SHAPES)) for tree in trees)
+    document = pdfium.PdfDocument(original)
+    try:
+        return sum(_holds_image(document[page - 1]) for page in pages)
+    finally:
+        document.close()
+
+
+def _holds_image(page: pdfium.PdfPage) -> bool:
+    on_page = (pdfium_raw.FPDFPage_CountObjects, pdfium_raw.FPDFPage_GetObject)
+    in_form = (pdfium_raw.FPDFFormObj_CountObjects, pdfium_raw.FPDFFormObj_GetObject)
+    try:
+        holders = [(*on_page, page.raw)]
+        for count, get, holder in holders:
+            for at in range(count(holder)):
+                found = get(holder, at)
+                kind = pdfium_raw.FPDFPageObj_GetType(found)
+                if kind == pdfium_raw.FPDF_PAGEOBJ_IMAGE:
+                    return True
+                if kind == pdfium_raw.FPDF_PAGEOBJ_FORM:
+                    holders.append((*in_form, found))
+        return False
+    finally:
+        page.close()
 
 
 def _webp(image: Image.Image) -> bytes:
@@ -151,10 +189,22 @@ def _draw_pdf(original: bytes, pages: Sequence[int], passages: Sequence[WantedPa
     return drawn
 
 
-def _comparable_characters(text: str) -> list[tuple[str, int]]:
+def _page_characters(text_page: pdfium.PdfTextPage) -> list[str]:
+    codes = [
+        pdfium_raw.FPDFText_GetUnicode(text_page.raw, index)
+        for index in range(text_page.count_chars())
+    ]
+    characters = [chr(code) for code in codes]
+    for index, (high, low) in enumerate(pairwise(codes)):
+        if 0xD800 <= high < 0xDC00 <= low < 0xE000:
+            characters[index] = chr(0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00))
+    return characters
+
+
+def _comparable_characters(text: Sequence[str]) -> list[tuple[str, int]]:
     folded: list[tuple[str, int]] = []
     for at, character in enumerate(text):
-        if character.isspace() or not character.isprintable():
+        if character.isspace() or not character.isprintable() or character in "-\ufffd":
             continue
         for piece in unicodedata.normalize("NFKC", character).casefold():
             if not piece.isspace():
@@ -199,10 +249,7 @@ def _place_on_page(
         return {}
     text_page = page.get_textpage()
     try:
-        count = text_page.count_chars()
-        text = text_page.get_text_range(0, count)
-        if len(text) != count:
-            return {}
+        text = _page_characters(text_page)
         letters = _comparable_characters(text)
         flat = "".join(letter for letter, _ in letters)
         indexes = [index for _, index in letters]
@@ -236,7 +283,7 @@ def _to_device(
 def _boxes(
     page: pdfium.PdfPage,
     text_page: pdfium.PdfTextPage,
-    text: str,
+    text: Sequence[str],
     span: tuple[int, int],
     width: int,
     height: int,
@@ -417,7 +464,7 @@ def _paint_slide(image: Image.Image, slide, frame: _Frame) -> None:
         _paint_shapes(image, draw, _decorations(master), frame)
     if shows_template:
         _paint_shapes(image, draw, _decorations(layout), frame)
-    _paint_shapes(image, draw, slide.shapes, frame)
+    _paint_shapes(image, draw, slide_shapes(slide), frame)
 
 
 def _decorations(part) -> list:
@@ -436,11 +483,15 @@ def _paint_shape(image: Image.Image, draw: ImageDraw.ImageDraw, shape, frame: _F
     if shape.left is None or shape.top is None or shape.width is None or shape.height is None:
         return
     x0, y0, x1, y1 = frame.box(shape.left, shape.top, shape.width, shape.height)
-    kind = shape.shape_type
+    try:
+        kind = shape.shape_type
+    except NotImplementedError:
+        _paint_frame_text(draw, shape.text_frame, (x0, y0, x1, y1), frame, 18, inset=7, shape=shape)
+        return
     if kind == MSO_SHAPE_TYPE.GROUP:
         _paint_group(image, draw, shape, frame)
         return
-    if kind == MSO_SHAPE_TYPE.PICTURE:
+    if isinstance(shape, Picture):
         _paste_picture(image, shape, (x0, y0, x1, y1))
         return
     if kind == MSO_SHAPE_TYPE.LINE:
@@ -541,7 +592,16 @@ def _paste_picture(image: Image.Image, shape, box: tuple[float, float, float, fl
     width, height = max(1, round(box[2] - box[0])), max(1, round(box[3] - box[1]))
     try:
         with Image.open(io.BytesIO(shape.image.blob)) as source:
-            fitted = source.convert("RGBA").resize((width, height))
+            kept = (
+                round(source.width * shape.crop_left),
+                round(source.height * shape.crop_top),
+                round(source.width * (1 - shape.crop_right)),
+                round(source.height * (1 - shape.crop_bottom)),
+            )
+            cropped = source.convert("RGBA").crop(kept)
+            if 0 in cropped.size:
+                raise ValueError("the crop keeps less than one pixel")
+            fitted = cropped.resize((width, height))
     except Exception:
         _paint_placeholder(ImageDraw.Draw(image), box, "Picture")
         return
@@ -572,17 +632,21 @@ def _paint_table(
         x += column.width * frame.sx
         column_edges.append(x)
     y = box[1]
+    row_edges = [y]
     for row in table.rows:
-        row_bottom = y + row.height * frame.sy
+        y += row.height * frame.sy
+        row_edges.append(y)
+    for down, row in enumerate(table.rows):
         for at, cell in enumerate(row.cells):
             if cell.is_spanned:
                 continue
-            cell_box = (column_edges[at], y, column_edges[at + 1], row_bottom)
+            right = min(at + cell.span_width, len(column_edges) - 1)
+            bottom = min(down + cell.span_height, len(row_edges) - 1)
+            cell_box = (column_edges[at], row_edges[down], column_edges[right], row_edges[bottom])
             draw.rectangle(
                 cell_box, fill=_fill_colour(cell.fill, frame.palette), outline=_LINE_COLOUR
             )
             _paint_frame_text(draw, cell.text_frame, cell_box, frame, 12, inset=4)
-        y = row_bottom
 
 
 def _lineage(shape) -> Iterator:
@@ -646,7 +710,7 @@ def _paint_frame_text(
     centred: bool = False,
     middle: bool = False,
 ) -> None:
-    paragraphs = [(each, "".join(run.text for run in each.runs)) for each in text_frame.paragraphs]
+    paragraphs = [(each, paragraph_text(each)) for each in text_frame.paragraphs]
     if not any(text for _, text in paragraphs):
         return
     width = max(10.0, box[2] - box[0] - 2 * inset)
@@ -748,7 +812,7 @@ def _layout(
         colour = _run_colour(run, palette)
         font = _font(size, bold)
         line_height = size * 1.25
-        if not text:
+        if not text.strip():
             top += line_height
             continue
         bullet = _bullet(paragraph, shape, level, bulleted)

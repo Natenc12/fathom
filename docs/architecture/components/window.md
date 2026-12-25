@@ -14,22 +14,31 @@ it needs and draws what comes back.
 - It calls only the `tutor` object that the bridge puts on the page. Every call returns a promise.
   The type of that object is written out in the renderer, so a call that the bridge does not
   provide fails at build time.
-- It receives events from the bridge: import progress, the stage of an answer, and voice commands.
+- It receives events from the bridge: import progress, the stage of an answer, a menu command, what
+  the voice listener reports, and a notice that the helper stopped.
 - Its modules are plain TypeScript, loaded as separate files from the app's own origin. There is no
   bundler step and no code loaded from the network.
 - Answers are not drawn until the bridge returns a state. A Grounded answer, a Partial one and an
   Integrity-flagged one each get their own look, and a Refusal is drawn calmly, never as an error.
+  A practice problem comes back as Made up and is drawn as its own practice card, with no heading
+  above it.
 
 ## Key decisions and why
 
-- **A strict page policy.** The page allows scripts and styles only from its own origin, and images
-  only as inline data. Nothing on the page can load a remote script. (`desktop/renderer/index.html`)
+- **A strict page policy.** The page allows scripts only from its own origin, styles from there or
+  written inline, and images only as inline data. Nothing on the page can load a remote script, style
+  or image. (`desktop/renderer/index.html`)
 - **Each answer state looks different.** A checked answer and an unchecked one must never look alike,
   and a refusal is not an error. The window is where a person would notice a mix-up, so that is where
   it is pinned. (Decisions 0012 and 0015, and the requirements page.) The owner chose how a refusal
   looks: no box, a short red "Not answered" line, a plain sentence that the files do not cover the
   question, and an "Add files that cover it" button. The sentence names the picked files when the
-  question was limited to them, and adds that nothing in them matched when search found nothing. The
+  question was limited to them, and adds that nothing in them matched when search found nothing. A
+  Worked example or Practice problem can be refused on a topic the files do explain, so there, when
+  search did find pages, the sentence says Fathom found no solved problem on it. It does not say
+  there is none, because a request reads only the best matching pages. The library does not save
+  which mode a question was asked in, so in a chat opened again such a refusal, a plain question's
+  too, says only that Fathom did not find what was asked for. The
   button opens the Files screen's file picker and shows the import under that refusal, so the person
   stays in their chat. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
@@ -48,23 +57,234 @@ it needs and draws what comes back.
   calls the picture "The slide these notes belong to" and says its picture carries no mark because
   notes are not on the slide. Slide text keeps "A slide is one passage", and a passage from before
   the library update, which the helper names no part, reads as it did (vision line 4, ruling 5).
+- **A slide waiting to be drawn again is asked for again.** The window keeps each source it has
+  fetched, so that source opens at once the next time. While a library update still has slides to
+  draw again, the helper marks such a slide's picture `earlier`. The window shows it, and asks for
+  the source again when it is next opened, so the new picture shows once it is drawn. If that asking
+  meets trouble, the slide on screen stays. Once its deck is finished no slide is marked, so one that
+  could not be drawn again is not asked for any more.
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
+- **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
+  example: pure white on the off-white page, or the card colour in dark, with an outline and a soft
+  shadow of its own. Both deepen under the pointer, and the outline stays as strong while you type.
+  In Guide me you can type your try in it too. The separate fields for your own answers, in Guide
+  me, a worked example and Review, are not this box. The names of the picked files scroll inside the
+  box after three and a half rows, so in the smallest window the typing line and Send stay on screen
+  and the top bar stays free however many are picked. On a new chat there, a question under two names
+  or more scrolls inside the box after three lines. Where the box still has no room to grow downward,
+  as when zoomed in, it grows upward over the class's name, so Send stays in the window or can be scrolled to.
+  (`desktop/renderer/style.css`)
+- **Only a citation becomes a source button.** The helper numbers an answer's citations, so `[S1]`
+  reaches the window as `[1]`, which looks the same as an index the answer wrote, such as
+  `scores[1]`. So the helper also sends `plain_brackets`: the places, counted from 0 among the
+  bracketed numbers in the text, that are the answer's own words. The window leaves those as text.
+  The helper works this out from the saved text each time, so chats saved earlier are drawn the
+  same way. (`src/gct/library/helper.py`, `desktop/renderer/view.ts`)
+- **Code and lists in an answer are drawn, not shown as marks.** Claude puts code between two lines
+  of three backticks, and starts the lines of a list with `- `, `* ` or `1. `. The window draws that
+  code as a block that keeps its spaces and scrolls sideways inside itself, and those lines as real
+  lists with the numbers Claude wrote, so a screen reader is told of both. This covers answers,
+  worked examples and practice problems. The words stay as Claude wrote them; only the marks go, with
+  the name of the language after the first backticks, such as `python`. Copy still gives the text
+  with its marks. Guide me's hints and Review's questions reach the window as one line each, so they
+  have no lists or code blocks. (`desktop/renderer/prose.ts`, `desktop/renderer/view.ts`)
+- **A mark that may mean something else stays as written.** This holds for backticks that are never
+  closed and all the lines after them, up to the next finished block of code, and for "3. of May"
+  with no 2 or 4 beside it. It also holds for dashes that may be minus signs, because a dash too
+  many is harmless and a lost minus is a wrong answer. Dashes right under a line that ends in a
+  colon are a list. Dashes right under a line with an `=` in it never are, so a formula over several
+  lines keeps its minus signs. Two or more dashes under a line that starts with a capital, like a
+  title, are a list when words follow them. Under any other line that is no finished sentence they
+  may be a sum, so they stay unless they are indented under a list item. After a blank line, two or
+  more dashes are a list however short they are, unless the line above has an `=` and no words
+  follow the dashes. One dash alone in front of a number stays a dash, also after a colon.
+  (`desktop/renderer/prose.ts`)
 - **Elements that come and go, or move, carry a key.** The page is patched in place, matching
   unkeyed elements by tag and position. An element that appears beside a same-tag sibling, or a
   list whose items move, needs a key in `view.ts`, or it takes over the sibling's element and
   its scroll position. (`desktop/renderer/mount.ts`)
+- **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
+  asked to delete it seven seconds later. Adding files to a class first sends a file delete waiting
+  in that class. Making a class first sends the waiting delete of a class with that name, and
+  renaming a file that of a file with the new name in the same class, whatever the capitals,
+  because the library refuses names that differ only in capitals. Anything that has Claude write
+  from a class's files (an answer, an example, a practice problem, a hint or a review question)
+  first sends a file delete waiting in that class, so what it writes uses only the files on screen.
+  Add to Review writes from one page, the first the answer cites, so it sends no delete while that
+  page's file is on screen. If the delete fails, the file is back on screen with the reason before
+  the answer comes. Checking an answer to a question already on screen sends no delete, and while a
+  file delete waits in the class under review, the next review question is not written ahead, only
+  once the person asks for it. Guide me drops a picked file that has been deleted, and searches the
+  whole class when none is left. Deleting something else, renaming a class and closing the window
+  send any waiting delete. (`desktop/renderer/workspace.ts`)
 - **A class with no files cannot be asked.** Fathom answers only from a class's own files, so an
-  empty class shows what to add and an Add files button that does what the + menu's Add files
-  does, and its question box stays off until a file is in (issue #418).
-- **Claude's sign-in state is always in view.** The sidebar foot says Claude ready with the
+  empty class says "Adding files…" while its first files are being added, and otherwise shows what
+  to add and an Add files button that opens the same file picker as the + menu's Add files (issue
+  #418). It has no message box until a file is in. When the first one is, the box comes with the
+  cursor in it, unless the person is typing elsewhere or has text selected. Files added from this
+  page, with the button or a drop, leave the person on it, and it turns into the new chat page once
+  they are in. Files added anywhere else open the Files screen, or stay under the refusal they were
+  added from. If one was not added or only partly read, or the adding was stopped or failed, this page
+  opens the Files screen too, because that says which and why. It does the same when the files are in
+  but the class list cannot be read after it: Files still says how many were added. Nobody who went to
+  another page or class is moved, and the name being typed for a new class stays. A class whose files
+  were all deleted still opens its old chats, where the box shows but stays off.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/renderer/mount.ts`)
+- **A new chat stands in the middle.** The class's shape, "Ask about" with its name, what its files
+  hold and the message box are together a little above the middle, and a class with no files is laid
+  out the same way without the box. The box grows downward, so the lines above it stay put. Its
+  menus open below it, or above it when a small window or a long question leaves no room below.
+  While the list of files is open the picked ones are ticked there and named in the box only once it
+  closes, so the list never moves under the pointer. Sending the first question puts the box at the
+  bottom, where it stays in every chat: it slides there, or is there at once for people who ask for
+  less motion. It is one element throughout, so its words, the cursor and a dictation carry on. A
+  chat that is opening or could not be opened, a first question that failed, Guide me, and a
+  question that came back after Fathom was closed all have the box at the bottom.
+  (`desktop/renderer/view.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **A question Fathom was closed on comes back.** The library saves a question only together with its
+  answer. So the window hands each question to the bridge before it sends it, and says none waits once
+  the answer, a refusal or an error the person has seen is in. At the next start a question still
+  waiting opens its class and chat, or a new chat if that one is gone, and is put in the message box
+  with its mode and picked files and a plain line saying why. Nothing is sent by itself. It comes back
+  at each start until a question is answered or, in its own class, none of its words are left in the
+  box, whether they were erased or typed over. Its line leaves the page with them. A picked file that
+  is renamed while the question waits stays picked. If the class has no files left, the line says the
+  question can be sent once it has one, and the usual Add files button is under it; in a new chat the
+  box, with the question in it, comes with the first file. The window asks one question at a time, so
+  at most one waits. A Guide me question starts again from the first step. A
+  practice problem has no words to put in the box, so its line says which button to press, once.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
+- **The chat runs behind the message box.** The box lies over the end of the chat, which can be read
+  right up to the box's top edge and stops before its lower corners, so no words show below it.
+  Scrolled to its end, the last message stops 26px above the box, or 58px while a notice such as
+  Undo sits there. The box is as tall as its words, up to 160px, and fits them again whenever the page
+  gets narrower or wider. The window measures how much the box covers whenever the box changes height,
+  and a chat scrolled to its end stays there while the box grows. The top of the box counts as the
+  bottom of the chat for all that is scrolled into view, for a button reached with Tab, and for the
+  room a source preview has. (`desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **The top bar has four icons and the chat's title.** The icons are Ask, Review, Map and Files, in
+  that order, which is also the order of Cmd-1 to Cmd-4, the View menu and search. They show no words:
+  the name and the shortcut are in the tooltip, and Review's name says how many questions are due, as
+  a screen reader does too. They stand in the middle of the bar, over the middle of the message box.
+  The bar ends where the right sidebar starts, so an open source moves them with the chat. The title
+  gives way first and ends in "…"; only when that is not enough do the icons move to the right. The
+  title opens the same menu as the chat's row in the class list. A chat that is not saved yet shows its
+  first question there, as plain text. A new chat, the other pages and Home show no title. The empty
+  parts of the bar move the window. A menu that lies over the bar has to say that it does not, or it
+  would lose its clicks to the bar. The icons in the class list, Close and the page arrows in the
+  right sidebar, and +, the microphone and Send in the message box have the same thin line as these
+  four. Where another page uses one of them, it has that line too.
+  (`desktop/renderer/view.ts`, `desktop/renderer/style.css`, `desktop/menu.ts`)
+- **The class list hides from its own corner.** The button for it is in the list's top right corner,
+  level with the window's own three buttons. The list slides shut, and the button goes along with its
+  edge until it stands just right of those three, where it brings the list back. It is one element, so
+  it keeps the cursor for a second press. While the list is out of sight, whether hidden or out of the
+  way of a source, the top bar shows what only the list had: the class's shape and name before the
+  chat's title, and New chat at the right end. On Home the bar is empty but for the button. What has
+  no room for a letter and its dots is left out: first the class before a title, then the title's
+  words, which leaves the arrow that opens its menu. Without a title the class keeps its shape. That
+  the list is hidden is saved with the sidebars' widths. Naming a new class, or renaming a class or a
+  chat, brings the list back, because the name field is in it. It then stays, and that is saved too.
+  Stepping aside for a source is not. In a full-screen window, which has no buttons of its own there,
+  the place left of the button stays empty. The second click of a double click does nothing on the
+  four icons, New chat in the top bar, a chat's title or this button, because a sliding sidebar brings
+  them under the pointer or has not moved them away yet.
+  (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`, `desktop/renderer/style.css`)
+- **What scrolls up under the top bar fades out.** Over the top 24px, words soften into the colour of
+  the page instead of being cut off. The fade belongs to the scrolled page, so it stays off the scroll
+  bar, the banners, the menus and the source reader, and it lets clicks through. It shows only once
+  the page is scrolled. Whatever is scrolled into view stops clear of it, so a chat whose last answer
+  is too long to show whole opens with that question 24px below the bar.
+  In a window lower than 620px a Guide me step stands closer together, so its question is clear of
+  the fade while its last row is above the message box.
+  (`desktop/renderer/style.css`)
+- **Claude's sign-in state is under the class list.** The sidebar foot says Claude ready with the
   account's email, Not signed in with Sign in, Signing in…, or Couldn't check with Try again. While
   Claude is signed out, a banner offers Sign in to Claude. A question that failed because Claude is
   signed out shows that block in the chat instead of the banner, and offers Ask again once Claude
-  is ready. The window checks again when it regains focus, and after a sign-in ends well. It shows
+  is ready. The banner's buttons go under its words when the chat is too narrow for both, and an email
+  too long for the list ends in "…" and shows whole on hover.
+  The window checks again when it regains focus, and after a sign-in ends well. It shows
   "Signed in to Claude. Fathom is ready to answer." only once that check says ready. Nothing shows
   when Claude is not the one answering, as in a development run with the stand-in.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **Two sidebars, each with an edge to drag.** The class list is on the left, first 264px wide, from
+  220 to 360px. On the right, a source, a file or a Map topic opens in one sidebar as high as the
+  window, first 360px wide, from 300 to 520px. All three share that width. The arrow keys move the
+  edges too. Dragging changes two widths in the page's style and draws nothing else, so a long chat
+  keeps up, and a redraw in the middle writes the same widths. Letting go saves them (see
+  [bridge](bridge.md)), and the page asks for them before it first draws, so it never jumps from one
+  width to another.
+  (`desktop/renderer/frame.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **Close and Esc shut the right sidebar.** Esc does not while the cursor is in a field you type in,
+  other than Review's answer box, or while Search or a menu is open. The cursor goes back to what
+  opened it, also when it was on the sidebar's edge, which goes too. Shutting a source opened from
+  the Map brings its topic back. A topic that was shut stays shut in that class until a topic, or Where
+  this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
+  is quit.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
+- **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
+  shortcut does not, except the one that shows and hides the class list, and with reduced motion nothing
+  slides. A sidebar that is shut stays in the page, out of reach, until its slide ends. Drawing never
+  moves an element beside it, because an edge that is taken out and put back loses the pointer that
+  drags it. (`desktop/renderer/mount.ts`)
+- **What moves the window goes by the order of the page.** Where an area that moves the window and one
+  that does not overlap, the later one decides, whatever is drawn on top. So the strip
+  along the top that moves the window comes first of all, each edge comes after the headers it lies
+  over, and the right sidebar's header, which comes after Search and the menus, stops moving the window
+  while one of those is open.
+  (`desktop/renderer/view.ts`, `desktop/renderer/style.css`)
+- **The page keeps 360px between the sidebars.** When the widths chosen do not fit, the class list
+  narrows first and then the right sidebar, and both come back once there is room. Below 880px not even
+  their smallest widths fit, so the class list, with the sign-in foot under it, steps aside while the
+  right sidebar is open. Closing that brings it back, and so does Show or hide sidebar, which shuts what
+  is open on the right. In a small window that is zoomed in, the class list alone can leave the page
+  less than 360px, and the chat narrows with it.
+  The list also comes back while a new class is named or a class or chat is renamed,
+  because the name field is in it, and the right sidebar steps aside until the field closes or the
+  class list is hidden. Opening a source, a file or a topic closes the field, and another tab closes
+  that of a new class. A name refused after that shows in a passing notice instead of beside the field.
+  A topic's row in a narrow Map drops its progress bar, then its pages, so its name can be read.
+  (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
+- **Every class has a shape and colour of its own.** They stand in front of its name in the class
+  list and in Move to, and above it on a new chat; its card on Home has the colour. Five shapes and
+  five colours make 25 pairs, so the first 25 classes all look different. A class takes the pair of
+  its place in the class list, which is in order of name, so making, renaming or deleting a class can
+  change the pair of others. `classNumber` alone says which number a class has. The shapes mean
+  nothing and are hidden from screen readers, which read the name. (`desktop/renderer/workspace.ts`,
+  `desktop/renderer/view.ts`)
+- **What is open lies on one panel that runs into the page.** Home, or the class you are in with its
+  chats, has the page's colour, and nothing else in the sidebar has. A class's panel is drawn behind
+  the list and tied to the class's place in it, so it moves as the list scrolls or folds, and a
+  scroll bar that takes room does not cut it off from the page. A class's name opens the class with
+  the chat last open there. The name of the class you are in goes to its new chat page, or to the
+  question on its way there. A double click on a class or a chat counts as one click, because the
+  first click changes what lies under the second. Only the arrow after the name folds: it never
+  changes the page, a class without chats has none, and in a folded class the open chat stays in the
+  list. A row with an arrow always keeps room for its buttons, so the arrow does not move when the
+  pointer comes to it. A new chat gets its row with its first question.
+  (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`,
+  `desktop/renderer/style.css`)
+- **On some buttons the second press of a double click does nothing.** A chat, a class's name, the
+  four icons, New chat in the top bar, a chat's title and the button that hides the class list take
+  one press, so the cursor stays where that press put it, such as in the message box. On any button
+  the second press does nothing when the first was on a different one, so a double click on a class on
+  Home does not open a source on the page that came up. A button that stays in place, such as Next
+  page, counts every press. So do two that move or are drawn anew, which `data-repeats` marks: the ×
+  of a picked file, where the next file's × slides under the pointer, and Give me a hint, a new button
+  at each step. The browser says which presses belong together, by time and place, so quick clicks on
+  two buttons both count. A press more than two seconds after the last one the page saw always counts
+  as a first one, because a click that only brings the window to the front does not reach the page.
+  (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
+- **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
+  sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
+  the name field, and a class that its new name has moved. A hidden list that comes back shows the
+  row of the open chat, or of its class. A row already in sight stays where it is, so what is pressed
+  in the list does not move under the pointer. Deleting or moving a chat, an answer that comes in,
+  another page of the same class, and choosing in Search what is already open do not scroll the
+  list. A question that comes back when Fathom starts opens its chat before the chats are listed, so
+  that chat's row can be out of sight. (`desktop/renderer/mount.ts`)
 - **Only the window's own files are served.** The app's own list of served files decides what the
   page can load, and a test pins that every module loaded at run time is on it.
   (`desktop/main-page.ts`, `desktop/served-paths.test.ts`)
@@ -74,11 +294,14 @@ it needs and draws what comes back.
 - `desktop/renderer/index.html`: the page and its policy.
 - `desktop/renderer/page.ts`: starts the page and wires the bridge's events.
 - `desktop/renderer/mount.ts`: patches the page in place, so only what changed on screen is touched.
-- `desktop/renderer/view.ts`: draws the answer and the stages.
-- `desktop/renderer/workspace.ts`: the class and file layout.
+- `desktop/renderer/view.ts`: draws every screen from the window's state.
+- `desktop/renderer/workspace.ts`: the window's state, and how each message changes it.
+- `desktop/renderer/frame.ts`: the sidebars' first widths and their limits.
 - `desktop/renderer/perform.ts`: the calls the screen makes (ask, guide, voice).
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
-- `desktop/renderer/review.ts`: the review questions screen.
+- `desktop/renderer/prose.ts` splits answers into paragraphs, code and lists. It also divides
+  plain page text into the numbered lines the file and source readers share, keeping citation marks.
+- `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions.
 - `desktop/renderer/palette.ts`: the command palette's search ranking, which orders its entries by
   how well they match what the person types.
@@ -88,12 +311,16 @@ it needs and draws what comes back.
 - `desktop/renderer/fixtures/study.ts`: sample data for tests.
 - Tests: `desktop/renderer/mount.test.ts`, `desktop/renderer/pacing.test.ts`,
   `desktop/renderer/palette.test.ts`, `desktop/renderer/perform.test.ts`,
-  `desktop/renderer/review.test.ts`, `desktop/renderer/suggest.test.ts`,
-  `desktop/renderer/workspace.test.ts`.
+  `desktop/renderer/prose.test.ts`, `desktop/renderer/review.test.ts`,
+  `desktop/renderer/suggest.test.ts`, `desktop/renderer/workspace.test.ts`.
 - Browser checks: `checks/window-redraw.test.ts` drives the window in Google Chrome, hidden, with
   a stand-in bridge (`checks/window-browser/`). Each Chrome is tied to the test process that
   started it and quits when that process ends, even when it is killed. A small helper started
   beside each window (`checks/window-browser/profile-remover.ts`) removes that Chrome's profile
   folder from the temp folder once the test process is gone and Chrome has quit, so a run killed
   partway leaves no profile behind; it never stops Chrome's main process itself.
-  `checks/window-browser.test.ts` checks both. They skip without Chrome; CI fails instead.
+  `checks/window-browser.test.ts` checks both. Chrome starts with
+  `--disable-backgrounding-occluded-windows`, so its page stays visible, and keeps answering, when
+  the Mac's display turns off mid-run. A check can start its Chrome with scroll bars always shown or
+  shown only while scrolling, as on a Mac with or without a mouse, whatever the Mac running it is
+  set to. The browser checks skip without Chrome; CI fails instead.

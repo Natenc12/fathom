@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TutorBridge } from "./contract.ts";
 import { performOne } from "./perform.ts";
-import { stillWorkingAfter, type Timers } from "./pacing.ts";
+import { stillWorkingAfter, unfinished, type Timers } from "./pacing.ts";
 import type { Message, Request } from "./workspace.ts";
 
 interface Seen {
@@ -28,6 +28,8 @@ function standIn(seen: Seen[]): TutorBridge {
 		openInPreview: answer("openInPreview"),
 		look: answer("look"),
 		setLook: answer("setLook"),
+		frame: answer("frame"),
+		setFrame: answer("setFrame"),
 		listClasses: answer("listClasses"),
 		addClass: answer("addClass"),
 		chooseFiles: (...args: unknown[]) => {
@@ -39,6 +41,8 @@ function standIn(seen: Seen[]): TutorBridge {
 		onAskStage: () => undefined,
 		listConversations: answer("listConversations"),
 		ask: answer("ask"),
+		keepQuestion: answer("keepQuestion"),
+		keptQuestion: answer("keptQuestion"),
 		checkAnswer: answer("checkAnswer"),
 		guide: answer("guide"),
 		showConversation: answer("showConversation"),
@@ -100,8 +104,24 @@ test("map (review): a thumbnails request reaches the bridge with its file and pa
 	assert.deepEqual(messages, [{ kind: "thumbed", view: trouble("thumbnails") }]);
 });
 
-test("worked example (review): Check sends the saved position to the bridge and the verdict comes back for the reply's index on screen", async () => {
-	const { seen, messages } = await perform({ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, at: 1, answer: "0.2 million" });
+test("source reader: a failure returns with the class and passage that asked for it", async () => {
+	const { seen, messages } = await perform({ call: "openSource", className: "Hydrology", passageId: "p1" });
+	assert.deepEqual(seen, [{ method: "openSource", args: ["Hydrology", "p1"] }]);
+	assert.deepEqual(messages, [{ kind: "source", view: { ...trouble("openSource"), className: "Hydrology", passageId: "p1" } }]);
+});
+
+test("source reader: Next page and Open in Preview reach the bridge with the open passage and page, and each reply comes back for that passage", async () => {
+	const at = { className: "Hydrology", passageId: "p1", page: 4 };
+	const drawn = await perform({ call: "drawPage", ...at });
+	assert.deepEqual(drawn.seen, [{ method: "pagePicture", args: ["Hydrology", "p1", 4] }]);
+	assert.deepEqual(drawn.messages, [{ kind: "drew", ...at, view: trouble("pagePicture") }]);
+	const opened = await perform({ call: "openInPreview", ...at });
+	assert.deepEqual(opened.seen, [{ method: "openInPreview", args: ["Hydrology", "p1", 4] }]);
+	assert.deepEqual(opened.messages, [{ kind: "previewed", ...at, view: trouble("openInPreview") }]);
+});
+
+test("worked example (review): Check sends the one-based saved position to the bridge and returns its zero-based saved index", async () => {
+	const { seen, messages } = await perform({ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" });
 	assert.deepEqual(seen, [{ method: "checkAnswer", args: ["Hydrology", 4, 2, "0.2 million"] }]);
 	assert.deepEqual(messages, [{ kind: "checked", className: "Hydrology", conversation: 4, reply: 1, view: trouble("checkAnswer") }]);
 });
@@ -128,6 +148,14 @@ test("asking about picked files (AS-11): a Guide me step passes the file IDs to 
 	assert.deepEqual(seen[0]?.args, ["Hydrology", "Why?", "next", [], ["d-1c0a"]]);
 });
 
+test("Guide me inside a chat: the chat's number reaches the bridge after the picked files, whether or not any are picked", async () => {
+	const guide: Request = { call: "guide", className: "Hydrology", question: "How is it measured?", move: "next", turns: [], conversation: 4 };
+	const { seen } = await perform(guide);
+	assert.deepEqual(seen[0]?.args, ["Hydrology", "How is it measured?", "next", [], undefined, 4]);
+	const picked = await perform({ ...guide, files: ["d-1c0a"] });
+	assert.deepEqual(picked.seen[0]?.args, ["Hydrology", "How is it measured?", "next", [], ["d-1c0a"], 4]);
+});
+
 test("map (review): every request the window can make is answered by exactly one bridge method and one reply, so none is dropped", async () => {
 	const requests: Request[] = [
 		{ call: "listClasses" },
@@ -136,7 +164,7 @@ test("map (review): every request the window can make is answered by exactly one
 		{ call: "chooseFiles" },
 		{ call: "importFiles", className: "Hydrology", paths: ["/scratch/a.pdf"], batch: 1 },
 		{ call: "ask", className: "Hydrology", question: "Why?", conversation: null },
-		{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, at: 1, answer: "0.2 million" },
+		{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
 		{ call: "openSource", className: "Hydrology", passageId: "p1" },
 		{ call: "peekSource", className: "Hydrology", passageId: "p1" },
 		{ call: "courseMap", className: "Hydrology", ticket: 1 },
@@ -200,11 +228,63 @@ test("sign-in to Claude (issue #418's plan): a sign-in the bridge refuses ends a
 	assert.deepEqual(messages, [{ kind: "signInEnded", end: "not-finished" }]);
 });
 
+test("a question that has no answer yet reaches the bridge with nothing coming back, and the one kept from last time comes back as the kept question", async () => {
+	const question = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] } as const;
+	const kept = await perform({ call: "keepQuestion", question: { ...question, files: [] } });
+	assert.deepEqual(kept, { seen: [{ method: "keepQuestion", args: [question] }], messages: [] });
+	assert.deepEqual((await perform({ call: "keepQuestion", question: null })).seen, [{ method: "keepQuestion", args: [null] }]);
+	const messages: Message[] = [];
+	performOne({ call: "keptQuestion" }, (message) => messages.push(message), { ...standIn([]), keptQuestion: () => Promise.resolve({ ...question, files: [] }) }, clipboard, immediate);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(messages, [{ kind: "kept", question }]);
+});
+
+test("failures when saving, clearing or restoring a pending question reach the window without the file path", async () => {
+	const failed = () => Promise.reject(new Error("EIO: /private/folder/question.json"));
+	const tutor: TutorBridge = { ...standIn([]), keepQuestion: failed, keptQuestion: failed };
+	const messages: Message[] = [];
+	const send = (request: Request): void => {
+		performOne(request, (message) => messages.push(message), tutor, clipboard, immediate);
+	};
+	send({ call: "keepQuestion", question: { className: "Hydrology", conversation: null, question: "Why?", mode: "answer", files: [] } });
+	send({ call: "keepQuestion", question: null });
+	send({ call: "keptQuestion" });
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(messages, [
+		{ kind: "questionProblem", action: "save" },
+		{ kind: "questionProblem", action: "clear" },
+		{ kind: "questionProblem", action: "restore" },
+	]);
+});
+
+test("the sidebars' widths reach the bridge once one is let go, with nothing coming back", async () => {
+	const frame = { sidebar: 300, panel: 420 };
+	assert.deepEqual(await perform({ call: "setFrame", frame }), { seen: [{ method: "setFrame", args: [frame] }], messages: [] });
+});
+
 test("guide me (brief): a guide request reaches the bridge with its move and earlier steps, and its reply comes back as a guided step", async () => {
 	const turns = [{ hint: "Look at page 3 [1].", question: "Which source?", said: null }];
 	const { seen, messages } = await perform({ call: "guide", className: "Hydrology", question: "What is base flow?", move: "hint", turns });
 	assert.deepEqual(seen, [{ method: "guide", args: ["Hydrology", "What is base flow?", "hint", turns] }]);
 	assert.deepEqual(messages, [{ kind: "guided", view: trouble("guide") }]);
+});
+
+test("a question or Guide me step the app refuses (goal: one refused call must not keep the window waiting, which stops asking in every class): each comes back as a problem in the plain unfinished wording", async () => {
+	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:ask'"));
+	const refusing: TutorBridge = { ...standIn([]), ask: refuse, guide: refuse };
+	const requests: Request[] = [
+		{ call: "ask", className: "Hydrology", question: "Why?", conversation: null },
+		{ call: "guide", className: "Hydrology", question: "Why?", move: "next", turns: [] },
+	];
+	const messages: Message[] = [];
+	for (const request of requests) {
+		performOne(request, (message) => messages.push(message), refusing, clipboard, immediate);
+		await new Promise((resolve) => setImmediate(resolve));
+	}
+	assert.deepEqual(messages, [
+		{ kind: "asked", view: trouble(unfinished) },
+		{ kind: "guided", view: trouble(unfinished) },
+	]);
 });
 
 test("Quiz me on a map topic (goal): the topic's file and pages reach the bridge with Review's start and next-question calls, and a whole-class Review sends none", async () => {

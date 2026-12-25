@@ -13,8 +13,8 @@ Claude answers for the eval.
 
 - The Grounder, the study guide, the worked examples and the review code all call `generate`. None
   of them knows which implementation answered.
-- The Terminal command chooses the implementation from the provider setting, and an unset setting
-  means Claude.
+- The Terminal command and the helper choose the implementation from the provider setting, and an
+  unset setting means Claude, except in a git worktree.
 - The eval plays back recorded replies, and the recorder that saves replies is run only by the
   owner.
 - The helper's status reply says whether Claude is signed in on this Mac, and the window starts
@@ -42,17 +42,27 @@ Claude answers for the eval.
   and its exit code is the module's: 0 means signed in. The module stays the program's parent
   and ends it when its own input closes, because the window holds that input open and never
   writes to it: if the window goes away, even in a crash, the sign-in ends too.
+- **Prompts go out as written.** Claude Code adds the contents of any file named by an `@path` in a
+  prompt, even with every tool off. The link turns that off for every call, so a path in a course
+  page or a question cannot pull a file off the Mac into the request. It also stops lines Claude Code
+  adds for some words, such as "ultrathink". The option is left out of the request that recorded
+  replies are matched on, because every recorded prompt is sent the same either way.
 - **Time limit and failure kinds.** A request has a two-minute limit. Rate limits, server errors and
   overload are transient and retried by the Grounder; a sign-in failure is an error at once, never a
-  refusal, and the helper marks it with its own kind so the window can offer to sign in. A provider's batch and token limits belong inside this layer, not in the pipeline above it.
+  refusal, and the helper marks it with its own kind so the window can offer to sign in. The Claude
+  program keeps trying by itself and reports each failed try. Four in a row with no reply from any
+  server end the request with an error about the connection, which is not retried, so asking offline
+  does not wait out the limit. If the limit passes and the last failed try found Claude busy, the
+  error says that instead. A provider's batch and token limits belong inside this layer, not in the
+  pipeline above it.
 - **The stand-in is for tests and the free path.** It answers by quoting sentences from the top
   passages that share words with the question. It does not understand them. Tests use it by default.
 - **Recorded replies are the owner's.** The eval replays recorded Claude answers. Only the owner
   re-records them, on the owner's login.
 - **Which model answers.** An unset provider setting means Claude, except in a git worktree, where
-  a run stops unless the setting names Claude. Tests marked live do call Claude on the owner's login,
-  so the gate runs pytest with `-m "not live"`. Tests of the provider choice go through the choice,
-  not through a live answer.
+  anything that needs Claude or the stand-in is refused until the setting names one of them. Tests
+  marked live do call Claude on the owner's login, so the gate runs pytest with `-m "not live"`.
+  Tests of the provider choice go through the choice, not through a live answer.
 
 ## Code files
 

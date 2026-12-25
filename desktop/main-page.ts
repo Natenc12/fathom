@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
+import { isKeptQuestion, type Keeping } from "./kept-question.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ClaudeSignIn } from "./main-sign-in.ts";
 import {
 	channels,
 	type AskStage,
+	type Frame,
 	type GuideMove,
 	type GuideTurn,
 	type ImportProgress,
@@ -13,6 +15,7 @@ import {
 	type LookView,
 	type ReviewScope,
 } from "./preload-bridge.ts";
+import { fits } from "./renderer/frame.ts";
 
 const desktopFolder = import.meta.dirname;
 
@@ -30,8 +33,10 @@ const pageFiles: Record<string, { file: string; type: string; typescript: boolea
 	"/perform.ts": { file: "renderer/perform.ts", type: "text/javascript", typescript: true },
 	"/review.ts": { file: "renderer/review.ts", type: "text/javascript", typescript: true },
 	"/pacing.ts": { file: "renderer/pacing.ts", type: "text/javascript", typescript: true },
+	"/prose.ts": { file: "renderer/prose.ts", type: "text/javascript", typescript: true },
 	"/palette.ts": { file: "renderer/palette.ts", type: "text/javascript", typescript: true },
 	"/suggest.ts": { file: "renderer/suggest.ts", type: "text/javascript", typescript: true },
+	"/frame.ts": { file: "renderer/frame.ts", type: "text/javascript", typescript: true },
 	"/style.css": { file: "renderer/style.css", type: "text/css", typescript: false },
 };
 
@@ -67,45 +72,25 @@ export interface PageEvent {
 
 export type PageCall = (event: PageEvent, ...args: unknown[]) => Promise<unknown>;
 
-type Library = Pick<
-	LibraryCalls,
-	| "listClasses"
-	| "addClass"
-	| "importFiles"
-	| "stopImport"
-	| "renameClass"
-	| "deleteClass"
-	| "deleteFile"
-	| "renameFile"
-	| "readPage"
-	| "renameConversation"
-	| "deleteConversation"
-	| "moveConversation"
-	| "listConversations"
-	| "ask"
-	| "checkAnswer"
-	| "guide"
-	| "showConversation"
-	| "openSource"
-	| "pagePicture"
-	| "openInPreview"
-	| "courseMap"
-	| "thumbnails"
-	| "status"
-	| "reviewOverview"
-	| "startReview"
-	| "moreReview"
-	| "checkReview"
-	| "addReview"
->;
+type Library = Omit<LibraryCalls, "fillPictures" | "showLibrary">;
 
 export interface Appearance {
 	look: () => LookView;
 	set: (choice: LookChoice) => LookView;
+	frame: () => Frame;
+	setFrame: (frame: Frame) => void;
 }
 
 function isLookChoice(value: unknown): value is LookChoice {
 	return value === "light" || value === "dark" || value === "system";
+}
+
+function isFrame(value: unknown): value is Frame {
+	if (typeof value !== "object" || value === null) {
+		return false;
+	}
+	const { sidebar, panel, sidebarHidden } = value as Record<string, unknown>;
+	return fits("sidebar", sidebar) && fits("panel", panel) && (sidebarHidden === undefined || typeof sidebarHidden === "boolean");
 }
 
 function fromOurPage(event: PageEvent): boolean {
@@ -164,6 +149,14 @@ function refused(reason: string): Promise<never> {
 	return Promise.reject(new Error(reason));
 }
 
+async function savedQuestion<T>(operation: () => T | Promise<T>): Promise<T> {
+	try {
+		return await operation();
+	} catch {
+		return refused("Fathom couldn’t access the saved question.");
+	}
+}
+
 function guarded(call: PageCall): PageCall {
 	return (event, ...args) => (fromOurPage(event) ? call(event, ...args) : refused(notOurPage));
 }
@@ -177,7 +170,7 @@ export interface Voice {
 
 export type SignIn = Pick<ClaudeSignIn, "start" | "again" | "cancel">;
 
-export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance, voice: Voice, signIn: SignIn): Record<string, PageCall> {
+export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance, voice: Voice, signIn: SignIn, questions: Keeping): Record<string, PageCall> {
 	const calls: Record<string, PageCall> = {
 		[channels.listClasses]: () => library.listClasses(),
 		[channels.addClass]: (_event, name) =>
@@ -243,12 +236,26 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						files,
 					)
 				: refused("A question needs a class name, the question, a conversation number or null, and optionally the mode example or practice and a list of file IDs."),
+		[channels.keepQuestion]: (_event, question) => {
+			if (question !== null && !isKeptQuestion(question)) {
+				return refused("Keeping a question needs its class, its chat or null, its words, its mode and its files, or null for none.");
+			}
+			return savedQuestion(() => {
+				questions.keep(question);
+			});
+		},
+		[channels.keptQuestion]: () => savedQuestion(() => questions.unanswered(library)),
 		[channels.checkAnswer]: (_event, className, conversation, reply, answer) =>
 			isText(className) && isConversation(conversation) && isConversation(reply) && isText(answer)
 				? library.checkAnswer(className, conversation, reply, answer)
 				: refused("Checking an answer needs a class name, a conversation, a reply number and the answer as text."),
-		[channels.guide]: (event, className, question, move, turns, files) =>
-			isText(className) && isText(question) && isGuideMove(move) && isGuideTurns(turns) && (files === undefined || isTextList(files))
+		[channels.guide]: (event, className, question, move, turns, files, conversation) =>
+			isText(className) &&
+			isText(question) &&
+			isGuideMove(move) &&
+			isGuideTurns(turns) &&
+			(files === undefined || files === null || isTextList(files)) &&
+			(conversation === undefined || isConversation(conversation))
 				? library.guide(
 						className,
 						question,
@@ -259,9 +266,10 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 								event.sender.send(channels.askStage, stage);
 							}
 						},
-						files,
+						files ?? undefined,
+						conversation,
 					)
-				: refused("Guide me needs a class name, the question, a move, the earlier steps and optionally a list of file IDs."),
+				: refused("Guide me needs a class name, the question, a move, the earlier steps and optionally a list of file IDs and a conversation number."),
 		[channels.showConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)
 				? library.showConversation(className, conversation)
@@ -270,14 +278,14 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isText(passageId)
 				? library.openSource(className, passageId)
 				: refused("Opening a source needs a class name and a passage ID."),
-		[channels.pagePicture]: (_event, className, file, page) =>
-			isText(className) && isText(file) && isPageNumber(page)
-				? library.pagePicture(className, file, page)
-				: refused("Showing a page picture needs a class name, a file name and a page number."),
-		[channels.openInPreview]: (_event, className, file, page) =>
-			isText(className) && isText(file) && isPageNumber(page)
-				? library.openInPreview(className, file, page)
-				: refused("Opening in Preview needs a class name, a file name and a page number."),
+		[channels.pagePicture]: (_event, className, passageId, page) =>
+			isText(className) && isText(passageId) && isPageNumber(page)
+				? library.pagePicture(className, passageId, page)
+				: refused("Showing a page picture needs a class name, a passage ID and a page number."),
+		[channels.openInPreview]: (_event, className, passageId, page) =>
+			isText(className) && isText(passageId) && isPageNumber(page)
+				? library.openInPreview(className, passageId, page)
+				: refused("Opening in Preview needs a class name, a passage ID and a page number."),
 		[channels.courseMap]: (_event, className) =>
 			isText(className) ? library.courseMap(className) : refused("Showing the course map needs a class name."),
 		[channels.thumbnails]: (_event, className, file, pages) =>
@@ -308,6 +316,14 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 		[channels.look]: () => Promise.resolve(appearance.look()),
 		[channels.setLook]: (_event, choice) =>
 			isLookChoice(choice) ? Promise.resolve(appearance.set(choice)) : refused("The look needs light, dark or system."),
+		[channels.frame]: () => Promise.resolve(appearance.frame()),
+		[channels.setFrame]: (_event, frame) => {
+			if (!isFrame(frame)) {
+				return refused("Saving the sidebars needs a width for each, inside its limits, and whether the class list is hidden as true or false.");
+			}
+			appearance.setFrame(frame);
+			return Promise.resolve();
+		},
 		[channels.startListening]: () => voice.start(),
 		[channels.stopListening]: () => voice.stop(),
 	};

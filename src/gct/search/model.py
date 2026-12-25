@@ -6,6 +6,7 @@ import sys
 import tempfile
 import urllib.request
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
@@ -14,7 +15,9 @@ import numpy as np
 import numpy.typing as npt
 from tokenizers import Tokenizer
 
+from gct.app_folder import app_folder
 from gct.sandbox import library_refusal, sandbox
+from gct.text_forms import comparable
 
 if TYPE_CHECKING:
     import onnxruntime
@@ -100,13 +103,9 @@ def default_root() -> Path:
             f"{where / '.work'}, for example {where / '.work' / 'models'}."
         )
     if sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
-        if (
-            not (base / "Fathom" / "models").exists()
-            and (base / "Grounded Class Tutor" / "models").exists()
-        ):
-            return base / "Grounded Class Tutor" / "models"
-        return base / "Fathom" / "models"
+        models = app_folder() / "models"
+        earlier = app_folder().with_name("Grounded Class Tutor") / "models"
+        return earlier if earlier.exists() and not models.exists() else models
     cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
     return Path(cache) / "fathom" / "models"
 
@@ -137,6 +136,8 @@ def _read_checked(pinned: PinnedFile, folder: Path) -> bytes:
             f"The search model is not at {folder}. Fetch it with "
             "`uv run python -m gct.search.model`."
         ) from None
+    except OSError as exc:
+        raise ModelCheckError(f"{path} could not be read: {exc}") from exc
     _check(pinned, data, str(path))
     return data
 
@@ -213,7 +214,11 @@ def quietly[T](action: Callable[[], T]) -> T:
 def _start_session(model: bytes) -> onnxruntime.InferenceSession:
     import onnxruntime
 
-    return onnxruntime.InferenceSession(model, providers=["CPUExecutionProvider"])
+    options = onnxruntime.SessionOptions()
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    return onnxruntime.InferenceSession(
+        model, sess_options=options, providers=["CPUExecutionProvider"]
+    )
 
 
 class Embedder:
@@ -230,15 +235,21 @@ class Embedder:
         if isinstance(texts, str):
             raise TypeError("Pass a list of texts, not one string.")
         result = np.zeros((len(texts), DIMENSIONS), dtype=np.float32)
-        for row, text in enumerate(texts):
-            try:
-                result[row] = self._embed_one(text)
-            except Exception as exc:
-                raise ModelRunError(f"The search model did not run: {exc}") from exc
+        at_once = min(len(texts), os.process_cpu_count() or 1)
+        try:
+            if at_once <= 1:
+                for row, text in enumerate(texts):
+                    result[row] = self._embed_one(text)
+            else:
+                with ThreadPoolExecutor(max_workers=at_once) as pool:
+                    for row, vector in enumerate(pool.map(self._embed_one, texts)):
+                        result[row] = vector
+        except Exception as exc:
+            raise ModelRunError(f"The search model did not run: {exc}") from exc
         return result
 
     def _embed_one(self, text: str) -> npt.NDArray[np.float32]:
-        encoding = self._tokenizer.encode(text)
+        encoding = self._tokenizer.encode(comparable(text))
         (tokens,) = self._session.run(
             ["last_hidden_state"],
             {

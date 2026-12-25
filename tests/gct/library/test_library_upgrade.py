@@ -440,6 +440,41 @@ def test_the_tutor_command_says_the_library_was_upgraded_and_where_the_copy_is(
     assert "Hydrology" in out.getvalue()
 
 
+def test_the_tutor_command_promises_no_deleting_for_a_library_the_person_names(
+    old_library: Path, future, monkeypatch
+):
+    monkeypatch.setenv(cli.LIBRARY_ENV, str(old_library))
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    out = io.StringIO()
+
+    assert cli.main(["list"], generator=_never, out=out) == 0
+
+    assert "you can delete it." in out.getvalue()
+    assert "deletes it" not in out.getvalue()
+
+
+def test_the_tutor_command_says_the_app_deletes_the_usual_librarys_copy_by_itself(
+    old_library: Path, future, monkeypatch, tmp_path_factory
+):
+    home = tmp_path_factory.mktemp("someone")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv(cli.LIBRARY_ENV, raising=False)
+    usual = home / "Library" / "Application Support" / "Fathom" / "tutor.sqlite3"
+    shutil.copyfile(old_library, home / "tutor.sqlite3")
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    out = io.StringIO()
+
+    assert cli.main(["list"], generator=_never, out=out) == 0
+
+    copy = usual.with_name(f"tutor.before-upgrade-to-v{TODAY + 1}.sqlite3")
+    assert out.getvalue().splitlines()[1:3] == [
+        "Your library was upgraded to work with this version of the tutor. A copy from before "
+        f"the upgrade is at {copy}; you can delete it.",
+        "If you leave the copy, the Fathom app deletes it once it is two weeks old.",
+    ]
+    assert copy.exists()
+
+
 def test_the_tutor_command_says_a_failed_upgrade_left_the_library_unchanged(
     old_library: Path, future
 ):

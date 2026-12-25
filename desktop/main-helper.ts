@@ -1,9 +1,10 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import type { OpenDialogOptions } from "electron";
+import { endGroup } from "./main-process-group.ts";
 import type {
 	AddClassView,
 	AnswerState,
@@ -69,8 +70,9 @@ export const unfinished =
 
 export const claudeSignedOut = "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.";
 
-const graceBeforeTerm = 3000;
-const graceBeforeKill = 2000;
+export const noLibraryYet = "There is no library yet. Fathom makes one when you make your first class.";
+
+const usualGraces = { forPacking: 60_000, beforeTerm: 3000, beforeKill: 2000 };
 
 interface Reply {
 	ok: boolean;
@@ -114,7 +116,7 @@ function parsedLine(line: string): Line | undefined {
 	};
 }
 
-const answerStates: readonly unknown[] = ["GROUNDED", "PARTIAL", "REFUSAL", "INTEGRITY_FLAGGED"];
+const answerStates: readonly unknown[] = ["GROUNDED", "PARTIAL", "REFUSAL", "INTEGRITY_FLAGGED", "MADE_UP"];
 
 function isText(value: unknown): value is string {
 	return typeof value === "string";
@@ -238,6 +240,11 @@ function exampleBody(found: unknown): ExampleBody | null | undefined {
 	return { kind, problem, steps, answer };
 }
 
+function plainBracketsIn(found: Record<string, unknown>): { plainBrackets?: number[] } | undefined {
+	const listed = found["plain_brackets"] === undefined ? [] : shownList(found["plain_brackets"], (each) => (isWholeNumber(each) ? each : undefined));
+	return listed === undefined ? undefined : listed.length === 0 ? {} : { plainBrackets: listed };
+}
+
 function savedReply(found: unknown): SavedReply | undefined {
 	if (!isRecord(found)) {
 		return undefined;
@@ -251,6 +258,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		nothing_matched: nothingMatched,
 		answer,
 	} = found;
+	const plainBrackets = plainBracketsIn(found);
 	const citations = shownList(found["citations"], citation);
 	const gaps = texts(found["gaps"]);
 	const uncheckedBecause = texts(found["unchecked_because"]);
@@ -265,6 +273,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		!isText(heading) ||
 		typeof nothingMatched !== "boolean" ||
 		!isText(answer) ||
+		plainBrackets === undefined ||
 		citations === undefined ||
 		gaps === undefined ||
 		uncheckedBecause === undefined ||
@@ -280,6 +289,7 @@ function savedReply(found: unknown): SavedReply | undefined {
 		heading,
 		nothingMatched,
 		answer,
+		...plainBrackets,
 		citations,
 		gaps,
 		uncheckedBecause,
@@ -290,7 +300,8 @@ function savedReply(found: unknown): SavedReply | undefined {
 
 export function isNewUserWithNoLibrary(): boolean {
 	const chosen = process.env["GCT_LIBRARY"]?.trim() ?? "";
-	return chosen === "" && !existsSync(path.join(homedir(), "tutor.sqlite3"));
+	const usualPlaces = [path.join(homedir(), "tutor.sqlite3"), path.join(homedir(), "Library/Application Support/Fathom/tutor.sqlite3")];
+	return chosen === "" && usualPlaces.every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
 }
 
 export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUserWithNoLibrary): ClassesView {
@@ -391,36 +402,44 @@ function conversationsView(outcome: Outcome): ConversationsView {
 		: failed(outcome);
 }
 
+function understoodIn(found: Record<string, unknown>): { understoodAs?: string } | undefined {
+	const understoodAs = found["understood_as"] ?? null;
+	return isTextOrNull(understoodAs) ? (understoodAs === null ? {} : { understoodAs }) : undefined;
+}
+
 function guideView(outcome: Outcome): GuideView {
-	if ("stopped" in outcome || !outcome.reply.ok || !isRecord(outcome.reply.result)) {
+	const result = answered(outcome);
+	if (result === undefined) {
 		return failed(outcome);
 	}
-	const result = outcome.reply.result;
 	const { class: className, notice, shown } = result;
-	if (!isText(className) || !isTextOrNull(notice)) {
+	const understood = understoodIn(result);
+	if (!isText(className) || !isTextOrNull(notice) || understood === undefined) {
 		return failed(outcome);
 	}
 	if (shown === "refusal") {
 		const gaps = texts(result["gaps"]);
-		return gaps === undefined ? failed(outcome) : { shown, className, notice, gaps };
+		return gaps === undefined ? failed(outcome) : { shown, className, notice, ...understood, gaps };
 	}
 	if (shown === "unchecked") {
 		const reasons = texts(result["unchecked_because"]);
-		return reasons === undefined ? failed(outcome) : { shown, className, notice, reasons };
+		return reasons === undefined ? failed(outcome) : { shown, className, notice, ...understood, reasons };
 	}
 	const { hint, question } = result;
 	const citations = shownList(result["citations"], citation);
 	const choices = texts(result["choices"]);
+	const plainBrackets = plainBracketsIn(result);
 	if (
 		shown !== "hint" ||
 		!isText(hint) ||
 		!isText(question) ||
 		citations === undefined ||
-		choices === undefined
+		choices === undefined ||
+		plainBrackets === undefined
 	) {
 		return failed(outcome);
 	}
-	return { shown, className, notice, hint, citations, question, choices };
+	return { shown, className, notice, ...understood, hint, citations, question, choices, ...plainBrackets };
 }
 
 function askView(outcome: Outcome): AskView {
@@ -486,10 +505,10 @@ function sourcePicture(found: unknown): SourcePicture | null {
 	if (!isRecord(found) || found["mime"] !== "image/webp") {
 		return null;
 	}
-	const { data, width, height, marks } = found;
+	const { data, width, height, marks, earlier } = found;
 	const shown = shownList(marks, pictureMark);
 	return isText(data) && BASE64.test(data) && isWholeNumber(width) && isWholeNumber(height) && shown !== undefined
-		? { src: `data:image/webp;base64,${data}`, width, height, marks: shown }
+		? { src: `data:image/webp;base64,${data}`, width, height, marks: shown, ...(earlier === true ? { earlier } : {}) }
 		: null;
 }
 
@@ -623,12 +642,12 @@ function reviewClass(found: unknown): ReviewClass | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { name, due, minutes, daily } = found;
+	const { name, due, minutes, total, total_minutes: totalMinutes, daily } = found;
 	const week = shownList(found["week"], reviewDay);
 	const topics = shownList(found["topics"], reviewTopic);
 	const next = reviewNext(found["next"]);
-	return isText(name) && isWholeNumber(due) && isWholeNumber(minutes) && isWholeNumber(daily) && week !== undefined && topics !== undefined && next !== undefined
-		? { name, due, minutes, daily, week, next, topics }
+	return isText(name) && isWholeNumber(due) && isWholeNumber(minutes) && isWholeNumber(total) && isWholeNumber(totalMinutes) && isWholeNumber(daily) && week !== undefined && topics !== undefined && next !== undefined
+		? { name, due, minutes, total, totalMinutes, daily, week, next, topics }
 		: undefined;
 }
 
@@ -636,9 +655,9 @@ function reviewCard(found: unknown): ReviewCard | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { id, question, file, unit, page_or_slide: pageOrSlide, passage_id: passageId } = found;
+	const { id, question, file, unit, page_or_slide: pageOrSlide, passage_id: passageId, part } = found;
 	return isWholeNumber(id) && isText(question) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isText(passageId)
-		? { id, question, file, unit, pageOrSlide, passageId }
+		? { id, question, file, unit, pageOrSlide, passageId, ...partOf(part) }
 		: undefined;
 }
 
@@ -678,7 +697,7 @@ function reviewResultView(outcome: Outcome): ReviewResultView {
 	if (result === undefined) {
 		return failed(outcome);
 	}
-	const { class: className, question, outcome: verdict, quote, file, unit, page_or_slide: pageOrSlide, passage_id: passageId, days } = result;
+	const { class: className, question, outcome: verdict, quote, file, unit, page_or_slide: pageOrSlide, passage_id: passageId, part, days } = result;
 	return isText(className) &&
 		isWholeNumber(question) &&
 		(verdict === "remembered" || verdict === "missed") &&
@@ -688,7 +707,7 @@ function reviewResultView(outcome: Outcome): ReviewResultView {
 		isWholeNumber(pageOrSlide) &&
 		isText(passageId) &&
 		isWholeNumber(days)
-		? { shown: "result", className, question, outcome: verdict, quote, file, unit, pageOrSlide, passageId, days }
+		? { shown: "result", className, question, outcome: verdict, quote, file, unit, pageOrSlide, passageId, ...partOf(part), days }
 		: failed(outcome);
 }
 
@@ -726,7 +745,7 @@ function importStep(progress: Progress): ImportStep | undefined {
 	}
 	const ended = typeof imported === "boolean" && isText(message);
 	if (step === "finished" && ended && isTextOrNull(length)) {
-		return { step, file, imported, message, length };
+		return { step, file, imported, message, length, ...(isText(progress["partly_read"]) ? { partlyRead: progress["partly_read"] } : {}) };
 	}
 	return undefined;
 }
@@ -741,10 +760,34 @@ export async function chosenFiles(show: (options: OpenDialogOptions) => Picked):
 	return chosen.canceled ? [] : chosen.filePaths;
 }
 
-const pauseForOthers = (): Promise<void> =>
-	new Promise((resolve) => {
-		setTimeout(resolve, 50);
+interface Quitting {
+	on: (event: "will-quit", listener: (event: { preventDefault: () => void }) => void) => unknown;
+	quit: () => void;
+}
+
+export function stopOnceWindowsClose(app: Quitting, stop: () => Promise<unknown>): void {
+	let stopped = false;
+	app.on("will-quit", (event) => {
+		if (stopped) {
+			return;
+		}
+		event.preventDefault();
+		void stop().then(() => {
+			stopped = true;
+			app.quit();
+		});
 	});
+}
+
+const pauseFor = (milliseconds: number): Promise<void> =>
+	new Promise((resolve) => {
+		setTimeout(resolve, milliseconds).unref();
+	});
+
+const pauseForOthers = (): Promise<void> => pauseFor(50);
+
+const waitBeforePacking = 5000;
+const answeredBesideTheRest = "status";
 
 export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
@@ -762,10 +805,23 @@ export class LibraryCalls {
 		if ("stopped" in outcome || !outcome.reply.ok) {
 			return { ...failed(outcome), claude: { state: "unknown" } };
 		}
-		const { result } = outcome.reply;
-		const problem = isRecord(result) ? result["search_problem"] : undefined;
-		const claude = claudeView(isRecord(result) ? result["claude"] : undefined);
-		return isText(problem) ? { shown: "problem", message: problem, claude } : { shown: "ready", claude };
+		const result = answered(outcome);
+		const problems = [result?.["search_problem"], result?.["second_library"]].filter(isText);
+		const claude = claudeView(result?.["claude"]);
+		return problems.length > 0 ? { shown: "problem", message: problems.join(" "), claude } : { shown: "ready", claude };
+	}
+
+	async showLibrary(show: (file: string) => void, tell: (message: string) => void): Promise<void> {
+		const outcome = await this.#helper.request({ op: "library-file" });
+		const result = answered(outcome);
+		const file = result?.["file"];
+		if (!isText(file)) {
+			tell(failed(outcome).message);
+		} else if (result?.["exists"] === true) {
+			show(file);
+		} else {
+			tell(this.#isNewUser() ? noLibraryYet : `There is no library at ${file}.`);
+		}
 	}
 
 	async listClasses(): Promise<ClassesView> {
@@ -815,11 +871,27 @@ export class LibraryCalls {
 	}
 
 	async deleteClass(className: string): Promise<DoneView> {
-		return doneView(await this.#helper.request({ op: "delete-class", class: className }));
+		return this.#deleted(await this.#helper.request({ op: "delete-class", class: className }));
 	}
 
 	async deleteFile(className: string, fileId: string): Promise<DoneView> {
-		return doneView(await this.#helper.request({ op: "delete-file", class: className, file: fileId }));
+		return this.#deleted(await this.#helper.request({ op: "delete-file", class: className, file: fileId }));
+	}
+
+	#deleted(outcome: Outcome): DoneView {
+		const view = doneView(outcome);
+		if (view.shown === "done") {
+			void this.#giveSpaceBack();
+		}
+		return view;
+	}
+
+	async #giveSpaceBack(): Promise<void> {
+		let result: Record<string, unknown> | undefined;
+		do {
+			await pauseFor(waitBeforePacking);
+			result = answered(await this.#helper.request({ op: "pack" }));
+		} while (result !== undefined && result["remaining"] !== 0);
 	}
 
 	async renameFile(className: string, fileId: string, name: string): Promise<RenamedView> {
@@ -867,7 +939,7 @@ export class LibraryCalls {
 
 	async checkAnswer(className: string, conversation: number, reply: number, answer: string): Promise<CheckView> {
 		const outcome = await this.#helper.request({ op: "check-answer", class: className, conversation, reply, answer });
-		const result = "reply" in outcome && outcome.reply.ok && isRecord(outcome.reply.result) ? outcome.reply.result : undefined;
+		const result = answered(outcome);
 		const verdict = result?.["verdict"];
 		const feedback = result?.["feedback"];
 		return (verdict === "correct" || verdict === "not yet") && isText(feedback) ? { shown: "checked", verdict, feedback } : failed(outcome);
@@ -880,10 +952,11 @@ export class LibraryCalls {
 		turns: GuideTurn[],
 		onStage: (stage: AskStage) => void = () => undefined,
 		files?: string[],
+		conversation?: number,
 	): Promise<GuideView> {
 		const turnsAsked = turns.map(({ hint, question: asked, said }) => ({ hint, question: asked, said }));
 		return guideView(
-			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }) }, (progress) => {
+			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }) }, (progress) => {
 				const stage = askStage(progress);
 				if (stage !== undefined) {
 					onStage(stage);
@@ -928,11 +1001,8 @@ export class LibraryCalls {
 
 	async fillPictures(pause: () => Promise<void> = pauseForOthers): Promise<void> {
 		for (;;) {
-			const outcome = await this.#helper.request({ op: "pictures" });
-			if ("stopped" in outcome || !outcome.reply.ok || !isRecord(outcome.reply.result)) {
-				return;
-			}
-			if (outcome.reply.result["remaining"] === 0) {
+			const result = answered(await this.#helper.request({ op: "pictures" }));
+			if (result === undefined || result["remaining"] === 0) {
 				return;
 			}
 			await pause();
@@ -943,12 +1013,12 @@ export class LibraryCalls {
 		return sourceView(await this.#helper.request({ op: "source", class: className, passage: passageId }));
 	}
 
-	async pagePicture(className: string, file: string, page: number): Promise<PictureView> {
-		return pictureView(await this.#helper.request({ op: "page-picture", class: className, file, page }));
+	async pagePicture(className: string, passageId: string, page: number): Promise<PictureView> {
+		return pictureView(await this.#helper.request({ op: "page-picture", class: className, passage: passageId, page }));
 	}
 
-	async openInPreview(className: string, file: string, page: number): Promise<DoneView> {
-		return doneView(await this.#helper.request({ op: "preview", class: className, file, page }));
+	async openInPreview(className: string, passageId: string, page: number): Promise<DoneView> {
+		return doneView(await this.#helper.request({ op: "preview", class: className, passage: passageId, page }));
 	}
 }
 
@@ -959,21 +1029,31 @@ export interface HelperCommand {
 	env: Readonly<Record<string, string | undefined>>;
 }
 
+interface Waiting {
+	op: unknown;
+	outcome: Promise<Outcome>;
+	settle: (outcome: Outcome) => void;
+}
+
 export class Helper {
 	readonly #child: ChildProcessWithoutNullStreams;
-	readonly #pending = new Map<number, (outcome: Outcome) => void>();
+	readonly #pending = new Map<number, Waiting>();
 	readonly #progress = new Map<number, (progress: Progress) => void>();
 	readonly #exited: Promise<void>;
+	readonly #graces: typeof usualGraces;
+	#groupEnded: Promise<void> | undefined;
 	#nextId = 1;
 	#answered = false;
 	#stopping = false;
 	#stoppedBecause: string | undefined;
 
-	constructor(how: HelperCommand, onStopped: (message: string) => void) {
+	constructor(how: HelperCommand, onStopped: (message: string) => void, graces = usualGraces) {
+		this.#graces = graces;
 		this.#child = spawn(how.command, how.args, {
 			cwd: how.cwd,
 			env: how.env,
 			stdio: ["pipe", "pipe", "pipe"],
+			detached: true,
 		});
 		this.#child.stderr.pipe(process.stderr);
 		this.#child.stdin.on("error", () => undefined);
@@ -987,11 +1067,12 @@ export class Helper {
 				}
 				const message = this.#answered ? stoppedWorking : couldNotStart;
 				this.#stoppedBecause = message;
-				for (const settle of this.#pending.values()) {
+				for (const { settle } of this.#pending.values()) {
 					settle({ stopped: message });
 				}
 				this.#pending.clear();
 				this.#progress.clear();
+				void this.#endHelperAndWhatItStarted();
 				if (!this.#stopping) {
 					onStopped(message);
 				}
@@ -1011,40 +1092,38 @@ export class Helper {
 			return Promise.resolve({ stopped: this.#stoppedBecause });
 		}
 		const id = this.#nextId++;
-		return new Promise((resolve) => {
-			this.#pending.set(id, resolve);
-			if (onProgress !== undefined) {
-				this.#progress.set(id, onProgress);
-			}
-			this.#child.stdin.write(`${JSON.stringify({ ...fields, id })}\n`);
-			onSent?.(id);
-		});
+		const { promise: outcome, resolve: settle } = Promise.withResolvers<Outcome>();
+		this.#pending.set(id, { op: fields["op"], outcome, settle });
+		if (onProgress !== undefined) {
+			this.#progress.set(id, onProgress);
+		}
+		this.#child.stdin.write(`${JSON.stringify({ ...fields, id })}\n`);
+		onSent?.(id);
+		return outcome;
 	}
 
 	async stop(): Promise<void> {
 		this.#stopping = true;
+		void this.request({ op: "quit" });
 		if (this.#stoppedBecause === undefined) {
 			this.#child.stdin.end();
-			if (!(await this.#exitsWithin(graceBeforeTerm))) {
-				this.#child.kill("SIGTERM");
-				if (!(await this.#exitsWithin(graceBeforeKill))) {
-					this.#child.kill("SIGKILL");
-				}
-			}
+			await this.#packed();
+			await Promise.race([this.#exited, pauseFor(this.#graces.beforeTerm)]);
 		}
+		await this.#endHelperAndWhatItStarted();
 		await this.#exited;
 	}
 
-	#exitsWithin(milliseconds: number): Promise<boolean> {
-		return new Promise((resolve) => {
-			const timer = setTimeout(() => {
-				resolve(false);
-			}, milliseconds);
-			void this.#exited.then(() => {
-				clearTimeout(timer);
-				resolve(true);
-			});
-		});
+	#endHelperAndWhatItStarted(): Promise<void> {
+		this.#groupEnded ??= endGroup(this.#child, this.#graces.beforeKill);
+		return this.#groupEnded;
+	}
+
+	async #packed(): Promise<void> {
+		const oldest = [...this.#pending.values()].find((each) => each.op !== answeredBesideTheRest);
+		if (oldest?.op === "pack") {
+			await Promise.race([oldest.outcome, pauseFor(this.#graces.forPacking)]);
+		}
 	}
 
 	#received(line: string): void {
@@ -1058,8 +1137,8 @@ export class Helper {
 			return;
 		}
 		this.#progress.delete(parsed.id);
-		const settle = this.#pending.get(parsed.id);
+		const waiting = this.#pending.get(parsed.id);
 		this.#pending.delete(parsed.id);
-		settle?.({ reply: parsed.reply });
+		waiting?.settle({ reply: parsed.reply });
 	}
 }

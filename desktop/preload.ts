@@ -9,11 +9,13 @@ import type {
 	ClassesView,
 	ConversationsView,
 	ConversationView,
+	Frame,
 	GuideView,
 	Heard,
 	DoneView,
 	ImportProgress,
 	ImportView,
+	KeptQuestion,
 	LookChoice,
 	LookView,
 	MapView,
@@ -58,6 +60,8 @@ const deleteConversation: Channels["deleteConversation"] = "tutor:delete-convers
 const moveConversation: Channels["moveConversation"] = "tutor:move-conversation";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
 const ask: Channels["ask"] = "tutor:ask";
+const keepQuestion: Channels["keepQuestion"] = "tutor:keep-question";
+const keptQuestion: Channels["keptQuestion"] = "tutor:kept-question";
 const checkAnswer: Channels["checkAnswer"] = "tutor:check-answer";
 const guide: Channels["guide"] = "tutor:guide";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
@@ -79,6 +83,8 @@ const cancelSignIn: Channels["cancelSignIn"] = "tutor:cancel-sign-in";
 const command: Channels["command"] = "tutor:command";
 const look: Channels["look"] = "tutor:look";
 const setLook: Channels["setLook"] = "tutor:set-look";
+const frame: Channels["frame"] = "tutor:frame";
+const setFrame: Channels["setFrame"] = "tutor:set-frame";
 const startListening: Channels["startListening"] = "tutor:start-listening";
 const stopListening: Channels["stopListening"] = "tutor:stop-listening";
 const heard: Channels["heard"] = "tutor:heard";
@@ -98,6 +104,8 @@ const bridge: TutorBridge = {
 	},
 	look: () => ipcRenderer.invoke(look) as Promise<LookView>,
 	setLook: (choice: LookChoice) => ipcRenderer.invoke(setLook, choice) as Promise<LookView>,
+	frame: () => ipcRenderer.invoke(frame) as Promise<Frame>,
+	setFrame: (chosen) => ipcRenderer.invoke(setFrame, chosen) as Promise<void>,
 	listClasses: () => ipcRenderer.invoke(listClasses) as Promise<ClassesView>,
 	addClass: (name) => ipcRenderer.invoke(addClass, name) as Promise<AddClassView>,
 	chooseFiles: () => ipcRenderer.invoke(chooseFiles) as Promise<string[]>,
@@ -139,16 +147,18 @@ const bridge: TutorBridge = {
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
 	ask: (className, question, conversation, mode, files) =>
 		ipcRenderer.invoke(ask, className, question, conversation, ...(files === undefined ? (mode === undefined ? [] : [mode]) : [mode ?? null, files])) as Promise<AskView>,
+	keepQuestion: (question) => ipcRenderer.invoke(keepQuestion, question) as Promise<void>,
+	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestion | null>,
 	checkAnswer: (className, conversation, reply, answer) =>
 		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
-	guide: (className, question, move, turns, files) =>
-		ipcRenderer.invoke(guide, className, question, move, turns, ...(files === undefined ? [] : [files])) as Promise<GuideView>,
+	guide: (className, question, move, turns, files, conversation) =>
+		ipcRenderer.invoke(guide, className, question, move, turns, ...(conversation === undefined ? (files === undefined ? [] : [files]) : [files ?? null, conversation])) as Promise<GuideView>,
 	showConversation: (className, conversation) =>
 		ipcRenderer.invoke(showConversation, className, conversation) as Promise<ConversationView>,
 	openSource: (className, passageId) =>
 		ipcRenderer.invoke(openSource, className, passageId) as Promise<SourceView>,
-	pagePicture: (className, file, page) => ipcRenderer.invoke(pagePicture, className, file, page) as Promise<PictureView>,
-	openInPreview: (className, file, page) => ipcRenderer.invoke(openInPreview, className, file, page) as Promise<DoneView>,
+	pagePicture: (className, passageId, page) => ipcRenderer.invoke(pagePicture, className, passageId, page) as Promise<PictureView>,
+	openInPreview: (className, passageId, page) => ipcRenderer.invoke(openInPreview, className, passageId, page) as Promise<DoneView>,
 	courseMap: (className) => ipcRenderer.invoke(courseMap, className) as Promise<MapView>,
 	thumbnails: (className, file, pages) =>
 		ipcRenderer.invoke(thumbnails, className, file, pages) as Promise<ThumbnailsView>,

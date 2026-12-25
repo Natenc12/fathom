@@ -32,6 +32,7 @@ from gct.library import (
     Exchange,
     Library,
     LibraryError,
+    MadeUp,
     SavedCitation,
     SavedFile,
     UnknownClassError,
@@ -63,20 +64,14 @@ def ask(
     *,
     generator: Generation,
     earlier: Sequence[Exchange] = (),
-    document_id: str | None = None,
     document_ids: Collection[str] | None = None,
     k: int = DEFAULT_K,
     load_model: ModelLoader = meaning.load_model,
     on_stage: ReportStage | None = None,
 ) -> AskResult:
-    understood_as: str | None = None
-    if earlier:
-        if on_stage is not None:
-            on_stage("reading", None)
-        rewritten = _rewrite(question, earlier, generator)
-        if isinstance(rewritten, Failed):
-            return AskResult(result=rewritten, retrieved=[], retrieval_ran=False)
-        understood_as = rewritten
+    understood_as = full_question(question, earlier, generator, on_stage)
+    if isinstance(understood_as, Failed):
+        return AskResult(result=understood_as, retrieved=[], retrieval_ran=False)
     searched = understood_as or question
     if on_stage is not None:
         on_stage("searching", None)
@@ -86,13 +81,12 @@ def ask(
             class_id,
             searched,
             k=k,
-            document_id=document_id,
             document_ids=document_ids,
             load_model=load_model,
         )
     except LibraryError as exc:
         return AskResult(
-            result=Failed(GrounderError(_search_failure(exc), str(exc))),
+            result=search_failed(exc),
             retrieved=[],
             retrieval_ran=False,
             understood_as=understood_as,
@@ -118,14 +112,9 @@ def ask_example(
     load_model: ModelLoader = meaning.load_model,
     on_stage: ReportStage | None = None,
 ) -> ExampleAsked:
-    understood_as: str | None = None
-    if earlier and not practice:
-        if on_stage is not None:
-            on_stage("reading", None)
-        rewritten = _rewrite(topic, earlier, generator)
-        if isinstance(rewritten, Failed):
-            return ExampleAsked(result=rewritten, retrieved=[])
-        understood_as = rewritten
+    understood_as = full_question(topic, () if practice else earlier, generator, on_stage)
+    if isinstance(understood_as, Failed):
+        return ExampleAsked(result=understood_as, retrieved=[])
     searched = understood_as or topic
     if on_stage is not None:
         on_stage("searching", None)
@@ -142,8 +131,7 @@ def ask_example(
             library, class_id, searched, k=k, document_ids=document_ids, load_model=load_model
         )
     except LibraryError as exc:
-        failed = Failed(GrounderError(_search_failure(exc), str(exc)))
-        return ExampleAsked(result=failed, retrieved=[], understood_as=understood_as)
+        return ExampleAsked(result=search_failed(exc), retrieved=[], understood_as=understood_as)
     passages = _merged(solved, on_topic)
     make = practice_problem if practice else worked_example
     return ExampleAsked(
@@ -164,9 +152,16 @@ def _merged(first: Found, second: Found) -> list[RetrievedChunk]:
     return merged
 
 
-def _rewrite(
-    question: str, earlier: Sequence[Exchange], generator: Generation
+def full_question(
+    question: str,
+    earlier: Sequence[Exchange],
+    generator: Generation,
+    on_stage: ReportStage | None,
 ) -> str | None | Failed:
+    if not earlier:
+        return None
+    if on_stage is not None:
+        on_stage("reading", None)
     messages = rewrite.messages(earlier, question)
     busy = ""
     for _attempt in range(MAX_GENERATION_ATTEMPTS):
@@ -246,7 +241,7 @@ def example_exchange(
             return Exchange(
                 asked_at=asked_at,
                 question=question,
-                state=result.state,
+                state=MadeUp.MADE_UP if isinstance(result, Practice) else result.state,
                 answer=result.problem.text,
                 nothing_matched=False,
                 gaps=(),
@@ -299,9 +294,10 @@ def _payload(result: Worked | Practice) -> dict[str, object]:
     }
 
 
-def _search_failure(exc: LibraryError) -> ErrorKind:
+def search_failed(exc: LibraryError) -> Failed:
+    kind = ERROR_KIND_SEARCH_FAILED
     if isinstance(exc, UnknownClassError):
-        return ERROR_KIND_UNKNOWN_CLASS
-    if isinstance(exc, UnknownDocumentError):
-        return ERROR_KIND_UNKNOWN_DOCUMENT
-    return ERROR_KIND_SEARCH_FAILED
+        kind = ERROR_KIND_UNKNOWN_CLASS
+    elif isinstance(exc, UnknownDocumentError):
+        kind = ERROR_KIND_UNKNOWN_DOCUMENT
+    return Failed(GrounderError(kind, str(exc)))

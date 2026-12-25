@@ -10,8 +10,8 @@ import type {
 	MapTopic,
 	MapView,
 	SavedReply,
-	SourceView,
 } from "../contract.ts";
+import type { SourceReply } from "../workspace.ts";
 
 export const hydrology = "Hydrology";
 
@@ -150,7 +150,7 @@ export const refusal: SavedReply = {
 	...savedReply,
 	question: "Who first described the water cycle?",
 	state: "REFUSAL",
-	heading: "not answered, because your files for this class do not cover it.",
+	heading: "not answered, because it was not found in your files for this class.",
 	answer: "",
 	citations: [],
 	nothingMatched: true,
@@ -184,7 +184,7 @@ export const askProblem: AskView = {
 		"ERROR: no answer.\n\nClaude is not signed in on this Mac, or the login has expired. Open Terminal, run `claude`, sign in with /login, then try again.\n\nThis answer used keyword search only, because the search model is not installed.",
 };
 
-export const page3: SourceView = {
+export const page3: SourceReply = {
 	shown: "source",
 	className: hydrology,
 	passageId: notesPage3.passageId,
@@ -201,7 +201,7 @@ export const page3: SourceView = {
 
 const tinyWebp = "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
 
-export const page3Pictured: SourceView = {
+export const page3Pictured: SourceReply = {
 	...page3,
 	picture: {
 		src: tinyWebp,
@@ -214,7 +214,7 @@ export const page3Pictured: SourceView = {
 	},
 };
 
-export const slide7Source: SourceView = {
+export const slide7Source: SourceReply = {
 	shown: "source",
 	className: hydrology,
 	passageId: slide7.passageId,
@@ -228,7 +228,7 @@ export const slide7Source: SourceView = {
 	picture: null,
 };
 
-export const slide7NotesSource: SourceView = {
+export const slide7NotesSource: SourceReply = {
 	...slide7Source,
 	passageId: slide7Notes.passageId,
 	part: "notes",
@@ -237,12 +237,17 @@ export const slide7NotesSource: SourceView = {
 	after: "",
 };
 
-export const slide7Pictured: SourceView = {
+export const slide7Pictured: SourceReply = {
 	...slide7Source,
 	picture: { src: tinyWebp, width: 1000, height: 750, marks: [] },
 };
 
-export const page9Missing: SourceView = {
+export const slide7DrawnEarlier: SourceReply = {
+	...slide7Source,
+	picture: { src: "data:image/webp;base64,EARLIER", width: 1000, height: 750, marks: [], earlier: true },
+};
+
+export const page9Missing: SourceReply = {
 	shown: "missing",
 	className: hydrology,
 	passageId: notesPage9.passageId,
@@ -384,7 +389,7 @@ export const solvedExample: SavedReply = {
 export const practiceProblem: SavedReply = {
 	...savedReply,
 	question: "how much storage a reservoir loses to sediment",
-	state: "GROUNDED",
+	state: "MADE_UP",
 	heading: "Made up by Claude, not from your files",
 	answer: "A lake holds 60 million cubic metres and loses 0.5 percent of its storage each year. How much is lost?",
 	citations: [],

@@ -63,6 +63,8 @@ def test_a_good_step_has_a_hint_cited_to_its_page_one_question_and_its_choices(s
         ),
         (STEP + "\nANSWER: Groundwater [S1]", "never states the answer"),
         (STEP.replace("COVERAGE: complete", ""), "coverage marker"),
+        ("I cannot help with that.", "coverage marker"),
+        ("", "coverage marker"),
     ],
 )
 def test_a_step_that_breaks_the_form_is_flagged_after_one_more_try(scripted, chunks, reply, why):
@@ -97,6 +99,16 @@ def test_a_retry_after_a_busy_model_can_still_give_the_step(scripted, chunks):
     result = guide("What is base flow?", chunks(2), generator=model)
 
     assert isinstance(result, GuideHint)
+
+
+@pytest.mark.parametrize("reply", ["I cannot help with that.", ""], ids=["no labels", "empty"])
+def test_a_retry_after_a_reply_with_no_labels_can_still_give_the_step(scripted, chunks, reply):
+    model = scripted(reply, STEP)
+
+    result = guide("What is base flow?", chunks(2), generator=model)
+
+    assert isinstance(result, GuideHint)
+    assert len(model.calls) == 2
 
 
 def test_when_the_files_do_not_cover_the_question_it_is_a_refusal_not_a_hint(scripted, chunks):

@@ -20,7 +20,7 @@ from gct.eval.runner import Search, load_course, search_all
 from gct.eval.scoring import expected_placement, retrieval_hit
 from gct.library import Library
 from gct.search.combined import find
-from gct.search.keyword import _expression
+from gct.search.keyword import _words
 from gct.search.keyword import search as keyword_search
 
 SYNTHETIC = Path(__file__).resolve().parents[3] / "eval" / "synthetic"
@@ -65,7 +65,7 @@ def shared_search_words(question: EvalQuestion) -> list[str]:
     db.execute("CREATE VIRTUAL TABLE page USING fts5 (text, tokenize = 'porter unicode61')")
     for source in question.expected_sources:
         db.execute("INSERT INTO page VALUES (?)", (PAGES[(source.file, source.page_or_slide)],))
-    words = _expression(question.question).split(" OR ")
+    words = [f'"{word}"' for word in _words(question.question)]
     return [
         w for w in words if db.execute("SELECT 1 FROM page WHERE page MATCH ?", (w,)).fetchone()
     ]

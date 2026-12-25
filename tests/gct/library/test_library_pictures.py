@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import ctypes
+import gc
 import io
 import itertools
 import json
@@ -20,15 +21,23 @@ import sqlite3
 import statistics
 import sys
 import time
+import weakref
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from lxml import etree
+from old_library import undo_version_13
 from PIL import Image
 from pptx import Presentation
+from pptx.chart.data import CategoryChartData
 from pptx.dml.color import RGBColor
-from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.chart import XL_CHART_TYPE
+from pptx.enum.dml import MSO_THEME_COLOR
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pptx.util import Inches
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen import canvas
 
 from gct.ingest import pictures as drawing
@@ -65,6 +74,27 @@ def write_pdf(path: Path, pages: int = 1, lines: int = 60) -> Path:
         pdf.showPage()
     pdf.save()
     return path
+
+
+def write_lines(path: Path, *lines: str) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(PAGE_WIDTH_POINTS, PAGE_HEIGHT_POINTS))
+    pdf.setFont("Helvetica", 8)
+    for line, text in enumerate(lines):
+        pdf.drawString(LEFT_MARGIN_POINTS, FIRST_BASELINE_POINTS - LINE_PITCH_POINTS * line, text)
+    pdf.save()
+    return path
+
+
+def read_letter_as(path: Path, letter: str, utf16_hex: str) -> None:
+    writer = PdfWriter(clone_from=path)
+    to_unicode = DecodedStreamObject()
+    to_unicode.set_data(
+        "1 begincodespacerange <00> <FF> endcodespacerange "
+        f"1 beginbfchar <{ord(letter):02X}> <{utf16_hex}> endbfchar".encode()
+    )
+    [font] = writer.pages[0]["/Resources"]["/Font"].values()
+    font.get_object()[NameObject("/ToUnicode")] = writer._add_object(to_unicode)
+    writer.write(path)
 
 
 def write_deck(path: Path) -> Path:
@@ -210,12 +240,80 @@ def test_the_mark_lands_on_the_cited_words_in_the_picture(course, tmp_path: Path
     assert top - slack + rows_with_ink[-1] == pytest.approx(bottom, abs=slack)
 
 
+def test_a_passage_with_words_split_by_a_hyphen_at_a_line_end_is_marked(course, tmp_path: Path):
+    library, hydrology = course
+    lines = ("Base flow is the ground-", "water that feeds a low-lying river in dry wea-", "ther")
+    import_into(library, hydrology.id, write_lines(tmp_path / "base-flow.pdf", *lines))
+    [passage] = passages_of(library, hydrology.id, "base-flow.pdf")
+
+    boxes = library.passage_marks(hydrology.id, passage)
+
+    assert [box.y0 for box in boxes] == [
+        pytest.approx(
+            (PAGE_HEIGHT_POINTS - FIRST_BASELINE_POINTS + LINE_PITCH_POINTS * line - 6)
+            / PAGE_HEIGHT_POINTS,
+            abs=0.004,
+        )
+        for line in range(len(lines))
+    ]
+
+
+@pytest.mark.parametrize(
+    "utf16_hex",
+    [pytest.param("D835DC65", id="math-italic-x"), pytest.param("0003", id="control-character")],
+)
+def test_an_unusual_character_costs_the_page_none_of_its_marks(
+    course, tmp_path: Path, utf16_hex: str
+):
+    library, hydrology = course
+    lines = ("Flow q rises after the rain falls", "Base flow is groundwater feeding a river")
+    write_lines(tmp_path / "plain.pdf", *lines)
+    read_letter_as(write_lines(tmp_path / "unusual.pdf", *lines), "q", utf16_hex)
+    import_into(library, hydrology.id, tmp_path / "plain.pdf")
+    import_into(library, hydrology.id, tmp_path / "unusual.pdf")
+    [plain] = passages_of(library, hydrology.id, "plain.pdf")
+    [unusual] = passages_of(library, hydrology.id, "unusual.pdf")
+    lines_marked = library.passage_marks(hydrology.id, plain)
+
+    assert "q" not in library.passage(hydrology.id, unusual).text
+    assert len(lines_marked) == len(lines)
+    assert library.passage_marks(hydrology.id, unusual) == lines_marked
+
+
+def test_an_unreadable_character_in_a_passage_costs_it_no_mark(tmp_path: Path):
+    text = "Flow q rises after the rain falls"
+    plain = write_lines(tmp_path / "plain.pdf", text)
+    broken = write_lines(tmp_path / "broken.pdf", text)
+    read_letter_as(broken, "q", "D835")
+    stored = text.replace("q", "\N{REPLACEMENT CHARACTER}")
+
+    [marks, expected] = [
+        drawing.draw_pages(
+            path.read_bytes(), ".pdf", [1], [drawing.WantedPassage(1, 1, 0, words)]
+        ).marks
+        for path, words in ((broken, stored), (plain, text))
+    ]
+
+    assert len(expected[1]) == 1
+    assert marks == expected
+
+
 def test_a_slide_picture_carries_no_mark(course, tmp_path: Path):
     library, hydrology = course
     import_into(library, hydrology.id, write_deck(tmp_path / "recession.pptx"))
 
     for passage in passages_of(library, hydrology.id, "recession.pptx"):
         assert library.passage_marks(hydrology.id, passage) == []
+
+
+def test_a_passage_whose_middle_reads_differently_on_the_page_is_marked_from_start_to_end():
+    start = "infiltration is the part of the rain that soaks into the ground "
+    end = " and it slows down as the soil above the wetting front fills"
+    page = f"before {start}f = fc + (f0 - fc) e^-kt{end} after"
+
+    span = drawing._find_span(page, f"{start}f=fc+(f0-fc)e-kt{end}", 0.0)
+
+    assert span == (page.index(start), page.index(end) + len(end) - 1)
 
 
 def test_a_slide_picture_shows_the_slides_words(course, tmp_path: Path):
@@ -292,6 +390,213 @@ def test_a_slide_takes_its_background_from_the_template_it_uses(tmp_path: Path):
     assert near(at_inches(drawn_slide(tmp_path / "template.pptx"), 5.0, 3.5), (18, 52, 86))
 
 
+RED, GREEN, WHITE = (200, 30, 30), (30, 140, 60), (255, 255, 255)
+
+
+def red_and_green() -> io.BytesIO:
+    figure = Image.new("RGB", (200, 100), RED)
+    figure.paste(GREEN, (100, 0, 200, 100))
+    out = io.BytesIO()
+    figure.save(out, "PNG")
+    out.seek(0)
+    return out
+
+
+def drawn_with(path: Path, layout: int, add: Callable[..., None]) -> Image.Image:
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[layout])
+    add(slide)
+    deck.save(path)
+    return drawn_slide(path)
+
+
+def filled(shape, colour: tuple[int, int, int]) -> None:
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = RGBColor(*colour)
+
+
+def test_a_slide_draws_an_image(tmp_path: Path):
+    def add(slide) -> None:
+        slide.shapes.add_picture(red_and_green(), Inches(1), Inches(1), Inches(8), Inches(4))
+
+    picture = drawn_with(tmp_path / "image.pptx", 6, add)
+
+    assert near(at_inches(picture, 3, 3), RED)
+    assert near(at_inches(picture, 7, 3), GREEN)
+    assert near(at_inches(picture, 9.5, 3), WHITE)
+
+
+def test_a_slide_draws_an_image_put_in_a_picture_placeholder(tmp_path: Path):
+    def add(slide) -> None:
+        slide.placeholders[1].insert_picture(red_and_green())
+
+    picture = drawn_with(tmp_path / "placeholder.pptx", 8, add)
+
+    assert near(at_inches(picture, 3, 3), RED)
+    assert near(at_inches(picture, 7, 3), GREEN)
+
+
+def test_a_slide_draws_an_image_put_in_its_content_placeholder(tmp_path: Path):
+    """PowerPoint saves an image added to a slide's body as a picture holding the body's place."""
+
+    def add(slide) -> None:
+        body = slide.placeholders[1]._element
+        image = slide.shapes.add_picture(
+            red_and_green(), Inches(1), Inches(2), Inches(8), Inches(4)
+        )
+        image._element.nvPicPr.nvPr.append(body.ph)
+        body.getparent().remove(body)
+
+    picture = drawn_with(tmp_path / "content.pptx", 1, add)
+
+    assert near(at_inches(picture, 3, 4), RED)
+    assert near(at_inches(picture, 7, 4), GREEN)
+
+
+def test_a_slide_draws_only_the_part_of_an_image_its_crop_keeps(tmp_path: Path):
+    def add(slide) -> None:
+        image = slide.shapes.add_picture(
+            red_and_green(), Inches(1), Inches(1), Inches(8), Inches(4)
+        )
+        image.crop_left = 0.5
+
+    picture = drawn_with(tmp_path / "cropped.pptx", 6, add)
+
+    assert near(at_inches(picture, 1.5, 3), GREEN)
+    assert near(at_inches(picture, 8.5, 3), GREEN)
+
+
+def test_a_slide_leaves_the_space_a_crop_adds_around_an_image_empty(tmp_path: Path):
+    def add(slide) -> None:
+        image = slide.shapes.add_picture(
+            red_and_green(), Inches(1), Inches(1), Inches(8), Inches(4)
+        )
+        image.crop_left = image.crop_right = -0.5
+        image.crop_top, image.crop_bottom = -1, -2
+
+    picture = drawn_with(tmp_path / "padded.pptx", 6, add)
+
+    assert near(at_inches(picture, 2, 2.5), WHITE)
+    assert near(at_inches(picture, 4, 2.5), RED)
+    assert near(at_inches(picture, 6, 2.5), GREEN)
+    assert near(at_inches(picture, 8, 2.5), WHITE)
+    assert near(at_inches(picture, 4, 1.8), WHITE)
+    assert near(at_inches(picture, 4, 3.2), WHITE)
+
+
+def test_a_slide_marks_the_place_of_an_image_whose_crop_keeps_less_than_a_pixel(tmp_path: Path):
+    def add(slide) -> None:
+        image = slide.shapes.add_picture(
+            red_and_green(), Inches(1), Inches(1), Inches(8), Inches(4)
+        )
+        image.crop_left = image.crop_right = 0.499
+
+    picture = drawn_with(tmp_path / "sliver.pptx", 6, add)
+
+    assert near(at_inches(picture, 2, 2), (244, 244, 244))
+
+
+def test_a_slide_draws_a_group_where_it_was_moved_and_stretched_to(tmp_path: Path):
+    def add(slide) -> None:
+        group = slide.shapes.add_group_shape()
+        for left, colour in ((1, RED), (2, GREEN)):
+            child = group.shapes.add_shape(
+                MSO_SHAPE.RECTANGLE, Inches(left), Inches(1), Inches(1), Inches(1)
+            )
+            filled(child, colour)
+        group.left, group.top = Inches(4), Inches(3)
+        group.width, group.height = Inches(4), Inches(2)
+
+    picture = drawn_with(tmp_path / "group.pptx", 6, add)
+
+    assert near(at_inches(picture, 5.7, 4.7), RED)
+    assert near(at_inches(picture, 7.7, 4.7), GREEN)
+    assert near(at_inches(picture, 1.5, 1.5), WHITE)
+
+
+def test_a_slide_draws_a_tables_filled_cell(tmp_path: Path):
+    def add(slide) -> None:
+        table = slide.shapes.add_table(2, 2, Inches(1), Inches(1), Inches(8), Inches(4)).table
+        filled(table.cell(1, 1), GREEN)
+
+    picture = drawn_with(tmp_path / "table.pptx", 6, add)
+
+    assert near(at_inches(picture, 8, 4), GREEN)
+    assert not near(at_inches(picture, 4, 4), GREEN)
+
+
+def test_a_slide_draws_a_merged_cell_over_every_column_and_row_it_covers(tmp_path: Path):
+    def add(slide) -> None:
+        table = slide.shapes.add_table(4, 4, Inches(1), Inches(1), Inches(8), Inches(4)).table
+        table.cell(0, 0).merge(table.cell(0, 3))
+        table.cell(1, 0).merge(table.cell(2, 0))
+        filled(table.cell(0, 0), RED)
+        filled(table.cell(1, 0), GREEN)
+
+    picture = drawn_with(tmp_path / "merged.pptx", 6, add)
+
+    assert near(at_inches(picture, 8.5, 1.5), RED)
+    assert near(at_inches(picture, 2, 3.5), GREEN)
+    assert not near(at_inches(picture, 8.5, 2.5), RED)
+    assert not near(at_inches(picture, 2, 4.5), GREEN)
+
+
+def test_a_merge_that_runs_past_its_table_costs_the_table_none_of_its_cells(tmp_path: Path):
+    def add(slide) -> None:
+        table = slide.shapes.add_table(2, 2, Inches(1), Inches(1), Inches(8), Inches(4)).table
+        merged = table.cell(0, 0)._tc
+        merged.gridSpan = merged.rowSpan = 9
+        filled(table.cell(1, 1), GREEN)
+
+    picture = drawn_with(tmp_path / "past-its-table.pptx", 6, add)
+
+    assert near(at_inches(picture, 8, 4), GREEN)
+
+
+def test_a_slide_draws_a_connector(tmp_path: Path):
+    def add(slide) -> None:
+        line = slide.shapes.add_connector(
+            MSO_CONNECTOR.STRAIGHT, Inches(1), Inches(1), Inches(9), Inches(5)
+        ).line
+        line.width = Inches(1 / 6)
+        line.color.rgb = RGBColor(*RED)
+
+    picture = drawn_with(tmp_path / "connector.pptx", 6, add)
+
+    assert near(at_inches(picture, 5, 3), RED)
+    assert near(at_inches(picture, 5, 2), WHITE)
+
+
+def test_a_slide_draws_a_lightened_theme_colour(tmp_path: Path):
+    def add(slide) -> None:
+        shape = slide.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE, Inches(1), Inches(1), Inches(4), Inches(2)
+        )
+        shape.fill.solid()
+        shape.fill.fore_color.theme_color = MSO_THEME_COLOR.TEXT_1
+        shape.fill.fore_color.brightness = 0.5
+
+    picture = drawn_with(tmp_path / "theme.pptx", 6, add)
+
+    assert near(at_inches(picture, 3, 2), (128, 128, 128))
+
+
+def test_a_slide_marks_the_place_of_a_chart(tmp_path: Path):
+    def add(slide) -> None:
+        data = CategoryChartData()
+        data.categories = ["Spring", "Summer"]
+        data.add_series("Discharge", (3, 1))
+        slide.shapes.add_chart(
+            XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(1), Inches(1), Inches(8), Inches(4), data
+        )
+
+    picture = drawn_with(tmp_path / "chart.pptx", 6, add)
+
+    assert near(at_inches(picture, 2, 2), (244, 244, 244))
+    label = picture.convert("L").crop((400, 250, 600, 350))
+    assert label.getextrema()[0] < 160
+
+
 def test_a_slide_draws_bullets_and_bold_words_for_a_body(tmp_path: Path):
     deck = Presentation()
     slide = deck.slides.add_slide(deck.slide_layouts[1])
@@ -308,6 +613,101 @@ def test_a_slide_draws_bullets_and_bold_words_for_a_body(tmp_path: Path):
     margin = plain.crop((round((left + 0.05) * 100), 150, round((left + 0.35) * 100), 200))
     assert margin.convert("L").getextrema()[0] < 100
     assert sum(bold.convert("L").histogram()[:128]) > sum(plain.convert("L").histogram()[:128])
+
+
+def saved_in_versions(shape, first: str = "") -> None:
+    versions = etree.fromstring(
+        '<mc:AlternateContent xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" '
+        'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        f'<mc:Choice Requires="p14">{first}</mc:Choice><mc:Fallback/></mc:AlternateContent>'
+    )
+    shape._element.addprevious(versions)
+    versions[1 if first else 0].append(shape._element)
+
+
+def test_a_slide_draws_a_text_box_and_a_line_saved_in_versions(tmp_path: Path):
+    from pptx.enum.shapes import MSO_CONNECTOR
+
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(1))
+    box.text_frame.text = "Discharge follows the gradient"
+    line = slide.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, 0, 0, Inches(9), Inches(5))
+    line.line.color.rgb = RGBColor(200, 30, 30)
+    deck.save(tmp_path / "plain.pptx")
+    saved_in_versions(box)
+    saved_in_versions(line)
+    deck.save(tmp_path / "versions.pptx")
+
+    picture = drawn_slide(tmp_path / "versions.pptx")
+
+    assert picture.convert("L").getextrema()[0] < 100
+    assert picture.tobytes() == drawn_slide(tmp_path / "plain.pptx").tobytes()
+
+
+def test_a_slide_draws_only_the_words_of_a_shape_saved_without_a_geometry(tmp_path: Path):
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(1), Inches(1), Inches(8), Inches(1))
+    shape.text_frame.paragraphs[0].add_run().text = "Recharge zone"
+    shape.fill.background()
+    shape.line.fill.background()
+    deck.save(tmp_path / "words.pptx")
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = RGBColor(200, 30, 30)
+    shape._element.spPr.remove(shape._element.spPr.prstGeom)
+    deck.save(tmp_path / "no-geometry.pptx")
+
+    picture = drawn_slide(tmp_path / "no-geometry.pptx")
+
+    assert picture.convert("L").getextrema()[0] < 100
+    assert picture.tobytes() == drawn_slide(tmp_path / "words.pptx").tobytes()
+
+
+@pytest.mark.parametrize(
+    "first", ["<p:contentPart/>", '<n:new xmlns:n="urn:new"/>'], ids=["ink", "an unknown shape"]
+)
+def test_a_slide_draws_the_picture_kept_beside_what_it_cannot_read(tmp_path: Path, first: str):
+    stroke = io.BytesIO()
+    Image.new("RGB", (20, 20), (200, 30, 30)).save(stroke, "PNG")
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    kept = slide.shapes.add_picture(stroke, Inches(1), Inches(1), Inches(2), Inches(2))
+    saved_in_versions(kept, first)
+    deck.save(tmp_path / "kept.pptx")
+
+    assert near(at_inches(drawn_slide(tmp_path / "kept.pptx"), 2.0, 2.0), (200, 30, 30))
+
+
+def test_a_slide_boxes_a_newer_chart_instead_of_the_picture_kept_beside_it(tmp_path: Path):
+    red = io.BytesIO()
+    Image.new("RGB", (20, 20), (200, 30, 30)).save(red, "PNG")
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    place = (Inches(1), Inches(1), Inches(4), Inches(4))
+    chart = slide.shapes.add_table(1, 1, *place)._element
+    data = chart.graphic.graphicData
+    data.set("uri", "http://schemas.microsoft.com/office/drawing/2014/chartex")
+    data.remove(data.tbl)
+    saved_in_versions(slide.shapes.add_picture(red, *place), etree.tostring(chart).decode())
+    chart.getparent().remove(chart)
+    deck.save(tmp_path / "chart.pptx")
+
+    assert near(at_inches(drawn_slide(tmp_path / "chart.pptx"), 2.0, 2.0), (244, 244, 244))
+
+
+def test_a_slide_draws_words_on_either_side_of_a_line_break_apart(tmp_path: Path):
+    def drawn(name: str, title: str, body: str) -> bytes:
+        deck = Presentation()
+        slide = deck.slides.add_slide(deck.slide_layouts[1])
+        slide.shapes.title.text_frame.text = title
+        slide.placeholders[1].text_frame.text = body
+        deck.save(tmp_path / name)
+        return drawn_slide(tmp_path / name).tobytes()
+
+    broken = drawn("break.pptx", "Peak\vflow", "Base\vflow\n\v\nEnd")
+
+    assert broken == drawn("spaces.pptx", "Peak flow", "Base flow\n\nEnd")
 
 
 def test_the_source_reply_carries_the_picture_and_the_marks(tmp_path: Path):
@@ -434,6 +834,31 @@ def test_one_page_that_will_not_draw_does_not_cost_the_others(
     assert library.picture_state(document.id) == "drawn"
 
 
+def test_a_deck_leaves_memory_after_each_step_of_drawing_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """python-pptx's objects refer to each other, so a deck opened for one step stays in memory,
+    with every image in it, until Python collects such loops. Collecting is off here so that only
+    the drawing itself can let the deck go."""
+    deck = write_deck(tmp_path / "recession.pptx").read_bytes()
+    real = drawing.Presentation
+    opened: list[weakref.ref] = []
+
+    def open_deck(source: io.BytesIO):
+        presentation = real(source)
+        opened.append(weakref.ref(presentation.part.package))
+        return presentation
+
+    monkeypatch.setattr(drawing, "Presentation", open_deck)
+    gc.disable()
+    try:
+        for slide in (1, 2):
+            assert len(drawing.draw_pages(deck, ".pptx", [slide]).pictures) == 1
+            assert [each() for each in opened] == [None] * slide
+    finally:
+        gc.enable()
+
+
 def test_a_page_whose_passages_cannot_be_placed_keeps_its_picture_without_a_mark(
     course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -466,6 +891,7 @@ def older_library(
             *schema.REVIEW,
             schema.WORKED_EXAMPLES,
             schema.CONVERSATION_TITLES,
+            schema.MADE_UP_CITES_NOTHING,
         )
         before.setattr(schema, "STATEMENTS", tuple(s for s in schema.STATEMENTS if s not in later))
         before.setattr(schema, "UPGRADES", {})
@@ -484,6 +910,7 @@ def older_library(
         connection.commit()
     finally:
         connection.close()
+    undo_version_13(path)
 
 
 def test_a_library_from_before_pictures_is_filled_in_and_filling_again_does_nothing(
@@ -688,6 +1115,89 @@ def test_a_fill_that_cannot_save_moves_past_the_pages_instead_of_failing_every_s
             assert steps < 5
         [document] = library.list_documents(library.list_classes()[0].id)
         assert library.pages_without_pictures(document.id) == []
+
+
+def all_drawn(library: Library, class_id: str) -> bool:
+    while pictures.fill_some(library):
+        pass
+    [document] = library.list_documents(class_id)
+    pages = range(1, document.page_count + 1)
+    return all(library.page_picture(document.id, page) is not None for page in pages)
+
+
+def test_a_disk_that_fills_while_pages_are_drawn_costs_no_page_its_picture(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    pages = pictures.PAGES_PER_STEP + 3
+    pdf = write_pdf(tmp_path / "long.pdf", pages=pages, lines=2)
+    real = drawing.draw_pages
+
+    with Library(path) as library:
+        hydrology = library.create_class("Hydrology")
+
+        def draw_as_the_disk_fills(*args):
+            [used] = library._connection.execute("PRAGMA page_count").fetchone()
+            library._connection.execute(f"PRAGMA max_page_count = {used + 1}")
+            return real(*args)
+
+        monkeypatch.setattr(drawing, "draw_pages", draw_as_the_disk_fills)
+        assert isinstance(import_into(library, hydrology.id, pdf), importer.Imported)
+        with pytest.raises(LibraryError, match="the disk is full"):
+            pictures.fill_some(library)
+        [document] = library.list_documents(hydrology.id)
+        assert len(library.pages_without_pictures(document.id)) == pages
+
+    monkeypatch.setattr(drawing, "draw_pages", real)
+    with Library(path) as library:
+        assert all_drawn(library, hydrology.id)
+
+
+@pytest.mark.parametrize("step", ["original", "save_pictures"])
+def test_another_window_holding_the_library_costs_no_page_its_picture(
+    step: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    pdf = write_pdf(tmp_path / "gauge-log.pdf", pages=2)
+    real = getattr(Library, step)
+
+    def while_another_window_writes(self, *args, **kwargs):
+        monkeypatch.setattr(Library, step, real)
+        other_window = sqlite3.connect(path, isolation_level=None)
+        try:
+            other_window.execute("BEGIN EXCLUSIVE")
+            return real(self, *args, **kwargs)
+        finally:
+            other_window.close()
+
+    with Library(path, timeout=0.01) as library:
+        hydrology = library.create_class("Hydrology")
+        monkeypatch.setattr(Library, step, while_another_window_writes)
+        assert isinstance(import_into(library, hydrology.id, pdf), importer.Imported)
+        assert getattr(Library, step) is real
+
+        assert all_drawn(library, hydrology.id)
+
+
+def test_a_file_whose_picture_the_library_always_refuses_does_not_hold_up_the_next_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    path = tmp_path / "lib.sqlite3"
+    files = [write_pdf(tmp_path / "refused.pdf"), write_pdf(tmp_path / "next.pdf", lines=2)]
+    older_library(path, monkeypatch, files)
+
+    with Library(path) as library:
+        [hydrology] = library.list_classes()
+        ids = {each.filename: each.id for each in library.list_documents(hydrology.id)}
+        library._connection.execute(
+            "CREATE TEMP TRIGGER refuse BEFORE INSERT ON page_pictures WHEN NEW.document_id = "
+            f"'{ids['refused.pdf']}' BEGIN SELECT RAISE(ABORT, 'refused'); END"
+        )
+        remaining = [pictures.fill_some(library) for _ in range(4)]
+
+        assert remaining[-1] == 0
+        assert library.page_picture(ids["refused.pdf"], 1) is None
+        assert library.page_picture(ids["next.pdf"], 1) is not None
 
 
 def test_a_fill_that_cannot_save_anything_stops_instead_of_redrawing_forever(

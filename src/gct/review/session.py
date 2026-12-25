@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from gct.library import Library, Passage, ReviewQuestion, ReviewScope
-from gct.providers.base import Generation
+from gct.providers.base import Generation, TransientGenerationError
 from gct.review.check import Outcome, Unchecked, check
 from gct.review.schedule import DAILY_QUESTIONS, after_missed, after_remembered
 from gct.review.write import Unwritten, write
@@ -51,6 +51,18 @@ def _askable(
     return [each for each in found if each.id not in declined][:limit]
 
 
+def size(
+    library: Library,
+    class_id: str,
+    due: int,
+    declined: set[str],
+    daily: int = DAILY_QUESTIONS,
+    scope: ReviewScope | None = None,
+) -> int:
+    left = library.passages_left_to_ask_about(class_id, daily, declined, scope)
+    return min(daily, due + left)
+
+
 def _write_one(
     library: Library,
     class_id: str,
@@ -64,6 +76,8 @@ def _write_one(
     for passage in _askable(library, class_id, SPARE_PASSAGES + 1, declined, scope):
         drafted = write(passage.text, generator)
         if isinstance(drafted, Unwritten):
+            if drafted.busy:
+                raise TransientGenerationError(drafted.reason)
             declined.add(passage.id)
             trouble = drafted.reason
             continue
@@ -99,8 +113,7 @@ def start(
         trouble = first.trouble
         if first.question is not None:
             questions.append(first.question)
-    askable = len(_askable(library, class_id, daily - len(questions), declined, scope))
-    total = min(daily, len(questions) + askable) if questions else 0
+    total = size(library, class_id, len(questions), declined, daily, scope) if questions else 0
     return Started(questions, total, None if questions else trouble)
 
 
@@ -126,6 +139,9 @@ def add(
     source: str,
     today: date,
 ) -> Added:
+    existing = library.review_question_on(class_id, passage_id)
+    if existing is not None:
+        return Added(existing, False, None)
     passage = library.passage(class_id, passage_id)
     drafted = write(passage.text, generator)
     if isinstance(drafted, Unwritten):

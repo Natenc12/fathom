@@ -9,9 +9,10 @@ from pathlib import Path
 import pytest
 
 import gct.library.cli as cli
-from gct.library import Library, LibraryError
+from gct.ingest.parse import ParsedUnit
+from gct.library import Library, LibraryError, UnknownPassageError
 from gct.library.helper import Helper, _next_label
-from gct.providers.base import Generation, Message
+from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.claude import NOT_SIGNED_IN, WINDOW_NOT_SIGNED_IN, ClaudeNotSignedInError
 from gct.providers.standin import StandInGeneration
 from gct.review import session
@@ -20,6 +21,7 @@ Reply = dict[str, object]
 Request = Callable[..., Reply]
 START = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
 HYDROLOGY = {"class": "Hydrology"}
+GEOLOGY = {"class": "Geology"}
 
 
 class SignedOut:
@@ -27,6 +29,30 @@ class SignedOut:
 
     def generate(self, messages: list[Message]) -> str:
         raise ClaudeNotSignedInError(NOT_SIGNED_IN)
+
+
+class Unwritable:
+    model_id = "unwritable"
+
+    def generate(self, messages: list[Message]) -> str:
+        return "UNWRITABLE"
+
+
+OVERLOADED = "Claude returned an error: Overloaded"
+
+
+class Overloaded:
+    model_id = "overloaded"
+
+    def __init__(self) -> None:
+        self.busy = True
+        self.asked = 0
+
+    def generate(self, messages: list[Message]) -> str:
+        self.asked += 1
+        if self.busy:
+            raise TransientGenerationError(OVERLOADED)
+        return StandInGeneration().generate(messages)
 
 
 class Clock:
@@ -101,6 +127,86 @@ def test_a_library_with_no_questions_shows_nothing_due_and_each_file_as_an_empty
     assert overview(start_helper(), "Geology")["topics"] == []
 
 
+def geology_pages(path: Path, count: int) -> None:
+    texts = [
+        f"Rock type {number}\n\nThe rock of sample {number} was laid down slowly on the floor of "
+        "an old and quiet lake. Later floods covered it with a thick bed of river sand."
+        for number in range(1, count + 1)
+    ]
+    units = [
+        ParsedUnit(text=text, file="Rocks.pdf", page_or_slide=page)
+        for page, text in enumerate(texts, start=1)
+    ]
+    with Library(path) as library:
+        [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
+        library.save_document(geology, "Rocks.pdf", b"rocks", count, units)
+
+
+def never_asked() -> Generation:
+    raise AssertionError("reading what is due asked Claude")
+
+
+@pytest.mark.parametrize(
+    ("pages", "due", "minutes", "total", "total_minutes"),
+    [
+        pytest.param(9, 2, 2, 6, 5, id="new questions fill it up to six"),
+        pytest.param(4, 1, 1, 4, 3, id="too few pages left to reach six"),
+        pytest.param(2, 2, 2, 2, 2, id="every page already asked about"),
+        pytest.param(9, 8, 5, 6, 5, id="more due than one review holds"),
+        pytest.param(3, 0, 0, 3, 2, id="nothing due yet"),
+        pytest.param(0, 0, 0, 0, 0, id="no files"),
+    ],
+)
+def test_the_overview_gives_the_size_the_review_then_has_without_asking_claude(
+    start_helper, hydrology_path, pages, due, minutes, total, total_minutes
+):
+    if pages:
+        geology_pages(hydrology_path, pages)
+    request = start_helper()
+    for _ in range(due):
+        assert result(request("review-more", **GEOLOGY))["question"] is not None
+
+    found = overview(start_helper(never_asked), "Geology")
+    started = result(request("review-start", **GEOLOGY))
+
+    assert (found["due"], found["minutes"]) == (due, minutes)
+    assert (found["total"], found["total_minutes"]) == (total, total_minutes)
+    assert started["total"] == total
+
+
+def test_questions_missed_yesterday_are_topped_up_with_new_ones_and_the_overview_says_so(
+    start_helper, clock
+):
+    request = start_helper()
+    for _ in range(2):
+        written = result(request("review-more", **HYDROLOGY))["question"]
+        result(request("review-check", **HYDROLOGY, question=written["id"], answer=None))  # type: ignore[index]
+    clock.now = START + timedelta(days=1)
+
+    found = overview(request, "Hydrology")
+    started = result(request("review-start", **HYDROLOGY))
+
+    assert (found["due"], found["total"], found["total_minutes"]) == (2, 6, 5)
+    assert (len(started["questions"]), started["total"]) == (2, 6)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(("pages", "before", "after"), [(4, 4, 1), (9, 6, 4)])
+def test_pages_that_gave_no_question_are_left_out_of_the_size(
+    start_helper, hydrology_path, pages, before, after
+):
+    geology_pages(hydrology_path, pages)
+    result(start_helper()("review-more", **GEOLOGY))
+    request = start_helper(Unwritable)
+    assert overview(request, "Geology")["total"] == before
+
+    refused = result(request("review-more", **GEOLOGY))
+    found = overview(request, "Geology")
+    started = result(request("review-start", **GEOLOGY))
+
+    assert (refused["question"], found["due"], found["total"]) == (None, 1, after)
+    assert started["total"] == after
+
+
 def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_helper, clock):
     request = start_helper()
 
@@ -124,6 +230,7 @@ def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_he
     assert missed["quote"].startswith(("Lecture 7: ", "HYD 210 Syllabus: "))  # type: ignore[attr-defined]
     assert (missed["file"], missed["page_or_slide"]) == (first["file"], first["page_or_slide"])
     assert missed["passage_id"] == first["passage_id"]
+    assert first["part"] is None and missed["part"] is None
     found = overview(request, "Hydrology")
     assert (found["due"], found["next"]) == (4, {"label": "tomorrow", "count": 2})
 
@@ -149,6 +256,28 @@ def test_an_answer_that_gets_the_point_is_remembered_and_returns_in_three_days(
     assert (right["outcome"], right["days"]) == ("remembered", 3)
 
 
+def test_the_next_question_a_check_and_an_added_page_each_say_claude_is_signed_out(
+    start_helper, hydrology_path
+):
+    [card] = result(start_helper()("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+    with Library(hydrology_path) as library:
+        [hydrology] = [each.id for each in library.list_classes() if each.name == "Hydrology"]
+        [unasked] = library.passages_to_ask_about(hydrology, 1)
+    request = start_helper(SignedOut)
+
+    failed = [
+        request("review-more", **HYDROLOGY),
+        request("review-check", **HYDROLOGY, question=card["id"], answer="a guess to judge"),
+        request("review-add", **HYDROLOGY, passage=unasked.id),
+    ]
+
+    assert [(each["ok"], each["error"], each["error_kind"]) for each in failed] == [
+        (False, WINDOW_NOT_SIGNED_IN, "claude-signed-out")
+    ] * 3
+    [first, second] = overview(request, "Hydrology")["topics"]  # type: ignore[misc]
+    assert first["questions"] + second["questions"] == 1
+
+
 def test_a_review_without_a_signed_in_model_says_so_and_saves_nothing(start_helper):
     request = start_helper(SignedOut)
 
@@ -157,6 +286,34 @@ def test_a_review_without_a_signed_in_model_says_so_and_saves_nothing(start_help
     assert (failed["ok"], failed["error"]) == (False, WINDOW_NOT_SIGNED_IN)
     assert failed["error_kind"] == "claude-signed-out"
     assert overview(request, "Hydrology")["topics"][0]["questions"] == 0  # type: ignore[index]
+
+
+def test_a_review_begun_while_claude_is_busy_says_so_and_works_once_claude_is_back(start_helper):
+    model = Overloaded()
+    request = start_helper(lambda: model)
+
+    failed = [request("review-start", **HYDROLOGY) for _ in range(2)]
+
+    assert [(each["ok"], each["error"]) for each in failed] == [(False, OVERLOADED)] * 2
+    assert model.asked == 4
+    model.busy = False
+    started = result(request("review-start", **HYDROLOGY))
+    assert (len(started["questions"]), started["total"]) == (1, 6)  # type: ignore[arg-type]
+
+
+def test_the_next_question_failing_while_claude_is_busy_says_so_and_can_be_written_later(
+    start_helper,
+):
+    model = Overloaded()
+    request = start_helper(lambda: model)
+
+    failed = [request("review-more", **HYDROLOGY) for _ in range(2)]
+
+    assert [(each["ok"], each["error"]) for each in failed] == [(False, OVERLOADED)] * 2
+    assert model.asked == 4
+    model.busy = False
+    found = result(request("review-more", **HYDROLOGY))
+    assert (found["question"] is not None, found["trouble"]) == (True, None)
 
 
 def test_a_question_can_be_added_from_a_page_an_answer_cited(start_helper):
@@ -171,6 +328,44 @@ def test_a_question_can_be_added_from_a_page_an_answer_cited(start_helper):
 
     assert (added["added"], again["added"]) == (True, False)
     assert overview(request, "Hydrology")["due"] == 1
+
+
+def test_adding_a_page_already_in_review_says_so_without_asking_claude(start_helper):
+    [card] = result(start_helper()("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+
+    again = start_helper(SignedOut)("review-add", **HYDROLOGY, passage=card["passage_id"])
+
+    assert result(again)["added"] is False
+
+
+def test_a_moved_chat_cannot_add_a_page_of_its_old_class_to_the_new_ones_review(
+    start_helper, hydrology_path
+):
+    request = start_helper()
+    asked = result(
+        request("ask", **HYDROLOGY, question="How much is the Tamsk Aquifer recharged each year?")
+    )
+    passage = asked["citations"][0]["passage_id"]  # type: ignore[index]
+    result(request("move-conversation", **HYDROLOGY, number=1, to="Geology"))
+
+    refused = start_helper(SignedOut)("review-add", **{"class": "Geology"}, passage=passage)
+
+    assert (refused["ok"], refused["error"]) == (False, "That page belongs to another class.")
+    with Library(hydrology_path) as library:
+        [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
+        assert library.passage(geology, passage).id == passage
+        with pytest.raises(UnknownPassageError):
+            library.add_review_question(
+                geology,
+                passage,
+                question="At what rate is the aquifer recharged?",
+                reference="About 85 millimetres per year.",
+                written_by="s",
+                source="answer",
+                today=START.date(),
+            )
+    assert overview(request, "Geology")["due"] == 0
+    assert [each["questions"] for each in overview(request, "Hydrology")["topics"]] == [0, 0]  # type: ignore[attr-defined, index]
 
 
 def test_checking_a_question_that_is_not_in_the_class_is_refused(start_helper):

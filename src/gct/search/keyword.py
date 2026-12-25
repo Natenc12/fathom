@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import re
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from gct.contracts import RetrievedChunk
 from gct.library.store import Library, LibraryError
@@ -23,6 +23,16 @@ _STOP_WORDS = frozenset(
     """.split()
 )
 
+_CONTRACTION = re.compile(
+    r"\b(?![A-Z]{2,}['\u2019][a-z])(?i:"
+    r"(?:ai|are|ca|could|did|do|does|had|has|have|is|might|must|need|sha|should|was|were|wo|would)"
+    r"n['\u2019]t"
+    r"|(?:he|here|how|i|it|let|she|that|there|they|we|what|when|where|who|why|you)"
+    r"['\u2019](?:d|ll|m|re|s|ve)"
+    r"|(?:could|might|must|should|would)['\u2019]ve"
+    r")\b"
+)
+
 _K1 = 1.2
 _B = 0.75
 _LEAST_RARITY = 1e-6
@@ -34,11 +44,13 @@ def search(
     question: str,
     *,
     k: int = DEFAULT_K,
-    document_id: str | None = None,
+    document_ids: Collection[str] | None = None,
 ) -> list[RetrievedChunk]:
     check_k(k)
-    passages = class_passages(library, class_id, document_id=document_id, model=None, dimensions=0)
-    ranked = rank(passages, question, document_id=document_id)
+    passages = class_passages(
+        library, class_id, model=None, dimensions=0, document_ids=document_ids
+    )
+    ranked = rank(passages, question)
     return [passages[index].chunk(score) for index, score in ranked[:k]]
 
 
@@ -47,9 +59,7 @@ def check_k(k: int) -> None:
         raise ValueError("Ask for at least one passage.")
 
 
-def rank(
-    passages: Sequence[ClassPassage], question: str, *, document_id: str | None = None
-) -> list[tuple[int, float]]:
+def rank(passages: Sequence[ClassPassage], question: str) -> list[tuple[int, float]]:
     words = _words(question)
     if not words or not passages:
         return []
@@ -68,39 +78,34 @@ def rank(
         )
         index.executemany("INSERT INTO asked (rowid, word) VALUES (?, ?)", list(enumerate(words)))
         lengths = dict(index.execute("SELECT doc, count(*) FROM class_tokens GROUP BY doc"))
-        counts = [_occurrences(index, number) for number in range(len(words))]
+        terms: list[list[str]] = [[] for _ in words]
+        for word, term in index.execute("SELECT doc, term FROM asked_tokens ORDER BY doc, offset"):
+            terms[word].append(term)
+        counts = [_occurrences(index, word_terms) for word_terms in terms]
     except sqlite3.Error as exc:
         raise LibraryError(
-            "The class could not be searched; try again, and run a check if it keeps happening."
+            "The class could not be searched; try again, and if it keeps happening, quit and open "
+            "the app again."
         ) from exc
     finally:
         index.close()
 
     pages = len({passage.page for passage in passages})
     average = sum(lengths.values()) / len(passages)
-    rarities = [_rarity(pages, len({passages[n].page for n in count})) for count in counts]
     scores: dict[int, float] = {}
-    for number in sorted({n for count in counts for n in count}):
-        squeeze = _K1 * (1 - _B + _B * lengths[number] / average)
-        score = 0.0
-        for rarity, count in zip(rarities, counts, strict=True):
-            found = float(count.get(number, 0))
-            score += rarity * ((found * (_K1 + 1.0)) / (found + squeeze))
-        scores[number] = score
+    for count in counts:
+        rarity = _rarity(pages, len({passages[n].page for n in count}))
+        for number, found in count.items():
+            squeeze = _K1 * (1 - _B + _B * lengths[number] / average)
+            score = rarity * ((found * (_K1 + 1.0)) / (found + squeeze))
+            scores[number] = scores.get(number, 0.0) + score
     return [
         (number, scores[number])
-        for number in sorted(scores, key=lambda n: (-scores[n], n))
-        if document_id is None or passages[number].document_id == document_id
+        for number in sorted(scores, key=lambda number: (-scores[number], number))
     ]
 
 
-def _occurrences(index: sqlite3.Connection, word_number: int) -> dict[int, int]:
-    terms = [
-        term
-        for (term,) in index.execute(
-            "SELECT term FROM asked_tokens WHERE doc = ? ORDER BY offset", (word_number,)
-        )
-    ]
+def _occurrences(index: sqlite3.Connection, terms: Sequence[str]) -> dict[int, int]:
     if not terms:
         return {}
     places = [
@@ -123,13 +128,9 @@ def has_words(question: str) -> bool:
     return bool(_WORD.search(comparable(question)))
 
 
-def _expression(question: str) -> str:
-    return " OR ".join(f'"{word}"' for word in _words(question))
-
-
 def _words(question: str) -> list[str]:
     words: dict[str, str] = {}
-    for word in _WORD.findall(comparable(question)):
+    for word in _WORD.findall(_CONTRACTION.sub(" ", comparable(question))):
         if word.lower() not in _STOP_WORDS or (len(word) > 1 and word.isupper()):
             words.setdefault(word.lower(), word)
     return list(words.values())

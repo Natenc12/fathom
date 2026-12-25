@@ -48,7 +48,7 @@ flowchart LR
 | Grounder | [grounder](components/grounder.md) | Writes the cited answer, or the refusal. |
 | Claude link | [claude-link](components/claude-link.md) | The one place that talks to Claude, or to the free stand-in. |
 | Review and map | [review-and-map](components/review-and-map.md) | Review questions and the course map. |
-| Eval | [eval](components/eval.md) | Scores the answers against a fixed question file. |
+| Eval | [eval](components/eval.md) | Scores the answers against fixed question files. |
 | Packaging | [packaging](components/packaging.md) | Builds and proves the Mac app. |
 
 ## How a question becomes a cited answer
@@ -102,6 +102,10 @@ The steps, in order:
 | Refusal | The materials do not cover the question. No answer is written. |
 | Integrity flagged | The answer could not be checked against the materials, so it is not shown. A plain notice takes its place. |
 | Failed | The model or the sign-in did not work. This is not a judgment about the materials. |
+| Made up | A practice problem Claude made up. It cites nothing, never becomes a source, and a follow-up reads it marked as made up. This is the label the library saves it under, not a Grounder state. |
+
+Failed also covers a search that could not run, a class or file that is gone, and a follow-up that
+could not be rewritten as a full question.
 
 ## Trust rules
 
@@ -129,23 +133,39 @@ approve, not a refactor.
 ```mermaid
 flowchart TD
   subgraph Mac["On the person's Mac"]
-    L[("Library file<br/>~/tutor.sqlite3 by default<br/>classes, files, passages, conversations, review")]
-    U["Upgrade copy<br/>kept beside the library before any upgrade"]
+    L[("Library file<br/>~/Library/Application Support/Fathom/tutor.sqlite3<br/>classes, files, passages, conversations, review")]
+    U["Upgrade copy<br/>made beside the library before any upgrade"]
     M["Search model folder<br/>~/Library/Application Support/Fathom/models"]
-    A["Window position<br/>in the app's own data folder"]
+    A["Window position and sidebar widths,<br/>and a question<br/>still waiting for its answer<br/>in the app's own data folder"]
   end
   C["Claude, when the Claude link is used"]
-  L -->|"the question and chosen passages, plus earlier turns or the typed review answer"| C
+  L -->|"the question and chosen passages, plus earlier turns, hints or a typed answer, or one passage for a review question"| C
 ```
 
 - **The library file** holds every class, every imported file's text, a full copy of each file, pictures of its pages, the page positions, the saved
-  conversations and the review schedule. Its location is `~/tutor.sqlite3` unless the `GCT_LIBRARY`
-  setting or a `--library` option names another file.
-- **Upgrades** copy the library first. A copy is kept and never overwritten.
+  conversations and the review schedule. Its location is
+  `~/Library/Application Support/Fathom/tutor.sqlite3` unless the `GCT_LIBRARY` setting or a
+  `--library` option names another file. A library still at `~/tutor.sqlite3`, where earlier versions
+  kept it, is moved there, or used where it is when moving is not safe. The rules are on the
+  [library](components/library.md) page.
+- **Upgrades** copy the library first. A copy is never overwritten. Beside the usual library, the app
+  deletes older copies itself and keeps the newest for two weeks.
 - **The search model** is a pinned file downloaded into its own folder. The app checks it before use.
-- **What leaves the Mac:** only when Claude answers. The question and the passages chosen for it are
-  sent to Claude. A follow-up also sends the earlier questions and answers, and a review sends the
-  passage with the person's typed answer. All of it goes under the person's own login. The stand-in model is free, local and sends nothing.
+- **A question still waiting for its answer** is kept in `question.json` in the app's own data folder,
+  readable only by the person's account, until its answer is in. It is there so that closing Fathom
+  mid-answer does not lose the question.
+- **What leaves the Mac:** only what a request to Claude carries, under the person's own login. The
+  stand-in model is free, local and sends nothing.
+  - An answer, a worked example, a practice problem or a Guide me hint sends the question and the
+    passages chosen for it, each with its file name and page or slide number.
+  - A follow-up also sends the earlier questions and answers, with the steps of any worked example or
+    practice problem among them. Guide me also sends the earlier hints and the person's replies.
+  - Writing a review question sends a passage, before the person has typed an answer. A review does
+    this each time it needs a new question, and so does Add to Review.
+  - Starting Guide me with a typed question inside a chat also sends that chat's earlier questions
+    and answers, the same ones a follow-up sends.
+  - Checking a typed answer sends it with the question, the answer it expects and the passage behind
+    it in a review, or with the problem and its answer under a worked example or practice problem.
 - **Never in the repository:** a real library, its course files, or any `.env` file. The repository
   rules keep these out of git.
 

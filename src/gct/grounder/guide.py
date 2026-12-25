@@ -8,6 +8,7 @@ from typing import Literal
 from gct.contracts import RetrievedChunk
 from gct.grounder.answer import (
     _EMPH,
+    _LABEL_RE,
     ERROR_KIND_PROVIDER_TERMINAL,
     ERROR_KIND_PROVIDER_TRANSIENT,
     MAX_GENERATION_ATTEMPTS,
@@ -163,7 +164,7 @@ class _Parsed:
 def _parse(raw: str) -> _Parsed:
     markers = list(_MARKER_RE.finditer(raw))
     fields: dict[str, list[str]] = {}
-    for found, following in zip(markers, [*markers[1:], None], strict=True):
+    for found, following in zip(markers, [*markers, None][1:], strict=True):
         text = raw[found.end() : following.start() if following else len(raw)].strip()
         fields.setdefault(found.group("label").upper(), []).append(text)
     coverages = fields.get("COVERAGE", [])
@@ -177,9 +178,6 @@ def _parse(raw: str) -> _Parsed:
         coverage_markers=len(coverages),
         answer_lines=len(fields.get("ANSWER", [])),
     )
-
-
-_LABEL_RE = re.compile(r"\[S(?P<ordinal>\d+)\]")
 
 
 def _ordinals(text: str) -> list[int]:

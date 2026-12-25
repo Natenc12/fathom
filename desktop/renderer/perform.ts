@@ -41,13 +41,13 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			);
 			return;
 		case "drawPage":
-			void tutor.pagePicture(request.className, request.file, request.page).then((view) => {
-				reply({ kind: "drew", className: request.className, file: request.file, page: request.page, view });
+			void tutor.pagePicture(request.className, request.passageId, request.page).then((view) => {
+				reply({ kind: "drew", className: request.className, passageId: request.passageId, page: request.page, view });
 			});
 			return;
 		case "openInPreview":
-			void tutor.openInPreview(request.className, request.file, request.page).then((view) => {
-				reply({ kind: "previewed", className: request.className, file: request.file, page: request.page, view });
+			void tutor.openInPreview(request.className, request.passageId, request.page).then((view) => {
+				reply({ kind: "previewed", className: request.className, passageId: request.passageId, page: request.page, view });
 			});
 			return;
 		case "look":
@@ -59,6 +59,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			void tutor.setLook(request.choice).then((view) => {
 				reply({ kind: "looked", view });
 			});
+			return;
+		case "setFrame":
+			void tutor.setFrame(request.frame);
 			return;
 		case "startListening":
 			void tutor.startListening().catch(() => {
@@ -101,17 +104,34 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "ask":
 			askPaced(() => tutor.ask(request.className, request.question, request.conversation, request.mode, ...(request.files === undefined ? [] : [request.files])), reply, timers, (view) => ({ kind: "asked", view }));
 			return;
-		case "checkAnswer":
-			void tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer).then((view) => {
-				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.at, view });
+		case "keepQuestion":
+			void tutor.keepQuestion(request.question).catch(() => {
+				reply({ kind: "questionProblem", action: request.question === null ? "clear" : "save" });
 			});
 			return;
-		case "guide":
-			askPaced(() => tutor.guide(request.className, request.question, request.move, request.turns, ...(request.files === undefined ? [] : [request.files])), reply, timers, (view) => ({ kind: "guided", view }));
+		case "keptQuestion":
+			void tutor.keptQuestion().then(
+				(question) => {
+					reply({ kind: "kept", question });
+				},
+				() => {
+					reply({ kind: "questionProblem", action: "restore" });
+				},
+			);
 			return;
+		case "checkAnswer":
+			void tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer).then((view) => {
+				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.reply - 1, view });
+			});
+			return;
+		case "guide": {
+			const { className, question, move, turns, files, conversation } = request;
+			askPaced(() => (conversation === undefined ? tutor.guide(className, question, move, turns, ...(files === undefined ? [] : [files])) : tutor.guide(className, question, move, turns, files, conversation)), reply, timers, (view) => ({ kind: "guided", view }));
+			return;
+		}
 		case "openSource":
 			void tutor.openSource(request.className, request.passageId).then((view) => {
-				reply({ kind: "source", view });
+				reply({ kind: "source", view: "className" in view ? view : { ...view, className: request.className, passageId: request.passageId } });
 			});
 			return;
 		case "peekSource":

@@ -1,14 +1,15 @@
 """`check()` finds damage that opening the library does not look for (#226).
 
 Opening only reads the stamp and the list of tables, so it stays fast. `check()` is the explicit,
-slower look: SQLite's own integrity check, rows whose parent is missing (possible only from a
-writer that left foreign keys off), and whether the keyword-search index still matches the
-passages it was built from.
+slower look: SQLite's own integrity check, and rows whose parent is missing (possible only from a
+writer that left foreign keys off). SQLite can give up partway through a file whose bytes are
+damaged; what it found before that is still reported.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -29,38 +30,6 @@ def test_a_healthy_library_passes(library: Library, document_id):
     assert library.check() == []
 
 
-def test_a_passage_removed_from_the_search_index_is_reported(
-    library: Library, raw_connection, document_id
-):
-    rowid, text = raw_connection.execute("SELECT id, search_text FROM passages LIMIT 1").fetchone()
-    raw_connection.execute(
-        "INSERT INTO passages_fts (passages_fts, rowid, search_text) VALUES ('delete', ?, ?)",
-        (rowid, text),
-    )
-
-    assert library.check() == ["The keyword-search index does not match the passages."]
-
-
-def test_a_search_entry_with_no_passage_is_reported(library: Library, raw_connection, document_id):
-    raw_connection.execute(
-        "INSERT INTO passages_fts (rowid, search_text) VALUES (9999, 'text that is in no passage')"
-    )
-
-    assert library.check() == ["The keyword-search index does not match the passages."]
-
-
-def test_a_passage_edited_behind_the_index_is_reported(
-    library: Library, raw_connection, document_id
-):
-    raw_connection.execute("DROP TRIGGER passages_fts_update")
-    raw_connection.execute(
-        "UPDATE passages SET text = 'Something else entirely.', "
-        "search_text = 'Something else entirely.'"
-    )
-
-    assert "The keyword-search index does not match the passages." in library.check()
-
-
 def test_an_orphan_written_with_foreign_keys_off_is_reported(library: Library, library_path):
     careless = sqlite3.connect(library_path, isolation_level=None)
     careless.execute(
@@ -74,3 +43,45 @@ def test_an_orphan_written_with_foreign_keys_off_is_reported(library: Library, l
     careless.close()
 
     assert library.check() == ["A row in documents points at a classes row that does not exist."]
+
+
+@pytest.mark.parametrize("table", ["classes", "passages"])
+def test_damaged_bytes_are_reported_with_what_was_found_before_them(
+    library: Library, library_path: Path, document_id, damage, table: str
+):
+    library.close()
+    damage(library_path, table)
+
+    with Library(library_path) as damaged:
+        *found, last = damaged.check()
+
+    assert last == (
+        "The check stopped early: the library file is damaged; restore it from a backup."
+    )
+    assert found
+    assert all(problem.startswith("SQLite integrity check: ") for problem in found)
+
+
+@pytest.mark.parametrize("pages", [1, 50])
+def test_damage_met_while_looking_for_missing_parents_keeps_what_was_found(
+    library: Library, library_path: Path, class_id: str, add_document, damage, pages: int
+):
+    """Whether SQLite stops during its integrity check or later, unrelated rows still count."""
+    add_document(class_id, ["Rivers carry water. " * 400] * pages)
+    library.close()
+    careless = sqlite3.connect(library_path, isolation_level=None)
+    careless.execute(
+        "INSERT INTO conversations (class_id, number) "
+        "VALUES ('no-such-class', 1), ('no-such-class', 2)"
+    )
+    careless.close()
+    damage(library_path, "passages")
+
+    with Library(library_path) as damaged:
+        *found, last = damaged.check()
+
+    assert last == (
+        "The check stopped early: the library file is damaged; restore it from a backup."
+    )
+    assert found.count("A row in conversations points at a classes row that does not exist.") == 2
+    assert all("stopped early" not in problem for problem in found)
