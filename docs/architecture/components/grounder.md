@@ -66,6 +66,9 @@ follow the same rule of saying what is invented and what is from the files.
   rewritten, an earlier practice turn reads "Answer N (made up by Claude as practice, not from the
   student's files)", and the rewrite's rule 6 says to name it as the made-up practice problem and
   never state its invented details as facts. (Issue #417; the owner approved the wording.)
+- **A follow-up keeps the question when a reply could not be verified.** The rewrite sees
+  the same question and a notice in place of the unchecked reply. It still sees the supported
+  part of a partial answer. The saved chat stays unchanged.
 - **A follow-up reads an earlier example whole.** The rewrite is given its problem, its numbered steps
   and its answer on the one line "Answer N: Problem: … Step 1: … Answer: …", so "Why do we do that in
   step 2?" can be understood. A practice problem is given the same way, after its made-up mark. The
