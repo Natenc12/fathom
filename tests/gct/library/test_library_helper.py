@@ -217,7 +217,10 @@ def as_printed(exchange: dict[str, object]) -> str:
         printed += "\nSources:\n"
     for source in sources:
         numbers = ", ".join(str(number) for number in source["numbers"])
-        printed += f"  [{numbers}] {source['file']}, {source['unit']} {source['page_or_slide']}\n"
+        label = " · speaker notes" if source.get("part") == "notes" else ""
+        printed += (
+            f"  [{numbers}] {source['file']}, {source['unit']} {source['page_or_slide']}{label}\n"
+        )
     gaps = exchange["gaps"]
     assert isinstance(gaps, list)
     if gaps:

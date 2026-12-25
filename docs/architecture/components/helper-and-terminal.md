@@ -91,6 +91,11 @@ Two front doors to the same library code.
   to Claude, add a file, make a class. Where the Terminal command shares the failure it keeps its
   own words, with the command to type. `tests/gct/library/test_window_words.py` reads every error
   and notice for a command.
+- **Both source lists use the same numbers.** The helper and Terminal number passages in
+  the order they first appear in the answer. They group passages from the same page or slide
+  on one line, with a separate line for speaker notes. The helper includes `part` on a source
+  when it knows which part of the slide it came from. Older sources keep their page or slide
+  number alone.
 - **A refusal's heading fits a question and a worked example.** `tutor show` also prints chats from
   the window, where a worked example can be refused on a topic the files do explain, because no
   solved problem on it was found. The library does not save which it was, so the heading says that
