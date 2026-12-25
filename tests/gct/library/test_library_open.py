@@ -14,6 +14,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from old_library import undo_version_13
 
 from gct.library import (
     Library,
@@ -22,6 +23,7 @@ from gct.library import (
     NotALibraryError,
     OutdatedLibraryError,
     OutsideSandboxError,
+    UpgradeError,
 )
 from gct.library.schema import APPLICATION_ID, VERSION
 
@@ -97,17 +99,47 @@ def test_a_library_cut_short_is_called_damaged_and_left_untouched(library_path: 
     )
 
 
-def test_a_library_whose_tables_cannot_be_read_is_called_damaged_and_left_untouched(
+def test_a_library_another_window_takes_before_its_tables_are_compared_says_so(
+    library_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The stamp still reads here; the comparison of the tables is what meets the other window."""
+    Library(library_path).close()
+    real = Library._has_expected_shape
+    other_window = sqlite3.connect(library_path, isolation_level=None)
+
+    def taken_first(library: Library) -> bool:
+        other_window.execute("BEGIN EXCLUSIVE")
+        return real(library)
+
+    monkeypatch.setattr(Library, "_has_expected_shape", taken_first)
+    try:
+        with pytest.raises(LibraryError) as raised:
+            Library(library_path, timeout=0.05)
+    finally:
+        other_window.close()
+
+    assert str(raised.value) == (
+        f"Could not open {library_path}: another window is using the library; "
+        "close it and try again."
+    )
+
+
+def test_an_older_library_whose_word_list_is_damaged_is_called_damaged_and_left_untouched(
     library_path: Path, damage
 ):
-    """The stamp still reads here; the comparison of the tables is what meets the damage."""
+    """Up to version 12 a library held a word list, which the upgrade to 13 has to read to drop."""
     Library(library_path).close()
+    undo_version_13(library_path)
+    connection = sqlite3.connect(library_path)
+    connection.execute("PRAGMA user_version = 12")
+    connection.close()
     damage(library_path, "passages_fts_config")
 
-    error = _refuses_untouched(library_path, LibraryError)
+    error = _refuses_untouched(library_path, UpgradeError)
 
     assert str(error) == (
-        f"Could not open {library_path}: the library file is damaged; restore it from a backup."
+        f"The upgrade of {library_path} did not finish: the library file is damaged; restore it "
+        "from a backup. The library is unchanged."
     )
 
 
@@ -136,8 +168,8 @@ def test_a_library_from_a_newer_version_is_refused_and_left_untouched(library_pa
 @pytest.mark.parametrize(
     "change",
     [
-        "DROP TABLE passages_fts",
-        "DROP TRIGGER passages_fts_delete",
+        "DROP TABLE earlier_pictures",
+        "DROP TRIGGER made_up_cites_nothing",
         "ALTER TABLE documents ADD COLUMN status TEXT",
         "CREATE TABLE extra (id INTEGER PRIMARY KEY)",
     ],
@@ -183,8 +215,7 @@ def test_a_library_whose_stored_schema_text_is_reformatted_still_opens(
     library_path: Path,
 ):
     """Opening compares what the app relies on (tables, columns, types, keys, triggers), not the
-    stored text, so reformatting it, or a SQLite update that words the keyword index's own
-    hidden tables differently, does not make a healthy library look damaged."""
+    stored text, so reformatting it does not make a healthy library look damaged."""
     with Library(library_path) as library:
         hydrology = library.create_class("Hydrology")
     _rewrite_stored_schema(library_path, "1")
@@ -192,22 +223,6 @@ def test_a_library_whose_stored_schema_text_is_reformatted_still_opens(
     with Library(library_path) as library:
         assert library.list_classes() == [hydrology]
         assert library.check() == []
-
-
-def test_a_library_whose_keyword_index_tables_are_worded_differently_still_opens(
-    library_path: Path,
-):
-    Library(library_path).close()
-    connection = sqlite3.connect(library_path, isolation_level=None)
-    connection.execute("PRAGMA writable_schema = ON")
-    connection.execute(
-        "UPDATE sqlite_schema SET sql = replace(sql, 'CREATE TABLE', 'create table') "
-        "WHERE name LIKE 'passages_fts_%' AND type = 'table'"
-    )
-    connection.execute("PRAGMA writable_schema = OFF")
-    connection.close()
-
-    Library(library_path).close()
 
 
 def test_a_library_missing_a_column_is_refused_and_left_untouched(library_path: Path):
@@ -224,7 +239,7 @@ def test_a_library_missing_a_column_is_refused_and_left_untouched(library_path: 
     ("name", "old", "new"),
     [
         ("pages", "BETWEEN 1 AND page_count", "BETWEEN 1 AND page_count + 1"),
-        ("passages_fts_delete", "old.id, old.search_text", "old.id, ''"),
+        ("made_up_cites_nothing", "= 'MADE_UP'", "= 'REFUSAL'"),
         ("pages", "nullif(page_or_slide - 1, 0)", "nullif(page_or_slide - 2, 0)"),
     ],
     ids=["loosened check rule", "changed trigger body", "changed generated column"],

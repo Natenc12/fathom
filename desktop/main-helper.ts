@@ -502,10 +502,10 @@ function sourcePicture(found: unknown): SourcePicture | null {
 	if (!isRecord(found) || found["mime"] !== "image/webp") {
 		return null;
 	}
-	const { data, width, height, marks } = found;
+	const { data, width, height, marks, earlier } = found;
 	const shown = shownList(marks, pictureMark);
 	return isText(data) && BASE64.test(data) && isWholeNumber(width) && isWholeNumber(height) && shown !== undefined
-		? { src: `data:image/webp;base64,${data}`, width, height, marks: shown }
+		? { src: `data:image/webp;base64,${data}`, width, height, marks: shown, ...(earlier === true ? { earlier } : {}) }
 		: null;
 }
 

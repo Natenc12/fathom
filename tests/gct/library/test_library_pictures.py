@@ -27,6 +27,7 @@ from pathlib import Path
 
 import pytest
 from lxml import etree
+from old_library import undo_version_13
 from PIL import Image
 from pptx import Presentation
 from pptx.chart.data import CategoryChartData
@@ -909,6 +910,7 @@ def older_library(
         connection.commit()
     finally:
         connection.close()
+    undo_version_13(path)
 
 
 def test_a_library_from_before_pictures_is_filled_in_and_filling_again_does_nothing(

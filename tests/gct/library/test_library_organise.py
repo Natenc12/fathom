@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from old_library import undo_version_13
 
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
@@ -157,6 +158,7 @@ def _version_5_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]
                 _asked("What is hydrology?", cites=(("lecture-01.pdf", 1),)),
                 conversation=None,
             )
+    undo_version_13(path)
     return [hydrology.id]
 
 
@@ -234,6 +236,7 @@ def _version_6_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
         connection.commit()
     finally:
         connection.close()
+    undo_version_13(path)
     return hydrology.id, document.id
 
 
@@ -330,6 +333,7 @@ def _version_7_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
         connection.commit()
     finally:
         connection.close()
+    undo_version_13(path)
     return hydrology.id, document.id
 
 
@@ -407,6 +411,7 @@ def _version_8_library(path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[str
         connection.commit()
     finally:
         connection.close()
+    undo_version_13(path)
     return hydrology.id, document.id
 
 

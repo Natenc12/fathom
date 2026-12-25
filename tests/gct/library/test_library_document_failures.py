@@ -71,7 +71,7 @@ def _save(library: Library, class_id: str, original: bytes = b"%PDF big" * 2_000
 
 
 def _rows(connection: sqlite3.Connection) -> dict[str, int]:
-    tables = ("documents", "pages", "passages", "passages_fts_docsize")
+    tables = ("documents", "pages", "passages")
     return {t: connection.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in tables}
 
 
@@ -135,12 +135,7 @@ def test_a_save_killed_partway_leaves_the_library_exactly_as_before(
     with Library(library_path) as reopened:
         assert [d.filename for d in reopened.list_documents(hydrology)] == ["small.pdf"]
         assert reopened.check() == []
-        assert _rows(reopened._connection) == {
-            "documents": 1,
-            "pages": 1,
-            "passages": 1,
-            "passages_fts_docsize": 1,
-        }
+        assert _rows(reopened._connection) == {"documents": 1, "pages": 1, "passages": 1}
     assert library_path.read_bytes() == before
 
 

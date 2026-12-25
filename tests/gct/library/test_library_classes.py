@@ -101,9 +101,7 @@ def test_rename_and_delete_of_an_unknown_class_are_refused(library: Library):
         library.delete_class("no-such-class")
 
 
-def test_deleting_a_class_removes_everything_under_it(
-    library: Library, add_document, count, raw_connection
-):
+def test_deleting_a_class_removes_everything_under_it(library: Library, add_document, count):
     hydrology = library.create_class("Hydrology")
     geology = library.create_class("Geology")
     add_document(hydrology.id, ["Rivers carry water.", "", "Aquifers store groundwater."])
@@ -114,9 +112,6 @@ def test_deleting_a_class_removes_everything_under_it(
 
     assert library.list_classes() == [geology]
     assert (count("documents"), count("pages"), count("passages")) == (1, 1, 1)
-    assert raw_connection.execute(
-        "SELECT count(*) FROM passages_fts WHERE passages_fts MATCH 'rivers OR floods'"
-    ).fetchone() == (0,)
     assert library.check() == []
 
 

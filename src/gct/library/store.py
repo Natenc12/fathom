@@ -273,7 +273,6 @@ _OWNED_TABLES = (
     "documents",
     "pages",
     "passages",
-    "passages_fts",
     "passage_vectors",
     "conversations",
     "messages",
@@ -290,6 +289,7 @@ _OWNED_TABLES = (
     "message_files",
     "notes_passages",
     "earlier_passages",
+    "earlier_pictures",
 )
 
 Shape = tuple[object, ...]
@@ -307,8 +307,7 @@ def _shape(connection: sqlite3.Connection) -> Shape:
             (kind, name, table, _normalised(sql))
             for kind, name, table, sql in connection.execute(
                 "SELECT type, name, tbl_name, sql FROM sqlite_schema "
-                "WHERE type <> 'index' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' "
-                "AND NOT (type = 'table' AND name LIKE 'passages\\_fts\\_%' ESCAPE '\\')"
+                "WHERE type <> 'index' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
             )
         )
     )
@@ -532,7 +531,24 @@ def _recut_slide_decks(connection: sqlite3.Connection) -> None:
             _insert_passages(connection, document_id, page, new, first)
 
 
-_PYTHON_STEPS: Mapping[int, Callable[[sqlite3.Connection], None]] = {10: _recut_slide_decks}
+def _redraw_slide_decks(connection: sqlite3.Connection) -> None:
+    decks = [
+        (document_id,)
+        for document_id, filename in connection.execute("SELECT id, filename FROM documents")
+        if is_slide_deck(filename)
+    ]
+    connection.executemany(
+        "INSERT OR IGNORE INTO earlier_pictures (document_id, page_or_slide) "
+        "SELECT document_id, page_or_slide FROM page_pictures WHERE document_id = ?",
+        decks,
+    )
+    connection.executemany("DELETE FROM document_pictures WHERE document_id = ?", decks)
+
+
+_PYTHON_STEPS: Mapping[int, Callable[[sqlite3.Connection], None]] = {
+    10: _recut_slide_decks,
+    12: _redraw_slide_decks,
+}
 
 
 def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
@@ -1103,7 +1119,10 @@ class Library:
                 "SELECT pages.page_or_slide FROM pages "
                 "LEFT JOIN page_pictures ON page_pictures.document_id = pages.document_id "
                 "AND page_pictures.page_or_slide = pages.page_or_slide "
-                "WHERE pages.document_id = ? AND page_pictures.document_id IS NULL "
+                "LEFT JOIN earlier_pictures ON earlier_pictures.document_id = pages.document_id "
+                "AND earlier_pictures.page_or_slide = pages.page_or_slide "
+                "WHERE pages.document_id = ? AND (page_pictures.document_id IS NULL "
+                "OR earlier_pictures.document_id IS NOT NULL) "
                 "ORDER BY pages.page_or_slide",
                 (document_id,),
             ).fetchall()
@@ -1185,6 +1204,10 @@ class Library:
                 "VALUES (?, ?, ?)",
                 (document_id, state, json.dumps(left_out)),
             )
+            if state != "drawing":
+                self._connection.execute(
+                    "DELETE FROM earlier_pictures WHERE document_id = ?", (document_id,)
+                )
 
     def page_picture(self, document_id: str, page_or_slide: int) -> PagePicture | None:
         with self._reading("The page picture could not be read"):
@@ -1194,6 +1217,14 @@ class Library:
                 (document_id, page_or_slide),
             ).fetchone()
         return None if row is None else PagePicture(page_or_slide, row[0], row[1], bytes(row[2]))
+
+    def is_earlier_picture(self, document_id: str, page_or_slide: int) -> bool:
+        with self._reading("The page picture could not be read"):
+            row = self._connection.execute(
+                "SELECT 1 FROM earlier_pictures WHERE document_id = ? AND page_or_slide = ?",
+                (document_id, page_or_slide),
+            ).fetchone()
+        return row is not None
 
     def marks_in_document(self, document_id: str, passage_id: str) -> list[Box]:
         with self._reading("The passage's place could not be read"):
@@ -1724,14 +1755,6 @@ class Library:
                     problems.append(f"SQLite integrity check: {found}")
             for table, _, parent, _ in self._connection.execute("PRAGMA foreign_key_check"):
                 problems.append(f"A row in {table} points at a {parent} row that does not exist.")
-            try:
-                self._connection.execute(
-                    "INSERT INTO passages_fts (passages_fts, rank) VALUES ('integrity-check', 1)"
-                )
-            except sqlite3.OperationalError:
-                raise
-            except sqlite3.DatabaseError:
-                problems.append("The keyword-search index does not match the passages.")
         except sqlite3.OperationalError as exc:
             raise LibraryError(f"The check could not run: {_cause(exc)}.") from exc
         except sqlite3.DatabaseError as exc:
