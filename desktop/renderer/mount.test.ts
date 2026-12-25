@@ -1421,10 +1421,16 @@ function ticketOf(sent: Request[], call: "startReview" | "checkReview" | "moreRe
 	return found;
 }
 
-function quizAsking(cards: ReviewCard[]): Opened {
+function startingReview(): Opened {
 	const open = started();
 	open.dispatch({ kind: "reviewTab", className: given.hydrology });
 	open.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology } });
+	open.root.ownerDocument.activeElement = null;
+	return open;
+}
+
+function quizAsking(cards: ReviewCard[]): Opened {
+	const open = startingReview();
 	const ticket = ticketOf(open.sent, "startReview");
 	open.dispatch({ kind: "review", message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards, total: 2, trouble: null } } });
 	return open;
@@ -1451,6 +1457,116 @@ function leaveAndReturn(open: Opened): void {
 	assert.equal(answerBox(open.root), null, "the answer box is still drawn on the Map tab");
 	open.dispatch({ kind: "tab", tab: "review" });
 }
+
+function waitingForQuestion(): Opened {
+	const open = quizAsking([baseFlowQuestion]);
+	typeAnswer(open.root, "groundwater");
+	checkAndGrade(open);
+	const next = focused(open.root);
+	assert.ok(next);
+	assert.match(next.textContent, /^Next question/);
+	next.fire("click");
+	assert.ok(!open.root.all().includes(next));
+	open.root.ownerDocument.activeElement = null;
+	return open;
+}
+
+function moreQuestions(open: Opened, card: ReviewCard | null): void {
+	open.dispatch({ kind: "review", message: { kind: "more", ticket: ticketOf(open.sent, "moreReview"), view: { shown: "more", className: given.hydrology, card, trouble: null } } });
+}
+
+test("Review: pressing Next before the question is ready puts the cursor in its answer box when it arrives", () => {
+	const open = waitingForQuestion();
+	moreQuestions(open, quickFlowQuestion);
+	const box = answerBox(open.root);
+	assert.ok(box);
+	assert.equal(focused(open.root), box);
+});
+
+test("Review: when no more questions arrive after Next, Back to Ask takes the cursor", () => {
+	const open = waitingForQuestion();
+	moreQuestions(open, null);
+	assert.equal(focused(open.root)?.textContent, "Back to Ask");
+});
+
+test("Review: a late question leaves the cursor in Search or the class list and respects selected text", () => {
+	const search = waitingForQuestion();
+	search.dispatch({ kind: "command", command: "search" });
+	moreQuestions(search, quickFlowQuestion);
+	assert.equal(focused(search.root)?.getAttribute("name"), "query");
+
+	const list = waitingForQuestion();
+	const button = list.root.querySelector('[aria-label="New class"]');
+	assert.ok(button);
+	button.focus();
+	moreQuestions(list, quickFlowQuestion);
+	assert.equal(focused(list.root), button);
+
+	const selected = waitingForQuestion();
+	Object.assign(selected.root.ownerDocument, { getSelection: () => ({ isCollapsed: false }) });
+	moreQuestions(selected, quickFlowQuestion);
+	assert.equal(focused(selected.root), null);
+});
+
+test("Review: a late question cannot take focus behind an open Search with no active field", () => {
+	const open = waitingForQuestion();
+	open.dispatch({ kind: "command", command: "search" });
+	open.root.ownerDocument.activeElement = null;
+	moreQuestions(open, quickFlowQuestion);
+	assert.ok(open.root.querySelector(".palette"));
+	assert.equal(focused(open.root), null);
+});
+
+test("Review: neither the first question nor a grade takes the cursor back from the sidebar", () => {
+	const open = startingReview();
+	const button = open.root.querySelector('[aria-label="New class"]');
+	assert.ok(button);
+	button.focus();
+	open.dispatch({ kind: "review", message: { kind: "started", ticket: ticketOf(open.sent, "startReview"), view: { shown: "started", className: given.hydrology, cards: [baseFlowQuestion], total: 1, trouble: null } } });
+	assert.ok(answerBox(open.root));
+	assert.equal(focused(open.root), button);
+	answerBox(open.root)?.focus();
+	typeAnswer(open.root, "groundwater");
+	answerBox(open.root)?.fire("keydown", { key: "Enter", metaKey: true });
+	button.focus();
+	open.dispatch({ kind: "review", message: { kind: "graded", ticket: ticketOf(open.sent, "checkReview"), view: baseFlowRemembered } });
+	assert.ok(open.root.querySelector(".feedback"));
+	assert.equal(focused(open.root), button);
+});
+
+test("Review: with the source open a grade follows the answer box but leaves the source controls alone", () => {
+	for (const reading of [true, false]) {
+		const open = quizAsking([baseFlowQuestion]);
+		open.root.all().find((node) => node.textContent === "Show the page")?.fire("click");
+		const back = open.root.querySelector(".back");
+		assert.ok(back);
+		answerBox(open.root)?.focus();
+		typeAnswer(open.root, "groundwater");
+		answerBox(open.root)?.fire("keydown", { key: "Enter", metaKey: true });
+		if (reading) {
+			back.focus();
+		}
+		open.dispatch({ kind: "review", message: { kind: "graded", ticket: ticketOf(open.sent, "checkReview"), view: baseFlowRemembered } });
+		if (reading) {
+			assert.equal(focused(open.root), back);
+		} else {
+			assert.match(focused(open.root)?.textContent ?? "", /^Next question/);
+		}
+	}
+});
+
+test("Review: a question prepared before Next leaves focus alone until Next is pressed", () => {
+	const open = quizAsking([baseFlowQuestion]);
+	typeAnswer(open.root, "groundwater");
+	checkAndGrade(open);
+	const next = focused(open.root);
+	assert.ok(next);
+	open.root.ownerDocument.activeElement = null;
+	moreQuestions(open, quickFlowQuestion);
+	assert.equal(focused(open.root), null);
+	next.fire("click");
+	assert.equal(focused(open.root)?.getAttribute("name"), "answer");
+});
 
 test("quiz answer box (goal): an answer typed in a Review question is still in its box after another tab and back, before and after Check", () => {
 	const open = quizAsking([baseFlowQuestion]);
