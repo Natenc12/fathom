@@ -152,8 +152,13 @@ it needs and draws what comes back.
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. The window asks one question at a time, so
-  at most one waits. A Guide me question starts again from the first step. A
-  practice problem has no words to put in the box, so its line says which button to press, once.
+  at most one waits. A Guide me question starts again from the first step.
+- **A practice reminder stays with its chat.** A practice problem has no words to put in the
+  box. The reminder says which button to press. If the chat fails to open at startup, Fathom
+  checks the list of chats and retries once if it finds the chat there. A temporary read failure
+  leaves the reminder for the next start. It follows a moved chat and survives Undo. It clears
+  when the chat opens on Ask, the person chooses a different chat in that class or the library
+  confirms that the original is gone.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **The chat runs behind the message box.** The box lies over the end of the chat, which can be read
   right up to the box's top edge and stops before its lower corners, so no words show below it.

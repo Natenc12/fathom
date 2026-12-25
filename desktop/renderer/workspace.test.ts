@@ -4998,8 +4998,104 @@ test("quit while Claude wrote a practice problem: the next start opens that chat
 	const shown = run(back.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(back.requests), view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.solvedExample] } }).workspace;
 	assert.equal(leftWords(shown), "Fathom closed before this practice problem was ready. Press Practice problem to ask for it again.");
 	button(view(shown), "Practice problem");
-	assert.deepEqual(back.requests.at(-1), { call: "keepQuestion", question: null });
-	assert.equal(unanswered(back.workspace), null);
+	assert.equal(back.requests.some((each) => each.call === "keepQuestion"), false);
+	assert.deepEqual(unanswered(back.workspace), { ...leftByQuit, conversation: 1, mode: "practice" });
+	assert.equal(unanswered(shown), null);
+});
+
+const interruptedPractice: KeptQuestion = { ...leftByQuit, conversation: 1, mode: "practice" };
+
+function practiceOpened(ticket: number): Message {
+	return { kind: "shown", className: given.hydrology, ticket, view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.solvedExample] } };
+}
+
+test("a practice recovery survives a failed chat load and closing the window, then clears on the successful retry", () => {
+	const back = broughtBack(interruptedPractice);
+	const ticket = lastTicket(back.requests);
+	for (const failure of ["problem", "stopped"] as const) {
+		const failed = run(back.workspace, { kind: "shown", className: given.hydrology, ticket, view: { shown: failure, message: "Chat unavailable." } }).workspace;
+		assert.deepEqual(unanswered(run(failed, { kind: "closing" }).workspace), interruptedPractice);
+		const retry = run(failed, { kind: "chat", className: given.hydrology, conversation: 1 });
+		assert.deepEqual(unanswered(run(retry.workspace, practiceOpened(ticket)).workspace), interruptedPractice);
+		const ready = run(retry.workspace, practiceOpened(lastTicket(retry.requests))).workspace;
+		assert.equal(unanswered(ready), null);
+		assert.match(leftWords(ready), /Press Practice problem/);
+	}
+});
+
+test("a late practice recovery never replaces a newer question after returning Home", () => {
+	const asking = ask(inHydrology, "How are rivers measured?").workspace;
+	const home = run(asking, { kind: "home" }).workspace;
+	const unseen = run(home, { kind: "asked", view: given.askProblem }).workspace;
+	for (const now of [home, unseen]) {
+		assert.deepEqual(broughtBack(interruptedPractice, now), { workspace: now, requests: [] });
+	}
+});
+
+test("a practice problem survives Undo and a failed chat deletion, and clears only once its chat is deleted", () => {
+	const back = broughtBack(interruptedPractice);
+	const failed = run(back.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(back.requests), view: { shown: "problem", message: "Chat unavailable." } }).workspace;
+	const held = run(failed, { kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } }).workspace;
+	assert.deepEqual(unanswered(held), interruptedPractice);
+	assert.deepEqual(withClass(view(held), "note"), [], "the empty chat offers no practice problem");
+	const id = held.ticket;
+	const committed = run(held, { kind: "expired", id }).workspace;
+	assert.deepEqual(unanswered(committed), interruptedPractice);
+	for (const kept of [
+		run(held, { kind: "undo" }).workspace,
+		run(committed, { kind: "removed", id, view: { shown: "problem", message: "Could not delete the chat." } }).workspace,
+		run(committed, { kind: "removed", id, view: { shown: "stopped", message: "The tutor stopped." } }).workspace,
+	]) {
+		assert.deepEqual(unanswered(kept), interruptedPractice);
+		const retry = run(kept, { kind: "chat", className: given.hydrology, conversation: 1 });
+		const ready = run(retry.workspace, practiceOpened(lastTicket(retry.requests))).workspace;
+		assert.match(leftWords(ready), /Press Practice problem/);
+		assert.equal(unanswered(ready), null);
+	}
+	const removed: Message = { kind: "removed", id, view: { shown: "done" } };
+	assert.equal(unanswered(run(committed, removed).workspace), null);
+	const newer = ask(committed, "How are rivers measured?").workspace;
+	assert.equal(unanswered(run(newer, removed).workspace)?.question, "How are rivers measured?");
+});
+
+test("editing a draft in another class leaves the practice notice in the chat that is opening", () => {
+	const back = broughtBack(interruptedPractice);
+	const other = run(back.workspace, { kind: "pick", className: given.cellBiology }, { kind: "draft", question: "What is division?" }, { kind: "draft", question: "Cell division" }).workspace;
+	const hidden = run(other, practiceOpened(lastTicket(back.requests))).workspace;
+	assert.deepEqual(unanswered(hidden), interruptedPractice);
+	const seen = pick(hidden, given.hydrology).workspace;
+	assert.match(leftWords(seen), /Press Practice problem/);
+	assert.equal(unanswered(seen), null);
+});
+
+test("a practice problem follows its chat to another class and back when the move is undone", () => {
+	const back = broughtBack(interruptedPractice);
+	const moved = run(back.workspace, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } });
+	const later = run(moved.workspace, practiceOpened(lastTicket(back.requests))).workspace;
+	assert.deepEqual(unanswered(later), { ...interruptedPractice, className: given.cellBiology, conversation: 7 });
+	const ready = run(later, { kind: "shown", className: given.cellBiology, ticket: lastTicket(moved.requests), view: { shown: "conversation", className: given.cellBiology, conversation: 7, replies: [given.solvedExample] } }).workspace;
+	assert.match(leftWords(ready), /Press Practice problem/);
+	assert.equal(unanswered(ready), null);
+	const undone = run(later, { kind: "moved", from: given.cellBiology, number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } });
+	assert.deepEqual(unanswered(undone.workspace), interruptedPractice);
+	assert.equal(unanswered(run(undone.workspace, practiceOpened(lastTicket(undone.requests))).workspace), null);
+});
+
+test("a practice chat that finishes opening in the background stays saved until it is seen", () => {
+	const back = broughtBack(interruptedPractice);
+	const opened = practiceOpened(lastTicket(back.requests));
+	for (const away of [{ kind: "pick", className: given.cellBiology }, { kind: "home" }, { kind: "tab", tab: "files" }] satisfies Message[]) {
+		const hidden = run(back.workspace, away, opened).workspace;
+		assert.deepEqual(unanswered(hidden), interruptedPractice);
+		const seen = away.kind === "tab" ? run(hidden, { kind: "tab", tab: "ask" }).workspace : pick(hidden, given.hydrology).workspace;
+		assert.equal(unanswered(seen), null);
+		assert.match(leftWords(seen), /Press Practice problem/);
+	}
+	for (const another of [{ kind: "fresh" }, { kind: "resume", conversation: 2 }] satisfies Message[]) {
+		const movedOn = run(back.workspace, another, opened).workspace;
+		assert.equal(unanswered(movedOn), null);
+		assert.equal(movedOn.failedAsk, undefined);
+	}
 });
 
 test("quit while Claude answered: nothing changes when no question was kept or the person has already opened something, and a question whose class is gone is let go", () => {

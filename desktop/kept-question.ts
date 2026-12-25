@@ -7,7 +7,7 @@ import type { KeptQuestion } from "./preload-bridge.ts";
 
 type Saved = KeptQuestion & { askedAt: string };
 
-type Chats = Pick<LibraryCalls, "listConversations" | "showConversation">;
+type Chats = Pick<LibraryCalls, "listClasses" | "listConversations" | "showConversation">;
 
 export interface Keeping {
 	keep: (question: KeptQuestion | null) => void;
@@ -105,6 +105,9 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 			if (!isDeepStrictEqual(savedIn(file)[library], saved)) {
 				return null;
 			}
+			if (left === "unavailable") {
+				throw new Error("Fathom couldn’t check the saved practice problem.");
+			}
 			if (left === null) {
 				keep(null);
 			}
@@ -113,17 +116,32 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 	};
 }
 
-async function withoutAnswer(chats: Chats, saved: Saved): Promise<KeptQuestion | null> {
+async function withoutAnswer(chats: Chats, saved: Saved): Promise<KeptQuestion | null | "unavailable"> {
 	const { askedAt, ...question } = saved;
 	const wholeSecond = Math.floor(Date.parse(askedAt) / 1000) * 1000;
 	const isAnswer = (asked: string, at: string): boolean => asked === question.question && Date.parse(at) >= wholeSecond;
-	if (question.conversation === null) {
-		const listed = await chats.listConversations(question.className);
-		return listed.shown === "conversations" && listed.conversations.some((each) => isAnswer(each.firstQuestion, each.startedAt)) ? null : question;
+	const { className, conversation } = question;
+	if (conversation === null) {
+		const listed = await chats.listConversations(className);
+		return listed.shown === "conversations" && listed.className === className && listed.conversations.some((each) => isAnswer(each.firstQuestion, each.startedAt)) ? null : question;
 	}
-	const chat = await chats.showConversation(question.className, question.conversation);
+	let chat = await chats.showConversation(className, conversation);
 	if (chat.shown === "problem") {
-		return question.mode === "practice" ? null : { ...question, conversation: null, chatGone: true };
+		const listed = await chats.listConversations(className);
+		if (listed.shown === "conversations" && listed.className === className) {
+			if (!listed.conversations.some((each) => each.number === conversation)) {
+				return question.mode === "practice" ? null : { ...question, conversation: null, chatGone: true };
+			}
+			chat = await chats.showConversation(className, conversation);
+		} else if (listed.shown === "problem" && question.mode === "practice") {
+			const classes = await chats.listClasses();
+			if (classes.shown === "classes" && !classes.classes.some((each) => each.name === className)) {
+				return null;
+			}
+		}
 	}
-	return chat.shown === "conversation" && chat.replies.some((each) => isAnswer(each.question, each.askedAt)) ? null : question;
+	if (chat.shown !== "conversation" || chat.className !== className || chat.conversation !== conversation) {
+		return question.mode === "practice" ? "unavailable" : question;
+	}
+	return chat.replies.some((each) => isAnswer(each.question, each.askedAt)) ? null : question;
 }

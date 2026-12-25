@@ -20,6 +20,7 @@ function keeping(folder: string, library = ""): Keeping {
 
 function chats(found: { listed?: ConversationsView; shown?: ConversationView }): Parameters<Keeping["unanswered"]>[0] {
 	return {
+		listClasses: () => Promise.resolve({ shown: "classes", classes: [{ name: inChat4.className, files: [], pagesCited: 0 }] }),
 		listConversations: (className) => Promise.resolve(found.listed ?? { shown: "conversations", className, conversations: [] }),
 		showConversation: (className, conversation) => Promise.resolve(found.shown ?? { shown: "conversation", className, conversation, replies: [] }),
 	};
@@ -240,8 +241,83 @@ test("an older answer to the same question, or a newer answer to another one, do
 	}
 });
 
+const busy: ConversationView = { shown: "problem", message: "This chat could not be opened." };
+const withChat4: ConversationsView = {
+	shown: "conversations",
+	className: inChat4.className,
+	conversations: [{ number: 4, startedAt: askedAt, questions: 1, firstQuestion: "Explain infiltration.", title: null, lastAskedAt: askedAt }],
+};
+const practice: KeptQuestion = { ...inChat4, mode: "practice" };
+
+test("a failed chat lookup keeps an ordinary question in its chat unless a list for that class confirms it is gone", async (t) => {
+	const current = keeping(appFolder(t));
+	current.keep(inChat4);
+	for (const listed of [withChat4, busy, { ...withChat4, className: "Geology", conversations: [] }]) {
+		assert.deepEqual(await current.unanswered(chats({ listed, shown: busy })), inChat4);
+	}
+});
+
+test("a practice problem stays on disk until its chat can be checked or confirmed gone", async (t) => {
+	const folder = appFolder(t);
+	const current = keeping(folder);
+	current.keep(practice);
+	const saved = readFileSync(questionFile(folder));
+	const stopped = { shown: "stopped", message: "The tutor stopped working." } as const;
+	for (const found of [
+		{ listed: withChat4, shown: busy },
+		{ listed: busy, shown: busy },
+		{ listed: stopped, shown: busy },
+		{ listed: { ...withChat4, className: "Geology", conversations: [] }, shown: busy },
+		{ shown: stopped },
+	]) {
+		await assert.rejects(current.unanswered(chats(found)), /couldn’t check/);
+		assert.deepEqual(readFileSync(questionFile(folder)), saved);
+	}
+	assert.deepEqual(await keeping(folder).unanswered(chats({})), practice);
+});
+
+test("when the chat and its list are unavailable a practice problem is cleared only if its whole class is confirmed gone", async (t) => {
+	const folder = appFolder(t);
+	const current = keeping(folder);
+	current.keep(practice);
+	const failed = chats({ shown: busy, listed: busy });
+	await assert.rejects(current.unanswered({ ...failed, listClasses: () => Promise.resolve(busy) }), /couldn’t check/);
+	assert.deepEqual(await current.unanswered(chats({})), practice);
+	assert.equal(await current.unanswered({ ...failed, listClasses: () => Promise.resolve({ shown: "classes", classes: [] }) }), null);
+	assert.equal(existsSync(questionFile(folder)), false);
+});
+
+test("a listed chat is checked once more for an answer saved while Fathom closed", async (t) => {
+	for (const answered of [true, false]) {
+		const folder = appFolder(t);
+		const current = keeping(folder);
+		current.keep(practice);
+		let attempts = 0;
+		const found = await current.unanswered({
+			...chats({ listed: withChat4 }),
+			showConversation: () => Promise.resolve(++attempts === 1 ? busy : repliedWith(answered ? practice.question : "Something else", askedAt).shown),
+		});
+		assert.equal(attempts, 2);
+		assert.deepEqual(found, answered ? null : practice);
+		assert.equal(existsSync(questionFile(folder)), !answered);
+	}
+});
+
+test("a late check for a missing chat cannot remove the newer question or warn about the older one", async (t) => {
+	for (const listed of [busy, { ...withChat4, conversations: [] }]) {
+		const current = keeping(appFolder(t));
+		current.keep(practice);
+		const checking = Promise.withResolvers<ConversationsView>();
+		const restored = current.unanswered({ ...chats({ shown: busy }), listConversations: () => checking.promise });
+		current.keep(inNewChat);
+		checking.resolve(listed);
+		assert.equal(await restored, null);
+		assert.deepEqual(await current.unanswered(chats({})), inNewChat);
+	}
+});
+
 test("when its chat is gone the question comes back for a new chat and says so, but a practice problem, which needs that chat's example, does not", async (t) => {
-	const gone = chats({ shown: { shown: "problem", message: "This chat is no longer in Hydrology." } });
+	const gone = chats({ shown: busy, listed: { ...withChat4, conversations: [] } });
 	const folder = appFolder(t);
 	keeping(folder).keep(inChat4);
 	assert.deepEqual(await keeping(folder).unanswered(gone), { ...inChat4, conversation: null, chatGone: true });
