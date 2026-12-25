@@ -5,7 +5,7 @@ import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, Im
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, noFiles, opening, paletteResults, refusalReason, unanswered, update, wantsWords } from "./workspace.ts";
+import { aimedFiles, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -3165,6 +3165,121 @@ const infiltrationCard: ReviewCard = {
 	pageOrSlide: 6,
 	passageId: "p-0-1-6",
 };
+
+function sameNameTopics(): Workspace {
+	assert.equal(given.hydrologyMap.shown, "map");
+	const notes = given.hydrologyMap.files[0];
+	const topic = notes?.topics[1];
+	assert.ok(notes && topic);
+	const twin = {
+		...topic,
+		id: "other-topic",
+		title: "Aquifers",
+		pages: topic.pages.map((page) => ({ ...page, passage: `aquifer-${String(page.page)}` })),
+	};
+	const files = [{ ...notes, documentId: "d-1c0a", topics: [topic] }, { ...notes, documentId: "d-twin", topics: [twin] }];
+	assert.equal(given.library.shown, "classes");
+	const classes = given.library.classes.map((each) => (each.name === given.hydrology ? { ...each, files: each.files.flatMap((file) => (file.id === "d-1c0a" ? [file, { ...file, id: "d-twin" }] : [file])) } : each));
+	return run(inHydrology, { kind: "classes", view: { shown: "classes", classes } }, { kind: "tab", tab: "map" }, { kind: "mapped", className: given.hydrology, ticket: 1, view: { ...given.hydrologyMap, files, links: [] } }).workspace;
+}
+
+test("Map updates only the renamed document when the two topics used to have the same filename", () => {
+	const map = sameNameTopics();
+	const renamed = run(map, renamedNotes);
+	const known = renamed.workspace.maps[given.hydrology]?.view;
+	assert.ok(known?.shown === "map");
+	assert.deepEqual(known.files.map((file) => file.filename), ["week1.pdf", infiltrationPages.file]);
+	const selected = run(renamed.workspace, clicked(topicRowNamed(renamed.workspace, "Aquifers")), quizOnNotes);
+	assert.equal(selected.workspace.review.session?.topic?.scope.file, infiltrationPages.file);
+});
+
+test("Where this sits uses a known passage to distinguish same-name topics and skips an ambiguous page", () => {
+	const map = sameNameTopics();
+	const fromChat = (passageId: string): Workspace => run(map, { kind: "tab", tab: "ask" }, { kind: "asked", view: given.answered({ ...given.grounded, citations: [{ ...given.notesPage3, pageOrSlide: 6, passageId }] }) }).workspace;
+	const chat = fromChat("aquifer-6");
+	const opened = run(chat, clicked(labelled(view(chat), "Where this sits")));
+	assert.equal(opened.workspace.topics[given.hydrology], "other-topic");
+	assert.equal(nodes(view(fromChat("unknown")), (each) => each.attrs["aria-label"] === "Where this sits").length, 0);
+});
+
+test("a renamed map selection still resumes the active quiz after topic IDs change and the files reorder", () => {
+	const map = sameNameTopics();
+	const back = run(map, clicked(button(topicActions(map), "Quiz me")), startedNotes, { kind: "review", message: { kind: "typed", answer: "soil" } }, { kind: "tab", tab: "files" }, renamedNotes, { kind: "tab", tab: "map" });
+	const request = back.requests.find((each) => each.call === "courseMap");
+	const known = back.workspace.maps[given.hydrology]?.view;
+	assert.ok(request && known?.shown === "map");
+	const files = [...known.files].reverse().map((file) => ({ ...file, topics: file.topics.map((topic) => ({ ...topic, id: `${file.filename}#5` })) }));
+	const reloaded = run(back.workspace, { kind: "mapped", className: given.hydrology, ticket: request.ticket, view: { ...known, files } });
+	assert.equal(reloaded.workspace.topics[given.hydrology], "week1.pdf#5");
+	const same = run(reloaded.workspace, quizOnNotes);
+	assert.equal(same.workspace.review.session?.typed, "soil");
+	assert.equal(same.requests.some((each) => each.call === "startReview"), false);
+});
+
+test("Where this sits follows the verified passage when a renamed file leaves another with its old name", () => {
+	const map = sameNameTopics();
+	const citation = { ...given.notesPage3, pageOrSlide: 6, passageId: infiltrationCard.passageId };
+	const chat = run(map, { kind: "tab", tab: "ask" }, { kind: "asked", view: given.answered({ ...given.grounded, citations: [citation] }) }, renamedNotes).workspace;
+	const opened = run(chat, clicked(labelled(view(chat), "Where this sits")));
+	assert.equal(opened.workspace.topics[given.hydrology], "0-1");
+});
+
+test("Where this sits uses a resolved document for a later passage and never jumps to a surviving namesake", () => {
+	const map = sameNameTopics();
+	const citation = { ...given.notesPage3, pageOrSlide: 6, passageId: "later-on-page-six" };
+	const reply = { ...given.grounded, citations: [citation] };
+	const known = map.maps[given.hydrology]?.view;
+	assert.ok(known?.shown === "map");
+	assert.equal(given.page3.shown, "source");
+	const found = run(map, { kind: "peeked", view: { ...given.page3, passageId: citation.passageId, pageOrSlide: 6, documentId: "d-1c0a" } }).workspace;
+	assert.equal(sitsAt(found, given.hydrology, reply)?.topic.title, "Infiltration");
+	const sibling = run(found, { kind: "renamed-file", className: given.hydrology, id: "d-twin", view: { shown: "renamed", name: "week1.pdf" } }).workspace;
+	assert.equal(sitsAt(sibling, given.hydrology, reply)?.topic.title, "Infiltration");
+	const refreshed = run(found, { kind: "tab", tab: "ask" }, { kind: "tab", tab: "map" }, { kind: "mapped", className: given.hydrology, ticket: 2, view: { ...known, files: known.files.slice(1) } }).workspace;
+	assert.equal(sitsAt(refreshed, given.hydrology, reply), undefined);
+	assert.equal(sitsAt({ ...refreshed, peeks: {} }, given.hydrology, reply), undefined);
+});
+
+test("Map starts and continues a quiz on the chosen document even when another has the same filename and page range", () => {
+	const map = sameNameTopics();
+	const chosen = run(map, clicked(topicRowNamed(map, "Infiltration"))).workspace;
+	const quiz = run(chosen, clicked(button(topicActions(chosen), "Quiz me")));
+	const scope = { ...infiltrationPages, documentId: "d-1c0a" };
+	assert.deepEqual(quiz.requests.filter((each) => each.call === "startReview"), [{ call: "startReview", className: given.hydrology, ticket: 1, scope }]);
+	const card = { ...infiltrationCard, documentId: "d-1c0a" };
+	const asking = run(quiz.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [card], total: 2, trouble: null } } }).workspace;
+	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "soil" } });
+	const check = checking.requests.find((each) => each.call === "checkReview");
+	assert.ok(check);
+	const graded = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: check.ticket, view: { shown: "result", className: given.hydrology, question: card.id, outcome: "remembered", quote: "Infiltration into soil", file: card.file, unit: card.unit, pageOrSlide: card.pageOrSlide, passageId: card.passageId, days: 3 } } });
+	assert.deepEqual(graded.requests.filter((each) => each.call === "moreReview"), [{ call: "moreReview", className: given.hydrology, ticket: 1, scope }]);
+});
+
+test("Map resumes only the matching quiz when two documents share a filename and range", () => {
+	const map = sameNameTopics();
+	const checking = run(map, clicked(topicRowNamed(map, "Infiltration")), quizOnNotes, startedNotes, { kind: "review", message: { kind: "typed", answer: "soil" } }, { kind: "tab", tab: "map" }).workspace;
+	const same = run(checking, quizOnNotes);
+	assert.equal(same.workspace.review.session?.typed, "soil");
+	const different = run(checking, clicked(topicRowNamed(checking, "Aquifers")), quizOnNotes);
+	assert.deepEqual(different.requests.filter((each) => each.call === "startReview"), [{ call: "startReview", className: given.hydrology, ticket: 2, scope: { ...infiltrationPages, documentId: "d-twin" } }]);
+	assert.equal(different.workspace.review.session?.typed, "");
+});
+
+test("Map keeps thumbnails for the same page number of two identically named files separate", () => {
+	const map = sameNameTopics();
+	const show = (now: Workspace, documentId: string, src: string): Workspace => run(now, { kind: "thumbed", view: { shown: "thumbnails", className: given.hydrology, file: infiltrationPages.file, documentId, thumbnails: [{ page: 5, src, width: 160, height: 120 }] } }).workspace;
+	const images = (now: Workspace): string[] => withClass(view(now), "thumb").flatMap((each) => each.tag === "img" ? [String(each.attrs["src"])] : []);
+	const right = run(map, clicked(topicRowNamed(map, "Aquifers"))).workspace;
+	const late = show(right, "d-1c0a", "first");
+	assert.deepEqual(images(late), []);
+	const clickedAgain = run(late, clicked(topicRowNamed(late, "Aquifers")));
+	assert.deepEqual(clickedAgain.requests, [{ call: "thumbnails", className: given.hydrology, file: infiltrationPages.file, documentId: "d-twin", pages: [5, 6, 7, 8] }]);
+	const loaded = show(late, "d-twin", "second");
+	assert.deepEqual(images(loaded), ["second"]);
+	const first = run(loaded, clicked(topicRowNamed(loaded, "Infiltration")));
+	assert.deepEqual(images(first.workspace), ["first"]);
+	assert.deepEqual(first.requests, [{ call: "thumbnails", className: given.hydrology, file: infiltrationPages.file, documentId: "d-1c0a", pages: [6, 7, 8] }]);
+});
 
 test("map (goal): the topic panel offers Ask about it, Guide me and Quiz me in the approved prototype's order, straight under the linked topics, and Ask about it asks about the topic in the Ask tab", () => {
 	const chosen = chosenOnMap("Infiltration");

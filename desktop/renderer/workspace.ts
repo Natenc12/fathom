@@ -113,7 +113,7 @@ export type Request =
 	| { call: "openSource"; className: string; passageId: string }
 	| { call: "peekSource"; className: string; passageId: string }
 	| { call: "courseMap"; className: string; ticket: number }
-	| { call: "thumbnails"; className: string; file: string; pages: number[] }
+	| { call: "thumbnails"; className: string; file: string; pages: number[]; documentId?: string }
 	| { call: "copy"; text: string; reply: number }
 	| { call: "drawPage"; className: string; passageId: string; page: number }
 	| { call: "openInPreview"; className: string; passageId: string; page: number }
@@ -925,8 +925,24 @@ export function topicNamed(now: Workspace, className: string, id: string | undef
 	return id === undefined ? undefined : topicsOf(now, className).find((each) => each.topic.id === id);
 }
 
-export function topicAt(now: Workspace, className: string, file: string, page: number): Placed | undefined {
-	return topicsOf(now, className).find((each) => each.file.filename === file && each.topic.pages.some((one) => one.page === page));
+function topicAt(now: Workspace, className: string, citation: Citation): Placed | undefined {
+	const files = mapOf(now, className)?.files ?? [];
+	const { passageId, file, pageOrSlide: page } = citation;
+	const documentId = now.peeks[peekKey(className, passageId)]?.documentId;
+	const namesakes = documentId === undefined ? files.filter((each) => each.filename === file) : [];
+	for (const candidate of files) {
+		if (documentId !== undefined && candidate.documentId !== documentId) {
+			continue;
+		}
+		const byName = candidate.documentId === undefined && namesakes.length === 1 && namesakes[0] === candidate;
+		const topic = candidate.topics.find((each) =>
+			each.firstPage <= page && page <= each.lastPage && each.pages.some((one) => one.page === page && (documentId !== undefined || byName || one.passage === passageId)),
+		);
+		if (topic !== undefined) {
+			return { file: candidate, topic };
+		}
+	}
+	return undefined;
 }
 
 export function chosenTopic(now: Workspace, className: string): Placed | undefined {
@@ -978,14 +994,17 @@ export function guidingOn(now: Workspace, className: string, placed: Placed): bo
 	return held !== undefined && held.ended === undefined && held.question === topicQuestion(placed);
 }
 
-function quizTopic(placed: Placed): QuizTopic {
-	const { file, topic } = placed;
-	return { title: topic.title, scope: { file: file.filename, firstPage: topic.firstPage, lastPage: topic.lastPage } };
+function mapDocument({ filename, documentId }: MapFile): { file: string; documentId?: string } {
+	return documentId === undefined ? { file: filename } : { file: filename, documentId };
+}
+
+function quizTopic({ file, topic }: Placed): QuizTopic {
+	return { title: topic.title, scope: { ...mapDocument(file), firstPage: topic.firstPage, lastPage: topic.lastPage } };
 }
 
 export function sitsAt(now: Workspace, className: string, reply: SavedReply): Placed | undefined {
 	for (const citation of reply.citations) {
-		const found = topicAt(now, className, citation.file, citation.pageOrSlide);
+		const found = topicAt(now, className, citation);
 		if (found !== undefined) {
 			return found;
 		}
@@ -1001,8 +1020,9 @@ export function fileProgress(file: MapFile): number {
 	return file.topics.length === 0 ? 0 : file.topics.filter((topic) => topic.questions > 0).length / file.topics.length;
 }
 
-export function thumbKey(className: string, file: string, page: number): string {
-	return `${className}\u0000${file}\u0000${String(page)}`;
+export function thumbKey(className: string, file: string, page: number, documentId?: string): string {
+	const key = `${className}\u0000${file}\u0000${String(page)}`;
+	return documentId === undefined ? key : `${key}\u0000${documentId}`;
 }
 
 export const shownThumbnails = 12;
@@ -1014,8 +1034,18 @@ function wantedThumbnails(now: Workspace, className: string, placed: Placed | un
 	const pages = placed.topic.pages
 		.slice(0, shownThumbnails)
 		.map((each) => each.page)
-		.filter((page) => now.thumbs[thumbKey(className, placed.file.filename, page)] === undefined);
-	return pages.length === 0 ? [] : [{ call: "thumbnails", className, file: placed.file.filename, pages }];
+		.filter((page) => now.thumbs[thumbKey(className, placed.file.filename, page, placed.file.documentId)] === undefined);
+	return pages.length === 0 ? [] : [{ call: "thumbnails", className, ...mapDocument(placed.file), pages }];
+}
+
+function selectionAfterMap(now: Workspace, className: string, view: MapView): Workspace["topics"] {
+	const selected = topicNamed(now, className, now.topics[className]);
+	if (view.shown !== "map" || selected?.file.documentId === undefined) {
+		return now.topics;
+	}
+	const file = view.files.find((each) => each.documentId === selected.file.documentId);
+	const topic = file?.topics.find((each) => each.firstPage === selected.topic.firstPage && each.lastPage === selected.topic.lastPage);
+	return topic === undefined || topic.id === selected.topic.id ? now.topics : { ...now.topics, [className]: topic.id };
 }
 
 function mapping(now: Workspace, className: string): Step {
@@ -1300,8 +1330,8 @@ function forgotten(now: Workspace, className: string): Workspace {
 	};
 }
 
-function withoutPages(now: Workspace, className: string, filename: string): Workspace {
-	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([, view]) => view.file !== filename));
+function withoutPages(now: Workspace, className: string, filename: string, documentId: string): Workspace {
+	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([, view]) => view.file !== filename || (view.documentId !== undefined && view.documentId !== documentId)));
 	const thumbs = Object.fromEntries(Object.entries(now.thumbs).filter(([key]) => !key.startsWith(`${className}\u0000${filename}\u0000`)));
 	return { ...now, peeks, thumbs };
 }
@@ -1309,7 +1339,7 @@ function withoutPages(now: Workspace, className: string, filename: string): Work
 function without(now: Workspace, target: Target): Workspace {
 	const { classes } = now;
 	if (target.kind === "class") {
-		const gone = forgotten(filesOf(now, target.name).reduce((left, file) => withoutPages(left, target.name, file.filename), now), target.name);
+		const gone = forgotten(filesOf(now, target.name).reduce((left, file) => withoutPages(left, target.name, file.filename, file.id), now), target.name);
 		return {
 			...gone,
 			classes: classes?.shown === "classes" ? { ...classes, classes: classes.classes.filter((each) => each.name !== target.name) } : classes,
@@ -1318,7 +1348,7 @@ function without(now: Workspace, target: Target): Workspace {
 	}
 	if (target.kind === "file") {
 		return {
-			...withoutPages(now, target.className, target.filename),
+			...withoutPages(now, target.className, target.filename, target.id),
 			classes:
 				classes?.shown === "classes"
 					? { ...classes, classes: classes.classes.map((each) => (each.name === target.className ? { ...each, files: each.files.filter((file) => file.id !== target.id) } : each)) }
@@ -1419,17 +1449,18 @@ function renamedFile(now: Workspace, className: string, id: string, to: string):
 		return { ...now, review };
 	}
 	const waiting = now.waiting?.className === className ? { ...now.waiting, files: now.waiting.files.map((file) => (file === from ? to : file)) } : now.waiting;
-	if (duplicate) {
-		return { ...withoutPages(now, className, from), waiting, review };
-	}
-	const shared = listed.some((each) => each.name !== className && each.files.some((file) => file.filename === from));
+	const shared = duplicate || listed.some((each) => each.name !== className && each.files.some((file) => file.filename === from));
 	const cited = shared ? now : renamedCitations(now, className, from, to);
 	const map = now.maps[className];
+	const renamed = (file: MapFile): MapFile => {
+		const matches = file.documentId === undefined ? !duplicate && file.filename === from : file.documentId === id;
+		return matches ? { ...file, filename: to } : file;
+	};
 	return {
-		...withoutPages(cited, className, from),
+		...withoutPages(cited, className, from, id),
 		waiting,
 		review,
-		maps: map?.view?.shown === "map" ? { ...now.maps, [className]: { ...map, view: { ...map.view, files: map.view.files.map((file) => (file.filename === from ? { ...file, filename: to } : file)) } } } : now.maps,
+		maps: map?.view?.shown === "map" ? { ...now.maps, [className]: { ...map, view: { ...map.view, files: map.view.files.map(renamed) } } } : now.maps,
 	};
 }
 
@@ -2230,14 +2261,15 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (busy(held)) {
 				return { workspace: now };
 			}
-			const reviewing = apply(now, { kind: "tab", tab: "review" });
+			const reviewing = apply({ ...now, topics: { ...now.topics, [chosen]: placed.topic.id } }, { kind: "tab", tab: "review" });
 			const scope = held?.topic?.scope;
 			const underway =
 				held?.className === chosen &&
 				!held.currentFileDeleted &&
 				held.phase !== "done" &&
 				held.phase !== "failed" &&
-				scope?.file === placed.file.filename &&
+				scope !== undefined &&
+				(scope.documentId === undefined ? scope.file === placed.file.filename : scope.documentId === placed.file.documentId) &&
 				scope.firstPage === placed.topic.firstPage &&
 				scope.lastPage === placed.topic.lastPage;
 			if (underway) {
@@ -2366,7 +2398,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (now.maps[className]?.newest !== ticket) {
 				return { workspace: now };
 			}
-			const loaded = { ...now, maps: { ...now.maps, [className]: { newest: ticket, view } } };
+			const loaded = { ...now, topics: selectionAfterMap(now, className, view), maps: { ...now.maps, [className]: { newest: ticket, view } } };
 			return { workspace: loaded, requests: loaded.tab === "map" && loaded.chosen === className ? wantedThumbnails(loaded, className, chosenTopic(loaded, className)) : [] };
 		}
 		case "thumbed": {
@@ -2376,7 +2408,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const thumbs = { ...now.thumbs };
 			for (const each of view.thumbnails) {
-				thumbs[thumbKey(view.className, view.file, each.page)] = each;
+				thumbs[thumbKey(view.className, view.file, each.page, view.documentId)] = each;
 			}
 			return { workspace: { ...now, thumbs } };
 		}

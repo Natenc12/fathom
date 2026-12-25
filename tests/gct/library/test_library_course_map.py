@@ -23,7 +23,7 @@ from reportlab.pdfgen import canvas
 
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
-from gct.library import cli, course_map
+from gct.library import cli, course_map, pictures
 from gct.library.course_map import CourseMap, MapFile, MapPage
 from gct.library.helper import Helper
 from gct.library.store import Exchange, Library, SavedCitation
@@ -524,6 +524,77 @@ def test_a_class_with_no_files_has_an_empty_map_and_an_unknown_class_is_refused(
 
 def thumbnails(helper: Callable[..., Reply], **fields: object) -> Reply:
     return helper("thumbnails", **{"class": "Hydrology"}, **fields)
+
+
+@pytest.fixture
+def namesakes(tmp_path: Path) -> tuple[str, str, str]:
+    with Library(tmp_path / "map.sqlite3") as library:
+        hydro = library.create_class("Hydrology")
+
+        def save(name: str, text: str) -> str:
+            page = ParsedUnit(file=name, page_or_slide=1, text=text)
+            return library.save_document(hydro.id, name, text.encode(), 1, [page]).document.id
+
+        first = save("Lecture.pdf", "Infiltration\nSee Aquifers for more.")
+        second = save("Lecture.pdf", "Aquifers\nWater can be stored underground.")
+        third = save(f"Lecture.pdf#{first}", "Hydrographs\nSee Infiltration for more.")
+    return first, second, third
+
+
+def test_legacy_namesakes_have_distinct_topic_ids_and_links_to_the_right_document(
+    helper, namesakes
+):
+    first, second, third = namesakes
+    found = mapped(helper)
+    files = found["files"]
+    assert isinstance(files, list)
+    topics = {each["topics"][0]["title"]: each["topics"][0]["id"] for each in files}
+    assert len(set(topics.values())) == 3
+    assert topics["Hydrographs"] == f"Lecture.pdf#{first}#1"
+    assert {each["topics"][0]["title"]: each["document_id"] for each in files} == {
+        "Infiltration": first,
+        "Aquifers": second,
+        "Hydrographs": third,
+    }
+    assert found["links"] == [
+        {"from": topics["Infiltration"], "to": topics["Aquifers"], "page": 1},
+        {"from": topics["Hydrographs"], "to": topics["Infiltration"], "page": 1},
+    ]
+
+
+def test_legacy_namesakes_draw_the_selected_file_even_after_a_rename(
+    helper, namesakes, tmp_path, monkeypatch
+):
+    first, second, _ = namesakes
+    seen = []
+
+    def draw(library, document_id, filename, page):
+        seen.append((document_id, filename, page))
+
+    monkeypatch.setattr(pictures, "ensure_page", draw)
+    fields = {"file": "Lecture.pdf", "pages": [1]}
+    for document_id in (first, second):
+        assert thumbnails(helper, **fields, document_id=document_id)["ok"]
+    with Library(tmp_path / "map.sqlite3") as library:
+        [hydro] = library.list_classes()
+        library.rename_document(hydro.id, second, "Wells.pdf")
+    assert thumbnails(helper, **fields, document_id=second)["ok"]
+    assert seen == [(first, "Lecture.pdf", 1), (second, "Lecture.pdf", 1), (second, "Wells.pdf", 1)]
+
+
+def test_thumbnails_never_use_a_namesake_for_a_deleted_foreign_or_invalid_id(
+    helper, namesakes, tmp_path
+):
+    first, _, _ = namesakes
+    with Library(tmp_path / "map.sqlite3") as library:
+        [hydro] = library.list_classes()
+        library.delete_document(hydro.id, first)
+        other = library.create_class("Geology")
+        page = ParsedUnit(file="Lecture.pdf", page_or_slide=1, text="A different class.")
+        foreign = library.save_document(other.id, page.file, b"other", 1, [page]).document
+    for invalid in (first, foreign.id, None, False, " ", 12):
+        reply = thumbnails(helper, file="Lecture.pdf", pages=[1], document_id=invalid)
+        assert reply["ok"] is False
 
 
 def test_thumbnails_are_small_webp_pictures_of_the_asked_pages(

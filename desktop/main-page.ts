@@ -6,6 +6,7 @@ import type { LibraryCalls } from "./main-helper.ts";
 import type { ClaudeSignIn } from "./main-sign-in.ts";
 import {
 	channels,
+	isDocumentId,
 	type AskStage,
 	type Frame,
 	type GuideMove,
@@ -138,7 +139,7 @@ function isReviewScope(value: unknown): value is ReviewScope {
 		return false;
 	}
 	const { file, firstPage, lastPage } = value;
-	return isText(file) && isPageNumber(firstPage) && isPageNumber(lastPage) && firstPage <= lastPage;
+	return isText(file) && isPageNumber(firstPage) && isPageNumber(lastPage) && firstPage <= lastPage && (!("documentId" in value) || isDocumentId(value.documentId));
 }
 
 function isPageNumber(value: unknown): value is number {
@@ -288,9 +289,9 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				: refused("Opening in Preview needs a class name, a passage ID and a page number."),
 		[channels.courseMap]: (_event, className) =>
 			isText(className) ? library.courseMap(className) : refused("Showing the course map needs a class name."),
-		[channels.thumbnails]: (_event, className, file, pages) =>
-			isText(className) && isText(file) && isWholeNumberList(pages)
-				? library.thumbnails(className, file, pages)
+		[channels.thumbnails]: (_event, className, file, pages, documentId) =>
+			isText(className) && isText(file) && isWholeNumberList(pages) && (documentId === undefined || isDocumentId(documentId))
+				? library.thumbnails(className, file, pages, documentId)
 				: refused("Showing page pictures needs a class name, a file name and page numbers."),
 		[channels.reviewOverview]: () => library.reviewOverview(),
 		[channels.startReview]: (_event, className, scope) =>

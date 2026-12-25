@@ -615,9 +615,12 @@ test("the preload gives the page only the forty-six named calls, each on its own
 	await bridge["openInPreview"]?.("Hydrology", baseFlowPassage, 3);
 	await bridge["courseMap"]?.("Hydrology");
 	await bridge["thumbnails"]?.("Hydrology", "watershed-notes.pdf", [3, 4]);
+	await bridge["thumbnails"]?.("Hydrology", "watershed-notes.pdf", [3, 4], "d2");
 	await bridge["reviewOverview"]?.();
 	await bridge["startReview"]?.("Hydrology", null);
 	await bridge["moreReview"]?.("Hydrology", runoffTopic);
+	await bridge["startReview"]?.("Hydrology", { ...runoffTopic, documentId: "d2" });
+	await bridge["moreReview"]?.("Hydrology", { ...runoffTopic, documentId: "d2" });
 	await bridge["checkReview"]?.("Hydrology", 3, "Water that seeps into streams.");
 	await bridge["checkReview"]?.("Hydrology", 4, null);
 	await bridge["addReview"]?.("Hydrology", baseFlowPassage);
@@ -662,9 +665,12 @@ test("the preload gives the page only the forty-six named calls, each on its own
 		["tutor:open-in-preview", "Hydrology", baseFlowPassage, 3],
 		["tutor:course-map", "Hydrology"],
 		["tutor:thumbnails", "Hydrology", "watershed-notes.pdf", [3, 4]],
+		["tutor:thumbnails", "Hydrology", "watershed-notes.pdf", [3, 4], "d2"],
 		["tutor:review-overview"],
 		["tutor:start-review", "Hydrology", null],
 		["tutor:more-review", "Hydrology", runoffTopic],
+		["tutor:start-review", "Hydrology", { ...runoffTopic, documentId: "d2" }],
+		["tutor:more-review", "Hydrology", { ...runoffTopic, documentId: "d2" }],
 		["tutor:check-review", "Hydrology", 3, "Water that seeps into streams."],
 		["tutor:check-review", "Hydrology", 4, null],
 		["tutor:add-review", "Hydrology", baseFlowPassage],
@@ -1083,6 +1089,12 @@ test("an opened source comes back split around its passage; a missing one keeps 
 		after: " Gauges record it after rain ends.\n",
 		picture: null,
 	});
+	const identified = calls.openSource("Hydrology", baseFlowPassage);
+	const invalid = calls.openSource("Hydrology", baseFlowPassage);
+	helper.answer(3, true, { ...page, document_id: "d-2" });
+	helper.answer(4, true, { ...page, document_id: "" });
+	assert.deepEqual(await identified, { ...await opened, documentId: "d-2" });
+	assert.deepEqual(await invalid, { shown: "problem", message: unfinished });
 	assert.deepEqual(await gone, { shown: "missing", className: "Rivers", passageId: baseFlowPassage, message: missing });
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
@@ -1556,14 +1568,20 @@ const baseFlowHint = {
 	unchecked_because: [],
 };
 
-test("Quiz me on a map topic (goal): Review's start and next-question calls reach the helper only with a file and whole page numbers from 1, the first no later than the last", async () => {
-	const helper = new StandInHelper({ stopped: stoppedWorking });
+function topicCalls(library: LibraryCalls) {
 	const page: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
 	const unused = { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (): LookView => ({ choice: "dark", shown: "dark" }), ...noFrame };
-	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions);
+	const calls = pageCalls(library, () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions);
+	const thumbnails = calls[channels.thumbnails];
 	const start = calls[channels.startReview];
 	const more = calls[channels.moreReview];
-	assert.ok(start && more);
+	assert.ok(thumbnails && start && more);
+	return { page, thumbnails, start, more };
+}
+
+test("Quiz me on a map topic (goal): Review's start and next-question calls reach the helper only with a file and whole page numbers from 1, the first no later than the last", async () => {
+	const helper = new StandInHelper({ stopped: stoppedWorking });
+	const { page, start, more } = topicCalls(new LibraryCalls(helper));
 	const wrong: unknown[] = [
 		undefined,
 		"watershed-notes.pdf",
@@ -1681,6 +1699,60 @@ test("the course map turns the helper's topics and links into what the window sh
 	});
 	assert.deepEqual(await noPages, { shown: "problem", message: unfinished });
 	assert.deepEqual(await gone, { shown: "problem", message: "The class Rivers no longer exists. It may have been renamed or deleted." });
+});
+
+test("Map keeps same-name files distinct through page pictures and both topic quiz calls", async () => {
+	const helper = new StandInHelper();
+	const library = new LibraryCalls(helper);
+	const { page, thumbnails, start, more } = topicCalls(library);
+	const file = runoffTopic.file;
+	const map = library.courseMap("Hydrology");
+	helper.answer(0, true, { class: "Hydrology", files: ["d1", "d2"].map((document_id) => ({ document_id, filename: file, unit: "page", page_count: 12, topics: [] })), links: [] });
+	const shown = await map;
+	assert.equal(shown.shown, "map");
+	assert.deepEqual(shown.files.map((each) => each.documentId), ["d1", "d2"]);
+	const documentId = shown.files[1]?.documentId;
+	assert.ok(documentId);
+	const scope = { ...runoffTopic, documentId };
+	const first = thumbnails(page, "Hydrology", file, [9], "d1");
+	const second = thumbnails(page, "Hydrology", file, [9], documentId);
+	const started = start(page, "Hydrology", scope);
+	const next = more(page, "Hydrology", scope);
+	assert.deepEqual(helper.sent.slice(1).map((each) => each.fields), [
+		{ op: "thumbnails", class: "Hydrology", file, pages: [9], document_id: "d1" },
+		{ op: "thumbnails", class: "Hydrology", file, pages: [9], document_id: "d2" },
+		{ op: "review-start", class: "Hydrology", file, first_page: 9, last_page: 12, document_id: "d2" },
+		{ op: "review-more", class: "Hydrology", file, first_page: 9, last_page: 12, document_id: "d2" },
+	]);
+	helper.answer(2, true, { thumbnails: [{ page: 9, width: 160, height: 120, data: "AAAA" }] });
+	helper.answer(1, true, { thumbnails: [] });
+	helper.answer(3, true, { class: "Hydrology", questions: [], total: 0, trouble: null });
+	helper.answer(4, true, { class: "Hydrology", question: null, trouble: null });
+	assert.deepEqual(await second, {
+		shown: "thumbnails",
+		className: "Hydrology",
+		file,
+		documentId: "d2",
+		thumbnails: [{ page: 9, width: 160, height: 120, src: "data:image/webp;base64,AAAA" }],
+	});
+	assert.deepEqual(await first, { shown: "thumbnails", className: "Hydrology", file, documentId: "d1", thumbnails: [] });
+	assert.deepEqual(await started, { shown: "started", className: "Hydrology", cards: [], total: 0, trouble: null });
+	assert.deepEqual(await next, { shown: "more", className: "Hydrology", card: null, trouble: null });
+});
+
+test("an invalid document ID cannot turn a Map request or reply into a filename-only match", async () => {
+	const helper = new StandInHelper({ stopped: stoppedWorking });
+	const { page, thumbnails, start, more } = topicCalls(new LibraryCalls(helper));
+	for (const documentId of [null, 7, "", "   "]) {
+		const scope = { ...runoffTopic, documentId };
+		await assert.rejects(thumbnails(page, "Hydrology", scope.file, [9], documentId), /needs/);
+		await assert.rejects(start(page, "Hydrology", scope), /needs/);
+		await assert.rejects(more(page, "Hydrology", scope), /needs/);
+		const file = { document_id: documentId, filename: scope.file, unit: "page", page_count: 12, topics: [] };
+		const reply = { ok: true, result: { class: "Hydrology", files: [file], links: [] }, error: null };
+		assert.deepEqual(await new LibraryCalls(new StandInHelper({ reply })).courseMap("Hydrology"), { shown: "problem", message: unfinished });
+	}
+	assert.deepEqual(helper.ops(), []);
 });
 
 test("page pictures for a topic come back as WebP data the window can draw, and a picture that is not base64 WebP data is refused", async () => {
