@@ -126,6 +126,15 @@ class Document:
 
 
 @dataclass(frozen=True)
+class DocumentCover:
+    id: str
+    filename: str
+    page_count: int
+    first_page: str
+    added_at: datetime | None
+
+
+@dataclass(frozen=True)
 class SavedDocument:
     document: Document
     already_in_class: bool
@@ -559,6 +568,8 @@ def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
     )
 
 
+_FILE_ORDER = "documents.filename COLLATE NOCASE, documents.filename, documents.sha256"
+
 _ASKABLE = (
     "FROM passages JOIN documents ON documents.id = passages.document_id "
     "WHERE documents.class_id = ? AND length(passages.text) >= 80 "
@@ -899,12 +910,39 @@ class Library:
                 "documents.page_count "
                 "FROM classes LEFT JOIN documents ON documents.class_id = classes.id "
                 "WHERE classes.id = ? "
-                "ORDER BY documents.filename COLLATE NOCASE, documents.filename, documents.sha256",
+                f"ORDER BY {_FILE_ORDER}",
                 (class_id,),
             ).fetchall()
         if not rows:
             raise UnknownClassError("That class is not in this library; refresh the list.")
         return [Document(*row) for row in rows if row[0] is not None]
+
+    def document_covers(self) -> dict[str, list[DocumentCover]]:
+        covers: dict[str, list[DocumentCover]] = {}
+        with self._reading("The documents could not be listed"):
+            rows = self._connection.execute(
+                "SELECT documents.class_id, documents.id, documents.filename, "
+                "documents.page_count, pages.text, document_added.added_at "
+                "FROM documents LEFT JOIN pages ON pages.document_id = documents.id "
+                "AND pages.page_or_slide = 1 "
+                "LEFT JOIN document_added ON document_added.document_id = documents.id "
+                f"ORDER BY documents.class_id, {_FILE_ORDER}"
+            )
+            for class_id, document_id, filename, count, text, added in rows:
+                if text is None:
+                    raise UnknownDocumentError(
+                        "That document is not in this class; refresh the list."
+                    )
+                covers.setdefault(class_id, []).append(
+                    DocumentCover(
+                        document_id,
+                        filename,
+                        count,
+                        text,
+                        datetime.fromisoformat(added) if added is not None else None,
+                    )
+                )
+        return covers
 
     def document_added(self, class_id: str) -> dict[str, datetime]:
         with self._reading("The dates the documents were added could not be read"):
