@@ -1033,6 +1033,26 @@ test("quit while Claude answers: a question is kept before it is sent, once, and
 	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", null]);
 });
 
+test("practice recovery clears the saved question only after its chat opens and leaves a newer question alone", () => {
+	const question = { className: given.hydrology, conversation: 1, question: "Sediment", mode: "practice" as const, files: [] };
+	for (const newer of [false, true]) {
+		const { dispatch, sent, root } = started();
+		dispatch({ kind: "home" });
+		dispatch({ kind: "kept", question });
+		const opening = sent.find((each) => each.call === "showConversation");
+		assert.ok(opening);
+		assert.deepEqual(keptCalls(sent), ["Sediment"]);
+		assert.equal(questionField(root)?.value, "");
+		if (newer) {
+			dispatch({ kind: "pick", className: given.cellBiology });
+			typeQuestion(root, "Why do cells divide?").fire("keydown", { key: "Enter" });
+		}
+		dispatch({ kind: "shown", className: given.hydrology, ticket: opening.ticket, view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.solvedExample] } });
+		dispatch({ kind: "closing" });
+		assert.deepEqual(keptCalls(sent), ["Sediment", newer ? "Why do cells divide?" : null]);
+	}
+});
+
 test("quit while Claude answered: the question that came back is in the box with the cursor after it, Enter sends it, and emptying the box lets it go", () => {
 	const question = { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer", files: [] } as const;
 	const reopened = (): ReturnType<typeof started> => {
