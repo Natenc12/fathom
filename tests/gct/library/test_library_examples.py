@@ -315,6 +315,23 @@ def test_terminal_shows_a_saved_practice_problem_with_its_steps_and_answer_marke
     ) in out
 
 
+def test_terminal_does_not_say_the_files_miss_a_topic_that_only_has_no_solved_problem(
+    call, library_path: Path, capsys
+):
+    refused = result(call("ask", **HYDROLOGY, question="spillway", mode="example")[1])
+    covered = result(call("ask", **HYDROLOGY, question="What is a spillway?")[1])
+    assert (refused["state"], refused["nothing_matched"]) == ("REFUSAL", False)
+    assert covered["state"] == "GROUNDED"
+
+    out = shown_in_terminal(library_path, refused["conversation"], capsys)
+
+    assert (
+        "\nREFUSAL: not answered, because it was not found in your files for this class.\n"
+        "\nNot covered by your files:\n"
+        "  no solved problem on this topic appears in the sources.\n"
+    ) in out
+
+
 def test_a_right_answer_is_correct_and_a_wrong_one_is_not_yet_and_never_gives_the_answer_away(call):
     asked = result(call("ask", **HYDROLOGY, question="sediment loss", mode="example")[1])
     where = {**HYDROLOGY, "conversation": asked["conversation"], "reply": 1}

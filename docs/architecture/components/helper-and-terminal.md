@@ -78,6 +78,10 @@ Two front doors to the same library code.
   to Claude, add a file, make a class. Where the Terminal command shares the failure it keeps its
   own words, with the command to type. `tests/gct/library/test_window_words.py` reads every error
   and notice for a command.
+- **A refusal's heading fits a question and a worked example.** `tutor show` also prints chats from
+  the window, where a worked example can be refused on a topic the files do explain, because no
+  solved problem on it was found. The library does not save which it was, so the heading says that
+  what was asked for was not found, not that the files do not cover it.
 - **Limits are named constants.** Thumbnail, pacing and interrupt limits are named constants. The
   thumbnail limit is also written in the bridge, so a change must touch both.
 

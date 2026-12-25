@@ -295,6 +295,7 @@ export interface Guided {
 export interface Said {
 	reply: SavedReply;
 	unsaved: string | null;
+	mode?: "answer" | ExampleMode;
 	sourcesOpen?: boolean;
 	gapsOpen?: boolean;
 }
@@ -798,14 +799,15 @@ function answered(now: Workspace, asked: AskView): Step {
 		return { workspace: view.shown === "stopped" ? { ...now, trouble: view.message } : now };
 	}
 	const note = view.notice === null ? undefined : { className: view.className, text: view.notice };
+	const mode = now.asking?.mode ?? "answer";
 	if (view.shown === "unsaved") {
-		const said = { reply: view.reply, unsaved: view.message };
+		const said: Said = { reply: view.reply, unsaved: view.message, mode };
 		return {
 			workspace: { ...withReply(now, view.className, null, said), asking: undefined, note },
 			requests: peeksFor(now, view.className, [view.reply]),
 		};
 	}
-	const said = { reply: view.reply, unsaved: null };
+	const said: Said = { reply: view.reply, unsaved: null, mode };
 	const step = listing({ ...withReply(now, view.className, view.conversation, said), asking: undefined, note }, view.className);
 	const withMap = together(step, mapping(step.workspace, view.className));
 	return { workspace: withMap.workspace, requests: [...(withMap.requests ?? []), ...peeksFor(now, view.className, [view.reply])] };

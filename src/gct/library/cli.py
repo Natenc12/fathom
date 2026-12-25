@@ -73,7 +73,7 @@ def state_heading(state: SavedState) -> str:
         case GrounderState.PARTIAL:
             return "partly answered from your files; some of the question is not covered."
         case GrounderState.REFUSAL:
-            return "not answered, because your files for this class do not cover it."
+            return "not answered, because it was not found in your files for this class."
         case GrounderState.INTEGRITY_FLAGGED:
             return "not shown, because it could not be checked against your files."
         case GrounderState.ERROR:

@@ -33,7 +33,12 @@ it needs and draws what comes back.
   it is pinned. (Decisions 0012 and 0015, and the requirements page.) The owner chose how a refusal
   looks: no box, a short red "Not answered" line, a plain sentence that the files do not cover the
   question, and an "Add files that cover it" button. The sentence names the picked files when the
-  question was limited to them, and adds that nothing in them matched when search found nothing. The
+  question was limited to them, and adds that nothing in them matched when search found nothing. A
+  Worked example or Practice problem can be refused on a topic the files do explain, so there, when
+  search did find pages, the sentence says Fathom found no solved problem on it. It does not say
+  there is none, because a request reads only the best matching pages. The library does not save
+  which mode a question was asked in, so in a chat opened again such a refusal, a plain question's
+  too, says only that Fathom did not find what was asked for. The
   button opens the Files screen's file picker and shows the import under that refusal, so the person
   stays in their chat. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
