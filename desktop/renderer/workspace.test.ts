@@ -1534,7 +1534,7 @@ test("missing source: a citation whose passage is gone says so and still names t
 
 	const trouble = run(answered, clicked(only(cites(view(answered)))), {
 		kind: "source",
-		view: { shown: "stopped", message: "The tutor lost touch with your library. Quit the app and open it again." },
+		view: { shown: "stopped", className: given.hydrology, passageId: given.notesPage9.passageId, message: "The tutor lost touch with your library. Quit the app and open it again." },
 	}).workspace;
 	assert.match(texts(only(withClass(view(trouble), "source-panel"))), /The tutor lost touch with your library\./);
 });
@@ -1590,12 +1590,77 @@ test("a slide already on screen stays when asking for its new picture meets trou
 		{ shown: "problem", message: "Another window is using the library; close it and try again." },
 		{ shown: "stopped", message: "The tutor lost touch with your library. Quit the app and open it again." },
 	] as const) {
-		const kept = run(early, cite, { kind: "source", view: trouble }).workspace;
+		const failure = { ...trouble, className: given.hydrology, passageId: given.slide7.passageId };
+		const kept = run(early, cite, { kind: "source", view: failure }).workspace;
 		assert.deepEqual(kept.reading?.source, given.slide7DrawnEarlier);
 		assert.deepEqual(run(kept, { kind: "back" }, cite).requests, [{ call: "openSource", className: given.hydrology, passageId: given.slide7.passageId }]);
 
-		const nothingYet = run(answered, cite, { kind: "source", view: trouble }).workspace;
-		assert.deepEqual(nothingYet.reading?.source, trouble);
+		const nothingYet = run(answered, cite, { kind: "source", view: failure }).workspace;
+		assert.deepEqual(nothingYet.reading?.source, failure);
+	}
+});
+
+test("renaming a class keeps an earlier slide visible and refreshes the picture in the renamed class", () => {
+	const early = run(afterAnswers(given.grounded), { kind: "peeked", view: given.slide7DrawnEarlier }).workspace;
+	const cite = clicked(only(cites(view(early)).filter((each) => texts(each) === "2")));
+	const waiting = run(early, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" }, cite);
+	const renamed = run(waiting.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } });
+	assert.deepEqual(renamed.requests.filter((r) => r.call === "openSource"), [{ call: "openSource", className: "Rivers", passageId: given.slide7.passageId }]);
+	const late = run(renamed.workspace, { kind: "source", view: given.slide7Pictured });
+	assert.deepEqual(late.workspace.reading?.source, given.slide7DrawnEarlier);
+	const fresh = { ...given.slide7Pictured, className: "Rivers" };
+	assert.deepEqual(run(late.workspace, { kind: "source", view: fresh }).workspace.reading?.source, fresh);
+});
+
+test("renaming a class retries a pending page drawing but leaves a finished page alone", () => {
+	const renaming = run(readingPictured().workspace, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
+	const next = run(renaming.workspace, { kind: "stepPage", by: 1 });
+	const accepted = { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } } as const;
+	const renamed = run(next.workspace, accepted);
+	assert.deepEqual(renamed.requests.filter((r) => r.call === "drawPage"), [{ call: "drawPage", className: "Rivers", passageId: given.notesPage3.passageId, page: 4 }]);
+	const drawing = drawnPage(4);
+	assert.ok(drawing.kind === "drew" && drawing.view.shown === "picture");
+	const late = run(renamed.workspace, drawing);
+	assert.equal(late.workspace.reading?.drawn[4], undefined);
+	const finished = run(late.workspace, { ...drawing, className: "Rivers" });
+	assert.deepEqual(finished.workspace.reading?.drawn[4], drawing.view.picture);
+	const ready = run(next.workspace, drawing, accepted);
+	assert.deepEqual(ready.requests.filter((r) => r.call === "drawPage" || r.call === "openSource"), []);
+});
+
+test("a class renamed while a citation is opening retries just the pending lookup under its new name", () => {
+	const renaming = run(afterAnswers(given.grounded), { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
+	const waiting = run(renaming.workspace, { kind: "open", reply: 0, citation: given.notesPage3 });
+	const passageId = given.notesPage3.passageId;
+	assert.deepEqual(waiting.requests, [{ call: "openSource", className: given.hydrology, passageId }]);
+	const accepted = { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } } as const;
+	const renamed = run(waiting.workspace, accepted);
+	assert.deepEqual(renamed.requests.filter((r) => r.call === "openSource"), [{ call: "openSource", className: "Rivers", passageId }]);
+	const late = run(renamed.workspace, { kind: "source", view: { shown: "problem", message: "Class gone.", className: given.hydrology, passageId } });
+	assert.equal(late.workspace.reading?.source, undefined);
+	const source = { ...given.page3, className: "Rivers" };
+	assert.deepEqual(run(late.workspace, { kind: "source", view: source }).workspace.reading?.source, source);
+	const ready = run(waiting.workspace, { kind: "source", view: given.page3 }, accepted);
+	assert.deepEqual(ready.requests.filter((r) => r.call === "openSource"), []);
+	const other = run(waiting.workspace, { ...accepted, name: given.cellBiology });
+	assert.deepEqual(other.requests.filter((r) => r.call === "openSource"), []);
+});
+
+test("source reader: a late failure from another passage or class leaves the current citation alone", () => {
+	const answered = afterAnswers(given.grounded);
+	const [first, second] = cites(view(answered));
+	assert.ok(first && second);
+	const waiting = run(answered, clicked(first), clicked(second)).workspace;
+	const unavailable = { shown: "missing", className: given.hydrology, passageId: given.slide7.passageId, message: "The slide is missing." } as const;
+	const missing = run(waiting, { kind: "source", view: unavailable }).workspace;
+	for (const shown of ["problem", "stopped"] as const) {
+		const failure = { shown, message: "Could not open the passage.", className: given.hydrology, passageId: given.slide7.passageId };
+		for (const late of [{ ...failure, passageId: given.notesPage3.passageId }, { ...failure, className: given.cellBiology }]) {
+			assert.equal(run(waiting, { kind: "source", view: late }).workspace.reading?.source, undefined);
+			assert.deepEqual(run(missing, { kind: "source", view: late }).workspace.reading?.source, unavailable);
+		}
+		assert.deepEqual(run(waiting, { kind: "source", view: failure }).workspace.reading?.source, failure);
+		assert.deepEqual(run(missing, { kind: "source", view: failure }).workspace.reading?.source, unavailable);
 	}
 });
 

@@ -134,6 +134,8 @@ export type Request =
 	| { call: "showConversation"; className: string; conversation: number; ticket: number }
 	| ReviewRequest;
 
+export type SourceReply = SourceView & { className: string; passageId: string };
+
 export type Message =
 	| { kind: "pick"; className: string }
 	| { kind: "home" }
@@ -213,7 +215,7 @@ export type Message =
 	| { kind: "stage"; stage: AskStage }
 	| { kind: "late" }
 	| { kind: "asked"; view: AskView }
-	| { kind: "source"; view: SourceView }
+	| { kind: "source"; view: SourceReply }
 	| { kind: "peeked"; view: SourceView }
 	| { kind: "listed"; className: string; ticket: number; view: ConversationsView }
 	| { kind: "shown"; className: string; ticket: number; view: ConversationView }
@@ -836,13 +838,15 @@ function peeked(now: Workspace, view: SourceView): Workspace {
 	return view.shown === "source" ? { ...now, peeks: { ...now.peeks, [peekKey(view.className, view.passageId)]: view } } : now;
 }
 
-function opened(now: Workspace, view: SourceView): Workspace {
+function opened(now: Workspace, view: SourceReply): Workspace {
 	const { reading } = now;
-	const current =
-		view.shown === "problem" || view.shown === "stopped"
-			? reading?.source?.shown !== "source"
-			: view.className === reading?.className && view.passageId === reading.citation.passageId;
-	return reading !== undefined && current ? { ...now, reading: { ...reading, source: view } } : now;
+	if (reading?.className !== view.className || reading.citation.passageId !== view.passageId) {
+		return now;
+	}
+	if (reading.source !== undefined && (view.shown === "problem" || view.shown === "stopped")) {
+		return now;
+	}
+	return { ...now, reading: { ...reading, source: view } };
 }
 
 function same(a: Target, b: Target): boolean {
@@ -1686,8 +1690,22 @@ function reader(before: Workspace, className: string, reply: number, citation: C
 	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, opened: undefined };
 	return {
 		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
-		requests: source === undefined || source.picture?.earlier === true ? [{ call: "openSource", className, passageId: citation.passageId }] : [],
+		requests: lookupFor(reading),
 	};
+}
+
+function lookupFor({ className, citation, source }: NonNullable<Workspace["reading"]>): Request[] {
+	return source === undefined || (source.shown === "source" && source.picture?.earlier === true)
+		? [{ call: "openSource", className, passageId: citation.passageId }]
+		: [];
+}
+
+function drawingFor(reading: NonNullable<Workspace["reading"]>): Request[] {
+	const { className, citation, page, source, drawn } = reading;
+	if (source?.shown !== "source" || page === source.pageOrSlide || drawn[page] !== undefined) {
+		return [];
+	}
+	return [{ call: "drawPage", className, passageId: citation.passageId, page }];
 }
 
 function missingAgain(now: Workspace): Step {
@@ -2065,11 +2083,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (page === reading.page) {
 				return { workspace: now };
 			}
-			const known = page === reading.source.pageOrSlide || reading.drawn[page] !== undefined;
-			return {
-				workspace: { ...now, reading: { ...reading, page, opened: undefined } },
-				requests: known ? [] : [{ call: "drawPage", className: reading.className, passageId: reading.citation.passageId, page }],
-			};
+			const next = { ...reading, page, opened: undefined };
+			return { workspace: { ...now, reading: next }, requests: drawingFor(next) };
 		}
 		case "drew": {
 			const { reading } = now;
@@ -2398,7 +2413,12 @@ function stepFor(now: Workspace, message: Message): Step {
 			const classes = renamed.classes?.shown === "classes" ? { ...renamed.classes, classes: renamed.classes.classes.map((each) => (each.name === from ? { ...each, name: view.name } : each)) } : renamed.classes;
 			const step = listMissing({ ...renamed, classes });
 			const mapped = renamed.tab === "map" && renamed.chosen === view.name ? mapping(step.workspace, view.name) : { workspace: step.workspace };
-			return { workspace: mapped.workspace, requests: [...(step.requests ?? []), ...(mapped.requests ?? []), { call: "listClasses" }] };
+			const requests: Request[] = [...(step.requests ?? []), ...(mapped.requests ?? [])];
+			const { reading } = mapped.workspace;
+			if (now.reading?.className === from && reading !== undefined && view.name !== from) {
+				requests.push(...lookupFor(reading), ...drawingFor(reading));
+			}
+			return { workspace: mapped.workspace, requests: [...requests, { call: "listClasses" }] };
 		}
 		case "renamed-chat": {
 			const { view, className } = message;
