@@ -93,6 +93,7 @@ function result(card: ReviewCard, outcome: "remembered" | "missed", days: number
 		unit: card.unit,
 		pageOrSlide: card.pageOrSlide,
 		passageId: card.passageId,
+		...(card.part === undefined ? {} : { part: card.part }),
 		days,
 	};
 }
@@ -384,6 +385,23 @@ function asked(cards: ReviewCard[], total: number): Workspace {
 function answered(from: Workspace, card: ReviewCard): Workspace {
 	return run(from, { kind: "review", message: { kind: "answer", answer: "groundwater" } }, { kind: "review", message: { kind: "graded", ticket: 1, view: result(card, "remembered", 3) } }).workspace;
 }
+
+test("Review distinguishes a slide from its speaker notes on the question, the feedback and the link to the source", () => {
+	for (const part of ["slide", "notes"] as const) {
+		const card = { ...aquifer, part, passageId: `p-${part}` };
+		const place = part === "notes" ? "slide 4 · speaker notes" : "slide 4";
+		const asking = asked([card], 1);
+		assert.equal(texts(only(withClass(view(asking), "q-source"))), `From ${card.file}, ${place}`);
+		const show = actionIcon(view(asking), `Show the page, ${card.file}, ${place}`);
+		const graded = answered(asking, card);
+		const link = actionIcon(view(graded), `Show ${card.file}, ${place}`);
+		assert.equal(texts(link), `${card.file} · ${place}`);
+		for (const opened of [run(asking, clicked(show)), run(graded, clicked(link))]) {
+			assert.equal(opened.workspace.reading?.citation.part, part);
+			assert.deepEqual(opened.requests, [{ call: "openSource", className: given.hydrology, passageId: card.passageId }]);
+		}
+	}
+});
 
 function deleting(from: Workspace): { waiting: Workspace; id: number } {
 	assert.ok(given.library.shown === "classes");

@@ -655,9 +655,9 @@ function reviewCard(found: unknown): ReviewCard | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { id, question, file, unit, page_or_slide: pageOrSlide, passage_id: passageId } = found;
+	const { id, question, file, unit, page_or_slide: pageOrSlide, passage_id: passageId, part } = found;
 	return isWholeNumber(id) && isText(question) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isText(passageId)
-		? { id, question, file, unit, pageOrSlide, passageId }
+		? { id, question, file, unit, pageOrSlide, passageId, ...partOf(part) }
 		: undefined;
 }
 
@@ -697,7 +697,7 @@ function reviewResultView(outcome: Outcome): ReviewResultView {
 	if (result === undefined) {
 		return failed(outcome);
 	}
-	const { class: className, question, outcome: verdict, quote, file, unit, page_or_slide: pageOrSlide, passage_id: passageId, days } = result;
+	const { class: className, question, outcome: verdict, quote, file, unit, page_or_slide: pageOrSlide, passage_id: passageId, part, days } = result;
 	return isText(className) &&
 		isWholeNumber(question) &&
 		(verdict === "remembered" || verdict === "missed") &&
@@ -707,7 +707,7 @@ function reviewResultView(outcome: Outcome): ReviewResultView {
 		isWholeNumber(pageOrSlide) &&
 		isText(passageId) &&
 		isWholeNumber(days)
-		? { shown: "result", className, question, outcome: verdict, quote, file, unit, pageOrSlide, passageId, days }
+		? { shown: "result", className, question, outcome: verdict, quote, file, unit, pageOrSlide, passageId, ...partOf(part), days }
 		: failed(outcome);
 }
 

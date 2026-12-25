@@ -609,10 +609,7 @@ class Helper:
                 "question": number,
                 "outcome": result.outcome,
                 "quote": result.quote,
-                "file": asked.file,
-                "unit": cli._unit(asked.file),
-                "page_or_slide": asked.page_or_slide,
-                "passage_id": asked.passage_id,
+                **_review_source(asked),
                 "days": (result.due_on - now.astimezone().date()).days,
             }
         )
@@ -1347,15 +1344,18 @@ def _thumbnail(image: bytes) -> Message:
     }
 
 
-def _card(each: ReviewQuestion) -> Message:
+def _review_source(each: ReviewQuestion) -> Message:
     return {
-        "id": each.id,
-        "question": each.question,
         "file": each.file,
         "unit": cli._unit(each.file),
         "page_or_slide": each.page_or_slide,
         "passage_id": each.passage_id,
+        "part": each.part,
     }
+
+
+def _card(each: ReviewQuestion) -> Message:
+    return {"id": each.id, "question": each.question, **_review_source(each)}
 
 
 def _said(failure: Exception) -> str:

@@ -408,6 +408,26 @@ def test_answers_saved_chats_and_the_source_say_slide_text_or_notes(imported: Pa
     assert slide["after"] == "\n\nSpeaker notes:\n" + AQUIFER_NOTES
 
 
+def test_review_keeps_the_slide_and_its_notes_distinct_through_grading(imported: Path):
+    request = helper_for(imported)
+    scope = {"class": "Hydrology", "file": DECK, "first_page": 4, "last_page": 4}
+    cards = request("review-start", **scope)["questions"]
+    assert isinstance(cards, list)
+    [slide] = cards
+    notes = request("review-more", **scope)["question"]
+    assert isinstance(notes, dict)
+    assert [(card["page_or_slide"], card["part"]) for card in (slide, notes)] == [
+        (4, "slide"),
+        (4, "notes"),
+    ]
+    assert slide["passage_id"] != notes["passage_id"]
+    for card in (slide, notes):
+        checked = request(
+            "review-check", **{"class": "Hydrology"}, question=card["id"], answer=None
+        )
+        assert (checked["part"], checked["passage_id"]) == (card["part"], card["passage_id"])
+
+
 @pytest.mark.parametrize("version", [9, 10])
 def test_an_older_library_upgrades_with_a_copy_and_keeps_its_chats_and_review_cards(
     imported: Path, version: int
@@ -446,6 +466,7 @@ def test_an_older_library_upgrades_with_a_copy_and_keeps_its_chats_and_review_ca
     assert str(opened["marked"]).split() == stored.split()[stride:]
     assert opened["after"] == ""
     assert (card.passage_id, card.due_on, card.streak) == (carded, DUE, STREAK)
+    assert card.part is None
     reviewed = request("source", **{"class": "Hydrology"}, passage=carded)
     assert str(reviewed["marked"]).split() == words(AQUIFERS) + ["Speaker", "notes:"] + (
         AQUIFER_NOTES.split()
