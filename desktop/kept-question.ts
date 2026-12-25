@@ -1,5 +1,7 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import fs, { constants, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { KeptQuestion } from "./preload-bridge.ts";
 
@@ -39,11 +41,40 @@ function isSaved(value: unknown): value is Saved {
 }
 
 function savedIn(file: string): Record<string, Saved> {
+	let text: string;
 	try {
-		const found: unknown = JSON.parse(readFileSync(file, "utf8"));
-		return isRecord(found) ? Object.fromEntries(Object.entries(found).filter((entry): entry is [string, Saved] => isSaved(entry[1]))) : {};
-	} catch {
-		return {};
+		text = fs.readFileSync(file, { encoding: "utf8", flag: constants.O_RDONLY | constants.O_NOFOLLOW });
+	} catch (error) {
+		if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+			return {};
+		}
+		throw error;
+	}
+	let found: unknown;
+	try {
+		found = JSON.parse(text);
+	} catch (error) {
+		if (error instanceof SyntaxError) {
+			return {};
+		}
+		throw error;
+	}
+	return isRecord(found) ? Object.fromEntries(Object.entries(found).filter((entry): entry is [string, Saved] => isSaved(entry[1]))) : {};
+}
+
+function writePrivate(file: string, text: string): void {
+	const temporary = `${file}.${randomUUID()}.tmp`;
+	const handle = fs.openSync(temporary, "wx", 0o600);
+	try {
+		try {
+			fs.writeFileSync(handle, text, { flush: true });
+		} finally {
+			fs.closeSync(handle);
+		}
+		fs.renameSync(temporary, file);
+	} catch (error) {
+		rmSync(temporary, { force: true });
+		throw error;
 	}
 }
 
@@ -61,7 +92,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 			return;
 		}
 		mkdirSync(folder, { recursive: true });
-		writeFileSync(file, JSON.stringify(Object.fromEntries(all)), { mode: 0o600, flush: true });
+		writePrivate(file, JSON.stringify(Object.fromEntries(all)));
 	};
 	return {
 		keep,
@@ -71,6 +102,9 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 				return null;
 			}
 			const left = await withoutAnswer(chats, saved);
+			if (!isDeepStrictEqual(savedIn(file)[library], saved)) {
+				return null;
+			}
 			if (left === null) {
 				keep(null);
 			}

@@ -239,6 +239,24 @@ test("a question that has no answer yet reaches the bridge with nothing coming b
 	assert.deepEqual(messages, [{ kind: "kept", question }]);
 });
 
+test("failures when saving, clearing or restoring a pending question reach the window without the file path", async () => {
+	const failed = () => Promise.reject(new Error("EIO: /private/folder/question.json"));
+	const tutor: TutorBridge = { ...standIn([]), keepQuestion: failed, keptQuestion: failed };
+	const messages: Message[] = [];
+	const send = (request: Request): void => {
+		performOne(request, (message) => messages.push(message), tutor, clipboard, immediate);
+	};
+	send({ call: "keepQuestion", question: { className: "Hydrology", conversation: null, question: "Why?", mode: "answer", files: [] } });
+	send({ call: "keepQuestion", question: null });
+	send({ call: "keptQuestion" });
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(messages, [
+		{ kind: "questionProblem", action: "save" },
+		{ kind: "questionProblem", action: "clear" },
+		{ kind: "questionProblem", action: "restore" },
+	]);
+});
+
 test("the sidebars' widths reach the bridge once one is let go, with nothing coming back", async () => {
 	const frame = { sidebar: 300, panel: 420 };
 	assert.deepEqual(await perform({ call: "setFrame", frame }), { seen: [{ method: "setFrame", args: [frame] }], messages: [] });

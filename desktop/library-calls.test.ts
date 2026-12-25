@@ -1298,6 +1298,26 @@ test("any other reply that breaks the contract becomes a problem in the unfinish
 	}
 });
 
+for (const action of ["save", "clear", "restore"] as const) {
+	test(`a failed question ${action} rejects the page call without passing on private storage details`, async () => {
+		const page: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
+		const unused = { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (): LookView => ({ choice: "dark", shown: "dark" }), ...noFrame };
+		const waiting = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] };
+		const failure = new Error(`EIO at /Users/student/question.json while saving ${waiting.question}`);
+		const questions: Keeping = {
+			keep: () => {
+				throw failure;
+			},
+			unanswered: () => Promise.reject(failure),
+		};
+		const calls = pageCalls(new LibraryCalls(new StandInHelper()), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions);
+		const call = calls[action === "restore" ? channels.keptQuestion : channels.keepQuestion];
+		assert.ok(call);
+		const result = action === "restore" ? call(page) : call(page, action === "clear" ? null : waiting);
+		await assert.rejects(result, { message: "Fathom couldn’t access the saved question." });
+	});
+}
+
 test("every page call is refused from any other page or with malformed arguments, and import progress goes back to the calling page with its batch", async () => {
 	const helper = new StandInHelper({ stopped: stoppedWorking });
 	const toPage: unknown[][] = [];

@@ -4874,6 +4874,28 @@ test("sign-in to Claude (issue #418's plan): coming back to the window checks Cl
 	}
 });
 
+test("a pending question file failure gives a notice without interrupting the answer", () => {
+	const waiting = ask(inHydrology, "What is base flow?").workspace;
+	assert.ok(waiting.asking);
+	for (const action of ["save", "clear", "restore"] as const) {
+		const step = run(waiting, { kind: "questionProblem", action });
+		assert.equal(step.workspace.asking, waiting.asking);
+		assert.equal(step.workspace.trouble, undefined);
+		assert.match(texts(only(withClass(view(step.workspace), "toast-text"))), /question/);
+		assert.deepEqual(step.requests.map((request) => request.call), ["hold"]);
+	}
+});
+
+test("a question storage notice leaves a pending delete's Undo in place", () => {
+	const removed = run(inHydrology, { kind: "remove", target: notesFile }).workspace;
+	const notice = run(removed, { kind: "questionProblem", action: "clear" });
+	assert.equal(notice.workspace.toast?.id, removed.toast?.id);
+	assert.match(texts(only(withClass(view(notice.workspace), "toast-text"))), /saved question/);
+	const undone = run(notice.workspace, clicked(button(view(notice.workspace), "Undo")), { kind: "closing" });
+	assert.deepEqual(undone.requests, []);
+	assert.deepEqual(undone.workspace.pending, []);
+});
+
 const leftByQuit: KeptQuestion = { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer", files: [] };
 
 function broughtBack(question: KeptQuestion, start: Workspace = loaded): { workspace: Workspace; requests: Request[] } {
