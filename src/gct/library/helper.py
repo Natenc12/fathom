@@ -1160,7 +1160,7 @@ class Helper:
                 )
                 for document in documents
             ]
-            cited = library.cited_pages(target.id)
+            cited = library.cited_document_pages(target.id, documents)
         built = course_map.build(files, cited)
         return _Reply(
             result={
