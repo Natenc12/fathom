@@ -94,6 +94,17 @@ _CHECKED_ANSWERS = {
     "grounded": GrounderState.GROUNDED.value,
     "partial": GrounderState.PARTIAL.value,
 }
+# A moved chat can still open a passage from its old class. Only fall back to the
+# saved filename if the passage is missing, never if it belongs to another class.
+_CLASS_CITATIONS = (
+    "FROM citations JOIN messages ON messages.id = citations.message_id "
+    "JOIN conversations ON conversations.id = messages.conversation_id "
+    "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
+    "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
+    "WHERE conversations.class_id = :class "
+    "AND (passages.id IS NULL OR cited.class_id = :class) "
+    "AND messages.state IN (:grounded, :partial)"
+)
 
 
 @dataclass(frozen=True)
@@ -933,13 +944,7 @@ class Library:
             rows = self._connection.execute(
                 "SELECT DISTINCT coalesce(cited.filename, citations.file), "
                 "citations.page_or_slide "
-                "FROM citations JOIN messages ON messages.id = citations.message_id "
-                "JOIN conversations ON conversations.id = messages.conversation_id "
-                "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
-                "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
-                "AND cited.class_id = :class "
-                "WHERE conversations.class_id = :class "
-                "AND messages.state IN (:grounded, :partial) AND EXISTS ("
+                f"{_CLASS_CITATIONS} AND EXISTS ("
                 "SELECT 1 FROM documents WHERE documents.class_id = :class "
                 "AND documents.filename = coalesce(cited.filename, citations.file) "
                 "AND documents.page_count >= citations.page_or_slide)",
@@ -1032,13 +1037,7 @@ class Library:
             rows = self._connection.execute(
                 "SELECT DISTINCT coalesce(cited.filename, citations.file), "
                 "citations.page_or_slide, messages.id "
-                "FROM citations JOIN messages ON messages.id = citations.message_id "
-                "JOIN conversations ON conversations.id = messages.conversation_id "
-                "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
-                "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
-                "AND cited.class_id = :class "
-                "WHERE conversations.class_id = :class "
-                "AND messages.state IN (:grounded, :partial) "
+                f"{_CLASS_CITATIONS} "
                 "ORDER BY messages.id, 1, citations.page_or_slide",
                 {"class": class_id, **_CHECKED_ANSWERS},
             ).fetchall()
