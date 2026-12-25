@@ -98,6 +98,12 @@ test("map (review): the Map tab's course map request reaches the bridge and its 
 	assert.deepEqual(messages, [{ kind: "mapped", className: "Hydrology", ticket: 7, view: trouble("courseMap") }]);
 });
 
+test("file reader: even a failed read comes back with the ticket for the page that was requested", async () => {
+	const { seen, messages } = await perform({ call: "readPage", className: "Hydrology", fileId: "d-1c0a", page: 2, ticket: 7 });
+	assert.deepEqual(seen, [{ method: "readPage", args: ["Hydrology", "d-1c0a", 2] }]);
+	assert.deepEqual(messages, [{ kind: "paged", ticket: 7, view: trouble("readPage") }]);
+});
+
 test("map (review): a thumbnails request reaches the bridge with its file and pages, and its reply comes back as thumbed", async () => {
 	const { seen, messages } = await perform({ call: "thumbnails", className: "Hydrology", file: "groundwater-week-5.pptx", pages: [7, 8] });
 	assert.deepEqual(seen, [{ method: "thumbnails", args: ["Hydrology", "groundwater-week-5.pptx", [7, 8]] }]);

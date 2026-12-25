@@ -1148,8 +1148,10 @@ test("the source and file readers keep the same line numbers, with only the cite
 	const source = { ...given.page3, before: "\nBefore ", marked: "first\n\nlast", after: " after\n" };
 	const cited = run(afterAnswers(given.grounded), { kind: "open", reply: 0, citation: given.notesPage3 }, { kind: "source", view: source }).workspace;
 	const text = source.before + source.marked + source.after;
-	const opened = run(inHydrology, { kind: "open-file", id: "d-1c0a", page: 3 }, {
+	const reading = run(inHydrology, { kind: "open-file", id: "d-1c0a", page: 3 });
+	const opened = run(reading.workspace, {
 		kind: "paged",
+		ticket: lastTicket(reading.requests),
 		view: { shown: "page", className: given.hydrology, id: "d-1c0a", file: source.file, unit: source.unit, pageOrSlide: 3, pageCount: source.pageCount, text },
 	}).workspace;
 	const reader = labelled(view(cited), "Source");
@@ -1468,9 +1470,9 @@ test("missing source: when the class has one file of the cited name and page, th
 	assert.doesNotMatch(texts(panel), /no longer in Hydrology/);
 
 	const shown = run(opened, clicked(button(panel, "Open page 9")));
-	assert.deepEqual(shown.requests, [{ call: "readPage", className: given.hydrology, fileId: "d-new", page: 9 }]);
+	assert.deepEqual(shown.requests, [{ call: "readPage", className: given.hydrology, fileId: "d-new", page: 9, ticket: opened.ticket + 1 }]);
 	const text = "Base flow by hydrograph separation";
-	const paged = run(shown.workspace, { kind: "paged", view: { shown: "page", className: given.hydrology, id: "d-new", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 9, pageCount: 12, text } }).workspace;
+	const paged = run(shown.workspace, { kind: "paged", ticket: lastTicket(shown.requests), view: { shown: "page", className: given.hydrology, id: "d-new", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 9, pageCount: 12, text } }).workspace;
 	assert.equal(paged.tab, "files");
 	assert.match(texts(labelled(view(paged), "File")), /watershed-notes\.pdf.*Page 9 of 12.*Base flow by hydrograph separation/);
 
@@ -3785,8 +3787,41 @@ test("a review leaves a waiting file delete its Undo until the person asks for t
 
 test("a file opens on its first page in the source panel, clamped to its page count (brief: covers open the source panel)", () => {
 	const opened = run(inHydrology, { kind: "open-file", id: "d-1c0a", page: 99 });
-	assert.deepEqual(opened.requests, [{ call: "readPage", className: given.hydrology, fileId: "d-1c0a", page: 12 }]);
+	assert.deepEqual(opened.requests, [{ call: "readPage", className: given.hydrology, fileId: "d-1c0a", page: 12, ticket: inHydrology.ticket + 1 }]);
 	assert.equal(opened.workspace.viewing?.file, "watershed-notes.pdf");
+});
+
+test("file reader: an old failure cannot replace the next page, another file or class, or a retry of the same page", () => {
+	const first = { kind: "open-file", id: "d-1c0a", page: 1 } as const;
+	const reading = run(inHydrology, first);
+	for (const next of [
+		run(reading.workspace, { ...first, page: 2 }),
+		run(reading.workspace, { ...first, id: "d-9f42" }),
+		run(reading.workspace, { kind: "pick", className: given.cellBiology }, { ...first, id: "d-52b7" }),
+		run(reading.workspace, { kind: "close-file" }, first),
+	]) {
+		for (const shown of ["problem", "stopped"] as const) {
+			const failure = { kind: "paged", ticket: lastTicket(reading.requests), view: { shown, message: "Could not read this page." } } as const;
+			const pending = run(next.workspace, failure).workspace;
+			assert.match(texts(labelled(view(pending), "File")), /Opening page/);
+			const failed = run(pending, { ...failure, ticket: lastTicket(next.requests) }).workspace;
+			assert.match(texts(labelled(view(failed), "File")), /Could not read this page\./);
+		}
+	}
+});
+
+test("file reader: only the requested file and page can load, and a late failure cannot replace its text", () => {
+	const open = { kind: "open-file", id: "d-1c0a", page: 2 } as const;
+	const first = run(inHydrology, open);
+	const next = run(first.workspace, { kind: "close-file" }, open);
+	const page = { shown: "page", className: given.hydrology, id: "d-1c0a", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 2, pageCount: 12, text: "Rain falls on the watershed." } as const;
+	const reply = { kind: "paged", ticket: lastTicket(next.requests), view: page } as const;
+	for (const wrong of [{ ...page, id: "d-9f42" }, { ...page, pageOrSlide: 1 }]) {
+		assert.equal(run(next.workspace, { ...reply, view: wrong }).workspace.viewing?.view, undefined);
+	}
+	assert.equal(run(next.workspace, { ...reply, ticket: lastTicket(first.requests) }).workspace.viewing?.view, undefined);
+	const read = run(next.workspace, reply, { kind: "paged", ticket: lastTicket(first.requests), view: { shown: "stopped", message: "Stopped reading." } });
+	assert.match(texts(labelled(view(read.workspace), "File")), /Page 2 of 12.*Rain falls on the watershed\./);
 });
 
 test("a file left open in one class stays off another class's Files tab, however that class was reached, and is still open on return", () => {
@@ -4098,7 +4133,7 @@ test("file covers (approved preview): a PDF is a portrait sheet and a slide file
 
 test("a page or slide with no text says so in the open file in place of a lone line number, and the arrows still work", () => {
 	const paged = (text: string, unit: "page" | "slide" = "page"): Node => {
-		const opened = run(inHydrology, { kind: "open-file", id: "d-1c0a", page: 2 }, { kind: "paged", view: { shown: "page", className: given.hydrology, id: "d-1c0a", file: "watershed-notes.pdf", unit, pageOrSlide: 2, pageCount: 12, text } });
+		const opened = run(inHydrology, { kind: "open-file", id: "d-1c0a", page: 2 }, { kind: "paged", ticket: inHydrology.ticket + 1, view: { shown: "page", className: given.hydrology, id: "d-1c0a", file: "watershed-notes.pdf", unit, pageOrSlide: 2, pageCount: 12, text } });
 		return labelled(view(run(opened.workspace, { kind: "tab", tab: "files" }).workspace), "File");
 	};
 	for (const text of ["", " \n\t\n"]) {

@@ -81,6 +81,7 @@ export interface Menu {
 }
 
 export interface Viewing {
+	ticket: number;
 	className: string;
 	id: string;
 	file: string;
@@ -126,7 +127,7 @@ export type Request =
 	| { call: "deleteClass"; name: string; id: number }
 	| { call: "deleteFile"; className: string; fileId: string; id: number }
 	| { call: "renameFile"; className: string; fileId: string; name: string }
-	| { call: "readPage"; className: string; fileId: string; page: number }
+	| { call: "readPage"; className: string; fileId: string; page: number; ticket: number }
 	| { call: "renameConversation"; className: string; conversation: number; name: string }
 	| { call: "deleteConversation"; className: string; conversation: number; id: number }
 	| { call: "moveConversation"; className: string; conversation: number; to: string; undoing: boolean; want?: number }
@@ -247,7 +248,7 @@ export type Message =
 	| { kind: "moved"; from: string; number: number; undoing: boolean; view: MovedView }
 	| { kind: "open-file"; id: string; page: number }
 	| { kind: "close-file" }
-	| { kind: "paged"; view: PageView }
+	| { kind: "paged"; ticket: number; view: PageView }
 	| { kind: "drop-over"; over: boolean }
 	| { kind: "drop"; paths: string[] }
 	| { kind: "stop" }
@@ -2493,18 +2494,21 @@ function stepFor(now: Workspace, message: Message): Step {
 				return apply(apply(now, { kind: "tab", tab: "files" }).workspace, message);
 			}
 			const page = Math.max(1, Math.min(message.page, file.pageCount));
+			const ticket = now.ticket + 1;
 			return {
-				workspace: { ...sidebarRenameClosed(now), menu: undefined, making: false, viewing: { className: chosen, id: file.id, file: file.filename, page, view: undefined } },
-				requests: [{ call: "readPage", className: chosen, fileId: file.id, page }],
+				workspace: { ...sidebarRenameClosed(now), ticket, menu: undefined, making: false, viewing: { ticket, className: chosen, id: file.id, file: file.filename, page, view: undefined } },
+				requests: [{ call: "readPage", className: chosen, fileId: file.id, page, ticket }],
 			};
 		}
 		case "close-file":
 			return now.viewing === undefined ? { workspace: now } : { workspace: { ...now, viewing: undefined } };
 		case "paged": {
 			const { viewing } = now;
-			const { view } = message;
-			const current = view.shown === "page" ? viewing?.id === view.id && viewing.page === view.pageOrSlide : true;
-			return viewing === undefined || !current ? { workspace: now } : { workspace: { ...now, viewing: { ...viewing, view } } };
+			const { ticket, view } = message;
+			if (viewing?.ticket !== ticket || (view.shown === "page" && (viewing.id !== view.id || viewing.page !== view.pageOrSlide))) {
+				return { workspace: now };
+			}
+			return { workspace: { ...now, viewing: { ...viewing, view } } };
 		}
 		case "drop-over":
 			return message.over === now.dropping ? { workspace: now } : { workspace: { ...now, dropping: message.over } };

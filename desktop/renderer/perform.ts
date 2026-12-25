@@ -200,7 +200,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			return;
 		case "readPage":
 			void tutor.readPage(request.className, request.fileId, request.page).then((view) => {
-				reply({ kind: "paged", view });
+				reply({ kind: "paged", ticket: request.ticket, view });
 			});
 			return;
 		case "renameConversation":
