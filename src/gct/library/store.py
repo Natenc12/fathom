@@ -94,8 +94,6 @@ _CHECKED_ANSWERS = {
     "grounded": GrounderState.GROUNDED.value,
     "partial": GrounderState.PARTIAL.value,
 }
-# A moved chat can still open a passage from its old class. Only fall back to the
-# saved filename if the passage is missing, never if it belongs to another class.
 _CLASS_CITATIONS = (
     "FROM citations JOIN messages ON messages.id = citations.message_id "
     "JOIN conversations ON conversations.id = messages.conversation_id "
