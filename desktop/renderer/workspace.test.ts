@@ -1580,6 +1580,18 @@ test("a slide already on screen stays when asking for its new picture meets trou
 	}
 });
 
+test("renaming a class keeps an earlier slide visible and refreshes the picture in the renamed class", () => {
+	const early = run(afterAnswers(given.grounded), { kind: "peeked", view: given.slide7DrawnEarlier }).workspace;
+	const cite = clicked(only(cites(view(early)).filter((each) => texts(each) === "2")));
+	const waiting = run(early, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" }, cite);
+	const renamed = run(waiting.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } });
+	assert.deepEqual(renamed.requests.filter((r) => r.call === "openSource"), [{ call: "openSource", className: "Rivers", passageId: given.slide7.passageId }]);
+	const late = run(renamed.workspace, { kind: "source", view: given.slide7Pictured });
+	assert.deepEqual(late.workspace.reading?.source, given.slide7DrawnEarlier);
+	const fresh = { ...given.slide7Pictured, className: "Rivers" };
+	assert.deepEqual(run(late.workspace, { kind: "source", view: fresh }).workspace.reading?.source, fresh);
+});
+
 test("renaming a class retries a pending page drawing but leaves a finished page alone", () => {
 	const renaming = run(readingPictured().workspace, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
 	const next = run(renaming.workspace, { kind: "stepPage", by: 1 });

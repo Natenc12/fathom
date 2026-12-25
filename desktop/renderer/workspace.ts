@@ -1672,8 +1672,14 @@ function reader(before: Workspace, className: string, reply: number, citation: C
 	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, opened: undefined };
 	return {
 		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
-		requests: source === undefined || source.picture?.earlier === true ? [{ call: "openSource", className, passageId: citation.passageId }] : [],
+		requests: lookupFor(reading),
 	};
+}
+
+function lookupFor({ className, citation, source }: NonNullable<Workspace["reading"]>): Request[] {
+	return source === undefined || (source.shown === "source" && source.picture?.earlier === true)
+		? [{ call: "openSource", className, passageId: citation.passageId }]
+		: [];
 }
 
 function drawingFor(reading: NonNullable<Workspace["reading"]>): Request[] {
@@ -2397,11 +2403,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const requests: Request[] = [...(step.requests ?? []), ...(mapped.requests ?? [])];
 			const { reading } = mapped.workspace;
 			if (now.reading?.className === from && reading !== undefined && view.name !== from) {
-				if (reading.source === undefined) {
-					requests.push({ call: "openSource", className: reading.className, passageId: reading.citation.passageId });
-				} else {
-					requests.push(...drawingFor(reading));
-				}
+				requests.push(...lookupFor(reading), ...drawingFor(reading));
 			}
 			return { workspace: mapped.workspace, requests: [...requests, { call: "listClasses" }] };
 		}
