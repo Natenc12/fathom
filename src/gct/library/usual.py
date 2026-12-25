@@ -19,7 +19,6 @@ OLD = "tutor.sqlite3"
 NEW = f"{app_folder.IN_HOME}/{OLD}"
 KEPT_FOR = timedelta(days=14)
 LONGEST_LOOK = 3.0
-CHECK_STEPS = 100
 _IN_ORDER_WRITTEN = (
     "SELECT id, id FROM classes ORDER BY rowid",
     "SELECT class_id, id FROM documents ORDER BY rowid",
@@ -191,6 +190,6 @@ def _spent(library: Path, now: datetime) -> list[Path]:
 
 def _sound(library: Path, stop: Callable[[], bool]) -> bool:
     with Library(library, create=False), closing(_connected(library, "mode=ro")) as connection:
-        connection.set_progress_handler(stop, CHECK_STEPS)
+        connection.set_progress_handler(stop, 1)
         found: tuple[object, ...] = connection.execute("PRAGMA quick_check(1)").fetchone()
         return found == ("ok",)

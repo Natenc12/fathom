@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from old_library import undo_version_13
 
 from gct.ingest.parse import ParsedUnit
 from gct.library import Library, LibraryError, cli, helper, schema, usual
@@ -812,7 +813,6 @@ def test_the_library_is_checked_only_when_there_is_something_to_delete(
 def test_a_check_someone_waits_for_stops_and_says_it_is_not_done(
     new: Path, monkeypatch: pytest.MonkeyPatch, still_waiting: bool
 ):
-    monkeypatch.setattr(usual, "CHECK_STEPS", 1)
     make(new, "Hydrology")
     copy = upgrade_copy(new, new.parent, "12", days=60)
     asked = iter([False, True])
@@ -820,6 +820,48 @@ def test_a_check_someone_waits_for_stops_and_says_it_is_not_done(
     assert usual.clean_up(NOW, lambda: next(asked, still_waiting)) is False
 
     assert copy.exists()
+
+
+def test_the_check_can_stop_between_large_course_files(new: Path):
+    """SQLite counts a saved file of any size as one step. A check that asked only once per hundred
+    steps would run on through hundreds of megabytes while a last change waits to be saved."""
+    files = 40
+    make(new, "Hydrology")
+    with Library(new) as library:
+        [hydrology] = library.list_classes()
+        for each in range(files):
+            name = f"week {each}.pdf"
+            units = [ParsedUnit(text="Base flow.", file=name, page_or_slide=1)]
+            original = b"%PDF-" + bytes([each]) * 100_000
+            library.save_document(hydrology.id, name, original, 1, units)
+    copy = upgrade_copy(new, new.parent, "12", days=60)
+    asked: list[bool] = []
+
+    def stop() -> bool:
+        asked.append(True)
+        return False
+
+    assert usual.clean_up(NOW, stop) is True
+
+    assert len(asked) > files
+    assert not copy.exists()
+
+
+def test_the_copy_an_upgrade_makes_now_stays_however_old_the_library_is(new: Path):
+    make(new, "Hydrology")
+    undo_version_13(new)
+    connection = sqlite3.connect(new)
+    connection.execute("PRAGMA user_version = 12")
+    connection.close()
+    now = datetime.now(UTC)
+    last_used = (now - timedelta(days=40)).timestamp()
+    os.utime(new, (last_used, last_used))
+
+    assert names(new) == ["Hydrology"]
+    [copy] = set(listing(new.parent)) - {"tutor.sqlite3"}
+    assert usual.clean_up(now, lambda: False) is True
+
+    assert (new.parent / copy).exists()
 
 
 def test_the_window_cleans_up_after_its_first_requests_and_a_named_library_is_left(
