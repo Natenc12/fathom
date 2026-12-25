@@ -114,8 +114,8 @@ test("source reader: Next page and Open in Preview reach the bridge with the ope
 	assert.deepEqual(opened.messages, [{ kind: "previewed", ...at, view: trouble("openInPreview") }]);
 });
 
-test("worked example (review): Check sends the saved position to the bridge and the verdict comes back for the reply's index on screen", async () => {
-	const { seen, messages } = await perform({ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, at: 1, answer: "0.2 million" });
+test("worked example (review): Check sends the one-based saved position to the bridge and returns its zero-based saved index", async () => {
+	const { seen, messages } = await perform({ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" });
 	assert.deepEqual(seen, [{ method: "checkAnswer", args: ["Hydrology", 4, 2, "0.2 million"] }]);
 	assert.deepEqual(messages, [{ kind: "checked", className: "Hydrology", conversation: 4, reply: 1, view: trouble("checkAnswer") }]);
 });
@@ -158,7 +158,7 @@ test("map (review): every request the window can make is answered by exactly one
 		{ call: "chooseFiles" },
 		{ call: "importFiles", className: "Hydrology", paths: ["/scratch/a.pdf"], batch: 1 },
 		{ call: "ask", className: "Hydrology", question: "Why?", conversation: null },
-		{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, at: 1, answer: "0.2 million" },
+		{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
 		{ call: "openSource", className: "Hydrology", passageId: "p1" },
 		{ call: "peekSource", className: "Hydrology", passageId: "p1" },
 		{ call: "courseMap", className: "Hydrology", ticket: 1 },

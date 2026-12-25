@@ -2247,7 +2247,7 @@ test("worked example (brief): Check sends the typed answer with the reply's posi
 	assert.deepEqual(run(now, { kind: "check", reply: 0, answer: "   " }).requests, []);
 
 	const first = run(now, sent(only(withClass(view(now), "try-form")), { "answer-0": " 0.2 million " }));
-	assert.deepEqual(first.requests, [{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 1, at: 0, answer: "0.2 million" }]);
+	assert.deepEqual(first.requests, [{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 1, answer: "0.2 million" }]);
 	assert.match(texts(view(first.workspace)), /Checking…/);
 	assert.equal(run(first.workspace, { kind: "check", reply: 0, answer: "again" }).requests.length, 0);
 });
@@ -2263,8 +2263,45 @@ test("worked example (review): after an unsaved reply, Check counts only saved r
 
 	const saved = run(start, { kind: "asked", view: given.answered(given.solvedExample, 4) }).workspace;
 	assert.deepEqual(run(saved, { kind: "check", reply: 1, answer: "0.2 million" }).requests, [
-		{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 1, at: 1, answer: "0.2 million" },
+		{ call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 1, answer: "0.2 million" },
 	]);
+});
+
+test("a check after a save failure stays on its example when the chat reopens before or after the verdict", () => {
+	const replies = [given.solvedExample, given.practiceProblem];
+	const start = run(inHydrology, { kind: "asked", view: given.notSaved }, ...replies.map((reply): Message => ({ kind: "asked", view: given.answered(reply, 4) }))).workspace;
+	const checking = run(start, { kind: "check", reply: 1, answer: "0.2 million" }).workspace;
+	const right: Message = { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "checked", verdict: "correct", feedback: "" } };
+	const reopened = (now: Workspace): Workspace => {
+		const loading = run(now, { kind: "resume", conversation: 4 });
+		return run(loading.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(loading.requests), view: { shown: "conversation", className: given.hydrology, conversation: 4, replies } }).workspace;
+	};
+	const waiting = reopened(checking);
+	assert.match(texts(only(withClass(view(waiting), "from-files"))), /Checking…/);
+	assert.deepEqual(run(waiting, { kind: "check", reply: 0, answer: "again" }).requests, []);
+	assert.equal(withClass(view(waiting), "unsaved").length, 0);
+	for (const now of [reopened(run(checking, right).workspace), run(waiting, right).workspace]) {
+		const shown = view(now);
+		const example = only(withClass(shown, "from-files"));
+		const practice = only(withClass(shown, "made-up"));
+		assert.match(texts(example), /That is right\./);
+		assert.equal(withClass(example, "worked-answer").length, 1);
+		assert.equal(withClass(practice, "try").length, 0);
+		assert.equal(withClass(practice, "worked-answer").length, 0);
+		assert.equal(texts(only(withClass(practice, "reveal"))), "Show step 1");
+	}
+});
+
+test("an unsaved example keeps its own progress when the chat gets a number and leaves no steps on the next example", () => {
+	const unsaved: Message = { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: given.solvedExample, message: "Not saved." } };
+	const start = run(inHydrology, unsaved, { kind: "reveal", reply: 0, all: true }, { kind: "workOut", reply: 0 }).workspace;
+	const saved = run(start, { kind: "asked", view: given.answered(given.practiceProblem, 4) }).workspace;
+	const shown = view(saved);
+	assert.equal(withClass(only(withClass(shown, "from-files")), "worked-answer").length, 1);
+	assert.equal(only(withClass(shown, "check-button")).attrs["disabled"], "");
+	const practice = only(withClass(shown, "made-up"));
+	assert.equal(withClass(practice, "try").length, 0);
+	assert.equal(texts(only(withClass(practice, "reveal"))), "Show step 1");
 });
 
 test("worked example (brief, prototype): a right answer unlocks every step and the answer and drops the answer box, a not-yet nudges, and trouble shows the helper's words", () => {
