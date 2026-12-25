@@ -54,6 +54,8 @@ Two study aids built from one class's files.
 - **Only checked answers count as progress.** The map's pages cited and answers per topic, and the
   class list's pages cited, read citations only from fully or partly answered replies. An answer
   whose sources could not be checked keeps its citations in the library, but its pages do not count.
+  When you move a chat, a citation that still points to a passage in the original class gives
+  no credit to a file with the same name in the new class.
 - **Review is scoped to one class.** Its passages and questions never come from another class.
   A chat moved from another class still opens its own sources, but their pages cannot be added to
   this class's review.
