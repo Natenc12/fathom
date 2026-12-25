@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -139,16 +139,16 @@ const classShapes = [
 ] as const;
 
 function colourOf(now: Workspace, name: string): string {
-	const number = classNumber(now, name);
-	const round = Math.floor(number / classShapes.length);
-	return `var(--class-${classColours[(number + round) % classColours.length] ?? classColours[0]})`;
+	const pair = pairOf(now, name);
+	const round = Math.floor(pair / classShapes.length);
+	return `var(--class-${classColours[(pair + round) % classColours.length] ?? classColours[0]})`;
 }
 
 function swatch(now: Workspace, name: string, size = 16): Node {
 	return h(
 		"svg",
 		{ class: "swatch", viewBox: "0 0 24 24", width: String(size), height: String(size), style: `--swatch: ${colourOf(now, name)}`, "aria-hidden": "true" },
-		classShapes[classNumber(now, name) % classShapes.length] ?? classShapes[0],
+		classShapes[pairOf(now, name) % classShapes.length] ?? classShapes[0],
 	);
 }
 

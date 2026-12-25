@@ -20,7 +20,7 @@ function keeping(folder: string, library = ""): Keeping {
 
 function chats(found: { listed?: ConversationsView; shown?: ConversationView }): Parameters<Keeping["unanswered"]>[0] {
 	return {
-		listClasses: () => Promise.resolve({ shown: "classes", classes: [{ name: inChat4.className, files: [], pagesCited: 0 }] }),
+		listClasses: () => Promise.resolve({ shown: "classes", classes: [{ name: inChat4.className, pair: 0, files: [], pagesCited: 0 }] }),
 		listConversations: (className) => Promise.resolve(found.listed ?? { shown: "conversations", className, conversations: [] }),
 		showConversation: (className, conversation) => Promise.resolve(found.shown ?? { shown: "conversation", className, conversation, replies: [] }),
 	};

@@ -20,6 +20,7 @@ export const library: ClassesView = {
 	classes: [
 		{
 			name: hydrology,
+			pair: 0,
 			pagesCited: 5,
 			files: [
 				{
@@ -42,9 +43,10 @@ export const library: ClassesView = {
 				},
 			],
 		},
-		{ name: "Medieval Trade", pagesCited: 0, files: [] },
+		{ name: "Medieval Trade", pair: 1, pagesCited: 0, files: [] },
 		{
 			name: "Cell Biology",
+			pair: 2,
 			pagesCited: 0,
 			files: [
 				{

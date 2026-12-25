@@ -141,7 +141,8 @@ def test_an_upgraded_library_is_the_one_todays_import_makes(today, version_13: P
     assert today.pop("passages_to_read") == []
     assert after == today
     assert len(waiting) == len(after["passage_vectors"]) == len(after["passages"])
-    assert {table for table in before if before[table] != after[table]} == {"passages"}
+    assert {table for table in before if before[table] != after[table]} == {"classes", "passages"}
+    assert after["classes"] == [(*row, 0) for row in before["classes"]]
 
 
 def test_a_passages_id_is_the_one_it_always_had(library: Library, library_path: Path):

@@ -258,11 +258,10 @@ it needs and draws what comes back.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **Every class has a shape and colour of its own.** They stand in front of its name in the class
   list and in Move to, and above it on a new chat; its card on Home has the colour. Five shapes and
-  five colours make 25 pairs, so the first 25 classes all look different. A class takes the pair of
-  its place in the class list, which is in order of name, so making, renaming or deleting a class can
-  change the pair of others. `classNumber` alone says which number a class has. The shapes mean
-  nothing and are hidden from screen readers, which read the name. (`desktop/renderer/workspace.ts`,
-  `desktop/renderer/view.ts`)
+  five colours make 25 pairs, so the first 25 classes all look different. A class keeps the pair saved
+  with it in the [library](library.md), so making, renaming or deleting a class changes no other.
+  The shapes mean nothing and are hidden from screen readers, which read the name.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **What is open lies on one panel that runs into the page.** Home, or the class you are in with its
   chats, has the page's colour, and nothing else in the sidebar has. A class's panel is drawn behind
   the list and tied to the class's place in it, so it moves as the list scrolls or folds, and a

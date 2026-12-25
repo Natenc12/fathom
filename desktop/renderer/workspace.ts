@@ -946,8 +946,8 @@ export function classNamed(now: Workspace): string[] {
 	return now.classes?.shown === "classes" ? now.classes.classes.map((each) => each.name).filter((name) => !isGone(now, { kind: "class", name })) : [];
 }
 
-export function classNumber(now: Workspace, name: string): number {
-	return classNamed(now).indexOf(name);
+export function pairOf(now: Workspace, name: string): number {
+	return now.classes?.shown === "classes" ? (now.classes.classes.find((each) => each.name === name)?.pair ?? 0) : 0;
 }
 
 export function filesOf(now: Workspace, className: string): ShownFile[] {
@@ -2421,7 +2421,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				const into: Step = chosen !== undefined && !now.making ? { workspace: listed } : picked(listed, view.name);
 				return { workspace: into.workspace, requests: [...(into.requests ?? []), { call: "reviewOverview" }] };
 			}
-			const held = now.classes?.shown === "classes" ? { ...now.classes, classes: [...now.classes.classes, { name: view.name, files: [], pagesCited: 0 }] } : now.classes;
+			const held = now.classes?.shown === "classes" ? { ...now.classes, classes: [...now.classes.classes, { name: view.name, pair: view.pair, files: [], pagesCited: 0 }] } : now.classes;
 			const failed = listFailed({ ...made, classes: held }, view.classes);
 			return joined(failed, picked(failed.workspace, view.name));
 		}

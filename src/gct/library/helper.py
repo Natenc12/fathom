@@ -657,7 +657,7 @@ class Helper:
         new = not self._place.path.exists()
         with cli._opened(self._place, notices, new=new) as library:
             made = cli._new_class(library, name)
-        return _Reply(result={"class": made.name, "new_library": new})
+        return _Reply(result={"class": made.name, "pair": made.pair, "new_library": new})
 
     def _list(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
@@ -669,6 +669,7 @@ class Helper:
                 "classes": [
                     {
                         "name": found.name,
+                        "pair": found.pair,
                         "pages_cited": cited[found.id],
                         "files": [
                             {

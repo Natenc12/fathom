@@ -194,7 +194,7 @@ def test_listing_more_classes_and_files_needs_no_extra_queries_and_keeps_each_co
     statements.clear()
     classes = _ok(request_("list"))["classes"]
     assert len(statements) <= before
-    assert classes[-1] == {"name": "Zoology", "pages_cited": 0, "files": []}
+    assert classes[-1] == {"name": "Zoology", "pair": 3, "pages_cited": 0, "files": []}
     assert [file for file in classes[1]["files"] if file["id"] in seeded.values()] == original[
         "files"
     ]

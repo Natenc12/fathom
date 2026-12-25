@@ -386,7 +386,8 @@ def test_a_new_users_first_class_in_the_window_makes_the_library_in_fathoms_fold
 ):
     made, _ = helped({"op": "add-class", "name": "Hydrology"}, {"op": "list"})
 
-    assert (made["ok"], made["result"]) == (True, {"class": "Hydrology", "new_library": True})
+    assert made["ok"]
+    assert made["result"] == {"class": "Hydrology", "pair": 0, "new_library": True}
     assert names(new) == ["Hydrology"]
     assert listing(old.parent) == ["Library"]
 

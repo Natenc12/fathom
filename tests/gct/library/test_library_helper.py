@@ -238,7 +238,7 @@ def test_every_step_through_the_helper_matches_the_tutor_command(
     made = result(helper.request("add-class", name="Hydrology")[1])
     code, out, _ = terminal(by_hand, "add-class", "Hydrology")
     assert code == 0
-    assert made == {"class": "Hydrology", "new_library": True}
+    assert made == {"class": "Hydrology", "pair": 0, "new_library": True}
     assert f"Made the class {made['class']}. " in out
 
     imported = result(helper.request("import", **HYDROLOGY, files=[str(pdf), str(pptx)])[1])
@@ -868,7 +868,7 @@ def test_an_id_that_cannot_be_written_as_utf8_is_still_answered_and_the_next_is_
     listed = result(helper.request("list")[1])
 
     assert (lone["id"], lone["ok"]) == ("\ud800", True)
-    assert listed["classes"] == [{"name": "Hydrology", "pages_cited": 0, "files": []}]
+    assert listed["classes"] == [{"name": "Hydrology", "pair": 0, "pages_cited": 0, "files": []}]
 
 
 class Failing:
@@ -909,6 +909,7 @@ KEYWORD_ONLY_MISSING = (
 HYDROLOGY_LISTED = [
     {
         "name": "Hydrology",
+        "pair": 0,
         "pages_cited": 0,
         "files": [
             {
@@ -1430,7 +1431,9 @@ def test_a_passage_from_a_deleted_file_is_missing_in_the_stores_words(tmp_path: 
         "result": {"class": "Hydrology", "passage": first, "missing": True},
         "error": MISSING_PASSAGE,
     }
-    assert result(listed)["classes"] == [{"name": "Hydrology", "pages_cited": 0, "files": []}]
+    assert result(listed)["classes"] == [
+        {"name": "Hydrology", "pair": 0, "pages_cited": 0, "files": []}
+    ]
 
 
 def test_a_passage_from_another_class_is_missing(tmp_path: Path):

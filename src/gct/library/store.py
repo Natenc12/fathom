@@ -124,6 +124,7 @@ class Upgrade:
 class LibraryClass:
     id: str
     name: str
+    pair: int
 
 
 @dataclass(frozen=True)
@@ -809,31 +810,35 @@ class Library:
             raise ClassNameError(f"A class called {name!r} already exists; choose another name.")
 
     def create_class(self, name: str) -> LibraryClass:
-        created = LibraryClass(id=str(uuid.uuid4()), name=_checked_name(name))
+        name = _checked_name(name)
         with self._transaction():
-            self._refuse_taken_name(created.name)
+            self._refuse_taken_name(name)
+            used = Counter(pair for (pair,) in self._connection.execute("SELECT pair FROM classes"))
+            pair = min(range(schema.PAIRS), key=used.__getitem__)
+            created = LibraryClass(str(uuid.uuid4()), name, pair)
             self._connection.execute(
-                "INSERT INTO classes (id, name) VALUES (?, ?)", (created.id, created.name)
+                "INSERT INTO classes (id, name, pair) VALUES (?, ?, ?)",
+                (created.id, created.name, created.pair),
             )
         return created
 
     def list_classes(self) -> list[LibraryClass]:
         with self._reading("The classes could not be listed"):
             rows = self._connection.execute(
-                "SELECT id, name FROM classes ORDER BY name COLLATE NOCASE, name, id"
+                "SELECT id, name, pair FROM classes ORDER BY name COLLATE NOCASE, name, id"
             ).fetchall()
-        return [LibraryClass(id=row[0], name=row[1]) for row in rows]
+        return [LibraryClass(*row) for row in rows]
 
     def rename_class(self, class_id: str, name: str) -> LibraryClass:
-        renamed = LibraryClass(id=class_id, name=_checked_name(name))
+        name = _checked_name(name)
         with self._transaction():
-            self._refuse_taken_name(renamed.name, except_id=renamed.id)
-            cursor = self._connection.execute(
-                "UPDATE classes SET name = ? WHERE id = ?", (renamed.name, renamed.id)
-            )
-            if cursor.rowcount == 0:
+            self._refuse_taken_name(name, except_id=class_id)
+            row = self._connection.execute(
+                "UPDATE classes SET name = ? WHERE id = ? RETURNING pair", (name, class_id)
+            ).fetchone()
+            if row is None:
                 raise UnknownClassError("That class is not in this library; refresh the list.")
-        return renamed
+        return LibraryClass(class_id, name, row[0])
 
     def delete_class(self, class_id: str) -> None:
         with self._transaction():

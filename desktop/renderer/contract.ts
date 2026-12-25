@@ -14,6 +14,7 @@ export interface ShownFile {
 
 export interface ShownClass {
 	name: string;
+	pair: number;
 	files: ShownFile[];
 	pagesCited: number;
 }
@@ -24,7 +25,7 @@ export type Trouble =
 
 export type ClassesView = { shown: "classes"; classes: ShownClass[] } | Trouble;
 
-export type AddClassView = { shown: "made"; name: string; classes: ClassesView } | Trouble;
+export type AddClassView = { shown: "made"; name: string; pair: number; classes: ClassesView } | Trouble;
 
 export type ImportStep =
 	| { step: "started"; file: string }
