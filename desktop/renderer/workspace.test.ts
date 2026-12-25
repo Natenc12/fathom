@@ -1580,6 +1580,22 @@ test("a slide already on screen stays when asking for its new picture meets trou
 	}
 });
 
+test("renaming a class retries a pending page drawing but leaves a finished page alone", () => {
+	const renaming = run(readingPictured().workspace, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
+	const next = run(renaming.workspace, { kind: "stepPage", by: 1 });
+	const accepted = { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } } as const;
+	const renamed = run(next.workspace, accepted);
+	assert.deepEqual(renamed.requests.filter((r) => r.call === "drawPage"), [{ call: "drawPage", className: "Rivers", passageId: given.notesPage3.passageId, page: 4 }]);
+	const drawing = drawnPage(4);
+	assert.ok(drawing.kind === "drew" && drawing.view.shown === "picture");
+	const late = run(renamed.workspace, drawing);
+	assert.equal(late.workspace.reading?.drawn[4], undefined);
+	const finished = run(late.workspace, { ...drawing, className: "Rivers" });
+	assert.deepEqual(finished.workspace.reading?.drawn[4], drawing.view.picture);
+	const ready = run(next.workspace, drawing, accepted);
+	assert.deepEqual(ready.requests.filter((r) => r.call === "drawPage" || r.call === "openSource"), []);
+});
+
 test("a class renamed while a citation is opening retries just the pending lookup under its new name", () => {
 	const renaming = run(afterAnswers(given.grounded), { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
 	const waiting = run(renaming.workspace, { kind: "open", reply: 0, citation: given.notesPage3 });

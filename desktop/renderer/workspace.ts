@@ -1676,6 +1676,14 @@ function reader(before: Workspace, className: string, reply: number, citation: C
 	};
 }
 
+function drawingFor(reading: NonNullable<Workspace["reading"]>): Request[] {
+	const { className, citation, page, source, drawn } = reading;
+	if (source?.shown !== "source" || page === source.pageOrSlide || drawn[page] !== undefined) {
+		return [];
+	}
+	return [{ call: "drawPage", className, passageId: citation.passageId, page }];
+}
+
 function missingAgain(now: Workspace): Step {
 	const { reading } = now;
 	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([, view]: [string, SourceView]) => view.shown !== "missing"));
@@ -2056,11 +2064,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (page === reading.page) {
 				return { workspace: now };
 			}
-			const known = page === reading.source.pageOrSlide || reading.drawn[page] !== undefined;
-			return {
-				workspace: { ...now, reading: { ...reading, page, opened: undefined } },
-				requests: known ? [] : [{ call: "drawPage", className: reading.className, passageId: reading.citation.passageId, page }],
-			};
+			const next = { ...reading, page, opened: undefined };
+			return { workspace: { ...now, reading: next }, requests: drawingFor(next) };
 		}
 		case "drew": {
 			const { reading } = now;
@@ -2390,8 +2395,13 @@ function stepFor(now: Workspace, message: Message): Step {
 			const step = listMissing({ ...renamed, classes });
 			const mapped = renamed.tab === "map" && renamed.chosen === view.name ? mapping(step.workspace, view.name) : { workspace: step.workspace };
 			const requests: Request[] = [...(step.requests ?? []), ...(mapped.requests ?? [])];
-			if (now.reading?.className === from && now.reading.source === undefined && view.name !== from) {
-				requests.push({ call: "openSource", className: view.name, passageId: now.reading.citation.passageId });
+			const { reading } = mapped.workspace;
+			if (now.reading?.className === from && reading !== undefined && view.name !== from) {
+				if (reading.source === undefined) {
+					requests.push({ call: "openSource", className: reading.className, passageId: reading.citation.passageId });
+				} else {
+					requests.push(...drawingFor(reading));
+				}
 			}
 			return { workspace: mapped.workspace, requests: [...requests, { call: "listClasses" }] };
 		}
