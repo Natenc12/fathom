@@ -313,8 +313,10 @@ it needs and draws what comes back.
   `desktop/renderer/palette.test.ts`, `desktop/renderer/perform.test.ts`,
   `desktop/renderer/prose.test.ts`, `desktop/renderer/review.test.ts`,
   `desktop/renderer/suggest.test.ts`, `desktop/renderer/workspace.test.ts`.
-- Browser checks: `checks/window-redraw.test.ts` drives the window in Google Chrome, hidden, with
-  a stand-in bridge (`checks/window-browser/`). Each Chrome is tied to the test process that
+- `checks/window-redraw.test.ts` checks interactions and updates. `checks/window-layout.test.ts`
+  checks layout and appearance. Node can run the two files in parallel. Both use the actions
+  and stand-in bridge in `checks/window-browser/`. Each window starts a separate hidden Chrome
+  with its own temporary profile. Each Chrome is tied to the test process that
   started it and quits when that process ends, even when it is killed. A small helper started
   beside each window (`checks/window-browser/profile-remover.ts`) removes that Chrome's profile
   folder from the temp folder once the test process is gone and Chrome has quit, so a run killed
