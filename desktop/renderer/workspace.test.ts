@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, ImportProgress, ImportStep, KeptQuestion, ReviewCard, SavedReply, ShownFile } from "./contract.ts";
+import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, ReviewCard, SavedReply, ShownFile } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -3147,6 +3147,75 @@ test("map (goal): a topic lists the topics it names and the ones that name it, e
 function chosenOnMap(title: string): Workspace {
 	return run(onMap().workspace, clicked(topicRowNamed(onMap().workspace, title))).workspace;
 }
+
+function linkedToBaseFlow(extra: MapFile, links: MapLink[]): Workspace {
+	const map = given.hydrologyMap;
+	assert.equal(map.shown, "map");
+	return run(
+		inHydrology,
+		{ kind: "tab", tab: "map" },
+		{ kind: "mapped", className: given.hydrology, ticket: 1, view: { ...map, files: [...map.files, extra], links } },
+		{ kind: "topic", id: "1-1" },
+	).workspace;
+}
+
+test("Map: typing in Search does not scan the outline and its links once per topic", () => {
+	const reads = (count: number) => {
+		let lists = 0;
+		let sources = 0;
+		const topics = Array.from({ length: count }, (_, index) => {
+			const page = index + 1;
+			return { id: `river-${String(page)}`, title: `River ${String(page)}`, firstPage: page, lastPage: page, pages: [{ page, passage: null }], pagesCited: 0, questions: 0 };
+		});
+		const file: MapFile = {
+			filename: "rivers.pdf",
+			unit: "page",
+			pageCount: count,
+			get topics() {
+				lists++;
+				return topics;
+			},
+		};
+		const links = topics.map((topic) => ({
+			get from() {
+				sources++;
+				return topic.id;
+			},
+			to: "1-1",
+			page: topic.firstPage,
+		}));
+		const now = searching(linkedToBaseFlow(file, links), "hyd");
+		lists = sources = 0;
+		const screen = view(now);
+		assert.equal(withClass(screen, "link-row").length, count);
+		assert.equal(withClass(screen, "topic-row").length, count + 6);
+		return { lists, readsPerLink: sources / count };
+	};
+	assert.deepEqual(reads(60), reads(6));
+});
+
+test("Map: links keep their order and duplicates, use the first matching topic and skip missing targets", () => {
+	const duplicate: MapFile = {
+		filename: "later.pdf",
+		unit: "page",
+		pageCount: 1,
+		topics: [{ id: "0-0", title: "Later match", firstPage: 1, lastPage: 1, pages: [{ page: 1, passage: null }], pagesCited: 0, questions: 0 }],
+	};
+	const now = linkedToBaseFlow(duplicate, [
+		{ from: "0-1", to: "1-1", page: 5 },
+		{ from: "1-1", to: "0-2", page: 7 },
+		{ from: "1-1", to: "missing", page: 10 },
+		{ from: "1-1", to: "0-0", page: 8 },
+		{ from: "missing", to: "1-1", page: 1 },
+		{ from: "1-1", to: "0-2", page: 7 },
+		{ from: "0-0", to: "1-1", page: 2 },
+		{ from: "1-2", to: "missing", page: 14 },
+	]);
+	const panel = only(withClass(view(now), "topic-panel"));
+	assert.deepEqual(withClass(panel, "link-row").map((row) => texts(only(nodes(row, (node) => node.tag === "b")))), ["Runoff and hydrographs", "Watershed basics", "Runoff and hydrographs", "Infiltration", "Watershed basics"]);
+	assert.deepEqual(withClass(panel, "citing-page").map(texts), ["slide 7", "slide 8", "slide 7", "page 5", "page 2"]);
+	assert.equal(withClass(topicRowNamed(now, "Pumping and drawdown"), "link-mark").length, 1);
+});
 
 function topicActions(now: Workspace): Node {
 	return only(withClass(only(withClass(view(now), "topic-panel")), "topic-actions"));
