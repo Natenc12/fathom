@@ -73,7 +73,7 @@ def test_rename_changes_only_that_class(library: Library):
 
     renamed = library.rename_class(hydrology.id, "Water Resources")
 
-    assert renamed == LibraryClass(id=hydrology.id, name="Water Resources")
+    assert renamed == LibraryClass(id=hydrology.id, name="Water Resources", pair=0)
     assert library.list_classes() == [geology, renamed]
 
 

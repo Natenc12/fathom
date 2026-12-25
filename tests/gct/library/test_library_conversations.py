@@ -606,6 +606,8 @@ def test_a_version_3_library_is_upgraded_in_place_with_a_copy_and_keeps_every_cl
     assert copy.read_bytes() == before
     assert sorted(p.name for p in folder.iterdir()) == sorted([path.name, copy.name])
     assert rows(path, "PRAGMA user_version") == [(schema.VERSION,)]
+    in_the_class_list = sorted(str(name) for _, name in kept[0])
+    kept[0] = [(*row, in_the_class_list.index(str(row[1]))) for row in kept[0]]
     assert _everything(path) == kept
 
 

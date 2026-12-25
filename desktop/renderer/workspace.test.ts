@@ -260,7 +260,7 @@ test("class creation (brief): the plus in the sidebar opens a name field, a name
 
 	const made = run(making, {
 		kind: "made",
-		view: { shown: "made", name: "Soil Science", classes: { shown: "classes", classes: [{ name: "Soil Science", pagesCited: 0, files: [] }] } },
+		view: { shown: "made", name: "Soil Science", pair: 3, classes: { shown: "classes", classes: [{ name: "Soil Science", pair: 3, pagesCited: 0, files: [] }] } },
 	}).workspace;
 	assert.equal(made.chosen, "Soil Science");
 	assert.deepEqual(withClass(view(made), "make"), []);
@@ -514,9 +514,10 @@ test("class list refresh: when a later list fails, the classes and files stay on
 });
 
 test("class list refresh: a class made while the list fails opens beside the classes already on show, and the notice says why", () => {
-	const made = run(inHydrology, { kind: "made", view: { shown: "made", name: "Soil Science", classes: { shown: "problem", message: "The library is busy." } } });
+	const made = run(inHydrology, { kind: "made", view: { shown: "made", name: "Soil Science", pair: 3, classes: { shown: "problem", message: "The library is busy." } } });
 	assert.equal(made.workspace.chosen, "Soil Science");
 	assert.deepEqual(withClass(view(made.workspace), "class-toggle").map((each) => texts(only(withClass(each, "label")))), ["Hydrology", "Medieval Trade", "Cell Biology", "Soil Science"]);
+	assert.equal(classMarks(view(made.workspace))["Soil Science"], "circle rgb(168, 98, 42), #e0a06a", "not the shape and colour saved with it");
 	assert.equal(texts(only(withClass(view(made.workspace), "toast"))), "The library is busy.");
 	assert.deepEqual(made.requests.map((each) => each.call), ["hold", "listConversations"]);
 });
@@ -873,7 +874,7 @@ test("ask: a question sent while files are being added says it waits for them, i
 
 test("class creation while files are being added: the name field says when the class is made, and the class opens if the field is still open, but joins the list and leaves the student in the class they are in if it was closed", () => {
 	const library = given.library.shown === "classes" ? given.library.classes : [];
-	const made: Message = { kind: "made", view: { shown: "made", name: "Soil Science", classes: { shown: "classes", classes: [...library, { name: "Soil Science", pagesCited: 0, files: [] }] } } };
+	const made: Message = { kind: "made", view: { shown: "made", name: "Soil Science", pair: 3, classes: { shown: "classes", classes: [...library, { name: "Soil Science", pair: 3, pagesCited: 0, files: [] }] } } };
 	const done: Message = { kind: "imported", view: given.mixedImportDone };
 	const words = (now: Workspace): string => texts(only(withClass(view(now), "make")));
 	const naming: Message[] = [{ kind: "making", open: true }, { kind: "make", name: "Soil Science" }];
@@ -1438,7 +1439,7 @@ test("files tab (old intents): a class lists only its own files, and a class wit
 	assert.match(material, /groundwater-week-5\.pptx/);
 	assert.doesNotMatch(material, /cell-structure/);
 
-	const bare = run(loaded, { kind: "classes", view: { shown: "classes", classes: [{ name: "Soil Science", pagesCited: 0, files: [] }] } }).workspace;
+	const bare = run(loaded, { kind: "classes", view: { shown: "classes", classes: [{ name: "Soil Science", pair: 3, pagesCited: 0, files: [] }] } }).workspace;
 	const emptyFiles = run(run(bare, { kind: "pick", className: "Soil Science" }).workspace, { kind: "tab", tab: "files" }).workspace;
 	assert.match(texts(view(emptyFiles)), /PDF and PowerPoint files\. Fathom reads them page by page/);
 });
@@ -1460,7 +1461,7 @@ test("return to the conversation: going back closes the source and keeps the cla
 });
 
 function holding(start: Workspace, held: Record<string, ShownFile[]>): Workspace {
-	const classes = [given.hydrology, given.cellBiology].map((name) => ({ name, pagesCited: 0, files: held[name] ?? [] }));
+	const classes = [given.hydrology, given.cellBiology].map((name, pair) => ({ name, pair, pagesCited: 0, files: held[name] ?? [] }));
 	return run(start, { kind: "classes", view: { shown: "classes", classes } }).workspace;
 }
 
@@ -1873,7 +1874,7 @@ test("new chat (vision 6, approved preview): a new chat starts an empty thread a
 });
 
 function classesNamed(names: string[]): Workspace {
-	return run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name) => ({ name, pagesCited: 0, files: [] })) } }).workspace;
+	return run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name, pair) => ({ name, pair, pagesCited: 0, files: [] })) } }).workspace;
 }
 
 const styles = readFileSync(new URL("./style.css", import.meta.url), "utf8");
@@ -1937,10 +1938,32 @@ test("a class shows the same shape and colour in the sidebar, while it is rename
 	assert.deepEqual(classMarks(view(run(deleted, { kind: "undo" }).workspace)), marks);
 });
 
+function classesPaired(classes: [string, number][], now = opening): Workspace {
+	return run(now, { kind: "classes", view: { shown: "classes", classes: classes.map(([name, pair]) => ({ name, pair, pagesCited: 0, files: [] })) } }).workspace;
+}
+
+test("a class keeps the shape and colour saved with it whatever its place in the list: renamed past another class, beside one being deleted, brought back by Undo, and with the class list hidden", () => {
+	const home = classesPaired([["Biology", 3], ["Chemistry", 0], ["Geology", 7]]);
+	const marks = { Biology: "circle rgb(168, 98, 42), #e0a06a", Chemistry: "hexagon rgb(74, 111, 165), #8fb0e0", Geology: "triangle rgb(168, 98, 42), #e0a06a" };
+	assert.deepEqual(classMarks(view(home)), marks);
+
+	const target = { kind: "class" as const, name: "Biology" };
+	const renamed = run(home, { kind: "renamed-class", name: "Biology", view: { shown: "renamed", name: "Zoology" } }).workspace;
+	assert.deepEqual(classMarks(view(renamed)), { Zoology: marks.Biology, Chemistry: marks.Chemistry, Geology: marks.Geology });
+	assert.deepEqual(classMarks(view(classesPaired([["Chemistry", 0], ["Geology", 7], ["Zoology", 3]], renamed))), { Chemistry: marks.Chemistry, Geology: marks.Geology, Zoology: marks.Biology });
+
+	const deleted = run(home, { kind: "remove", target }).workspace;
+	assert.deepEqual(classMarks(view(deleted)), { Chemistry: marks.Chemistry, Geology: marks.Geology });
+	assert.deepEqual(classMarks(view(run(deleted, { kind: "undo" }).workspace)), marks);
+
+	const hidden = run(pick(home, "Geology").workspace, { kind: "sidebar" }).workspace;
+	assert.equal(classMark(only(withClass(only(withClass(view(hidden), "crumb")), "swatch"))), marks.Geology);
+});
+
 test("class summary (approved preview): a file of a thousand pages or more, which the helper writes as 1,200 pages, counts in full, and the total is written the same way on a new chat and on the Files tab", () => {
 	const [notes] = given.library.shown === "classes" ? (given.library.classes[0]?.files ?? []) : [];
 	assert.ok(notes);
-	const textbook = { shown: "classes" as const, classes: [{ name: given.hydrology, pagesCited: 0, files: [notes, { ...notes, id: "d-77aa", filename: "hydrology-textbook.pdf", length: "1,200 pages", pageCount: 1200 }] }] };
+	const textbook = { shown: "classes" as const, classes: [{ name: given.hydrology, pair: 0, pagesCited: 0, files: [notes, { ...notes, id: "d-77aa", filename: "hydrology-textbook.pdf", length: "1,200 pages", pageCount: 1200 }] }] };
 	const opened = pick(run(opening, { kind: "classes", view: textbook }).workspace, given.hydrology).workspace;
 	assert.equal(texts(only(withClass(view(opened), "empty"))), "Ask about Hydrology2 files · 1,212 pages");
 	const onFiles = run(opened, { kind: "tab", tab: "files" }).workspace;
@@ -2199,7 +2222,7 @@ test("search (review): two cited passages on one page give one Open row, and man
 
 	const names = Array.from({ length: 15 }, (_, at) => `Class ${String(at)}`);
 	const notes = { id: "d-3a61", filename: "week-1-notes.pdf", length: "4 pages", unit: "page" as const, pageCount: 4, addedAt: null, firstPage: "Week 1 notes" };
-	const many = run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name) => ({ name, pagesCited: 0, files: [{ ...notes, id: `${notes.id}-${name}` }] })) } }).workspace;
+	const many = run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name, pair) => ({ name, pair, pagesCited: 0, files: [{ ...notes, id: `${notes.id}-${name}` }] })) } }).workspace;
 	const asking = searching(many, "what is a hydrograph");
 	assert.equal(paletteResults(asking).length, 4);
 	assert.equal(paletteResults(run(many, { kind: "search", open: true }).workspace).length, 12);
@@ -3490,7 +3513,7 @@ test("map (goal): a class with no files says so and offers Add files instead of 
 });
 
 test("map (review): while a class's first files are being added, the Map never says there is nothing to map above the topics read so far", () => {
-	const bare = run(loaded, { kind: "classes", view: { shown: "classes", classes: [{ name: given.hydrology, pagesCited: 0, files: [] }] } }).workspace;
+	const bare = run(loaded, { kind: "classes", view: { shown: "classes", classes: [{ name: given.hydrology, pair: 0, pagesCited: 0, files: [] }] } }).workspace;
 	const adding = run(pick(bare, given.hydrology).workspace, { kind: "drop", paths: ["/a/watershed-notes.pdf"] }, { kind: "tab", tab: "map" }).workspace;
 	assert.match(texts(view(adding)), /Nothing to map yet/);
 
@@ -4712,7 +4735,7 @@ test("a late progress read cannot roll back a new class or an ordinary class lis
 
 	const classes = homeCounts(6);
 	assert.ok(classes.shown === "classes");
-	const made = run(home.workspace, { kind: "made", view: { shown: "made", name: "Physics", classes: { ...classes, classes: [...classes.classes, { name: "Physics", files: [], pagesCited: 0 }] } } }).workspace;
+	const made = run(home.workspace, { kind: "made", view: { shown: "made", name: "Physics", pair: 3, classes: { ...classes, classes: [...classes.classes, { name: "Physics", pair: 3, files: [], pagesCited: 0 }] } } }).workspace;
 	assert.equal(run(made, old).workspace, made);
 });
 
@@ -4828,8 +4851,8 @@ test("a class deleted takes its failed question, its search note, its picked fil
 		return run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
 	};
 	const remade = (now: Workspace): Workspace => {
-		const classes = { shown: "classes" as const, classes: [{ name: given.hydrology, pagesCited: 0, files: [] }] };
-		return run(deleted(now, given.hydrology), { kind: "made", view: { shown: "made", name: given.hydrology, classes } }).workspace;
+		const classes = { shown: "classes" as const, classes: [{ name: given.hydrology, pair: 0, pagesCited: 0, files: [] }] };
+		return run(deleted(now, given.hydrology), { kind: "made", view: { shown: "made", name: given.hydrology, pair: 0, classes } }).workspace;
 	};
 	const imported = run(addFiles(inHydrology).workspace, { kind: "imported", view: given.mixedImportDone }, { kind: "aim", className: given.hydrology, id: "d-1c0a" }, { kind: "tab", tab: "ask" }).workspace;
 	const asking = ask(imported, "What is base flow?").workspace;
@@ -5754,7 +5777,7 @@ test("quit while Claude answers: a question whose helper stopped is not let go b
 
 test("quit while Claude answered: in a class with no files left, the line says what it waits for and shows how to add files, in a new chat and an old one, and changes once a file is in", () => {
 	const waitsForFile = "Fathom closed before this was answered. Once this class has a file, you can send it again.";
-	const emptied: ClassesView = { shown: "classes", classes: [{ name: given.hydrology, pagesCited: 0, files: [] }] };
+	const emptied: ClassesView = { shown: "classes", classes: [{ name: given.hydrology, pair: 0, pagesCited: 0, files: [] }] };
 	const noneLeft = run(loaded, { kind: "classes", view: emptied }).workspace;
 	const block = (now: Workspace): Node => only(withClass(only(withClass(view(now), "replies")), "empty"));
 

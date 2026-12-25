@@ -103,7 +103,7 @@ shape.
   practice stays in the library file, so every copy keeps it. Version 12 rebuilt the saved answers
   to allow the label and relabelled each saved practice problem; nothing else in them changed.
   (Issue #417.)
-- **Versions 2 to 13 upgrade; version 1 is refused.** The upgrade chain is listed in one place, and
+- **Versions 2 to 14 upgrade; version 1 is refused.** The upgrade chain is listed in one place, and
   a new version needs a new step, an entry and a test. A step is SQL statements; the steps to
   versions 11, 13 and 14 also run one Python step each in the same transaction, which goes through
   the slide decks, or for version 14 every file.
@@ -134,6 +134,11 @@ shape.
   13 took it from, comes first. One that was never cut short leaves the list with the vector it has,
   and a longer one is read again. `tutor` commands do not do this work; they search with the earlier
   vectors until the window has.
+- **Every class keeps a number for its shape and colour.** The window draws 25 pairs. A new class
+  takes the first number from 0 that no other class has, and a rename leaves it alone. Once all 25
+  are taken, it takes the lowest of those the fewest classes have. A class in the window's Undo
+  notice is still in the library, so it still has its number. Version 15 added the number, and gave
+  the classes already there theirs in the order of the class list, so each looks as it did before.
 - **One definition of current.** Passages marked earlier are left out of both search rankings, of
   preparing search by meaning, of picking passages for review questions and of the course map. That
   rule is written once, in the schema module, and every one of those reads uses it. Review also
@@ -162,4 +167,5 @@ shape.
   `tests/gct/library/test_library_slides.py`,
   `tests/gct/library/test_library_examples.py` (the made-up label and its upgrade),
   `tests/gct/library/test_library_refresh.py` (the upgrade to version 13),
-  `tests/gct/library/test_library_line_breaks.py` (the upgrade to version 14).
+  `tests/gct/library/test_library_line_breaks.py` (the upgrade to version 14),
+  `tests/gct/library/test_library_class_pairs.py` (the upgrade to version 15).

@@ -3,7 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 APPLICATION_ID = 0x4743544C
-VERSION = 14
+VERSION = 15
+PAIRS = 25
 
 PASSAGE_VECTORS = """
     CREATE TABLE passage_vectors (
@@ -253,6 +254,22 @@ READ_FURTHER = (
     """,
 )
 
+CLASS_PAIR = """
+    ALTER TABLE classes ADD COLUMN pair INTEGER NOT NULL DEFAULT 0 CHECK (pair >= 0)
+    """
+
+KEEP_PAIRS = (
+    CLASS_PAIR,
+    f"""
+    UPDATE classes SET pair = listed.place % {PAIRS}
+    FROM (
+        SELECT id, row_number() OVER (ORDER BY name COLLATE NOCASE, name, id) - 1 AS place
+        FROM classes
+    ) AS listed
+    WHERE listed.id = classes.id
+    """,
+)
+
 UPGRADES: Mapping[int, tuple[str, ...]] = {
     2: (PASSAGE_VECTORS,),
     3: CONVERSATIONS,
@@ -266,6 +283,7 @@ UPGRADES: Mapping[int, tuple[str, ...]] = {
     11: MADE_UP_LABEL,
     12: REFRESH_OLD_FILES,
     13: READ_FURTHER,
+    14: KEEP_PAIRS,
 }
 
 STATEMENTS = (
@@ -330,4 +348,5 @@ STATEMENTS = (
     MADE_UP_CITES_NOTHING,
     EARLIER_PICTURES,
     PASSAGES_TO_READ,
+    CLASS_PAIR,
 )

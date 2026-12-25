@@ -224,6 +224,7 @@ def test_every_saved_row_is_as_it_was_and_a_copy_is_kept(old_library: Path):
         assert library.upgraded.copy.read_bytes() == original
         assert library.check() == []
 
+    before["classes"] = [(*row, 0) for row in before["classes"]]
     assert saved(old_library) == before
 
 

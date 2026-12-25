@@ -141,7 +141,7 @@ const fileCounts: Record<string, number> = { Hydrology: set === "big" ? 30 : 3, 
 const chatCounts: Record<string, number> = { Hydrology: set === "big" ? 40 : 3, "Cell Biology": 2, "Medieval Trade": 0 };
 const chatsIn = (name: string): number => chatCounts[name] ?? 1;
 
-const classes: ShownClass[] = classNames.map((name) => ({ name, files: filesFor(name, fileCounts[name] ?? 2), pagesCited: name === "Hydrology" ? 9 : 0 }));
+const classes: ShownClass[] = classNames.map((name, pair) => ({ name, pair, files: filesFor(name, fileCounts[name] ?? 2), pagesCited: name === "Hydrology" ? 9 : 0 }));
 const chats: Record<string, ConversationSummary[]> = Object.fromEntries(
 	classNames.map((name, c) => [
 		name,
@@ -271,9 +271,10 @@ const tutor = {
 	},
 	addClass: (name: string) => {
 		log("addClass", name);
-		classes.push({ name, files: [], pagesCited: 0 });
+		const pair = classes.length;
+		classes.push({ name, pair, files: [], pagesCited: 0 });
 		chats[name] = [];
-		return ready({ shown: "made", name, classes: { shown: "classes", classes: structuredClone(classes) } });
+		return ready({ shown: "made", name, pair, classes: { shown: "classes", classes: structuredClone(classes) } });
 	},
 	chooseFiles: () => {
 		log("chooseFiles");

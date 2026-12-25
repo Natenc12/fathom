@@ -231,3 +231,9 @@ def test_a_class_name_with_spaces_around_it_is_refused(raw_connection, name):
     """#203: `Library` trims class names, and the file refuses an untrimmed one from any other
     writer too, so "Hydrology" and "Hydrology " can never be two classes."""
     _refused(raw_connection, "CHECK", ("INSERT INTO classes (id, name) VALUES ('c', ?)", (name,)))
+
+
+def test_a_negative_number_for_a_class_shape_and_colour_is_refused(raw_connection):
+    _refused(
+        raw_connection, "CHECK", ("INSERT INTO classes (id, name, pair) VALUES ('c', 'C', -1)", ())
+    )

@@ -58,6 +58,7 @@ const listed = {
 				{ id: "d1", filename: "hydrology-notes.pdf", page_count: 4, unit: "page", length: "4 pages", added_at: "2026-12-17T22:51:40+00:00", first_page: "Hydrology notes. Base flow." },
 				{ id: "d2", filename: "one-slide.pptx", page_count: 1, unit: "slide", length: "1 slide", added_at: null, first_page: "" },
 			],
+			pair: 6,
 			pages_cited: 3,
 		},
 	],
@@ -72,6 +73,7 @@ const shownClasses = {
 				{ id: "d1", filename: "hydrology-notes.pdf", length: "4 pages", pageCount: 4, unit: "page", addedAt: "2026-12-17T22:51:40+00:00", firstPage: "Hydrology notes. Base flow." },
 				{ id: "d2", filename: "one-slide.pptx", length: "1 slide", pageCount: 1, unit: "slide", addedAt: null, firstPage: "" },
 			],
+			pair: 6,
 			pagesCited: 3,
 		},
 	],
@@ -128,9 +130,9 @@ test("making a class writes it and a fresh list to the helper together, and answ
 		helper.sent.map((each) => each.fields),
 		[{ op: "add-class", name: "Hydrology" }, { op: "list" }],
 	);
-	helper.answer(0, true, { class: "Hydrology", new_library: false });
+	helper.answer(0, true, { class: "Hydrology", pair: 6, new_library: false });
 	helper.answer(1, true, listed);
-	assert.deepEqual(await made, { shown: "made", name: "Hydrology", classes: shownClasses });
+	assert.deepEqual(await made, { shown: "made", name: "Hydrology", pair: 6, classes: shownClasses });
 	const listing = calls.listClasses();
 	helper.answer(2, true, listed);
 	assert.deepEqual(await listing, shownClasses);

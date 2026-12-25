@@ -311,7 +311,7 @@ test("a class with no questions yet explains Review and starts one; a failed sta
 test("first class made on a first launch: the review counts are asked for again, so Review opened while its files are added says to add files, not that there is no library", () => {
 	const noLibrary = "There is no library at /Users/someone/Fathom Data/library.sqlite3. Make a class to start a new one.";
 	const firstLaunch = run(opening, { kind: "classes", view: given.emptyLibrary }, { kind: "review", message: { kind: "overview", view: { shown: "problem", message: noLibrary } } }).workspace;
-	const made = run(firstLaunch, { kind: "made", view: { shown: "made", name: given.hydrology, classes: { shown: "classes", classes: [{ name: given.hydrology, pagesCited: 0, files: [] }] } } });
+	const made = run(firstLaunch, { kind: "made", view: { shown: "made", name: given.hydrology, pair: 0, classes: { shown: "classes", classes: [{ name: given.hydrology, pair: 0, pagesCited: 0, files: [] }] } } });
 	assert.ok(made.requests.some((each) => each.call === "reviewOverview"), "making the class left the old refusal in place");
 
 	const counted: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 0, topics: [], week: [], next: null }] } } };

@@ -178,8 +178,8 @@ function shownClass(found: unknown): ShownClass | undefined {
 		return undefined;
 	}
 	const files = shownList(found["files"], shownFile);
-	const pagesCited = found["pages_cited"];
-	return files === undefined || !isWholeNumber(pagesCited) ? undefined : { name: found["name"], files, pagesCited };
+	const { pair, pages_cited: pagesCited } = found;
+	return files === undefined || !isWholeNumber(pair) || !isWholeNumber(pagesCited) ? undefined : { name: found["name"], pair, files, pagesCited };
 }
 
 function shownClasses(result: unknown): ShownClass[] | undefined {
@@ -353,8 +353,8 @@ function answered(outcome: Outcome): Record<string, unknown> | undefined {
 }
 
 function addClassView(made: Outcome, listed: Outcome, isNewUser: () => boolean): AddClassView {
-	const name = answered(made)?.["class"];
-	return isText(name) ? { shown: "made", name, classes: classesView(listed, isNewUser) } : failed(made);
+	const { class: name, pair } = answered(made) ?? {};
+	return isText(name) && isWholeNumber(pair) ? { shown: "made", name, pair, classes: classesView(listed, isNewUser) } : failed(made);
 }
 
 function importView(outcome: Outcome): ImportView {

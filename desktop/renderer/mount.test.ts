@@ -613,7 +613,7 @@ test("class and file names (review): Enter pressed again before a new class's na
 	assert.deepEqual(made(), ["Rivers", "Rivers", "Rivers 2"]);
 
 	dispatch(refused);
-	dispatch({ kind: "made", view: { shown: "made", name: "Rivers 2", classes: given.library } });
+	dispatch({ kind: "made", view: { shown: "made", name: "Rivers 2", pair: 3, classes: given.library } });
 	dispatch({ kind: "making", open: true });
 	submitName(root, "name", "Rivers 2");
 	assert.deepEqual(made(), ["Rivers", "Rivers", "Rivers 2", "Rivers 2"]);
