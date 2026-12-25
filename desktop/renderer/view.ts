@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -1264,22 +1264,27 @@ function pagesOf(file: MapFile, topic: MapTopic): string {
 
 function linkedTopics(now: Workspace, className: string, id: string): { out: { placed: Placed; page: number }[]; into: { placed: Placed; page: number }[] } {
 	const links = mapOf(now, className)?.links ?? [];
-	const known = (topicId: string): Placed | undefined => topicNamed(now, className, topicId);
+	if (links.length === 0) {
+		return { out: [], into: [] };
+	}
+	const byId = new Map<string, Placed>();
+	for (const placed of topicsOf(now, className)) {
+		if (!byId.has(placed.topic.id)) {
+			byId.set(placed.topic.id, placed);
+		}
+	}
 	const collect = (own: "from" | "to"): { placed: Placed; page: number }[] =>
 		links.flatMap((link) => {
-			const other = known(own === "from" ? link.to : link.from);
-			return link[own] === id && other !== undefined ? [{ placed: other, page: link.page }] : [];
+			if (link[own] !== id) {
+				return [];
+			}
+			const other = byId.get(own === "from" ? link.to : link.from);
+			return other === undefined ? [] : [{ placed: other, page: link.page }];
 		});
 	return { out: collect("from"), into: collect("to") };
 }
 
-function hasLink(now: Workspace, className: string, id: string): boolean {
-	return (mapOf(now, className)?.links ?? []).some((link) => link.from === id || link.to === id);
-}
-
-function topicRow(now: Workspace, className: string, file: MapFile, topic: MapTopic): Node {
-	const chosen = chosenTopic(now, className)?.topic.id === topic.id;
-	const linkMark = hasLink(now, className, topic.id);
+function topicRow(file: MapFile, topic: MapTopic, selected: "data-return" | "aria-current" | undefined, linkMark: boolean): Node {
 	const done = topicProgress(topic);
 	return h(
 		"li",
@@ -1287,7 +1292,7 @@ function topicRow(now: Workspace, className: string, file: MapFile, topic: MapTo
 		press(
 			topic.title,
 			{ kind: "topic", id: topic.id },
-			{ class: "topic-row", "aria-label": `${topic.title}, ${pagesOf(file, topic)}${linkMark ? ", linked to another file" : ""}`, ...(chosen ? { [now.topicShut[className] === true ? "data-return" : "aria-current"]: "true" } : {}) },
+			{ class: "topic-row", "aria-label": `${topic.title}, ${pagesOf(file, topic)}${linkMark ? ", linked to another file" : ""}`, ...(selected === undefined ? {} : { [selected]: "true" }) },
 			h("span", { class: "topic-dot", "data-state": topic.questions > 0 ? "asked" : "new", "aria-hidden": "true" }),
 			h("span", { class: "label" }, topic.title),
 			linkMark && h("span", { class: "link-mark", "data-tip": "Linked to another file", "aria-hidden": "true" }, icon("link", 14)),
@@ -1366,7 +1371,7 @@ function stateLine(topic: MapTopic): string {
 }
 
 function pageTile(now: Workspace, className: string, placed: Placed, page: { page: number; passage: string | null }): Node {
-	const thumb = now.thumbs[thumbKey(className, placed.file.filename, page.page)];
+	const thumb = now.thumbs[thumbKey(className, placed.file.filename, page.page, placed.file.documentId)];
 	const face = thumb === undefined ? h("span", { class: "thumb blank", "aria-hidden": "true" }) : h("img", { class: "thumb", src: thumb.src, width: String(thumb.width), height: String(thumb.height), alt: "", decoding: "async" });
 	const label = `${placed.file.unit} ${String(page.page)}`;
 	return page.passage === null
@@ -1392,7 +1397,7 @@ function linkedRows(here: Placed, rows: { placed: Placed; page: number; outgoing
 						"li",
 						{},
 						press(row.placed.topic.title, { kind: "topic", id: row.placed.topic.id }, { class: "link-row" }, icon("link", 14), h("span", { class: "label" }, h("b", {}, row.placed.topic.title), h("small", {}, `${citing.file.filename}, ${where} names both`))),
-						passage !== null && press(where, { kind: "openPage", file: citing.file.filename, unit: citing.file.unit, page: row.page, passage }, { class: "citing-page", "aria-label": `Open ${citing.file.filename}, ${where}`, "data-tip": `Open ${citing.file.filename}` }, where),
+						passage !== null && press(where, { kind: "openPage", file: citing.file.filename, unit: citing.file.unit, page: row.page, passage }, { class: "citing-page", "aria-label": `Open ${citing.file.filename}, ${where}`, "data-link": row.placed.topic.id, "data-tip": `Open ${citing.file.filename}` }, where),
 					);
 				}),
 			),
@@ -1477,6 +1482,9 @@ function mapScreen(now: Workspace, className: string): Node {
 	const map = mapOf(now, className);
 	const files = filesOf(now, className);
 	const topics = topicsOf(now, className);
+	const chosen = chosenTopic(now, className)?.topic.id;
+	const selected = now.topicShut[className] === true ? "data-return" : "aria-current";
+	const linked = new Set(map?.links.flatMap(({ from, to }) => [from, to]));
 	return h(
 		"section",
 		{ class: "map-screen", id: "map", "aria-label": "Map" },
@@ -1500,7 +1508,7 @@ function mapScreen(now: Workspace, className: string): Node {
 								"li",
 								{ class: "outline-file" },
 								h("div", { class: "outline-head" }, ring(fileProgress(file), 20), h("span", { class: `cover ${file.unit === "slide" ? "slides" : "pages"}`, "aria-hidden": "true" }, file.unit === "slide" ? "PPT" : "PDF"), h("span", { class: "file-text" }, h("span", { class: "name" }, file.filename), h("span", { class: "muted" }, `${String(file.topics.filter((topic) => topic.questions > 0).length)} of ${String(file.topics.length)} topics asked about`))),
-								h("ul", { class: "topics", "aria-label": `Topics in ${file.filename}` }, ...file.topics.map((topic) => topicRow(now, className, file, topic))),
+								h("ul", { class: "topics", "aria-label": `Topics in ${file.filename}` }, ...file.topics.map((topic) => topicRow(file, topic, topic.id === chosen ? selected : undefined, linked.has(topic.id)))),
 							),
 						),
 					),

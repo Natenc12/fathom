@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -72,6 +73,7 @@ class MapPage:
 class MapFile:
     filename: str
     pages: Sequence[MapPage]
+    document_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -160,16 +162,20 @@ def natural_key(filename: str) -> list[tuple[int, int, str]]:
 
 def build(files: Sequence[MapFile], cited: Collection[tuple[str, int, int]]) -> CourseMap:
     messages_by_file: dict[str, set[tuple[int, int]]] = {}
-    for name, page, message in cited:
-        messages_by_file.setdefault(name, set()).add((page, message))
+    for file, page, message in cited:
+        messages_by_file.setdefault(file, set()).add((page, message))
     built: list[tuple[str, tuple[Topic, ...]]] = []
     page_texts: dict[str, dict[int, str]] = {}
-    for each in files:
-        touching = messages_by_file.get(each.filename, set())
+    names = Counter(each.filename for each in files)
+    for index, each in enumerate(files):
+        touching = messages_by_file.get(each.document_id or each.filename, set())
         made: list[Topic] = []
+        prefix = f"{each.filename}#"
+        if names[each.filename] > 1:
+            prefix = f"document:{each.document_id}:" if each.document_id else f"file:{index}:"
         for title, pages in _split(each.pages):
             numbers = {page.page for page in pages}
-            identifier = f"{each.filename}#{pages[0].page}"
+            identifier = f"{prefix}{pages[0].page}"
             made.append(
                 Topic(
                     id=identifier,
@@ -195,17 +201,17 @@ def _links(
     page_texts: Mapping[str, Mapping[int, str]],
     phrases: Mapping[str, str],
 ) -> tuple[Link, ...]:
-    named: dict[str, list[tuple[int, str, str]]] = {}
+    named: dict[str, list[tuple[int, int, str]]] = {}
     lengths: dict[str, set[int]] = {}
-    for place, (filename, target) in enumerate(
-        (filename, topic) for filename, topics in built for topic in topics
+    for place, (file_index, target) in enumerate(
+        (index, topic) for index, (_, topics) in enumerate(built) for topic in topics
     ):
         if (phrase := phrases.get(target.id)) is not None:
-            named.setdefault(phrase, []).append((place, filename, target.id))
+            named.setdefault(phrase, []).append((place, file_index, target.id))
             words = phrase.split()
             lengths.setdefault(words[0], set()).add(len(words))
     links: list[Link] = []
-    for filename, here in built:
+    for file_index, (_, here) in enumerate(built):
         for source in here:
             first_pages: dict[str, int] = {}
             for number, text in page_texts[source.id].items():
@@ -217,7 +223,7 @@ def _links(
                 (place, target_id, number)
                 for phrase, number in first_pages.items()
                 for place, other, target_id in named.get(phrase, ())
-                if other != filename
+                if other != file_index
             )
             links.extend(Link(source.id, target_id, number) for _, target_id, number in found)
     return tuple(links)

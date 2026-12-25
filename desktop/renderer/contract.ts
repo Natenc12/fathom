@@ -184,6 +184,7 @@ export type SourceView =
 			shown: "source";
 			className: string;
 			passageId: string;
+			documentId?: string;
 			file: string;
 			unit: Unit;
 			pageOrSlide: number;
@@ -213,6 +214,7 @@ export interface MapTopic {
 }
 
 export interface MapFile {
+	documentId?: string;
 	filename: string;
 	unit: Unit;
 	pageCount: number;
@@ -234,7 +236,7 @@ export interface Thumbnail {
 	height: number;
 }
 
-export type ThumbnailsView = { shown: "thumbnails"; className: string; file: string; thumbnails: Thumbnail[] } | Trouble;
+export type ThumbnailsView = { shown: "thumbnails"; className: string; file: string; documentId?: string; thumbnails: Thumbnail[] } | Trouble;
 export interface ReviewDay {
 	date: string;
 	label: string;
@@ -273,6 +275,7 @@ export interface ReviewCard {
 }
 
 export interface ReviewScope {
+	documentId?: string;
 	file: string;
 	firstPage: number;
 	lastPage: number;
@@ -405,7 +408,7 @@ export interface TutorBridge {
 	pagePicture: (className: string, passageId: string, page: number) => Promise<PictureView>;
 	openInPreview: (className: string, passageId: string, page: number) => Promise<DoneView>;
 	courseMap: (className: string) => Promise<MapView>;
-	thumbnails: (className: string, file: string, pages: number[]) => Promise<ThumbnailsView>;
+	thumbnails: (className: string, file: string, pages: number[], documentId?: string) => Promise<ThumbnailsView>;
 	reviewOverview: () => Promise<ReviewOverviewView>;
 	startReview: (className: string, scope: ReviewScope | null) => Promise<ReviewStartView>;
 	moreReview: (className: string, scope: ReviewScope | null) => Promise<ReviewMoreView>;

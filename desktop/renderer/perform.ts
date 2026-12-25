@@ -76,11 +76,14 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "mapped", className: request.className, ticket: request.ticket, view });
 			});
 			return;
-		case "thumbnails":
-			void tutor.thumbnails(request.className, request.file, request.pages).then((view) => {
+		case "thumbnails": {
+			const { className, file, pages, documentId } = request;
+			const result = documentId === undefined ? tutor.thumbnails(className, file, pages) : tutor.thumbnails(className, file, pages, documentId);
+			void result.then((view) => {
 				reply({ kind: "thumbed", view });
 			});
 			return;
+		}
 		case "listClasses":
 			void tutor.listClasses().then((view) => {
 				reply({ kind: "classes", view });

@@ -11,6 +11,7 @@ import json
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -158,7 +159,7 @@ def test_a_file_from_before_dates_were_kept_lists_a_null_added_at(
     assert [file["added_at"] for file in hydrology["files"]] == [None, None]
 
 
-def test_listing_more_files_needs_no_extra_queries_and_keeps_each_cover_with_its_file(
+def test_listing_more_classes_and_files_needs_no_extra_queries_and_keeps_each_cover_with_its_file(
     request_: Callable[..., Reply],
     path: Path,
     seeded: dict[str, str],
@@ -178,6 +179,7 @@ def test_listing_more_files_needs_no_extra_queries_and_keeps_each_cover_with_its
 
     expected = {}
     with Library(path) as library:
+        library.create_class("Physics")
         for course in library.list_classes():
             for number in range(8):
                 name = f"lesson-{number}.pdf"
@@ -187,10 +189,12 @@ def test_listing_more_files_needs_no_extra_queries_and_keeps_each_cover_with_its
                     course.id, name, name.encode(), len(pages), _units(name, pages)
                 )
                 expected[saved.document.id] = (course.name, " ".join(text.split()))
+        library.create_class("Zoology")
 
     statements.clear()
     classes = _ok(request_("list"))["classes"]
     assert len(statements) <= before
+    assert classes[-1] == {"name": "Zoology", "pages_cited": 0, "files": []}
     assert [file for file in classes[1]["files"] if file["id"] in seeded.values()] == original[
         "files"
     ]
@@ -662,6 +666,107 @@ def test_a_moved_chat_can_still_open_its_sources_from_the_file_left_behind(
     assert opened["page_count"] == 2
     assert opened["marked"] == "Base flow is fed by groundwater."
     assert opened["passage"] == again["passage"] == stable
+
+
+def test_listing_counts_checked_pages_in_their_own_class_after_a_move_and_for_legacy_citations(
+    request_: Callable[..., Reply], path: Path
+):
+    def counts() -> dict[str, int]:
+        return {each["name"]: each["pages_cited"] for each in _ok(request_("list"))["classes"]}
+
+    _citing_the_file(path)
+    with Library(path) as library:
+        geology, hydrology = library.list_classes()
+        for content, pages in [(b"longer", PAGES), (b"short", PAGES[:1])]:
+            library.save_document(
+                geology.id, "notes.pdf", content, len(pages), _units("notes.pdf", pages)
+            )
+    assert counts() == {"Geology": 0, "Hydrology": 1}
+    _ok(request_("move-conversation", **{"class": "Hydrology", "number": 1, "to": "Geology"}))
+    assert counts() == {"Geology": 0, "Hydrology": 0}
+
+    with Library(path) as library:
+        for course in [geology, hydrology]:
+            library.save_exchange(
+                course.id,
+                _exchange("What is base flow?", 3, (("notes.pdf", 1), ("missing.pdf", 1))),
+                conversation=None,
+            )
+        library.save_exchange(
+            geology.id,
+            _exchange(
+                "What about recharge?",
+                4,
+                (("notes.pdf", 1), ("notes.pdf", 2), ("notes.pdf", 3), ("Notes.pdf", 1)),
+                GrounderState.PARTIAL,
+            ),
+            conversation=None,
+        )
+    assert counts() == {"Geology": 2, "Hydrology": 1}
+
+
+def _namesakes(path: Path, first_pages: list[str]) -> tuple[str, str, str]:
+    with Library(path) as library:
+        hydro = library.create_class("Hydrology")
+        first, second = [
+            library.save_document(
+                hydro.id, "notes.pdf", data, len(pages), _units("notes.pdf", pages)
+            ).document.id
+            for data, pages in [(b"first", first_pages), (b"second", PAGES)]
+        ]
+    return hydro.id, first, second
+
+
+def _cite_page(path: Path, course: str, document: str, page: int, state: GrounderState) -> None:
+    with Library(path) as library:
+        passage = library.page_passages(course)[document][page]
+        answer = replace(
+            _exchange("What is base flow?", 2, state=state),
+            citations=(SavedCitation("S1", "notes.pdf", page, passage),),
+        )
+        library.save_exchange(course, answer, conversation=None)
+
+
+def _progress(request_: Callable[..., Reply]) -> tuple[int, dict[str, tuple[int, int]]]:
+    [hydrology] = _ok(request_("list"))["classes"]
+    files = _ok(request_("map", **{"class": "Hydrology"}))["files"]
+    return hydrology["pages_cited"], {
+        each["document_id"]: (
+            sum(topic["pages_cited"] for topic in each["topics"]),
+            sum(topic["questions"] for topic in each["topics"]),
+        )
+        for each in files
+    }
+
+
+def test_namesake_progress_counts_known_pages_by_document_before_and_after_a_rename(request_, path):
+    hydro, first, second = _namesakes(path, PAGES)
+    _cite_page(path, hydro, first, 2, GrounderState.GROUNDED)
+    assert _progress(request_) == (1, {first: (1, 1), second: (0, 0)})
+
+    _cite_page(path, hydro, second, 2, GrounderState.PARTIAL)
+    assert _progress(request_) == (2, {first: (1, 1), second: (1, 1)})
+
+    _cite_page(path, hydro, second, 2, GrounderState.GROUNDED)
+    expected = (2, {first: (1, 1), second: (1, 2)})
+    assert _progress(request_) == expected
+    _ok(request_("rename-file", **{"class": "Hydrology", "file": first, "name": "Week 1.pdf"}))
+    assert _progress(request_) == expected
+
+
+def test_namesake_progress_counts_old_pages_once_and_only_marks_an_unambiguous_topic(
+    request_, path
+):
+    hydro, short, long = _namesakes(path, PAGES[:1])
+    with Library(path) as library:
+        legacy = _exchange("Old question?", 1, (("notes.pdf", 1), ("notes.pdf", 2)))
+        library.save_exchange(hydro, legacy, conversation=None)
+    assert _progress(request_) == (2, {short: (0, 0), long: (1, 1)})
+
+    _cite_page(path, hydro, short, 1, GrounderState.GROUNDED)
+    assert _progress(request_) == (2, {short: (1, 1), long: (1, 1)})
+    _cite_page(path, hydro, long, 1, GrounderState.GROUNDED)
+    assert _progress(request_) == (3, {short: (1, 1), long: (2, 2)})
 
 
 def test_a_chat_moved_back_with_a_wanted_number_takes_it_only_when_it_is_free(
