@@ -654,20 +654,10 @@ class Helper:
 
     def _list(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
+            covers = library.document_covers()
             classes = [
-                (
-                    found,
-                    library.list_documents(found.id),
-                    library.document_added(found.id),
-                    len(library.pages_cited_once(found.id)),
-                )
-                for found in library.list_classes()
+                (found, len(library.pages_cited_once(found.id))) for found in library.list_classes()
             ]
-            covers = {
-                document.id: library.first_page_text(found.id, document.id)
-                for found, documents, _, _ in classes
-                for document in documents
-            }
         return _Reply(
             result={
                 "classes": [
@@ -678,18 +668,18 @@ class Helper:
                             {
                                 "id": document.id,
                                 "added_at": (
-                                    added[document.id].isoformat() if document.id in added else None
+                                    document.added_at.isoformat() if document.added_at else None
                                 ),
-                                "first_page": " ".join(covers[document.id].split())[:COVER_LENGTH],
+                                "first_page": " ".join(document.first_page.split())[:COVER_LENGTH],
                                 "filename": document.filename,
                                 "page_count": document.page_count,
                                 "unit": cli._unit(document.filename),
                                 "length": cli._units(document.filename, document.page_count),
                             }
-                            for document in documents
+                            for document in covers.get(found.id, [])
                         ],
                     }
-                    for found, documents, added, cited in classes
+                    for found, cited in classes
                 ]
             }
         )

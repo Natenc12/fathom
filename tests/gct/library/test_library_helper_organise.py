@@ -158,6 +158,50 @@ def test_a_file_from_before_dates_were_kept_lists_a_null_added_at(
     assert [file["added_at"] for file in hydrology["files"]] == [None, None]
 
 
+def test_listing_more_files_needs_no_extra_queries_and_keeps_each_cover_with_its_file(
+    request_: Callable[..., Reply],
+    path: Path,
+    seeded: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    statements: list[str] = []
+    enter = Library.__enter__
+
+    def traced(library: Library) -> Library:
+        library._connection.set_trace_callback(statements.append)
+        return enter(library)
+
+    monkeypatch.setattr(Library, "__enter__", traced)
+    [_, original] = _ok(request_("list"))["classes"]
+    before = len(statements)
+    assert before > 0
+
+    expected = {}
+    with Library(path) as library:
+        for course in library.list_classes():
+            for number in range(8):
+                name = f"lesson-{number}.pdf"
+                text = f"{course.name}   lesson\n{number}" if number else ""
+                pages = [text, "This second page should never be on the cover."]
+                saved = library.save_document(
+                    course.id, name, name.encode(), len(pages), _units(name, pages)
+                )
+                expected[saved.document.id] = (course.name, " ".join(text.split()))
+
+    statements.clear()
+    classes = _ok(request_("list"))["classes"]
+    assert len(statements) <= before
+    assert [file for file in classes[1]["files"] if file["id"] in seeded.values()] == original[
+        "files"
+    ]
+    assert {
+        file["id"]: (course["name"], file["first_page"])
+        for course in classes
+        for file in course["files"]
+        if file["id"] not in seeded.values()
+    } == expected
+
+
 def test_the_list_counts_a_page_once_a_checked_answer_cites_it_and_not_before(
     request_: Callable[..., Reply], seeded: dict[str, str], path: Path
 ):
