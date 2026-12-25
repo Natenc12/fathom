@@ -652,15 +652,14 @@ class Helper:
     def _list(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             covers = library.document_covers()
-            classes = [
-                (found, len(library.pages_cited_once(found.id))) for found in library.list_classes()
-            ]
+            classes = library.list_classes()
+            cited = library.cited_page_counts(covers)
         return _Reply(
             result={
                 "classes": [
                     {
                         "name": found.name,
-                        "pages_cited": cited,
+                        "pages_cited": cited[found.id],
                         "files": [
                             {
                                 "id": document.id,
@@ -676,7 +675,7 @@ class Helper:
                             for document in covers.get(found.id, [])
                         ],
                     }
-                    for found, cited in classes
+                    for found in classes
                 ]
             }
         )
