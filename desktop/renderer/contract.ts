@@ -263,6 +263,7 @@ export type ReviewOverviewView = { shown: "overview"; classes: ReviewClass[] } |
 
 export interface ReviewCard {
 	id: number;
+	documentId?: string;
 	question: string;
 	file: string;
 	unit: Unit;

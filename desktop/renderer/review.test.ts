@@ -320,7 +320,7 @@ test("first class made on a first launch: the review counts are asked for again,
 	assert.deepEqual(withClass(screen, "trouble"), []);
 });
 
-const infiltration: QuizTopic = { id: "0-1", title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 } };
+const infiltration: QuizTopic = { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 } };
 
 test("Quiz me on a map topic: a topic with nothing due and nothing to write ends with a sentence naming it, and Try again keeps the topic", () => {
 	const inReview = run(loaded, { kind: "pick", className: given.hydrology }, { kind: "reviewTab", className: given.hydrology }).workspace;
@@ -465,6 +465,152 @@ test("a graded question stays when its file is deleted, with its result, and Nex
 	assert.equal(texts(only(withClass(view(writing.workspace), "waiting"))), "Writing the next question…");
 	const written = run(writing.workspace, { kind: "review", message: { kind: "more", ticket: 1, view: { shown: "more", className: given.hydrology, card: aquifer, trouble: null } } }).workspace;
 	assert.deepEqual(onScreen(written), { count: "2 of 2", question: aquifer.question });
+});
+
+const later: ReviewCard = { ...second, file: "later-notes.pdf", passageId: "p-later" };
+const renameLater = (name: string): Message => ({ kind: "renamed-file", className: given.hydrology, id: "d-later", view: { shown: "renamed", name } });
+
+function withSecondPdf(queued: ReviewCard): Message {
+	assert.ok(given.library.shown === "classes");
+	const classes = given.library.classes.map((each) => each.name !== given.hydrology ? each : {
+		...each,
+		files: each.files.flatMap((file) => file.filename === first.file ? [file, { ...file, id: "d-later", filename: queued.file }] : []),
+	});
+	return { kind: "classes", view: { shown: "classes", classes } };
+}
+
+function reviewingTwoPdfs(queued = later): Workspace {
+	return run(asked([first, queued], 2), withSecondPdf(queued)).workspace;
+}
+
+const original = { ...first, documentId: "d-1c0a" };
+const twin = { ...later, documentId: "d-later", file: first.file };
+const removedTwin: Message = { kind: "remove", target: { kind: "file", className: given.hydrology, id: twin.documentId, filename: "rivers.pdf" } };
+
+function deleteTwin(from: Workspace): Workspace {
+	const pending = run(from, removedTwin).workspace;
+	const id = pending.ticket;
+	return run(pending, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
+}
+
+function startingTwins(topic?: QuizTopic): Workspace {
+	return run(onReview.workspace, withSecondPdf(twin), { kind: "review", message: { kind: "begin", className: given.hydrology, ...(topic === undefined ? {} : { topic }) } }).workspace;
+}
+
+function startedTwins(cards: ReviewCard[]): Message {
+	return { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards, total: 2, trouble: null } } };
+}
+
+test("a document ID removes a renamed question before grading or on a failed check and keeps its namesake", () => {
+	const asking = run(startingTwins(), startedTwins([twin, original]), renameLater("rivers.pdf")).workspace;
+	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "fast" } }).workspace;
+	const failed = run(deleteTwin(checking), { kind: "review", message: { kind: "graded", ticket: 1, view: { shown: "problem", message: "Question deleted." } } }).workspace;
+	for (const next of [deleteTwin(asking), failed]) {
+		assert.deepEqual(onScreen(next), { count: "1 of 1", question: original.question });
+		assert.deepEqual(run(next, { kind: "review", message: { kind: "answer", answer: null } }).requests, [{ call: "checkReview", className: given.hydrology, question: original.id, answer: null, ticket: 1 }]);
+	}
+	assert.equal(texts(only(withClass(view(asking), "q-source"))), "From rivers.pdf, page 4");
+});
+
+test("a document ID distinguishes questions from same-named files arriving after a rename or deletion", () => {
+	const waiting = run(startingTwins(), renameLater("rivers.pdf")).workspace;
+	const cards = startedTwins([original, twin]);
+	assert.deepEqual(run(waiting, cards).workspace.review.session?.cards, [original, { ...twin, file: "rivers.pdf" }]);
+	assert.deepEqual(run(deleteTwin(waiting), cards).workspace.review.session?.cards, [original]);
+	const asking = run(startingTwins(), startedTwins([original])).workspace;
+	const writing = run(answered(asking, original), { kind: "review", message: { kind: "next" } }, renameLater("rivers.pdf")).workspace;
+	const next: Message = { kind: "review", message: { kind: "more", ticket: 1, view: { shown: "more", className: given.hydrology, card: twin, trouble: null } } };
+	assert.equal(run(writing, next).workspace.review.session?.cards[1]?.file, "rivers.pdf");
+	assert.equal(run(deleteTwin(writing), next).workspace.review.session?.phase, "done");
+});
+
+test("a document ID keeps a topic attached to the active file when its namesake is deleted", () => {
+	const card = { ...twin, pageOrSlide: 6 };
+	const asking = run(startingTwins(infiltration), startedTwins([card]), { kind: "review", message: { kind: "typed", answer: "fast" } }).workspace;
+	const held = fileDeleted(asking);
+	assert.equal(held.review.session?.typed, "fast");
+	const waiting = run(startingTwins(infiltration), renameLater("rivers.pdf")).workspace;
+	for (const edited of [run(asking, renameLater("rivers.pdf")).workspace, run(waiting, startedTwins([card])).workspace, run(fileDeleted(waiting), startedTwins([card])).workspace]) {
+		assert.equal(edited.review.session?.topic?.scope.file, "rivers.pdf");
+		assert.equal(deleteTwin(edited).review.session, undefined);
+	}
+});
+
+test("a document ID distinguishes a late grade from the renamed file waiting next", () => {
+	const card = { ...original, pageOrSlide: 6 };
+	const queued = { ...twin, pageOrSlide: 7 };
+	const asking = run(startingTwins(infiltration), startedTwins([card, queued])).workspace;
+	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "fast" } }, renameLater("rivers.pdf")).workspace;
+	const graded = run(checking, { kind: "review", message: { kind: "graded", ticket: 1, view: result(card, "remembered", 3) } }).workspace;
+	assert.equal(graded.review.session?.graded?.file, first.file);
+	const next = run(graded, { kind: "review", message: { kind: "next" } }).workspace;
+	assert.equal(next.review.session?.topic?.scope.file, "rivers.pdf");
+	assert.equal(texts(only(withClass(view(next), "q-source"))), "From rivers.pdf, page 7");
+});
+
+test("a grade identifies which same-named file was renamed and follows any further rename during checking", () => {
+	const firstGraded = answered(reviewingTwoPdfs({ ...later, file: first.file }), first);
+	const asking = run(firstGraded, clicked(button(view(firstGraded), "Next question")), renameLater("rivers.pdf")).workspace;
+	assert.equal(texts(only(withClass(view(asking), "q-source"))), "From watershed-notes.pdf, page 4");
+	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "fast" } }).workspace;
+	const grade: Message = { kind: "review", message: { kind: "graded", ticket: 1, view: result({ ...later, file: "rivers.pdf" }, "remembered", 3) } };
+	for (const file of ["rivers.pdf", "streams.pdf"]) {
+		const waiting = file === "rivers.pdf" ? checking : run(checking, renameLater(file)).workspace;
+		const graded: Workspace = run(waiting, grade).workspace;
+		assert.equal(texts(only(withClass(view(graded), "q-source"))), `From ${file}, page 4`);
+		const link = actionIcon(view(graded), `Show ${file}, page 4`);
+		const opened = run(graded, clicked(link)).workspace;
+		assert.equal(opened.reading?.citation.file, file);
+		assert.equal(opened.reading.citation.passageId, later.passageId);
+		assert.equal(graded.review.session?.cards[0]?.file, first.file);
+	}
+});
+
+test("a topic follows the file named by the grade unless that file disappeared during grading", () => {
+	const card = { ...later, file: first.file, pageOrSlide: 6 };
+	const classes = reviewingTwoPdfs(card).classes;
+	assert.ok(classes);
+	const checking = run(
+		onReview.workspace,
+		{ kind: "classes", view: classes },
+		{ kind: "review", message: { kind: "begin", className: given.hydrology, topic: infiltration } },
+		{ kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [card], total: 2, trouble: null } } },
+		renameLater("rivers.pdf"),
+		{ kind: "review", message: { kind: "answer", answer: "fast" } },
+	).workspace;
+	const grade: Message = { kind: "review", message: { kind: "graded", ticket: 1, view: result({ ...card, file: "rivers.pdf" }, "remembered", 3) } };
+	const more = run(checking, grade).requests.find((request) => request.call === "moreReview");
+	assert.deepEqual(more?.scope, { ...infiltration.scope, file: "rivers.pdf" });
+
+	const removed = run(checking, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "d-later", filename: "rivers.pdf" } }).workspace;
+	const id = removed.ticket;
+	const gone = run(removed, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
+	const finished = run(gone, grade);
+	assert.deepEqual(finished.requests, [{ call: "reviewOverview" }]);
+	assert.equal(finished.workspace.review.session?.graded?.file, "rivers.pdf");
+	assert.equal(run(finished.workspace, { kind: "review", message: { kind: "next" } }).workspace.review.session?.phase, "done");
+});
+
+test("a delayed grade keeps the deleted file's name when a queued file reuses it and changes again", () => {
+	const checking = fileDeleted(run(reviewingTwoPdfs(), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace);
+	const graded = run(checking, renameLater(first.file), renameLater("rivers.pdf"), { kind: "review", message: { kind: "graded", ticket: 1, view: result(first, "remembered", 3) } }).workspace;
+	assert.equal(graded.review.session?.graded?.file, first.file);
+	assert.equal(graded.review.session.cards[1]?.file, "rivers.pdf");
+});
+
+test("a queued Review file can reuse a deleted name and change again without renaming the grade", () => {
+	const graded = fileDeleted(answered(reviewingTwoPdfs(), first));
+	const renamed = run(graded, renameLater(first.file), renameLater("rivers.pdf")).workspace;
+	assert.equal(only(withClass(view(renamed), "source-card")).attrs["aria-label"], "Show watershed-notes.pdf, page 3");
+	const next = run(renamed, clicked(button(view(renamed), "Next question"))).workspace;
+	assert.equal(texts(only(withClass(view(next), "q-source"))), "From rivers.pdf, page 4");
+});
+
+test("a failed grade drops only the deleted question when a queued Review file has reused its name", () => {
+	const checking = fileDeleted(run(reviewingTwoPdfs(), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace);
+	const next = run(checking, renameLater(first.file), { kind: "review", message: { kind: "graded", ticket: 1, view: { shown: "problem", message: "Question deleted." } } }).workspace;
+	assert.deepEqual(onScreen(next), { count: "1 of 1", question: later.question });
+	assert.deepEqual(withClass(view(next), "trouble"), []);
 });
 
 test("a question being checked when its file is deleted still shows its result, and goes to the next question if it can no longer be checked", () => {

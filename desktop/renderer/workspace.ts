@@ -46,7 +46,7 @@ import type {
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
-import { busy, noReview, updateReview, withoutFile } from "./review.ts";
+import { busy, changeReviewFile, noReview, updateReview } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
 
@@ -960,7 +960,7 @@ export function guidingOn(now: Workspace, className: string, placed: Placed): bo
 
 function quizTopic(placed: Placed): QuizTopic {
 	const { file, topic } = placed;
-	return { id: topic.id, title: topic.title, scope: { file: file.filename, firstPage: topic.firstPage, lastPage: topic.lastPage } };
+	return { title: topic.title, scope: { file: file.filename, firstPage: topic.firstPage, lastPage: topic.lastPage } };
 }
 
 export function sitsAt(now: Workspace, className: string, reply: SavedReply): Placed | undefined {
@@ -1302,7 +1302,7 @@ function without(now: Workspace, target: Target): Workspace {
 				classes?.shown === "classes"
 					? { ...classes, classes: classes.classes.map((each) => (each.name === target.className ? { ...each, files: each.files.filter((file) => file.id !== target.id) } : each)) }
 					: classes,
-			review: withoutFile(now.review, target.className, target.filename),
+			review: changeReviewFile(now.review, target.className, { id: target.id, from: target.filename, to: undefined }),
 		};
 	}
 	const lost = `${target.className}\u0000${String(target.conversation)}\u0000`;
@@ -1371,11 +1371,10 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 	};
 }
 
-function renamedFile(now: Workspace, className: string, from: string, to: string): Workspace {
+function renamedCitations(now: Workspace, className: string, from: string, to: string): Workspace {
 	const { reading } = now;
 	const talk = now.talks[className];
 	const guide = now.guides[className];
-	const map = now.maps[className];
 	const peeks = Object.fromEntries(Object.entries(now.peeks).map(([key, view]) => [key, key.startsWith(`${className}\u0000`) && view.file === from ? { ...view, file: to } : view]));
 	const named = (citation: Citation): Citation => (now.peeks[peekKey(className, citation.passageId)]?.file === from ? { ...citation, file: to } : citation);
 	const cited = <Held extends { citations: Citation[] }>(held: Held): Held => ({ ...held, citations: held.citations.map(named) });
@@ -1384,8 +1383,31 @@ function renamedFile(now: Workspace, className: string, from: string, to: string
 		peeks,
 		talks: talk === undefined ? now.talks : { ...now.talks, [className]: { ...talk, replies: talk.replies.map((said) => ({ ...said, reply: cited(said.reply) })) } },
 		guides: guide?.step === undefined ? now.guides : { ...now.guides, [className]: { ...guide, step: cited(guide.step) } },
-		maps: map?.view?.shown === "map" ? { ...now.maps, [className]: { ...map, view: { ...map.view, files: map.view.files.map((file) => (file.filename === from ? { ...file, filename: to } : file)) } } } : now.maps,
 		reading: reading?.className === className ? { ...reading, citation: named(reading.citation), source: peeks[peekKey(className, reading.citation.passageId)] ?? reading.source } : reading,
+	};
+}
+
+function renamedFile(now: Workspace, className: string, id: string, to: string): Workspace {
+	const listed = now.classes?.shown === "classes" ? now.classes.classes : [];
+	const files = listed.find((each) => each.name === className)?.files ?? [];
+	const from = files.find((file) => file.id === id)?.filename;
+	const duplicate = files.some((file) => file.id !== id && file.filename === from);
+	const review = changeReviewFile(now.review, className, { id, from: duplicate ? undefined : from, to });
+	if (from === undefined) {
+		return { ...now, review };
+	}
+	const waiting = now.waiting?.className === className ? { ...now.waiting, files: now.waiting.files.map((file) => (file === from ? to : file)) } : now.waiting;
+	if (duplicate) {
+		return { ...withoutPages(now, className, from), waiting, review };
+	}
+	const shared = listed.some((each) => each.name !== className && each.files.some((file) => file.filename === from));
+	const cited = shared ? now : renamedCitations(now, className, from, to);
+	const map = now.maps[className];
+	return {
+		...withoutPages(cited, className, from),
+		waiting,
+		review,
+		maps: map?.view?.shown === "map" ? { ...now.maps, [className]: { ...map, view: { ...map.view, files: map.view.files.map((file) => (file.filename === from ? { ...file, filename: to } : file)) } } } : now.maps,
 	};
 }
 
@@ -2182,7 +2204,15 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const reviewing = apply(now, { kind: "tab", tab: "review" });
-			const underway = held?.className === chosen && held.topic?.id === placed.topic.id && held.phase !== "done" && held.phase !== "failed";
+			const scope = held?.topic?.scope;
+			const underway =
+				held?.className === chosen &&
+				!held.currentFileDeleted &&
+				held.phase !== "done" &&
+				held.phase !== "failed" &&
+				scope?.file === placed.file.filename &&
+				scope.firstPage === placed.topic.firstPage &&
+				scope.lastPage === placed.topic.lastPage;
 			if (underway) {
 				return reviewing;
 			}
@@ -2449,14 +2479,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (view.shown === "problem") {
 				return renamingThis && now.renaming !== undefined ? { workspace: { ...now, renaming: { ...now.renaming, refused: view.message } } } : toasted(now, view.message);
 			}
-			const listed = now.classes?.shown === "classes" ? now.classes.classes : [];
-			const old = listed.find((each) => each.name === className)?.files.find((file) => file.id === id)?.filename;
-			const shared = listed.some((each) => each.files.some((file) => file.id !== id && file.filename === old));
-			const known = old === undefined ? now : withoutPages(shared ? now : renamedFile(now, className, old, view.name), className, old);
+			const known = renamedFile(now, className, id, view.name);
 			const classes = now.classes?.shown === "classes" ? { ...now.classes, classes: now.classes.classes.map((each) => (each.name === className ? { ...each, files: each.files.map((file) => (file.id === id ? { ...file, filename: view.name } : file)) } : each)) } : now.classes;
 			const viewing = now.viewing?.id === id && now.viewing.className === className ? { ...now.viewing, file: view.name } : now.viewing;
-			const waiting = now.waiting?.className === className ? { ...now.waiting, files: now.waiting.files.map((file) => (file === old ? view.name : file)) } : now.waiting;
-			return { workspace: { ...known, classes, viewing, waiting, renaming: renamingThis ? undefined : now.renaming }, requests: [{ call: "listClasses" }] };
+			return { workspace: { ...known, classes, viewing, renaming: renamingThis ? undefined : now.renaming }, requests: [{ call: "listClasses" }] };
 		}
 		case "remove":
 			return removing(now, message.target);

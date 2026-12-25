@@ -655,9 +655,9 @@ function reviewCard(found: unknown): ReviewCard | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { id, question, file, unit, page_or_slide: pageOrSlide, passage_id: passageId, part } = found;
+	const { id, question, document_id: documentId, file, unit, page_or_slide: pageOrSlide, passage_id: passageId, part } = found;
 	return isWholeNumber(id) && isText(question) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isText(passageId)
-		? { id, question, file, unit, pageOrSlide, passageId, ...partOf(part) }
+		? { id, question, file, unit, pageOrSlide, passageId, ...partOf(part), ...(isText(documentId) ? { documentId } : {}) }
 		: undefined;
 }
 

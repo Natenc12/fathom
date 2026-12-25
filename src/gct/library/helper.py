@@ -1345,7 +1345,12 @@ def _review_source(each: ReviewQuestion) -> Message:
 
 
 def _card(each: ReviewQuestion) -> Message:
-    return {"id": each.id, "question": each.question, **_review_source(each)}
+    return {
+        "id": each.id,
+        "question": each.question,
+        "document_id": each.document_id,
+        **_review_source(each),
+    }
 
 
 def _said(failure: Exception) -> str:

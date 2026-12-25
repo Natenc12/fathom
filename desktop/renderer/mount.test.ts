@@ -1492,7 +1492,7 @@ test("quiz answer box (goal): the next question, one still being written when Ne
 
 	const held = quizAsking([baseFlowQuestion]);
 	typeAnswer(held.root, "groundwater");
-	held.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, topic: { id: "0-1", title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 } } } });
+	held.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, topic: { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 } } } });
 	held.dispatch({ kind: "review", message: { kind: "started", ticket: ticketOf(held.sent, "startReview"), view: { shown: "started", className: given.hydrology, cards: [quickFlowQuestion], total: 1, trouble: null } } });
 	assert.equal(held.root.querySelector("h3")?.textContent, quickFlowQuestion.question);
 	assert.equal(answerBox(held.root)?.value, "");
