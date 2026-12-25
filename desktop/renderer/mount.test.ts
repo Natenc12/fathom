@@ -849,6 +849,32 @@ test("voice input: a word corrected after stopping stays corrected when the help
 	assert.deepEqual(sent, ["startListening"]);
 });
 
+for (const phase of ["starting", "listening"]) {
+	test(`voice input: Tab moves on without taking a hidden suggestion or ending dictation while ${phase}`, () => {
+		const { dispatch, root, sent } = started();
+		dispatch({ kind: "listen" });
+		if (phase === "listening") {
+			dispatch({ kind: "heard", heard: { heard: "listening" } });
+		}
+		assert.equal(root.querySelector(".ghost"), null);
+		const box = questionField(root);
+		assert.ok(box);
+		assert.equal(focused(root), box);
+		sent.length = 0;
+		let prevented = false;
+		box.fire("keydown", { key: "Tab", preventDefault: () => (prevented = true) });
+		assert.equal(prevented, false);
+		assert.equal(box.value, "");
+		assert.deepEqual(sent, []);
+
+		if (phase === "starting") {
+			dispatch({ kind: "heard", heard: { heard: "listening" } });
+		}
+		dispatch(heardFinal("What is base flow?"));
+		assert.equal(questionBox(root), "What is base flow?");
+	});
+}
+
 test("voice input: typing while the microphone is starting or on stops it once, and nothing heard after that replaces what was typed", () => {
 	for (const on of [false, true]) {
 		const { dispatch, root, sent } = started();
