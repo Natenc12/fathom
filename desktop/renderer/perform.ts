@@ -124,7 +124,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		}
 		case "openSource":
 			void tutor.openSource(request.className, request.passageId).then((view) => {
-				reply({ kind: "source", view });
+				reply({ kind: "source", view: "className" in view ? view : { ...view, className: request.className, passageId: request.passageId } });
 			});
 			return;
 		case "peekSource":

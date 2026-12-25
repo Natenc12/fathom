@@ -134,6 +134,8 @@ export type Request =
 	| { call: "showConversation"; className: string; conversation: number; ticket: number }
 	| ReviewRequest;
 
+export type SourceReply = SourceView & { className: string; passageId: string };
+
 export type Message =
 	| { kind: "pick"; className: string }
 	| { kind: "home" }
@@ -213,7 +215,7 @@ export type Message =
 	| { kind: "stage"; stage: AskStage }
 	| { kind: "late" }
 	| { kind: "asked"; view: AskView }
-	| { kind: "source"; view: SourceView }
+	| { kind: "source"; view: SourceReply }
 	| { kind: "peeked"; view: SourceView }
 	| { kind: "listed"; className: string; ticket: number; view: ConversationsView }
 	| { kind: "shown"; className: string; ticket: number; view: ConversationView }
@@ -836,13 +838,15 @@ function peeked(now: Workspace, view: SourceView): Workspace {
 	return view.shown === "source" ? { ...now, peeks: { ...now.peeks, [peekKey(view.className, view.passageId)]: view } } : now;
 }
 
-function opened(now: Workspace, view: SourceView): Workspace {
+function opened(now: Workspace, view: SourceReply): Workspace {
 	const { reading } = now;
-	const current =
-		view.shown === "problem" || view.shown === "stopped"
-			? reading?.source?.shown !== "source"
-			: view.className === reading?.className && view.passageId === reading.citation.passageId;
-	return reading !== undefined && current ? { ...now, reading: { ...reading, source: view } } : now;
+	if (reading?.className !== view.className || reading.citation.passageId !== view.passageId) {
+		return now;
+	}
+	if (reading.source !== undefined && (view.shown === "problem" || view.shown === "stopped")) {
+		return now;
+	}
+	return { ...now, reading: { ...reading, source: view } };
 }
 
 function same(a: Target, b: Target): boolean {

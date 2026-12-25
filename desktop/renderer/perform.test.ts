@@ -104,6 +104,12 @@ test("map (review): a thumbnails request reaches the bridge with its file and pa
 	assert.deepEqual(messages, [{ kind: "thumbed", view: trouble("thumbnails") }]);
 });
 
+test("source reader: a failure returns with the class and passage that asked for it", async () => {
+	const { seen, messages } = await perform({ call: "openSource", className: "Hydrology", passageId: "p1" });
+	assert.deepEqual(seen, [{ method: "openSource", args: ["Hydrology", "p1"] }]);
+	assert.deepEqual(messages, [{ kind: "source", view: { ...trouble("openSource"), className: "Hydrology", passageId: "p1" } }]);
+});
+
 test("source reader: Next page and Open in Preview reach the bridge with the open passage and page, and each reply comes back for that passage", async () => {
 	const at = { className: "Hydrology", passageId: "p1", page: 4 };
 	const drawn = await perform({ call: "drawPage", ...at });

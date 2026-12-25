@@ -1514,7 +1514,7 @@ test("missing source: a citation whose passage is gone says so and still names t
 
 	const trouble = run(answered, clicked(only(cites(view(answered)))), {
 		kind: "source",
-		view: { shown: "stopped", message: "The tutor lost touch with your library. Quit the app and open it again." },
+		view: { shown: "stopped", className: given.hydrology, passageId: given.notesPage9.passageId, message: "The tutor lost touch with your library. Quit the app and open it again." },
 	}).workspace;
 	assert.match(texts(only(withClass(view(trouble), "source-panel"))), /The tutor lost touch with your library\./);
 });
@@ -1570,12 +1570,31 @@ test("a slide already on screen stays when asking for its new picture meets trou
 		{ shown: "problem", message: "Another window is using the library; close it and try again." },
 		{ shown: "stopped", message: "The tutor lost touch with your library. Quit the app and open it again." },
 	] as const) {
-		const kept = run(early, cite, { kind: "source", view: trouble }).workspace;
+		const failure = { ...trouble, className: given.hydrology, passageId: given.slide7.passageId };
+		const kept = run(early, cite, { kind: "source", view: failure }).workspace;
 		assert.deepEqual(kept.reading?.source, given.slide7DrawnEarlier);
 		assert.deepEqual(run(kept, { kind: "back" }, cite).requests, [{ call: "openSource", className: given.hydrology, passageId: given.slide7.passageId }]);
 
-		const nothingYet = run(answered, cite, { kind: "source", view: trouble }).workspace;
-		assert.deepEqual(nothingYet.reading?.source, trouble);
+		const nothingYet = run(answered, cite, { kind: "source", view: failure }).workspace;
+		assert.deepEqual(nothingYet.reading?.source, failure);
+	}
+});
+
+test("source reader: a late failure from another passage or class leaves the current citation alone", () => {
+	const answered = afterAnswers(given.grounded);
+	const [first, second] = cites(view(answered));
+	assert.ok(first && second);
+	const waiting = run(answered, clicked(first), clicked(second)).workspace;
+	const unavailable = { shown: "missing", className: given.hydrology, passageId: given.slide7.passageId, message: "The slide is missing." } as const;
+	const missing = run(waiting, { kind: "source", view: unavailable }).workspace;
+	for (const shown of ["problem", "stopped"] as const) {
+		const failure = { shown, message: "Could not open the passage.", className: given.hydrology, passageId: given.slide7.passageId };
+		for (const late of [{ ...failure, passageId: given.notesPage3.passageId }, { ...failure, className: given.cellBiology }]) {
+			assert.equal(run(waiting, { kind: "source", view: late }).workspace.reading?.source, undefined);
+			assert.deepEqual(run(missing, { kind: "source", view: late }).workspace.reading?.source, unavailable);
+		}
+		assert.deepEqual(run(waiting, { kind: "source", view: failure }).workspace.reading?.source, failure);
+		assert.deepEqual(run(missing, { kind: "source", view: failure }).workspace.reading?.source, unavailable);
 	}
 });
 
