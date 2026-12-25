@@ -907,6 +907,7 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 		await page.waitFor(panelOpened);
 		await pressEsc(page);
 		await page.waitFor(panelClosed);
+		assert.equal(await page.evaluate(cursorOn(q("button.page-tile"))), true, "Escape restores the page tile in the rebuilt Map topic");
 	});
 	await withWindow(t, "set=small&replies=3", async (page) => {
 		await openChat(page, 3);
