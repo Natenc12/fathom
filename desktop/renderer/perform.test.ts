@@ -98,6 +98,12 @@ test("map (review): the Map tab's course map request reaches the bridge and its 
 	assert.deepEqual(messages, [{ kind: "mapped", className: "Hydrology", ticket: 7, view: trouble("courseMap") }]);
 });
 
+test("class list replies carry their request ticket so Home can ignore stale counts", async () => {
+	const { seen, messages } = await perform({ call: "listClasses", ticket: 7 });
+	assert.deepEqual(seen, [{ method: "listClasses", args: [] }]);
+	assert.deepEqual(messages, [{ kind: "classes", ticket: 7, view: trouble("listClasses") }]);
+});
+
 test("file reader: even a failed read comes back with the ticket for the page that was requested", async () => {
 	const { seen, messages } = await perform({ call: "readPage", className: "Hydrology", fileId: "d-1c0a", page: 2, ticket: 7 });
 	assert.deepEqual(seen, [{ method: "readPage", args: ["Hydrology", "d-1c0a", 2] }]);
@@ -169,7 +175,7 @@ test("Guide me inside a chat: the chat's number reaches the bridge after the pic
 
 test("map (review): every request the window can make is answered by exactly one bridge method and one reply, so none is dropped", async () => {
 	const requests: Request[] = [
-		{ call: "listClasses" },
+		{ call: "listClasses", ticket: 0 },
 		{ call: "status" },
 		{ call: "addClass", name: "Soil" },
 		{ call: "chooseFiles" },

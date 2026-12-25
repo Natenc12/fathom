@@ -1132,6 +1132,6 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		owed = undefined;
 		placePreview(event.target);
 	});
-	send([{ call: "listClasses" }, { call: "status" }, { call: "look" }], dispatch);
+	send([{ call: "listClasses", ticket: now.classTicket }, { call: "status" }, { call: "look" }], dispatch);
 	return dispatch;
 }
