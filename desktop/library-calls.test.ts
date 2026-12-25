@@ -1029,6 +1029,23 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
 
+test("Review keeps the speaker notes label on the question and its result", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const source = { file: "groundwater.pptx", unit: "slide", page_or_slide: 4, passage_id: "p-notes", part: "notes" };
+	const more = calls.moreReview("Hydrology", null);
+	helper.answer(0, true, { class: "Hydrology", question: { id: 3, question: "Which well?", ...source }, trouble: null });
+	const next = await more;
+	assert.equal(next.shown, "more");
+	assert.equal(next.card?.part, "notes");
+
+	const check = calls.checkReview("Hydrology", 3, null);
+	helper.answer(1, true, { class: "Hydrology", question: 3, outcome: "missed", quote: "The Edrin well.", ...source, days: 1 });
+	const graded = await check;
+	assert.equal(graded.shown, "result");
+	assert.equal(graded.part, "notes");
+});
+
 test("an opened source comes back split around its passage; a missing one keeps the helper's words and a malformed one gets the unfinished wording", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);

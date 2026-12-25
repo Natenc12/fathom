@@ -230,6 +230,7 @@ def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_he
     assert missed["quote"].startswith(("Lecture 7: ", "HYD 210 Syllabus: "))  # type: ignore[attr-defined]
     assert (missed["file"], missed["page_or_slide"]) == (first["file"], first["page_or_slide"])
     assert missed["passage_id"] == first["passage_id"]
+    assert first["part"] is None and missed["part"] is None
     found = overview(request, "Hydrology")
     assert (found["due"], found["next"]) == (4, {"label": "tomorrow", "count": 2})
 

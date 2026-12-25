@@ -1561,7 +1561,10 @@ function questionCard(session: ReviewSession): Node | false {
 	}
 	const { graded, phase } = session;
 	const graded_ = (phase === "graded" || phase === "writing") && graded !== undefined;
-	const citation = { number: 0, passageId: card.passageId, file: card.file, unit: card.unit, pageOrSlide: card.pageOrSlide };
+	const { passageId, file, unit, pageOrSlide, part } = graded_ ? graded : card;
+	const citation: Citation = { number: 0, passageId, file, unit, pageOrSlide, ...(part === undefined ? {} : { part }) };
+	const place = where(citation);
+	const label = `${file}, ${place}`;
 	const last = session.at + 1 >= session.total;
 	const field = withBehaviour(
 		h(
@@ -1584,7 +1587,13 @@ function questionCard(session: ReviewSession): Node | false {
 				{ class: `feedback ${graded.outcome === "remembered" ? "ok" : "no"}`, role: "status", "data-enter": `feedback-${String(session.ticket)}-${String(card.id)}` },
 				h("b", {}, graded.outcome === "remembered" ? icon("check", 14) : false, graded.outcome === "remembered" ? `Remembered · back ${dayWords(graded.days)}` : `Not yet · back ${dayWords(graded.days)}`),
 				h("p", { class: "quote-line" }, "Your notes say: ", h("q", { class: "quote" }, graded.quote)),
-				press(`${graded.file}, ${graded.unit} ${String(graded.pageOrSlide)}`, { kind: "showPage", citation }, { class: "source-card", "aria-label": `Show ${graded.file}, ${graded.unit} ${String(graded.pageOrSlide)}` }, h("span", { class: `cover-thumb ${graded.unit === "slide" ? "slides" : ""}`.trim() }, icon("page", 12)), h("span", { class: "label" }, h("b", {}, graded.file), h("span", { class: "place" }, ` · ${graded.unit} ${String(graded.pageOrSlide)}`))),
+				press(
+					label,
+					{ kind: "showPage", citation },
+					{ class: "source-card", "aria-label": `Show ${label}` },
+					h("span", { class: `cover-thumb ${unit === "slide" ? "slides" : ""}`.trim() }, icon("page", 12)),
+					h("span", { class: "label" }, h("b", {}, file), h("span", { class: "place" }, ` · ${place}`)),
+				),
 			)
 		: false;
 	const actions = phase === "writing"
@@ -1599,14 +1608,14 @@ function questionCard(session: ReviewSession): Node | false {
 				"div",
 				{ class: "q-actions" },
 				h("button", { type: "submit", class: "big-button", ...(phase === "checking" ? { disabled: "" } : {}) }, phase === "checking" ? "Checking…" : "Check", phase === "checking" ? false : h("kbd", {}, "⌘↵")),
-				press("Show the page", { kind: "showPage", citation }, { class: "quiet-button" }),
+				press("Show the page", { kind: "showPage", citation }, { class: "quiet-button", "aria-label": `Show the page, ${label}` }),
 				press("I don\u2019t know", { kind: "review", message: { kind: "answer", answer: null } }, { class: "link-button", ...(phase === "checking" ? { disabled: "" } : {}) }),
 			);
 	return withBehaviour(
 		h(
 			"form",
 			{ class: "q-card", "data-enter": `card-${String(session.ticket)}-${String(card.id)}` },
-			h("p", { class: "q-source" }, icon("page", 13), h("span", {}, `From ${card.file}, ${card.unit} ${String(card.pageOrSlide)}`)),
+			h("p", { class: "q-source" }, icon("page", 13), h("span", {}, `From ${label}`)),
 			h("h3", {}, card.question),
 			field,
 			session.message !== undefined && status("trouble", session.message),

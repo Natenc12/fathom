@@ -268,6 +268,7 @@ export interface ReviewCard {
 	unit: Unit;
 	pageOrSlide: number;
 	passageId: string;
+	part?: Part;
 }
 
 export interface ReviewScope {
@@ -297,6 +298,7 @@ export type ReviewResultView =
 			unit: Unit;
 			pageOrSlide: number;
 			passageId: string;
+			part?: Part;
 			days: number;
 	  }
 	| Trouble;
