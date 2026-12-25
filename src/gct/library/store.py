@@ -247,6 +247,7 @@ class ReviewQuestion:
     due_on: date
     streak: int
     part: Part | None = None
+    document_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1654,7 +1655,7 @@ class Library:
             "documents.filename, passages.page_or_slide, review_questions.question, "
             "review_questions.reference, review_questions.written_by, review_questions.source, "
             "review_questions.due_on, review_questions.streak, "
-            f"{schema.IS_NOTES}, {schema.IS_EARLIER} FROM review_questions "
+            f"{schema.IS_NOTES}, {schema.IS_EARLIER}, documents.id FROM review_questions "
             "JOIN passages ON passages.id = review_questions.passage_id "
             "JOIN documents ON documents.id = passages.document_id "
             "AND documents.class_id = review_questions.class_id "
@@ -1675,6 +1676,7 @@ class Library:
                 due_on=date.fromisoformat(row[9]),
                 streak=row[10],
                 part=passage_part(row[3], notes=bool(row[11]), earlier=bool(row[12])),
+                document_id=row[13],
             )
             for row in rows
         ]

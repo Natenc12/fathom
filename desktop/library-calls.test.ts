@@ -980,11 +980,11 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 	});
 
 	const more = calls.moreReview("Hydrology", null);
-	helper.answer(2, true, { class: "Hydrology", question: card, trouble: null });
+	helper.answer(2, true, { class: "Hydrology", question: { ...card, document_id: "d-notes" }, trouble: null });
 	assert.deepEqual(await more, {
 		shown: "more",
 		className: "Hydrology",
-		card: { id: 3, question: card.question, file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2, passageId: baseFlowPassage },
+		card: { id: 3, question: card.question, documentId: "d-notes", file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2, passageId: baseFlowPassage },
 		trouble: null,
 	});
 	const none = calls.moreReview("Hydrology", null);

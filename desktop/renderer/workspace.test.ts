@@ -3989,6 +3989,110 @@ test("a chat moved in from another class keeps the name of the file it cites whe
 
 const notesFile = { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" } as const;
 
+const quizOnNotes: Message = { kind: "fromTopic", mode: "quiz" };
+const startedNotes: Message = { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [infiltrationCard], total: 2, trouble: null } } };
+
+test("renaming a Review file keeps the draft and resumes the same quiz after the map gets new topic IDs", () => {
+	const renamed = run(chosenOnMap("Infiltration"), quizOnNotes, startedNotes, { kind: "review", message: { kind: "typed", answer: "soil" } }, { kind: "tab", tab: "files" }, renamedNotes, { kind: "tab", tab: "review" }).workspace;
+	assert.equal(texts(only(withClass(view(renamed), "q-source"))), "From week1.pdf, page 6");
+	assert.equal(renamed.review.session?.typed, "soil");
+
+	const back = run(renamed, { kind: "tab", tab: "map" });
+	const request = back.requests.find((each) => each.call === "courseMap");
+	assert.ok(request && given.hydrologyMap.shown === "map");
+	const files = given.hydrologyMap.files.map((file) => file.filename !== notesFile.filename ? file : {
+		...file,
+		filename: "week1.pdf",
+		topics: file.topics.map((topic) => ({ ...topic, id: `week1.pdf#${String(topic.firstPage)}` })),
+	});
+	const mapped: Message = { kind: "mapped", className: given.hydrology, ticket: request.ticket, view: { ...given.hydrologyMap, files } };
+	const same = run(back.workspace, mapped, { kind: "topic", id: "week1.pdf#5" }, quizOnNotes);
+	assert.equal(same.workspace.tab, "review");
+	assert.equal(same.workspace.review.session, renamed.review.session);
+	assert.deepEqual(same.requests.filter((each) => each.call === "startReview"), []);
+});
+
+test("renaming a Review file follows the class and pages when questions or grades are still arriving", () => {
+	const starting = run(chosenOnMap("Infiltration"), quizOnNotes).workspace;
+	const next: Message = { kind: "review", message: { kind: "next" } };
+	const more: Message = { kind: "review", message: { kind: "more", ticket: 1, view: { shown: "more", className: given.hydrology, card: { ...infiltrationCard, id: 22 }, trouble: null } } };
+	const asked = run(starting, renamedNotes, startedNotes).workspace;
+	assert.deepEqual(asked.review.session?.cards, [{ ...infiltrationCard, file: "week1.pdf" }]);
+	const checking = run(starting, startedNotes, answerCard).workspace;
+	const marked = run(checking, renamedNotes, gradedNow);
+	assert.deepEqual(marked.requests.find((each) => each.call === "moreReview")?.scope, { ...infiltrationPages, file: "week1.pdf" });
+	for (const graded of [marked.workspace, run(checking, gradedNow, renamedNotes).workspace]) {
+		assert.equal(texts(only(withClass(view(graded), "q-source"))), "From week1.pdf, page 6");
+		assert.equal(only(withClass(view(graded), "source-card")).attrs["aria-label"], "Show week1.pdf, page 6");
+	}
+	const second = run(checking, gradedNow, next, renamedNotes, more).workspace;
+	assert.equal(texts(only(withClass(view(second), "q-source"))), "From week1.pdf, page 6");
+});
+
+test("renaming a Review file distinguishes classes and never guesses between same-named files in one class", () => {
+	const listed = given.library.shown === "classes" ? given.library.classes : [];
+	const original = listed.flatMap((each) => each.files).find((file) => file.id === notesFile.id);
+	assert.ok(original);
+	const twin = (className: string): Message => ({
+		kind: "classes",
+		view: { shown: "classes", classes: listed.map((each) => each.name === className ? { ...each, files: [...each.files, { ...original, id: "d-52b7-copy" }] } : each) },
+	});
+	const asking = run(chosenOnMap("Infiltration"), quizOnNotes, startedNotes).workspace;
+	const other = run(asking, twin(given.cellBiology)).workspace;
+	assert.equal(run(other, { ...renamedTwin, id: "d-52b7-copy" }).workspace.review, asking.review);
+	const own = run(other, renamedNotes).workspace;
+	assert.equal(own.review.session?.topic?.scope.file, "week1.pdf");
+	assert.equal(run(own, { kind: "tab", tab: "map" }, quizOnNotes).workspace.review.session, own.review.session);
+	assert.equal(run(asking, twin(given.hydrology), renamedNotes).workspace.review, asking.review);
+});
+
+function deleteRenamedNotes(now: Workspace): Workspace {
+	const removed = run(now, { kind: "remove", target: { ...notesFile, filename: "week1.pdf" } }).workspace;
+	const id = removed.ticket;
+	return run(removed, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
+}
+
+test("renaming a Review file then deleting it removes pending questions and preserves an answer being graded", () => {
+	assert.equal(deleteRenamedNotes(run(reviewing(1), renamedNotes).workspace).review.session, undefined);
+	const starting = run(chosenOnMap("Infiltration"), quizOnNotes).workspace;
+	const waiting = deleteRenamedNotes(run(starting, renamedNotes).workspace);
+	assert.equal(run(waiting, startedNotes).workspace.review.session, undefined);
+	const checking = run(starting, startedNotes, answerCard, renamedNotes).workspace;
+	const graded = run(deleteRenamedNotes(checking), gradedNow);
+	assert.equal(graded.workspace.review.session?.graded?.file, "week1.pdf");
+	assert.deepEqual(graded.requests, [{ call: "reviewOverview" }]);
+	const next: Message = { kind: "review", message: { kind: "next" } };
+	assert.equal(run(graded.workspace, next).workspace.review.session?.phase, "done");
+
+	const writing = run(starting, startedNotes, answerCard, gradedNow, next, renamedNotes).workspace;
+	const late = run(deleteRenamedNotes(writing), { kind: "review", message: { kind: "more", ticket: 1, view: { shown: "more", className: given.hydrology, card: { ...infiltrationCard, id: 22 }, trouble: null } } });
+	assert.equal(late.workspace.review.session?.phase, "done");
+	assert.deepEqual(late.workspace.review.session.results, ["remembered"]);
+});
+
+test("a whole-class Review discards late questions from a renamed and deleted file but keeps the other files", () => {
+	const elsewhere = { ...infiltrationCard, file: "other.pdf", id: 23, passageId: "another" };
+	const beginning = run(inHydrology, { kind: "review", message: { kind: "begin", className: given.hydrology } }, renamedNotes).workspace;
+	const late = run(deleteRenamedNotes(beginning), { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [infiltrationCard, elsewhere], total: 2, trouble: null } } });
+	assert.deepEqual(late.workspace.review.session?.cards, [elsewhere]);
+	assert.equal(late.workspace.review.session.total, 1);
+
+	const fetching = run(reviewing(2), answerCard, gradedNow, renamedNotes).workspace;
+	const removed = deleteRenamedNotes(fetching);
+	const more = (card: ReviewCard): Message => ({ kind: "review", message: { kind: "more", ticket: 1, view: { shown: "more", className: given.hydrology, card, trouble: null } } });
+	assert.equal(run(removed, more({ ...infiltrationCard, id: 22 })).workspace.review.session?.total, 1);
+	assert.equal(run(removed, more(elsewhere)).workspace.review.session?.cards[1], elsewhere);
+});
+
+test("a Review follows successive renames for a delayed grade and leaves a new question with the old filename alone", () => {
+	const again: Message = { ...renamedNotes, view: { shown: "renamed", name: "week-one.pdf" } };
+	const graded = run(reviewing(2), answerCard, renamedNotes, again, gradedNow).workspace;
+	assert.equal(graded.review.session?.graded?.file, "week-one.pdf");
+	const newFile = { ...infiltrationCard, id: 22, passageId: "replacement" };
+	const asked = run(graded, { kind: "review", message: { kind: "more", ticket: 1, view: { shown: "more", className: given.hydrology, card: newFile, trouble: null } } });
+	assert.equal(asked.workspace.review.session?.cards[1], newFile);
+});
+
 function withoutNotes(start: Workspace): { workspace: Workspace; requests: Request[] } {
 	const removed = run(start, { kind: "remove", target: notesFile });
 	const id = removed.workspace.ticket;
