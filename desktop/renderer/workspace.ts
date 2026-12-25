@@ -1584,7 +1584,7 @@ function removing(now: Workspace, target: Target): Step {
 		next = { ...next, toast: { id, text: `${label} was removed, so questions search all files again`, undo: { kind: "restore" } } };
 	}
 	if (target.kind === "chat" && talkOf(next, className).conversation === target.conversation) {
-		next = { ...closedFor(next, className, "removing"), talks: { ...next.talks, [className]: newConversation } };
+		next = closedFor(onNewChat(next, className), className, "removing");
 	}
 	if (target.kind === "class" && next.chosen === target.name) {
 		next = { ...next, chosen: undefined, reading: undefined, returnTo: undefined, viewing: undefined, tab: "ask" };
@@ -1620,7 +1620,7 @@ function moved(now: Workspace, message: Extract<Message, { kind: "moved" }>): St
 	}
 	const wasOpen = talkOf(now, from).conversation === number;
 	if (wasOpen) {
-		next = { ...withoutAsk(next, from), talks: { ...next.talks, [from]: newConversation } };
+		next = { ...withoutAsk(onNewChat(next, from), from), ...(undoing ? { aimed: next.aimed } : {}) };
 	}
 	if (wasOpen && now.chosen === from) {
 		step = joined(step, update({ ...next, chosen: to }, { kind: "resume", conversation: view.conversation }));
@@ -1737,10 +1737,15 @@ function withWorked(now: Workspace, className: string, reply: number, progress: 
 	return { ...now, worked: { ...now.worked, [key]: progress } };
 }
 
+function onNewChat(now: Workspace, className: string): Workspace {
+	const aimed = nothingSaid(now, className) ? now.aimed : { ...now.aimed, [className]: [] };
+	return { ...now, aimed, talks: { ...now.talks, [className]: newConversation } };
+}
+
 function fresh(now: Workspace, className: string): Step {
 	const known = now.lists[className] !== undefined;
 	const base: Workspace = {
-		...closedFor(now, className, "fresh"),
+		...closedFor(onNewChat(now, className), className, "fresh"),
 		chosen: className,
 		tab: "ask",
 		palette: undefined,
@@ -1748,7 +1753,6 @@ function fresh(now: Workspace, className: string): Step {
 		adding: undefined,
 		making: false,
 		expanded: { ...now.expanded, [className]: true },
-		talks: { ...now.talks, [className]: newConversation },
 	};
 	return known ? { workspace: base } : listing(base, className);
 }

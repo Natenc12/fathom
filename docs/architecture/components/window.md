@@ -79,6 +79,12 @@ it needs and draws what comes back.
   or more scrolls inside the box after three lines. Where the box still has no room to grow downward,
   as when zoomed in, it grows upward over the class's name, so Send stays in the window or can be scrolled to.
   (`desktop/renderer/style.css`)
+- **A new chat searches all files.** Files picked in the message box limit the questions of that class
+  until their × is pressed or a new chat takes the place of the open one: with New chat, or because the
+  open chat is deleted or moved away. A new chat that has no question yet keeps the files picked for it.
+  A first question that failed counts as a question. Undoing the move or the delete does not bring the
+  picks back.
+  (`desktop/renderer/workspace.ts`)
 - **Only a citation becomes a source button.** The helper numbers an answer's citations, so `[S1]`
   reaches the window as `[1]`, which looks the same as an index the answer wrote, such as
   `scores[1]`. So the helper also sends `plain_brackets`: the places, counted from 0 among the

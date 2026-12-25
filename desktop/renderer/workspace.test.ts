@@ -5199,6 +5199,38 @@ test("asking about specific files (AS-11): a pick survives changing modes, openi
 	assert.deepEqual(ask(away, "Why?").requests, [{ call: "ask", className: given.hydrology, question: "Why?", conversation: null, files: [notesId] }]);
 });
 
+test("a new chat searches all files (the owner's choice): the picks go when you leave a chat for a new one, by any way, and stay while the new chat is still empty", () => {
+	const aim: Message = { kind: "aim", className: given.hydrology, id: notesId };
+	const elsewhere: Message = { kind: "aim", className: given.cellBiology, id: "d-52b7" };
+	const picked = run(afterAnswers(given.grounded), elsewhere, aim).workspace;
+	const searches = (now: Workspace): unknown => ask(now, "Why?").requests.find((each) => each.call === "ask");
+	const everything = { call: "ask", className: given.hydrology, question: "Why?", conversation: null };
+	assert.deepEqual(searches(picked), { ...everything, conversation: 4, files: [notesId] }, "a follow-up in the same chat keeps them");
+
+	const chat = { kind: "chat", className: given.hydrology, conversation: 4 } as const;
+	const guided = run(inHydrology, elsewhere, aim, { kind: "mode", mode: "guide" }, { kind: "guideStart", question: "volcanoes" }, { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["volcanoes"] } }).workspace;
+	const ways: Record<string, Workspace> = {
+		"New chat": run(picked, { kind: "fresh" }).workspace,
+		"New chat, after a first question that failed": run(inHydrology, elsewhere, aim, { kind: "ask", question: "Why?" }, { kind: "asked", view: given.askProblem }, { kind: "fresh" }).workspace,
+		"New chat, after an answer that could not be saved": run(inHydrology, elsewhere, aim, { kind: "ask", question: "Why?" }, { kind: "asked", view: given.notSaved }, { kind: "fresh" }).workspace,
+		"New chat, after Guide me": run(guided, { kind: "fresh" }, { kind: "mode", mode: "answer" }).workspace,
+		"the open chat deleted": run(picked, { kind: "remove", target: chat }).workspace,
+		"the open chat moved to another class": run(picked, { kind: "moved", from: given.hydrology, number: 4, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 3 } }, { kind: "pick", className: given.hydrology }).workspace,
+	};
+	for (const [way, now] of Object.entries(ways)) {
+		assert.deepEqual(withClass(view(now), "aim"), [], way);
+		assert.deepEqual(searches(now), everything, way);
+		assert.deepEqual(aimedFiles(now, given.cellBiology).map((file) => file.id), ["d-52b7"], `${way}: another class keeps its picks`);
+	}
+
+	const movedAway = ways["the open chat moved to another class"] ?? picked;
+	const back = run(movedAway, { kind: "moved", from: given.cellBiology, number: 3, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 4 } }).workspace;
+	assert.deepEqual(aimedFiles(back, given.cellBiology).map((file) => file.id), ["d-52b7"], "undoing a move leaves the other class's picks alone");
+
+	const again = run(ways["New chat"] ?? picked, aim, { kind: "tab", tab: "files" }, { kind: "fresh", className: given.hydrology }).workspace;
+	assert.deepEqual(searches(again), { ...everything, files: [notesId] }, "files picked for a new chat stay until it has a question");
+});
+
 test("asking about specific files (AS-11): while Guide me runs its tags show the files it is locked to, cannot be removed, and the file list is locked", () => {
 	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "mode", mode: "guide" }).workspace;
 	const guiding = run(picked, { kind: "guideStart", question: "What is base flow?" }).workspace;
