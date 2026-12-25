@@ -7,7 +7,7 @@
   "questions": {
     "g001": [
       {
-        "sent": "31077e8469826ef5857e0e4f88b06700cd50d4e54008c6eb9a5627a03c130d5a",
+        "sent": "ce895d26b35ad34ab02e3434f07dfe8f1e424d825d068ff09d690e39998bb322",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.4",
@@ -16,16 +16,17 @@
           "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
-          "HINT: Look at the syllabus page on how the course is graded, in the sentences that deal with handing in lab reports, and find the one that says what happens when they arrive after the deadline [S1].",
-          "QUESTION: What kind of deduction, and how large, does that sentence apply for each day a report is late?",
-          "CHOICE: 5 percent per day",
-          "CHOICE: 12 percent per day",
-          "CHOICE: 35 percent per day",
+          "HINT: Look at the grading page of the syllabus, in the short list of statements about lab reports; one sentence there deals with handing reports in late [S1].",
+          "QUESTION: Which sentence on that page covers late submissions, and what kind of amount does it give per day?",
+          "CHOICE: A percentage of the grade deducted for each day late",
+          "CHOICE: A fixed number of marks deducted for each day late",
+          "CHOICE: A one-time penalty with a grace period of several days",
+          "",
           "COVERAGE: complete"
         ]
       },
       {
-        "sent": "bc7dfec585fb4fd568e85583b4d15fb3f5bc77d8827d1b0fab21de918850a4ff",
+        "sent": "1976c8bd2517bb71403e409453d48088c289ccd320ca0fabe3523c378a5e7128",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.4",
@@ -34,40 +35,36 @@
           "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
-          "HINT: Go back to the syllabus page on grading [S1] and read the last sentence. It is the one about reports handed in after the deadline, and it holds a figure with a unit of time attached.",
-          "",
-          "QUESTION: What amount does that last sentence say is taken off per unit of time?",
-          "",
+          "HINT: Go back to the grading page of the syllabus and read the last line of the list; it is the one that deals with reports arriving after the deadline, and it gives a rate in the form of a figure per unit of time [S1].",
+          "QUESTION: What figure and unit of time does that last line give for a late report?",
           "CHOICE: 5 percent per day",
+          "CHOICE: 12 percent per day",
+          "CHOICE: 10 percent per week",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "2171cbe7b5c87ba2acbca9fd0017a49835027f6ca2c21a4fb83d79b4b85b524a",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: The sources do cover this. Go back to the grading page [S1] and read the fourth and last line of the list, the one that begins with the word for reports that miss the deadline. It holds a number and a time period.",
+          "QUESTION: What number and time period does that line give for a late lab report?",
           "CHOICE: 12 percent per day",
           "CHOICE: 12 percent per week",
-          "",
-          "COVERAGE: complete"
-        ]
-      },
-      {
-        "sent": "598d5d8c05fa3dde450c1d56ade0a3d15a657fd9b02411b8be8f024b1a925524",
-        "sources": [
-          "HYD210 Syllabus.pdf, p.1",
-          "HYD210 Syllabus.pdf, p.4",
-          "HYD210 Syllabus.pdf, p.2",
-          "HYD210 Syllabus.pdf, p.3",
-          "Lecture 11 Snowmelt.pdf, p.1"
-        ],
-        "reply": [
-          "HINT: The student has said the passage doesn't cover it, but it does. Reread the final sentence on the grading page of the syllabus [S1]; it is the one that follows the sentence about when lab reports are handed in, and it holds a number and a unit of time.",
-          "",
-          "QUESTION: Which part of that final sentence tells you how much is lost for each unit of time?",
-          "CHOICE: A percentage figure per day",
-          "CHOICE: A flat number of marks per week",
-          "CHOICE: No penalty is stated",
+          "CHOICE: 35 percent per day",
           "COVERAGE: complete"
         ]
       }
     ],
     "g002": [
       {
-        "sent": "5cc7bde8b2d448602e150e826535bb550c1b905eb74437b3a28eaa6830f7e3cb",
+        "sent": "51b8a6277c170c66185056db472acdbcf7c9b0aeee687627b89d8ec4f72fb16e",
         "sources": [
           "HYD210 Syllabus.pdf, p.1",
           "HYD210 Syllabus.pdf, p.2",
@@ -76,44 +73,44 @@
           "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
-          "HINT: Look at the syllabus page on how the course is graded, in the sentences that give percentages for the different parts of the final grade [S1].",
-          "QUESTION: Which sentence on that page is about the final exam, and what percentage does it give?",
-          "CHOICE: 35 percent",
-          "CHOICE: 40 percent",
-          "CHOICE: 12 percent",
-          "COVERAGE: complete"
-        ]
-      },
-      {
-        "sent": "903e828d58473731f547169248deeb8b1250e260f27d13d4c5a393a8ab14db9e",
-        "sources": [
-          "HYD210 Syllabus.pdf, p.1",
-          "HYD210 Syllabus.pdf, p.2",
-          "HYD210 Syllabus.pdf, p.3",
-          "HYD210 Syllabus.pdf, p.4",
-          "Lecture 11 Snowmelt.pdf, p.1"
-        ],
-        "reply": [
-          "HINT: Stay on the grading page of the syllabus and read the sentences one at a time, skipping the one about lab reports, to find the one that names the final exam and gives a figure for it [S1].",
-          "QUESTION: What number does that sentence give for the final exam's share of the grade?",
-          "CHOICE: 35 percent",
-          "CHOICE: 40 percent",
-          "CHOICE: 12 percent",
-          "COVERAGE: complete"
-        ]
-      },
-      {
-        "sent": "b5ee14ffaa929b5ed7cd60e4a5640f3878fbccd55f12bc5cd46dee50e0e096c8",
-        "sources": [
-          "HYD210 Syllabus.pdf, p.1",
-          "HYD210 Syllabus.pdf, p.2",
-          "HYD210 Syllabus.pdf, p.3",
-          "HYD210 Syllabus.pdf, p.4",
-          "Lecture 11 Snowmelt.pdf, p.1"
-        ],
-        "reply": [
-          "HINT: The sources do cover this. Go back to the first page of the syllabus, the one headed with how the course is graded, and read the sentence that names the final exam. It is a different sentence from the one about lab reports [S1].",
+          "HINT: Look at the syllabus page on grading, in the list of sentences that give each assessment's share of the final grade, and find the one about the final exam [S1].",
           "QUESTION: What percentage does that sentence give for the final exam?",
+          "CHOICE: 35 percent",
+          "CHOICE: 40 percent",
+          "CHOICE: 12 percent",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "4a163653d6b449091a2bad993b36cb48d57d70ad7c4d8255ce1f8018720ca7bf",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Go to the first syllabus page, which covers grading, and read the sentences one by one until you reach the one that names the final exam. The number you want is the figure written in that same sentence [S1].",
+          "QUESTION: Which figure in that sentence is the final exam's share of the grade?",
+          "CHOICE: 35 percent",
+          "CHOICE: 40 percent",
+          "CHOICE: 12 percent",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "49fe89115286c6f30f4176c4a6fa1153f8a673054982e68f2998ef2cd29aa080",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: The sources do cover this. Return to the grading page of the syllabus [S1] and skim for the sentence that names the final exam, not the one about lab reports; the share is a number in that one sentence.",
+          "QUESTION: Which number in that sentence is given for the final exam?",
           "CHOICE: 35 percent",
           "CHOICE: 40 percent",
           "CHOICE: 12 percent",
@@ -123,7 +120,7 @@
     ],
     "g003": [
       {
-        "sent": "710e84dd0f10a486e2cb53ebbb62becc51531eec59f6e0cd774f32da1b5d25db",
+        "sent": "6d54da13e855c443b5c7c13f63c830912dccfcf2011cf98824d54c3b80654de5",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.1",
@@ -132,8 +129,8 @@
           "Lecture 03 Reservoirs.pdf, p.1"
         ],
         "reply": [
-          "HINT: Look at the weekly schedule page of the syllabus, in the sentence that talks about the days lectures happen and where they are held [S1].",
-          "QUESTION: Which building and room number does that sentence give for the lectures?",
+          "HINT: Look at the syllabus page with the weekly schedule, in the very first sentence, which gives details about when and where lectures take place [S1].",
+          "QUESTION: Which building and room number does that sentence name for the lectures?",
           "CHOICE: Brannock Water Lab, room 114",
           "CHOICE: Corran Hall, room 114",
           "CHOICE: Corran Hall, room 210",
@@ -141,7 +138,7 @@
         ]
       },
       {
-        "sent": "d9e812da4cfb3940564e7727cf88360b7343c8bf58bb4a6cefaa5922811cc995",
+        "sent": "1515639151c8f4b65f02c654c956a92b2cbf8991bcc623f53f5c7233cc81084d",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.1",
@@ -150,16 +147,16 @@
           "Lecture 03 Reservoirs.pdf, p.1"
         ],
         "reply": [
-          "HINT: Go to the first sentence after the title on the weekly schedule page, the one about lecture days, and read its last part, which names the place where those lectures are held [S1].",
-          "QUESTION: What building name and room number does the end of that sentence give?",
-          "CHOICE: Brannock Water Lab, room 114",
+          "HINT: Go back to the first sentence of the weekly schedule in [S1]. The days come first, so skip them and read the part after them, which gives a named building and a number.",
+          "QUESTION: Which building name and room number come after the days in that sentence?",
           "CHOICE: Corran Hall, room 114",
-          "CHOICE: Corran Hall, room 210",
+          "CHOICE: Brannock Water Lab",
+          "CHOICE: Orrin Dam, room 114",
           "COVERAGE: complete"
         ]
       },
       {
-        "sent": "278467b37804453bc408c0b1a26918ac79867cea4076a2144150c1d75749772c",
+        "sent": "c489055dbd4eca146dd43ddddc07dee3a9bd35d1bbc26c3a549b5ed0d6e1202d",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.1",
@@ -168,18 +165,18 @@
           "Lecture 03 Reservoirs.pdf, p.1"
         ],
         "reply": [
-          "HINT: The sources do cover this. Open the weekly schedule page of the syllabus and read the first sentence after the title, which gives both the days and the location of the lectures [S1].",
-          "QUESTION: Which building and room number does that sentence name?",
-          "CHOICE: Brannock Water Lab, room 114",
+          "HINT: The sources do cover this. Reread the first sentence under the weekly schedule heading in [S1]; it is a statement about the lectures, and it ends with a place made of a name and a number.",
+          "QUESTION: What building name and room number does that sentence give?",
+          "CHOICE: Brannock Hall, room 210",
           "CHOICE: Corran Hall, room 114",
-          "CHOICE: Corran Hall, room 210",
+          "CHOICE: Orrin Hall, room 114",
           "COVERAGE: complete"
         ]
       }
     ],
     "g004": [
       {
-        "sent": "1a5e48a4e1f904b30fb048eff1de0471a3d0b0d769af7c338088ba595abc4396",
+        "sent": "649d76896422a246f8a602062747533b4c704175c474307c0d96da404083e53f",
         "sources": [
           "HYD210 Syllabus.pdf, p.2",
           "HYD210 Syllabus.pdf, p.3",
@@ -188,46 +185,48 @@
           "Lecture 11 Snowmelt.pdf, p.2"
         ],
         "reply": [
-          "HINT: Look at the weekly schedule page of the syllabus, in the part that describes when the term's assessments and breaks fall; one sentence there gives a week number for the midterm [S1].",
-          "QUESTION: Which week number does that sentence give for the midterm?",
-          "CHOICE: Week 5",
-          "CHOICE: Week 7",
-          "CHOICE: Week 9",
-          "COVERAGE: complete"
-        ]
-      },
-      {
-        "sent": "1c6ce833d5ba7ab73aec28a5eeb9bf26a635643c1052aae00683f919926ce0a8",
-        "sources": [
-          "HYD210 Syllabus.pdf, p.2",
-          "HYD210 Syllabus.pdf, p.3",
-          "HYD210 Syllabus.pdf, p.1",
-          "HYD210 Syllabus.pdf, p.4",
-          "Lecture 11 Snowmelt.pdf, p.2"
-        ],
-        "reply": [
-          "HINT: Go back to the first page of the weekly schedule in the syllabus and read only the last two sentences; one of them is about the midterm and states when it is held [S1].",
-          "QUESTION: Which week number does the midterm sentence give?",
-          "CHOICE: Week 5",
-          "CHOICE: Week 7",
-          "CHOICE: Week 9",
-          "COVERAGE: complete"
-        ]
-      },
-      {
-        "sent": "5ef4567e52ca7b8cd9f49135154fb9a7a1827d195e7fdd6cfaac8e4669b43e39",
-        "sources": [
-          "HYD210 Syllabus.pdf, p.2",
-          "HYD210 Syllabus.pdf, p.3",
-          "HYD210 Syllabus.pdf, p.1",
-          "HYD210 Syllabus.pdf, p.4",
-          "Lecture 11 Snowmelt.pdf, p.2"
-        ],
-        "reply": [
-          "HINT: The sources do cover this. Open the syllabus page titled \"Weekly schedule\" [S1] and look at the sentence that begins with the course name and the word \"midterm\"; it gives the timing as a number of the term's weeks, not a date.",
+          "HINT: Look at the weekly schedule page of the syllabus, in the part that lists when the course's assessments and breaks fall [S1]. Find the sentence that mentions the midterm and note the kind of number it gives.",
           "",
-          "QUESTION: Which numbered week does that sentence say the midterm is held in?",
+          "QUESTION: Which week number does that sentence give for the midterm?",
+          "",
+          "CHOICE: Week 5",
+          "CHOICE: Week 7",
+          "CHOICE: Week 9",
+          "",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "ec565dad5cfa15f1f48ffb93c5533fce0fda9df3850ef15cdd3a9748a62adcf9",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.2"
+        ],
+        "reply": [
+          "HINT: Go to the weekly schedule page of the syllabus [S1] and read its last two sentences, the ones about the midterm and what follows it. Look for a single week number sitting right next to the word \"midterm\", and ignore the week ranges given for the topics.",
+          "QUESTION: Which week number appears in the sentence about the midterm?",
           "CHOICE: Week 4",
+          "CHOICE: Week 7",
+          "CHOICE: Week 9",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "c44bc72a57adc08e2df65d6badcdc4fa186219b5f76bba09eb20e26d3e75b381",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.1",
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.2"
+        ],
+        "reply": [
+          "HINT: The sources do cover this. Open the weekly schedule page of the syllabus [S1] and read the sentence that mentions the midterm; it sits between the sentence about topic ranges and the one about reading week. Look for a single week number in that sentence, not the ranges of weeks given for topics.",
+          "QUESTION: Which week number does that midterm sentence give?",
+          "CHOICE: Week 5",
           "CHOICE: Week 7",
           "CHOICE: Week 9",
           "COVERAGE: complete"
@@ -236,7 +235,7 @@
     ],
     "g005": [
       {
-        "sent": "af4c1725b8f47a67b22e88e975e39ae7e133e12155095503aa8aba11340cdcbe",
+        "sent": "9d37b062a738210e980e8df0bf161750db3726d05144385af9de4d10fb027c80",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
@@ -245,16 +244,16 @@
           "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
-          "HINT: Look at the syllabus page about the field trip, in the sentence that begins by addressing students who are on the trip and sets out what they have to have with them. [S1]",
-          "QUESTION: Which items does that sentence list for students to bring?",
+          "HINT: Look at the syllabus page about the field trip in [S1], in the sentence that sets out what students on the trip are required to have with them; it names a pair of items.",
+          "QUESTION: Which two items does that sentence say students need to take along?",
           "CHOICE: Waterproof boots and a hard hat",
           "CHOICE: Gloves and goggles",
-          "CHOICE: A water sample label and a lunch",
+          "CHOICE: A lab report and a labelled water sample",
           "COVERAGE: complete"
         ]
       },
       {
-        "sent": "0912f6165cd244659be2d8961ef2a1010dc4b2a91027ce623141446fdf0a0d02",
+        "sent": "b306637114736c581c33010e788fdea2f064e8c1c5edc35a4362020c5dfbd89f",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
@@ -263,16 +262,37 @@
           "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
-          "HINT: Go back to the field trip section of the syllabus and read its third sentence only, the one that tells students on the trip what they are required to have with them; the answer is a short list of two things. [S1]",
-          "QUESTION: Which two pieces of gear does that third sentence name?",
+          "HINT: Go to the third line of the field trip section of the syllabus in [S1]; it is the sentence that begins with \"Students on the field trip\" and ends with a list of two kinds of gear, so look for two nouns, one for footwear and one for headwear.",
+          "QUESTION: Which two pieces of gear are listed there?",
+          "CHOICE: Waterproof boots and a hard hat",
+          "CHOICE: Goggles and gloves",
+          "CHOICE: A lab coat and a notebook",
+          "COVERAGE: complete",
+          "",
+          "Wait, I need to correct that: my previous hint gave away the kind of items too directly, and I must not reveal parts of the answer."
+        ]
+      },
+      {
+        "sent": "b306637114736c581c33010e788fdea2f064e8c1c5edc35a4362020c5dfbd89f",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.3",
+          "HYD210 Syllabus.pdf, p.4",
+          "HYD210 Syllabus.pdf, p.2",
+          "HYD210 Syllabus.pdf, p.1",
+          "Lecture 11 Snowmelt.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Go to the field trip page of the syllabus in [S1] and read only the third line, the one that is about what students must have with them, not the lines about timing or absences. Look for a short list of two things that are worn or put on.",
+          "",
+          "QUESTION: What are the two things named in that line?",
+          "CHOICE: A rain jacket and a notebook",
           "CHOICE: Waterproof boots and a hard hat",
           "CHOICE: Gloves and goggles",
-          "CHOICE: A lab report and a packed lunch",
           "COVERAGE: complete"
         ]
       },
       {
-        "sent": "0fbfb059f5f118a0d120a4460a4988d8796b7780610e3c3151b8ac5ec88a378d",
+        "sent": "a17e8773d3f48a6f7858523de557e0670a75917b228733b298173bd9014ef3d4",
         "sources": [
           "HYD210 Syllabus.pdf, p.3",
           "HYD210 Syllabus.pdf, p.4",
@@ -281,18 +301,18 @@
           "Lecture 11 Snowmelt.pdf, p.1"
         ],
         "reply": [
-          "HINT: The sources do cover this. Open the field trip section on page 3 of the syllabus and find the sentence that uses the word \"must\", since it states what is required of students on the trip, and look for the kind of thing named there: items of gear. [S1]",
-          "QUESTION: Which items of gear does that \"must\" sentence name?",
-          "CHOICE: Waterproof boots and a hard hat",
+          "HINT: The sources do cover this. Reread the field trip page in [S1], and find the one sentence that begins by naming students on the trip and says what they must bring. Skip the lines about the coach, the times and absences.",
+          "QUESTION: Which of these lists matches what that sentence says students must bring?",
           "CHOICE: Gloves and goggles",
-          "CHOICE: A lab report and a packed lunch",
+          "CHOICE: Waterproof boots and a hard hat",
+          "CHOICE: A packed lunch and a notebook",
           "COVERAGE: complete"
         ]
       }
     ],
     "g006": [
       {
-        "sent": "959a16d1471f50f12582eb018a7b151ba59aa22a5f85f8cc58a6ce0556d22392",
+        "sent": "c73ba430cb7b93a93f9673e517003d2dbf078e7dc775f62c1a589f7ad0c958a6",
         "sources": [
           "HYD210 Syllabus.pdf, p.4",
           "HYD210 Syllabus.pdf, p.1",
@@ -301,16 +321,16 @@
           "Basin Survey 2019.pdf, p.1"
         ],
         "reply": [
-          "HINT: Look at the safety page of the syllabus, in the sentence that deals with labelling water samples; it lists several separate items, so count them as you read. [S1]",
-          "QUESTION: Which items does that sentence say each sample label must carry?",
+          "HINT: Look in the syllabus page on safety in the lab, at the line that is about how water samples are labelled; it lists several separate items, so count them. [S1]",
+          "QUESTION: Which items does that line say must appear on the label?",
           "CHOICE: The date, the site code and the collector's initials",
-          "CHOICE: The date, the lab technician's name and the water temperature",
+          "CHOICE: The date, the lab technician's name and the depth of the sample",
           "CHOICE: The site code, the course number and the collector's full name",
           "COVERAGE: complete"
         ]
       },
       {
-        "sent": "1add688f39ecc74d08dde251db3496ca24d78eeedeb62e6f5e197a0d19edd58f",
+        "sent": "481ebef85f43bea956e6daeaf76d23f0e25d7bc87ebc3f74cc62e893dac9ff0b",
         "sources": [
           "HYD210 Syllabus.pdf, p.4",
           "HYD210 Syllabus.pdf, p.1",
@@ -319,16 +339,16 @@
           "Basin Survey 2019.pdf, p.1"
         ],
         "reply": [
-          "HINT: Go to the last-but-one line of the safety page and read only the sentence that begins with water samples; the label requirements are listed there as a short series of three separate details. [S1]",
-          "QUESTION: What are the three details that sentence says go on each sample label?",
+          "HINT: Go to the second sentence on the safety page of the syllabus [S1]. It names the details that identify a sample, so read only the part after \"labelled with\" and note each item in the list.",
+          "QUESTION: What items does that sentence list for the label?",
           "CHOICE: The date, the site code and the collector's initials",
-          "CHOICE: The date, the lab technician's name and the sample volume",
-          "CHOICE: The site code, the course number and the collector's signature",
+          "CHOICE: The date, the time and the lab technician's name",
+          "CHOICE: The site code, the water temperature and the collector's initials",
           "COVERAGE: complete"
         ]
       },
       {
-        "sent": "ddeeba1bbf23af5560b66ee6db7d3927fa44f65089b2b040d87258db833a6f21",
+        "sent": "fa709720daafcb649f34e8d1c88b49510305f72485247f97496bd2ec12b63340",
         "sources": [
           "HYD210 Syllabus.pdf, p.4",
           "HYD210 Syllabus.pdf, p.1",
@@ -337,18 +357,18 @@
           "Basin Survey 2019.pdf, p.1"
         ],
         "reply": [
-          "HINT: The sources do cover this, so it is not a gap. Stay on the safety page of the syllabus and find the sentence about labelling water samples; it is the second sentence on that page, and it names three kinds of detail. [S1]",
-          "QUESTION: Which three kinds of detail does that sentence name, in your own words?",
-          "CHOICE: The date, the site code and the collector's initials",
-          "CHOICE: The date, the lab technician's name and the course code",
-          "CHOICE: The site code, the depth and the time of collection",
+          "HINT: The sources do cover this. Go back to the safety page [S1] and find the sentence about water samples. Read only the list at its end, where the items are separated by commas.",
+          "QUESTION: What are the items in that list?",
+          "CHOICE: Date, site code and collector's initials",
+          "CHOICE: Date, sample volume and collector's full name",
+          "CHOICE: Time, site code and technician's initials",
           "COVERAGE: complete"
         ]
       }
     ],
     "g007": [
       {
-        "sent": "330e8e3237f413b38efb594260f7d47a006ce582cf34b13dcf7edbf640eb72cb",
+        "sent": "a567d70fc73c6cab915fbbab492122e05b3db669e7ced6f32177e95089dfdd09",
         "sources": [
           "HYD210 Syllabus.pdf, p.4",
           "Lecture 11 Snowmelt.pdf, p.1",
@@ -357,54 +377,56 @@
           "Lecture 03 Reservoirs.pdf, p.1"
         ],
         "reply": [
-          "HINT: Look at the HYD 210 Syllabus safety section, in the sentence that names the Brannock Water Lab and mentions eating and drinking [S1].",
+          "HINT: Look at the syllabus's section on lab safety, in the list of rules about conduct inside the Brannock Water Lab, and find the sentence that mentions eating [S1].",
+          "",
           "QUESTION: According to that sentence, is eating permitted in the lab, yes or no?",
+          "",
           "CHOICE: Yes, eating is allowed",
           "CHOICE: No, eating is not allowed",
-          "COVERAGE: complete"
-        ]
-      },
-      {
-        "sent": "34e345f999b676454a6fe2bb08ae509fc4b6f86cd7d67efee91925ab1fdee6fb",
-        "sources": [
-          "HYD210 Syllabus.pdf, p.4",
-          "Lecture 11 Snowmelt.pdf, p.1",
-          "Basin Survey 2019.pdf, p.1",
-          "Lecture 07 Groundwater.pdf, p.4",
-          "Lecture 03 Reservoirs.pdf, p.1"
-        ],
-        "reply": [
-          "HINT: Go back to the safety section of the syllabus [S1] and read only the third sentence, the one that names the lab by name. Notice whether it states a permission or a prohibition, and whether it covers part of the lab or all of it.",
-          "QUESTION: Based on that one sentence, what does the syllabus say about eating in the Brannock Water Lab?",
-          "CHOICE: Eating is allowed",
-          "CHOICE: Eating is not allowed",
-          "CHOICE: Eating is allowed only at certain benches",
-          "COVERAGE: complete"
-        ]
-      },
-      {
-        "sent": "a23ec81950cbd1b26792ee5fbb60dea66463ec00cb39a2be8e8be4139eb5788c",
-        "sources": [
-          "HYD210 Syllabus.pdf, p.4",
-          "Lecture 11 Snowmelt.pdf, p.1",
-          "Basin Survey 2019.pdf, p.1",
-          "Lecture 07 Groundwater.pdf, p.4",
-          "Lecture 03 Reservoirs.pdf, p.1"
-        ],
-        "reply": [
-          "HINT: The student thinks the passage is silent, but the sources do cover this. Reread the safety section of the syllabus [S1] and find the sentence that names the Brannock Water Lab; it is a rule, and the key is the word that says how much of the lab it applies to.",
-          "QUESTION: Does that rule give permission or forbid something, and where in the lab does it apply?",
-          "CHOICE: It permits eating at the benches only",
-          "CHOICE: It forbids eating everywhere in the lab",
-          "CHOICE: It says nothing about eating",
+          "CHOICE: Only at the door, where gloves and goggles are kept",
           "",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "59762f5a6d2995bcdb5c73228a283a89b587aaf41ed07bc31e2e976cb139a1b4",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1",
+          "Basin Survey 2019.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: Go to [S1] and read only the third line under the \"Safety in the lab\" heading, the one that names the Brannock Water Lab. Look at how it treats eating and drinking, and at how far across the lab it applies.",
+          "QUESTION: What does that line say about eating in the lab?",
+          "CHOICE: Eating is allowed.",
+          "CHOICE: Eating is not allowed.",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "3ca3e3a942543e673e7678b879075e89f0129f45b4f54948c55d32f772fb8ec7",
+        "sources": [
+          "HYD210 Syllabus.pdf, p.4",
+          "Lecture 11 Snowmelt.pdf, p.1",
+          "Basin Survey 2019.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 03 Reservoirs.pdf, p.1"
+        ],
+        "reply": [
+          "HINT: The student said the passage doesn't cover it, but it does: reread the third line of the \"Safety in the lab\" list in [S1], the one that names the Brannock Water Lab, and focus on the verdict it gives about the activity and on the words that say where in the lab it applies.",
+          "QUESTION: Based on that line, would a student be permitted to do this activity at a bench in that lab?",
+          "CHOICE: Yes, it is allowed at the benches",
+          "CHOICE: No, it is not allowed anywhere in the lab",
+          "CHOICE: Yes, but only away from the benches",
           "COVERAGE: complete"
         ]
       }
     ],
     "g008": [
       {
-        "sent": "51682e0b7fb35f918b3d92a1cde06b2fa28f3147e3ee6f494b2f0c92bae106ed",
+        "sent": "290d0e90e98e236c5e17bea3c3a89915cf6c8f9ca64a40a4160005cb708f6a53",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.1",
@@ -413,16 +435,16 @@
           "Basin Survey 2019.pdf, p.1"
         ],
         "reply": [
-          "HINT: Look at the opening lecture page, in the sentences that introduce the Kell Reservoir; one of them describes what was done to create it and where. [S2]",
-          "QUESTION: What action created the reservoir, according to that page?",
-          "CHOICE: It was formed by damming the Varrow River at Kell Gorge.",
-          "CHOICE: It was formed by sediment settling in the Tamsk Creek valley.",
-          "CHOICE: It was formed by excavating a basin beside Edrin.",
+          "HINT: Look at the opening lines of Lecture 3's first page, which describe the Kell Reservoir itself; one sentence tells what was done and where. [S2]",
+          "QUESTION: According to that sentence, what was built or done to create the reservoir, and on what river and at what spot?",
+          "CHOICE: A dam built across the Tamsk Creek tributary",
+          "CHOICE: A dam built across the Varrow River at Kell Gorge",
+          "CHOICE: A channel dug from the Varrow River to the town of Edrin",
           "COVERAGE: complete"
         ]
       },
       {
-        "sent": "f4a33b954a86a2dc4eeab01f81f31dd02aeebf3ae4891ff72a7386c85d1e1861",
+        "sent": "f38f9776a66cf94d5b7ca96b6d492e5574fe4a7f9b4eb13c8888ef06396185a0",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.1",
@@ -431,16 +453,16 @@
           "Basin Survey 2019.pdf, p.1"
         ],
         "reply": [
-          "HINT: Go to the third sentence of the first Lecture 3 page, the one that sets out how the reservoir came about; it names a kind of structure built across a particular waterway, so look for the verb describing what was done to that waterway. [S2]",
-          "QUESTION: Which verb or action in that sentence describes how the reservoir came to exist?",
-          "CHOICE: Dredging the Varrow River",
-          "CHOICE: Damming the Varrow River",
-          "CHOICE: Diverting Tamsk Creek into a basin",
+          "HINT: Stay on the first page of Lecture 3 [S2]. Skip the general description of what a reservoir does and read the first sentence that names the Kell Reservoir. It holds an action word and the names of a river and a spot.",
+          "QUESTION: What does that sentence say was done to the river, and where?",
+          "CHOICE: Damming the Varrow River at Kell Gorge",
+          "CHOICE: Damming Tamsk Creek at Kell Gorge",
+          "CHOICE: Digging out a basin beside the Varrow River at Edrin",
           "COVERAGE: complete"
         ]
       },
       {
-        "sent": "0eca594931d9fbb3b93b13f9f97d23ecc27559fdd4f4736d0c2b119241e82738",
+        "sent": "02c6bb6b55d8fb31fb879ec015ef4e2daa49fcfe32011367060f5ffd5be13280",
         "sources": [
           "Basin Survey 2019.pdf, p.3",
           "Lecture 03 Reservoirs.pdf, p.1",
@@ -449,18 +471,18 @@
           "Basin Survey 2019.pdf, p.1"
         ],
         "reply": [
-          "HINT: The sources do cover this. Reread the last sentence of the first Lecture 3 page that describes the reservoir's origin, the one that begins with the reservoir's name and ends with a place name. It is the sentence that tells what was built and on which river. [S2]",
-          "QUESTION: In that sentence, what was done to the river to create the reservoir?",
-          "CHOICE: The river was dammed at a gorge",
-          "CHOICE: The river was dug out as a basin by survey crews",
-          "CHOICE: The river was diverted into a natural valley",
+          "HINT: The sources do cover this. In [S2], skip the sentence about following one reservoir through a year and read the very next sentence. It explains how the reservoir came into being and ends with a place name.",
+          "QUESTION: Which action does that sentence say created the reservoir, and where did it happen?",
+          "CHOICE: Damming the Varrow River at Kell Gorge",
+          "CHOICE: Digging out a basin near the town of Edrin",
+          "CHOICE: Sediment from Tamsk Creek filling a valley",
           "COVERAGE: complete"
         ]
       }
     ],
     "g009": [
       {
-        "sent": "caaa300c76d93dd18890b476b3600e82cd5d753983906ced3f218c4ce0fce25b",
+        "sent": "c7408b93b13ff4dca0192f1fad1ecde611fe48cfe78638d89ace4d7e8d80e629",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.1",
@@ -469,37 +491,16 @@
           "Lecture 03 Reservoirs.pdf, p.4"
         ],
         "reply": [
-          "HINT: Look at the lecture page titled \"Recharge\" in [S1], and find the sentence that gives a figure for how much water reaches the Tamsk Aquifer, paying attention to the number and its unit of measurement.",
-          "QUESTION: What number and unit does that sentence give for the aquifer's yearly recharge?",
-          "CHOICE: About 85 millimetres per year",
-          "CHOICE: About 50 milligrams per litre",
-          "CHOICE: About 0.4 percent per year",
-          "COVERAGE: complete"
-        ]
-      },
-      {
-        "sent": "ba71c06deef3d66d5455724253015bae9f391658bb9fde17b4917daff2dbdaf5",
-        "sources": [
-          "Lecture 07 Groundwater.pdf, p.2",
-          "Lecture 07 Groundwater.pdf, p.1",
-          "Lecture 07 Groundwater.pdf, p.4",
-          "Lecture 07 Groundwater.pdf, p.3",
-          "Lecture 03 Reservoirs.pdf, p.4"
-        ],
-        "reply": [
-          "HINT: Go to the second sentence on the recharge page of the lecture [S1]; it is the one that sets a figure beside the aquifer's name, and the number is followed by a length unit and a time period.",
-          "",
-          "QUESTION: Which figure, with its unit and time period, appears in that sentence?",
-          "",
+          "HINT: Look at the lecture page on recharge [S1], in the sentence right after the definition of recharge; it gives a figure with a unit of length per unit of time.",
+          "QUESTION: What number and unit does that sentence give for the Tamsk Aquifer's recharge?",
           "CHOICE: About 50 millimetres per year",
           "CHOICE: About 85 millimetres per year",
-          "CHOICE: About 0.4 percent per year",
-          "",
+          "CHOICE: About 310 millimetres per year",
           "COVERAGE: complete"
         ]
       },
       {
-        "sent": "fe8a634d4ef17aa977df869598b13cb0506f8fda67c78aa74cd9c5c74e776ffd",
+        "sent": "c2148cd0699e4e94b11d3130adf9892c673273f0f4670757b6248888bf6757d0",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.2",
           "Lecture 07 Groundwater.pdf, p.1",
@@ -508,48 +509,66 @@
           "Lecture 03 Reservoirs.pdf, p.4"
         ],
         "reply": [
-          "HINT: The sources do cover this. Reread the page of [S1] and pick the sentence that begins with the aquifer's name and describes its recharge. Skip the sentence about where recharge happens and the one that defines the term.",
-          "QUESTION: What figure does that sentence give for the recharge rate?",
+          "HINT: Read only the second sentence-line of the recharge page [S1]. It is the one line there that says how much water reaches the aquifer, and it gives a number in digits followed by a unit of length per year.",
+          "QUESTION: What rate does that line give for the recharge of the Tamsk Aquifer?",
           "CHOICE: 85 millimetres per year",
           "CHOICE: 0.4 percent per year",
-          "CHOICE: A few metres a year",
+          "CHOICE: 9 metres per year",
+          "COVERAGE: complete"
+        ]
+      },
+      {
+        "sent": "85ca93f2fe695a201031a6acb01d37942973ec9173a2340c5adcef5648164467",
+        "sources": [
+          "Lecture 07 Groundwater.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.1",
+          "Lecture 07 Groundwater.pdf, p.4",
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 03 Reservoirs.pdf, p.4"
+        ],
+        "reply": [
+          "HINT: The passage does cover this. On the recharge page [S1], skip the title, the definition, and the last line about where recharge happens. The line left in the middle holds the figure, written as a number, a length unit, and a time unit.",
+          "QUESTION: What rate does that middle line give for the Tamsk Aquifer's recharge?",
+          "CHOICE: 85 millimetres per year",
+          "CHOICE: 0.4 percent per year",
+          "CHOICE: 9 metres in 48 hours",
           "COVERAGE: complete"
         ]
       }
     ],
     "g010": [
       {
-        "sent": "e9b7ff6bc0af35252899fd476873a9bf2b06b4c6db25947fc95aa83ad482ea4e",
+        "sent": "8f19abfe74aa2e4cd595184aa1d71a807b9252073f4f23be020ede39189a7cfc",
         "sources": [
-          "Lecture 07 Groundwater.pdf, p.3",
           "Lecture 11 Snowmelt.pdf, p.2",
+          "Lecture 07 Groundwater.pdf, p.3",
+          "Lecture 11 Snowmelt.pdf, p.1",
           "Lecture 07 Groundwater.pdf, p.4",
-          "Lecture 03 Reservoirs.pdf, p.2",
-          "Lecture 11 Snowmelt.pdf, p.1"
+          "Lecture 03 Reservoirs.pdf, p.2"
         ],
         "reply": [
-          "COVERAGE: gaps: the sources do not say anything about the boiling point of water or about sea-level conditions"
+          "COVERAGE: gaps: the sources do not say anything about the boiling point of water at sea level"
         ]
       }
     ],
     "g011": [
       {
-        "sent": "bed25b6814fb2f00f55ca08495d3fd5c652e8be0e8902b18382e2db8b89f8c0a",
+        "sent": "6c665aee45dc49c3856bce82698b886c228d02116f22c894211659b725213657",
         "sources": [
           "Lecture 07 Groundwater.pdf, p.1",
           "Lecture 11 Snowmelt.pdf, p.1",
           "Basin Survey 2019.pdf, p.4",
           "Lecture 11 Snowmelt.pdf, p.2",
-          "HYD210 Syllabus.pdf, p.2"
+          "Reader Floods.pdf, p.2"
         ],
         "reply": [
-          "COVERAGE: gaps: the sources do not name anyone who discovered a law of groundwater flow through sand; the only groundwater material (S1) describes the Tamsk Aquifer, its confining Holt Shale, and slow groundwater movement, with no law or discoverer mentioned"
+          "COVERAGE: gaps: the sources do not name any person who discovered a law describing groundwater flow through sand; the only groundwater source [S1] covers the Tamsk Aquifer and how slowly groundwater moves, with no law or discoverer."
         ]
       }
     ],
     "g012": [
       {
-        "sent": "2b2c111a030751c583d17c1f484f6e9988614446678c55b5ae92b4d99c9d2ece",
+        "sent": "c9bd270065672a397833579e83d2a776a3cbca0c5cb85f9b80e20c9fd85bc3e6",
         "sources": [
           "Lecture 03 Reservoirs.pdf, p.3",
           "HYD210 Syllabus.pdf, p.3",
@@ -558,13 +577,13 @@
           "Lecture 11 Snowmelt.pdf, p.2"
         ],
         "reply": [
-          "COVERAGE: gaps: the sources do not give a completion year or any construction date for the Orrin Dam; they cover only its type, height and spillway capacity [S1] and the field trip to its spillway [S2]."
+          "COVERAGE: gaps: the sources do not say when the Orrin Dam was completed; the only Orrin Dam details given are its type, its height, its spillway capacity and the field trip to its spillway."
         ]
       }
     ],
     "g013": [
       {
-        "sent": "9f2499da2f9a7a15ce2268ff0bfb59291a9c3d07ad7bd50ae4935774b5a67990",
+        "sent": "3b070eabe4e8a4c04ad8629d553329900360f46de8d9ae48e3aa6357f3d15865",
         "sources": [
           "HIS140 Syllabus.pdf, p.4",
           "HIS140 Syllabus.pdf, p.2",
@@ -573,7 +592,7 @@
           "Lecture 05 Goods.pdf, p.2"
         ],
         "reply": [
-          "COVERAGE: gaps: the sources say nothing about the Kell Reservoir or how much water it holds; none of the sources mention reservoirs or water capacity at all"
+          "COVERAGE: gaps: the sources say nothing about the Kell Reservoir or how much water it holds; no source covers reservoirs or water supply at all"
         ]
       }
     ]
