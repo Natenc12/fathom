@@ -74,7 +74,6 @@ const harness = {
 	thumbnailReplies: 0,
 	stopRequested: false,
 	chosen: [] as string[],
-	dropped: [] as string[],
 	stopCalls: 0,
 	progressSent: 0,
 	claude: claudeStates[params.get("claude") ?? "unused"] ?? { state: "unused" },
@@ -315,7 +314,7 @@ const tutor = {
 	onAskStage: (listener: Listener<AskStage>) => {
 		harness.listeners.stage.push(listener);
 	},
-	pathsOfDropped: () => harness.dropped,
+	pathsOfDropped: (files: unknown) => (Array.isArray(files) ? files.map((file: File) => `/dropped/${file.name}`) : []),
 	stopImport: () => {
 		harness.stopCalls++;
 		harness.stopRequested = true;

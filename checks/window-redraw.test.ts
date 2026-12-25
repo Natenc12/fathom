@@ -1268,6 +1268,23 @@ test("an element that comes or goes beside a same-tag sibling leaves its neighbo
 	});
 });
 
+test("files dropped on the window (issue 590) are added to the class, and a drop with none it can read says so", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		const drop = (...names: string[]): Promise<unknown> =>
+			page.evaluate(`(() => { const dataTransfer = new DataTransfer(); for (const name of ${JSON.stringify(names)}) dataTransfer.items.add(new File(["words"], name)); ${q(".app")}.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer })); })()`);
+		const added = "__harness.calls.filter((each) => each.call === 'importFiles').map((each) => each.args.slice(0, 2))";
+
+		await drop("readme.txt");
+		await page.waitFor(`${q(".toast")}?.innerText.includes("Only PDF and PowerPoint files can be added.")`);
+		assert.deepEqual(await page.evaluate<unknown>(added), []);
+
+		await drop("week 1.pdf", "readme.txt", "slides.pptx");
+		await page.waitFor(`${added}.length > 0`);
+		assert.deepEqual(await page.evaluate<unknown>(added), [["Hydrology", ["/dropped/week 1.pdf", "/dropped/slides.pptx"]]]);
+	}),
+);
+
 test("the second press of a double click does nothing to what has moved under it: closing a source keeps a guided answer and its typed try, and hiding the class list opens no menu", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2", async (page) => {
 		const list = q(".sidebar-button");

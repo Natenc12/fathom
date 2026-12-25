@@ -121,13 +121,7 @@ const bridge: TutorBridge = {
 			listener(stage);
 		});
 	},
-	pathsOfDropped: (files) => {
-		const listed: unknown[] = Array.isArray(files) ? files : Array.from(files as ArrayLike<unknown>);
-		return listed.flatMap((file) => {
-			const found = webUtils.getPathForFile(file);
-			return found === "" ? [] : [found];
-		});
-	},
+	pathsOfDropped: (files) => files.map((file) => webUtils.getPathForFile(file)).filter((found) => found !== ""),
 	stopImport: () => ipcRenderer.invoke(stopImport) as Promise<void>,
 	renameClass: (className, name) => ipcRenderer.invoke(renameClass, className, name) as Promise<RenamedView>,
 	deleteClass: (className) => ipcRenderer.invoke(deleteClass, className) as Promise<DoneView>,
