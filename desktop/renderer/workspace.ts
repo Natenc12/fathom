@@ -2389,7 +2389,11 @@ function stepFor(now: Workspace, message: Message): Step {
 			const classes = renamed.classes?.shown === "classes" ? { ...renamed.classes, classes: renamed.classes.classes.map((each) => (each.name === from ? { ...each, name: view.name } : each)) } : renamed.classes;
 			const step = listMissing({ ...renamed, classes });
 			const mapped = renamed.tab === "map" && renamed.chosen === view.name ? mapping(step.workspace, view.name) : { workspace: step.workspace };
-			return { workspace: mapped.workspace, requests: [...(step.requests ?? []), ...(mapped.requests ?? []), { call: "listClasses" }] };
+			const requests: Request[] = [...(step.requests ?? []), ...(mapped.requests ?? [])];
+			if (now.reading?.className === from && now.reading.source === undefined && view.name !== from) {
+				requests.push({ call: "openSource", className: view.name, passageId: now.reading.citation.passageId });
+			}
+			return { workspace: mapped.workspace, requests: [...requests, { call: "listClasses" }] };
 		}
 		case "renamed-chat": {
 			const { view, className } = message;
