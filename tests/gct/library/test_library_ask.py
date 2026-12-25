@@ -523,6 +523,36 @@ def test_a_refused_earlier_question_is_shown_to_the_rewrite_as_not_answered(
     assert f"Answer 1: {rewrite.NOT_ANSWERED}" in generator.sent[0][-1]["content"]
 
 
+def test_follow_up_keeps_the_question_but_never_reuses_an_unchecked_answer(
+    library: Library, classes: tuple[str, str]
+):
+    hydrology, _ = classes
+    partial = replace(
+        _earlier("What is base flow and who named it?"),
+        state=GrounderState.PARTIAL,
+        gaps=("Who named it.",),
+    )
+    unchecked = replace(
+        _earlier("How fast is it?", "It travels at 83 metres per second [S9]."),
+        state=GrounderState.INTEGRITY_FLAGGED,
+        unchecked_because=("The answer cites an unknown source.",),
+    )
+    chat = library.save_exchange(hydrology, partial, conversation=None)
+    library.save_exchange(hydrology, unchecked, conversation=chat)
+    generator = Rewriting("How is the speed of base flow measured?")
+
+    earlier = library.conversation(hydrology, chat)
+    ask(library, hydrology, "How is that measured?", generator=generator, earlier=earlier)
+
+    sent = generator.sent[0][-1]["content"]
+    assert f"Answer 1: {EARLIER_ANSWER}" in sent
+    assert "Question 2: How fast is it?" in sent
+    assert "83 metres" not in sent and "[S9]" not in sent
+    assert "Answer 2: (The previous reply could not be verified.)" in sent
+    assert rewrite.NOT_ANSWERED not in sent
+    assert library.conversation(hydrology, chat) == [partial, unchecked]
+
+
 def test_an_earlier_example_is_shown_to_the_rewrite_whole_on_the_line_of_its_answer(
     library: Library, classes: tuple[str, str]
 ):
