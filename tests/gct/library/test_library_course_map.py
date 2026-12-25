@@ -762,6 +762,35 @@ def test_open_in_preview_hands_over_a_read_only_copy_of_the_whole_original_pdf(
         ("1-infiltration.pdf", True, False)
     ]
     assert opened[0].data == (hydrology.parent / "1-infiltration.pdf").read_bytes()
+    [copy] = hydrology.parent.glob("fathom-preview-*/1-infiltration.pdf")
+    assert stat.S_IMODE(copy.stat().st_mode) == 0o400
+    assert copy.read_bytes() == opened[0].data
+
+
+def test_an_interrupted_preview_write_removes_the_partial_copy_and_keeps_the_original(
+    helper: Callable[..., Reply], hydrology: Path, opened: list[Opened], monkeypatch
+):
+    original = hydrology.parent / "1-infiltration.pdf"
+    expected = original.read_bytes()
+    cited = passage_on(hydrology, original.name, 1)
+    write = Path.write_bytes
+
+    def interrupted(path: Path, data: bytes) -> int:
+        if not path.parent.name.startswith("fathom-preview-"):
+            return write(path, data)
+        write(path, data[:10])
+        raise OSError(f"No space left for {path}")
+
+    with monkeypatch.context() as disk:
+        disk.setattr(Path, "write_bytes", interrupted)
+        reply = helper("preview", **{"class": "Hydrology"}, passage=cited, page=1)
+
+    assert not list(hydrology.parent.glob("fathom-preview-*"))
+    assert (reply["ok"], reply["error"]) == (False, "The file could not be opened in Preview.")
+    assert opened == []
+    assert original.read_bytes() == expected
+    assert helper("preview", **{"class": "Hydrology"}, passage=cited, page=1)["ok"]
+    assert opened[0].data == expected
 
 
 def test_open_in_preview_for_a_passage_not_in_the_class_is_refused(
@@ -884,3 +913,4 @@ def test_a_file_the_mac_will_not_open_is_reported_and_only_a_pdf_is_said_to_need
         False,
         "The file could not be opened in Preview.",
     )
+    assert not list(tmp_path.glob("fathom-preview-*"))

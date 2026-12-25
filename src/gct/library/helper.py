@@ -6,6 +6,7 @@ import functools
 import io
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,7 @@ import threading
 import traceback
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -1258,18 +1259,22 @@ class Helper:
             cited = library.passage(target.id, passage_id)
             original = library.original(cited.document_id)
         file = cited.filename
-        folder = Path(tempfile.mkdtemp(prefix="fathom-preview-"))
-        copy = folder / Path(file).name
-        copy.write_bytes(original)
-        copy.chmod(0o444)
+        in_preview = Path(file).suffix.lower() == ".pdf"
         try:
-            self._opener(copy, Path(file).suffix.lower() == ".pdf")
+            with ExitStack() as on_failure:
+                folder = Path(tempfile.mkdtemp(prefix="fathom-preview-"))
+                on_failure.callback(shutil.rmtree, folder, ignore_errors=True)
+                copy = folder / Path(file).name
+                copy.write_bytes(original)
+                copy.chmod(0o400)
+                self._opener(copy, in_preview)
+                on_failure.pop_all()
         except OSError:
             return _Reply(
                 ok=False,
                 error=(
                     "The file could not be opened in Preview."
-                    if Path(file).suffix.lower() == ".pdf"
+                    if in_preview
                     else "The file could not be opened."
                 ),
             )
