@@ -869,10 +869,27 @@ function answered(now: Workspace, asked: AskView): Step {
 	const last = talkOf(now, view.className).replies.findLast((each) => each.unsaved === null);
 	const said: Said = { reply: view.reply, unsaved: null, savedIndex: last === undefined ? 0 : last.savedIndex + 1, mode };
 	const step = listing({ ...withReply(now, view.className, view.conversation, said), asking: undefined, note }, view.className);
-	const withMap = together(step, mapping(step.workspace, view.className));
+	const withMap = joined(step, mapping(step.workspace, view.className));
 	const saved = { workspace: withMap.workspace, requests: [...(withMap.requests ?? []), ...peeksFor(now, view.className, [view.reply])] };
 	const { state, citations } = view.reply;
 	return citations.length > 0 && (state === "GROUNDED" || state === "PARTIAL") ? progressChanged(saved) : saved;
+}
+
+function loadConversation(now: Workspace, className: string, conversation: number): Step {
+	const ticket = now.ticket + 1;
+	const talk = { ...newConversation, conversation, opening: ticket };
+	return {
+		workspace: { ...now, ticket, talks: { ...now.talks, [className]: talk } },
+		requests: [{ call: "showConversation", className, conversation, ticket }],
+	};
+}
+
+function readFilePage(now: Workspace, { className, id, file, page }: Omit<Viewing, "ticket" | "view">): Step {
+	const ticket = now.ticket + 1;
+	return {
+		workspace: { ...now, ticket, viewing: { ticket, className, id, file, page, view: undefined } },
+		requests: [{ call: "readPage", className, fileId: id, page, ticket }],
+	};
 }
 
 function shown(now: Workspace, className: string, ticket: number, view: ConversationView): Step {
@@ -888,7 +905,7 @@ function shown(now: Workspace, className: string, ticket: number, view: Conversa
 	const replies = view.shown === "conversation" ? view.replies : [];
 	const cites = replies.some((reply) => reply.citations.length > 0);
 	const step: Step = { workspace: { ...now, trouble, talks: { ...now.talks, [className]: opened } }, requests: peeksFor(now, className, replies) };
-	return cites && now.maps[className] === undefined ? together(step, mapping(step.workspace, className)) : step;
+	return cites && now.maps[className] === undefined ? joined(step, mapping(step.workspace, className)) : step;
 }
 
 function peeked(now: Workspace, view: SourceView): Workspace {
@@ -1088,10 +1105,6 @@ function mapping(now: Workspace, className: string): Step {
 	const ticket = (now.maps[className]?.newest ?? 0) + 1;
 	const maps = { ...now.maps, [className]: { newest: ticket, view: now.maps[className]?.view } };
 	return { workspace: { ...now, maps }, requests: [{ call: "courseMap", className, ticket }] };
-}
-
-function together(first: Step, then: Step): Step {
-	return { workspace: then.workspace, requests: [...(first.requests ?? []), ...(then.requests ?? [])] };
 }
 
 export function pagesCitedIn(now: Workspace, className: string): number {
@@ -1460,6 +1473,24 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 		pending: now.pending.map((held) => ({ ...held, target: retargeted(held.target, from, to) })),
 		toast: now.toast === undefined ? undefined : { ...now.toast, undo: reundo(now.toast.undo, from, to) },
 	};
+}
+
+function readsAfterRename(step: Step, from: string, to: string): Step {
+	if (from === to) {
+		return step;
+	}
+	const { reading, viewing, talks } = step.workspace;
+	const talk = talks[to];
+	if (talk?.opening !== undefined && talk.conversation !== null) {
+		step = joined(step, loadConversation(step.workspace, to, talk.conversation));
+	}
+	if (viewing?.className === to && viewing.view === undefined) {
+		step = joined(step, readFilePage(step.workspace, viewing));
+	}
+	if (reading?.className === to) {
+		return { workspace: step.workspace, requests: [...(step.requests ?? []), ...lookupFor(reading), ...drawingFor(reading)] };
+	}
+	return step;
 }
 
 function renamedCitations(now: Workspace, className: string, from: string, to: string): Workspace {
@@ -2164,13 +2195,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined || askingIn(now, chosen)) {
 				return { workspace: now };
 			}
-			const { conversation } = message;
-			const ticket = now.ticket + 1;
-			const talk = { ...newConversation, conversation, opening: ticket };
-			return {
-				workspace: { ...closedFor(now, chosen, conversation), ticket, talks: { ...now.talks, [chosen]: talk } },
-				requests: [{ call: "showConversation", className: chosen, conversation, ticket }],
-			};
+			return loadConversation(closedFor(now, chosen, message.conversation), chosen, message.conversation);
 		}
 		case "open": {
 			if (chosen === undefined) {
@@ -2416,7 +2441,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const tab = asksForFiles(now, importing.className) && !allAdded(importing.steps, message.view) ? "files" : now.tab;
 			const refreshed = classList({ ...again.workspace, tab, stopping: false, importing: { ...importing, result: message.view, listing: true } });
 			const listed = { ...refreshed, requests: [...(refreshed.requests ?? []), ...(again.requests ?? [])] };
-			return now.maps[importing.className] === undefined ? listed : together(listed, mapping(listed.workspace, importing.className));
+			return now.maps[importing.className] === undefined ? listed : joined(listed, mapping(listed.workspace, importing.className));
 		}
 		case "stage":
 			return now.asking === undefined ? { workspace: now } : { workspace: { ...now, asking: { ...now.asking, stage: message.stage, begun: true } } };
@@ -2554,13 +2579,11 @@ function stepFor(now: Workspace, message: Message): Step {
 			const renamed = remapped({ ...now, renaming: undefined }, from, view.name);
 			const classes = renamed.classes?.shown === "classes" ? { ...renamed.classes, classes: renamed.classes.classes.map((each) => (each.name === from ? { ...each, name: view.name } : each)) } : renamed.classes;
 			const step = listMissing({ ...renamed, classes });
-			const mapped = renamed.tab === "map" && renamed.chosen === view.name ? mapping(step.workspace, view.name) : { workspace: step.workspace };
-			const requests: Request[] = [...(step.requests ?? []), ...(mapped.requests ?? [])];
-			const { reading } = mapped.workspace;
-			if (now.reading?.className === from && reading !== undefined && view.name !== from) {
-				requests.push(...lookupFor(reading), ...drawingFor(reading));
-			}
-			return joined({ workspace: mapped.workspace, requests }, classList(mapped.workspace));
+			const map = renamed.maps[view.name];
+			const refreshMap = (renamed.tab === "map" && renamed.chosen === view.name) || (from !== view.name && map !== undefined && map.view === undefined);
+			const mapped = refreshMap ? joined(step, mapping(step.workspace, view.name)) : step;
+			const retried = readsAfterRename(mapped, from, view.name);
+			return joined(retried, classList(retried.workspace));
 		}
 		case "renamed-chat": {
 			const { view, className } = message;
@@ -2625,7 +2648,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const listed = classList(gone);
 			const className = owner(held.target);
-			return gone.maps[className] === undefined ? listed : together(listed, mapping(listed.workspace, className));
+			return gone.maps[className] === undefined ? listed : joined(listed, mapping(listed.workspace, className));
 		}
 		case "move-chat": {
 			const { className, conversation, to } = message;
@@ -2651,11 +2674,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return apply(apply(now, { kind: "tab", tab: "files" }).workspace, message);
 			}
 			const page = Math.max(1, Math.min(message.page, file.pageCount));
-			const ticket = now.ticket + 1;
-			return {
-				workspace: { ...sidebarRenameClosed(now), ticket, menu: undefined, making: false, viewing: { ticket, className: chosen, id: file.id, file: file.filename, page, view: undefined } },
-				requests: [{ call: "readPage", className: chosen, fileId: file.id, page, ticket }],
-			};
+			return readFilePage({ ...sidebarRenameClosed(now), menu: undefined, making: false }, { className: chosen, id: file.id, file: file.filename, page });
 		}
 		case "close-file":
 			return now.viewing === undefined ? { workspace: now } : { workspace: { ...now, viewing: undefined } };

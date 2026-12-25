@@ -5,7 +5,7 @@ import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, Im
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords } from "./workspace.ts";
+import { aimedFiles, cannotAsk, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -4066,6 +4066,72 @@ test("at launch each class's chats are fetched and the class holding the newest 
 	assert.deepEqual(arrows, [`Show chats in ${given.hydrology}`, `Hide chats in ${given.cellBiology}`]);
 });
 
+function renamingHydrology(): Workspace {
+	return run(listedHydrology, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" }).workspace;
+}
+
+const renamedRivers: Message = { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } };
+
+test("opening a chat during a class rename finishes in the renamed class and enables asking again", () => {
+	const clicked = run(renamingHydrology(), { kind: "chat", className: given.hydrology, conversation: 1 });
+	const renamed = run(clicked.workspace, renamedRivers);
+	const retries = renamed.requests.filter((request) => request.call === "showConversation");
+	assert.equal(retries.length, 1);
+	const ticket = lastTicket(retries);
+	assert.notEqual(ticket, lastTicket(clicked.requests));
+	assert.deepEqual(retries, [{ call: "showConversation", className: "Rivers", conversation: 1, ticket }]);
+	const opened = run(renamed.workspace,
+		{ kind: "shown", className: given.hydrology, ticket: lastTicket(clicked.requests), view: { shown: "problem", message: "The old name is gone." } },
+		{ kind: "shown", className: "Rivers", ticket, view: { shown: "conversation", className: "Rivers", conversation: 1, replies: [given.grounded] } },
+	).workspace;
+	assert.equal(opened.talks["Rivers"]?.replies[0]?.reply, given.grounded);
+	assert.equal(cannotAsk(opened, "Rivers"), false);
+});
+
+test("a first map still loading during a class rename supplies Where this sits even after switching to a chat", () => {
+	const next = run(renamingHydrology(), { kind: "tab", tab: "map" }, { kind: "chat", className: given.hydrology, conversation: 1 });
+	const renamed = run(next.workspace, renamedRivers);
+	const chat = renamed.requests.find((request) => request.call === "showConversation");
+	assert.ok(chat);
+	assert.deepEqual(renamed.requests.filter((request) => request.call === "courseMap"), [{ call: "courseMap", className: "Rivers", ticket: 2 }]);
+	assert.equal(given.hydrologyMap.shown, "map");
+	const opened = run(renamed.workspace,
+		{ kind: "mapped", className: given.hydrology, ticket: 1, view: { shown: "problem", message: "The old name is gone." } },
+		{ kind: "shown", className: "Rivers", ticket: chat.ticket, view: { shown: "conversation", className: "Rivers", conversation: 1, replies: [given.grounded] } },
+		{ kind: "mapped", className: "Rivers", ticket: 2, view: { ...given.hydrologyMap, className: "Rivers" } },
+	);
+	assert.equal(opened.workspace.tab, "ask");
+	assert.equal(opened.requests.some((request) => request.call === "courseMap"), false);
+	labelled(view(opened.workspace), "Where this sits");
+});
+
+test("opening a page during a class rename retries exactly that page and rejects the old name's reply", () => {
+	const clicked = run(renamingHydrology(), { kind: "tab", tab: "files" }, { kind: "open-file", id: "d-1c0a", page: 2 });
+	const renamed = run(clicked.workspace, renamedRivers);
+	const retries = renamed.requests.filter((request) => request.call === "readPage");
+	assert.equal(retries.length, 1);
+	const ticket = lastTicket(retries);
+	assert.deepEqual(retries, [{ call: "readPage", className: "Rivers", fileId: "d-1c0a", page: 2, ticket }]);
+	const failure = { kind: "paged", ticket: lastTicket(clicked.requests), view: { shown: "problem", message: "The old name is gone." } } as const;
+	const waiting = run(renamed.workspace, failure).workspace;
+	assert.equal(waiting.viewing?.view, undefined);
+	const page = { shown: "page", className: "Rivers", id: "d-1c0a", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 2, pageCount: 12, text: "Rain falls on the watershed." } as const;
+	const read = run(waiting, { kind: "paged", ticket, view: page }, failure);
+	assert.match(texts(labelled(view(read.workspace), "File")), /Page 2 of 12.*Rain falls on the watershed\./);
+});
+
+test("a rename leaves already opened chats and pages alone, as well as another class's pending reads", () => {
+	const clicked = run(renamingHydrology(), { kind: "chat", className: given.hydrology, conversation: 1 });
+	const chat = run(clicked.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(clicked.requests), view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.grounded] } });
+	const file = run(chat.workspace, { kind: "open-file", id: "d-1c0a", page: 2 });
+	const page = run(file.workspace, { kind: "paged", ticket: lastTicket(file.requests), view: { shown: "page", className: given.hydrology, id: "d-1c0a", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 2, pageCount: 12, text: "Rain." } });
+	const elsewhere = run(renamingHydrology(), { kind: "chat", className: given.cellBiology, conversation: 1 }, { kind: "open-file", id: "d-52b7", page: 1 });
+	for (const before of [page, elsewhere]) {
+		const after = run(before.workspace, renamedRivers);
+		assert.deepEqual(after.requests.filter((request) => request.call === "readPage" || request.call === "showConversation"), []);
+	}
+});
+
 test("a class renamed while a delete is held commits the delete first and keeps the held delete and a move's Undo pointing at the renamed class (brief: Undo after every delete and move)", () => {
 	const chatList = listed(inHydrology, given.hydrology, inHydrology.lists[given.hydrology]?.newest ?? 0, given.hydrologyConversations);
 	const held = run(chatList, { kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } });
@@ -4123,6 +4189,35 @@ function withSources(): Workspace {
 }
 
 const renamedNotes: Message = { kind: "renamed-file", className: given.hydrology, id: "d-1c0a", view: { shown: "renamed", name: "week1.pdf" } };
+
+test("source title: when two classes shared a filename, the panel uses the name returned for the cited passage and leaves the answer alone", () => {
+	const both = holding(withSources(), { [given.hydrology]: [{ ...notesNow, id: "d-1c0a" }], [given.cellBiology]: [notesNow] });
+	const renamed = run(both, renamedNotes).workspace;
+	const [first] = cites(view(renamed));
+	assert.ok(first);
+	const waiting = run(renamed, clicked(first)).workspace;
+	const title = (now: Workspace): string => texts(only(withClass(view(now), "source-title")));
+	assert.equal(title(waiting), "watershed-notes.pdf");
+	const missing = { ...given.page9Missing, passageId: given.notesPage3.passageId };
+	assert.equal(title(run(waiting, { kind: "source", view: missing }).workspace), "watershed-notes.pdf");
+
+	const current = { ...given.page3Pictured, file: "week1.pdf" };
+	const other = { ...current, className: given.cellBiology, file: "biology.pdf" };
+	assert.equal(title(run(waiting, { kind: "source", view: other }).workspace), "watershed-notes.pdf");
+	const opened = run(waiting, { kind: "source", view: current }).workspace;
+	assert.equal(title(opened), "week1.pdf");
+	assert.equal(opened.talks[given.hydrology]?.replies[0]?.reply.citations[0]?.file, "watershed-notes.pdf");
+	const reopened = run(opened, { kind: "back" }, clicked(first));
+	assert.deepEqual(reopened.requests, []);
+	assert.equal(title(reopened.workspace), "week1.pdf");
+});
+
+test("source title: a Map row opened during a rename shows the new name once its page arrives", () => {
+	const page: Message = { kind: "openPage", file: given.notesPage3.file, unit: "page", page: 3, passage: given.notesPage3.passageId };
+	const current = { ...given.page3, file: "week1.pdf" };
+	const opened = run(inHydrology, { kind: "tab", tab: "map" }, page, renamedNotes, { kind: "source", view: current }).workspace;
+	assert.equal(texts(only(withClass(view(opened), "source-title"))), "week1.pdf");
+});
 
 test("a renamed file takes its new name in the answers, the open source, the Guide me step and the map already loaded, and its pages still open at once (vision line 4)", () => {
 	const guiding = run(withSources(), { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: baseFlowStep }).workspace;
@@ -5429,6 +5524,22 @@ const interruptedPractice: KeptQuestion = { ...leftByQuit, conversation: 1, mode
 function practiceOpened(ticket: number): Message {
 	return { kind: "shown", className: given.hydrology, ticket, view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.solvedExample] } };
 }
+
+test("a class rename refreshes a pending practice chat and file independently without dismissing the reminder", () => {
+	const back = broughtBack(interruptedPractice);
+	const waiting = run(back.workspace, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" }, { kind: "open-file", id: "d-1c0a", page: 2 });
+	const renamed = run(waiting.workspace, renamedRivers);
+	const chat = renamed.requests.find((request) => request.call === "showConversation");
+	const file = renamed.requests.find((request) => request.call === "readPage");
+	assert.ok(chat && file);
+	assert.notEqual(chat.ticket, file.ticket);
+	const hidden = run(renamed.workspace, { kind: "shown", className: "Rivers", ticket: chat.ticket, view: { shown: "conversation", className: "Rivers", conversation: 1, replies: [given.solvedExample] } }).workspace;
+	assert.deepEqual(unanswered(hidden), { ...interruptedPractice, className: "Rivers" });
+	assert.equal(hidden.viewing?.ticket, file.ticket);
+	const visible = run(hidden, { kind: "tab", tab: "ask" }).workspace;
+	assert.equal(unanswered(visible), null);
+	assert.match(leftWords(visible), /Press Practice problem/);
+});
 
 test("a practice recovery survives a failed chat load and closing the window, then clears on the successful retry", () => {
 	const back = broughtBack(interruptedPractice);
