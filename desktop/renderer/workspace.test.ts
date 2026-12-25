@@ -1143,6 +1143,26 @@ test("source panel (brief): a citation opens its page beside the answer, by clas
 	assert.equal(texts(only(withClass(view(slide), "where"))), "Slide 7 of 18");
 });
 
+test("the source and file readers keep the same line numbers, with only the cited words marked in the source", () => {
+	assert.ok(given.page3.shown === "source");
+	const source = { ...given.page3, before: "\nBefore ", marked: "first\n\nlast", after: " after\n" };
+	const cited = run(afterAnswers(given.grounded), { kind: "open", reply: 0, citation: given.notesPage3 }, { kind: "source", view: source }).workspace;
+	const text = source.before + source.marked + source.after;
+	const opened = run(inHydrology, { kind: "open-file", id: "d-1c0a", page: 3 }, {
+		kind: "paged",
+		view: { shown: "page", className: given.hydrology, id: "d-1c0a", file: source.file, unit: source.unit, pageOrSlide: 3, pageCount: source.pageCount, text },
+	}).workspace;
+	const reader = labelled(view(cited), "Source");
+	const file = labelled(view(opened), "File");
+	for (const panel of [reader, file]) {
+		assert.deepEqual(withClass(panel, "row").map(texts), ["1", "2Before first", "3", "4last after", "5"]);
+	}
+	assert.deepEqual(withClass(reader, "marked").map(texts), ["2Before first", "3", "4last after"]);
+	assert.deepEqual(nodes(reader, (each) => each.tag === "mark").map(texts), ["first", "last"]);
+	assert.deepEqual(withClass(file, "marked"), []);
+	assert.deepEqual(nodes(file, (each) => each.tag === "mark"), []);
+});
+
 test("page picture (vision line 4): a PDF page's picture carries one mark per line of the cited passage, a slide's picture carries none, and a source without a picture shows only its text", () => {
 	const answered = afterAnswers(given.grounded);
 	const open = (source: typeof given.page3, chip = "1"): Node =>
