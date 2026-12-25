@@ -609,10 +609,7 @@ class Helper:
                 "question": number,
                 "outcome": result.outcome,
                 "quote": result.quote,
-                "file": asked.file,
-                "unit": cli._unit(asked.file),
-                "page_or_slide": asked.page_or_slide,
-                "passage_id": asked.passage_id,
+                **_review_source(asked),
                 "days": (result.due_on - now.astimezone().date()).days,
             }
         )
@@ -654,20 +651,10 @@ class Helper:
 
     def _list(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
+            covers = library.document_covers()
             classes = [
-                (
-                    found,
-                    library.list_documents(found.id),
-                    library.document_added(found.id),
-                    len(library.pages_cited_once(found.id)),
-                )
-                for found in library.list_classes()
+                (found, len(library.pages_cited_once(found.id))) for found in library.list_classes()
             ]
-            covers = {
-                document.id: library.first_page_text(found.id, document.id)
-                for found, documents, _, _ in classes
-                for document in documents
-            }
         return _Reply(
             result={
                 "classes": [
@@ -678,18 +665,18 @@ class Helper:
                             {
                                 "id": document.id,
                                 "added_at": (
-                                    added[document.id].isoformat() if document.id in added else None
+                                    document.added_at.isoformat() if document.added_at else None
                                 ),
-                                "first_page": " ".join(covers[document.id].split())[:COVER_LENGTH],
+                                "first_page": " ".join(document.first_page.split())[:COVER_LENGTH],
                                 "filename": document.filename,
                                 "page_count": document.page_count,
                                 "unit": cli._unit(document.filename),
                                 "length": cli._units(document.filename, document.page_count),
                             }
-                            for document in documents
+                            for document in covers.get(found.id, [])
                         ],
                     }
-                    for found, documents, added, cited in classes
+                    for found, cited in classes
                 ]
             }
         )
@@ -1352,14 +1339,22 @@ def _thumbnail(image: bytes) -> Message:
     }
 
 
-def _card(each: ReviewQuestion) -> Message:
+def _review_source(each: ReviewQuestion) -> Message:
     return {
-        "id": each.id,
-        "question": each.question,
         "file": each.file,
         "unit": cli._unit(each.file),
         "page_or_slide": each.page_or_slide,
         "passage_id": each.passage_id,
+        "part": each.part,
+    }
+
+
+def _card(each: ReviewQuestion) -> Message:
+    return {
+        "id": each.id,
+        "question": each.question,
+        "document_id": each.document_id,
+        **_review_source(each),
     }
 
 
@@ -1434,12 +1429,6 @@ def _citation(number: int, citation: SavedCitation) -> Message:
     }
 
 
-def _citations(saved: Exchange) -> list[Message]:
-    sources = {citation.label: citation for citation in saved.citations}
-    numbers = cli._numbers(saved.answer or "", sources)
-    return [_citation(number, sources[label]) for label, number in numbers.items()]
-
-
 def _plain_brackets(prose: str, cited: Collection[str]) -> list[int]:
     plain = [
         found["ordinal"] is None
@@ -1482,8 +1471,8 @@ def _picked(
 
 def _exchange(saved: Exchange) -> Message:
     saved = cli._as_shown(saved)
-    prose, places = cli._shown(saved)
-    numbered = _citations(saved)
+    shown = cli._shown(saved)
+    numbered = [_citation(number, source) for number, source in shown.citations]
     example = _example(saved, numbered)
     made_up = cli._made_up(saved)
     return {
@@ -1494,7 +1483,7 @@ def _exchange(saved: Exchange) -> Message:
         "heading": MADE_UP if made_up else cli.state_heading(saved.state),
         "example": example,
         "nothing_matched": saved.nothing_matched,
-        "answer": prose,
+        "answer": shown.prose,
         "plain_brackets": _plain_brackets(
             saved.answer or "", {each.label for each in saved.citations}
         ),
@@ -1506,8 +1495,9 @@ def _exchange(saved: Exchange) -> Message:
                 "file": file,
                 "unit": cli._unit(file),
                 "page_or_slide": page_or_slide,
+                **({"part": part} if part is not None else {}),
             }
-            for (file, page_or_slide), numbers in places.items()
+            for (file, page_or_slide, part), numbers in shown.places.items()
         ],
         "gaps": list(saved.gaps),
         "answered_by": saved.answered_by,

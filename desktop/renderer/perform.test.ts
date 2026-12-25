@@ -98,10 +98,22 @@ test("map (review): the Map tab's course map request reaches the bridge and its 
 	assert.deepEqual(messages, [{ kind: "mapped", className: "Hydrology", ticket: 7, view: trouble("courseMap") }]);
 });
 
+test("file reader: even a failed read comes back with the ticket for the page that was requested", async () => {
+	const { seen, messages } = await perform({ call: "readPage", className: "Hydrology", fileId: "d-1c0a", page: 2, ticket: 7 });
+	assert.deepEqual(seen, [{ method: "readPage", args: ["Hydrology", "d-1c0a", 2] }]);
+	assert.deepEqual(messages, [{ kind: "paged", ticket: 7, view: trouble("readPage") }]);
+});
+
 test("map (review): a thumbnails request reaches the bridge with its file and pages, and its reply comes back as thumbed", async () => {
 	const { seen, messages } = await perform({ call: "thumbnails", className: "Hydrology", file: "groundwater-week-5.pptx", pages: [7, 8] });
 	assert.deepEqual(seen, [{ method: "thumbnails", args: ["Hydrology", "groundwater-week-5.pptx", [7, 8]] }]);
 	assert.deepEqual(messages, [{ kind: "thumbed", view: trouble("thumbnails") }]);
+});
+
+test("source reader: a failure returns with the class and passage that asked for it", async () => {
+	const { seen, messages } = await perform({ call: "openSource", className: "Hydrology", passageId: "p1" });
+	assert.deepEqual(seen, [{ method: "openSource", args: ["Hydrology", "p1"] }]);
+	assert.deepEqual(messages, [{ kind: "source", view: { ...trouble("openSource"), className: "Hydrology", passageId: "p1" } }]);
 });
 
 test("source reader: Next page and Open in Preview reach the bridge with the open passage and page, and each reply comes back for that passage", async () => {
@@ -231,6 +243,24 @@ test("a question that has no answer yet reaches the bridge with nothing coming b
 	performOne({ call: "keptQuestion" }, (message) => messages.push(message), { ...standIn([]), keptQuestion: () => Promise.resolve({ ...question, files: [] }) }, clipboard, immediate);
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(messages, [{ kind: "kept", question }]);
+});
+
+test("failures when saving, clearing or restoring a pending question reach the window without the file path", async () => {
+	const failed = () => Promise.reject(new Error("EIO: /private/folder/question.json"));
+	const tutor: TutorBridge = { ...standIn([]), keepQuestion: failed, keptQuestion: failed };
+	const messages: Message[] = [];
+	const send = (request: Request): void => {
+		performOne(request, (message) => messages.push(message), tutor, clipboard, immediate);
+	};
+	send({ call: "keepQuestion", question: { className: "Hydrology", conversation: null, question: "Why?", mode: "answer", files: [] } });
+	send({ call: "keepQuestion", question: null });
+	send({ call: "keptQuestion" });
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(messages, [
+		{ kind: "questionProblem", action: "save" },
+		{ kind: "questionProblem", action: "clear" },
+		{ kind: "questionProblem", action: "restore" },
+	]);
 });
 
 test("the sidebars' widths reach the bridge once one is let go, with nothing coming back", async () => {

@@ -1,11 +1,13 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import fs, { constants, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { KeptQuestion } from "./preload-bridge.ts";
 
 type Saved = KeptQuestion & { askedAt: string };
 
-type Chats = Pick<LibraryCalls, "listConversations" | "showConversation">;
+type Chats = Pick<LibraryCalls, "listClasses" | "listConversations" | "showConversation">;
 
 export interface Keeping {
 	keep: (question: KeptQuestion | null) => void;
@@ -39,11 +41,40 @@ function isSaved(value: unknown): value is Saved {
 }
 
 function savedIn(file: string): Record<string, Saved> {
+	let text: string;
 	try {
-		const found: unknown = JSON.parse(readFileSync(file, "utf8"));
-		return isRecord(found) ? Object.fromEntries(Object.entries(found).filter((entry): entry is [string, Saved] => isSaved(entry[1]))) : {};
-	} catch {
-		return {};
+		text = fs.readFileSync(file, { encoding: "utf8", flag: constants.O_RDONLY | constants.O_NOFOLLOW });
+	} catch (error) {
+		if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+			return {};
+		}
+		throw error;
+	}
+	let found: unknown;
+	try {
+		found = JSON.parse(text);
+	} catch (error) {
+		if (error instanceof SyntaxError) {
+			return {};
+		}
+		throw error;
+	}
+	return isRecord(found) ? Object.fromEntries(Object.entries(found).filter((entry): entry is [string, Saved] => isSaved(entry[1]))) : {};
+}
+
+function writePrivate(file: string, text: string): void {
+	const temporary = `${file}.${randomUUID()}.tmp`;
+	const handle = fs.openSync(temporary, "wx", 0o600);
+	try {
+		try {
+			fs.writeFileSync(handle, text, { flush: true });
+		} finally {
+			fs.closeSync(handle);
+		}
+		fs.renameSync(temporary, file);
+	} catch (error) {
+		rmSync(temporary, { force: true });
+		throw error;
 	}
 }
 
@@ -61,7 +92,7 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 			return;
 		}
 		mkdirSync(folder, { recursive: true });
-		writeFileSync(file, JSON.stringify(Object.fromEntries(all)), { mode: 0o600, flush: true });
+		writePrivate(file, JSON.stringify(Object.fromEntries(all)));
 	};
 	return {
 		keep,
@@ -71,6 +102,12 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 				return null;
 			}
 			const left = await withoutAnswer(chats, saved);
+			if (!isDeepStrictEqual(savedIn(file)[library], saved)) {
+				return null;
+			}
+			if (left === "unavailable") {
+				throw new Error("Fathom couldn’t check the saved practice problem.");
+			}
 			if (left === null) {
 				keep(null);
 			}
@@ -79,17 +116,32 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 	};
 }
 
-async function withoutAnswer(chats: Chats, saved: Saved): Promise<KeptQuestion | null> {
+async function withoutAnswer(chats: Chats, saved: Saved): Promise<KeptQuestion | null | "unavailable"> {
 	const { askedAt, ...question } = saved;
 	const wholeSecond = Math.floor(Date.parse(askedAt) / 1000) * 1000;
 	const isAnswer = (asked: string, at: string): boolean => asked === question.question && Date.parse(at) >= wholeSecond;
-	if (question.conversation === null) {
-		const listed = await chats.listConversations(question.className);
-		return listed.shown === "conversations" && listed.conversations.some((each) => isAnswer(each.firstQuestion, each.startedAt)) ? null : question;
+	const { className, conversation } = question;
+	if (conversation === null) {
+		const listed = await chats.listConversations(className);
+		return listed.shown === "conversations" && listed.className === className && listed.conversations.some((each) => isAnswer(each.firstQuestion, each.startedAt)) ? null : question;
 	}
-	const chat = await chats.showConversation(question.className, question.conversation);
+	let chat = await chats.showConversation(className, conversation);
 	if (chat.shown === "problem") {
-		return question.mode === "practice" ? null : { ...question, conversation: null, chatGone: true };
+		const listed = await chats.listConversations(className);
+		if (listed.shown === "conversations" && listed.className === className) {
+			if (!listed.conversations.some((each) => each.number === conversation)) {
+				return question.mode === "practice" ? null : { ...question, conversation: null, chatGone: true };
+			}
+			chat = await chats.showConversation(className, conversation);
+		} else if (listed.shown === "problem" && question.mode === "practice") {
+			const classes = await chats.listClasses();
+			if (classes.shown === "classes" && !classes.classes.some((each) => each.name === className)) {
+				return null;
+			}
+		}
 	}
-	return chat.shown === "conversation" && chat.replies.some((each) => isAnswer(each.question, each.askedAt)) ? null : question;
+	if (chat.shown !== "conversation" || chat.className !== className || chat.conversation !== conversation) {
+		return question.mode === "practice" ? "unavailable" : question;
+	}
+	return chat.replies.some((each) => isAnswer(each.question, each.askedAt)) ? null : question;
 }

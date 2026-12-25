@@ -170,3 +170,35 @@ function blocksIn(lines: Line[], inItem: boolean): Block[] {
 export function blocksOf(text: string): Block[] {
 	return blocksIn(linesOf(text), false);
 }
+
+export interface PageText {
+	before: string;
+	marked: string;
+	after: string;
+}
+
+interface SourceRow {
+	number: number;
+	pieces: { text: string; marked: boolean }[];
+}
+
+export function sourceRows(source: PageText): { rows: SourceRow[]; first: number; last: number } {
+	const rows: SourceRow[] = [{ number: 1, pieces: [] }];
+	let first = 0;
+	let last = 0;
+	for (const [text, marked] of [[source.before, false], [source.marked, true], [source.after, false]] as const) {
+		text.split("\n").forEach((part, at) => {
+			if (at > 0) {
+				rows.push({ number: rows.length + 1, pieces: [] });
+			}
+			if (part !== "") {
+				rows.at(-1)?.pieces.push({ text: part, marked });
+				if (marked) {
+					first ||= rows.length;
+					last = rows.length;
+				}
+			}
+		});
+	}
+	return { rows, first, last };
+}

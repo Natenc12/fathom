@@ -741,7 +741,7 @@ def test_page_pictures_and_preview_come_from_the_cited_file_when_two_share_its_n
     assert last["ok"] is True, last["error"]
 
 
-def test_a_moved_chats_page_pictures_and_preview_come_from_the_file_it_cites(
+def test_a_moved_chat_still_opens_its_source_without_crediting_a_same_named_file(
     helper: Callable[..., Reply], hydrology: Path, tmp_path: Path, opened: list[Opened]
 ):
     ask(hydrology, [("1-infiltration.pdf", 2)], "How does capacity decay?")
@@ -755,6 +755,11 @@ def test_a_moved_chats_page_pictures_and_preview_come_from_the_file_it_cites(
     own = write_pdf(tmp_path / "geology" / "1-infiltration.pdf", RUNOFF)
     assert helper("import", **{"class": "Geology"}, files=[str(own)])["ok"] is True
     shows_the_file(helper, opened, "Geology", cited, tmp_path / "1-infiltration.pdf")
+
+    with Library(hydrology) as library:
+        geology = next(each for each in library.list_classes() if each.name == "Geology")
+        assert library.pages_cited_once(geology.id) == set()
+        assert library.cited_pages(geology.id) == []
 
 
 def test_the_mac_opener_that_exits_with_a_failure_is_reported_so_the_reader_can_say_so(

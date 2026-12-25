@@ -149,6 +149,14 @@ function refused(reason: string): Promise<never> {
 	return Promise.reject(new Error(reason));
 }
 
+async function savedQuestion<T>(operation: () => T | Promise<T>): Promise<T> {
+	try {
+		return await operation();
+	} catch {
+		return refused("Fathom couldn’t access the saved question.");
+	}
+}
+
 function guarded(call: PageCall): PageCall {
 	return (event, ...args) => (fromOurPage(event) ? call(event, ...args) : refused(notOurPage));
 }
@@ -232,10 +240,11 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			if (question !== null && !isKeptQuestion(question)) {
 				return refused("Keeping a question needs its class, its chat or null, its words, its mode and its files, or null for none.");
 			}
-			questions.keep(question);
-			return Promise.resolve();
+			return savedQuestion(() => {
+				questions.keep(question);
+			});
 		},
-		[channels.keptQuestion]: () => questions.unanswered(library),
+		[channels.keptQuestion]: () => savedQuestion(() => questions.unanswered(library)),
 		[channels.checkAnswer]: (_event, className, conversation, reply, answer) =>
 			isText(className) && isConversation(conversation) && isConversation(reply) && isText(answer)
 				? library.checkAnswer(className, conversation, reply, answer)

@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn, TextIO, assert_never
 
-from gct.contracts import AskResult, ExampleAsked
+from gct.contracts import SPEAKER_NOTES, AskResult, ExampleAsked, Part
 from gct.grounder.answer import (
     _LABEL_RE,
     _MAX_LABEL_DIGITS,
@@ -746,20 +746,20 @@ def _print_exchange(saved: Exchange, out: TextIO) -> None:
     if saved.nothing_matched:
         print("\nNothing in your files for this class matched this question.", file=out)
         return
-    prose, places = _shown(saved)
-    if saved.example is not None:
-        prose = _example_text(saved)
+    shown = _shown(saved)
+    prose = _example_text(saved, shown) if saved.example is not None else shown.prose
     if prose:
         print(f"\n{prose}", file=out)
     if saved.unchecked_because:
         print("\nWhy it could not be checked:", file=out)
         for reason in saved.unchecked_because:
             print(f"  {reason}", file=out)
-    if places:
+    if shown.places:
         print("\nSources:", file=out)
-        for (file, page_or_slide), cited in places.items():
+        for (file, page_or_slide, part), cited in shown.places.items():
             listed = ", ".join(str(number) for number in cited)
-            print(f"  [{listed}] {file}, {_unit(file)} {page_or_slide}", file=out)
+            label = " · speaker notes" if part == SPEAKER_NOTES else ""
+            print(f"  [{listed}] {file}, {_unit(file)} {page_or_slide}{label}", file=out)
     if saved.gaps:
         print("\nNot covered by your files:", file=out)
         for gap in saved.gaps:
@@ -767,8 +767,15 @@ def _print_exchange(saved: Exchange, out: TextIO) -> None:
     print(f"\nAnswered by {saved.answered_by}.", file=out)
 
 
-def _example_text(saved: Exchange) -> str:
-    numbers = _numbers(saved.answer or "", {each.label: each for each in saved.citations})
+@dataclass(frozen=True)
+class _Shown:
+    prose: str
+    citations: list[tuple[int, SavedCitation]]
+    places: dict[tuple[str, int, Part | None], list[int]]
+
+
+def _example_text(saved: Exchange, shown: _Shown) -> str:
+    numbers = {each.label: number for number, each in shown.citations}
     problem, *steps, answer = [
         _printable(text, numbers)
         + "".join(f" [{numbers[label]}]" for label in labels if label in numbers)
@@ -778,15 +785,16 @@ def _example_text(saved: Exchange) -> str:
     return "\n\n".join([problem, *numbered, f"Answer: {answer}"])
 
 
-def _shown(saved: Exchange) -> tuple[str, dict[tuple[str, int], list[int]]]:
+def _shown(saved: Exchange) -> _Shown:
     prose = saved.answer or ""
     sources = {citation.label: citation for citation in saved.citations}
     numbers = _numbers(prose, sources)
-    places: dict[tuple[str, int], list[int]] = {}
-    for label, number in numbers.items():
-        citation = sources[label]
-        places.setdefault((citation.file, citation.page_or_slide), []).append(number)
-    return _printable(prose, numbers).strip() if prose else "", places
+    citations = [(number, sources[label]) for label, number in numbers.items()]
+    places: dict[tuple[str, int, Part | None], list[int]] = {}
+    for number, citation in citations:
+        key = citation.file, citation.page_or_slide, citation.part
+        places.setdefault(key, []).append(number)
+    return _Shown(_printable(prose, numbers).strip() if prose else "", citations, places)
 
 
 def _label(found: re.Match[str]) -> str | None:

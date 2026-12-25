@@ -11,6 +11,7 @@ every slide's stored text, notes included, cut into 250-word passages overlappin
 from __future__ import annotations
 
 import hashlib
+import io
 import itertools
 import json
 import shutil
@@ -409,6 +410,26 @@ def test_answers_saved_chats_and_the_source_say_slide_text_or_notes(imported: Pa
     assert slide["after"] == "\n\nSpeaker notes:\n" + AQUIFER_NOTES
 
 
+def test_review_keeps_the_slide_and_its_notes_distinct_through_grading(imported: Path):
+    request = helper_for(imported)
+    scope = {"class": "Hydrology", "file": DECK, "first_page": 4, "last_page": 4}
+    cards = request("review-start", **scope)["questions"]
+    assert isinstance(cards, list)
+    [slide] = cards
+    notes = request("review-more", **scope)["question"]
+    assert isinstance(notes, dict)
+    assert [(card["page_or_slide"], card["part"]) for card in (slide, notes)] == [
+        (4, "slide"),
+        (4, "notes"),
+    ]
+    assert slide["passage_id"] != notes["passage_id"]
+    for card in (slide, notes):
+        checked = request(
+            "review-check", **{"class": "Hydrology"}, question=card["id"], answer=None
+        )
+        assert (checked["part"], checked["passage_id"]) == (card["part"], card["passage_id"])
+
+
 @pytest.mark.parametrize("version", [9, 10])
 def test_an_older_library_upgrades_with_a_copy_and_keeps_its_chats_and_review_cards(
     imported: Path, version: int
@@ -447,6 +468,7 @@ def test_an_older_library_upgrades_with_a_copy_and_keeps_its_chats_and_review_ca
     assert str(opened["marked"]).split() == stored.split()[stride:]
     assert opened["after"] == ""
     assert (card.passage_id, card.due_on, card.streak) == (carded, DUE, STREAK)
+    assert card.part is None
     reviewed = request("source", **{"class": "Hydrology"}, passage=carded)
     assert str(reviewed["marked"]).split() == words(AQUIFERS) + ["Speaker", "notes:"] + (
         AQUIFER_NOTES.split()
@@ -712,3 +734,42 @@ def test_a_saved_answer_citing_a_slide_today_says_slide_text(imported: Path):
         [saved] = library.conversation(class_id, 1)
 
     assert [each.part for each in saved.citations] == ["slide", "notes"]
+
+
+def test_source_lists_separate_a_slides_notes_from_its_visible_text(imported: Path):
+    slide, notes = slide_passages(imported, 2)
+    with Library(imported) as library:
+        library.save_exchange(
+            hydrology(library),
+            Exchange(
+                asked_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+                question="What does the deck say about the aquifer?",
+                state=GrounderState.GROUNDED,
+                answer="From the notes [S2]. From the slide [S1]. The notes again [S2].",
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(
+                    SavedCitation("S1", DECK, 2, slide[0]),
+                    SavedCitation("S2", DECK, 2, notes[0]),
+                ),
+                answered_by=StandInGeneration.model_id,
+            ),
+            conversation=None,
+        )
+
+    out = io.StringIO()
+    args = ["--library", str(imported), "show", "Hydrology", "1"]
+    assert cli.main(args, generator=StandInGeneration, out=out) == 0
+    assert "From the notes [1]. From the slide [2]. The notes again [1]." in out.getvalue()
+    assert f"  [1] {DECK}, slide 2 · speaker notes\n  [2] {DECK}, slide 2\n" in out.getvalue()
+
+    [reply] = helper_for(imported)("show", **{"class": "Hydrology"}, number=1)["exchanges"]
+    assert [(source["numbers"], source["part"]) for source in reply["sources"]] == [
+        ([1], "notes"),
+        ([2], "slide"),
+    ]
+    assert [(source["number"], source["part"]) for source in reply["citations"]] == [
+        (1, "notes"),
+        (2, "slide"),
+    ]

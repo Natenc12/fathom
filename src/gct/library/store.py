@@ -94,6 +94,15 @@ _CHECKED_ANSWERS = {
     "grounded": GrounderState.GROUNDED.value,
     "partial": GrounderState.PARTIAL.value,
 }
+_CLASS_CITATIONS = (
+    "FROM citations JOIN messages ON messages.id = citations.message_id "
+    "JOIN conversations ON conversations.id = messages.conversation_id "
+    "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
+    "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
+    "WHERE conversations.class_id = :class "
+    "AND (passages.id IS NULL OR cited.class_id = :class) "
+    "AND messages.state IN (:grounded, :partial)"
+)
 
 
 @dataclass(frozen=True)
@@ -123,6 +132,15 @@ class Document:
     filename: str
     sha256: str
     page_count: int
+
+
+@dataclass(frozen=True)
+class DocumentCover:
+    id: str
+    filename: str
+    page_count: int
+    first_page: str
+    added_at: datetime | None
 
 
 @dataclass(frozen=True)
@@ -237,6 +255,8 @@ class ReviewQuestion:
     source: str
     due_on: date
     streak: int
+    part: Part | None = None
+    document_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -587,6 +607,8 @@ def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
     )
 
 
+_FILE_ORDER = "documents.filename COLLATE NOCASE, documents.filename, documents.sha256"
+
 _ASKABLE = (
     "FROM passages JOIN documents ON documents.id = passages.document_id "
     "WHERE documents.class_id = ? AND length(passages.search_text) >= 80 "
@@ -927,12 +949,39 @@ class Library:
                 "documents.page_count "
                 "FROM classes LEFT JOIN documents ON documents.class_id = classes.id "
                 "WHERE classes.id = ? "
-                "ORDER BY documents.filename COLLATE NOCASE, documents.filename, documents.sha256",
+                f"ORDER BY {_FILE_ORDER}",
                 (class_id,),
             ).fetchall()
         if not rows:
             raise UnknownClassError("That class is not in this library; refresh the list.")
         return [Document(*row) for row in rows if row[0] is not None]
+
+    def document_covers(self) -> dict[str, list[DocumentCover]]:
+        covers: dict[str, list[DocumentCover]] = {}
+        with self._reading("The documents could not be listed"):
+            rows = self._connection.execute(
+                "SELECT documents.class_id, documents.id, documents.filename, "
+                "documents.page_count, pages.text, document_added.added_at "
+                "FROM documents LEFT JOIN pages ON pages.document_id = documents.id "
+                "AND pages.page_or_slide = 1 "
+                "LEFT JOIN document_added ON document_added.document_id = documents.id "
+                f"ORDER BY documents.class_id, {_FILE_ORDER}"
+            )
+            for class_id, document_id, filename, count, text, added in rows:
+                if text is None:
+                    raise UnknownDocumentError(
+                        "That document is not in this class; refresh the list."
+                    )
+                covers.setdefault(class_id, []).append(
+                    DocumentCover(
+                        document_id,
+                        filename,
+                        count,
+                        text,
+                        datetime.fromisoformat(added) if added is not None else None,
+                    )
+                )
+        return covers
 
     def document_added(self, class_id: str) -> dict[str, datetime]:
         with self._reading("The dates the documents were added could not be read"):
@@ -962,13 +1011,7 @@ class Library:
             rows = self._connection.execute(
                 "SELECT DISTINCT coalesce(cited.filename, citations.file), "
                 "citations.page_or_slide "
-                "FROM citations JOIN messages ON messages.id = citations.message_id "
-                "JOIN conversations ON conversations.id = messages.conversation_id "
-                "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
-                "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
-                "AND cited.class_id = :class "
-                "WHERE conversations.class_id = :class "
-                "AND messages.state IN (:grounded, :partial) AND EXISTS ("
+                f"{_CLASS_CITATIONS} AND EXISTS ("
                 "SELECT 1 FROM documents WHERE documents.class_id = :class "
                 "AND documents.filename = coalesce(cited.filename, citations.file) "
                 "AND documents.page_count >= citations.page_or_slide)",
@@ -1061,13 +1104,7 @@ class Library:
             rows = self._connection.execute(
                 "SELECT DISTINCT coalesce(cited.filename, citations.file), "
                 "citations.page_or_slide, messages.id "
-                "FROM citations JOIN messages ON messages.id = citations.message_id "
-                "JOIN conversations ON conversations.id = messages.conversation_id "
-                "LEFT JOIN passages ON passages.stable_id = citations.passage_id "
-                "LEFT JOIN documents AS cited ON cited.id = passages.document_id "
-                "AND cited.class_id = :class "
-                "WHERE conversations.class_id = :class "
-                "AND messages.state IN (:grounded, :partial) "
+                f"{_CLASS_CITATIONS} "
                 "ORDER BY messages.id, 1, citations.page_or_slide",
                 {"class": class_id, **_CHECKED_ANSWERS},
             ).fetchall()
@@ -1670,7 +1707,8 @@ class Library:
             "SELECT review_questions.id, review_questions.class_id, passages.stable_id, "
             "documents.filename, passages.page_or_slide, review_questions.question, "
             "review_questions.reference, review_questions.written_by, review_questions.source, "
-            "review_questions.due_on, review_questions.streak FROM review_questions "
+            "review_questions.due_on, review_questions.streak, "
+            f"{schema.IS_NOTES}, {schema.IS_EARLIER}, documents.id FROM review_questions "
             "JOIN passages ON passages.id = review_questions.passage_id "
             "JOIN documents ON documents.id = passages.document_id "
             "AND documents.class_id = review_questions.class_id "
@@ -1690,6 +1728,8 @@ class Library:
                 source=row[8],
                 due_on=date.fromisoformat(row[9]),
                 streak=row[10],
+                part=passage_part(row[3], notes=bool(row[11]), earlier=bool(row[12])),
+                document_id=row[13],
             )
             for row in rows
         ]
@@ -1818,16 +1858,28 @@ class Library:
 
     def check(self) -> list[str]:
         problems: list[str] = []
-        try:
-            for (found,) in self._connection.execute("PRAGMA integrity_check"):
-                if found != "ok":
-                    problems.append(f"SQLite integrity check: {found}")
-            for table, _, parent, _ in self._connection.execute("PRAGMA foreign_key_check"):
+        stopped: str | None = None
+
+        def rows(statement: str) -> Iterator[tuple[object, ...]]:
+            nonlocal stopped
+            try:
+                yield from self._connection.execute(statement)
+            except sqlite3.OperationalError as exc:
+                raise LibraryError(f"The check could not run: {_cause(exc)}.") from exc
+            except sqlite3.DatabaseError as exc:
+                if not _is_damaged(exc):
+                    raise
+                stopped = f"The check stopped early: {_cause(exc)}."
+
+        for (found,) in rows("PRAGMA integrity_check"):
+            if found != "ok":
+                problems.append(f"SQLite integrity check: {found}")
+        checks = ["PRAGMA foreign_key_check"]
+        if problems or stopped:
+            checks = [f"PRAGMA foreign_key_check('{name}')" for name in _OWNED_TABLES]
+        for statement in checks:
+            for table, _, parent, _ in rows(statement):
                 problems.append(f"A row in {table} points at a {parent} row that does not exist.")
-        except sqlite3.OperationalError as exc:
-            raise LibraryError(f"The check could not run: {_cause(exc)}.") from exc
-        except sqlite3.DatabaseError as exc:
-            if not _is_damaged(exc):
-                raise
-            problems.append(f"The check stopped early: {_cause(exc)}.")
+        if stopped:
+            problems.append(stopped)
         return problems

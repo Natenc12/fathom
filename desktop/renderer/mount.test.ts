@@ -849,6 +849,32 @@ test("voice input: a word corrected after stopping stays corrected when the help
 	assert.deepEqual(sent, ["startListening"]);
 });
 
+for (const phase of ["starting", "listening"]) {
+	test(`voice input: Tab moves on without taking a hidden suggestion or ending dictation while ${phase}`, () => {
+		const { dispatch, root, sent } = started();
+		dispatch({ kind: "listen" });
+		if (phase === "listening") {
+			dispatch({ kind: "heard", heard: { heard: "listening" } });
+		}
+		assert.equal(root.querySelector(".ghost"), null);
+		const box = questionField(root);
+		assert.ok(box);
+		assert.equal(focused(root), box);
+		sent.length = 0;
+		let prevented = false;
+		box.fire("keydown", { key: "Tab", preventDefault: () => (prevented = true) });
+		assert.equal(prevented, false);
+		assert.equal(box.value, "");
+		assert.deepEqual(sent, []);
+
+		if (phase === "starting") {
+			dispatch({ kind: "heard", heard: { heard: "listening" } });
+		}
+		dispatch(heardFinal("What is base flow?"));
+		assert.equal(questionBox(root), "What is base flow?");
+	});
+}
+
 test("voice input: typing while the microphone is starting or on stops it once, and nothing heard after that replaces what was typed", () => {
 	for (const on of [false, true]) {
 		const { dispatch, root, sent } = started();
@@ -1005,6 +1031,26 @@ test("quit while Claude answers: a question is kept before it is sent, once, and
 	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", null]);
 	open.dispatch({ kind: "tab", tab: "files" });
 	assert.deepEqual(keptCalls(open.sent), ["What is base flow?", null]);
+});
+
+test("practice recovery clears the saved question only after its chat opens and leaves a newer question alone", () => {
+	const question = { className: given.hydrology, conversation: 1, question: "Sediment", mode: "practice" as const, files: [] };
+	for (const newer of [false, true]) {
+		const { dispatch, sent, root } = started();
+		dispatch({ kind: "home" });
+		dispatch({ kind: "kept", question });
+		const opening = sent.find((each) => each.call === "showConversation");
+		assert.ok(opening);
+		assert.deepEqual(keptCalls(sent), ["Sediment"]);
+		assert.equal(questionField(root)?.value, "");
+		if (newer) {
+			dispatch({ kind: "pick", className: given.cellBiology });
+			typeQuestion(root, "Why do cells divide?").fire("keydown", { key: "Enter" });
+		}
+		dispatch({ kind: "shown", className: given.hydrology, ticket: opening.ticket, view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.solvedExample] } });
+		dispatch({ kind: "closing" });
+		assert.deepEqual(keptCalls(sent), ["Sediment", newer ? "Why do cells divide?" : null]);
+	}
 });
 
 test("quit while Claude answered: the question that came back is in the box with the cursor after it, Enter sends it, and emptying the box lets it go", () => {
@@ -1466,7 +1512,7 @@ test("quiz answer box (goal): the next question, one still being written when Ne
 
 	const held = quizAsking([baseFlowQuestion]);
 	typeAnswer(held.root, "groundwater");
-	held.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, topic: { id: "0-1", title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 } } } });
+	held.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, topic: { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 } } } });
 	held.dispatch({ kind: "review", message: { kind: "started", ticket: ticketOf(held.sent, "startReview"), view: { shown: "started", className: given.hydrology, cards: [quickFlowQuestion], total: 1, trouble: null } } });
 	assert.equal(held.root.querySelector("h3")?.textContent, quickFlowQuestion.question);
 	assert.equal(answerBox(held.root)?.value, "");

@@ -59,12 +59,13 @@ closed on.
   the first width.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
-  window's position in the app's own data folder, not in the library: only the window needs it, and
-  the library needs no new version for it. It is written through to the disk before the question is
-  sent, so a crash or a power cut keeps it. Only the person's own account can read it, each library has
-  its own entry, and the file is removed when nothing waits. The helper can still save an answer in the
-  three seconds after the window closes. So before a question is handed back, the bridge looks in its
-  chat, or among the class's chats if it was a new one, and drops it if it was answered since.
+  window's position in the app's own data folder. Each library has its own entry. Fathom writes
+  a private file in the same folder and flushes it before replacing the previous file in one
+  rename. A failed write leaves the previous questions intact. When no question remains, Fathom
+  removes the file. A failure to save, clear or read a question shows a notice in the window.
+  The helper can still save an answer in the three seconds after the window closes. At startup
+  Fathom checks the chat, or the class's chats for a new question, for an answer saved since.
+  If the question changed during this check, Fathom leaves the new entry alone.
   (`desktop/kept-question.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.

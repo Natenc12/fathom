@@ -263,11 +263,13 @@ export type ReviewOverviewView = { shown: "overview"; classes: ReviewClass[] } |
 
 export interface ReviewCard {
 	id: number;
+	documentId?: string;
 	question: string;
 	file: string;
 	unit: Unit;
 	pageOrSlide: number;
 	passageId: string;
+	part?: Part;
 }
 
 export interface ReviewScope {
@@ -297,6 +299,7 @@ export type ReviewResultView =
 			unit: Unit;
 			pageOrSlide: number;
 			passageId: string;
+			part?: Part;
 			days: number;
 	  }
 	| Trouble;

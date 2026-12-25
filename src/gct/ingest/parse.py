@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import io
 import tempfile
 import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import BinaryIO
 
 import pypdf.errors
 from pptx import Presentation
@@ -21,6 +23,7 @@ _PDF_STREAM_MAX_BYTES = 16 * 1024 * 1024
 _PDF_STREAM_LIMITS = (
     "maximum_declared_stream_length",
     "array_based_stream_maximum_output_length",
+    "ascii85_maximum_output_length",
     "brotli_maximum_output_length",
     "lzw_maximum_output_length",
     "run_length_maximum_output_length",
@@ -58,10 +61,26 @@ def is_slide_deck(filename: str) -> bool:
     return Path(filename).suffix.lower() == ".pptx"
 
 
-def parse_file(path: str | Path, *, read: Read | None = None) -> list[ParsedUnit]:
-    path = Path(path)
+@dataclass(frozen=True)
+class FileSnapshot:
+    name: str
+    data: bytes = field(repr=False)
+
+
+type _Source = Path | FileSnapshot
+
+
+def _open(path: _Source) -> BinaryIO:
+    if isinstance(path, FileSnapshot):
+        return io.BufferedReader(io.BytesIO(path.data))
+    return path.open("rb")
+
+
+def parse_file(path: str | _Source, *, read: Read | None = None) -> list[ParsedUnit]:
+    if not isinstance(path, FileSnapshot):
+        path = Path(path)
     read = read or _unread
-    suffix = path.suffix.lower()
+    suffix = Path(path.name).suffix.lower()
     if suffix == ".pdf":
         units = _parse_pdf(path, read)
     elif is_slide_deck(path.name):
@@ -91,14 +110,14 @@ def _storable(units: list[ParsedUnit]) -> list[ParsedUnit]:
     return cleaned
 
 
-def _parse_pdf(path: Path, read: Read) -> list[ParsedUnit]:
+def _parse_pdf(path: _Source, read: Read) -> list[ParsedUnit]:
     current = get_configuration()
     limits = {
         name: min(getattr(current, name), _PDF_STREAM_MAX_BYTES) for name in _PDF_STREAM_LIMITS
     }
     try:
-        with apply_configuration(**limits):
-            return _read_pdf(path, read)
+        with apply_configuration(**limits), _open(path) as source:
+            return _read_pdf(path, source, read)
     except pypdf.errors.LimitReachedError as exc:
         raise ParseError(
             "too_long", f"{path.name} expands past the parser's limits: {exc}"
@@ -112,12 +131,16 @@ def _opens_without_password(reader: PdfReader) -> bool:
         return False
 
 
-def _read_pdf(path: Path, read: Read) -> list[ParsedUnit]:
+def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     try:
-        reader = PdfReader(path)
-        if reader.is_encrypted and not _opens_without_password(reader):
-            raise ParseError("protected", f"{path.name} is password-protected")
-        total = len(reader.pages)
+        size = source.seek(0, io.SEEK_END)
+        source.seek(0)
+        repair_limit = max(get_configuration().maximum_declared_stream_length, size)
+        with apply_configuration(maximum_declared_stream_length=repair_limit):
+            reader = PdfReader(source)
+            if reader.is_encrypted and not _opens_without_password(reader):
+                raise ParseError("protected", f"{path.name} is password-protected")
+            total = len(reader.pages)
     except (
         ParseError,
         pypdf.errors.LimitReachedError,
@@ -206,7 +229,7 @@ def _slide_notes(slide) -> str:
     return notes_text_frame.text
 
 
-def _load_slides(path: Path) -> list:
+def _load_slides(path: _Source) -> list:
     with tempfile.TemporaryFile() as clean:
         _copy_counted_parts(path, clean)
         clean.seek(0)
@@ -217,7 +240,7 @@ def _load_slides(path: Path) -> list:
 
 
 @contextmanager
-def _malformed_archive_is_unparseable(path: Path) -> Iterator[None]:
+def _malformed_archive_is_unparseable(path: _Source) -> Iterator[None]:
     try:
         yield
     except ParseError, MemoryError:
@@ -226,8 +249,8 @@ def _malformed_archive_is_unparseable(path: Path) -> Iterator[None]:
         raise ParseError("unparseable", f"could not read PPTX {path.name}: {exc}") from exc
 
 
-def _copy_counted_parts(path: Path, clean) -> None:
-    with open(path, "rb") as source:
+def _copy_counted_parts(path: _Source, clean) -> None:
+    with _open(path) as source:
         if source.read(len(_OLE_SIGNATURE)) == _OLE_SIGNATURE:
             raise ParseError("protected", f"{path.name} is password-protected")
         source.seek(0)
@@ -259,7 +282,7 @@ def _copy_counted_parts(path: Path, clean) -> None:
                         out.write(chunk)
 
 
-def _check_pptx_parts(path: Path, parts: list[zipfile.ZipInfo]) -> None:
+def _check_pptx_parts(path: _Source, parts: list[zipfile.ZipInfo]) -> None:
     if any(part.flag_bits & 0x1 for part in parts):
         raise ParseError("protected", f"{path.name} is password-protected")
     if len(parts) > _PPTX_MAX_PARTS:
@@ -272,7 +295,7 @@ def _check_pptx_parts(path: Path, parts: list[zipfile.ZipInfo]) -> None:
         raise ParseError("unparseable", f"{path.name} uses an unsupported compression method")
 
 
-def _check_declared_sizes(path: Path, parts: list[zipfile.ZipInfo]) -> None:
+def _check_declared_sizes(path: _Source, parts: list[zipfile.ZipInfo]) -> None:
     if (
         any(part.file_size > _PPTX_MAX_PART_BYTES for part in parts)
         or sum(part.file_size for part in parts) > _PPTX_MAX_TOTAL_BYTES
@@ -369,7 +392,7 @@ def _smartart_lines(shape) -> list[str]:
     return lines
 
 
-def _parse_pptx(path: Path, read: Read) -> list[ParsedUnit]:
+def _parse_pptx(path: _Source, read: Read) -> list[ParsedUnit]:
     slides = _load_slides(path)
 
     units: list[ParsedUnit] = []

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
+from gct.grounder.answer import GrounderState
 from gct.library.store import Exchange, MadeUp
 from gct.providers.base import Message
 
@@ -61,6 +62,8 @@ def messages(earlier: Sequence[Exchange], follow_up: str) -> list[Message]:
 
 
 def _answer(saved: Exchange) -> str:
+    if saved.state is GrounderState.INTEGRITY_FLAGGED:
+        return "(The previous reply could not be verified.)"
     parts = [text for text, _ in saved.example_parts()]
     if not parts:
         return saved.answer or ""

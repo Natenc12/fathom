@@ -980,11 +980,11 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 	});
 
 	const more = calls.moreReview("Hydrology", null);
-	helper.answer(2, true, { class: "Hydrology", question: card, trouble: null });
+	helper.answer(2, true, { class: "Hydrology", question: { ...card, document_id: "d-notes" }, trouble: null });
 	assert.deepEqual(await more, {
 		shown: "more",
 		className: "Hydrology",
-		card: { id: 3, question: card.question, file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2, passageId: baseFlowPassage },
+		card: { id: 3, question: card.question, documentId: "d-notes", file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2, passageId: baseFlowPassage },
 		trouble: null,
 	});
 	const none = calls.moreReview("Hydrology", null);
@@ -1027,6 +1027,23 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 	const broken = calls.checkReview("Hydrology", 3, null);
 	helper.answer(7, true, { class: "Hydrology", question: 3, outcome: "maybe", quote: "Base flow is the slow part.", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, passage_id: baseFlowPassage, days: 1 });
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
+});
+
+test("Review keeps the speaker notes label on the question and its result", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const source = { file: "groundwater.pptx", unit: "slide", page_or_slide: 4, passage_id: "p-notes", part: "notes" };
+	const more = calls.moreReview("Hydrology", null);
+	helper.answer(0, true, { class: "Hydrology", question: { id: 3, question: "Which well?", ...source }, trouble: null });
+	const next = await more;
+	assert.equal(next.shown, "more");
+	assert.equal(next.card?.part, "notes");
+
+	const check = calls.checkReview("Hydrology", 3, null);
+	helper.answer(1, true, { class: "Hydrology", question: 3, outcome: "missed", quote: "The Edrin well.", ...source, days: 1 });
+	const graded = await check;
+	assert.equal(graded.shown, "result");
+	assert.equal(graded.part, "notes");
 });
 
 test("an opened source comes back split around its passage; a missing one keeps the helper's words and a malformed one gets the unfinished wording", async () => {
@@ -1280,6 +1297,26 @@ test("any other reply that breaks the contract becomes a problem in the unfinish
 		assert.deepEqual(view, { shown: "problem", message: unfinished });
 	}
 });
+
+for (const action of ["save", "clear", "restore"] as const) {
+	test(`a failed question ${action} rejects the page call without passing on private storage details`, async () => {
+		const page: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
+		const unused = { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (): LookView => ({ choice: "dark", shown: "dark" }), ...noFrame };
+		const waiting = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] };
+		const failure = new Error(`EIO at /Users/student/question.json while saving ${waiting.question}`);
+		const questions: Keeping = {
+			keep: () => {
+				throw failure;
+			},
+			unanswered: () => Promise.reject(failure),
+		};
+		const calls = pageCalls(new LibraryCalls(new StandInHelper()), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions);
+		const call = calls[action === "restore" ? channels.keptQuestion : channels.keepQuestion];
+		assert.ok(call);
+		const result = action === "restore" ? call(page) : call(page, action === "clear" ? null : waiting);
+		await assert.rejects(result, { message: "Fathom couldn’t access the saved question." });
+	});
+}
 
 test("every page call is refused from any other page or with malformed arguments, and import progress goes back to the calling page with its batch", async () => {
 	const helper = new StandInHelper({ stopped: stoppedWorking });

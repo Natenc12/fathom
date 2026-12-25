@@ -152,8 +152,13 @@ it needs and draws what comes back.
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. The window asks one question at a time, so
-  at most one waits. A Guide me question starts again from the first step. A
-  practice problem has no words to put in the box, so its line says which button to press, once.
+  at most one waits. A Guide me question starts again from the first step.
+- **A practice reminder stays with its chat.** A practice problem has no words to put in the
+  box. The reminder says which button to press. If the chat fails to open at startup, Fathom
+  checks the list of chats and retries once if it finds the chat there. A temporary read failure
+  leaves the reminder for the next start. It follows a moved chat and survives Undo. It clears
+  when the chat opens on Ask, the person chooses a different chat in that class or the library
+  confirms that the original is gone.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **The chat runs behind the message box.** The box lies over the end of the chat, which can be read
   right up to the box's top edge and stops before its lower corners, so no words show below it.
@@ -299,7 +304,8 @@ it needs and draws what comes back.
 - `desktop/renderer/frame.ts`: the sidebars' first widths and their limits.
 - `desktop/renderer/perform.ts`: the calls the screen makes (ask, guide, voice).
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
-- `desktop/renderer/prose.ts`: splits the text of an answer into paragraphs, code and lists.
+- `desktop/renderer/prose.ts` splits answers into paragraphs, code and lists. It also divides
+  plain page text into the numbered lines the file and source readers share, keeping citation marks.
 - `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions.
 - `desktop/renderer/palette.ts`: the command palette's search ranking, which orders its entries by
@@ -312,8 +318,10 @@ it needs and draws what comes back.
   `desktop/renderer/palette.test.ts`, `desktop/renderer/perform.test.ts`,
   `desktop/renderer/prose.test.ts`, `desktop/renderer/review.test.ts`,
   `desktop/renderer/suggest.test.ts`, `desktop/renderer/workspace.test.ts`.
-- Browser checks: `checks/window-redraw.test.ts` drives the window in Google Chrome, hidden, with
-  a stand-in bridge (`checks/window-browser/`). Each Chrome is tied to the test process that
+- `checks/window-redraw.test.ts` checks interactions and updates. `checks/window-layout.test.ts`
+  checks layout and appearance. Node can run the two files in parallel. Both use the actions
+  and stand-in bridge in `checks/window-browser/`. Each window starts a separate hidden Chrome
+  with its own temporary profile. Each Chrome is tied to the test process that
   started it and quits when that process ends, even when it is killed. A small helper started
   beside each window (`checks/window-browser/profile-remover.ts`) removes that Chrome's profile
   folder from the temp folder once the test process is gone and Chrome has quit, so a run killed

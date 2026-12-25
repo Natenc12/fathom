@@ -27,6 +27,11 @@ Two study aids built from one class's files.
 
 ## Key decisions and why
 
+- **A question follows its file through a rename.** The helper sends the document ID with
+  each question. Review uses that ID to update the source label while keeping the typed answer
+  and topic page range. A question that arrives late follows the same changes. A deleted file
+  cannot supply another question. Older helpers supply only a name, which can be ambiguous in
+  libraries with duplicate names. The initial map request still uses a filename and page range.
 - **Fixed review gaps.** A question comes back after 3, 7, 14, 30 and 60 days. The gap after a
   right answer moves one step along; a miss brings the question back the next day, and the gaps start
   again from the first step. The daily goal is six questions, about five minutes in total.
@@ -55,6 +60,8 @@ Two study aids built from one class's files.
 - **Only checked answers count as progress.** The map's pages cited and answers per topic, and the
   class list's pages cited, read citations only from fully or partly answered replies. An answer
   whose sources could not be checked keeps its citations in the library, but its pages do not count.
+  When you move a chat, a citation that still points to a passage in the original class gives
+  no credit to a file with the same name in the new class.
 - **Review is scoped to one class.** Its passages and questions never come from another class.
   A chat moved from another class still opens its own sources, but their pages cannot be added to
   this class's review.

@@ -207,6 +207,33 @@ def test_pages_that_gave_no_question_are_left_out_of_the_size(
     assert started["total"] == after
 
 
+def test_new_and_due_questions_identify_the_document_even_after_a_rename(
+    start_helper, hydrology_path
+):
+    geology_pages(hydrology_path, 1)
+    request = start_helper()
+    with Library(hydrology_path) as library:
+        [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
+        [document] = library.list_documents(geology)
+        text = (
+            "Sandstone forms from grains of sand that collect along a shoreline. "
+            "Over time the grains are pressed together and minerals bind them into rock."
+        )
+        page = ParsedUnit(file=document.filename, page_or_slide=1, text=text)
+        twin = library.save_document(geology, document.filename, b"sandstone", 1, [page]).document
+    [first] = result(request("review-start", **GEOLOGY))["questions"]
+    second = result(request("review-more", **GEOLOGY))["question"]
+    assert {first["document_id"], second["document_id"]} == {document.id, twin.id}
+
+    with Library(hydrology_path) as library:
+        library.rename_document(geology, document.id, "Samples.pdf")
+    due = result(start_helper(SignedOut)("review-start", **GEOLOGY))["questions"]
+    assert {card["document_id"]: card["file"] for card in due} == {
+        document.id: "Samples.pdf",
+        twin.id: twin.filename,
+    }
+
+
 def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_helper, clock):
     request = start_helper()
 
@@ -230,6 +257,7 @@ def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_he
     assert missed["quote"].startswith(("Lecture 7: ", "HYD 210 Syllabus: "))  # type: ignore[attr-defined]
     assert (missed["file"], missed["page_or_slide"]) == (first["file"], first["page_or_slide"])
     assert missed["passage_id"] == first["passage_id"]
+    assert first["part"] is None and missed["part"] is None
     found = overview(request, "Hydrology")
     assert (found["due"], found["next"]) == (4, {"label": "tomorrow", "count": 2})
 

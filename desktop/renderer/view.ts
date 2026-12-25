@@ -3,8 +3,8 @@ import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, reme
 import type { QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicNamed, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, classNumber, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
-import { blocksOf } from "./prose.ts";
-import type { Block } from "./prose.ts";
+import { blocksOf, sourceRows } from "./prose.ts";
+import type { Block, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { dropTarget, openBeside, plural, shutting, sidebarShown } from "./workspace.ts";
@@ -784,7 +784,8 @@ function addingFirst(now: Workspace, className: string): boolean {
 function composer(now: Workspace, className: string): Node {
 	const trying = now.guides[className]?.step !== undefined;
 	const empty = noFiles(now, className);
-	const hints = trying || empty || now.mode === "guide" ? [] : hintsFor(now, className);
+	const listening = listeningNow(now);
+	const hints = listening || trying || empty || now.mode === "guide" ? [] : hintsFor(now, className);
 	const suggestion = hints.length === 0 ? undefined : hints[now.hint % hints.length];
 	const blocked = cannotAsk(now, className);
 	const field = withBehaviour(
@@ -794,7 +795,7 @@ function composer(now: Workspace, className: string): Node {
 				name: "question",
 				rows: "1",
 				...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
-				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${className}` : listeningNow(now) ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${className}`),
+				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${className}` : listening ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${className}`),
 				"aria-label": "Your question",
 				"data-grow": "true",
 				...(empty ? { disabled: "" } : {}),
@@ -875,7 +876,6 @@ function composer(now: Workspace, className: string): Node {
 			),
 	);
 	const voice = now.voice;
-	const listening = listeningNow(now);
 	const mic = press(
 		"Ask by voice",
 		{ kind: "listen" },
@@ -901,7 +901,7 @@ function composer(now: Workspace, className: string): Node {
 		h(
 			"form",
 			{ class: "composer" },
-			h("div", { class: "box" }, aims, keyed("field", h("div", { class: "field" }, field, listening && hearing, !listening && suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")))), heard, keyed("box-row", h("div", { class: "box-row" }, h("div", { class: "lead" }, plus, mode), h("div", { class: "actions" }, mic, send)))),
+			h("div", { class: "box" }, aims, keyed("field", h("div", { class: "field" }, field, listening && hearing, suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")))), heard, keyed("box-row", h("div", { class: "box-row" }, h("div", { class: "lead" }, plus, mode), h("div", { class: "actions" }, mic, send)))),
 		),
 		{ keys: listening ? { Escape: { message: { kind: "unlisten" } } } : adding !== undefined ? { Escape: { message: { kind: "adding", open: undefined } } } : now.modes ? { Escape: { message: { kind: "modes", open: false } } } : {}, submit: (fields) => ({ kind: "send", question: fields["question"] ?? "" }) },
 	);
@@ -1561,7 +1561,10 @@ function questionCard(session: ReviewSession): Node | false {
 	}
 	const { graded, phase } = session;
 	const graded_ = (phase === "graded" || phase === "writing") && graded !== undefined;
-	const citation = { number: 0, passageId: card.passageId, file: card.file, unit: card.unit, pageOrSlide: card.pageOrSlide };
+	const { passageId, file, unit, pageOrSlide, part } = graded_ ? graded : card;
+	const citation: Citation = { number: 0, passageId, file, unit, pageOrSlide, ...(part === undefined ? {} : { part }) };
+	const place = where(citation);
+	const label = `${file}, ${place}`;
 	const last = session.at + 1 >= session.total;
 	const field = withBehaviour(
 		h(
@@ -1584,7 +1587,13 @@ function questionCard(session: ReviewSession): Node | false {
 				{ class: `feedback ${graded.outcome === "remembered" ? "ok" : "no"}`, role: "status", "data-enter": `feedback-${String(session.ticket)}-${String(card.id)}` },
 				h("b", {}, graded.outcome === "remembered" ? icon("check", 14) : false, graded.outcome === "remembered" ? `Remembered · back ${dayWords(graded.days)}` : `Not yet · back ${dayWords(graded.days)}`),
 				h("p", { class: "quote-line" }, "Your notes say: ", h("q", { class: "quote" }, graded.quote)),
-				press(`${graded.file}, ${graded.unit} ${String(graded.pageOrSlide)}`, { kind: "showPage", citation }, { class: "source-card", "aria-label": `Show ${graded.file}, ${graded.unit} ${String(graded.pageOrSlide)}` }, h("span", { class: `cover-thumb ${graded.unit === "slide" ? "slides" : ""}`.trim() }, icon("page", 12)), h("span", { class: "label" }, h("b", {}, graded.file), h("span", { class: "place" }, ` · ${graded.unit} ${String(graded.pageOrSlide)}`))),
+				press(
+					label,
+					{ kind: "showPage", citation },
+					{ class: "source-card", "aria-label": `Show ${label}` },
+					h("span", { class: `cover-thumb ${unit === "slide" ? "slides" : ""}`.trim() }, icon("page", 12)),
+					h("span", { class: "label" }, h("b", {}, file), h("span", { class: "place" }, ` · ${place}`)),
+				),
 			)
 		: false;
 	const actions = phase === "writing"
@@ -1599,14 +1608,14 @@ function questionCard(session: ReviewSession): Node | false {
 				"div",
 				{ class: "q-actions" },
 				h("button", { type: "submit", class: "big-button", ...(phase === "checking" ? { disabled: "" } : {}) }, phase === "checking" ? "Checking…" : "Check", phase === "checking" ? false : h("kbd", {}, "⌘↵")),
-				press("Show the page", { kind: "showPage", citation }, { class: "quiet-button" }),
+				press("Show the page", { kind: "showPage", citation }, { class: "quiet-button", "aria-label": `Show the page, ${label}` }),
 				press("I don\u2019t know", { kind: "review", message: { kind: "answer", answer: null } }, { class: "link-button", ...(phase === "checking" ? { disabled: "" } : {}) }),
 			);
 	return withBehaviour(
 		h(
 			"form",
 			{ class: "q-card", "data-enter": `card-${String(session.ticket)}-${String(card.id)}` },
-			h("p", { class: "q-source" }, icon("page", 13), h("span", {}, `From ${card.file}, ${card.unit} ${String(card.pageOrSlide)}`)),
+			h("p", { class: "q-source" }, icon("page", 13), h("span", {}, `From ${label}`)),
 			h("h3", {}, card.question),
 			field,
 			session.message !== undefined && status("trouble", session.message),
@@ -1796,25 +1805,20 @@ function homeScreen(now: Workspace): Node {
 	);
 }
 
-function sourceRows(source: { before: string; marked: string; after: string }): { number: number; pieces: { text: string; marked: boolean }[] }[] {
-	const rows: { number: number; pieces: { text: string; marked: boolean }[] }[] = [{ number: 1, pieces: [] }];
-	for (const [text, marked] of [[source.before, false], [source.marked, true], [source.after, false]] as const) {
-		text.split("\n").forEach((part, at) => {
-			if (at > 0) {
-				rows.push({ number: rows.length + 1, pieces: [] });
-			}
-			if (part !== "") {
-				rows.at(-1)?.pieces.push({ text: part, marked });
-			}
-		});
-	}
-	return rows;
-}
-
-function markedLines(source: { before: string; marked: string; after: string }): { rows: ReturnType<typeof sourceRows>; first: number; last: number } {
-	const rows = sourceRows(source);
-	const marked = rows.filter((row) => row.pieces.some((piece) => piece.marked)).map((row) => row.number);
-	return { rows, first: Math.min(...marked), last: Math.max(...marked) };
+function textPage(source: PageText): Node {
+	const { rows, first, last } = sourceRows(source);
+	return h(
+		"div",
+		{ class: "page" },
+		...rows.map((row) =>
+			h(
+				"div",
+				{ class: row.number >= first && row.number <= last ? "row marked" : "row" },
+				h("span", { class: "n", "aria-hidden": "true" }, String(row.number)),
+				h("span", { class: "t" }, ...row.pieces.map((piece) => (piece.marked ? h("mark", {}, piece.text) : piece.text))),
+			),
+		),
+	);
 }
 
 function headline(citation: Citation, source: SourceView | undefined): string {
@@ -1883,7 +1887,6 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 	if (source.shown !== "source") {
 		return status("trouble", source.message);
 	}
-	const { rows, first, last } = markedLines(source);
 	const copied = now.copied?.className === className && now.copied.reply === -1;
 	const pictured = source.picture !== null;
 	const noun = source.unit === "slide" ? "slide" : "page";
@@ -1900,19 +1903,7 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 		pictured && keyed("pager", pager(reading, source)),
 		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
 		pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: onCited ? "picture-note" : "note-room" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
-		!pictured &&
-			h(
-				"div",
-				{ class: "page" },
-				...rows.map((row) =>
-					h(
-						"div",
-						{ class: row.number >= first && row.number <= last ? "row marked" : "row" },
-						h("span", { class: "n", "aria-hidden": "true" }, String(row.number)),
-						h("span", { class: "t" }, ...row.pieces.map((piece) => (piece.marked ? h("mark", {}, piece.text) : piece.text))),
-					),
-				),
-			),
+		!pictured && textPage(source),
 	);
 }
 
@@ -2014,7 +2005,7 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 						{ class: "source-body", "data-enter": `file-${viewing.id}-${String(viewing.page)}` },
 						loaded.text.trim() === ""
 							? h("p", { class: "muted" }, `Fathom found no text on this ${loaded.unit}. It may be a scan or a picture.`)
-							: h("div", { class: "page" }, ...sourceRows({ before: loaded.text, marked: "", after: "" }).map((row) => h("div", { class: "row" }, h("span", { class: "n", "aria-hidden": "true" }, String(row.number)), h("span", { class: "t" }, ...row.pieces.map((piece) => piece.text))))),
+							: textPage({ before: loaded.text, marked: "", after: "" }),
 					);
 	return withBehaviour(
 		h(
