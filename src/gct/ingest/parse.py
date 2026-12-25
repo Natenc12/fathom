@@ -23,6 +23,7 @@ _PDF_STREAM_MAX_BYTES = 16 * 1024 * 1024
 _PDF_STREAM_LIMITS = (
     "maximum_declared_stream_length",
     "array_based_stream_maximum_output_length",
+    "ascii85_maximum_output_length",
     "brotli_maximum_output_length",
     "lzw_maximum_output_length",
     "run_length_maximum_output_length",
@@ -132,10 +133,14 @@ def _opens_without_password(reader: PdfReader) -> bool:
 
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     try:
-        reader = PdfReader(source)
-        if reader.is_encrypted and not _opens_without_password(reader):
-            raise ParseError("protected", f"{path.name} is password-protected")
-        total = len(reader.pages)
+        size = source.seek(0, io.SEEK_END)
+        source.seek(0)
+        repair_limit = max(get_configuration().maximum_declared_stream_length, size)
+        with apply_configuration(maximum_declared_stream_length=repair_limit):
+            reader = PdfReader(source)
+            if reader.is_encrypted and not _opens_without_password(reader):
+                raise ParseError("protected", f"{path.name} is password-protected")
+            total = len(reader.pages)
     except (
         ParseError,
         pypdf.errors.LimitReachedError,
