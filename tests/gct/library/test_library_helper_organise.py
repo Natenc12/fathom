@@ -11,6 +11,7 @@ import json
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -702,6 +703,70 @@ def test_listing_counts_checked_pages_in_their_own_class_after_a_move_and_for_le
             conversation=None,
         )
     assert counts() == {"Geology": 2, "Hydrology": 1}
+
+
+def _namesakes(path: Path, first_pages: list[str]) -> tuple[str, str, str]:
+    with Library(path) as library:
+        hydro = library.create_class("Hydrology")
+        first, second = [
+            library.save_document(
+                hydro.id, "notes.pdf", data, len(pages), _units("notes.pdf", pages)
+            ).document.id
+            for data, pages in [(b"first", first_pages), (b"second", PAGES)]
+        ]
+    return hydro.id, first, second
+
+
+def _cite_page(path: Path, course: str, document: str, page: int, state: GrounderState) -> None:
+    with Library(path) as library:
+        passage = library.page_passages(course)[document][page]
+        answer = replace(
+            _exchange("What is base flow?", 2, state=state),
+            citations=(SavedCitation("S1", "notes.pdf", page, passage),),
+        )
+        library.save_exchange(course, answer, conversation=None)
+
+
+def _progress(request_: Callable[..., Reply]) -> tuple[int, dict[str, tuple[int, int]]]:
+    [hydrology] = _ok(request_("list"))["classes"]
+    files = _ok(request_("map", **{"class": "Hydrology"}))["files"]
+    return hydrology["pages_cited"], {
+        each["document_id"]: (
+            sum(topic["pages_cited"] for topic in each["topics"]),
+            sum(topic["questions"] for topic in each["topics"]),
+        )
+        for each in files
+    }
+
+
+def test_namesake_progress_counts_known_pages_by_document_before_and_after_a_rename(request_, path):
+    hydro, first, second = _namesakes(path, PAGES)
+    _cite_page(path, hydro, first, 2, GrounderState.GROUNDED)
+    assert _progress(request_) == (1, {first: (1, 1), second: (0, 0)})
+
+    _cite_page(path, hydro, second, 2, GrounderState.PARTIAL)
+    assert _progress(request_) == (2, {first: (1, 1), second: (1, 1)})
+
+    _cite_page(path, hydro, second, 2, GrounderState.GROUNDED)
+    expected = (2, {first: (1, 1), second: (1, 2)})
+    assert _progress(request_) == expected
+    _ok(request_("rename-file", **{"class": "Hydrology", "file": first, "name": "Week 1.pdf"}))
+    assert _progress(request_) == expected
+
+
+def test_namesake_progress_counts_old_pages_once_and_only_marks_an_unambiguous_topic(
+    request_, path
+):
+    hydro, short, long = _namesakes(path, PAGES[:1])
+    with Library(path) as library:
+        legacy = _exchange("Old question?", 1, (("notes.pdf", 1), ("notes.pdf", 2)))
+        library.save_exchange(hydro, legacy, conversation=None)
+    assert _progress(request_) == (2, {short: (0, 0), long: (1, 1)})
+
+    _cite_page(path, hydro, short, 1, GrounderState.GROUNDED)
+    assert _progress(request_) == (2, {short: (1, 1), long: (1, 1)})
+    _cite_page(path, hydro, long, 1, GrounderState.GROUNDED)
+    assert _progress(request_) == (3, {short: (1, 1), long: (2, 2)})
 
 
 def test_a_chat_moved_back_with_a_wanted_number_takes_it_only_when_it_is_free(

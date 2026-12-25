@@ -67,10 +67,11 @@ Two study aids built from one class's files.
   class list's pages cited, read citations only from fully or partly answered replies. An answer
   whose sources could not be checked keeps its citations in the library, but its pages do not count.
   When you move a chat, a citation that still points to a passage in the original class gives
-  no credit to a file with the same name in the new class. The class list reads distinct cited
-  pages across all classes together and checks them against the file names and page counts already
-  read for the covers. For an older citation with no matching passage, a page counts once if any
-  file of that name in the class has that page.
+  no credit to a file with the same name in the new class. Home and Map count a page once
+  per document, even when two files share a name. The class list reads citations for all classes
+  together and checks them against the file covers. When an older citation has lost its passage,
+  Home counts the filename and page once if the page exists and no known document has already
+  earned credit for it. Map credits a topic only when exactly one file of that name has the page.
 - **Review is scoped to one class.** Its passages and questions never come from another class.
   A chat moved from another class still opens its own sources, but their pages cannot be added to
   this class's review.

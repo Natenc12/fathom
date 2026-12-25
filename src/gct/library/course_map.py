@@ -162,13 +162,13 @@ def natural_key(filename: str) -> list[tuple[int, int, str]]:
 
 def build(files: Sequence[MapFile], cited: Collection[tuple[str, int, int]]) -> CourseMap:
     messages_by_file: dict[str, set[tuple[int, int]]] = {}
-    for name, page, message in cited:
-        messages_by_file.setdefault(name, set()).add((page, message))
+    for file, page, message in cited:
+        messages_by_file.setdefault(file, set()).add((page, message))
     built: list[tuple[str, tuple[Topic, ...]]] = []
     page_texts: dict[str, dict[int, str]] = {}
     names = Counter(each.filename for each in files)
     for index, each in enumerate(files):
-        touching = messages_by_file.get(each.filename, set())
+        touching = messages_by_file.get(each.document_id or each.filename, set())
         made: list[Topic] = []
         prefix = f"{each.filename}#"
         if names[each.filename] > 1:
