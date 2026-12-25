@@ -72,7 +72,7 @@ export interface PageEvent {
 
 export type PageCall = (event: PageEvent, ...args: unknown[]) => Promise<unknown>;
 
-type Library = Omit<LibraryCalls, "fillPictures">;
+type Library = Omit<LibraryCalls, "fillPictures" | "showLibrary">;
 
 export interface Appearance {
 	look: () => LookView;

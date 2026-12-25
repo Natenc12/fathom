@@ -1057,7 +1057,8 @@ def test_from_a_sandbox_the_helper_does_not_open_the_library_in_the_owners_home(
     refused = request("add-class", name="Hydrology")
 
     assert refused["ok"] is False
-    assert str(refused["error"]).startswith(f"{owner_home / 'tutor.sqlite3'} was not opened")
+    usual = owner_home / "Library/Application Support/Fathom/tutor.sqlite3"
+    assert str(refused["error"]).startswith(f"{usual} was not opened")
     assert sorted(owner_home.rglob("*")) == before
 
 

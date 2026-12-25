@@ -588,15 +588,36 @@ def _week(due_days: Sequence[date], today: date) -> Iterator[tuple[date, int]]:
         yield day, sum(1 for each in due_days if each == day)
 
 
+@contextmanager
+def _transaction(
+    connection: sqlite3.Connection, failure: str, *, keep_others_out: bool = False
+) -> Iterator[None]:
+    try:
+        try:
+            connection.execute("BEGIN EXCLUSIVE" if keep_others_out else "BEGIN IMMEDIATE")
+            yield
+            connection.execute("COMMIT")
+        finally:
+            if connection.in_transaction:
+                connection.execute("ROLLBACK")
+    except sqlite3.Error as exc:
+        raise _library_error(failure, exc) from exc
+
+
 class Library:
-    def __init__(self, path: str | Path, *, timeout: float = 5.0) -> None:
+    def __init__(self, path: str | Path, *, timeout: float = 5.0, create: bool = True) -> None:
         self.path = Path(path)
         self.upgraded: Upgrade | None = None
         refusal = library_refusal(self.path)
         if refusal is not None:
             raise OutsideSandboxError(refusal)
         try:
-            self._connection = sqlite3.connect(self.path, timeout=timeout, isolation_level=None)
+            self._connection = sqlite3.connect(
+                self.path if create else f"{self.path.absolute().as_uri()}?mode=rw",
+                uri=not create,
+                timeout=timeout,
+                isolation_level=None,
+            )
         except sqlite3.Error as exc:
             raise LibraryError(f"Could not open {self.path}; check the folder exists.") from exc
         try:
@@ -721,16 +742,8 @@ class Library:
 
     @contextmanager
     def _transaction(self, failure: str = "The change was not saved") -> Iterator[None]:
-        try:
-            try:
-                self._connection.execute("BEGIN IMMEDIATE")
-                yield
-                self._connection.execute("COMMIT")
-            finally:
-                if self._connection.in_transaction:
-                    self._connection.execute("ROLLBACK")
-        except sqlite3.Error as exc:
-            raise _library_error(failure, exc) from exc
+        with _transaction(self._connection, failure):
+            yield
 
     def _refuse_taken_name(self, name: str, *, except_id: str | None = None) -> None:
         taken = self._connection.execute(

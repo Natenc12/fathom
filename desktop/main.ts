@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, screen } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, screen, shell } from "electron";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -47,7 +47,7 @@ const appearance: Appearance = {
 	},
 };
 
-function openWindow(preload: string, setup: Setup): BrowserWindow {
+function openWindow(preload: string, setup: Setup, showLibrary: () => void): BrowserWindow {
 	const folder = app.getPath("userData");
 	const remembered = readState(
 		folder,
@@ -120,6 +120,7 @@ function openWindow(preload: string, setup: Setup): BrowserWindow {
 						window.webContents.send(channels.command, command);
 					}
 				},
+				showLibrary,
 			}),
 		),
 	);
@@ -151,7 +152,16 @@ function start(setup: Setup): void {
 	protocol.handle(scheme, (request) => servePage(request));
 
 	nativeTheme.themeSource = readLook(app.getPath("userData")) ?? "system";
-	const window = openWindow(writePreload(), setup);
+	const window = openWindow(writePreload(), setup, () => {
+		void libraryCalls.showLibrary(
+			(file) => {
+				shell.showItemInFolder(file);
+			},
+			(message) => {
+				void dialog.showMessageBox(window, { message });
+			},
+		);
+	});
 
 	const helper = new Helper(setup.helper, (message) => {
 		if (!window.isDestroyed()) {

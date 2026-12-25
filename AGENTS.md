@@ -39,7 +39,8 @@ request, or a line in the vision.
 
 ## Running the tutor safely
 
-- Never open `~/tutor.sqlite3`, the owner's real library. Never print or read `.env`; the tutor
+- Never open the owner's real library: `~/Library/Application Support/Fathom/tutor.sqlite3`, or
+  `~/tutor.sqlite3`, where earlier versions kept it. Never print or read `.env`; the tutor
   reads its settings only from the shell.
 - Before any `tutor` command, search model fetch, test run or drive, export these, each as its own
   command, with your own scratch folder. From a git worktree, the model fetch, the test run and

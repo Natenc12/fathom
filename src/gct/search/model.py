@@ -15,6 +15,7 @@ import numpy as np
 import numpy.typing as npt
 from tokenizers import Tokenizer
 
+from gct.app_folder import app_folder
 from gct.sandbox import library_refusal, sandbox
 from gct.text_forms import comparable
 
@@ -102,13 +103,9 @@ def default_root() -> Path:
             f"{where / '.work'}, for example {where / '.work' / 'models'}."
         )
     if sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support"
-        if (
-            not (base / "Fathom" / "models").exists()
-            and (base / "Grounded Class Tutor" / "models").exists()
-        ):
-            return base / "Grounded Class Tutor" / "models"
-        return base / "Fathom" / "models"
+        models = app_folder() / "models"
+        earlier = app_folder().with_name("Grounded Class Tutor") / "models"
+        return earlier if earlier.exists() and not models.exists() else models
     cache = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
     return Path(cache) / "fathom" / "models"
 

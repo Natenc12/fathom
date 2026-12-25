@@ -5,9 +5,10 @@ export interface MenuSetup {
 	name: string;
 	isPackaged: boolean;
 	send: (command: Command) => void;
+	showLibrary: () => void;
 }
 
-export function menuTemplate({ name, isPackaged, send }: MenuSetup): MenuItemConstructorOptions[] {
+export function menuTemplate({ name, isPackaged, send, showLibrary }: MenuSetup): MenuItemConstructorOptions[] {
 	const go = (command: Command) => (): void => {
 		send(command);
 	};
@@ -33,6 +34,8 @@ export function menuTemplate({ name, isPackaged, send }: MenuSetup): MenuItemCon
 				{ label: "New chat", accelerator: "CmdOrCtrl+N", click: go("new-chat") },
 				{ label: "New class", accelerator: "Shift+CmdOrCtrl+N", click: go("new-class") },
 				{ label: "Add files…", accelerator: "CmdOrCtrl+O", click: go("add-files") },
+				{ type: "separator" },
+				{ label: "Show library in Finder", click: showLibrary },
 				{ type: "separator" },
 				{ role: "close" },
 			],

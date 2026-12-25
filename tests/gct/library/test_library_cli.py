@@ -35,6 +35,7 @@ from gct.sandbox import sandbox
 from gct.search.combined import KEYWORD_ONLY, Found
 from gct.search.passages import class_passages
 
+USUAL = "Library/Application Support/Fathom/tutor.sqlite3"
 HYDROLOGY_PAGES = [
     "Hydrology studies how water moves over and under the land.",
     "The base flow of a river is the part of its flow fed by groundwater.",
@@ -923,17 +924,18 @@ def run_plain(*argv: str, generator: Callable[[], Generation] = StandInGeneratio
     return code, out.getvalue(), err.getvalue()
 
 
-def test_with_no_library_given_the_default_is_tutor_sqlite3_in_your_home(home: Path):
+def test_with_no_library_given_the_default_is_tutor_sqlite3_in_fathoms_folder(home: Path):
     code, out, _ = run_plain("add-class", "Hydrology")
 
     assert code == 0
     assert out == (
-        f"Library: {home / 'tutor.sqlite3'}\n"
+        f"Library: {home / USUAL}\n"
         "This is a new library; it was made just now.\n"
         "Made the class Hydrology. Add files to it with:\n"
         "  uv run tutor import Hydrology FILE\n"
     )
-    assert (home / "tutor.sqlite3").exists()
+    assert (home / USUAL).exists()
+    assert not (home / "tutor.sqlite3").exists()
 
 
 def test_the_library_variable_wins_over_the_default(home: Path, monkeypatch):
@@ -943,7 +945,7 @@ def test_the_library_variable_wins_over_the_default(home: Path, monkeypatch):
 
     assert code == 0
     assert out.startswith(f"Library: {home / 'term.sqlite3'}\n")
-    assert not (home / "tutor.sqlite3").exists()
+    assert [each.name for each in home.iterdir()] == ["term.sqlite3"]
 
 
 def test_the_library_flag_wins_over_the_variable(home: Path, tmp_path: Path, monkeypatch):
@@ -976,7 +978,7 @@ def test_only_add_class_makes_the_default_library(home: Path, command):
     code, out, err = run_plain(*command, generator=never)
 
     assert code == 1
-    assert out == f"Library: {home / 'tutor.sqlite3'}\n"
+    assert out == f"Library: {home / USUAL}\n"
     assert err.endswith("make a new library with:\n  uv run tutor add-class CLASS\n")
     assert list(home.iterdir()) == []
 
@@ -1063,7 +1065,7 @@ def test_the_library_help_names_both_places_the_library_can_come_from():
         cli.main(["list", "--help"], generator=never)
 
     told = " ".join(out.getvalue().split())
-    assert "instead of the one GCT_LIBRARY names or ~/tutor.sqlite3" in told
+    assert f"instead of the one GCT_LIBRARY names or ~/{USUAL}" in told
 
 
 def test_a_question_without_quotes_is_joined_into_one(run, hydrology: Path):
@@ -1185,9 +1187,7 @@ def test_a_class_name_differing_only_in_capitals_is_refused(run, library: Path):
         assert [found.name for found in opened.list_classes()] == ["Biology"]
 
 
-@pytest.mark.parametrize(
-    ("chosen", "used"), [(None, "tutor.sqlite3"), ("~/term.sqlite3", "term.sqlite3")]
-)
+@pytest.mark.parametrize(("chosen", "used"), [(None, USUAL), ("~/term.sqlite3", "term.sqlite3")])
 def test_the_overview_names_the_library_actually_in_use(home: Path, monkeypatch, chosen, used):
     if chosen is not None:
         monkeypatch.setenv(cli.LIBRARY_ENV, chosen)
@@ -1327,7 +1327,7 @@ def test_from_a_sandbox_the_default_library_in_the_owners_home_is_refused(
 
     code, out, err = usage("add-class", "Hydrology")
 
-    owners = owner_home / "tutor.sqlite3"
+    owners = owner_home / USUAL
     assert (code, out) == (1, f"Library: {owners}\n")
     assert err == (
         f"{owners} was not opened: this tutor runs from the git worktree {fake_sandbox}, and "

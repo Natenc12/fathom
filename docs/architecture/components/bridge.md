@@ -41,12 +41,17 @@ closed on.
   dev run starts its own through `uv`, without either setting.
 - **A dev run from a git worktree keeps its data there.** The app's data folder is redirected into
   the worktree's `.work` folder, and the helper refuses a library in the home folder outside the
-  worktree. A dev run from an ordinary checkout has neither guard: it opens the same
-  `~/tutor.sqlite3` as the built app unless `GCT_LIBRARY` is set.
+  worktree. A dev run from an ordinary checkout has neither guard: it opens, and may move, the same
+  library as the built app unless `GCT_LIBRARY` is set.
 - **A built app does not open inside a git worktree.** Its helper would meet the worktree's guards
   on the library, the search model folder and Claude, whose advice needs shell settings that a
   Finder launch cannot give. So the app stops before its window, and its message asks for the app
   to be moved out of the worktree first.
+- **The helper says where the library is.** File > Show library in Finder asks the helper which file
+  it really uses, because the usual library can be in one of two places and a setting can name
+  another. With no library there, a message says so. The bridge looks for itself only to tell whether
+  someone is new: neither usual place holds anything and no setting names a file.
+  `tests/desktop/test_usual_library.py` holds it to the helper's two places.
 - **Window position is saved with a short delay.** The position is written 500 ms after the last
   change, and a window on a display that is no longer there is brought back on screen. The look, the
   sidebars' widths and whether the class list is hidden are in the same file, each kept when another is

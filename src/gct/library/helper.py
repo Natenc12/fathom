@@ -27,7 +27,7 @@ from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.parse import NOTES_HEADING, split_slide
-from gct.library import cli, course_map, pictures
+from gct.library import cli, course_map, pictures, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
@@ -297,8 +297,11 @@ class Helper:
                 if parsed is not None and parsed.fields.get("op") == "stop-import":
                     self._stop_import(parsed)
                     continue
+                if parsed is not None and parsed.fields.get("op") == "library-file":
+                    self._answer_aside(self._library_file, parsed)
+                    continue
                 if parsed is not None and parsed.fields.get("op") == "status":
-                    checker.submit(self._answer_status, parsed)
+                    checker.submit(self._answer_aside, self._status, parsed)
                     continue
                 op = None if parsed is None else parsed.fields.get("op")
                 if parsed is not None and op not in IN_THE_BACKGROUND:
@@ -314,6 +317,8 @@ class Helper:
                     worker.submit(self._finish_read, reader.submit(self._read, parsed), line)
                     continue
                 sent = worker.submit(self.handle, line)
+                if reads_wait_for is None and self._place.chosen is None:
+                    worker.submit(self._clean_up, worker)
                 if op not in READS + READS_GO_AHEAD_OF or reads_wait_for is None:
                     reads_wait_for = sent
             with self._stopping:
@@ -334,9 +339,17 @@ class Helper:
             reply = _Reply(ok=False, error=str(exc))
         self._reply_to(request.id, reply, io.StringIO())
 
-    def _answer_status(self, request: _Request) -> None:
+    def _clean_up(self, worker: ThreadPoolExecutor) -> None:
+        if not usual.clean_up(self._clock(), self._someone_waits):
+            with self._stopping:
+                if not self._ending:
+                    worker.submit(self._clean_up, worker)
+
+    def _answer_aside(
+        self, run: Callable[[_Request, io.StringIO], _Reply], request: _Request
+    ) -> None:
         try:
-            reply = self._status(request, io.StringIO())
+            reply = run(request, io.StringIO())
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
@@ -446,6 +459,7 @@ class Helper:
             "check": self._check,
             "check-answer": self._check_answer,
             "status": self._status,
+            "library-file": self._library_file,
             "pictures": self._pictures,
             "pack": self._pack,
             "map": self._map,
@@ -634,7 +648,7 @@ class Helper:
     def _add_class(self, request: _Request, notices: io.StringIO) -> _Reply:
         name = request.text("name")
         new = not self._place.path.exists()
-        with cli._opened(self._place, notices) as library:
+        with cli._opened(self._place, notices, new=new) as library:
             made = cli._new_class(library, name)
         return _Reply(result={"class": made.name, "new_library": new})
 
@@ -1271,12 +1285,17 @@ class Helper:
         return _Reply(result={"remaining": 0 if packed else 1})
 
     def _status(self, request: _Request, notices: io.StringIO) -> _Reply:
-        return _Reply(
-            result={
-                "search_problem": self._search_problem(),
-                "claude": _claude(self._claude_state()),
-            }
-        )
+        result: Message = {
+            "search_problem": self._search_problem(),
+            "claude": _claude(self._claude_state()),
+        }
+        if (second := self._place.second_library) is not None:
+            result["second_library"] = second
+        return _Reply(result=result)
+
+    def _library_file(self, request: _Request, notices: io.StringIO) -> _Reply:
+        file = self._place.path.absolute()
+        return _Reply(result={"file": str(file), "exists": file.exists()})
 
     def _check(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
@@ -1510,7 +1529,9 @@ def main(
         replies.write(text)
         replies.flush()
 
-    Helper(cli._place(arguments.library), generator, send).serve(requests)
+    place = cli._place(arguments.library)
+    place.settle()
+    Helper(place, generator, send).serve(requests)
     return 0
 
 

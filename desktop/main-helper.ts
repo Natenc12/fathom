@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { existsSync } from "node:fs";
+import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -69,6 +69,8 @@ export const unfinished =
 	"Something went wrong in the tutor and this request was not finished. Try again, and if it keeps happening, quit and open the app again.";
 
 export const claudeSignedOut = "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.";
+
+export const noLibraryYet = "There is no library yet. Fathom makes one when you make your first class.";
 
 const usualGraces = { forPacking: 60_000, beforeTerm: 3000, beforeKill: 2000 };
 
@@ -298,7 +300,8 @@ function savedReply(found: unknown): SavedReply | undefined {
 
 export function isNewUserWithNoLibrary(): boolean {
 	const chosen = process.env["GCT_LIBRARY"]?.trim() ?? "";
-	return chosen === "" && !existsSync(path.join(homedir(), "tutor.sqlite3"));
+	const usualPlaces = [path.join(homedir(), "tutor.sqlite3"), path.join(homedir(), "Library/Application Support/Fathom/tutor.sqlite3")];
+	return chosen === "" && usualPlaces.every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
 }
 
 export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUserWithNoLibrary): ClassesView {
@@ -802,10 +805,23 @@ export class LibraryCalls {
 		if ("stopped" in outcome || !outcome.reply.ok) {
 			return { ...failed(outcome), claude: { state: "unknown" } };
 		}
-		const { result } = outcome.reply;
-		const problem = isRecord(result) ? result["search_problem"] : undefined;
-		const claude = claudeView(isRecord(result) ? result["claude"] : undefined);
-		return isText(problem) ? { shown: "problem", message: problem, claude } : { shown: "ready", claude };
+		const result = answered(outcome);
+		const problems = [result?.["search_problem"], result?.["second_library"]].filter(isText);
+		const claude = claudeView(result?.["claude"]);
+		return problems.length > 0 ? { shown: "problem", message: problems.join(" "), claude } : { shown: "ready", claude };
+	}
+
+	async showLibrary(show: (file: string) => void, tell: (message: string) => void): Promise<void> {
+		const outcome = await this.#helper.request({ op: "library-file" });
+		const result = answered(outcome);
+		const file = result?.["file"];
+		if (!isText(file)) {
+			tell(failed(outcome).message);
+		} else if (result?.["exists"] === true) {
+			show(file);
+		} else {
+			tell(this.#isNewUser() ? noLibraryYet : `There is no library at ${file}.`);
+		}
 	}
 
 	async listClasses(): Promise<ClassesView> {

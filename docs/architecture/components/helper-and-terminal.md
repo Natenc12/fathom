@@ -46,10 +46,15 @@ Two front doors to the same library code.
   lookups included, waits for it to end. A pack that meets another program using the library is put
   off as well. Quitting is treated like something the person asked for. The Terminal command deletes
   nothing, so it never packs.
-- Two operations never wait: stopping an import, and the status, which has its own worker because
-  its Claude sign-in check can take up to 20 seconds. The status and the lookups on the second
-  worker leave out the quieting of the PDF reader's log that the first worker runs inside: that log
-  level is shared, and two threads saving and restoring it out of order would leave it silenced.
+- Three operations never wait: stopping an import, saying which library file is in use, and the
+  status, which has its own worker because its Claude sign-in check can take up to 20 seconds. The
+  status and the lookups on the second worker leave out the quieting of the PDF reader's log that the
+  first worker runs inside: that log level is shared, and two threads saving and restoring it out of
+  order would leave it silenced.
+- After its first request, the helper deletes upgrade copies the usual library no longer needs. This
+  runs on the first worker, so never during an answer or an import. It stops as soon as the person
+  asks for something or the app quits, and starts again behind that request. The Terminal command
+  deletes nothing. The rules are on the [library](library.md) page.
 - The helper calls the import, search, Grounder, review and map code, and the library file. The
   Terminal command calls the same functions to import and to answer. Guide me, making a worked
   example or a practice problem, review and the map are only in the window.
@@ -69,7 +74,8 @@ Two front doors to the same library code.
   [Claude link](claude-link.md) page. The window checks at start and whenever it regains focus.
   The helper reads the search model once and keeps the answer, because reading it hashes about
   90 MB and the status comes on every return to the window. A model installed while the app runs
-  shows once the app is opened again.
+  shows once the app is opened again. When there is a second library in the home folder, the reply
+  also holds `second_library`: the sentence the window shows about it.
 - **A signed-out Claude is a kind, not words.** When an ask, a guide step, an answer check or a
   review request fails because Claude is not signed in, its reply carries
   `"error_kind": "claude-signed-out"` beside error text that names no command, so the window can
@@ -95,7 +101,7 @@ Two front doors to the same library code.
 ## Code files
 
 - `src/gct/library/helper.py`: the JSON-lines server and its operation table.
-- `src/gct/library/cli.py`: the `tutor` command, the provider choice and the library location.
+- `src/gct/library/cli.py`: the `tutor` command, the provider choice and a library the person names.
 - `src/gct/library/__main__.py`: runs the `tutor` command as a module.
 - Tests: `tests/gct/library/test_library_helper.py`, `tests/gct/library/test_library_helper_organise.py`,
   `tests/gct/library/test_library_cli.py`, `tests/gct/library/test_library_ask.py`,

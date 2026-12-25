@@ -26,6 +26,7 @@ from gct.grounder.answer import (
     ReportStage,
 )
 from gct.ingest.parse import Read
+from gct.library import usual
 from gct.library.ask import ask, exchange
 from gct.library.importer import Imported, RefusalReason, Refused, import_file
 from gct.library.store import (
@@ -46,13 +47,19 @@ from gct.search.combined import NEEDS_THE_MODEL
 
 PROG = "uv run tutor"
 LIBRARY_ENV = "GCT_LIBRARY"
-DEFAULT_LIBRARY = "~/tutor.sqlite3"
+DEFAULT_LIBRARY = f"~/{usual.NEW}"
 USAGE_MISTAKE = 2
 INTERRUPTED = 130
 LONGEST_GAP = 160
 LONGEST_FIRST_QUESTION = 70
 COMMANDS = "add-class, import, ask, conversations, show, list and check"
 FETCH_THE_MODEL = "To turn search by meaning on, run: uv run python -m gct.search.model"
+COPY_GOES_BY_ITSELF = "If you leave the copy, the Fathom app deletes it once it is two weeks old."
+SECOND_LIBRARY = (
+    "There are two Fathom libraries on this Mac. Fathom uses {used} and leaves {other} alone. If a "
+    "class or a chat seems to be missing, it may be in the second one. Fathom says this each time "
+    "it opens, until you rename or move the one you do not need."
+)
 QUOTES_WHY = (
     "Keep the question in quotes. Without them, a question ending in ? gets 'no matches found' "
     "from Terminal before the tutor runs."
@@ -148,8 +155,21 @@ class _Parser(argparse.ArgumentParser):
 
 @dataclass(frozen=True)
 class _Place:
-    path: Path
+    chosen: Path | None
     typed: bool
+
+    @property
+    def path(self) -> Path:
+        return usual.current() if self.chosen is None else self.chosen
+
+    def settle(self) -> None:
+        if self.chosen is None:
+            usual.settle()
+
+    @property
+    def second_library(self) -> str | None:
+        other = usual.left_beside() if self.chosen is None else None
+        return None if other is None else SECOND_LIBRARY.format(used=self.path, other=other)
 
 
 def provider() -> str:
@@ -222,8 +242,11 @@ def main(
         print(f"For example: {EXAMPLES[mistake.command]}", file=err)
         return USAGE_MISTAKE
     arguments.library = _place(getattr(arguments, "library", None))
-    print(f"Library: {arguments.library.path}", file=out, flush=True)
     try:
+        arguments.library.settle()
+        print(f"Library: {arguments.library.path}", file=out, flush=True)
+        if (second := arguments.library.second_library) is not None:
+            print(second, file=out, flush=True)
         with _pdf_reader_quiet():
             return arguments.command(arguments, generator, out)
     except (_Stop, LibraryError) as exc:
@@ -283,8 +306,8 @@ def _path(text: str) -> Path:
 def _place(typed: str | None) -> _Place:
     if typed is not None:
         return _Place(_path(typed), typed=True)
-    chosen = os.environ.get(LIBRARY_ENV, "").strip() or DEFAULT_LIBRARY
-    return _Place(_path(chosen), typed=False)
+    chosen = os.environ.get(LIBRARY_ENV, "").strip()
+    return _Place(_path(chosen) if chosen else None, typed=False)
 
 
 def _add_library_option(parser: argparse.ArgumentParser) -> None:
@@ -385,17 +408,30 @@ def _pdf_reader_quiet() -> Iterator[None]:
         reader_log.setLevel(level)
 
 
+def _refuse_the_place_it_left(place: _Place) -> None:
+    if usual.moved_away(place.path):
+        gone = f"There is no library at {place.path}. Fathom keeps yours at {usual.new_place()}."
+        raise _Stop(
+            f"{gone} To use it, leave out --library and {LIBRARY_ENV}.",
+            window=f"{gone} To use it, start Fathom without {LIBRARY_ENV}.",
+        )
+
+
 @contextmanager
-def _opened(place: _Place, out: TextIO) -> Iterator[Library]:
-    with Library(place.path) as library:
+def _opened(place: _Place, out: TextIO, *, new: bool = False) -> Iterator[Library]:
+    _refuse_the_place_it_left(place)
+    with usual.opened(new=new) if place.chosen is None else Library(place.chosen) as library:
         if library.upgraded is not None:
             print(library.upgraded.message, file=out, flush=True)
+            if place.chosen is None:
+                print(COPY_GOES_BY_ITSELF, file=out, flush=True)
         yield library
 
 
 @contextmanager
 def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
     if not place.path.exists():
+        _refuse_the_place_it_left(place)
         raise _Stop(
             f"There is no library at {place.path}. Check the path, or make a new library with:\n"
             f"  {_command('add-class', place, 'CLASS')}",
@@ -452,7 +488,7 @@ def _units(filename: str, count: int) -> str:
 def _add_class(arguments: argparse.Namespace, _: Callable[[], Generation], out: TextIO) -> int:
     place = arguments.library
     new = not place.path.exists()
-    with _opened(place, out) as library:
+    with _opened(place, out, new=new) as library:
         made = _new_class(library, arguments.name)
     if new:
         print("This is a new library; it was made just now.", file=out)

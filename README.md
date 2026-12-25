@@ -40,7 +40,9 @@ In the app you can:
 - switch between the light and dark look from Cmd-K, or follow the Mac's setting;
 - ask by voice with the microphone button. Voice works only in the built app, and the first press asks for microphone and speech recognition permission. Recognition runs on the Mac and never falls back to a server.
 
-The built app keeps its library in `~/tutor.sqlite3`, a single file that holds your classes and their files. Answers search that library, then come from Claude on this Mac's login. Each question uses your Claude plan's limits. The sidebar shows whether Claude is signed in. If the login is missing or has expired, Sign in to Claude opens Claude's own sign-in page in your browser, with no Terminal needed.
+The built app keeps its library in `~/Library/Application Support/Fathom/tutor.sqlite3`, a single file that holds your classes and their files. Macs hide that folder; File > Show library in Finder opens it. Earlier versions kept the library in `~/tutor.sqlite3`. The first time this version opens, it moves that same file into the Fathom folder, together with the copies made before upgrades. When it cannot be sure the move is safe, for example because another program has the library open, it uses the library where it is and tries again next time. Fathom deletes old upgrade copies by itself: only the newest is kept, for two weeks. A copy that holds a class made only in that copy is kept. A class you deleted from your library usually does not keep a copy, so do not count on one to get it back. If it was your newest class, the copy can stay until you delete it yourself. An app that uninstalls other apps may offer to delete the Fathom folder; your library is in it.
+
+Answers search that library, then come from Claude on this Mac's login. Each question uses your Claude plan's limits. The sidebar shows whether Claude is signed in. If the login is missing or has expired, Sign in to Claude opens Claude's own sign-in page in your browser, with no Terminal needed.
 
 ## Run from source (for developers)
 
@@ -73,7 +75,7 @@ npm run desktop
 ```
 
 - `uv run tutor` on its own lists the commands; `uv run tutor ask --help` explains one.
-- From a checkout, the library is `~/tutor.sqlite3` too. To use another file, add `--library PATH` to a command, or set `GCT_LIBRARY`.
+- From a checkout, the library is the same file as the built app's, and a command moves one that is still at `~/tutor.sqlite3` in the same way. To use another file, add `--library PATH` to a command, or set `GCT_LIBRARY`; a file you name is never moved, and its upgrade copies are never deleted.
 - `GCT_CLAUDE_MODEL` picks the Claude model (`sonnet` if unset).
 - `GCT_PROVIDERS=standin` swaps in a free stand-in model that matches words and does not really read. It is for trying the commands and for tests, not for study. Unset, the tutor uses Claude.
 - The search model is kept in `~/Library/Application Support/Fathom/models`, or in `GCT_MODEL_DIR` if set. A model already in the old `Grounded Class Tutor/models` folder stays in use until a `Fathom/models` folder exists. Running the fetch again with the model already there downloads nothing.
