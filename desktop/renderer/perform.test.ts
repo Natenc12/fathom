@@ -44,7 +44,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		askedQuestions: answer("askedQuestions"),
 		ask: answer("ask"),
 		stopAsk: answer("stopAsk"),
-		stopCheck: answer("stopCheck"),
+		stopReview: answer("stopReview"),
 		stopCheckAnswer: answer("stopCheckAnswer"),
 		stopAddReview: answer("stopAddReview"),
 		keepQuestion: answer("keepQuestion"),
@@ -202,7 +202,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	readPage: { call: "readPage", className: "Hydrology", fileId: "d-1c0a", page: 2, ticket: 7 },
 	ask: { call: "ask", className: "Hydrology", question: "Why?", conversation: null },
 	stopAsk: { call: "stopAsk" },
-	stopCheck: { call: "stopCheck", className: "Hydrology" },
+	stopReview: { call: "stopReview", className: "Hydrology", work: "check" },
 	stopCheckAnswer: { call: "stopCheckAnswer", className: "Hydrology", conversation: 4, reply: 2 },
 	stopAddReview: { call: "stopAddReview", className: "Hydrology", passageId: "p1" },
 	keepQuestion: { call: "keepQuestion", question: null },
@@ -295,7 +295,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopCheck", "stopCheckAnswer", "stopAddReview", "keepQuestion", "keepDrafts", "noteWaiting", "setFrame", "startListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopReview", "stopCheckAnswer", "stopAddReview", "keepQuestion", "keepDrafts", "noteWaiting", "setFrame", "startListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -333,7 +333,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		addReview: { kind: "review", message: { kind: "added", passageId: "p1", view: refused } },
 		stopImport: { kind: "stopRefused", request: { call: "stopImport" } },
 		stopAsk: { kind: "stopRefused", request: { call: "stopAsk" } },
-		stopCheck: { kind: "stopRefused", request: { call: "stopCheck", className: "Hydrology" } },
+		stopReview: { kind: "stopRefused", request: { call: "stopReview", className: "Hydrology", work: "check" } },
 		stopCheckAnswer: { kind: "stopRefused", request: { call: "stopCheckAnswer", className: "Hydrology", conversation: 4, reply: 2 } },
 		stopAddReview: { kind: "stopRefused", request: { call: "stopAddReview", className: "Hydrology", passageId: "p1" } },
 	};

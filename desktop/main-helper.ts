@@ -47,6 +47,7 @@ import type {
 	ReviewScope,
 	ReviewStartView,
 	ReviewTopic,
+	ReviewWork,
 	MovedView,
 	PageView,
 	Part,
@@ -842,7 +843,7 @@ const pauseForOthers = (): Promise<void> => pauseFor(50);
 const waitBeforePacking = 5000;
 const answeredBesideTheRest = "status";
 
-const reviewCheck = (className: string): string => `review-check\u0000${className}`;
+const reviewing = (work: ReviewWork, className: string): string => `review-${work}\u0000${className}`;
 const answerCheck = (className: string, conversation: number, reply: number): string => `check-answer\u0000${className}\u0000${String(conversation)}\u0000${String(reply)}`;
 const reviewAdd = (className: string, passageId: string): string => `review-add\u0000${className}\u0000${passageId}`;
 
@@ -1072,15 +1073,15 @@ export class LibraryCalls {
 	}
 
 	async startReview(className: string, scope: ReviewScope | null): Promise<ReviewStartView> {
-		return reviewStartView(await this.#helper.request({ op: "review-start", class: className, ...scopeFields(scope) }));
+		return reviewStartView(await this.#stoppable(reviewing("start", className), { op: "review-start", class: className, ...scopeFields(scope) }));
 	}
 
 	async moreReview(className: string, scope: ReviewScope | null): Promise<ReviewMoreView> {
-		return reviewMoreView(await this.#helper.request({ op: "review-more", class: className, ...scopeFields(scope) }));
+		return reviewMoreView(await this.#stoppable(reviewing("more", className), { op: "review-more", class: className, ...scopeFields(scope) }));
 	}
 
 	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {
-		return reviewResultView(await this.#stoppable(reviewCheck(className), { op: "review-check", class: className, question, answer }));
+		return reviewResultView(await this.#stoppable(reviewing("check", className), { op: "review-check", class: className, question, answer }));
 	}
 
 	async #stoppable(name: string, fields: Record<string, unknown>): Promise<Outcome> {
@@ -1102,8 +1103,8 @@ export class LibraryCalls {
 		}
 	}
 
-	async stopCheck(className: string): Promise<void> {
-		await this.#stop(reviewCheck(className));
+	async stopReview(className: string, work: ReviewWork): Promise<void> {
+		await this.#stop(reviewing(work, className));
 	}
 
 	async stopCheckAnswer(className: string, conversation: number, reply: number): Promise<void> {

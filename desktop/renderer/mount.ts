@@ -823,8 +823,10 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 		case "topic":
 		case "sits":
 			return () => [...root.querySelectorAll(".topic-row[aria-current]")];
+		case "stopRefused":
+			return () => [...root.querySelectorAll(".stop-writing")];
 		case "review":
-			return message.message.kind === "end" ? () => [...root.querySelectorAll(".rv-head h2")] : undefined;
+			return message.message.kind === "end" ? () => [...root.querySelectorAll(before.review.session?.phase === "starting" ? ".rv-text .big-button" : ".rv-head h2")] : undefined;
 		default:
 			return undefined;
 	}
@@ -1679,8 +1681,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				box.focus({ preventScroll: true });
 				waitsInBox = { box, from: held, forFiles: filesAsked };
 			}
-			if (cursor() === null && inside(held, ".stop-answer")) {
-				questionField()?.focus({ preventScroll: true });
+			if (cursor() === null && inside(held, ".stop-answer, .stop-writing")) {
+				(questionField() ?? root.querySelector("[data-autofocus], .rv-text .big-button"))?.focus({ preventScroll: true });
 			}
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });

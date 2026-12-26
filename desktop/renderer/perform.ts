@@ -195,8 +195,8 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "review", message: { kind: "more", ticket: request.ticket, view } });
 			});
 			return;
-		case "stopCheck":
-			void tutor.stopCheck(request.className).catch(() => {
+		case "stopReview":
+			void tutor.stopReview(request.className, request.work).catch(() => {
 				reply({ kind: "stopRefused", request });
 			});
 			return;
