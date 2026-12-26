@@ -2073,6 +2073,10 @@ kbd {
 	font-size: 12.5px;
 }
 
+.aim:focus-visible {
+	outline-offset: -2px;
+}
+
 .aim-name {
 	overflow: hidden;
 	text-overflow: ellipsis;
