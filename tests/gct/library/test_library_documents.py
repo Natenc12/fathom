@@ -128,12 +128,31 @@ def test_documents_are_listed_by_filename_and_only_for_their_class(
 
 
 def test_numbered_files_are_listed_by_number(library: Library, hydrology):
-    for name in ("Week 10.pdf", "week 2.pdf", "Week 1.pdf", "Notes.pdf"):
+    in_order = [
+        "Notes.pdf",
+        "Notes.pptx",
+        "Week 1.pdf",
+        "Week 1 slides.pptx",
+        "Week 1.5.pdf",
+        "week 2.pdf",
+        "Week 10.pdf",
+    ]
+    for name in sorted(in_order):
         _save(library, hydrology, name.encode(), filename=name)
 
-    in_order = ["Notes.pdf", "Week 1.pdf", "week 2.pdf", "Week 10.pdf"]
     assert [each.filename for each in library.list_documents(hydrology)] == in_order
     assert [each.filename for each in library.document_covers()[hydrology]] == in_order
+
+
+def test_accented_names_are_listed_together_however_their_accents_are_stored(
+    library: Library, hydrology
+):
+    composed, combining = "\u00c9t\u00e9", "E\u0301te\u0301"
+    in_order = [f"{composed} 2.pdf", f"{combining} 3.pdf", f"{composed} 10.pdf"]
+    for name in in_order:
+        _save(library, hydrology, name.encode(), filename=name)
+
+    assert [each.filename for each in library.list_documents(hydrology)] == in_order
 
 
 def test_the_same_file_twice_in_one_class_returns_the_first_and_adds_nothing(
