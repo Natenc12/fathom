@@ -307,7 +307,7 @@ class Drawer(_Apart):
                 begun.remove(at)
                 attempt.tried.append(at)
             raise _Ended
-        except _Ended, ValueError, KeyError:
+        except _Ended, ValueError, KeyError, TypeError:
             self.stop()
             if len(begun) == 1:
                 attempt.stopped_at = begun[0]

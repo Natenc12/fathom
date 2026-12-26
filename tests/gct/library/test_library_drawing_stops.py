@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import time
@@ -11,6 +12,7 @@ from pathlib import Path
 import pytest
 from pptx import Presentation
 
+from gct.ingest import apart
 from gct.ingest.apart import Drawer
 from gct.library import Library, importer, pictures
 
@@ -301,7 +303,7 @@ def test_a_slide_that_hangs_without_working_is_stopped_too(
     library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """The limit on working time never comes for it, so there is one on the time itself."""
-    used = drawer(stops_at=(3,), how=WAITS_FOR_NOTHING, stuck=1)
+    used = drawer(stops_at=(3,), how=WAITS_FOR_NOTHING, stuck=4)
     monkeypatch.setattr(pictures, "_drawer", used)
 
     document_id = add_deck(library, class_id, tmp_path)
@@ -310,42 +312,60 @@ def test_a_slide_that_hangs_without_working_is_stopped_too(
     used.stop()
 
 
-SAYS_ONCE = """
-import json, os, struct, sys
-from gct.ingest.apart import _LONGEST_NOTE, _MOST_DATA, _SIZES
-note = json.dumps({"page": 1}).encode()
-os.write(1, _SIZES.pack(len(note), 0) + note)
-"""
+DRAWN = {"finished": 1, "width": 1, "height": 1, "marks": []}
 
 
 @pytest.mark.parametrize(
     "said",
     [
-        "_SIZES.pack(_LONGEST_NOTE + 1, 0)",
-        "_SIZES.pack(2, _MOST_DATA + 1) + b'{}'",
-        "_SIZES.pack(3, 0) + b'{]}'",
-        "_SIZES.pack(2, 0) + b'{}'",
-        "_SIZES.pack(15, 0) + b'{\"finished\": 7}'",
-        "_SIZES.pack(15, 1) + b'{\"finished\": 1}' + b'x'",
+        json.dumps({**DRAWN, "more": "x" * 100}),
+        json.dumps({**DRAWN, "finished": 7}),
+        json.dumps({"finished": 1}),
+        json.dumps({**DRAWN, "width": None}),
+        "{]}",
+        "{}",
+        "[]",
     ],
     ids=[
         "a note too long",
-        "a picture too big",
+        "a page not begun",
+        "no size",
+        "a size of nothing",
         "no JSON",
         "nothing known",
-        "a page not begun",
-        "a picture without its size",
+        "a list",
     ],
 )
-def test_a_drawing_process_that_says_something_wrong_is_ended_and_costs_one_page(said: str):
+def test_a_drawing_process_that_says_something_wrong_is_ended_and_costs_one_page(
+    monkeypatch: pytest.MonkeyPatch, said: str
+):
+    monkeypatch.setattr(apart, "_LONGEST_NOTE", 100)
+    assert one_reply(said, b"x") == ([], [1], 1)
+
+
+def test_a_picture_bigger_than_the_limit_is_not_taken(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(apart, "_MOST_DATA", 10)
+    assert one_reply(json.dumps(DRAWN), b"x" * 11) == ([], [1], 1)
+    assert one_reply(json.dumps(DRAWN), b"x" * 10) == ([b"x" * 10], [1], None)
+
+
+def one_reply(said: str, picture: bytes) -> tuple[list[bytes], list[int], int | None]:
+    """What is made of a process that begins page 1, says this, and ends."""
     used = Drawer(
-        [sys.executable, "-c", f"{SAYS_ONCE}\nos.write(1, {said})\nimport time; time.sleep(60)"]
+        [
+            sys.executable,
+            "-c",
+            f"""
+import os
+from gct.ingest.apart import _SIZES
+for note, data in [(b'{{"page": 1}}', b""), ({said.encode()!r}, {picture!r})]:
+    os.write(1, _SIZES.pack(len(note), len(data)) + note + data)
+""",
+        ]
     )
-
     attempt = used.draw("deck", lambda: b"", ".pptx", [1, 2])
-
-    assert (attempt.drawn.pictures, attempt.tried, attempt.stopped_at) == ([], [1], 1)
     assert used._process is None
+    return [each.image for each in attempt.drawn.pictures], attempt.tried, attempt.stopped_at
 
 
 def test_a_process_that_ends_between_two_slides_costs_no_slide_its_picture(
