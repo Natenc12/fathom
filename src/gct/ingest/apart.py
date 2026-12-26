@@ -70,6 +70,7 @@ class _Told(TypedDict, total=False):
     marks: list[tuple[int, list[tuple[float, float, float, float]]]]
     done: bool
     failed: str
+    missing: str
 
 
 class DrawingStoppedError(Exception):
@@ -303,6 +304,8 @@ class Drawer(_Apart):
         try:
             for text, picture in self._replies(note, data, stop):
                 told: _Told = json.loads(text)
+                if "missing" in told:
+                    raise NotStartedError(told["missing"])
                 if "failed" in told:
                     raise DrawingStoppedError(told["failed"])
                 if "done" in told:
@@ -315,16 +318,16 @@ class Drawer(_Apart):
                 at = int(told["finished"])
                 if at not in begun:
                     raise _Ended
-                begun.remove(at)
                 if picture:
                     width, height = int(told["width"]), int(told["height"])
                     attempt.drawn.pictures.append(PagePicture(at, width, height, picture))
                     attempt.drawn.marks.update(
                         {int(key): [Box(*box) for box in each] for key, each in told["marks"]}
                     )
+                begun.remove(at)
                 attempt.tried.append(at)
             raise _Ended
-        except _Ended, ValueError, KeyError:
+        except _Ended, ValueError, KeyError, TypeError:
             self.stop()
             if len(begun) == 1:
                 attempt.stopped_at = begun[0]
@@ -366,7 +369,11 @@ def _allow(seconds: float, stuck_seconds: float = 0) -> None:
 
 
 def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
-    from pypdf.errors import DependencyError
+    try:
+        import pypdf.errors
+    except Exception as exc:
+        _send(replies, {"missing": str(exc)})
+        return
 
     from gct.ingest.parse import parse_file
     from gct.ingest.pictures import count_with_pictures
@@ -391,7 +398,7 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
             found = count_with_pictures(original, suffix, pages, covering)
     except ParseError as exc:
         _send(replies, {"refused": exc.reason, "why": str(exc)})
-    except DependencyError as exc:
+    except pypdf.errors.DependencyError as exc:
         _send(replies, {"missing": str(exc)})
     except _Ended, MemoryError, BrokenPipeError:
         raise
@@ -406,12 +413,16 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
 
 
 def main() -> None:
-    from gct.ingest.pictures import Original, draw_each
-
     requests, replies = os.dup(0), os.dup(1)
     with open(os.devnull, "r+b") as nothing:
         os.dup2(nothing.fileno(), 0)
         os.dup2(nothing.fileno(), 1)
+    try:
+        from gct.ingest.pictures import Original, draw_each
+    except Exception as exc:
+        _receive(requests, sys.maxsize)
+        _send(replies, {"missing": str(exc)})
+        return
     signal.signal(signal.SIGPROF, signal.SIG_DFL)
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     threading.Thread(target=_keep_within, args=(MOST_MEMORY, os.getppid()), daemon=True).start()
