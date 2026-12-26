@@ -726,7 +726,7 @@ function showInList(root: PageRoot, row: string | undefined, renamed: string | u
 function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Message | undefined, drag: Around["drag"], pageOpened: boolean): void {
 	const at: Patching = { page: root.ownerDocument, dispatch, cleared: message === undefined ? undefined : clearedBy(message), grown: [], fresh: [] };
 	const mapDrawn = root.querySelector(".topic-row") !== null;
-	const atOnce = message === undefined || message.kind === "narrow" || (message.kind === "command" && message.command !== "toggle-sidebar");
+	const atOnce = message === undefined || message.kind === "narrow" || message.kind === "tight" || (message.kind === "command" && message.command !== "toggle-sidebar");
 	root.querySelector(".app")?.setAttribute("data-slides", String(!atOnce));
 	patchChildren(root, [view(now)], at, { submit: () => undefined, drag });
 	for (const field of at.grown) {
@@ -1082,6 +1082,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	};
 	follow("(prefers-color-scheme: dark)", (matches) => ({ kind: "lookSeen", look: matches ? "dark" : "light" }));
 	follow("(width < 880px)", (narrow) => ({ kind: "narrow", narrow }));
+	follow("(width < 520px)", (tight) => ({ kind: "tight", tight }));
 	draw(root, now, dispatch, undefined, drag, false);
 	const carriesFiles = (event: PageEvent): boolean => event.dataTransfer?.types.includes("Files") === true;
 	root.addEventListener("dragenter", (event) => {
@@ -1114,14 +1115,17 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			dispatch({ kind: "modes", open: false });
 			dispatch({ kind: "adding", open: undefined });
 		}
+		if (now.listOver && !inside(event.target as PageElement | null, ".sidebar, .sidebar-button, .popup, .menu-scrim, .toast")) {
+			dispatch({ kind: "list-away" });
+		}
 	});
 	root.ownerDocument.addEventListener?.("keydown", (event) => {
 		const beside = openBeside(now);
 		const covered = openOver(now).some((each) => each !== "making" && each !== "renaming");
 		const taken = event.defaultPrevented === true || covered || inside(event.target as PageElement | null, "input, textarea");
-		if (beside !== undefined && !taken && keyName(event) === "Escape") {
+		if ((now.listOver || beside !== undefined) && !taken && keyName(event) === "Escape") {
 			event.preventDefault();
-			dispatch(shutting[beside]);
+			dispatch(now.listOver || beside === undefined ? { kind: "sidebar" } : shutting[beside]);
 		}
 	});
 	pressOnce(root);

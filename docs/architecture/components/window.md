@@ -262,7 +262,11 @@ it needs and draws what comes back.
   their smallest widths fit, so the class list, with the sign-in foot under it, steps aside while the
   right sidebar is open. Closing that brings it back, and so does Show or hide sidebar, which shuts what
   is open on the right. In a small window that is zoomed in, the class list alone can leave the page
-  less than 360px, and the chat narrows with it.
+  less than 360px, and the chat narrows with it, down to 300px. Below 520px, where even that does not
+  fit, the page has the whole window: the class list lies over it only while its button asks for it,
+  and goes once something in it is opened, the page is pressed or Esc. None of that is saved. A source,
+  a file or a topic then takes the page's place under the top bar, and the Map shows its topics until
+  one is clicked.
   The list also comes back while a new class is named or a class or chat is renamed,
   because the name field is in it, and the right sidebar steps aside until the field closes or the
   class list is hidden. Opening a source, a file or a topic closes the field, and another tab closes
