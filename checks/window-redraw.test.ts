@@ -1141,6 +1141,32 @@ test("Search and a row menu opened during a Review question take the typing and 
 	}),
 );
 
+test("back in Review from the Map, another class or Home, what is typed goes on after the half-typed answer, not in front of it", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openQuestion(page);
+		const tab = (name: string): Promise<void> => page.click(q(`[role=tab][aria-label^=${name}]`));
+		const ways: [string, () => Promise<void>][] = [
+			["Map", () => tab("Map")],
+			["Cell Biology", () => page.click(byText(".class-toggle", "Cell Biology"))],
+			["Home", () => page.click(byText(".nav-row", "Home"))],
+		];
+		let words = "my answer";
+		for (const [name, leave] of ways) {
+			await leave();
+			await page.waitFor(`${answerBox} === null`);
+			if (name !== "Map") {
+				await page.click(byText(".class-toggle", "Hydrology"));
+			}
+			await tab("Review");
+			await page.waitFor(`${answerBox} !== null`);
+			await page.evaluate(`${answerBox}.focus()`);
+			await page.type(` ${name}`);
+			words += ` ${name}`;
+			assert.equal(await page.evaluate(`${answerBox}.value`), words);
+		}
+	}),
+);
+
 test("Stop checking puts the cursor back in the answer with its words", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openQuestion(page);

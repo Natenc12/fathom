@@ -537,7 +537,7 @@ function create(node: Node, at: Patching, form: Around): PageElement {
 	for (const child of node.children) {
 		made.append(typeof child === "string" ? text(child, at) : create(child, at, own));
 	}
-	if (node.attrs["data-grow"] === "true") {
+	if (node.tag === "textarea") {
 		at.fresh.push(made);
 	}
 	return made;
@@ -872,7 +872,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	for (const field of at.fresh) {
 		const end = field.value?.length ?? 0;
 		field.setSelectionRange?.(end, end, "none");
-		grow(field);
+		if (nodeOf(field)?.attrs["data-grow"] === "true") {
+			grow(field);
+		}
 	}
 	followMessageBox(root);
 	startEntrances(root, message?.kind === "command");
