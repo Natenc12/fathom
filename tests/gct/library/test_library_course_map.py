@@ -7,10 +7,12 @@ import base64
 import io
 import itertools
 import json
+import os
 import sqlite3
 import stat
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,7 +25,7 @@ from reportlab.pdfgen import canvas
 
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
-from gct.library import cli, course_map, pictures
+from gct.library import cli, course_map, pictures, previews
 from gct.library.course_map import CourseMap, MapFile, MapPage
 from gct.library.helper import Helper
 from gct.library.store import Exchange, Library, SavedCitation
@@ -139,6 +141,15 @@ def test_a_first_non_empty_line_is_the_heading_and_continued_marks_are_dropped()
     assert course_map.heading("Nine words are allowed in a heading here ok") == (
         "Nine words are allowed in a heading here ok"
     )
+
+
+def test_a_first_line_with_wide_gaps_is_read_at_once():
+    began = time.process_time()
+
+    assert course_map.heading(f"Flow{' ' * 60_000}(cont.)") == "Flow"
+    assert course_map.heading(f"Flow{' ' * 60_000}net") is None
+
+    assert time.process_time() - began < 2
 
 
 def test_a_page_without_a_passage_keeps_a_null_passage():
@@ -554,7 +565,16 @@ def test_the_map_reads_the_pages_again_only_when_the_files_of_the_class_change(
     assert reads() == 3
     change("rename-file", file=document("3-soil.pdf"), name="3-ground.pdf")
     assert reads() == 3
-    change("delete-file", file=document("3-ground.pdf"))
+    change("rename-file", file=document("3-ground.pdf"), name="0-ground.pdf")
+    assert reads() == 3
+    files = mapped(helper)["files"]
+    assert isinstance(files, list)
+    assert [(each["filename"], each["topics"][0]["title"]) for each in files] == [
+        ("0-ground.pdf", "Soil water storage"),
+        ("1-infiltration.pdf", "Infiltration basics"),
+        ("2-runoff-and-hydrographs.pdf", "Opening pages"),
+    ], "the files move with their topics"
+    change("delete-file", file=document("0-ground.pdf"))
     assert reads() == 2
 
     assert helper("add-class", name="Botany")["ok"] is True
@@ -867,6 +887,54 @@ def test_open_in_preview_hands_over_a_read_only_copy_of_the_whole_original_pdf(
     [copy] = hydrology.parent.glob("fathom-preview-*/1-infiltration.pdf")
     assert stat.S_IMODE(copy.stat().st_mode) == 0o400
     assert copy.read_bytes() == opened[0].data
+
+
+def test_starting_clears_only_preview_copies_that_are_ones_own_and_over_a_day_old(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    hours = {
+        "fathom-preview-old_copy": 25,
+        "fathom-preview-new_copy": 23,
+        "fathom-preview-designs2026": 48,
+        "fathom-preview-shared00": 48,
+        "elsewhere": 48,
+    }
+    for name in hours:
+        (tmp_path / name).mkdir(mode=0o700)
+        (tmp_path / name / "notes.pdf").write_bytes(b"%PDF")
+        (tmp_path / name / "notes.pdf").chmod(0o400)
+    (tmp_path / "fathom-preview-shared00").chmod(0o755)
+    (tmp_path / "fathom-preview-linked00").symlink_to(tmp_path / "elsewhere")
+    (tmp_path / "fathom-preview-one_file").write_bytes(b"%PDF")
+    (tmp_path / "fathom-preview-one_file").chmod(0o700)
+    names = {each.name for each in tmp_path.iterdir()}
+    for name in names:
+        then = time.time() - hours.get(name, 48) * 60 * 60
+        os.utime(tmp_path / name, (then, then), follow_symlinks=False)
+
+    Helper(cli._place(str(tmp_path / "x.sqlite3")), StandInGeneration, print).serve(io.BytesIO())
+
+    assert {each.name for each in tmp_path.iterdir()} == names - {"fathom-preview-old_copy"}
+    assert (tmp_path / "elsewhere" / "notes.pdf").exists()
+
+
+def test_preview_copies_of_another_account_are_left_and_a_missing_folder_stops_nothing(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    copy = previews.new_folder()
+    os.utime(copy, (0, 0))
+    with monkeypatch.context() as someone_else:
+        someone_else.setattr(os, "getuid", lambda: copy.stat().st_uid + 1)
+        previews.clear_old()
+    assert copy.exists()
+
+    previews.clear_old()
+    assert not copy.exists()
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "gone"))
+    previews.clear_old()
 
 
 def test_an_interrupted_preview_write_removes_the_partial_copy_and_keeps_the_original(
