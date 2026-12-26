@@ -17,7 +17,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
-from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read, is_slide_deck
+from gct.ingest.parse import (
+    FileSnapshot,
+    FormUnit,
+    ParsedUnit,
+    ParseError,
+    Read,
+    is_slide_deck,
+)
 from gct.library import pictures
 from gct.library.store import (
     Document,
@@ -275,6 +282,10 @@ def _roman(number: int) -> str:
     return written + ("", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix")[number]
 
 
+def _printed(unit: ParsedUnit) -> str:
+    return unit.printed if isinstance(unit, FormUnit) else unit.text
+
+
 _ROMAN = {_roman(number): number for number in range(1, 200)}
 
 
@@ -295,7 +306,7 @@ def _pages_with_only_printed_lines(
     if is_slide_deck(filename):
         return set(), set()
     lines = {
-        unit.page_or_slide: {" ".join(line.split()) for line in unit.text.splitlines()} - {""}
+        unit.page_or_slide: {" ".join(line.split()) for line in _printed(unit).splitlines()} - {""}
         for unit in units
     }
     enough = max(FEWEST_REPEATS, len(units) * NEARLY_EVERY_PAGE)
