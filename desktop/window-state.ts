@@ -78,7 +78,11 @@ export function readState(folder: string, displays: readonly Rectangle[]): Windo
 }
 
 export function writeState(folder: string, state: WindowState): void {
-	write(folder, { ...savedText(folder), ...state });
+	try {
+		write(folder, { ...savedText(folder), ...state });
+	} catch (error) {
+		console.error("The window's place could not be saved.", error);
+	}
 }
 
 function write(folder: string, saved: object): void {
