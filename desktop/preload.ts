@@ -17,7 +17,7 @@ import type {
 	ImportProgress,
 	ImportView,
 	KeptDrafts,
-	KeptQuestion,
+	KeptQuestions,
 	LeftImport,
 	LookChoice,
 	LookView,
@@ -173,7 +173,7 @@ const bridge: TutorBridge = {
 	leftImport: () => ipcRenderer.invoke(leftImport) as Promise<LeftImport | null>,
 	noteWaiting: (waiting) => ipcRenderer.invoke(noteWaiting, waiting) as Promise<void>,
 	noteRefused: (refused) => ipcRenderer.invoke(noteRefused, refused) as Promise<void>,
-	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestion | null>,
+	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestions | null>,
 	keepDrafts: (drafts) => ipcRenderer.invoke(keepDrafts, drafts) as Promise<void>,
 	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<KeptDrafts>,
 	checkAnswer: (className, conversation, reply, answer) =>
