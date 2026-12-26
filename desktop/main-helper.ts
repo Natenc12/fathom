@@ -62,12 +62,12 @@ import type {
 } from "./preload-bridge.ts";
 
 export const couldNotStart =
-	"The tutor could not start properly. Quit the app and open it again.";
+	"Fathom could not start properly. Quit Fathom and open it again.";
 export const stoppedWorking =
-	"The tutor lost touch with your library. Quit the app and open it again.";
+	"Fathom lost touch with your library. Quit Fathom and open it again.";
 
 export const unfinished =
-	"Something went wrong in the tutor and this request was not finished. Try again, and if it keeps happening, quit and open the app again.";
+	"Something went wrong and this was not finished. Try again, and if it keeps happening, quit Fathom and open it again.";
 
 export const claudeSignedOut = "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.";
 
@@ -80,6 +80,7 @@ interface Reply {
 	result: unknown;
 	error: string | null;
 	signedOut?: true;
+	cancelled?: true;
 }
 
 export type Outcome = { reply: Reply } | { stopped: string };
@@ -113,6 +114,7 @@ function parsedLine(line: string): Line | undefined {
 			result: found["result"],
 			error: typeof error === "string" ? error : null,
 			...(found["error_kind"] === "claude-signed-out" ? { signedOut: true as const } : {}),
+			...(found["error_kind"] === "stopped" ? { cancelled: true as const } : {}),
 		},
 	};
 }
@@ -302,7 +304,11 @@ function savedReply(found: unknown): SavedReply | undefined {
 export function isNewUserWithNoLibrary(): boolean {
 	const chosen = process.env["GCT_LIBRARY"]?.trim() ?? "";
 	const usualPlaces = [path.join(homedir(), "tutor.sqlite3"), path.join(homedir(), "Library/Application Support/Fathom/tutor.sqlite3")];
-	return chosen === "" && usualPlaces.every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
+	try {
+		return chosen === "" && usualPlaces.every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
+	} catch {
+		return false;
+	}
 }
 
 export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUserWithNoLibrary): ClassesView {
@@ -321,7 +327,7 @@ export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUs
 		shown: "problem",
 		message:
 			reply.error ??
-			"Something went wrong in the tutor and your classes could not be listed. Quit the app and open it again.",
+			"Something went wrong and your classes could not be listed. Quit Fathom and open it again.",
 	};
 }
 
@@ -332,6 +338,10 @@ function failed(outcome: Outcome): Trouble {
 	return outcome.reply.signedOut === true
 		? { shown: "problem", message: claudeSignedOut, signedOut: true }
 		: { shown: "problem", message: outcome.reply.error ?? unfinished };
+}
+
+function wasCancelled(outcome: Outcome): boolean {
+	return "reply" in outcome && outcome.reply.cancelled === true;
 }
 
 function claudeView(found: unknown): ClaudeView {
@@ -410,6 +420,9 @@ function understoodIn(found: Record<string, unknown>): { understoodAs?: string }
 }
 
 function guideView(outcome: Outcome): GuideView {
+	if (wasCancelled(outcome)) {
+		return { shown: "cancelled" };
+	}
 	const result = answered(outcome);
 	if (result === undefined) {
 		return failed(outcome);
@@ -445,6 +458,9 @@ function guideView(outcome: Outcome): GuideView {
 }
 
 function askView(outcome: Outcome): AskView {
+	if (wasCancelled(outcome)) {
+		return { shown: "cancelled" };
+	}
 	if ("stopped" in outcome) {
 		return failed(outcome);
 	}
@@ -743,7 +759,7 @@ function askStage(progress: Progress): AskStage | undefined {
 }
 
 function importStep(progress: Progress): ImportStep | undefined {
-	const { step, file, unit, number, of, imported, message, length } = progress;
+	const { step, file, unit, number, of, percent, imported, message, length } = progress;
 	if (!isText(file)) {
 		return undefined;
 	}
@@ -752,6 +768,9 @@ function importStep(progress: Progress): ImportStep | undefined {
 	}
 	if (step === "read" && isUnit(unit) && isWholeNumber(number) && isWholeNumber(of)) {
 		return { step, file, unit, number, of };
+	}
+	if (step === "ready" && isWholeNumber(percent)) {
+		return { step, file, percent };
 	}
 	const ended = typeof imported === "boolean" && isText(message);
 	if (step === "finished" && ended && isTextOrNull(length)) {
@@ -784,7 +803,9 @@ export function stopOnceWindowsClose(app: Quitting, stop: () => Promise<unknown>
 		event.preventDefault();
 		void stop().then(() => {
 			stopped = true;
-			app.quit();
+			setImmediate(() => {
+				app.quit();
+			});
 		});
 	});
 }
@@ -804,6 +825,7 @@ export class LibraryCalls {
 	readonly #isNewUser: () => boolean;
 	#lastImport: Promise<unknown> = Promise.resolve();
 	#running: number | undefined;
+	#asking: number | undefined;
 
 	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary) {
 		this.#helper = helper;
@@ -830,7 +852,8 @@ export class LibraryCalls {
 		} else if (result?.["exists"] === true) {
 			show(file);
 		} else {
-			tell(this.#isNewUser() ? noLibraryYet : `There is no library at ${file}.`);
+			const missing = result?.["missing"];
+			tell(!this.#isNewUser() && isText(missing) ? missing : noLibraryYet);
 		}
 	}
 
@@ -929,6 +952,33 @@ export class LibraryCalls {
 		return conversationsView(await this.#helper.request({ op: "conversations", class: className }));
 	}
 
+	async #asked(fields: Record<string, unknown>, onStage: (stage: AskStage) => void): Promise<Outcome> {
+		let sent: number | undefined;
+		const outcome = await this.#helper.request(
+			fields,
+			(progress) => {
+				const stage = askStage(progress);
+				if (stage !== undefined) {
+					onStage(stage);
+				}
+			},
+			(id) => {
+				sent = id;
+				this.#asking = id;
+			},
+		);
+		if (this.#asking === sent) {
+			this.#asking = undefined;
+		}
+		return outcome;
+	}
+
+	async stopAsk(): Promise<void> {
+		if (this.#asking !== undefined) {
+			await this.#helper.request({ op: "stop-ask", target: this.#asking });
+		}
+	}
+
 	async ask(
 		className: string,
 		question: string,
@@ -937,14 +987,7 @@ export class LibraryCalls {
 		mode?: ExampleMode,
 		files?: string[],
 	): Promise<AskView> {
-		return askView(
-			await this.#helper.request({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }) }, (progress) => {
-				const stage = askStage(progress);
-				if (stage !== undefined) {
-					onStage(stage);
-				}
-			}),
-		);
+		return askView(await this.#asked({ op: "ask", class: className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files === undefined ? {} : { files }) }, onStage));
 	}
 
 	async checkAnswer(className: string, conversation: number, reply: number, answer: string): Promise<CheckView> {
@@ -966,12 +1009,7 @@ export class LibraryCalls {
 	): Promise<GuideView> {
 		const turnsAsked = turns.map(({ hint, question: asked, said }) => ({ hint, question: asked, said }));
 		return guideView(
-			await this.#helper.request({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }) }, (progress) => {
-				const stage = askStage(progress);
-				if (stage !== undefined) {
-					onStage(stage);
-				}
-			}),
+			await this.#asked({ op: "guide", class: className, question, move, turns: turnsAsked, ...(files === undefined ? {} : { files }), ...(conversation === undefined ? {} : { conversation }) }, onStage),
 		);
 	}
 

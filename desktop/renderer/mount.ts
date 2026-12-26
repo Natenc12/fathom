@@ -1,7 +1,8 @@
 import type { Edge } from "./frame.ts";
+import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, heldByAttention, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, nothingSaid, signingIn } from "./workspace.ts";
+import { hearing, heldByAttention, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, nothingSaid, signingIn, draftOf, withWords } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -87,6 +88,7 @@ interface PageElement {
 	readonly isConnected?: boolean;
 	matches?: (selector: string) => boolean;
 	focus: (options: { preventScroll: boolean }) => void;
+	blur?: () => void;
 	scrollIntoView: (options: { block: "nearest" | "center" | "end" }) => void;
 	requestSubmit?: () => void;
 	animate?: (frames: { translate: string }[], timing: { duration: number; easing: string }) => unknown;
@@ -146,8 +148,12 @@ function clearedBy(message: Message): string | undefined {
 	return message.kind === "send" ? "question" : undefined;
 }
 
+function escEnds({ review: { session } }: Workspace): boolean {
+	return session === undefined || !halfTyped(session);
+}
+
 function pageShowsAlready(now: Workspace, message: Message, next: Workspace): boolean {
-	return (message.kind === "draft" && !hearing(now) && next.leftByQuit === now.leftByQuit) || (message.kind === "review" && message.message.kind === "typed");
+	return (message.kind === "draft" && !hearing(now) && next.leftByQuit === now.leftByQuit) || message.kind === "tried" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
 }
 
 interface Around {
@@ -303,6 +309,11 @@ function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispat
 	if (key.submit === true) {
 		event.preventDefault();
 		submitForm();
+		return;
+	}
+	if (key.leave === true) {
+		event.preventDefault();
+		(event.target as PageElement | null)?.blur?.();
 		return;
 	}
 	if (key.message !== undefined) {
@@ -959,6 +970,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "chat":
 		case "failed-chat":
 		case "askAgain":
+		case "stopAsk":
 		case "mode":
 		case "tab":
 			focusQuestion();
@@ -968,7 +980,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
 			return;
 		case "review": {
-			if (message.message.kind === "next" || message.message.kind === "begin") {
+			if (message.message.kind === "next" || message.message.kind === "begin" || (message.message.kind === "end" && now.review.session?.phase === "asking")) {
 				autofocused()?.focus({ preventScroll: true });
 			}
 			return;
@@ -1304,7 +1316,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				questionField()?.focus({ preventScroll: true });
 			}
 			const phase = before.review.session?.phase;
-			const reviewReady = (phase === "starting" || phase === "checking" || phase === "writing") && phase !== now.review.session?.phase;
+			const reviewReady = (phase === "starting" || phase === "checking" || phase === "writing") && before.review.session?.ticket === now.review.session?.ticket && phase !== now.review.session?.phase;
 			if (reviewReady && openOver(now).length === 0 && page.getSelection?.()?.isCollapsed !== false) {
 				const current = cursor();
 				if (current === null ? waitsInReview || now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
@@ -1335,6 +1347,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			} else if (held !== null && held === page.activeElement && held.getAttribute("disabled") !== null) {
 				owed = held;
 			}
+			if (cursor() === null && inside(held, ".stop-answer")) {
+				questionField()?.focus({ preventScroll: true });
+			}
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
 			}
@@ -1349,6 +1364,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (words !== kept) {
 			kept = words;
 			send([{ call: "keepQuestion", question }], dispatch);
+		}
+	};
+	let savedDrafts = now.drafts;
+	const keepDrafts = (dispatch: Dispatch): void => {
+		if (now.drafts !== savedDrafts) {
+			savedDrafts = now.drafts;
+			send([{ call: "keepDrafts", drafts: now.drafts }], dispatch);
 		}
 	};
 	let waitsToBeDrawn = false;
@@ -1383,6 +1405,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				field.value = spokenOver + message.heard.text;
 				field.setSelectionRange?.(field.value.length, field.value.length, "none");
 				grow(field);
+				now = now.chosen === undefined ? now : withWords(now, now.chosen, field.value);
 			}
 		}
 		if (message.kind === "heard" && message.heard.heard === "level") {
@@ -1406,6 +1429,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 		if (pageShowsAlready(now, message, step.workspace)) {
 			now = step.workspace;
+			keepDrafts(dispatch);
 			keepUnanswered(dispatch);
 			return;
 		}
@@ -1413,16 +1437,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (step.workspace !== now) {
 			const previous = now;
 			now = step.workspace;
-			const dictationEnded = hearing(previous) && now.voice?.phase !== previous.voice?.phase;
 			redraw(dispatch, message);
-			const shown = dictationEnded && questionField()?.value !== previous.draft ? questionField()?.value : undefined;
-			if (shown !== undefined) {
-				now = { ...now, draft: shown };
-			}
 			const field = questionField();
-			if (field?.value === previous.draft && now.draft !== previous.draft) {
-				field.value = now.draft;
-				spokenOver = spacedForSpeech(now.draft);
+			const before = draftOf(previous, previous.chosen);
+			const sameClass = now.chosen === previous.chosen;
+			const draft = draftOf(now, now.chosen);
+			if (field !== null && field.value !== draft && (!sameClass || field.value === before)) {
+				field.value = draft;
+				spokenOver = spacedForSpeech(draft);
 				grow(field);
 				if (message.kind === "asked" || message.kind === "guided") {
 					root.querySelector(".replies > li:last-child .answer")?.scrollIntoView({ block: "nearest" });
@@ -1441,6 +1463,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				dispatch({ kind: "uncopy" });
 			});
 		}
+		keepDrafts(dispatch);
 		keepUnanswered(dispatch);
 		if (requests.length > 0) {
 			send(requests, dispatch);
