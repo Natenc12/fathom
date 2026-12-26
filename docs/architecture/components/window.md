@@ -307,7 +307,7 @@ it needs and draws what comes back.
   chooses.
   (`desktop/renderer/mount.ts`)
 - **The cursor stays near what was just done.** When the control under it goes, it moves to the renamed
-  row, the neighbour of a deleted one, what Undo brought back, the other page arrow, the answer shown or
+  row, the neighbour of a deleted one, what Undo brought back, the answer shown or
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
