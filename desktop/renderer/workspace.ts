@@ -707,9 +707,10 @@ export function withDraft(now: Workspace, className: string, draft: string): Wor
 }
 
 export function withWords(now: Workspace, className: string, words: string): Workspace {
-	if (guideOfBox(now, className) !== undefined) {
-		return withBox(now, className, words);
-	}
+	return guideOfBox(now, className) === undefined ? withMessage(now, className, words) : withBox(now, className, words);
+}
+
+function withMessage(now: Workspace, className: string, words: string): Workspace {
 	const { waiting } = now;
 	const before = draftOf(now, className);
 	const editsWaiting = waiting?.className === className && waiting.mode !== "practice" && before !== words && before.trim() === waiting.question;
@@ -984,7 +985,7 @@ function listing(now: Workspace, className: string, askedLast = now.lists[classN
 function closedGuide(now: Workspace, guide: Guided): Workspace {
 	const { className, typed, box } = guide;
 	const closed = { ...now, guides: now.guides.filter((each) => each.id !== guide.id) };
-	return withWords(closed, className, together(draftOf(now, className), typed, box));
+	return withMessage(closed, className, together(draftOf(now, className), typed, box));
 }
 
 function closedToCard(now: Workspace, guide: Guided): { closed: Workspace; box?: string } {
