@@ -837,11 +837,11 @@ def test_a_chat_moved_back_with_a_wanted_number_takes_it_only_when_it_is_free(
 
     back = _ok(request_("move-conversation", **geology, number=1, want=1))
     _ok(request_("move-conversation", **hydrology, number=1))
-    taken = _ok(request_("move-conversation", **geology, number=1, want=2))
+    taken = _ok(request_("move-conversation", **geology, number=2, want=2))
     bad = request_("move-conversation", **hydrology, number=1, want=0)
 
     assert back == {"class": "Hydrology", "from": "Geology", "conversation": 1, "number": 1}
-    assert taken == {"class": "Hydrology", "from": "Geology", "conversation": 3, "number": 1}
+    assert taken == {"class": "Hydrology", "from": "Geology", "conversation": 3, "number": 2}
     assert bad["ok"] is False
     numbers = _ok(request_("conversations", **{"class": "Hydrology"}))["conversations"]
     assert [each["number"] for each in numbers] == [2, 3]
