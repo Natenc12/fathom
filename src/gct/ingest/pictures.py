@@ -36,6 +36,7 @@ WEBP_QUALITY = 80
 MOST_PACKED_AT_ONCE = 4
 MOST_PIXELS = 100_000_000
 PICTURE_FORMATS = ("BMP", "GIF", "JPEG", "PNG", "TIFF", "WEBP")
+COVERING_SHARE = 1 / 2
 _LARGEST_SHAPE = 20
 
 _EMU_PER_POINT = 12_700
@@ -140,42 +141,65 @@ def draw_each(
         raise ValueError(f"cannot draw a {suffix or 'file without an ending'}")
 
 
-def count_with_pictures(original: bytes, suffix: str, pages: Iterable[int]) -> int:
+def count_with_pictures(
+    original: bytes, suffix: str, pages: Iterable[int], covering: bool = False
+) -> int:
     if suffix.lower() == ".pptx":
         slides = list(Presentation(io.BytesIO(original)).slides)
         trees = (slides[page - 1].shapes._spTree for page in pages)
         return sum(bool(tree.xpath(_PICTURE_SHAPES)) for tree in trees)
     document = pdfium.PdfDocument(original)
     try:
-        return sum(_page_holds_image(document, page) for page in pages)
+        least = COVERING_SHARE if covering else 0.0
+        return sum(_page_holds_image(document, page, least) for page in pages)
     finally:
         document.close()
 
 
-def _page_holds_image(document: pdfium.PdfDocument, number: int) -> bool:
+def _page_holds_image(document: pdfium.PdfDocument, number: int, least: float) -> bool:
     try:
         page = document[number - 1]
     except pdfium.PdfiumError:
         return False
-    return _holds_image(page)
+    return _holds_image(page, least)
 
 
-def _holds_image(page: pdfium.PdfPage) -> bool:
+def _holds_image(page: pdfium.PdfPage, least: float) -> bool:
     on_page = (pdfium_raw.FPDFPage_CountObjects, pdfium_raw.FPDFPage_GetObject)
     in_form = (pdfium_raw.FPDFFormObj_CountObjects, pdfium_raw.FPDFFormObj_GetObject)
     try:
-        holders = [(*on_page, page.raw)]
-        for count, get, holder in holders:
+        covered = 0.0
+        holders = [(*on_page, page.raw, pdfium.PdfMatrix())]
+        for count, get, holder, placed in holders:
             for at in range(count(holder)):
                 found = get(holder, at)
                 kind = pdfium_raw.FPDFPageObj_GetType(found)
                 if kind == pdfium_raw.FPDF_PAGEOBJ_IMAGE:
-                    return True
+                    covered += _share_covered(page, found, placed) if least else 0.0
+                    if covered >= least:
+                        return True
                 if kind == pdfium_raw.FPDF_PAGEOBJ_FORM:
-                    holders.append((*in_form, found))
+                    holders.append((*in_form, found, _matrix(found).multiply(placed)))
         return False
     finally:
         page.close()
+
+
+def _matrix(form) -> pdfium.PdfMatrix:
+    found = pdfium_raw.FS_MATRIX()
+    pdfium_raw.FPDFPageObj_GetMatrix(form, found)
+    return pdfium.PdfMatrix.from_raw(found)
+
+
+def _share_covered(page: pdfium.PdfPage, image, placed: pdfium.PdfMatrix) -> float:
+    edges = [ctypes.c_float() for _ in range(4)]
+    if not pdfium_raw.FPDFPageObj_GetBounds(image, *edges):
+        return 0.0
+    left, bottom, right, top = placed.on_rect(*(edge.value for edge in edges))
+    page_left, page_bottom, page_right, page_top = page.get_bbox()
+    width = max(0.0, min(right, page_right) - max(left, page_left))
+    height = max(0.0, min(top, page_top) - max(bottom, page_bottom))
+    return width * height / ((page_right - page_left) * (page_top - page_bottom))
 
 
 def _webp(image: Image.Image) -> bytes:
