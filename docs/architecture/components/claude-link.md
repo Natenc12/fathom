@@ -30,7 +30,9 @@ Claude answers for the eval.
   environment variables, so the app signs in with the Mac's own login and never sends a key.
   It also removes the settings that would send the Claude program's reports, or write its logs,
   somewhere of their own, and turns the same ones off for an answer if Claude's own settings hold
-  them. A Mac that has turned Claude's own usage reports off keeps them off.
+  them.
+- **The Claude program sends no usage reports.** By itself it reports its own use to Anthropic: a device
+  number, the system and versions. Fathom turns that off with `DISABLE_TELEMETRY`.
 - **One program, one environment, for answering and signing in.** `claude_program()` finds the
   Claude program that comes with the Claude Agent SDK (or `claude` on the path), and
   `claude_environment()` is the environment answering uses: the login overrides removed and the
