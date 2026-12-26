@@ -33,7 +33,6 @@ import type {
 	LookChoice,
 	LookView,
 	MapFile,
-	MapLink,
 	MapTopic,
 	MapView,
 	MovedView,
@@ -1787,9 +1786,27 @@ export function aimedFiles(now: Workspace, className: string): ShownFile[] {
 	return filesOf(now, className).filter((file) => wanted.includes(file.id));
 }
 
+interface TopicLink {
+	from: number;
+	to: number;
+	page: number;
+}
+
+const linksRead = new WeakMap<number[], TopicLink[]>();
+
+export function linksIn(links: number[]): TopicLink[] {
+	const known = linksRead.get(links);
+	if (known !== undefined) {
+		return known;
+	}
+	const found = Array.from({ length: Math.floor(links.length / 3) }, (_, at) => ({ from: links[3 * at] ?? 0, to: links[3 * at + 1] ?? 0, page: links[3 * at + 2] ?? 0 }));
+	linksRead.set(links, found);
+	return found;
+}
+
 interface CourseMap {
 	files: MapFile[];
-	links: MapLink[];
+	links: number[];
 }
 
 const lastTrimmed = new WeakMap<MapFile[], { gone: string; map: CourseMap }>();
@@ -1804,8 +1821,15 @@ function mapWithout({ files, links }: CourseMap, gone: readonly string[]): Cours
 	if (last?.gone === key) {
 		return last.map;
 	}
-	const topics = new Set(left.flatMap((file) => file.topics.map((topic) => topic.id)));
-	const map = { files: left, links: links.filter((link) => topics.has(link.from) && topics.has(link.to)) };
+	let kept = 0;
+	const places = files.flatMap((file) => file.topics.map(() => (left.includes(file) ? kept++ : undefined)));
+	const map = {
+		files: left,
+		links: linksIn(links).flatMap(({ from, to, page }) => {
+			const [source, target] = [places[from], places[to]];
+			return source === undefined || target === undefined ? [] : [source, target, page];
+		}),
+	};
 	lastTrimmed.set(files, { gone: key, map });
 	return map;
 }

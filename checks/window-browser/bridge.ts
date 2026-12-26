@@ -236,7 +236,7 @@ function mapOf(className: string) {
 		})),
 	}));
 	const links = files.flatMap((_, f) =>
-		Array.from({ length: 6 }, (__, t) => [1, 2, 3, 4].map((step) => ({ from: `t-${String(f)}-${String(t)}`, to: `t-${String(f)}-${String((t + step) % 6)}`, page: t + 1 }))).flat(),
+		Array.from({ length: 6 }, (__, t) => [1, 2, 3, 4].flatMap((step) => [6 * f + t, 6 * f + ((t + step) % 6), t + 1])).flat(),
 	);
 	return { shown: "map", className, files, links };
 }

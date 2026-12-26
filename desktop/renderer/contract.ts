@@ -250,13 +250,7 @@ export interface MapFile {
 	topics: MapTopic[];
 }
 
-export interface MapLink {
-	from: string;
-	to: string;
-	page: number;
-}
-
-export type MapView = { shown: "map"; className: string; files: MapFile[]; links: MapLink[] } | Trouble;
+export type MapView = { shown: "map"; className: string; files: MapFile[]; links: number[] } | Trouble;
 
 export interface Thumbnail {
 	page: number;
