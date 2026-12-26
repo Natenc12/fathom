@@ -1866,6 +1866,7 @@ function homeScreen(now: Workspace): Node {
 				!none && names.length > 0 && h("p", { class: "home-sub" }, names.length === 1 ? "1 class" : `${String(names.length)} classes`),
 				now.classes === undefined && status("working", "Opening your library\u2026"),
 				now.classes !== undefined && now.classes.shown !== "classes" && status("trouble", now.classes.message),
+				now.classes?.shown === "problem" && press("Try again", { kind: "openAgain" }, { class: "primary-small", ...(now.openingAgain ? { disabled: "" } : {}) }),
 				none && h("p", { class: "muted" }, "A class holds the course files you study from, like Hydrology."),
 				resume,
 				homeDue(now),

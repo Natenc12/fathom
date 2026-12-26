@@ -500,6 +500,61 @@ test("class list problem (old intent): a library that cannot list its classes sh
 	assert.deepEqual(withClass(view(withSearch), "banner").map(texts), ["Search is not ready."]);
 });
 
+test("a library that is busy when Fathom opens: what was left from last time is asked for once its classes are shown, and only once", () => {
+	const busy = run(opening, { kind: "classes", ticket: opening.classTicket, view: { shown: "problem", message: "Another window is using the library." } }, { kind: "launch" });
+	assert.deepEqual(busy.requests, []);
+	assert.deepEqual(withClass(view(busy.workspace), "trouble").map(texts), ["Another window is using the library."]);
+
+	const again = run(busy.workspace, clicked(button(view(busy.workspace), "Try again")));
+	assert.deepEqual(again.requests, [{ call: "listClasses", ticket: again.workspace.classTicket }]);
+	assert.equal(texts(only(withClass(view(again.workspace), "home"))), texts(only(withClass(view(busy.workspace), "home"))), "the page keeps still while it tries");
+	assert.equal(button(view(again.workspace), "Try again").attrs["disabled"], "");
+	const stillBusy = run(again.workspace, { kind: "classes", ticket: again.workspace.classTicket, view: { shown: "problem", message: "It is still busy." } }).workspace;
+	assert.deepEqual(withClass(view(stillBusy), "trouble").map(texts), ["It is still busy."]);
+	assert.equal(button(view(stillBusy), "Try again").attrs["disabled"], undefined);
+	assert.deepEqual(run(busy.workspace, { kind: "focused" }).requests, again.requests, "coming back to the window tries again too");
+	assert.deepEqual(run(again.workspace, { kind: "focused" }).requests, [], "it is already trying");
+
+	const open = run(again.workspace, { kind: "classes", ticket: again.workspace.classTicket, view: given.library });
+	assert.ok(open.requests.some((each) => each.call === "reviewOverview"), "the reviews that are due stay unknown");
+	const begun = run(open.workspace, { kind: "launch" });
+	assert.deepEqual(begun.requests[0], { call: "keptQuestion" });
+	assert.deepEqual(run(begun.workspace, { kind: "launch" }).requests, []);
+	assert.deepEqual(run(open.workspace, { kind: "focused" }).requests, []);
+	const stopped = run(opening, { kind: "classes", view: { shown: "stopped", message: "Fathom stopped working." } }).workspace;
+	assert.equal(texts(view(stopped)).includes("Try again"), false, "trying again cannot help once the helper has stopped");
+});
+
+test("a class made before the library could be shown: what was left from last time still comes back, once, and a library that is not there yet can be started", () => {
+	const missing: Message = { kind: "classes", ticket: opening.classTicket, view: { shown: "problem", message: "There is no library here. Make a class to start a new one." } };
+	const making = run(opening, missing, { kind: "making", open: true });
+	assert.equal(making.workspace.making, true);
+	assert.deepEqual(making.requests, [{ call: "listClasses", ticket: making.workspace.classTicket }]);
+	assert.ok(only(withClass(view(making.workspace), "make")));
+
+	const made = run(making.workspace, { kind: "made", view: { shown: "made", name: "Medieval Trade", pair: 1, classes: given.library } }).workspace;
+	assert.equal(made.chosen, "Medieval Trade");
+	const begun = run(made, { kind: "launch" });
+	assert.deepEqual(begun.requests[0], { call: "keptQuestion" });
+	assert.deepEqual(run(begun.workspace, { kind: "launch" }).requests, []);
+	assert.equal(run(begun.workspace, { kind: "kept", question: null }).workspace.chosen, "Medieval Trade");
+	const back = broughtBack(leftByQuit, begun.workspace).workspace;
+	assert.equal(back.chosen, given.hydrology);
+	assert.equal(draftOf(back, given.hydrology), "What is base flow?");
+	const typing = run(begun.workspace, { kind: "draft", question: "What is" }).workspace;
+	const beside = broughtBack(leftByQuit, typing).workspace;
+	assert.deepEqual([beside.chosen, draftOf(beside, "Medieval Trade")], ["Medieval Trade", "What is"], "words typed in the new class are not left behind");
+	assert.deepEqual(unanswered(beside), leftByQuit);
+	const newChat = beside.failedAsks[0]?.newChat ?? 0;
+	assert.equal(askAgainButtons(run(beside, { kind: "unsaved-chat", className: given.hydrology, newChat }).workspace).length, 1);
+
+	const unlisted = run(making.workspace, { kind: "made", view: { shown: "made", name: "Medieval Trade", pair: 1, classes: { shown: "problem", message: "Busy" } } }, { kind: "launch" });
+	assert.equal(unlisted.requests.some((each) => each.call === "keptQuestion"), false);
+	const listedLater = run(unlisted.workspace, { kind: "focused" }).workspace;
+	const later = run(listedLater, { kind: "classes", ticket: listedLater.classTicket, view: given.library }, { kind: "launch" }).workspace;
+	assert.equal(broughtBack(leftByQuit, later).workspace.chosen, given.hydrology);
+});
+
 test("class list refresh: when a later list fails, the classes and files stay on show, and a passing notice says why, or the banner when the tutor stopped", () => {
 	const before = run(inHydrology, { kind: "tab", tab: "files" }).workspace;
 	const onShow = (now: Workspace): string[] => [texts(only(withClass(view(now), "tree"))), ...withClass(view(now), "file-name").map(texts)];

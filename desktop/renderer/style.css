@@ -4307,6 +4307,10 @@ button.page-tile:hover {
 	transition: filter var(--fast) ease;
 }
 
+.home .trouble + .primary-small {
+	margin: 12px 0;
+}
+
 .primary-small:hover:not(:disabled) {
 	filter: brightness(1.1);
 }

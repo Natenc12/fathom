@@ -228,6 +228,7 @@ export type Message =
 	| { kind: "status"; view: StatusView }
 	| { kind: "recheck" }
 	| { kind: "focused" }
+	| { kind: "openAgain" }
 	| { kind: "signIn" }
 	| { kind: "signInAgain" }
 	| { kind: "cancelSignIn" }
@@ -465,6 +466,8 @@ export interface Workspace {
 	look: LookChoice;
 	shown: Look;
 	clock: Clock | undefined;
+	openingAgain: boolean;
+	begun: boolean;
 	launched: boolean;
 	menu: Menu | undefined;
 	renaming: { target: Target; refused: string | undefined; sendable?: true } | undefined;
@@ -540,6 +543,8 @@ export const opening: Workspace = {
 	look: "system",
 	shown: "light",
 	clock: undefined,
+	openingAgain: false,
+	begun: false,
 	launched: false,
 	menu: undefined,
 	renaming: undefined,
@@ -1017,7 +1022,7 @@ function asCard(now: Workspace, kept: KeptQuestion, files: string[]): Step {
 }
 
 function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
-	const elsewhere = now.chosen !== undefined;
+	const elsewhere = now.chosen !== undefined && (!noFiles(now, now.chosen) || now.tab !== "ask" || now.importing !== undefined || draftOf(now, now.chosen).trim() !== "");
 	if (kept === null || now.classes?.shown !== "classes" || (kept.mode === "practice" && (elsewhere || unanswered(now) !== null))) {
 		return { workspace: now };
 	}
@@ -1035,6 +1040,7 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	const opened = apply(now, conversation === null ? { kind: "fresh", className } : { kind: "chat", className, conversation });
 	const back: Workspace = {
 		...opened.workspace,
+		making: now.making,
 		leftByQuit: recoveryNotice(now, kept),
 		aimed: { ...now.aimed, [className]: picked.map((file) => file.id) },
 	};
@@ -2001,6 +2007,10 @@ function listFailed(now: Workspace, view: Trouble): Step {
 		return toasted(now, view.message);
 	}
 	return now.classes?.shown === "classes" ? troubled(now, view) : { workspace: { ...now, classes: view } };
+}
+
+function openedAgain(now: Workspace): Step {
+	return now.classes?.shown === "problem" && !now.openingAgain ? classList({ ...now, openingAgain: true }, "progress") : { workspace: now };
 }
 
 function joined(first: Step, then: Step): Step {
@@ -3100,7 +3110,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: now, requests: [{ call: "setFrame", frame: now.frame }] };
 		case "making": {
 			const named = { ...now, making: message.open, palette: undefined, menu: undefined, refusedName: undefined };
-			return message.open ? withSidebarHidden(named, false) : { workspace: named };
+			const step = message.open ? withSidebarHidden(named, false) : { workspace: named };
+			return message.open ? joined(step, openedAgain(step.workspace)) : step;
 		}
 		case "make": {
 			const name = message.name.trim();
@@ -3473,8 +3484,12 @@ function stepFor(now: Workspace, message: Message): Step {
 			return checked(now, message.view);
 		case "recheck":
 			return now.checking ? { workspace: now } : { workspace: { ...now, checking: true }, requests: [{ call: "status" }] };
-		case "focused":
-			return now.claude === undefined || now.claude.state === "unused" || now.checking || signingIn(now) ? { workspace: now } : { workspace: { ...now, checking: true }, requests: [{ call: "status" }] };
+		case "openAgain":
+			return openedAgain(now);
+		case "focused": {
+			const step = openedAgain(now);
+			return now.claude === undefined || now.claude.state === "unused" || now.checking || signingIn(now) ? step : joined(step, { workspace: { ...step.workspace, checking: true }, requests: [{ call: "status" }] });
+		}
 		case "signIn":
 			return signingIn(now) ? { workspace: now } : { workspace: { ...now, signIn: "running" }, requests: [{ call: "signIn" }] };
 		case "signInAgain":
@@ -3505,17 +3520,20 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (message.ticket !== undefined && message.ticket !== now.classTicket) {
 				return { workspace: now };
 			}
-			const listed = listedAfterImport(now, message.view);
+			const listed = listedAfterImport({ ...now, openingAgain: false }, message.view);
 			if (message.view.shown !== "classes") {
 				return listFailed({ ...listed, homeProgress: "stale" }, message.view);
 			}
 			const names = message.view.classes.map((each) => each.name);
 			const gone = now.classes?.shown === "classes" ? [] : Object.keys(now.drafts).filter((name) => !names.includes(name));
 			const workspace: Workspace = { ...gone.reduce((left, name) => withDraft(left, name, ""), listed), classes: message.view, homeProgress: now.homeProgress === "refreshing" ? "current" : now.homeProgress };
-			return now.classes === undefined ? { workspace, requests: [{ call: "reviewOverview" }] } : { workspace };
+			return now.classes?.shown !== "classes" ? { workspace, requests: [{ call: "reviewOverview" }] } : { workspace };
 		}
 		case "launch": {
-			const step = listMissing(now);
+			if (now.begun || now.classes?.shown !== "classes") {
+				return { workspace: now };
+			}
+			const step = listMissing({ ...now, begun: true });
 			return { workspace: unfolded(step.workspace), requests: [{ call: "keptQuestion" }, { call: "leftImport" }, ...(step.requests ?? [])] };
 		}
 		case "made": {
