@@ -153,3 +153,20 @@ test("a burst of moves writes once, 500 ms after the last, and closing writes at
 	advance(5000);
 	assert.equal(writes, 2);
 });
+
+test("a window comes back only where its title bar can be reached: up to 8 points above a display, 48 above its bottom edge, and 160 across it", () => {
+	const places: [what: string, place: Partial<Rectangle>, comesBack: boolean][] = [
+		["8 above the top", { y: -8 }, true],
+		["9 above the top", { y: -9 }, false],
+		["49 above the bottom", { y: 933 }, true],
+		["48 above the bottom", { y: 934 }, false],
+		["160 left on the right side", { x: 1352 }, true],
+		["159 left on the right side", { x: 1353 }, false],
+		["160 left on the left side", { x: -1040 }, true],
+		["159 left on the left side", { x: -1041 }, false],
+	];
+	for (const [what, place, comesBack] of places) {
+		const state = { ...saved, bounds: { x: 100, y: 80, width: 1200, height: 800, ...place } };
+		assert.deepEqual(restoredState(JSON.stringify(state), [laptop]), comesBack ? state : undefined, what);
+	}
+});
