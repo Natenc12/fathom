@@ -3,6 +3,8 @@ import { test } from "node:test";
 import type { GuideHint, ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import type { QuizTopic, ReviewMessage } from "./review.ts";
+import { view } from "./view.ts";
+import type { Node } from "./view.ts";
 import { chatName, chatsOf, classNamed, opening, update } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
@@ -35,6 +37,10 @@ function chatNumbers(now: Workspace, className: string): number[] {
 	return chatsOf(now, className).map((chat) => chat.number);
 }
 
+function micIn(node: Node): Node | undefined {
+	return node.attrs["aria-label"] === "Ask by voice" ? node : node.children.flatMap((each) => (typeof each === "string" ? [] : (micIn(each) ?? []))).at(0);
+}
+
 const review = (message: ReviewMessage): Message => ({ kind: "review", message });
 
 const notesCard: ReviewCard = {
@@ -57,6 +63,10 @@ function begun(topic?: QuizTopic): Workspace {
 
 function reviewing(cards: ReviewCard[], topic?: QuizTopic): Workspace {
 	return run(begun(topic), review({ kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards, total: cards.length, trouble: null } })).workspace;
+}
+
+function notesRenamed(name: string): Message {
+	return { kind: "renamed-file", className: given.hydrology, id: notesFile.id, view: { shown: "renamed", name } };
 }
 
 function graded(view: ReviewResultView): Message {
@@ -82,35 +92,61 @@ function askedNow(now: Workspace): string | undefined {
 	return session?.phase === "asking" ? session.cards[session.at]?.question : undefined;
 }
 
+function guiding(start: Workspace, className: string): Workspace {
+	const hint: GuideHint = { shown: "hint", className, notice: null, hint: "Look at what surrounds it.", citations: [], question: "What surrounds it?", choices: ["A membrane", "A shell"] };
+	return run(start, { kind: "pick", className }, { kind: "guideStart", question: "What is it made of?" }, { kind: "guided", view: hint }, { kind: "say", text: "A shell" }, { kind: "guided", view: hint }).workspace;
+}
+
 test("while one class waits for its answer, no way of asking in another class sends anything or takes over the wait", () => {
-	const hint: GuideHint = {
-		shown: "hint",
-		className: given.cellBiology,
-		notice: null,
-		hint: "Look at what surrounds the cell.",
-		citations: [],
-		question: "What wraps the cell?",
-		choices: ["A membrane", "A shell"],
-	};
-	const guidedCells = run(loaded, { kind: "pick", className: given.cellBiology }, { kind: "guideStart", question: "What does the membrane do?" }, { kind: "guided", view: hint }).workspace;
-	const waiting = run(guidedCells, { kind: "pick", className: given.hydrology }, { kind: "ask", question: "What is base flow?" }, { kind: "pick", className: given.cellBiology }).workspace;
-	const ways: Message[] = [
+	const inCells = run(loaded, { kind: "pick", className: given.cellBiology }).workspace;
+	const asksInHydrology: Message[] = [{ kind: "pick", className: given.hydrology }, { kind: "ask", question: "What is base flow?" }, { kind: "pick", className: given.cellBiology }];
+	const guided = run(guiding(loaded, given.cellBiology), ...asksInHydrology).workspace;
+	const example = run(inCells, { kind: "asked", view: { shown: "answered", className: given.cellBiology, conversation: 1, notice: null, reply: given.solvedExample } }, ...asksInHydrology).workspace;
+	const failed = run(
+		guiding(loaded, given.hydrology),
+		{ kind: "pick", className: given.cellBiology },
 		{ kind: "ask", question: "What is a cell?" },
-		{ kind: "send", question: "A membrane" },
-		{ kind: "say", text: "A membrane" },
+		{ kind: "asked", view: given.askProblem },
+		{ kind: "pick", className: given.hydrology },
 		{ kind: "anotherHint" },
-		{ kind: "guideStart", question: "What is a cell?" },
-		{ kind: "reask", question: "What is a cell?", understoodAs: null },
+		{ kind: "pick", className: given.cellBiology },
+	).workspace;
+	const ways: [Workspace, Message][] = [
+		[example, { kind: "ask", question: "What is a cell?" }],
+		[example, { kind: "send", question: "What is a cell?" }],
+		[example, { kind: "guideStart", question: "What is a cell?" }],
+		[example, { kind: "reask", question: "What is a cell?", understoodAs: null }],
+		[example, { kind: "practice", reply: 0 }],
+		[guided, { kind: "say", text: "A membrane" }],
+		[guided, { kind: "anotherHint" }],
+		[guided, { kind: "explain" }],
+		[failed, { kind: "askAgain" }],
 	];
-	for (const way of ways) {
+	for (const [waiting, way] of ways) {
+		assert.equal(waiting.asking?.className, given.hydrology);
 		const tried = run(waiting, way);
 		assert.deepEqual(tried.requests, [], `${way.kind} sent a second question`);
-		assert.equal(tried.workspace.asking?.className, given.hydrology, `${way.kind} took over the wait`);
+		assert.deepEqual(tried.workspace.asking, waiting.asking, `${way.kind} took over the wait`);
 		assert.deepEqual(tried.workspace.guides, waiting.guides, `${way.kind} changed the guided session`);
+		const free = run({ ...waiting, asking: undefined }, way);
+		assert.equal(free.requests.length, 1, `${way.kind} would send nothing here even with no question waiting`);
 	}
-	const answered = run(waiting, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	const answered = run(guided, { kind: "asked", view: given.answered(given.grounded) }).workspace;
 	assert.deepEqual(answered.talks[given.hydrology]?.replies.map((said) => said.reply.question), [given.grounded.question]);
 	assert.equal(answered.talks[given.cellBiology], undefined);
+});
+
+test("the microphone cannot be pressed, and starts nothing, while a question waits in any class", () => {
+	const micOff = (now: Workspace): boolean => micIn(view(now))?.attrs["disabled"] === "";
+	const waiting = run(inHydrology, { kind: "ask", question: "What is base flow?" }).workspace;
+	const elsewhere = run(waiting, { kind: "pick", className: given.cellBiology }).workspace;
+	assert.equal(micOff(inHydrology), false);
+	for (const now of [waiting, elsewhere]) {
+		assert.equal(micOff(now), true);
+		const pressed = run(now, { kind: "listen" });
+		assert.deepEqual(pressed.requests, []);
+		assert.equal(pressed.workspace.voice, undefined);
+	}
 });
 
 test("files dropped while others are still being added are refused in words, and the adding under way keeps its progress", () => {
@@ -163,16 +199,21 @@ test("after a worked example's answer is judged not right yet, another try can b
 });
 
 test("a class the student folds or unfolds while chats load at launch stays as they left it", () => {
-	const launching = run(loaded, { kind: "launch" }, { kind: "fold", className: given.cellBiology }).workspace;
-	const answers = ["Medieval Trade", given.cellBiology, given.hydrology].map((className): Message => ({
-		kind: "listed",
-		className,
-		ticket: launching.lists[className]?.newest ?? 0,
-		view: className === given.hydrology ? given.hydrologyConversations : { shown: "conversations", className, conversations: [] },
-	}));
-	const settled = run(launching, ...answers).workspace;
-	assert.equal(settled.launched, true);
-	assert.deepEqual(settled.expanded, { [given.cellBiology]: true });
+	const settledAfter = (...folds: Message[]): Workspace => {
+		const launching = run(loaded, { kind: "launch" }, ...folds).workspace;
+		const lists = ["Medieval Trade", given.cellBiology, given.hydrology].map((className): Message => ({
+			kind: "listed",
+			className,
+			ticket: launching.lists[className]?.newest ?? 0,
+			view: className === given.hydrology ? given.hydrologyConversations : { shown: "conversations", className, conversations: [] },
+		}));
+		const settled = run(launching, ...lists).workspace;
+		assert.equal(settled.launched, true);
+		return settled;
+	};
+	const foldHydrology: Message = { kind: "fold", className: given.hydrology };
+	assert.deepEqual(settledAfter({ kind: "fold", className: given.cellBiology }).expanded, { [given.cellBiology]: true });
+	assert.deepEqual(settledAfter(foldHydrology, foldHydrology).expanded, { [given.hydrology]: false });
 });
 
 test("Quiz me on a topic whose last quiz is finished or could not start asks for new questions, not the old ending", () => {
@@ -231,7 +272,7 @@ test("deleting a topic's file after an answer is graded ends its quiz, with no m
 test("a topic quiz that could not start closes when its file is deleted, so Try again never asks about a deleted file", () => {
 	const failed = run(begun(infiltration), review({ kind: "started", ticket: 1, view: { shown: "problem", message: "The tutor could not write questions." } })).workspace;
 	assert.equal(failed.review.session?.phase, "failed");
-	assert.equal(deleted(failed, slidesFile).review.session, failed.review.session);
+	assert.deepEqual(deleted(failed, slidesFile).review.session, failed.review.session);
 	assert.equal(deleted(failed, notesFile).review.session, undefined);
 });
 
@@ -240,4 +281,30 @@ test("after a graded question's file is deleted, the next question stays when ch
 	assert.equal(askedNow(onSlides), slidesCard.question);
 	const failed = run(onSlides, answers, graded({ shown: "problem", message: "Claude could not check this answer." })).workspace;
 	assert.equal(askedNow(failed), slidesCard.question);
+});
+
+test("a file renamed while a review waits for a reply, and renamed again later, keeps its newest name on the grade", () => {
+	const card = { ...notesCard, documentId: notesFile.id };
+	const next = { ...card, id: 23 };
+	const starts = (cards: ReviewCard[], total: number): Message => review({ kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards, total, trouble: null } });
+	const once = notesRenamed("week1.pdf");
+	const waits: Record<string, Message[]> = {
+		"the first question": [once, starts([card], 1)],
+		"a check that fails": [starts([card], 1), answers, once, graded({ shown: "problem", message: "Claude could not check this answer." })],
+		"a grade": [starts([card, next], 2), answers, once, remembered(card), goesNext],
+		"the next question": [starts([card], 2), answers, remembered(card), once, review({ kind: "more", ticket: 1, view: { shown: "more", className: given.hydrology, card: next, trouble: null } }), goesNext],
+	};
+	for (const [wait, messages] of Object.entries(waits)) {
+		const asking = run(begun(), ...messages).workspace;
+		assert.equal(asking.review.session?.phase, "asking", wait);
+		const checked = run(asking, notesRenamed("rivers.pdf"), answers, remembered({ ...card, file: "rivers.pdf" })).workspace;
+		assert.equal(checked.review.session?.graded?.file, "rivers.pdf", `first renamed during ${wait}`);
+	}
+});
+
+test("when Claude turns out to be signed out as a Review answer is checked, the window says so and the question stays open", () => {
+	const ready = run(reviewing([notesCard]), { kind: "status", view: { shown: "ready", claude: { state: "ready", email: null, plan: null } } }).workspace;
+	const after = run(ready, answers, graded({ shown: "problem", message: "Claude isn\u2019t signed in on this Mac.", signedOut: true })).workspace;
+	assert.deepEqual(after.claude, { state: "signed-out" });
+	assert.equal(askedNow(after), notesCard.question);
 });
