@@ -747,7 +747,6 @@ class Library:
         return _shape(self._connection) == _expected_shape(tuple(schema.STATEMENTS))
 
     def _strays(self) -> Counter[tuple[str, str]]:
-        """How many rows of each table point at something that is not there."""
         found = self._connection.execute("PRAGMA foreign_key_check")
         return Counter((table, parent) for table, _, parent, _ in found)
 
