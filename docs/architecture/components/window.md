@@ -67,6 +67,20 @@ it needs and draws what comes back.
   the source again when it is next opened, so the new picture shows once it is drawn. If that asking
   meets trouble, the slide on screen stays. Once its deck is finished no slide is marked, so one that
   could not be drawn again is not asked for any more.
+- **A file can be read by page number.** The file and source readers share one page box, "Page 60 of
+  80": a number past either end opens the nearest page, and anything else gives way to the page on
+  show. While the cursor is in the panel and not in a text field, the left and right arrows and Page
+  Up and Page Down turn pages, and Home and End go to the ends. A held key
+  waits for each page to show. In the file reader one page is fetched at a time, and quick presses go
+  straight to the page they add up to. In the source reader each press asks for its page at once, so
+  a page still to be drawn holds up no other.
+  Previous and Next are off only at the ends of the file, not while a page loads. A click on the
+  page puts the cursor there, and so does a page arrow that goes off under it, not on the other
+  arrow, where one more Return would turn back. From there the page keys turn pages and Down and Space scroll.
+  A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
+  the picture above the text. The helper sends the picture along only when it is already drawn, so
+  the text never waits for a drawing. A page opened before that shows its text alone, and its picture
+  the next time it is opened or turned to.
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
@@ -99,6 +113,15 @@ it needs and draws what comes back.
   the name of the language after the first backticks, such as `python`. Copy still gives the text
   with its marks. Guide me's hints and Review's questions reach the window as one line each, so they
   have no lists or code blocks. (`desktop/renderer/prose.ts`, `desktop/renderer/view.ts`)
+- **The last answer shows its buttons.** Copy, Add to Review, Where this sits and Guide me through this
+  are always there under the last answer, with when the question was asked, also while the next question
+  is waiting. Under an earlier answer they show when the pointer or the keyboard is on it, in room kept
+  for them, so nothing moves.
+  (`desktop/renderer/style.css`)
+- **Increase contrast makes the edges plain.** With that Mac setting on, the edges of fields, sources,
+  file cards and small buttons, and of what is selected, stand out at least 3 to 1 from the page. The
+  tracks behind progress stay pale, so the progress on them can still be told apart.
+  (`desktop/renderer/style.css`)
 - **A mark that may mean something else stays as written.** This holds for backticks that are never
   closed and all the lines after them, up to the next finished block of code, and for "3. of May"
   with no 2 or 4 beside it. It also holds for dashes that may be minus signs, because a dash too
@@ -171,6 +194,14 @@ it needs and draws what comes back.
   chat that is opening or could not be opened, a first question that failed, Guide me, and a
   question that came back after Fathom was closed all have the box at the bottom.
   (`desktop/renderer/view.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **Each class keeps the words typed in its message box.** They are there after another tab, chat, class
+  or Home, and after Fathom is quit, until they are sent or erased, so a question never sits in another
+  class's box ready to be sent there. The mode is not kept with them. They follow a renamed class. They
+  also follow the open chat to another class when it is moved, unless words are waiting there. Deleting
+  the class drops them once Undo can no longer bring it back. Dictated words are kept as they are
+  heard, in the class they were spoken in, so leaving or quitting before a dictation ends keeps what
+  the box showed. How they are saved is on the [bridge](bridge.md) page.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A question that failed stays until it is asked again or removed.** Its card keeps its place in
   its chat, with the reason, Ask again and Remove. Ask again sends the same words and mode in the
   same chat, limited to the picked files the class still has. Once it has none of them, the card
@@ -192,11 +223,15 @@ it needs and draws what comes back.
   waiting opens its class and chat, or a new chat if that one is gone, and is put in the message box
   with its mode and picked files and a plain line saying why. Nothing is sent by itself. It comes back
   at each start until a question is answered or, in its own class, none of its words are left in the
-  box, whether they were erased or typed over. Its line leaves the page with them. A picked file that
+  box, whether they were erased or typed over. Its line leaves the page with them. If the person edits
+  the question in the box and closes Fathom before sending it, it comes back once, as edited, with its
+  mode and picked files. A picked file that
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. The window asks one question at a time, so
-  at most one waits. A Guide me question starts again from the first step.
+  at most one waits. A Guide me question starts again from the first step. If other words were typed in
+  that class's box while it was being answered, they stay there, and the question is on its own card
+  with Ask again, as one that failed.
 - **A practice reminder stays with its chat.** A practice problem has no words to put in the
   box. The reminder says which button to press. If the chat fails to open at startup, Fathom
   checks the list of chats and retries once if it finds the chat there. A temporary read failure
@@ -254,6 +289,10 @@ it needs and draws what comes back.
   signed out shows that block in the chat instead of the banner, and offers Ask again once Claude
   is ready. The banner's buttons go under its words when the chat is too narrow for both, and an email
   too long for the list ends in "…" and shows whole on hover.
+  Review does the same when questions could not be made or an answer could not be checked for that
+  reason, and offers Try again. When the cursor was on a sign-in button it goes to Open the page again
+  while the sign-in runs, and then to Ask again, Try again or the message box, unless the student has
+  gone elsewhere meanwhile.
   The window checks again when it regains focus, and after a sign-in ends well. It shows
   "Signed in to Claude. Fathom is ready to answer." only once that check says ready. Nothing shows
   when Claude is not the one answering, as in a development run with the stand-in.
@@ -280,7 +319,7 @@ it needs and draws what comes back.
   chooses.
   (`desktop/renderer/mount.ts`)
 - **The cursor stays near what was just done.** When the control under it goes, it moves to the renamed
-  row, the neighbour of a deleted one, what Undo brought back, the other page arrow, the answer shown or
+  row, the neighbour of a deleted one, what Undo brought back, the answer shown or
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
@@ -302,7 +341,12 @@ it needs and draws what comes back.
   their smallest widths fit, so the class list, with the sign-in foot under it, steps aside while the
   right sidebar is open. Closing that brings it back, and so does Show or hide sidebar, which shuts what
   is open on the right. In a small window that is zoomed in, the class list alone can leave the page
-  less than 360px, and the chat narrows with it.
+  less than 360px, and the chat narrows with it, down to 300px. Below 520px, where even that does not
+  fit, the page has the whole window: the class list lies over it only while its button asks for it,
+  and goes once something in it is opened, the page is pressed or Esc. None of that is saved. A source,
+  a file or a topic then takes the page's place under the top bar, and the Map shows its topics until
+  one is clicked. Notices stay in sight above it. When the window gets this narrow while something is
+  being typed in the page, what is open on the right closes, so the words go on in their box.
   The list also comes back while a new class is named or a class or chat is renamed,
   because the name field is in it, and the right sidebar steps aside until the field closes or the
   class list is hidden. Opening a source, a file or a topic closes the field, and another tab closes

@@ -25,6 +25,7 @@ from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Ref
 from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
+from gct.ingest.drawn import PagePicture
 from gct.ingest.parse import NOTES_HEADING, split_slide
 from gct.library import cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
@@ -1110,6 +1111,7 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             read = library.read_page(target.id, file, number)
+            picture = library.page_picture(read.document.id, number)
         document = read.document
         unit = cli._unit(document.filename)
         if read.page is None:
@@ -1127,6 +1129,7 @@ class Helper:
                 "page_or_slide": number,
                 "page_count": document.page_count,
                 "text": read.page.text,
+                **({} if picture is None else {"picture": _picture(picture)}),
             }
         )
 
@@ -1192,10 +1195,7 @@ class Helper:
                 "picture": None
                 if picture is None
                 else {
-                    "mime": "image/webp",
-                    "width": picture.width,
-                    "height": picture.height,
-                    "data": base64.b64encode(picture.image).decode("ascii"),
+                    **_picture(picture),
                     "marks": [[box.x0, box.y0, box.x1, box.y1] for box in marks],
                     "earlier": earlier,
                 },
@@ -1312,13 +1312,7 @@ class Helper:
                 "class": target.name,
                 "file": cited.filename,
                 "page_or_slide": page,
-                "picture": {
-                    "mime": "image/webp",
-                    "width": picture.width,
-                    "height": picture.height,
-                    "data": base64.b64encode(picture.image).decode("ascii"),
-                    "marks": [],
-                },
+                "picture": _picture(picture),
             }
         )
 
@@ -1414,6 +1408,16 @@ def _claude(found: SignInState | None) -> Message | None:
     if found.state == "ready":
         return {"state": "ready", "email": found.email, "plan": found.plan}
     return {"state": found.state}
+
+
+def _picture(picture: PagePicture) -> Message:
+    return {
+        "mime": "image/webp",
+        "width": picture.width,
+        "height": picture.height,
+        "data": base64.b64encode(picture.image).decode("ascii"),
+        "marks": [],
+    }
 
 
 def _thumbnail(image: bytes) -> Message:

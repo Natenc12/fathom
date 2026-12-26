@@ -50,7 +50,7 @@ export type DoneView = { shown: "done" } | Trouble;
 export type MovedView = { shown: "moved"; className: string; conversation: number } | Trouble;
 
 export type PageView =
-	| { shown: "page"; className: string; id: string; file: string; unit: Unit; pageOrSlide: number; pageCount: number; text: string }
+	| { shown: "page"; className: string; id: string; file: string; unit: Unit; pageOrSlide: number; pageCount: number; text: string; picture?: SourcePicture }
 	| Trouble;
 
 export interface ConversationSummary {
@@ -357,6 +357,8 @@ export type Command =
 	| "toggle-sidebar"
 	| "back";
 
+export type Drafts = Readonly<Record<string, string>>;
+
 export interface KeptQuestion {
 	className: string;
 	conversation: number | null;
@@ -364,6 +366,7 @@ export interface KeptQuestion {
 	mode: "answer" | "guide" | ExampleMode;
 	files: string[];
 	chatGone?: true;
+	edited?: true;
 }
 
 export interface TutorBridge {
@@ -396,6 +399,8 @@ export interface TutorBridge {
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
 	keptQuestion: () => Promise<KeptQuestion | null>;
+	keepDrafts: (drafts: Drafts) => Promise<void>;
+	keptDrafts: () => Promise<Drafts>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,
