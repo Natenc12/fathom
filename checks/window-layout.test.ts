@@ -92,6 +92,41 @@ test("the Map's first visit shows its marked topic as soon as the topics arrive,
 	}),
 );
 
+test("a long Map lays out only the files near the screen, keeps its length while it is scrolled, and shows a row's tip past the end of its file", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big", async (page) => {
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label=Map]"));
+		await page.waitFor(q(".topic-row"));
+		await page.tick();
+		const list = q(".map-screen .scroll");
+		const laidOut = (): Promise<{ first: boolean; last: boolean }> =>
+			page.evaluate(`(() => {
+				const rows = [...document.querySelectorAll(".topic-row")].map((row) => row.checkVisibility({ contentVisibilityAuto: true }));
+				return { first: rows[0], last: rows.at(-1) };
+			})()`);
+		const length = `${list}.scrollHeight`;
+		assert.deepEqual(await laidOut(), { first: true, last: false });
+		const before = await page.evaluate<number>(length);
+		await page.evaluate(`${list}.scrollTop = 100_000`);
+		await page.wait(200);
+		await page.tick();
+		assert.deepEqual(await laidOut(), { first: false, last: true });
+		const after = await page.evaluate<number>(length);
+		assert.ok(Math.abs(after - before) < before / 50, `the list was ${String(before)}px long and is ${String(after)}px once its end is laid out`);
+
+		await page.evaluate(`${list}.scrollTop = 0`);
+		await page.wait(200);
+		const tip = await page.evaluate<{ past: number; room: number }>(`(() => {
+			const [file, next] = document.querySelectorAll(".outline-file");
+			const mark = [...file.querySelectorAll(".topic-row")].at(-1).querySelector(".link-mark");
+			const style = getComputedStyle(mark, "::after");
+			const bottom = mark.getBoundingClientRect().bottom + 6 + parseFloat(style.height) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+			return { past: bottom - file.getBoundingClientRect().bottom, room: parseFloat(getComputedStyle(file).overflowClipMargin) };
+		})()`);
+		assert.ok(tip.past > 0 && tip.past < tip.room, `the tip reaches ${String(tip.past)}px past its file, where ${String(tip.room)}px shows`);
+	}),
+);
+
 const fadeHeight = 24;
 const atChatTop = (selector: string): string => `Math.abs(${q(selector)}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top - ${String(fadeHeight)}) < 1`;
 

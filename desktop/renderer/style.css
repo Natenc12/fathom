@@ -3752,6 +3752,19 @@ mark {
 	list-style: none;
 }
 
+/* A long outline lays out only the files near the screen. The rest keep about the room they need. */
+.outline-file {
+	position: relative;
+	content-visibility: auto;
+	contain-intrinsic-block-size: auto calc(45px + var(--topics) * 34px);
+	overflow-clip-margin: 60px;
+}
+
+/* A row's tip can reach over the next file. */
+.outline-file:is(:hover, :focus-within) {
+	z-index: 1;
+}
+
 .outline-head {
 	display: flex;
 	align-items: center;
