@@ -5903,20 +5903,36 @@ test("quit while Claude answers: an error the person has seen ends the wait, and
 	assert.equal(unanswered(run(ask(stopped, "What is recharge?").workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace), null);
 });
 
-test("quit after a question failed unseen: an answer in another class, or words typed and erased in another chat, does not let it go, and its own answer does", () => {
-	const answered: Message = { kind: "asked", view: given.answered(given.grounded) };
+test("quit after a question failed unseen: neither another answer, another failure nor words typed in another chat lets it go, and seeing it or its own answer does", () => {
+	const inBiology: Message = { kind: "asked", view: { shown: "answered", className: given.cellBiology, conversation: 4, notice: null, reply: given.grounded } };
 	const failed = run(ask(inHydrology, "What is base flow?").workspace, { kind: "pick", className: given.cellBiology }, askFailed).workspace;
-	const another = run(failed, { kind: "ask", question: "What is a cell wall?" }, answered).workspace;
-	assert.deepEqual(unanswered(another), leftByQuit);
-	const back = pick(another, given.hydrology).workspace;
-	assert.equal(askAgainButtons(back).length, 1);
-	assert.equal(unanswered(back), null, "the person has seen it");
+	const asking = run(failed, { kind: "ask", question: "What is a cell wall?" }).workspace;
+	for (const ends of [inBiology, askFailed]) {
+		const another = run(asking, ends).workspace;
+		assert.deepEqual(unanswered(another), leftByQuit);
+		const back = pick(another, given.hydrology).workspace;
+		assert.equal(askAgainButtons(back).length, 1);
+		assert.equal(unanswered(back), null, "the person has seen it");
+	}
 
 	const elsewhere = run(failed, { kind: "chat", className: given.hydrology, conversation: 1 }, { kind: "draft", question: "What" }, { kind: "draft", question: "" }).workspace;
 	assert.deepEqual(unanswered(elsewhere), leftByQuit);
 
+	const twice = run(asking, { kind: "home" }, askFailed).workspace;
+	assert.deepEqual(unanswered(twice), { ...leftByQuit, className: given.cellBiology, question: "What is a cell wall?" }, "the latest comes first");
+	assert.deepEqual(unanswered(pick(twice, given.cellBiology).workspace), leftByQuit);
+
+	const answered: Message = { kind: "asked", view: given.answered(given.grounded) };
 	const again = run(pick(failed, given.hydrology).workspace, { kind: "ask", question: "What is base flow?" }, { kind: "home" }, answered).workspace;
 	assert.equal(unanswered(again), null);
+});
+
+test("quit after a Guide me step failed unseen: it is kept until the guide is seen, and not once another chat replaces the guide", () => {
+	const trying = run(ask(inGuideMode, "What is base flow?").workspace, { kind: "guided", view: baseFlowStep });
+	const step = run(trying.workspace, clicked(choiceAt(trying.workspace, 1)), { kind: "home" }, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	assert.deepEqual(unanswered(step), { ...leftByQuit, mode: "guide" });
+	assert.equal(unanswered(pick(step, given.hydrology).workspace), null);
+	assert.equal(unanswered(run(step, { kind: "chat", className: given.hydrology, conversation: 1 }).workspace), null);
 });
 
 test("quit after a question failed unseen: it goes with its deleted chat at once, and comes back with Undo", () => {
@@ -6118,12 +6134,37 @@ test("a practice chat that finishes opening in the background stays saved until 
 	}
 });
 
-test("quit while Claude answered: nothing changes when no question was kept or the person has already opened something, and a question whose class is gone is let go", () => {
+test("quit while Claude answered: nothing changes when no question was kept, and a question whose class is gone is let go", () => {
 	assert.deepEqual(run(loaded, { kind: "kept", question: null }), { workspace: loaded, requests: [] });
-	const reading = pick(loaded, given.cellBiology).workspace;
-	assert.deepEqual(broughtBack(leftByQuit, reading), { workspace: reading, requests: [] });
 	assert.deepEqual(broughtBack({ ...leftByQuit, className: "Geology" }), { workspace: loaded, requests: [{ call: "keepQuestion", question: null }] });
 	assert.deepEqual(broughtBack({ ...leftByQuit, className: "Geology" }, opening), { workspace: opening, requests: [] });
+});
+
+test("quit while Claude answered: when the person has already opened a class, the question waits as a card in its own chat, a notice says so, and it goes with its class", () => {
+	for (const conversation of [null, 1]) {
+		const kept: KeptQuestion = { ...leftByQuit, conversation, files: ["watershed-notes.pdf"] };
+		const reading = pick(loaded, given.cellBiology).workspace;
+		const back = broughtBack(kept, reading).workspace;
+		assert.equal(back.chosen, given.cellBiology, "the person stays where they are");
+		assert.deepEqual(withClass(view(back), "toast-text").map(texts), ["Fathom closed before your question in Hydrology was answered. Go back to it to try again."]);
+		assert.deepEqual(unanswered(back), kept);
+		assert.deepEqual(back.failedAsks.map((each) => [each.className, each.conversation, each.files]), [[given.hydrology, conversation, [notesId]]]);
+		const gone = run(back, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
+		assert.equal(unanswered(run(gone, { kind: "closing" }).workspace), null);
+	}
+	const fresh = pick(broughtBack(leftByQuit, pick(loaded, given.cellBiology).workspace).workspace, given.hydrology).workspace;
+	const opened = run(fresh, clicked(unsavedChat(fresh, "What is base flow?"))).workspace;
+	assert.equal(askAgainButtons(opened).length, 1);
+	assert.deepEqual(run(opened, clicked(only(askAgainButtons(opened)))).requests.filter((each) => each.call === "ask"), [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null }]);
+});
+
+test("quit within the seconds of Undo: a class that is being deleted takes its question along", () => {
+	const back = broughtBack(leftByQuit).workspace;
+	const deleting = run(back, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
+	assert.deepEqual(unanswered(deleting), leftByQuit, "Undo can still bring the class back");
+	const closed = run(deleting, { kind: "closing" });
+	assert.equal(unanswered(closed.workspace), null);
+	assert.deepEqual(closed.requests.filter((each) => each.call === "deleteClass").length, 1);
 });
 
 test("quit while Claude answered: a question that came back is let go when the person empties the box or deletes its class, and follows the class to a new name", () => {

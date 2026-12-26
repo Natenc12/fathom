@@ -171,24 +171,26 @@ it needs and draws what comes back.
   chat whose first question failed has no saved chat to come back to, so it keeps a row above the
   class's saved chats until it is answered or removed. A failure that arrives while another class,
   Home or another tab is open is told in a notice that names the class. Until it has been on screen,
-  the latest such failure is kept over a quit like the question described next, also when another
-  question is answered meanwhile. Failed questions follow a moved chat and a renamed class, go with a
-  deleted one, and are otherwise not kept after Fathom is quit. A later Guide me step that failed is not such a question: its
-  try stays in the guide, ready to send.
+  a failed question is also kept over a quit, like the question described next, whatever else is asked
+  meanwhile. Of several, the latest is kept. Failed questions follow a moved chat and a renamed class,
+  go with a deleted one, and are otherwise not kept after Fathom is quit. A later Guide me step that
+  failed has no card: its try stays in the guide, ready to send, until the guide is closed.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
-  answer. So the window hands each question to the bridge before it sends it, and says none waits once
-  the answer, a refusal or an error the person has seen is in. At the next start a question still
+  answer. So the window hands each question to the bridge before it sends it, and lets it go
+  once the answer, a refusal or an error the person has seen is in. At the next start a question still
   waiting opens its class and chat, or a new chat if that one is gone, and is put in the message box
   with its mode and picked files and a plain line saying why. Nothing is sent by itself. It comes back
   at each start until a question is answered or, in its own class, none of its words are left in the
   box, whether they were erased or typed over. Its line leaves the page with them. A picked file that
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
-  box, with the question in it, comes with the first file. The window asks one question at a time, so
-  at most one waits. A Guide me question starts again from the first step. If other words were typed in
+  box, with the question in it, comes with the first file. One question
+  is kept at most, and the one being asked comes first. A Guide me question starts again from the first step. If other words were typed in
   that class's box while it was being answered, they stay there, and the question is on its own card
-  with Ask again, as one that failed.
+  with Ask again, as one that failed. If the person has already opened a class when the question comes
+  back, they stay there, a notice names the question's class, and the question is on such a card. A
+  class that is deleted takes its question along, also when Fathom is quit before Undo runs out.
 - **A practice reminder stays with its chat.** A practice problem has no words to put in the
   box. The reminder says which button to press. If the chat fails to open at startup, Fathom
   checks the list of chats and retries once if it finds the chat there. A temporary read failure

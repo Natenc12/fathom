@@ -16,6 +16,7 @@ export interface Keeping {
 	keepDrafts: (drafts: Drafts) => Promise<void>;
 	drafts: () => Drafts;
 	saveDrafts: () => void;
+	classGone: (className: string, newName?: string) => void;
 }
 
 const fileName = "question.json";
@@ -104,7 +105,7 @@ export function draftsFile(folder: string): string {
 	return path.join(folder, draftsName);
 }
 
-function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> {
+function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> & { draftOf: (className: string, newName: string | undefined) => void } {
 	const file = draftsFile(folder);
 	let waiting: { save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
 	const write = (drafts: Drafts): void => {
@@ -137,6 +138,13 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 			return savedIn(file, isDrafts)[library] ?? {};
 		},
 		saveDrafts,
+		draftOf: (className, newName) => {
+			saveDrafts();
+			const { [className]: draft, ...others } = savedIn(file, isDrafts)[library] ?? {};
+			if (draft !== undefined) {
+				write(newName === undefined ? others : { ...others, [newName]: draft });
+			}
+		},
 	};
 }
 
@@ -146,9 +154,27 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 		const others = Object.entries(savedIn(file, isSaved)).filter(([each]) => each !== library);
 		replace(file, question === null ? others : [...others, [library, { ...question, askedAt: now().toISOString() }]]);
 	};
+	const drafts = draftsIn(folder, library);
+	const questionOf = (className: string, newName: string | undefined): void => {
+		const all = savedIn(file, isSaved);
+		const saved = all[library];
+		if (saved?.className === className) {
+			const { [library]: _, ...others } = all;
+			replace(file, Object.entries(newName === undefined ? others : { ...others, [library]: { ...saved, className: newName } }));
+		}
+	};
 	return {
-		...draftsIn(folder, library),
+		...drafts,
 		keep,
+		classGone: (className, newName) => {
+			for (const forget of [questionOf, drafts.draftOf]) {
+				try {
+					forget(className, newName);
+				} catch {
+					continue;
+				}
+			}
+		},
 		unanswered: async (chats) => {
 			const saved = savedIn(file, isSaved)[library];
 			if (saved === undefined) {
