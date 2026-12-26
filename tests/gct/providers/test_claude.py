@@ -558,8 +558,8 @@ def test_gct_providers_claude_refuses_to_start_without_the_sdk(monkeypatch):
     with pytest.raises(cli._Stop, match="uv sync --extra claude") as caught:
         cli.selected_generator()
     assert caught.value.window == (
-        "Part of Fathom is missing, so it could not ask Claude. Build the app again, then try "
-        "again."
+        "Part of Fathom is missing, so it could not ask Claude. Put a fresh copy of Fathom on "
+        "this Mac, then try again."
     )
 
 

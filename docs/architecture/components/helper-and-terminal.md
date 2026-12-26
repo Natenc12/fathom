@@ -87,8 +87,8 @@ Two front doors to the same library code.
   git worktree, where anything that needs Claude or the stand-in is refused until the setting
   names one of them. The full rule is on the [Claude link](claude-link.md) page.
 - **The window's words name no command.** The window has no Terminal (issue #418), so a refusal
-  or notice the helper sends it says what to do in the app instead: build the app again, sign in
-  to Claude, add a file, make a class. Where the Terminal command shares the failure it keeps its
+  or notice the helper sends it says what to do in the app instead: put a fresh copy of Fathom on
+  this Mac, sign in to Claude, add a file, make a class. Where the Terminal command shares the failure it keeps its
   own words, with the command to type. `tests/gct/library/test_window_words.py` reads every error
   and notice for a command.
 - **Both source lists use the same numbers.** The helper and Terminal number passages in

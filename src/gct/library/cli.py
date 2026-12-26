@@ -37,6 +37,9 @@ from gct.library.store import (
     MadeUp,
     SavedCitation,
     SavedState,
+    barred,
+    folder_missing,
+    no_permission,
 )
 from gct.providers.active import CHOICES, CLAUDE, PROVIDERS_ENV, STANDIN
 from gct.providers.base import Generation, Message
@@ -182,17 +185,17 @@ def provider() -> str:
             else f"use {PROVIDERS_ENV}={CLAUDE}"
         )
         raise _Stop(
-            f"{PROVIDERS_ENV} is set to {written!r}, which the tutor does not recognise. "
-            f"To get answers from Claude on this Mac's login, {to_claude}. To try the tutor free "
+            f"{PROVIDERS_ENV} is set to {written!r}, which Fathom does not recognise. "
+            f"To get answers from Claude on this Mac's login, {to_claude}. To try Fathom free "
             f"with the stand-in model, which does not really read, use {PROVIDERS_ENV}={STANDIN}."
         )
     unrequested = claude_unrequested() if choice == CLAUDE else None
     if unrequested is not None:
         raise _Stop(
-            f"This tutor runs from the git worktree {unrequested}, so it calls Claude only when "
-            f"asked by name; nothing was asked. Set {PROVIDERS_ENV}={STANDIN} to use the free "
-            f"stand-in model, or {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's login on "
-            "purpose."
+            f"This copy of Fathom runs from the git worktree {unrequested}, so it calls Claude "
+            f"only when asked by name; nothing was asked. Set {PROVIDERS_ENV}={STANDIN} to use "
+            f"the free stand-in model, or {PROVIDERS_ENV}={CLAUDE} to use Claude on this Mac's "
+            "login on purpose."
         )
     return choice
 
@@ -428,6 +431,19 @@ def _opened(place: _Place, out: TextIO, *, new: bool = False) -> Iterator[Librar
         yield library
 
 
+def _no_library(place: _Place) -> str:
+    refused = barred(place.path)
+    if refused is not None:
+        return no_permission(refused)
+    gone = f"There is no library at {place.path}"
+    if (place.chosen is not None or place.path.is_symlink()) and folder_missing(place.path):
+        return (
+            f"{gone}, because its folder is missing. If it is on another disk, connect the disk, "
+            "then quit Fathom and open it again."
+        )
+    return f"{gone}. Make a class to start a new one."
+
+
 @contextmanager
 def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
     if not place.path.exists():
@@ -435,7 +451,7 @@ def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
         raise _Stop(
             f"There is no library at {place.path}. Check the path, or make a new library with:\n"
             f"  {_command('add-class', place, 'CLASS')}",
-            window=f"There is no library at {place.path}. Make a class to start a new one.",
+            window=_no_library(place),
         )
     with _opened(place, out) as library:
         yield library
@@ -563,8 +579,7 @@ def _import_one(
     if file.is_dir():
         return (
             False,
-            f"{file} is a folder, not a file. Import the PDF or PowerPoint files inside it "
-            "instead.",
+            f"{file} is a folder, not a file. Add the PDF or PowerPoint files inside it instead.",
             None,
         )
     if not file.exists():

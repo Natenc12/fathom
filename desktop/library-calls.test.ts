@@ -233,7 +233,7 @@ test("a class the library refuses comes back with the helper's own words", async
 test("an import passes on each step the helper reports, refusals in the helper's own words, and only pages and slides as units", async () => {
 	const helper = new StandInHelper();
 	const steps: ImportStep[] = [];
-	const refusal = "notes.txt is not a PDF or PowerPoint (.pptx) file. Save or export it as a PDF, then import that.";
+	const refusal = "notes.txt is not a PDF or PowerPoint (.pptx) file. Save or export it as a PDF, then add that copy.";
 
 	const imported = new LibraryCalls(helper).importFiles("Hydrology", ["/a.pdf", "/notes.txt"], (step) => {
 		steps.push(step);
@@ -402,6 +402,7 @@ test("the helper process's progress lines reach the request they belong to, befo
 
 test("Show library in Finder shows the file the helper uses, and says so when there is none or the helper has stopped", async () => {
 	const file = "/Users/someone/Library/Application Support/Fathom/tutor.sqlite3";
+	const missing = `Fathom does not have permission to open ${file}.`;
 	const seen: string[] = [];
 	const asked = async (outcome: Outcome, isNewUser = true): Promise<void> => {
 		const helper = new StandInHelper(outcome);
@@ -410,11 +411,11 @@ test("Show library in Finder shows the file the helper uses, and says so when th
 	};
 
 	await asked({ reply: { ok: true, result: { file, exists: true }, error: null } });
-	await asked({ reply: { ok: true, result: { file, exists: false }, error: null } });
-	await asked({ reply: { ok: true, result: { file, exists: false }, error: null } }, false);
+	await asked({ reply: { ok: true, result: { file, exists: false, missing }, error: null } });
+	await asked({ reply: { ok: true, result: { file, exists: false, missing }, error: null } }, false);
 	await asked({ stopped: stoppedWorking });
 
-	assert.deepEqual(seen, [`shown ${file}`, noLibraryYet, `There is no library at ${file}.`, stoppedWorking]);
+	assert.deepEqual(seen, [`shown ${file}`, noLibraryYet, missing, stoppedWorking]);
 });
 
 test("someone is new only with no library in Fathom's folder, none in the home folder and none named", (t) => {
@@ -440,6 +441,12 @@ test("someone is new only with no library in Fathom's folder, none in the home f
 	assert.equal(isNewUserWithNoLibrary(), true);
 	process.env["GCT_LIBRARY"] = "~/term.sqlite3";
 	assert.equal(isNewUserWithNoLibrary(), false);
+	process.env["GCT_LIBRARY"] = "";
+	const unreadable = path.join(home, "unreadable");
+	mkdirSync(unreadable);
+	symlinkSync("Library", path.join(unreadable, "Library"));
+	process.env["HOME"] = unreadable;
+	assert.equal(isNewUserWithNoLibrary(), false, "a folder that cannot be looked into may hold a library");
 });
 
 test("the helper process gets exactly the settings it is given, none of the window's own", async () => {
@@ -710,13 +717,13 @@ test("the preload gives the page only the forty-six named calls, each on its own
 	listened[channels.command]?.({ sender: "main" }, 7);
 	listened[channels.importProgress]?.({ sender: "main" }, { step: "started", file: "/a.pdf", batch: 7 });
 	listened[channels.askStage]?.({ sender: "main" }, { stage: "writing" });
-	listened[channels.helperStopped]?.({ sender: "main" }, "The tutor lost touch with your library.");
+	listened[channels.helperStopped]?.({ sender: "main" }, "Fathom lost touch with your library.");
 	assert.deepEqual(heard, [
 		{ heard: "level", level: 0.5 },
 		"new-chat",
 		{ step: "started", file: "/a.pdf", batch: 7 },
 		{ stage: "writing" },
-		"The tutor lost touch with your library.",
+		"Fathom lost touch with your library.",
 	]);
 });
 
@@ -822,12 +829,12 @@ test("checking an answer names the class, chat, reply and answer, and returns th
 	const broken = calls.checkAnswer("Hydrology", 1, 2, "x");
 	helper.answer(0, true, { verdict: "correct", feedback: "" });
 	helper.answer(1, true, { verdict: "not yet", feedback: "Look at step 2 again." });
-	helper.answer(2, false, {}, "The tutor could not check that.");
+	helper.answer(2, false, {}, "Fathom could not check that.");
 
 	assert.deepEqual(helper.sent[0]?.fields, { op: "check-answer", class: "Hydrology", conversation: 1, reply: 2, answer: "0.2 million" });
 	assert.deepEqual(await right, { shown: "checked", verdict: "correct", feedback: "" });
 	assert.deepEqual(await wrong, { shown: "checked", verdict: "not yet", feedback: "Look at step 2 again." });
-	assert.deepEqual(await broken, { shown: "problem", message: "The tutor could not check that." });
+	assert.deepEqual(await broken, { shown: "problem", message: "Fathom could not check that." });
 });
 
 test("an answer the library could not save comes back unsaved, with the reply and the helper's words", async () => {
@@ -1032,8 +1039,8 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 	);
 
 	const refused = calls.startReview("Hydrology", null);
-	helper.answer(6, false, null, "The tutor could not write questions.");
-	assert.deepEqual(await refused, { shown: "problem", message: "The tutor could not write questions." });
+	helper.answer(6, false, null, "Fathom could not write questions.");
+	assert.deepEqual(await refused, { shown: "problem", message: "Fathom could not write questions." });
 	const broken = calls.checkReview("Hydrology", 3, null);
 	helper.answer(7, true, { class: "Hydrology", question: 3, outcome: "maybe", quote: "Base flow is the slow part.", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, passage_id: baseFlowPassage, days: 1 });
 	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
@@ -1271,7 +1278,7 @@ test("a delete that was refused asks for no space back, and a refused try to giv
 	t.mock.timers.enable({ apis: ["setTimeout"] });
 	const refusing = new StandInHelper();
 	const refused = new LibraryCalls(refusing).deleteFile("Hydrology", "d1");
-	refusing.answer(0, false, {}, "That document is not in this class; refresh the list.");
+	refusing.answer(0, false, {}, "That file is no longer in this class.");
 	assert.equal((await refused).shown, "problem");
 	t.mock.timers.tick(5000);
 	await settled();

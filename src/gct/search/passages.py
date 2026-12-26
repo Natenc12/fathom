@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from gct.contracts import RetrievedChunk
 from gct.library import schema
 from gct.library.store import (
+    CLASS_GONE,
+    FILE_GONE,
     Library,
     LibraryError,
     UnknownClassError,
@@ -70,7 +72,7 @@ def class_passages(
 ) -> list[ClassPassage]:
     with _snapshot(library) as connection:
         if not connection.execute("SELECT 1 FROM classes WHERE id = ?", (class_id,)).fetchone():
-            raise UnknownClassError("That class is not in this library; refresh the list.")
+            raise UnknownClassError(CLASS_GONE)
         if document_ids is not None:
             held = {
                 each
@@ -79,7 +81,7 @@ def class_passages(
                 )
             }
             if not set(document_ids) <= held:
-                raise UnknownDocumentError("That document is not in this class; refresh the list.")
+                raise UnknownDocumentError(FILE_GONE)
         rows = connection.execute(
             _CLASS_PASSAGES, {"class_id": class_id, "model": model, "size": 4 * dimensions}
         )
