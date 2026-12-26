@@ -1162,6 +1162,25 @@ test("the Undo notice stays while the cursor or the pointer is on it, Undo still
 		await page.waitFor(`${undoButton} === null`);
 		assert.deepEqual(await deletesSent(page), ["deleteConversation"]);
 		assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+
+		await chooseByKey(page, chatMore, "Delete");
+		await pointTo(x, y);
+		await page.evaluate(`document.querySelector(".toast").dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: null }))`);
+		await page.waitFor(`${undoButton} === null`);
+		assert.equal((await deletesSent(page)).length, 2, "the pointer left the window");
+	}),
+);
+
+test("the Undo notice goes once the cursor on it goes nowhere, as after a click on the blank page", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await shortNotices(page);
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${undoButton}.focus()`);
+		await page.wait(2 * noticeTime);
+		await page.evaluate(`${undoButton}.blur()`);
+		await page.waitFor(`${undoButton} === null`);
+		assert.deepEqual(await deletesSent(page), ["deleteConversation"]);
 	}),
 );
 

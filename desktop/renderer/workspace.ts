@@ -1256,7 +1256,8 @@ function besideUndo(now: Workspace, words: string): Step {
 	if (toast?.undo === undefined) {
 		return toasted(now, words);
 	}
-	return toast.text.includes(words) ? { workspace: now } : { workspace: { ...now, toast: { ...toast, text: `${toast.text} ${words}` } } };
+	const said = /[.?!…]”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
+	return toast.text.includes(words) ? { workspace: now } : { workspace: { ...now, toast: { ...toast, text: `${said} ${words}` } } };
 }
 
 function attended(now: Workspace, on: boolean): Step {
