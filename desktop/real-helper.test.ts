@@ -53,12 +53,23 @@ function watched<Value>(place: string, value: Value): Value {
 	});
 }
 
+function tooLate(op: string): Promise<never> {
+	return new Promise((_, reject) => {
+		AbortSignal.timeout(30_000).addEventListener("abort", () => {
+			reject(new Error(`The helper did not answer "${op}" in 30 seconds.`));
+		});
+	});
+}
+
 function watchedHelper(real: Helper): Pick<Helper, "request"> {
 	return {
 		request: async (fields, onProgress, onSent): Promise<Outcome> => {
 			const op = String(fields["op"]);
 			requested.add(op);
-			const outcome = await real.request(fields, (progress) => onProgress?.(watched(`${op} progress`, progress)), onSent);
+			const outcome = await Promise.race([
+				real.request(fields, (progress) => onProgress?.(watched(`${op} progress`, progress)), onSent),
+				tooLate(op),
+			]);
 			if (!("reply" in outcome)) {
 				return outcome;
 			}
