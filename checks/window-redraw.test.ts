@@ -1223,15 +1223,19 @@ test("back in Review from the Map, another class or Home, what is typed goes on 
 test("coming back to a half-typed answer to a worked example (issue 872), or to a try in a Guide me step, the cursor is after its last word, unless the message box has words or the answer is out of sight", { skip }, async (t: TestContext) => {
 	const [tryBox, stopCheck] = [q(".tryi"), q(".try .stop-check")];
 	const tab = (page: WindowPage, name: string): Promise<void> => page.click(q(`[role=tab][aria-label^=${name}]`));
-	const openTry = async (page: WindowPage): Promise<void> => {
+	const openTry = async (page: WindowPage, chat?: string): Promise<void> => {
 		await page.evaluate(`(() => {
 			const ask = tutor.ask;
 			const part = (text) => ({ text, citations: [1] });
-			tutor.ask = async (...asked) => { const view = await ask(...asked); view.reply.example = { kind: "example", problem: part("What is Q?"), steps: [part("Multiply.")], answer: part("20") }; return view; };
+			tutor.ask = async (...asked) => { const view = await ask(...asked); if (typeof asked[2] === "number") { view.conversation = asked[2]; } view.reply.example = { kind: "example", problem: part("What is Q?"), steps: [part("Multiply.")], answer: part("20") }; return view; };
 			tutor.checkAnswer = () => new Promise((done) => { window.__checked = done; });
 			tutor.stopCheckAnswer = () => { __checked({ shown: "cancelled" }); return Promise.resolve(); };
 		})()`);
 		await openHydrology(page);
+		if (chat !== undefined) {
+			await page.click(byText(".chat-row", chat));
+			await page.waitFor(q(".replies > li"));
+		}
 		await page.click(questionBox);
 		await page.type("What is lost?");
 		await page.key("Enter", "Enter", 13);
@@ -1295,6 +1299,88 @@ test("coming back to a half-typed answer to a worked example (issue 872), or to 
 			await tab(page, "Ask");
 			assert.equal(await page.evaluate<boolean>(`${tryBox}.getBoundingClientRect().bottom > ${q(".composer")}.getBoundingClientRect().top`), true);
 			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "out of sight");
+		}),
+	);
+	await t.test("a class rename that ends late leaves the cursor in the empty message box", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openTry(page);
+			await page.evaluate(`(() => {
+				tutor.renameClass = (from, to) => new Promise((done) => { window.__renamed = () => {
+					const list = tutor.listClasses;
+					tutor.listClasses = async () => { const view = await list(); return { ...view, classes: view.classes.map((each) => (each.name === from ? { ...each, name: to } : each)) }; };
+					done({ shown: "renamed", name: to });
+				}; });
+			})()`);
+			await chooseByKey(page, q("[aria-label='More for Hydrology']"), "Rename");
+			await page.waitFor(cursorOn(q("input[name=rename]")));
+			await page.type("Rivers");
+			await enter(page);
+			await page.waitFor("window.__renamed !== undefined");
+			await page.click(questionBox);
+			await page.evaluate("__renamed()");
+			await page.waitFor(byText(".class-toggle", "Rivers"));
+			await page.wait(200);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+		}),
+	);
+	await t.test("a chat move that ends late leaves the cursor in the empty message box", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await page.evaluate(`(() => {
+				const { moveConversation: move, showConversation } = tutor;
+				const asked = tutor.ask;
+				tutor.ask = async (...of) => { const view = await asked(...of); window.__asked = view.reply; return view; };
+				tutor.showConversation = async (...of) => { const view = await showConversation(...of); return of[0] === "Cell Biology" ? { ...view, replies: [...view.replies, __asked] } : view; };
+				tutor.moveConversation = (...asked) => new Promise((done) => { window.__moved = () => done(move(...asked)); });
+			})()`);
+			await openTry(page, "What is base flow (Hydrology 1)?");
+			await chooseByKey(page, `[...document.querySelectorAll(".chat-item")].find((each) => each.querySelector(".chat-row[aria-current]")).querySelector(".more")`, "Move to another class");
+			await page.waitFor(cursorOn(byText(".popup .menu-item", "Cell Biology")));
+			await enter(page);
+			await page.waitFor("window.__moved !== undefined");
+			await page.click(questionBox);
+			await page.evaluate("__moved()");
+			await page.waitFor(`${q(".class[data-chosen]")}?.textContent.startsWith("Cell Biology")`);
+			await page.waitFor(`${tryBox} !== null`);
+			await page.wait(200);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+		}),
+	);
+	await t.test("\u2318L from the Map goes to the message box", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openTry(page);
+			await tab(page, "Map");
+			await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('focus-question'); })");
+			await page.waitFor(`${tryBox} !== null`);
+			await page.wait(100);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+		}),
+	);
+	await t.test("of two half-typed answers, the one the cursor was in last, and the message box once the cursor was there", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await page.send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 1500, deviceScaleFactor: 1, mobile: false });
+			await openTry(page);
+			await page.click(questionBox);
+			await page.type("What else?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".work-out"));
+			await page.click(q(".work-out"));
+			const [upper, lower] = ["[...document.querySelectorAll('.tryi')][0]", "[...document.querySelectorAll('.tryi')][1]"];
+			await page.waitFor(cursorOn(lower));
+			await page.type("R is");
+			for (const last of [upper, lower]) {
+				await page.click(last);
+				for (const [name, leave, back] of ways) {
+					await leave(page);
+					await page.waitFor(`${tryBox} === null`);
+					await back(page);
+					await page.waitFor(`${lower} !== undefined`);
+					assert.equal(await page.evaluate(cursorOn(last)), true, name);
+				}
+			}
+			await page.click(questionBox);
+			await tab(page, "Map");
+			await tab(page, "Ask");
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "left from the empty message box");
 		}),
 	);
 	await t.test("a try in a Guide me step", (each) =>
