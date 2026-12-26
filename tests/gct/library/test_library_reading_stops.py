@@ -219,8 +219,10 @@ def test_a_reading_process_that_cannot_start_is_a_plain_refusal(
     )
 
 
-@pytest.mark.parametrize("library_name", ["pypdfium2", "lxml.etree", "PIL._imaging", "pptx"])
-@pytest.mark.parametrize("error", ["ImportError", "OSError"])
+@pytest.mark.parametrize(
+    "library_name", ["pypdfium2", "lxml.etree", "PIL._imaging", "pptx", "pypdf._reader"]
+)
+@pytest.mark.parametrize("error", ["ImportError", "OSError", "SyntaxError"])
 def test_with_a_damaged_install_every_file_is_refused_as_that_and_not_as_too_much(
     library: Library,
     class_id: str,
@@ -229,7 +231,7 @@ def test_with_a_damaged_install_every_file_is_refused_as_that_and_not_as_too_muc
     library_name: str,
     error: str,
 ):
-    """A library that is gone raises ImportError; one that is cut short can raise OSError."""
+    """A library that is gone raises ImportError; one that is cut short can raise anything."""
     damaged = Reader(
         [
             sys.executable,
@@ -251,13 +253,13 @@ apart.main()
     )
     monkeypatch.setattr(importer, "_reader", damaged)
 
-    for _ in range(2):
-        refused = importer.import_file(library, class_id, deck)
-        assert isinstance(refused, Refused)
-        assert refused.reason is RefusalReason.INSTALL_INCOMPLETE
-        assert "part of its own installation is missing" in refused.message
-    assert library.list_documents(class_id) == []
+    refused = [importer.import_file(library, class_id, deck) for _ in range(2)]
     damaged.stop()
+    for each in refused:
+        assert isinstance(each, Refused)
+        assert each.reason is RefusalReason.INSTALL_INCOMPLETE
+        assert "part of its own installation is missing" in each.message
+    assert library.list_documents(class_id) == []
 
 
 @pytest.mark.parametrize(

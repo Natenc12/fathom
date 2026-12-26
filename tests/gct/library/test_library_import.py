@@ -485,10 +485,20 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
     assert library.check() == []
 
 
-def test_a_missing_pdf_reader_is_a_plain_refusal(library, biology, files, monkeypatch):
+@pytest.mark.parametrize("error", [ImportError, SyntaxError])
+def test_a_missing_or_damaged_pdf_reader_is_a_plain_refusal(
+    library, biology, files, monkeypatch, error
+):
     """It is loaded with the first file, so its absence no longer shows when Fathom opens."""
+
+    class Damaged:
+        def find_spec(self, name, path=None, target=None):
+            if name == "pypdf.errors":
+                raise error("it will not load")
+
     path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
-    monkeypatch.setitem(sys.modules, "pypdf.errors", None)
+    monkeypatch.delitem(sys.modules, "pypdf.errors")
+    monkeypatch.setattr(sys, "meta_path", [Damaged(), *sys.meta_path])
 
     result = import_file(library, biology, path)
 

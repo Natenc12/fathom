@@ -349,7 +349,11 @@ def _allow(seconds: float, stuck_seconds: float = 0) -> None:
 
 
 def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
-    from pypdf.errors import DependencyError
+    try:
+        import pypdf.errors
+    except Exception as exc:
+        _send(replies, {"missing": str(exc)})
+        return
 
     from gct.ingest.parse import parse_file
     from gct.ingest.pictures import count_with_pictures
@@ -370,7 +374,7 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
             found = count_with_pictures(original, Path(name).suffix, pages)
     except ParseError as exc:
         _send(replies, {"refused": exc.reason, "why": str(exc)})
-    except DependencyError as exc:
+    except pypdf.errors.DependencyError as exc:
         _send(replies, {"missing": str(exc)})
     except _Ended, MemoryError, BrokenPipeError:
         raise
@@ -387,7 +391,7 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
 def main() -> None:
     try:
         from gct.ingest.pictures import Original, draw_each
-    except (ImportError, OSError) as exc:
+    except Exception as exc:
         if "read" in json.loads(_receive(0, sys.maxsize)[0]):
             _send(1, {"missing": str(exc)})
         return
