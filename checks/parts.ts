@@ -7,11 +7,15 @@ export const windowChecks: readonly string[] = [layout, redraw];
 
 const shares = 2;
 
-export const partsOnLinux: readonly string[] = Array.from({ length: shares }, (_, before) => `redraw-${String(before + 1)}`);
+const shared = (kind: string): readonly string[] => Array.from({ length: shares }, (_, before) => `${kind}-${String(before + 1)}`);
 
-export const partsOnAMac: readonly string[] = ["windows", "rest"];
+export const partsOnLinux: readonly string[] = shared("redraw");
 
-export const whatOnlyAMacShows = "mac";
+export const windowPartsOnAMac: readonly string[] = shared("windows");
+
+export const partsOnAMac: readonly string[] = [...windowPartsOnAMac, "rest"];
+
+export const whatOnlyAMacShows = "mac ";
 
 export const alwaysOnAMac = (file: string): boolean => file.endsWith(layout);
 
@@ -26,11 +30,12 @@ export function partCalled(name: string, root: string): Part {
 	if (!parts.includes(name)) {
 		throw new Error(`There is no part "${name}" of the tests. The parts are ${parts.join(", ")}.`);
 	}
+	const share = (among: readonly string[]): string => `${String(among.indexOf(name) + 1)}/${String(shares)}`;
 	if (partsOnLinux.includes(name)) {
-		return { files: [redraw], share: `${String(partsOnLinux.indexOf(name) + 1)}/${String(shares)}` };
+		return { files: [redraw], share: share(partsOnLinux) };
 	}
-	if (name === "windows") {
-		return { files: windowChecks, share: whatOnlyAMacShows };
+	if (windowPartsOnAMac.includes(name)) {
+		return { files: windowChecks, share: `${whatOnlyAMacShows}${share(windowPartsOnAMac)}` };
 	}
 	return {
 		files: ["checks", "desktop"]
