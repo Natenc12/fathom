@@ -51,13 +51,13 @@ export function turnOffDeveloperSwitches(file: string): void {
 }
 
 export function sign(app: string): void {
-	execFileSync("xattr", ["-cr", app], { stdio: "inherit" });
-	execFileSync("codesign", ["--force", "--deep", "--sign", "-", app], { stdio: "inherit" });
+	execFileSync("/usr/bin/xattr", ["-cr", app], { stdio: "inherit" });
+	execFileSync("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", app], { stdio: "inherit" });
 	checkSignature(app);
 }
 
 export function checkSignature(app: string): void {
-	execFileSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: "inherit" });
+	execFileSync("/usr/bin/codesign", ["--verify", "--deep", "--strict", app], { stdio: "inherit" });
 }
 
 const trialCode = `
@@ -85,6 +85,7 @@ export function trialStart(app: string, executable: string, folder: string, envi
 		env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: folder, TMPDIR: folder, ...environment, FATHOM_TRIAL_RESULT: result },
 		stdio: "ignore",
 		timeout: 60_000,
+		killSignal: "SIGKILL",
 	});
 	return existsSync(result) ? readFileSync(result, "utf8") : "nothing";
 }

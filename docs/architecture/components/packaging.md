@@ -31,10 +31,12 @@ carries runs, and that a class is still there after the helper restarts.
   library.
 - **The proof starts the app's Python from a copy moved out of the build folder.** A built app does
   not open inside a git worktree, so its checks run where a person would open it.
-- **The built app runs its own code and no other.** Electron ships with switches for developers that let
-  another program run code inside the app, with the app's permissions. The build turns them off, and the
-  app ignores the two debugging options that have no such switch. Turning them off changes signed code,
-  so the build signs the app again, for this Mac only (an ad hoc signature).
+- **Electron's developer switches are off in the built app.** Electron ships with switches meant for
+  developers. The build turns off the three that Fathom does not need, and the app ignores the two
+  debugging options that have no such switch. That changes signed code, so the build signs the app
+  again, for this Mac only (an ad hoc signature, not notarized). The signature now covers the whole
+  app, so macOS may treat a build with changed contents as a new app and ask for the microphone and
+  speech recognition again.
 - **The built app is not opened by an automated run.** Opening it would show a window on the owner's
   screen, so tests run without one. The proof does start its Electron, in a copy whose own code is
   swapped for a few lines that open no window, because a wrongly signed app would not start at all.
@@ -52,5 +54,5 @@ carries runs, and that a class is still there after the helper restarts.
 - `desktop/packaging/layout.ts`: decides which window files ship.
 - `desktop/packaging/model-folder.ts`: refuses a build in a git worktree unless `GCT_MODEL_DIR` is inside its `.work` folder.
 - `desktop/packaging/speech-build.ts`: compiles the voice listener.
-- Tests: `desktop/packaging/inspect.test.ts`, `desktop/packaging/layout.test.ts`,
+- Tests: `desktop/packaging/harden.test.ts`, `desktop/packaging/inspect.test.ts`, `desktop/packaging/layout.test.ts`,
   `desktop/packaging/model-folder.test.ts`, `desktop/packaging/speech-build.test.ts`.

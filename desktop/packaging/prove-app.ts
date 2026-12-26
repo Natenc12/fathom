@@ -114,7 +114,7 @@ test(`${name} asks for the microphone and speech recognition in words, and carri
 	assert.ok((statSync(helper).mode & 0o111) !== 0);
 });
 
-test("the app is signed as built, and its Electron starts the app's own code and no other", slow, (t) => {
+test("the app is signed as built, starts, and has Electron's developer switches off", slow, (t) => {
 	checkSignature(app);
 	assert.deepEqual(developerSwitchesOn(readFileSync(electronFramework(app))), []);
 	const folder = realpathSync(scratchFolder(t, "prove-app-start-"));
