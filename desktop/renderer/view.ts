@@ -1272,7 +1272,7 @@ function filesScreen(now: Workspace, className: string): Node {
 	const importing = imports.find((each) => each.result === undefined);
 	const steps = imports.flatMap((each) => each.steps);
 	const progress = importing?.steps.filter((step) => step.step !== "finished" || (step.imported && step.length !== null)) ?? [];
-	const notBegun = importing === undefined || now.stopping ? [] : importing.paths.filter((path) => !importing.steps.some((step) => step.file === path));
+	const notBegun = importing === undefined || now.stopping ? [] : importing.paths.filter((path) => now.importing?.steps.some((step) => step.file === path) !== true);
 	const waiting = [...notBegun, ...queuedPaths(now, className)];
 	const problems = steps.filter((step) => step.step === "finished" && (!step.imported || finishedWithNothingAdded(step)));
 	const picking = now.choosing?.className === className && h("span", { class: "working", role: "status" }, "Choose PDF or PowerPoint files to add\u2026");

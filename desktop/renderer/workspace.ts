@@ -891,7 +891,7 @@ export function importCounts(imports: readonly Importing[]): { added: number; to
 		return undefined;
 	}
 	const added = done.flatMap(({ steps, result }) => result.files.filter(({ file, imported }) => imported && !steps.some((step) => step.file === file && finishedWithNothingAdded(step))));
-	return { added: added.length, total, stopped: done.some(({ result }) => result.stopped) };
+	return { added: added.length, total, stopped: done.some(({ result }) => result.stopped && result.files.length > 0) };
 }
 
 function notBegun(batch: Batch, trouble?: ImportView): Importing {

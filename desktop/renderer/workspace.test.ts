@@ -901,6 +901,9 @@ test("a file that failed or was stopped and is added again is no longer listed o
 		const queued = run(start, ...messages);
 		assert.deepEqual(queued.workspace.queue.map((each) => each.paths), [["/a/broken.pdf"]], `${order}: a file already gone through can be added again`);
 		assert.deepEqual(withClass(filesPage(queued.workspace, given.hydrology), "failed").map(texts), [], order);
+		for (const { workspace } of [queued, run(start, ...messages.slice(0, messages.indexOf(again) + 1))]) {
+			assert.equal(withClass(filesPage(workspace, given.hydrology), "queued").length, 1, `${order}: it waits once`);
+		}
 		const done = run(queued.workspace, endOf("Medieval Trade", ["/a/towns.pdf"]), finishedStep(3, "/a/broken.pdf"), endOf(given.hydrology, ["/a/broken.pdf"])).workspace;
 		assert.deepEqual(withClass(filesPage(done, given.hydrology), "failed").map(texts), [], order);
 		assert.match(filesTitle(done, given.hydrology), /\u00b7 2 of 2 files added\.$/, order);
@@ -911,7 +914,7 @@ test("a file that failed or was stopped and is added again is no longer listed o
 	assert.equal(same.toast, undefined, "a file being stopped was called already being added");
 	const next = run(same, endOf(given.hydrology, ["/a/one.pdf"], true));
 	assert.deepEqual(sentImports(next.requests), [{ call: "importFiles", className: given.hydrology, paths: ["/a/one.pdf"], batch: 2 }]);
-	assert.match(filesTitle(run(next.workspace, endOf(given.hydrology, ["/a/one.pdf"])).workspace, given.hydrology), /1 of 1 file added\.$/);
+	assert.match(filesTitle(run(next.workspace, endOf(given.hydrology, ["/a/one.pdf"])).workspace, given.hydrology), /\u00b7 1 of 1 file added\.$/);
 });
 
 test("files only held back by a rename or a delete that can be undone can be stopped from their class's Files page, where nothing says it twice", () => {
