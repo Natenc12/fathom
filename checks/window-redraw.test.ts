@@ -3053,6 +3053,28 @@ test("taking a file that was not added off the list by keyboard (issue 894) puts
 	}),
 );
 
+test("a class that is made while another name is being typed leaves the words and the cursor where they are (issue 894)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const nameBox = q("input[name=name]");
+		await openHydrology(page);
+		await page.evaluate("(() => { const add = tutor.addClass; tutor.addClass = async (name) => { await new Promise((done) => { window.__make = done; }); return add(name); }; })()");
+		await page.click(q("[aria-label='New class']"));
+		await page.waitFor(cursorOn(nameBox));
+		await page.type("Biology");
+		await enter(page);
+		await page.type("Chemis");
+		await page.evaluate(`${nameBox}.setSelectionRange(2, 2)`);
+		await page.evaluate("__make()");
+		await page.waitFor(`${byText(".class-toggle", "Biology")} !== undefined`);
+		assert.equal(await page.evaluate(cursorOn(nameBox)), true);
+		assert.deepEqual(await page.evaluate(`[${nameBox}.value, ${nameBox}.selectionStart, ${nameBox}.selectionEnd]`), ["Chemis", 2, 2]);
+		assert.equal(await page.evaluate(`${q(".class[data-chosen]")}.textContent.includes("Hydrology")`), true);
+		await enter(page);
+		await page.evaluate("__make()");
+		await page.waitFor(`${nameBox} === null && ${byText(".empty h2", "Chemis")} !== undefined`);
+	}),
+);
+
 test("redo does not bring words typed in another class (issue 894), and brings back words typed in this one", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const box = typedIn(questionBox);

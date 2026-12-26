@@ -280,7 +280,8 @@ it needs and draws what comes back.
   unanswered question the files are followed only in the chat they were added in. A class made meanwhile waits in the
   window for the lot being read, or for an answer being written, so it stands in the list at once, marked as waiting. While
   its form stays open, another name and Return replace its name. Classes named after the form was closed wait too, and all are
-  made in order, before the next lot. The names are not kept on disk, so a forced quit loses the classes still waiting. A new class
+  made in order, before the next lot. The window goes to a class it made only while the open form still holds that class's
+  name, or when the form is closed and no class is open. A form with other words keeps them and the cursor, and why an earlier name was refused is then a notice that names it. The names are not kept on disk, so a forced quit loses the classes still waiting. A new class
   with the name of one just deleted ends that delete's Undo when it is made, and waits while a chat is still being moved out of the deleted one.
   (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **A new chat stands in the middle.** The class's shape, "Ask about" with its name, what its files

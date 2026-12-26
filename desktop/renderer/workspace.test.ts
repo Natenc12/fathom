@@ -6538,6 +6538,39 @@ test("new classes named one after the other, the form closed between them, all w
 	}
 });
 
+test("a class made or refused while the open form holds another name leaves the form and its words, and does not go to that class (issue 894)", () => {
+	const naming: Message = { kind: "making", open: true };
+	const biology: Message = { kind: "make", name: "Biology" };
+	const typed = (now: Workspace, words: string): Message => only(nodes(view(now), (each) => each.attrs["name"] === "name")).input?.(words) ?? assert.fail("the name field tells nobody what is typed");
+	const classes = given.library.shown === "classes" ? given.library.classes : [];
+	const made: Message = { kind: "made", view: { shown: "made", name: "Biology", pair: 3, classes: { shown: "classes", classes: [...classes, { name: "Biology", pair: 3, pagesCited: 0, files: [] }] } } };
+	const unlisted: Message = { kind: "made", view: { shown: "made", name: "Biology", pair: 3, classes: { shown: "problem", message: "Busy" } } };
+	const refusal = (message: string): Message => ({ kind: "made", view: { shown: "problem", message } });
+	const reopened = run(inHydrology, naming, biology, { kind: "making", open: false }, naming).workspace;
+	const sameForm = run(inHydrology, naming, biology).workspace;
+	const starts: [string, Workspace][] = [
+		["the form opened again", reopened],
+		["another name typed in it", run(reopened, typed(reopened, "Chem")).workspace],
+		["another name typed over the one that was sent", run(sameForm, typed(sameForm, "Chem")).workspace],
+	];
+	for (const [what, start] of starts) {
+		const beside = { ...start, tight: true, listOver: true };
+		for (const ended of [made, unlisted]) {
+			const now: Workspace = run(beside, ended).workspace;
+			assert.deepEqual([now.making, now.chosen, now.listOver], [true, given.hydrology, true], what);
+			assert.ok(classNamed(now).includes("Biology"), what);
+		}
+		const taken = "A class called 'Biology' already exists; choose another name.";
+		for (const [message, told] of [[taken, taken], ["The library is busy.", "\u201cBiology\u201d was not made. The library is busy."]] as const) {
+			const refused = run(start, refusal(message)).workspace;
+			assert.deepEqual([refused.making, refused.refusedName, refused.toast?.text], [true, undefined, told], what);
+		}
+	}
+	const back = run(sameForm, typed(sameForm, "Biology 2"), typed(sameForm, "Biology"));
+	assert.deepEqual([run(back.workspace, made).workspace.chosen, run(back.workspace, made).workspace.making], ["Biology", false], "the form holds the name that was made");
+	assert.equal(run(sameForm, refusal("Taken.")).workspace.refusedName, "Taken.");
+});
+
 test("new classes that wait are asked for before each further set of files, also while an answer is being written (issue 894)", () => {
 	const queued = dropping(dropping(loaded, given.hydrology, "/a/one.pdf").workspace, "Medieval Trade", "/a/towns.pdf").workspace;
 	const adding = { ...queued, asking: askingInConversation1().asking };

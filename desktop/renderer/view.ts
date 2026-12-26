@@ -279,6 +279,7 @@ function makeForm(now: Workspace): Node {
 			"form",
 			{ class: "make" },
 			withBehaviour(h("input", { name: "name", dir: "auto", placeholder: "Class name, like Hydrology", "aria-label": "New class name", autocomplete: "off", "data-autofocus": "true" }), {
+				input: (name) => ({ kind: "naming", name }),
 				keys: { Escape: { message: { kind: "making", open: false } } },
 			}),
 			unfinished(now) && h("p", { class: "quiet", role: "status" }, "The new class is made once your files are in."),

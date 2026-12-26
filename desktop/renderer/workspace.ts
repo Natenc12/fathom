@@ -178,6 +178,7 @@ export type Message =
 	| { kind: "resize"; edge: Edge; width: number }
 	| { kind: "resized" }
 	| { kind: "making"; open: boolean }
+	| { kind: "naming"; name: string }
 	| { kind: "make"; name: string }
 	| { kind: "add" }
 	| { kind: "chose"; paths: string[] }
@@ -503,6 +504,7 @@ export interface Workspace {
 	refusedName: string | undefined;
 	namesWaiting: string[];
 	nameOpen: boolean;
+	nameTyped: string | undefined;
 	namesSent: string[];
 	trouble: string | undefined;
 	claude: ClaudeView | undefined;
@@ -587,6 +589,7 @@ export const opening: Workspace = {
 	refusedName: undefined,
 	namesWaiting: [],
 	nameOpen: false,
+	nameTyped: undefined,
 	namesSent: [],
 	trouble: undefined,
 	claude: undefined,
@@ -2890,7 +2893,7 @@ function newClassWaits(now: Workspace): Step {
 function withNameWaiting(now: Workspace, name: string): Workspace {
 	const others = now.nameOpen ? now.namesWaiting.slice(0, -1) : now.namesWaiting;
 	const known = others.includes(name) || now.namesSent.includes(name);
-	return { ...now, namesWaiting: known ? others : [...others, name], nameOpen: !known && now.making, refusedName: undefined };
+	return { ...now, namesWaiting: known ? others : [...others, name], nameOpen: !known && now.making, nameTyped: name, refusedName: undefined };
 }
 
 function newClassSent(before: Workspace, step: Step, message: Message, name: string): Step {
@@ -2903,7 +2906,7 @@ function newClassSent(before: Workspace, step: Step, message: Message, name: str
 	const still = message.kind === "moved" && message.view.shown !== "moved" && deleteWaits(before, name) ? now.pending.find(deletedWith(name)) : undefined;
 	if (still !== undefined) {
 		const told = `The \u201c${apart(owner(still.target))}\u201d you deleted is still there. The new class can be made once its Undo is gone.`;
-		return joined(step, inForm ? { workspace: { ...free, refusedName: told } } : toasted(free, told));
+		return joined(step, inForm && now.nameTyped === name ? { workspace: { ...free, refusedName: told } } : toasted(free, told));
 	}
 	const flushed = commitPending({ ...free, namesSent: [...now.namesSent, name] }, deletedWith(name));
 	return joined(step, { workspace: flushed.workspace, requests: [...(flushed.requests ?? []), { call: "addClass", name }] });
@@ -2911,9 +2914,22 @@ function newClassSent(before: Workspace, step: Step, message: Message, name: str
 
 function newClassesSent(before: Workspace, step: Step, message: Message): Step {
 	const { workspace } = step;
-	const now = workspace.nameOpen && !workspace.making ? { ...workspace, nameOpen: false } : workspace;
+	const now = workspace.making || (!workspace.nameOpen && workspace.nameTyped === undefined) ? workspace : { ...workspace, nameOpen: false, nameTyped: undefined };
 	const held = busyAnywhere(now) && message.kind !== "closing" && nextLot(now) === undefined;
 	return (held ? [] : now.namesWaiting).reduce((sofar, name) => newClassSent(before, sofar, message, name), { ...step, workspace: now });
+}
+
+function namingAnother(now: Workspace): boolean {
+	return now.making && now.nameTyped !== now.namesSent[0];
+}
+
+function classRefused(now: Workspace, message: string): Step {
+	const [name] = now.namesSent;
+	const rest = { ...now, namesSent: now.namesSent.slice(1) };
+	if (now.making && !namingAnother(now)) {
+		return { workspace: { ...rest, refusedName: message } };
+	}
+	return toasted(rest, name === undefined || message.includes(name) ? message : `\u201c${apart(name)}\u201d was not made. ${message}`);
 }
 
 function changeAnswered(now: Workspace, answered: (change: Change) => boolean): Workspace {
@@ -3572,9 +3588,8 @@ function apply(now: Workspace, message: Message): Step {
 	if (now.namesSent.includes(name)) {
 		return newClassWaits(withNameWaiting(now, name));
 	}
-	const namesSent = message.kind === "made" ? now.namesSent.slice(1) : now.namesSent;
-	const listOver = now.listOver && !leavesList.has(message.kind);
-	const step = stepFor(namesSent === now.namesSent && listOver === now.listOver ? now : { ...now, namesSent, listOver }, message);
+	const listOver = now.listOver && (!leavesList.has(message.kind) || (message.kind === "made" && namingAnother(now)));
+	const step = stepFor(listOver === now.listOver ? now : { ...now, listOver }, message);
 	const { asking } = step.workspace;
 	const trying = step.workspace.guides.find((each) => each.id === asking?.guide && each.step !== undefined);
 	const typed = (trying?.box ?? draftOf(step.workspace, asking?.className)).trim();
@@ -4246,21 +4261,25 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "made": {
 			const { view } = message;
 			if (view.shown === "problem") {
-				return now.making ? { workspace: { ...now, refusedName: view.message } } : toasted(now, view.message);
+				return classRefused(now, view.message);
 			}
+			const namesSent = now.namesSent.slice(1);
 			if (view.shown === "stopped") {
-				return { workspace: { ...now, trouble: view.message } };
+				return { workspace: { ...now, namesSent, trouble: view.message } };
 			}
-			const made: Workspace = { ...listedAfterImport(now, view.classes), classTicket: now.classTicket + 1, homeProgress: now.homeProgress === "refreshing" || view.classes.shown !== "classes" ? "stale" : now.homeProgress };
+			const stays = namingAnother(now);
+			const made: Workspace = { ...listedAfterImport(now, view.classes), namesSent, classTicket: now.classTicket + 1, homeProgress: now.homeProgress === "refreshing" || view.classes.shown !== "classes" ? "stale" : now.homeProgress };
 			if (view.classes.shown === "classes") {
 				const listed = { ...made, classes: view.classes };
-				const into: Step = chosen !== undefined && !now.making ? { workspace: listed } : picked(listed, view.name);
+				const into: Step = stays || (chosen !== undefined && !now.making) ? { workspace: listed } : picked(listed, view.name);
 				return { workspace: into.workspace, requests: [...(into.requests ?? []), { call: "reviewOverview" }] };
 			}
 			const held = now.classes?.shown === "classes" ? { ...now.classes, classes: [...now.classes.classes, { name: view.name, pair: view.pair, files: [], pagesCited: 0 }] } : now.classes;
 			const failed = listFailed({ ...made, classes: held }, view.classes);
-			return joined(failed, picked(failed.workspace, view.name));
+			return stays ? failed : joined(failed, picked(failed.workspace, view.name));
 		}
+		case "naming":
+			return { workspace: { ...now, nameTyped: message.name.trim() } };
 		case "leftImport":
 			return leftByQuit(now, message.left);
 		case "off-list": {
