@@ -1730,9 +1730,6 @@ function dropMessageGone(now: Workspace): Workspace {
 }
 
 function dropSays(now: Workspace, message: string): Step {
-	if (now.toast?.undo !== undefined) {
-		return { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${message}`, fromDrop: message } } };
-	}
 	const { workspace, requests } = toasted(now, message);
 	return { workspace: { ...workspace, toast: workspace.toast && { ...workspace.toast, fromDrop: message } }, requests: requests ?? [] };
 }
