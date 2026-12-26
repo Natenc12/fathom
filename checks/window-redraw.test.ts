@@ -468,7 +468,7 @@ test("Files, Map and Review come back where they were left, while Where this sit
 		await goTab(page, "Map");
 		await page.evaluate(`${q(pageScroll)}.scrollTop = 1e6`);
 		await goTab(page, "Ask");
-		await page.click(q('.replies > li:last-child [aria-label="Where this sits"]'));
+		await page.click(q('.replies > li:last-child [aria-label="Where this sits on the Map"]'));
 		assert.equal(await page.evaluate<boolean>(`(() => { const [row, list] = [${q(".topic-row[aria-current]")}, ${q(pageScroll)}].map((each) => each.getBoundingClientRect()); return row.top >= list.top && row.bottom <= list.bottom; })()`), true, "the answer's topic is in view, not the place the Map was left at");
 
 		await goTab(page, "Ask");
@@ -960,7 +960,7 @@ test("Guide me: after an answer, a choice, a hint, a try that fails, Stop guidin
 			tutor.guide = (className, question, move, turns) => new Promise((done) => { window.__reply = () => done(window.__fails ? { shown: "problem", message: "Claude is busy." } : hint(className, turns.length + 1)); });
 		})()`);
 		await openChat(page, 2);
-		const appearsLastAndMovesTheButtonsAfterIt = q("[aria-label='Where this sits']");
+		const appearsLastAndMovesTheButtonsAfterIt = q("[aria-label='Where this sits on the Map']");
 		await page.waitFor(appearsLastAndMovesTheButtonsAfterIt);
 
 		await step(() => page.click(q("[aria-label='Guide me through this']")));
@@ -2179,7 +2179,7 @@ test("the cursor stays near what was done from the keyboard: a renamed row, the 
 		await undo();
 		await page.waitFor(cursorWithin(".class-row", "Cell Biology"));
 
-		const sits = q("[aria-label='Where this sits']");
+		const sits = q("[aria-label='Where this sits on the Map']");
 		await page.waitFor(sits);
 		await page.evaluate(`${sits}.focus()`);
 		await enter();

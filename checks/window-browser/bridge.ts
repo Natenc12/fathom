@@ -221,6 +221,7 @@ const pageText = (file: string, page: number): string =>
 function mapOf(className: string) {
 	const found = classes.find((each) => each.name === className);
 	const files = (found?.files ?? []).map((file, f) => ({
+		documentId: file.id,
 		filename: file.filename,
 		unit: file.unit,
 		pageCount: file.pageCount,

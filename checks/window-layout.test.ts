@@ -54,7 +54,7 @@ test("Where this sits opens the Map with the answer's topic in the middle of the
 	withWindow(t, "set=big&replies=2", async (page) => {
 		await page.evaluate(onlyWeekOneAskedAndHalfwayDownTheMap);
 		await openChat(page, 2);
-		const sits = q('.replies > li:last-child [aria-label="Where this sits"]');
+		const sits = q('.replies > li:last-child [aria-label="Where this sits on the Map"]');
 		await page.waitFor(sits);
 		await page.click(sits);
 		const opened = await markedTopic(page);
@@ -2110,7 +2110,7 @@ test("zoomed in: words being typed beside a source go on in the box, a failure s
 			await pressEsc(page);
 			await page.waitFor(`${q(".topic-panel")} === null`);
 			await page.click(q("[role=tab][aria-label^=Ask]"));
-			const sits = q('.replies > li:last-child [aria-label="Where this sits"]');
+			const sits = q('.replies > li:last-child [aria-label="Where this sits on the Map"]');
 			await page.waitFor(sits);
 			await page.evaluate(`${sits}.focus()`);
 			await returnKey();

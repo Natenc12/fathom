@@ -4989,9 +4989,9 @@ test("Where this sits uses a known passage to distinguish same-name topics and s
 	const map = sameNameTopics();
 	const fromChat = (passageId: string): Workspace => run(map, { kind: "tab", tab: "ask" }, { kind: "asked", view: given.answered({ ...given.grounded, citations: [{ ...given.notesPage3, pageOrSlide: 6, passageId }] }) }).workspace;
 	const chat = fromChat("aquifer-6");
-	const opened = run(chat, clicked(labelled(view(chat), "Where this sits")));
+	const opened = run(chat, clicked(labelled(view(chat), "Where this sits on the Map")));
 	assert.equal(opened.workspace.topics[given.hydrology], "other-topic");
-	assert.equal(nodes(view(fromChat("unknown")), (each) => each.attrs["aria-label"] === "Where this sits").length, 0);
+	assert.equal(nodes(view(fromChat("unknown")), (each) => each.attrs["aria-label"] === "Where this sits on the Map").length, 0);
 });
 
 test("a renamed map selection still resumes the active quiz after topic IDs change and the files reorder", () => {
@@ -5012,7 +5012,7 @@ test("Where this sits follows the verified passage when a renamed file leaves an
 	const map = sameNameTopics();
 	const citation = { ...given.notesPage3, pageOrSlide: 6, passageId: infiltrationCard.passageId };
 	const chat = run(map, { kind: "tab", tab: "ask" }, { kind: "asked", view: given.answered({ ...given.grounded, citations: [citation] }) }, renamedNotes).workspace;
-	const opened = run(chat, clicked(labelled(view(chat), "Where this sits")));
+	const opened = run(chat, clicked(labelled(view(chat), "Where this sits on the Map")));
 	assert.equal(opened.workspace.topics[given.hydrology], "0-1");
 });
 
@@ -5196,9 +5196,9 @@ test("Quiz me on the topic of a quiz that was put aside goes back to it with the
 
 test("map (goal): an answer offers Where this sits once the map is known, and it opens the map on the topic its first cited page belongs to", () => {
 	const answeredOnce = run(inHydrology, { kind: "asked", view: given.answered(given.grounded) });
-	assert.equal(nodes(view(answeredOnce.workspace), (each) => each.attrs["aria-label"] === "Where this sits").length, 0);
+	assert.equal(nodes(view(answeredOnce.workspace), (each) => each.attrs["aria-label"] === "Where this sits on the Map").length, 0);
 	const mapped = run(answeredOnce.workspace, { kind: "mapped", className: given.hydrology, ticket: 1, view: given.hydrologyMap });
-	const sits = labelled(only(withClass(view(mapped.workspace), "reply")), "Where this sits");
+	const sits = labelled(only(withClass(view(mapped.workspace), "reply")), "Where this sits on the Map");
 	const there = run(mapped.workspace, clicked(sits));
 	assert.equal(there.workspace.tab, "map");
 	assert.equal(there.workspace.topics[given.hydrology], "0-0");
@@ -5284,7 +5284,7 @@ test("map (narrow window): the class list stays beside the topic panel while bot
 		assert.equal(sidebars(run(listed, clicked(topicRowNamed(listed, "Base flow"))).workspace), "closed open");
 	}
 	assert.equal(sidebars(run(map, { kind: "narrow", narrow: false }).workspace), "open open", "a wider window shows both again");
-	assert.equal(topicRowNamed(map, "Base flow").attrs["aria-label"], "Base flow, slides 7–12, linked to another file");
+	assert.equal(topicRowNamed(map, "Base flow").attrs["aria-label"], "Base flow, slides 7–12, asked about, linked to another file");
 });
 
 test("zoomed in (tight window): the class list is away until its button asks for it and goes once something in it is opened, a wider window shows it as before, nothing about it is saved, and the Map shows its topics before one is opened over them", () => {
@@ -6405,7 +6405,7 @@ test("a first map still loading during a class rename supplies Where this sits e
 	);
 	assert.equal(opened.workspace.tab, "ask");
 	assert.equal(opened.requests.some((request) => request.call === "courseMap"), false);
-	labelled(view(opened.workspace), "Where this sits");
+	labelled(view(opened.workspace), "Where this sits on the Map");
 });
 
 test("opening a page during a class rename retries exactly that page and rejects the old name's reply", () => {
@@ -6550,7 +6550,7 @@ test("a renamed file takes its new name in the answers, the open source, the Gui
 	assert.deepEqual(map?.shown === "map" && map.files.map((file) => file.filename), ["week1.pdf", "groundwater-week-5.pptx"]);
 	assert.deepEqual(run(chat, clicked(notes)).requests, []);
 	assert.deepEqual(run(chat, clicked(slides)).workspace.reading?.source, given.slide7Source);
-	labelled(view(chat), "Where this sits");
+	labelled(view(chat), "Where this sits on the Map");
 
 	const fromMap = run(inHydrology, { kind: "openPage", file: "watershed-notes.pdf", unit: "page", page: 3, passage: given.notesPage3.passageId }, { kind: "source", view: given.page3 }, renamedNotes).workspace;
 	assert.equal(texts(only(withClass(view(fromMap), "source-title"))), "week1.pdf");

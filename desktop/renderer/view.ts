@@ -519,7 +519,7 @@ function stopAddButton(now: Workspace, index: number, reply: SavedReply): Child 
 }
 
 function sitsButton(now: Workspace, className: string, index: number, reply: SavedReply): Child {
-	return sitsAt(now, className, reply) !== undefined && actButton("Where this sits", { kind: "sits", reply: index }, "pin");
+	return sitsAt(now, className, reply) !== undefined && actButton("Where this sits", { kind: "sits", reply: index }, "pin", { "aria-label": "Where this sits on the Map" });
 }
 
 function guideButton(now: Workspace, className: string, reply: SavedReply): Child {
@@ -1412,7 +1412,7 @@ function topicRow(file: MapFile, topic: MapTopic, selected: "data-return" | "ari
 		press(
 			topic.title,
 			{ kind: "topic", id: topic.id },
-			{ class: "topic-row", "aria-label": `${topic.title}, ${pagesOf(file, topic)}${linkMark ? ", linked to another file" : ""}`, ...(selected === undefined ? {} : { [selected]: "true" }) },
+			{ class: "topic-row", "aria-label": `${topic.title}, ${pagesOf(file, topic)}, ${topic.questions > 0 ? "asked about" : "not asked yet"}${linkMark ? ", linked to another file" : ""}`, ...(selected === undefined ? {} : { [selected]: "true" }) },
 			h("span", { class: "topic-dot", "data-state": topic.questions > 0 ? "asked" : "new", "aria-hidden": "true" }),
 			h("span", { class: "label", dir: direction(topic.title) }, topic.title),
 			linkMark && h("span", { class: "link-mark", "data-tip": "Linked to another file", "aria-hidden": "true" }, icon("link", 14)),
