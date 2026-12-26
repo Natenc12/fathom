@@ -488,10 +488,10 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 			return { review: { ...now, session: { ...session, stopping } }, requests: [stopping] };
 		}
 		case "end": {
-			if (session === undefined || session.phase === "starting") {
+			if (session === undefined) {
 				return { review: now, requests: [] };
 			}
-			const stops: ReviewRequest[] = session.phase === "checking" ? [{ call: "stopCheck", className: session.className }] : [];
+			const stops: ReviewRequest[] = busy(session) ? [{ call: "stopCheck", className: session.className }] : [];
 			return { review: { ...now, session: undefined }, requests: [...stops, refreshed] };
 		}
 		case "add": {

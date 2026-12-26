@@ -329,6 +329,18 @@ test("Stop checking names the check of that class that is running, and sends not
 	assert.equal(helper.sent.length, 4);
 });
 
+test("a review that is cancelled before its first question names that request to the helper (issue 915)", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const started = calls.startReview("Hydrology", null);
+	void calls.stopCheck("Hydrology");
+	assert.deepEqual(helper.sent[1]?.fields, { op: "stop-ask", target: 100 });
+	helper.sent[0]?.answer({ reply: { ok: false, result: {}, error: "Stopped.", cancelled: true } });
+	assert.equal((await started).shown, "problem");
+	await calls.stopCheck("Hydrology");
+	assert.equal(helper.sent.length, 2);
+});
+
 test("a check of an example's answer and a question being added to Review are each stopped by their own name, and nothing is sent once they have ended", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);

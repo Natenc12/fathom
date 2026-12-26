@@ -1068,7 +1068,7 @@ export class LibraryCalls {
 	}
 
 	async startReview(className: string, scope: ReviewScope | null): Promise<ReviewStartView> {
-		return reviewStartView(await this.#helper.request({ op: "review-start", class: className, ...scopeFields(scope) }));
+		return reviewStartView(await this.#stoppable(reviewCheck(className), { op: "review-start", class: className, ...scopeFields(scope) }));
 	}
 
 	async moreReview(className: string, scope: ReviewScope | null): Promise<ReviewMoreView> {

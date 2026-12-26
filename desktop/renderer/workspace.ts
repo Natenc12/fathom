@@ -1307,6 +1307,38 @@ export function waitingLine(now: Workspace, className: string): string {
 	}
 }
 
+function beingWritten({ asking }: Workspace): string | undefined {
+	if (asking?.begun !== true) {
+		return undefined;
+	}
+	return asking.guide !== undefined ? "a hint" : asking.mode === "example" ? "an example" : asking.mode === "practice" ? "a practice problem" : "an answer";
+}
+
+function checkingAnswer(now: Workspace): boolean {
+	return Object.values(now.worked).some((each) => each.attempt !== undefined && each.attempt.view === undefined);
+}
+
+function reviewing(now: Workspace): boolean {
+	return [now.review.session, ...now.review.aside].some((session) => session !== undefined && (session.fetching || session.phase === "starting" || session.phase === "checking" || session.phase === "writing"));
+}
+
+export function filesWaitFor(now: Workspace): string | undefined {
+	if (!unfinished(now) || now.stopping !== undefined || now.importing?.steps.length !== 0) {
+		return undefined;
+	}
+	const adding = Object.keys(now.review.adding).length > 0;
+	return beingWritten(now) ?? (checkingAnswer(now) ? "a check" : reviewing(now) || adding ? "Review" : undefined);
+}
+
+export function reviewLine(now: Workspace, line: string): string {
+	const { importing } = now;
+	const written = beingWritten(now) ?? (checkingAnswer(now) ? "a check" : undefined);
+	if (written !== undefined) {
+		return `Waiting for ${written} to finish…`;
+	}
+	return importing !== undefined && unfinished(now) && importing.steps.length > 0 ? `Waiting for the files being added to ${apart(importing.className)}…` : line;
+}
+
 export function askingElsewhere(now: Workspace, className: string): string | undefined {
 	const { asking } = now;
 	if (asking === undefined || askingHere(now, className)) {
@@ -2864,9 +2896,7 @@ function changing(now: Workspace, className: string): boolean {
 }
 
 function busyAnywhere(now: Workspace): boolean {
-	const reviewing = [now.review.session, ...now.review.aside].some((session) => session !== undefined && (session.fetching || session.phase === "starting" || session.phase === "checking" || session.phase === "writing"));
-	const checking = Object.values(now.worked).some((each) => each.attempt !== undefined && each.attempt.view === undefined);
-	return now.asking !== undefined || unfinished(now) || reviewing || checking;
+	return now.asking !== undefined || unfinished(now) || reviewing(now) || checkingAnswer(now);
 }
 
 function changeSent(now: Workspace, change: Change, words: string): Step {
@@ -4733,8 +4763,11 @@ function awaitsList(now: Workspace): boolean {
 function filesTold(before: Workspace, now: Workspace): string | undefined {
 	const waiting = queuedPaths(now).length;
 	const lot = unfinished(now) ? now.importing : undefined;
-	if (lot !== undefined && !awaitsList(now) && (lot.batch !== before.importing?.batch || awaitsList(before))) {
-		return `Adding ${plural(lot.paths.length, "file")} to ${lot.className}.${waiting === 0 ? "" : ` ${plural(waiting, "more file")} waiting.`}`;
+	const holds = filesWaitFor(now);
+	const goesOn = holds === undefined && filesWaitFor(before) !== undefined && now.stopping === undefined;
+	if (lot !== undefined && !awaitsList(now) && (lot.batch !== before.importing?.batch || awaitsList(before) || goesOn)) {
+		const more = waiting === 0 ? "" : ` ${plural(waiting, "more file")} waiting.`;
+		return holds === undefined ? `Adding ${plural(lot.paths.length, "file")} to ${lot.className}.${more}` : `${plural(lot.paths.length, "file")} waiting for ${holds} to finish before going into ${lot.className}.${more}`;
 	}
 	const joining = now.queue.find((each) => each.batch === now.batch && now.batch !== before.batch) ?? now.queue.find((each) => each.batch === before.choosing?.batch && now.choosing === undefined);
 	return joining === undefined ? undefined : `${plural(joining.paths.length, "file")} waiting to be added to ${joining.className}.`;

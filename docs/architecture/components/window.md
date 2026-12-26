@@ -271,6 +271,10 @@ it needs and draws what comes back.
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. The
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
+  The helper does one thing at a time, so files sent while an answer, a hint, a check or Review is under way
+  wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
+  and for what, and Stop is there. Review says the same of an answer or files it waits for, and has Cancel until its
+  first question is there.
   Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does, or the card the files were added on, and
   goes once files are added again. When
   that Stop does not get through, the lot being read goes on, the waiting files stay out and the notice

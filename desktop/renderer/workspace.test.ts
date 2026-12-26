@@ -1144,6 +1144,58 @@ const filesPage = (now: Workspace, className: string): Node => view(run(pick(now
 const filesTitle = (now: Workspace, className: string): string => texts(only(withClass(filesPage(now, className), "files-title")));
 const linesOf = (now: Workspace): string[] => withClass(view(now), "adding").map(texts);
 
+test("files added while an answer is written say in every place that they wait for it, are said to be added once they are, and Stop is there meanwhile (issue 915)", () => {
+	const answering = run(ask(inHydrology, "What is base flow?").workspace, { kind: "stage", stage: { stage: "writing" } }).workspace;
+	const waiting = dropping(answering, "Medieval Trade", "/a/towns.pdf", "/a/ports.pdf");
+	assert.deepEqual(sentImports(waiting.requests).map((each) => each.call), ["importFiles"]);
+	const now = waiting.workspace;
+	assert.equal(spoken(now), "2 files waiting for an answer to finish before going into Medieval Trade.");
+	assert.equal(filesTitle(now, "Medieval Trade"), "Files2 files waiting for an answer to finish");
+	assert.deepEqual(withClass(filesPage(now, "Medieval Trade"), "queued").map(texts), ["towns.pdfWaiting for an answer", "ports.pdfWaiting for an answer"]);
+	assert.equal(nodes(filesPage(now, "Medieval Trade"), (each) => each.tag === "button" && texts(each) === "Stop adding").length, 1);
+	assert.deepEqual(linesOf(pick(now, given.hydrology).workspace), ["Files for Medieval Trade2 files waiting for an answerStop"]);
+	assert.match(texts(view(run(now, { kind: "tab", tab: "ask" }).workspace)), /Your files are waitingThey are added once the answer is finished\. Then you can ask about them here\./);
+	const more = dropping(now, "Medieval Trade", "/a/guilds.pdf").workspace;
+	assert.equal(filesTitle(more, "Medieval Trade"), "Files2 files waiting for an answer to finish \u00b7 1 more waiting");
+	assert.deepEqual(linesOf(pick(more, given.hydrology).workspace), ["Files for Medieval Trade2 files waiting for an answer \u00b7 1 moreStop"]);
+
+	const answered = run(now, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	assert.equal(filesTitle(answered, "Medieval Trade"), "FilesAdding 1 of 2 files");
+	assert.match(answered.announcement, /Adding 2 files to Medieval Trade\./);
+	const reading = run(now, { kind: "progress", progress: { batch: 1, step: "started", file: "/a/towns.pdf" } }).workspace;
+	assert.equal(filesTitle(reading, "Medieval Trade"), "FilesAdding 1 of 2 files");
+	assert.equal(filesTitle(run(now, { kind: "stop" }).workspace, "Medieval Trade"), "FilesStopping\u2026");
+
+	const checking = run(pick(loaded, given.hydrology).workspace, { kind: "review", message: { kind: "begin", className: given.hydrology } }).workspace;
+	assert.equal(filesTitle(dropping(checking, "Medieval Trade", "/a/towns.pdf").workspace, "Medieval Trade"), "Files1 file waiting for Review to finish");
+	const hint = { ...answering, asking: answering.asking && { ...answering.asking, guide: 1 } };
+	assert.equal(filesTitle(dropping(hint, "Medieval Trade", "/a/towns.pdf").workspace, "Medieval Trade"), "Files1 file waiting for a hint to finish");
+
+	const refusal = afterAnswers(given.refusal);
+	const covering = run(run(refusal, clicked(button(view(refusal), "Add files that cover it"))).workspace, { kind: "chose", paths: ["/a/floods.pdf"] }).workspace;
+	const behind: Workspace = { ...covering, asking: answering.asking && { ...answering.asking, className: "Medieval Trade" } };
+	assert.equal(texts(only(withClass(view(behind), "import-here"))), "Waiting for an answer to finish\u2026Stop adding");
+});
+
+test("a review that waits for an answer or for files says so instead of that questions are being written, and Cancel stops it (issue 915)", () => {
+	const begin: Message = { kind: "review", message: { kind: "begin", className: given.hydrology } };
+	const onReview = (now: Workspace): Node => only(withClass(view(run(pick(now, given.hydrology).workspace, { kind: "tab", tab: "review" }).workspace), "review-session"));
+	const answering = run(ask(inHydrology, "What is base flow?").workspace, { kind: "stage", stage: { stage: "writing" } }).workspace;
+	const waiting = run(answering, begin).workspace;
+	assert.equal(texts(onReview(waiting)), "Waiting for an answer to finish\u2026Cancel");
+	assert.equal(texts(onReview(run(waiting, { kind: "asked", view: given.answered(given.grounded) }).workspace)), "Writing questions from your pages\u2026Cancel");
+	const adding = run(dropping(loaded, "Medieval Trade", "/a/towns.pdf").workspace, { kind: "progress", progress: { batch: 1, step: "started", file: "/a/towns.pdf" } }).workspace;
+	assert.equal(texts(onReview(run(adding, begin).workspace)), "Waiting for the files being added to Medieval Trade\u2026Cancel");
+	assert.equal(texts(onReview(run(loaded, begin).workspace)), "Writing questions from your pages\u2026Cancel");
+
+	const cancelled = run(waiting, clicked(button(onReview(waiting), "Cancel")));
+	assert.equal(cancelled.workspace.review.session, undefined);
+	assert.deepEqual(cancelled.requests.filter((each) => each.call === "stopCheck"), [{ call: "stopCheck", className: given.hydrology }]);
+	const late: Message = { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "problem", message: "This was stopped before it was finished, and nothing was saved." } } };
+	assert.equal(run(cancelled.workspace, late).workspace.review.session, undefined);
+	assert.equal(run(cancelled.workspace, late).workspace.toast, undefined);
+});
+
 test("files dropped while others are read wait their turn, each for the class it was dropped on, show as waiting there, and one already on its way is not added twice", () => {
 	const first = dropping(loaded, given.hydrology, "/a/one.pdf", "/a/two.pdf");
 	const second = dropping(first.workspace, "Medieval Trade", "/a/towns.pdf", "/a/notes.txt");

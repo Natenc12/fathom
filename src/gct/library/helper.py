@@ -67,7 +67,7 @@ Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 STOPPED = "stopped"
 STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved."
-ASKS = ("ask", "guide", "check-answer", "review-check", "review-add")
+ASKS = ("ask", "guide", "check-answer", "review-check", "review-add", "review-start")
 QUIET_SECONDS = 3.0
 UNFINISHED = (
     "Something went wrong in the tutor and this request was not finished. "
@@ -682,7 +682,7 @@ class Helper:
     def _review_start(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         scope = request.review_scope()
-        model = self._watched()
+        model = self._model_for(request)
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
@@ -696,7 +696,7 @@ class Helper:
                     scope=scope,
                 )
             except Exception as exc:
-                return _failed_review(model, exc)
+                return self._unless_stopped(request, _failed_review(model, exc))
         return _Reply(
             result={
                 "class": target.name,
