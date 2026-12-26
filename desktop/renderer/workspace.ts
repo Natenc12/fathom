@@ -896,7 +896,9 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	}
 	const picked = filesOf(now, className).filter((file) => kept.files.includes(file.filename));
 	if (elsewhere) {
-		return asCard(now, kept, picked.map((file) => file.id));
+		return kept.edited === true && draftOf(now, className).trim() !== "" && unanswered(now) === null
+			? { workspace: { ...now, ...(now.chosen === className ? { mode } : {}), waiting: kept, leftByQuit: recoveryNotice(now, kept), aimed: { ...now.aimed, [className]: picked.map((file) => file.id) } } }
+			: asCard(now, kept, picked.map((file) => file.id));
 	}
 	const opened = apply(now, conversation === null ? { kind: "fresh", className } : { kind: "chat", className, conversation });
 	const back: Workspace = {
