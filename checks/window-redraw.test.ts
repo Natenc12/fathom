@@ -51,7 +51,14 @@ const stopImport = async (page: WindowPage): Promise<void> => {
 	await page.evaluate("__harness.stopRequested = true");
 	await page.wait(400);
 };
-const progressSent = (page: WindowPage): Promise<number> => page.evaluate<number>("__harness.progressSent");
+const pagesDrawnFrom = async (page: WindowPage): Promise<string> => {
+	const sent = await page.evaluate<number>(`(() => {
+		window.__redraws = 0;
+		new MutationObserver((seen) => { window.__redraws += seen.length; }).observe(${q(".app")}, { attributes: true, attributeFilter: ["data-slides"] });
+		return __harness.progressSent;
+	})()`);
+	return `__harness.progressSent - ${String(sent)} >= 4 && window.__redraws >= 2`;
+};
 
 test("scroll positions survive an unrelated update in the chat, Files, source page, class list and Map topic panel", { skip }, async (t: TestContext) => {
 	const areas: { name: string; selector: string; arrange: (page: WindowPage) => Promise<void> }[] = [
@@ -69,18 +76,18 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 			await area.arrange(page);
 			const height = await page.evaluate<{ scrollHeight: number; clientHeight: number }>(`(() => { const s = ${q(area.selector)}; return { scrollHeight: s.scrollHeight, clientHeight: s.clientHeight }; })()`);
 			assert.ok(height.scrollHeight > height.clientHeight + 300, `${area.name} must be scrollable to test it (scrollHeight ${String(height.scrollHeight)}, clientHeight ${String(height.clientHeight)})`);
-			const stepsAtStart = await progressSent(page);
 			const previewsAtStart = await page.evaluate<number>("__harness.thumbnailReplies");
 			const set = await page.evaluate<number>(`(() => { const s = ${q(area.selector)}; s.scrollTop = 300; return s.scrollTop; })()`);
 			assert.equal(set, 300, `${area.name} took the scroll position it was set to`);
 			const afterTick = await page.evaluate<number>(`(() => { __harness.tick(); return ${q(area.selector)}.scrollTop; })()`);
 			if (afterTick !== 300) lost.push(`${area.name} lost its scroll on a minute tick (300 to ${String(afterTick)})`);
+			const pagesDrawn = await pagesDrawnFrom(page);
 			await page.evaluate("__harness.releaseThumbnails()");
 			const previewLanded = area.name === "Map topic panel" ? ` && __harness.thumbnailReplies > ${String(previewsAtStart)}` : "";
-			await page.waitUntil(`__harness.progressSent - ${String(stepsAtStart)} >= 2${previewLanded}`);
+			await page.waitUntil(`${pagesDrawn}${previewLanded}`);
 			const duringImport = await scrollOf(page, area.selector);
 			if (duringImport !== 300) lost.push(`${area.name} lost its scroll while import steps arrived (300 to ${String(duringImport)})`);
-			assert.ok((await progressSent(page)) - stepsAtStart >= 2, `${area.name}: import steps arrived after the position was set`);
+			assert.ok(await page.evaluate<boolean>(pagesDrawn), `${area.name}: import steps were drawn after the position was set`);
 			if (area.name === "Map topic panel") {
 				assert.ok((await page.evaluate<number>("__harness.thumbnailReplies")) > previewsAtStart, "a preview fetch landed after the position was set");
 			}
@@ -392,6 +399,8 @@ test("scrolling a chat while a side panel still slides is not undone", { skip },
 			const seen = await page.evaluate(`(async () => {
 				const frames = async () => { for (let frame = 0; frame < 3; frame++) await new Promise((done) => { requestAnimationFrame(done); }); };
 				${byText(".nav-row", "Home")}.click();
+				const slides = ${q(".app")}.getAnimations();
+				for (const slide of slides) slide.pause();
 				await frames();
 				${byText(".class-toggle", "Hydrology")}.click();
 				await frames();
@@ -399,11 +408,32 @@ test("scrolling a chat while a side panel still slides is not undone", { skip },
 				chat.dispatchEvent(${input});
 				chat.scrollTop = 900;
 				await frames();
-				return { sliding: ${q(".app")}.getAnimations().length > 0, at: chat.scrollTop };
+				const seen = { sliding: ${q(".app")}.getAnimations().length > 0, at: chat.scrollTop };
+				for (const slide of slides) slide.play();
+				return seen;
 			})()`);
 			assert.deepEqual(seen, { sliding: true, at: 900 }, input);
 			await page.waitFor(sidebarsRest);
 		}
+	}),
+);
+
+test("the previews of a chat's sources take no layout until one is pointed at or reached with the keyboard, and then show their words", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=6", async (page) => {
+		await openChat(page, 6);
+		await page.waitFor(q(".preview-text"));
+		const laidOut = "[...document.querySelectorAll('.preview')].filter((each) => each.getClientRects().length > 0)";
+		assert.equal(await page.evaluate<number>(`${laidOut}.length`), 0);
+		const shown = `${laidOut}.map((each) => [getComputedStyle(each).opacity, each.textContent.length > 20].join())`;
+		await page.evaluate(`${q(".replies > li:last-child .cite")}.scrollIntoView({ block: "center" })`);
+		const chip = await page.centreOf(q(".replies > li:last-child .cite"));
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...chip });
+		await page.waitFor(`${shown}.join() === "1,true"`);
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+		await page.waitFor(`${laidOut}.length === 0`);
+		await page.key("Tab", "Tab", 9);
+		await page.evaluate(`${q(".replies > li:last-child .cite")}.focus({ focusVisible: true })`);
+		await page.waitFor(`${shown}.join() === "1,true"`);
 	}),
 );
 
@@ -413,12 +443,12 @@ test("selected text stays selected across an unrelated update", { skip }, (t: Te
 		await openChat(page, 6);
 		const expected = await page.evaluate<string>(`(() => { const p = document.querySelector('.replies > li .answer p.text'); const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return s.toString(); })()`);
 		assert.ok(expected.length > 100, "the selected answer text is long enough to test");
-		const stepsAtStart = await progressSent(page);
 		await page.tick();
 		await page.wait(100);
 		assert.equal(await page.evaluate<string>("getSelection().toString()"), expected, "the minute tick kept the selection");
-		await page.waitUntil(`__harness.progressSent - ${String(stepsAtStart)} >= 2`);
-		assert.ok((await progressSent(page)) - stepsAtStart >= 2, "import steps arrived after the selection was made");
+		const pagesDrawn = await pagesDrawnFrom(page);
+		await page.waitUntil(pagesDrawn);
+		assert.ok(await page.evaluate<boolean>(pagesDrawn), "import steps were drawn after the selection was made");
 		assert.equal(await page.evaluate<string>("getSelection().toString()"), expected, "import steps kept the selection");
 		await stopImport(page);
 	}),
@@ -551,10 +581,10 @@ test("typed text, caret and focus stay in the question box while import steps ar
 		await page.click(q("textarea[name=question]"));
 		await page.type("What drives base flow in late summer");
 		await page.evaluate(`${q("textarea[name=question]")}.setSelectionRange(5, 11, "forward")`);
-		const before = await progressSent(page);
-		await page.waitUntil(`__harness.progressSent - ${String(before)} >= 2`);
-		const after = await page.evaluate<{ value: string; start: number | null; end: number | null; focused: boolean; steps: number }>(`(() => { const t = ${q("textarea[name=question]")}; return { value: t.value, start: t.selectionStart, end: t.selectionEnd, focused: document.activeElement === t, steps: __harness.progressSent }; })()`);
-		assert.ok(after.steps - before >= 2, "import steps arrived while the question box held the text");
+		const pagesDrawn = await pagesDrawnFrom(page);
+		await page.waitUntil(pagesDrawn);
+		const after = await page.evaluate<{ value: string; start: number | null; end: number | null; focused: boolean; drawn: boolean }>(`(() => { const t = ${q("textarea[name=question]")}; return { value: t.value, start: t.selectionStart, end: t.selectionEnd, focused: document.activeElement === t, drawn: ${pagesDrawn} }; })()`);
+		assert.ok(after.drawn, "import steps were drawn while the question box held the text");
 		assert.equal(after.value, "What drives base flow in late summer");
 		assert.equal(after.start, 5);
 		assert.equal(after.end, 11);
@@ -920,6 +950,25 @@ test("Search and a row menu opened during a Review question take the typing and 
 	}),
 );
 
+test("Stop checking puts the cursor back in the answer with its words", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openQuestion(page);
+		await page.evaluate("tutor.checkReview = () => new Promise((done) => { tutor.stopCheck = () => { window.__stopped = () => done({ shown: 'cancelled' }); return Promise.resolve(); }; })");
+		await page.click(byText(".q-card .big-button", "Check"));
+		await page.waitFor(byText(".q-card .quiet-button", "Stop checking"));
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(cursorOn(byText(".q-card .quiet-button", "Stop checking"))), true, "Tab from the answer goes to Stop checking");
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+		await page.waitFor(byText(".q-card .quiet-button", "Stopping"));
+		assert.equal(await page.evaluate(cursorOn(answerBox)), true, "the cursor is back in the answer while the check is being stopped");
+		await page.evaluate("__stopped()");
+		await page.waitFor(`${byText(".q-card .big-button", "Check")}?.disabled === false`);
+		await page.type(" and more");
+		assert.equal(await page.evaluate(`${answerBox}.value`), "my answer and more");
+	}),
+);
+
 test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or on the renamed row if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
@@ -1140,6 +1189,9 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 		await pressEsc(page);
 		await page.waitFor(panelClosed);
 		assert.equal(await page.evaluate(`${answerBox}?.value`), "my answer", "Esc in the answer box closes the page first, not the review");
+		await page.click(answerBox);
+		await pressEsc(page);
+		assert.deepEqual(await page.evaluate(`[${answerBox}?.value, ${cursorOn(answerBox)}]`), ["my answer", false], "Esc again leaves the answer box and keeps the review");
 
 		await page.evaluate("tutor.checkReview = () => new Promise(() => undefined)");
 		await page.click(byText(".q-card .big-button", "Check"));
@@ -1911,9 +1963,63 @@ test("after Send is pressed with the mouse, the next question can be typed at on
 		await page.waitFor("__harness.calls.some((each) => each.call === 'ask')");
 		await pressKeys("How is it ");
 		assert.equal(await page.evaluate<string>(`${box}.value`), "How is it ", "the question box takes the typing while the first question is being answered");
-		await page.waitFor(`${q(".composer .send")}.disabled === false`);
+		await page.waitFor(`${q(".composer .send")}?.disabled === false`);
 		await pressKeys("measured?");
 		assert.equal(await page.evaluate<string>(`${box}.value`), "How is it measured?", "the question box still takes the typing after the answer is in");
+	}),
+);
+
+test("Stop is reached with Tab, puts the question back with the cursor in the box, and from another class puts it back in its own", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&askDelay=60000", async (page) => {
+		const stop = q('.composer [aria-label^="Stop answering"]');
+		const typed = `${questionBox}.value`;
+		const enter = (): Promise<void> => page.key("Enter", "Enter", 13);
+		const stops = (): Promise<number> => page.evaluate("__harness.calls.filter((each) => each.call === 'stopAsk').length");
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await enter();
+		await page.waitFor(`${stop} !== null`);
+		await enter();
+		assert.equal(await stops(), 0, "Enter in the message box does not stop the answer");
+		for (let tabs = 0; tabs < 6 && !(await page.evaluate<boolean>(cursorOn(stop))); tabs += 1) {
+			await page.key("Tab", "Tab", 9);
+		}
+		assert.equal(await page.evaluate<boolean>(cursorOn(stop)), true);
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+		await page.waitFor(`${stop} === null && ${typed} === "What is base flow?"`);
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
+		assert.equal(await page.evaluate<string>(`${q(".toast-text")}.textContent`), "Stopped. Your question is back in the message box.");
+
+		await enter();
+		await page.waitFor(`${stop} !== null`);
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await page.waitFor(`${q(".still-answering span")}?.textContent === "Still answering your question in Hydrology."`);
+		await page.click(stop);
+		await page.waitFor(`${q(".still-answering")} === null`);
+		assert.equal(await page.evaluate<string>(typed), "");
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
+		assert.equal(await stops(), 2);
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.waitFor(`${typed} === "What is base flow?"`);
+	}),
+);
+
+test("an answer that takes Stop away from under the cursor leaves the cursor in the message box", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const stop = q(".stop-answer");
+		await openHydrology(page);
+		await holdReplies(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${stop} !== null`);
+		await page.evaluate(`${stop}.focus()`);
+		assert.equal(await page.evaluate<boolean>(cursorOn(stop)), true);
+		await releaseReply(page);
+		await page.waitFor(`${stop} === null`);
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
 	}),
 );
 
@@ -1924,9 +2030,15 @@ test("page keys and scrolling work together in the file and source readers: afte
 		const next = q(".source-panel [aria-label='Next page']");
 		const shows = (number: number): string => `${box}.value === ${JSON.stringify(String(number))}`;
 		const scrolls = async (key: string, code: number, text?: string): Promise<void> => {
-			await page.evaluate(`${area}.scrollTo(0, 0)`);
+			await page.evaluate(`(async () => {
+				const area = ${area};
+				area.scrollTo(0, 0);
+				for (let frame = 0; frame < 2; frame++) await new Promise((done) => { requestAnimationFrame(done); });
+				window.__rested = false;
+				area.addEventListener("scrollend", () => { window.__rested = true; }, { once: true });
+			})()`);
 			await (text === undefined ? page.key(key, key, code) : press(page, text, key, text));
-			await page.waitFor(`${area}.scrollTop > 0`);
+			await page.waitFor(`window.__rested && ${area}.scrollTop > 0`);
 		};
 		const readers: [string, () => Promise<void>, string][] = [
 			["file", async () => { await openFiles(page); await page.click(q(".file-card")); await page.waitFor(`${q(".source-body .row")} !== null`); }, ".source-body .row .t"],
@@ -2347,6 +2459,23 @@ test("on the real page, the line about a question Fathom was closed on goes when
 	});
 });
 
+test("on the real page, a question Fathom was closed on that was then edited in the box is only there after the next restart, as edited", { skip }, async (t: TestContext) => {
+	const box = q("textarea[name=question]");
+	const kept = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] };
+	const last = (call: string): string => `__harness.calls.findLast((each) => each.call === ${JSON.stringify(call)}).args[0]`;
+	const start = (question: unknown, drafts: unknown): string => `set=small&kept=${encodeURIComponent(JSON.stringify(question))}&drafts=${encodeURIComponent(JSON.stringify(drafts))}`;
+	const left = await withWindow(t, start(kept, {}), async (page) => {
+		await page.waitFor(`${q(".replies .note")} !== null`);
+		await page.evaluate(`(() => { ${box}.focus(); ${box}.setSelectionRange(17, 17); })()`);
+		await page.type(" in winter");
+		return page.evaluate<{ question: unknown; drafts: unknown }>(`({ question: ${last("keepQuestion")}, drafts: ${last("keepDrafts")} })`);
+	});
+	await withWindow(t, start(left.question, left.drafts), async (page) => {
+		await page.waitFor(`${q(".replies .note")} !== null`);
+		assert.deepEqual(await page.evaluate(`[${box}.value, ${q(".failed-acts")} === null]`), ["What is base flow in winter?", true]);
+	});
+});
+
 test("on the real page, a question Fathom was closed on in a class with no files left shows its line and an Add files button inside the small window", { skip }, (t: TestContext) => {
 	const kept = { className: "Medieval Trade", conversation: null, question: "Why did the Hanseatic League decline?", mode: "answer", files: [] };
 	return withWindow(
@@ -2389,7 +2518,7 @@ test("sign-in to Claude (issue #418's plan): on the real page, a question that f
 );
 
 const edgeChip = "window.__edgeChip";
-const pickEdgeChip = `${edgeChip} = [...document.querySelectorAll('#conversation .cite-wrap')].sort((a, b) => b.querySelector('.preview').getBoundingClientRect().right - a.querySelector('.preview').getBoundingClientRect().right)[0]`;
+const pickEdgeChip = `${edgeChip} = [...document.querySelectorAll('#conversation .cite-wrap')].sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0]`;
 const conversationArea = `(() => { const s = ${q("#conversation .scroll")}; const r = s.getBoundingClientRect(); return { left: r.left, visibleRight: r.left + s.clientLeft + s.clientWidth, scrollLeft: s.scrollLeft, scrollTop: s.scrollTop, roomBelow: s.scrollHeight - s.clientHeight - s.scrollTop }; })()`;
 
 const untilChromeTakesTheNextSwipeAsItsOwn = 1_000;
@@ -2408,8 +2537,8 @@ test("hidden source previews (goal): in a narrow window and beside an open sourc
 				await page.waitFor(sidebarsRest);
 				await page.evaluate(`${pickEdgeChip}; ${edgeChip}.scrollIntoView({ block: "center" })`);
 				const area = await page.evaluate<{ left: number; visibleRight: number; scrollLeft: number; scrollTop: number; roomBelow: number }>(conversationArea);
-				const reach = await page.evaluate<number>(`${edgeChip}.querySelector('.preview').getBoundingClientRect().right`);
-				assert.ok(reach > area.visibleRight, `${layout.name}: a hidden preview reaches past the conversation's right edge (${String(reach)} past ${String(area.visibleRight)}), the case this check covers`);
+				const reach = await page.evaluate<number>(`(() => { const chip = ${edgeChip}.getBoundingClientRect(); return (chip.left + chip.right + parseFloat(getComputedStyle(${edgeChip}.querySelector('.preview')).width)) / 2; })()`);
+				assert.ok(reach > area.visibleRight, `${layout.name}: a preview in the middle under its source button would reach past the conversation's right edge (${String(reach)} past ${String(area.visibleRight)}), the case this check covers`);
 
 				const middle = { x: (area.left + area.visibleRight) / 2, y: layout.size.height / 2 };
 				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX: 200, deltaY: 0 });
@@ -2432,5 +2561,175 @@ test("hidden source previews (goal): in a narrow window and beside an open sourc
 			},
 			layout.size,
 		);
+	}
+});
+
+const cursorWords = (page: WindowPage): Promise<string> => page.evaluate<string>("document.activeElement === document.body ? 'nowhere' : (document.activeElement.innerText || document.activeElement.name || '').split('\\n')[0].trim()");
+const pressEnter = (page: WindowPage): Promise<void> => press(page, "Enter", "Enter", "\r");
+const signInRuns = `${q(".banner.sign-in.signing-in")} !== null`;
+const signedIn = `${q(".toast-text")}?.textContent.startsWith("Signed in to Claude") === true`;
+const signInTo = async (page: WindowPage, end: string): Promise<void> => {
+	await page.evaluate(`__harness.finishSignIn(${JSON.stringify(end)})`);
+	await page.waitFor(`!(${signInRuns})`);
+	await page.wait(60);
+};
+const signedOutReview = `(() => {
+	const info = { name: "Hydrology", due: 1, minutes: 1, total: 1, totalMinutes: 1, daily: 6, week: [], next: null, topics: [] };
+	const card = { id: 1, question: "What feeds base flow?", file: "week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-week-01.pdf-3" };
+	const signedOut = { shown: "problem", message: "Claude isn’t signed in on this Mac.", signedOut: true };
+	const unless = (reply) => (...given) => Promise.resolve(__harness.askSignedOut ? signedOut : reply(...given));
+	tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [info] });
+	tutor.startReview = unless((className) => ({ shown: "started", className, cards: [card], total: 1, trouble: null }));
+	tutor.checkReview = unless((className, question) => ({ ...card, shown: "result", className, question, outcome: "remembered", quote: "Groundwater.", days: 3 }));
+})()`;
+
+test("sign-in to Claude: with the keyboard, Review that is signed out leads through Sign in, the page's button and Try again to the question, and the same for a check", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&claude=ready&askSignedOut=1", async (page) => {
+		await page.evaluate(signedOutReview);
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label^=Review]"));
+		await page.waitFor(byText(".review-screen .big-button", "Start review"));
+		await page.evaluate(`${byText(".review-screen .big-button", "Start review")}.focus()`);
+		await pressEnter(page);
+		await page.waitFor(cursorOn(q("[data-sign-in]")));
+		assert.equal(await cursorWords(page), "Sign in to Claude");
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		assert.equal(await cursorWords(page), "Open the page again");
+		await signInTo(page, "cancelled");
+		assert.equal(await cursorWords(page), "Sign in to Claude", "after a sign-in that was cancelled");
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		await signInTo(page, "not-finished");
+		assert.equal(await cursorWords(page), "Sign in to Claude", "after a sign-in that did not finish");
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		await signInTo(page, "signed-in");
+		await page.waitFor(signedIn);
+		assert.equal(await cursorWords(page), "Try again");
+		await pressEnter(page);
+		await page.waitFor(cursorOn(answerBox));
+
+		await page.type("rain");
+		await page.evaluate("__harness.askSignedOut = true");
+		await page.key("Enter", "Enter", 13, 4);
+		await page.waitFor(byText(".q-card [data-sign-in]", "Sign in to Claude"));
+		assert.equal(await cursorWords(page), "answer", "the cursor stays in the answer");
+		await page.evaluate(`${q("[data-sign-in]")}.focus()`);
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		await page.click(answerBox);
+		await page.type(" and groundwater");
+		await signInTo(page, "signed-in");
+		await page.waitFor(byText(".q-card [data-sign-in]", "Try again"));
+		await page.type(".");
+		assert.equal(await page.evaluate(`${answerBox}.value`), "rain and groundwater.", "the end of the sign-in took the cursor out of the answer");
+		await page.click(q(".q-card [data-sign-in]"));
+		await page.waitFor(q(".feedback"));
+	}),
+);
+
+test("sign-in to Claude: with the keyboard, a chat question ends on Ask again, a sign-in from the banner or the foot of the class list ends in the message box, and a student who types meanwhile is left alone", { skip }, async (t: TestContext) => {
+	await withWindow(t, "set=small&replies=1&claude=ready&askSignedOut=1&askDelay=20", async (page) => {
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await pressEnter(page);
+		await page.waitFor(q("[data-sign-in]"));
+		await page.evaluate(`${q("[data-sign-in]")}.focus()`);
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		assert.equal(await cursorWords(page), "Open the page again");
+		await signInTo(page, "signed-in");
+		await page.waitFor(signedIn);
+		assert.equal(await cursorWords(page), "Ask again");
+	});
+	for (const from of [".banner.sign-in .primary-small", ".claude-foot .act"]) {
+		await withWindow(t, "set=small&replies=1&claude=signed-out", async (page) => {
+			await openHydrology(page);
+			await page.evaluate(`${q(from)}.focus()`);
+			await pressEnter(page);
+			await page.waitFor(signInRuns);
+			assert.equal(await cursorWords(page), "Open the page again", from);
+			await signInTo(page, "signed-in");
+			await page.waitFor(signedIn);
+			assert.equal(await cursorWords(page), "question", from);
+		});
+	}
+	await withWindow(t, "set=small&replies=1&claude=signed-out", async (page) => {
+		await openHydrology(page);
+		await page.evaluate(`${q(".claude-foot .act")}.focus()`);
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		await page.click(q(".content"));
+		await page.evaluate("document.activeElement.blur()");
+		await signInTo(page, "signed-in");
+		await page.waitFor(signedIn);
+		assert.equal(await cursorWords(page), "nowhere", "a student who pressed elsewhere meanwhile is not moved");
+	});
+});
+
+test("sign-in to Claude: with two failed questions, the cursor ends on Ask again of the one whose Sign in to Claude was pressed", { skip }, async (t: TestContext) => {
+	for (const pressed of ["What is base flow?", "What is recharge?"]) {
+		await withWindow(t, "set=small&replies=1&claude=ready&askSignedOut=1&askDelay=20", async (page) => {
+			await openHydrology(page);
+			for (const [failed, question] of ["What is base flow?", "What is recharge?"].entries()) {
+				await page.evaluate(`${questionBox}.focus()`);
+				await page.evaluate(`${questionBox}.select()`);
+				await page.type(question);
+				await pressEnter(page);
+				await page.waitFor(`document.querySelectorAll("[data-sign-in]").length === ${String(failed + 1)}`);
+			}
+			await page.evaluate(`[...document.querySelectorAll(".reply")].find((each) => each.textContent.startsWith(${JSON.stringify(pressed)})).querySelector("[data-sign-in]").focus()`);
+			await pressEnter(page);
+			await page.waitFor(signInRuns);
+			await signInTo(page, "signed-in");
+			await page.waitFor(signedIn);
+			assert.equal(await cursorWords(page), "Ask again");
+			assert.equal(await page.evaluate(`document.activeElement.closest(".reply").querySelector(".question").textContent`), pressed);
+		});
+	}
+});
+
+test("sign-in to Claude: with the source page open and slow replies, a signed-out check ends on Sign in to Claude and Try again ends on Next question", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&claude=ready", async (page) => {
+		await page.evaluate(signedOutReview);
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label^=Review]"));
+		await page.waitFor(byText(".review-screen .big-button", "Start review"));
+		await page.click(byText(".review-screen .big-button", "Start review"));
+		await page.waitFor(cursorOn(answerBox));
+		await page.type("rain");
+		await page.click(byText(".q-card .quiet-button", "Show the page"));
+		await page.waitFor(`${q(".source-panel")} !== null && ${sidebarsRest}`);
+		await page.evaluate("(() => { __harness.askSignedOut = true; const check = tutor.checkReview; tutor.checkReview = (...given) => new Promise((done) => { setTimeout(() => done(check(...given)), 150); }); })()");
+		await page.click(byText(".q-card .big-button", "Check"));
+		await page.waitFor(q(".q-card [data-sign-in]"));
+		await page.wait(60);
+		assert.equal(await cursorWords(page), "Sign in to Claude");
+		await pressEnter(page);
+		await page.waitFor(signInRuns);
+		await signInTo(page, "signed-in");
+		await page.waitFor(signedIn);
+		assert.equal(await cursorWords(page), "Try again");
+		await pressEnter(page);
+		await page.waitFor(q(".feedback"));
+		await page.wait(60);
+		assert.match(await cursorWords(page), /^(?:Next question|See how it went)/);
+	}),
+);
+
+test("sign-in to Claude: signing in outside Fathom with the cursor on Sign in to Claude moves it to the message box, or to the heading on Home", { skip }, async (t: TestContext) => {
+	for (const [open, ends] of [[true, "question"], [false, "Home"]] as const) {
+		await withWindow(t, "set=small&replies=1&claude=signed-out", async (page) => {
+			if (open) {
+				await openHydrology(page);
+			}
+			await page.evaluate(`${q(".banner.sign-in .primary-small")}.focus()`);
+			await page.evaluate("(() => { __harness.finishSignIn('signed-in'); window.dispatchEvent(new Event('focus')); })()");
+			await page.waitFor(`${q(".claude-foot.ready")} !== null`);
+			await page.wait(60);
+			assert.equal(await page.evaluate(open ? cursorOn(questionBox) : cursorOn(q(".main h2"))), true, `${ends}: the cursor is on ${await cursorWords(page)}`);
+		});
 	}
 });

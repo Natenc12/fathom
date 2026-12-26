@@ -8,14 +8,10 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import BinaryIO
+from typing import TYPE_CHECKING, BinaryIO
 
-import pypdf.errors
-from pptx import Presentation
-from pptx.oxml import parse_xml
-from pptx.shapes.group import GroupShape
-from pypdf import PdfReader, apply_configuration, get_configuration
-from pypdf.generic import ArrayObject, DictionaryObject
+if TYPE_CHECKING:
+    from pypdf import PdfReader
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
 
@@ -115,6 +111,9 @@ def _storable(units: list[ParsedUnit]) -> list[ParsedUnit]:
 
 
 def _parse_pdf(path: _Source, read: Read) -> list[ParsedUnit]:
+    from pypdf import apply_configuration, get_configuration
+    from pypdf.errors import LimitReachedError
+
     current = get_configuration()
     limits = {
         name: min(getattr(current, name), _PDF_STREAM_MAX_BYTES) for name in _PDF_STREAM_LIMITS
@@ -122,20 +121,24 @@ def _parse_pdf(path: _Source, read: Read) -> list[ParsedUnit]:
     try:
         with apply_configuration(**limits), _open(path) as source:
             return _read_pdf(path, source, read)
-    except pypdf.errors.LimitReachedError as exc:
+    except LimitReachedError as exc:
         raise ParseError(
             "too_long", f"{path.name} expands past the parser's limits: {exc}"
         ) from exc
 
 
 def _opens_without_password(reader: PdfReader) -> bool:
+    from pypdf.errors import PyPdfError
+
     try:
         return bool(reader.decrypt(""))
-    except pypdf.errors.PyPdfError:
+    except PyPdfError:
         return False
 
 
 def _page_numbers(reader: PdfReader) -> list[int]:
+    from pypdf.generic import ArrayObject, DictionaryObject
+
     given = len(reader.pages)
     number = 0
     found: list[int] = []
@@ -161,6 +164,9 @@ def _page_numbers(reader: PdfReader) -> list[int]:
 
 
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
+    from pypdf import PdfReader, apply_configuration, get_configuration
+    from pypdf.errors import DependencyError, LimitReachedError
+
     try:
         size = source.seek(0, io.SEEK_END)
         source.seek(0)
@@ -172,8 +178,8 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             numbers = _page_numbers(reader)
     except (
         ParseError,
-        pypdf.errors.LimitReachedError,
-        pypdf.errors.DependencyError,
+        LimitReachedError,
+        DependencyError,
         OSError,
         MemoryError,
     ):
@@ -186,7 +192,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     for i, page in zip(numbers, reader.pages, strict=True):
         try:
             text = page.extract_text() or ""
-        except pypdf.errors.LimitReachedError:
+        except LimitReachedError:
             raise
         except Exception as exc:
             raise ParseError(
@@ -243,6 +249,8 @@ def _unwrap_shapes(tree) -> None:
 
 
 def _iter_shapes(shapes):
+    from pptx.shapes.group import GroupShape
+
     for shape in shapes:
         if isinstance(shape, GroupShape):
             yield from _iter_shapes(shape.shapes)
@@ -260,6 +268,8 @@ def _slide_notes(slide) -> str:
 
 
 def _load_slides(path: _Source) -> list:
+    from pptx import Presentation
+
     with tempfile.TemporaryFile() as clean:
         _copy_counted_parts(path, clean)
         clean.seek(0)
@@ -336,6 +346,8 @@ def _check_pptx_parts(path: _Source, parts: list[zipfile.ZipInfo]) -> None:
 
 
 def _xml_parts(archive: zipfile.ZipFile, parts: list[zipfile.ZipInfo]) -> frozenset[str]:
+    from pptx.oxml import parse_xml
+
     listed = next((part for part in parts if part.filename == "[Content_Types].xml"), None)
     if listed is None:
         return frozenset()
@@ -443,6 +455,8 @@ def _number(value) -> str:
 
 
 def _smartart_lines(shape) -> list[str]:
+    from pptx.oxml import parse_xml
+
     rel_ids = shape._element.find(f"{_A}graphic/{_A}graphicData/{_DGM}relIds")
     rid = None if rel_ids is None else rel_ids.get(f"{_R}dm")
     if not rid:
