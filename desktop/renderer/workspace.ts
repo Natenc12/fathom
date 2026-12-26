@@ -718,7 +718,7 @@ function recoveryNotice(now: Workspace, kept: KeptQuestion): Workspace["failedAs
 }
 
 function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
-	if (kept === null || (now.chosen !== undefined && (!noFiles(now, now.chosen) || now.draft.trim() !== "")) || now.classes?.shown !== "classes" || (kept.mode === "practice" && unanswered(now) !== null)) {
+	if (kept === null || (now.chosen !== undefined && (!noFiles(now, now.chosen) || now.tab !== "ask" || now.importing !== undefined || now.draft.trim() !== "")) || now.classes?.shown !== "classes" || (kept.mode === "practice" && unanswered(now) !== null)) {
 		return { workspace: now };
 	}
 	const { className, conversation, question, mode } = kept;

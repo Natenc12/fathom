@@ -835,7 +835,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			focusQuestion();
 			return;
 		case "kept":
-			focusQuestion();
+			if (root.ownerDocument.activeElement?.getAttribute("name") !== "name") {
+				focusQuestion();
+			}
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
 			return;
 		case "review": {
