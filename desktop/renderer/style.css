@@ -738,6 +738,7 @@ kbd {
 }
 
 .send[data-tip]::after,
+.stop-answer[data-tip]::after,
 .guide-send[data-tip]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
@@ -1304,6 +1305,11 @@ kbd {
 .again-button:disabled {
 	opacity: 0.5;
 	cursor: default;
+}
+
+.failed-acts {
+	display: flex;
+	gap: 8px;
 }
 
 .state-error {
@@ -2223,7 +2229,8 @@ kbd {
 }
 
 .mic,
-.send {
+.send,
+.stop-answer {
 	display: grid;
 	place-items: center;
 	width: 28px;
@@ -2238,6 +2245,7 @@ kbd {
 
 .mic:hover:not(:disabled),
 .send:hover:not(:disabled),
+.stop-answer:hover:not(:disabled),
 .guide-send:hover:not(:disabled) {
 	background: var(--s2);
 }
@@ -2248,6 +2256,7 @@ kbd {
 
 .mic:disabled,
 .send:disabled,
+.stop-answer:disabled,
 .guide-send:disabled {
 	opacity: 0.5;
 }
@@ -2263,6 +2272,25 @@ kbd {
 	left: auto;
 	right: 0;
 	transform: none;
+}
+
+.still-answering {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 8px;
+	font-size: 12.5px;
+	color: var(--t2);
+}
+
+.still-answering > span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.still-answering > .stop-answer {
+	flex: none;
 }
 
 .voice-note {

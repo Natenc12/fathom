@@ -849,6 +849,9 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 		await pressEsc(page);
 		await page.waitFor(panelClosed);
 		assert.equal(await page.evaluate(`${answerBox}?.value`), "my answer", "Esc in the answer box closes the page first, not the review");
+		await page.click(answerBox);
+		await pressEsc(page);
+		assert.deepEqual(await page.evaluate(`[${answerBox}?.value, ${cursorOn(answerBox)}]`), ["my answer", false], "Esc again leaves the answer box and keeps the review");
 
 		await page.evaluate("tutor.checkReview = () => new Promise(() => undefined)");
 		await page.click(byText(".q-card .big-button", "Check"));
@@ -1192,9 +1195,46 @@ test("after Send is pressed with the mouse, the next question can be typed at on
 		await page.waitFor("__harness.calls.some((each) => each.call === 'ask')");
 		await pressKeys("How is it ");
 		assert.equal(await page.evaluate<string>(`${box}.value`), "How is it ", "the question box takes the typing while the first question is being answered");
-		await page.waitFor(`${q(".composer .send")}.disabled === false`);
+		await page.waitFor(`${q(".composer .send")}?.disabled === false`);
 		await pressKeys("measured?");
 		assert.equal(await page.evaluate<string>(`${box}.value`), "How is it measured?", "the question box still takes the typing after the answer is in");
+	}),
+);
+
+test("Stop is reached with Tab, puts the question back with the cursor in the box, and from another class puts it back in its own", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&askDelay=60000", async (page) => {
+		const stop = q('.composer [aria-label="Stop"]');
+		const typed = `${questionBox}.value`;
+		const enter = (): Promise<void> => page.key("Enter", "Enter", 13);
+		const stops = (): Promise<number> => page.evaluate("__harness.calls.filter((each) => each.call === 'stopAsk').length");
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await enter();
+		await page.waitFor(`${stop} !== null`);
+		await enter();
+		assert.equal(await stops(), 0, "Enter in the message box does not stop the answer");
+		for (let tabs = 0; tabs < 6 && !(await page.evaluate<boolean>(cursorOn(stop))); tabs += 1) {
+			await page.key("Tab", "Tab", 9);
+		}
+		assert.equal(await page.evaluate<boolean>(cursorOn(stop)), true);
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+		await page.waitFor(`${stop} === null && ${typed} === "What is base flow?"`);
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
+		assert.equal(await page.evaluate<string>(`${q(".toast-text")}.textContent`), "Stopped. Your question is back in the message box.");
+
+		await enter();
+		await page.waitFor(`${stop} !== null`);
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await page.waitFor(`${q(".still-answering span")}?.textContent === "Still answering your question in Hydrology."`);
+		await page.click(stop);
+		await page.waitFor(`${q(".still-answering")} === null`);
+		assert.equal(await page.evaluate<string>(typed), "");
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
+		assert.equal(await stops(), 2);
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.waitFor(`${typed} === "What is base flow?"`);
 	}),
 );
 
@@ -1526,6 +1566,7 @@ test("a long question that fails goes back in the message box with the reason, a
 					assert.equal(await page.evaluate<string>(`${q("textarea[name=question]")}.value`), question);
 					const place = await page.evaluate<{ top: number; bottom: number; above: number; below: number }>(`(() => { const e = ${q(shown)}.getBoundingClientRect(); return { top: e.top, bottom: e.bottom, above: ${q("#scroll")}.getBoundingClientRect().top, below: ${q(".composer .box")}.getBoundingClientRect().top }; })()`);
 					if (place.above - place.top >= 1 || place.bottom - place.below >= 1) hidden.push(`${failure} at ${String(size.width)}x${String(size.height)}: ${JSON.stringify(place)}`);
+					if (failure !== "signed out" && !(await page.evaluate<boolean>(inChat(q(".replies > li:last-child .again-button"))))) hidden.push(`Ask again, ${failure} at ${String(size.width)}x${String(size.height)}`);
 				},
 				size,
 			);

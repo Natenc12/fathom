@@ -9,6 +9,7 @@ import type {
 	ClassesView,
 	ConversationsView,
 	ConversationView,
+	Drafts,
 	Frame,
 	GuideView,
 	Heard,
@@ -60,8 +61,11 @@ const deleteConversation: Channels["deleteConversation"] = "tutor:delete-convers
 const moveConversation: Channels["moveConversation"] = "tutor:move-conversation";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
 const ask: Channels["ask"] = "tutor:ask";
+const stopAsk: Channels["stopAsk"] = "tutor:stop-ask";
 const keepQuestion: Channels["keepQuestion"] = "tutor:keep-question";
 const keptQuestion: Channels["keptQuestion"] = "tutor:kept-question";
+const keepDrafts: Channels["keepDrafts"] = "tutor:keep-drafts";
+const keptDrafts: Channels["keptDrafts"] = "tutor:kept-drafts";
 const checkAnswer: Channels["checkAnswer"] = "tutor:check-answer";
 const guide: Channels["guide"] = "tutor:guide";
 const showConversation: Channels["showConversation"] = "tutor:show-conversation";
@@ -141,8 +145,11 @@ const bridge: TutorBridge = {
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
 	ask: (className, question, conversation, mode, files) =>
 		ipcRenderer.invoke(ask, className, question, conversation, ...(files === undefined ? (mode === undefined ? [] : [mode]) : [mode ?? null, files])) as Promise<AskView>,
+	stopAsk: () => ipcRenderer.invoke(stopAsk) as Promise<void>,
 	keepQuestion: (question) => ipcRenderer.invoke(keepQuestion, question) as Promise<void>,
 	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestion | null>,
+	keepDrafts: (drafts) => ipcRenderer.invoke(keepDrafts, drafts) as Promise<void>,
+	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<Drafts>,
 	checkAnswer: (className, conversation, reply, answer) =>
 		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
 	guide: (className, question, move, turns, files, conversation) =>
