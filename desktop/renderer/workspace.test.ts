@@ -4390,6 +4390,8 @@ test("a class's delete waits until a chat being moved out of it by Undo is out, 
 	const waited = run(leaving.workspace, over);
 	assert.deepEqual(waited.requests, [{ call: "hold", id: whole, ms: 7000 }]);
 	assert.deepEqual(run(waited.workspace, { kind: "closing" }).requests, [], "the class is kept rather than a chat that may still be in it");
+	const typed = { ...waited.workspace, drafts: { [given.cellBiology]: "What is a cell wall?" } };
+	assert.deepEqual(run(typed, { kind: "closing" }).workspace.drafts, typed.drafts, "and so are the words typed in it");
 	const out = run(waited.workspace, ...chatMoved(given.cellBiology, 5, given.hydrology, 1, true));
 	assert.deepEqual(sentDeletes(run(out.workspace, { kind: "closing" }).requests), [{ call: "deleteClass", name: given.cellBiology, id: whole }]);
 

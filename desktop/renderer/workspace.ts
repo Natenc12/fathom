@@ -3192,7 +3192,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			return expired(now, message.id);
 		case "closing": {
 			const { workspace, requests = [] } = commitPending(now);
-			const deleted = now.pending.flatMap(({ target }) => (target.kind === "class" ? [target.name] : []));
+			const deleted = workspace.pending.flatMap(({ target, committing }) => (committing && target.kind === "class" ? [target.name] : []));
 			return { workspace: deleted.reduce(forgotten, workspace), requests };
 		}
 		case "removed": {
