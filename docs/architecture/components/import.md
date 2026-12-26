@@ -14,7 +14,9 @@ pictures of pages and slides for the window.
 - The helper's import operation calls the importer with the class and the file.
 - The importer checks the file, parses it, splits it into passages, and saves them through the
   library's store. It then prepares the passages for meaning search.
-- The window receives progress events while a file is read.
+- The window receives progress events while a file is read, and then how much of it is ready: the
+  first half is its pictures, the second half its passages prepared for meaning search, with
+  any that an earlier file still had waiting.
 - A file that cannot be read is refused with a plain reason, and nothing from it is saved.
 
 ## Key decisions and why
@@ -54,6 +56,14 @@ pictures of pages and slides for the window.
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
+- **What was typed into a PDF form is part of the page.** Text boxes and chosen options are drawn in the
+  page's picture. Their words are read after the question they stand beside or below, each on a line of
+  its own. On a turned page, on one with over 500 filled boxes, or when the page's words cannot be
+  placed, they come after its text. A cited answer is marked by its whole box, unless the page has over
+  2,000. Ticks are drawn and add no words. Passwords, hidden boxes and boxes
+  with no room on the page add no words either, and typed words past 50,000 letters on one page are
+  left out. Typed words
+  do not make a scan readable: whether a page is a scan is decided by its printed words alone.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.
@@ -61,44 +71,62 @@ pictures of pages and slides for the window.
   be found or cited. When a quarter or more of a file's pages hold a picture and no text, the file is
   still added, and the message says how many of its pages answers cannot use. Handwriting (ink), a shape
   filled with a picture, and a chart or embedded object whose words cannot be read, count as pictures on
-  a slide; blank pages, other drawn shapes and empty tables are not counted. Once the import ends, the
+  a slide; blank pages, other drawn shapes and empty tables are not counted. A PDF page also counts when
+  a picture covers at least half of it and its only words are its page number, the name of a
+  scanner's app ("Scanned with …") or a few short lines, 60 letters at most, that stand on four fifths
+  of the file's pages with text, three at least. The file is refused as a scan only when no page has
+  more than the first two. A page number may
+  start anywhere if it goes up by one from page to page; numbers from 1,000 that do so may be years, so
+  they lead to the message, not to a refusal. Once the import ends, the
   window shows the message above the class's files, or under the refusal the files were added from,
   until the file is deleted, more files are added or the app closes.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
   numbers have been revised since the first design; the principle stands.
+- **Drawing a slide has a ceiling too.** A slide picture is at most 1,000 pixels wide and 2,000 high,
+  and only the part of an image that lies on the slide is resized. An image file with over 100 million
+  pixels is drawn as the grey "Picture" box, unless it is a JPEG under about 179 million, which can be
+  opened at a smaller size; so is any image that is not a BMP, GIF, JPEG, PNG, TIFF or WebP file. A shape or group more than
+  20 times the slide's longer side is left out.
 - **PDF repair is limited to opening and counting pages.** To read a PDF with a damaged index,
   pypdf may need to scan the whole file. During that step the declared stream limit can grow
   to the size of the open file. Page extraction and progress callbacks use the usual limits
   again. The 16 MB stream limit also covers ASCII85 decoding.
-- **Slow parsing never runs on the window's path.** Parsing runs in the helper, so the window stays
-  responsive.
-- **A deck leaves memory after each step of drawing.** Pictures are drawn twelve pages at a time, and
-  each step opens the deck again. python-pptx's objects refer to each other, so an opened deck, with
-  every image in it, would stay in memory until Python next looked for such loops. Each step asks for
-  that before it ends.
+- **Slow parsing never runs on the window's path.** Parsing runs outside the window and outside the
+  helper, so the window stays responsive and the helper can answer other requests.
+- **A file is opened once to draw it.** Pictures are drawn and saved twelve pages at a time. The drawing
+  process keeps the file open between those steps. It lets the file go when another comes, when the
+  process holds over 512 MB, or when it ends. A few pictures are packed side by side while the next page
+  is drawn. If the process then stops with several pages begun, none is blamed: they are drawn again one
+  at a time, which shows the page at fault.
 - **Pages are drawn in a process of their own.** Drawing runs other people's code on other people's
   files, so one page can crash it, never end or ask for all the Mac's memory. The helper sends the file
   to a small Python process and gets pictures back; that process ends itself when a page takes over 20
-  seconds of work or two minutes in all, or when it holds over 3 GB. The page it was on is recorded as one without a picture, so no
-  later start tries it again, and the rest are drawn by a new process. Finished pictures are saved
-  every few seconds, so slow pages are not drawn from the beginning again after quitting. After three such pages the file
-  is left without its remaining pictures. The process gets none of the helper's settings, answers in
-  plain data, ends after 20 seconds without work, and ends when the helper does.
+  seconds of work or two minutes in all, or when it holds over 3 GB. The page it was on is recorded as
+  one without a picture, so no later start tries it again, and the rest are drawn by a new process.
+  Finished pictures are saved every few seconds, so slow pages are not drawn from the beginning again
+  after quitting. After three such pages the file is left without its remaining pictures. The process
+  gets none of the helper's settings, answers in plain data, ends after 20 seconds without work, and
+  ends when the helper does.
+- **Files are read in a process of their own too.** A second small process, with the same rules, reads
+  the words of a file and counts its pages that hold only a picture. It ends itself when one page takes
+  over 60 seconds of work or four minutes in all, or when it holds over 3 GB, and the file is refused
+  with a reason. The helper asks several times a second whether to stop, so Stop works while one page is
+  being read. Reading and drawing have separate processes, so neither waits for the other.
 - **The parser reads the bytes the library will save.** The importer reads the original once into
   memory. Parsing needs no second file under the student's filename. For PowerPoint, a temporary
   file without a name still holds the checked parts of the deck while they are read.
 - **Stopping an import removes a file saved after the stop request.** The importer checks for a
-  stop after each page it reads, between steps while preparing passages for search, and several
-  times a second while pages are drawn, so one slow page does not hold the stop up.
+  stop between steps while preparing passages for search, and several times a second while pages are
+  read or drawn, so one slow page does not hold the stop up.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
 - **A new file never takes a name its class already has.** The course map and other parts of the
-  window find a file by its name, so a different file with a taken name, whatever its capitals, is
-  saved with the next free number: `Lecture 5 (2).pdf`, then `(3)`. The same file added again is
-  recognised by its contents and adds nothing. A class that already holds two files of one name keeps
-  both names until one is renamed.
+  window find a file by its name, so a different file with a taken name, whatever its capitals or
+  the way its accents are stored, is saved with the next free number: `Lecture 5 (2).pdf`, then
+  `(3)`. The same file added again is recognised by its contents and adds nothing. A class that
+  already holds two files of one name keeps both names until one is renamed.
 
 ## Code files
 
@@ -108,8 +136,10 @@ pictures of pages and slides for the window.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
 - `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
-- `src/gct/ingest/apart.py`: the process that draws, its limits, and how the helper talks to it.
+- `src/gct/ingest/apart.py`: the processes that read and draw, their limits, and how the helper talks
+  to them.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
-  `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`, `tests/gct/library/test_library_slides.py`.
+  `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
+  `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.
