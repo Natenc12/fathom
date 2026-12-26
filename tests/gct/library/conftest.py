@@ -108,8 +108,8 @@ runpy.run_module("gct.ingest.apart", run_name="__main__")
 
 @dataclass(frozen=True)
 class Seen:
-    """What Python code did in the processes that read and draw files. What native code, such as
-    PDFium, does by itself is not seen."""
+    """The files, network use and programs that Python's audit events report in the processes that
+    read and draw files. Native code, such as PDFium, and `multiprocessing` are not seen."""
 
     files: list[Path]
     network: list[str]
