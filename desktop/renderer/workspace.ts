@@ -1826,7 +1826,6 @@ function leftByQuit(now: Workspace, left: LeftImport | null): Step {
 		files: files.length,
 		steps: files.map((each) => ({ step: "finished", length: null, ...each }) as const),
 		result: { shown: "done", className, files, stopped: true } as const,
-		listing: true,
 	};
 	const [only] = left.files;
 	const what = files.length === 1 && only !== undefined ? `\u201c${only}\u201d` : `${String(files.length)} files`;
