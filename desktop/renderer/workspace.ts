@@ -2326,6 +2326,12 @@ function signedOutIn(message: Message): boolean {
 	return view?.shown === "problem" && view.signedOut === true;
 }
 
+function withClaudeSignedOut(now: Workspace, message: Message): Workspace {
+	const { session } = now.review;
+	const inReview = message.kind === "review" && "ticket" in message.message && message.message.ticket === session?.ticket;
+	return { ...now, claude: { state: "signed-out" }, review: inReview ? { ...now.review, session: { ...session, signedOut: true } } : now.review };
+}
+
 function apply(now: Workspace, message: Message): Step {
 	const name = message.kind === "make" ? message.name.trim() : "";
 	if (now.namesSent.includes(name)) {
@@ -3121,7 +3127,7 @@ export function update(now: Workspace, message: Message): Step {
 	const next = undosBackInTime(now, deletesWithoutUndo(fileDeletesFirst(apply(now, message))));
 	const applied = next.workspace.tab === now.tab || message.kind === "imported" || message.kind === "classes" ? next : { ...next, workspace: { ...next.workspace, making: false } };
 	const settled = { ...applied, workspace: replied(now, message, applied.workspace) };
-	const step = signedOutIn(message) ? { ...settled, workspace: { ...settled.workspace, claude: { state: "signed-out" } as const } } : settled;
+	const step = signedOutIn(message) ? { ...settled, workspace: withClaudeSignedOut(settled.workspace, message) } : settled;
 	const left =
 		hearing(step.workspace) &&
 		(step.workspace.chosen !== now.chosen ||
