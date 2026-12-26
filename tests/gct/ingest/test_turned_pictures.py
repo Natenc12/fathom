@@ -1,0 +1,252 @@
+"""Pictures and shapes that are turned or flipped on a slide are drawn as PowerPoint shows them."""
+
+from __future__ import annotations
+
+import io
+import math
+from pathlib import Path
+
+import pytest
+from PIL import Image
+from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
+from pptx.util import Inches
+
+from gct.ingest import pictures
+
+RED, GREEN, BLUE, BLACK = (200, 0, 0), (0, 150, 0), (0, 0, 200), (0, 0, 0)
+WHITE = (255, 255, 255)
+UPRIGHT = (RED, GREEN, BLACK, BLUE)
+
+
+def photo(kind: str = "PNG", size: tuple[int, int] = (400, 200), camera: int | None = None):
+    """Clockwise from the top left: red, green, black, blue."""
+    image = Image.new("RGB", size, RED)
+    across, down = size[0] // 2, size[1] // 2
+    image.paste(GREEN, (across, 0, size[0], down))
+    image.paste(BLACK, (across, down, *size))
+    image.paste(BLUE, (0, down, across, size[1]))
+    marks = Image.Exif()
+    if camera is not None:
+        marks[0x0112] = camera
+    file = io.BytesIO()
+    image.save(file, kind, exif=marks)
+    file.seek(0)
+    return file
+
+
+def turned(shape, rot: int = 0, flips: str = ""):
+    [placed] = shape._element.xpath("./p:spPr/a:xfrm | ./p:grpSpPr/a:xfrm")
+    placed.set("rot", str(rot))
+    for each in flips:
+        placed.set(f"flip{each}", "1")
+    return shape
+
+
+def slide_drawn(tmp_path: Path, draw) -> Image.Image:
+    deck = Presentation()
+    deck.slide_width, deck.slide_height = Inches(10), Inches(7.5)
+    draw(deck.slides.add_slide(deck.slide_layouts[6]).shapes)
+    return drawn(tmp_path, deck)
+
+
+def drawn(tmp_path: Path, deck) -> Image.Image:
+    deck.save(str(tmp_path / "deck.pptx"))
+    original = (tmp_path / "deck.pptx").read_bytes()
+    [slide] = pictures.draw_pages(original, ".pptx", [1]).pictures
+    return Image.open(io.BytesIO(slide.image)).convert("RGB")
+
+
+def colour(image: Image.Image, x: float, y: float) -> tuple[int, int, int]:
+    found = image.getpixel((round(x), round(y)))
+    return min(
+        (RED, GREEN, BLUE, BLACK, WHITE),
+        key=lambda each: sum(abs(a - b) for a, b in zip(each, found, strict=True)),
+    )
+
+
+def quarters(image: Image.Image, middle: tuple[int, int], width: int, height: int):
+    """The colours near the four corners, clockwise from the top left."""
+    x, y, across, down = *middle, width / 2 - 15, height / 2 - 15
+    corners = ((-across, -down), (across, -down), (across, down), (-across, down))
+    return tuple(colour(image, x + dx, y + dy) for dx, dy in corners)
+
+
+@pytest.mark.parametrize(
+    ("degrees", "flips", "shown"),
+    [
+        (0, "", UPRIGHT),
+        (90, "", (BLUE, RED, GREEN, BLACK)),
+        (-90, "", (GREEN, BLACK, BLUE, RED)),
+        (450, "", (BLUE, RED, GREEN, BLACK)),
+        (180, "", (BLACK, BLUE, RED, GREEN)),
+        (0, "H", (GREEN, RED, BLUE, BLACK)),
+        (0, "V", (BLUE, BLACK, GREEN, RED)),
+        (0, "HV", (BLACK, BLUE, RED, GREEN)),
+        (90, "H", (BLACK, GREEN, RED, BLUE)),
+    ],
+)
+def test_a_picture_is_flipped_and_then_turned_about_its_middle(
+    tmp_path: Path, degrees: int, flips: str, shown
+):
+    image = slide_drawn(
+        tmp_path,
+        lambda shapes: turned(
+            shapes.add_picture(photo(), Inches(3), Inches(2), Inches(4), Inches(2)),
+            degrees * 60_000,
+            flips,
+        ),
+    )
+    lying = degrees % 180 == 0
+    width, height = (400, 200) if lying else (200, 400)
+    assert quarters(image, (500, 300), width, height) == shown
+    assert colour(image, 500 + width / 2 + 5, 300) == WHITE
+    assert colour(image, 500, 300 + height / 2 + 5) == WHITE
+
+
+def test_a_picture_turned_by_an_odd_angle_shows_the_slide_past_its_corners(tmp_path: Path):
+    def draw(shapes):
+        under = shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, Inches(10), Inches(7.5))
+        under.fill.solid()
+        under.fill.fore_color.rgb = RGBColor(*BLUE)
+        turned(shapes.add_picture(photo(), Inches(3), Inches(2), Inches(4), Inches(2)), 1_800_000)
+
+    image = slide_drawn(tmp_path, draw)
+
+    def at(across: float, down: float) -> tuple[int, int, int]:
+        cosine, sine = math.cos(math.radians(30)), math.sin(math.radians(30))
+        x, y = across * cosine - down * sine, across * sine + down * cosine
+        return colour(image, 500 + x, 300 + y)
+
+    assert [at(-190, -90), at(190, -90), at(190, 90), at(-190, 90)] == list(UPRIGHT)
+    assert [at(-190, -110), at(210, -90), at(190, 110), at(-210, -90)] == [BLUE] * 4
+
+
+def test_a_picture_is_cropped_before_it_is_turned(tmp_path: Path):
+    def draw(shapes):
+        picture = shapes.add_picture(photo(), Inches(4), Inches(2), Inches(2), Inches(2))
+        picture.crop_right = 0.5
+        turned(picture, 5_400_000)
+
+    image = slide_drawn(tmp_path, draw)
+    assert quarters(image, (500, 300), 200, 200) == (BLUE, RED, RED, BLUE)
+
+
+@pytest.mark.parametrize(
+    ("camera", "rot", "shown"),
+    [(6, 0, UPRIGHT), (6, 5_400_000, (BLUE, RED, GREEN, BLACK)), (3, 0, UPRIGHT)],
+)
+def test_a_cameras_mark_does_not_turn_a_photo_a_second_time(
+    tmp_path: Path, camera: int, rot: int, shown
+):
+    image = slide_drawn(
+        tmp_path,
+        lambda shapes: turned(
+            shapes.add_picture(
+                photo("JPEG", camera=camera), Inches(3), Inches(2), Inches(4), Inches(2)
+            ),
+            rot,
+        ),
+    )
+    width, height = (200, 400) if rot else (400, 200)
+    assert quarters(image, (500, 300), width, height) == shown
+
+
+def test_a_group_turns_and_flips_what_is_in_it(tmp_path: Path):
+    def draw(shapes):
+        group = shapes.add_group_shape()
+        turned(
+            group.shapes.add_picture(photo(), Inches(3), Inches(2), Inches(2), Inches(1)),
+            10_800_000,
+        )
+        block = group.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE, Inches(5), Inches(2), Inches(2), Inches(1)
+        )
+        block.fill.solid()
+        block.fill.fore_color.rgb = RGBColor(*BLUE)
+        line = group.shapes.add_connector(
+            MSO_CONNECTOR.STRAIGHT, Inches(3), Inches(4), Inches(7), Inches(4)
+        )
+        line.line.color.rgb = RGBColor(*RED)
+        line.line.width = Inches(0.1)
+        turned(group, 5_400_000, "H")
+
+    image = slide_drawn(tmp_path, draw)
+
+    assert quarters(image, (550, 400), 100, 200) == (RED, BLUE, BLACK, GREEN)
+    assert quarters(image, (550, 200), 100, 200) == (BLUE,) * 4
+    assert {colour(image, 400, y) for y in (110, 300, 490)} == {RED}
+
+
+def test_a_picture_on_its_side_grows_with_its_unevenly_stretched_group(tmp_path: Path):
+    def draw(shapes):
+        group = shapes.add_group_shape()
+        turned(
+            group.shapes.add_picture(photo(), Inches(2), Inches(2), Inches(2), Inches(1)),
+            5_400_000,
+        )
+        group.width = Inches(6)
+
+    image = slide_drawn(tmp_path, draw)
+    assert quarters(image, (500, 250), 300, 200) == (BLUE, RED, GREEN, BLACK)
+
+
+def test_a_picture_placeholder_is_turned_like_its_layout_unless_it_is_placed_itself(tmp_path: Path):
+    deck = Presentation()
+    deck.slide_width, deck.slide_height = Inches(10), Inches(7.5)
+    layout = deck.slide_layouts[8]
+    [holder] = [each for each in layout.placeholders if each.placeholder_format.idx == 1]
+    holder.left, holder.top, holder.width, holder.height = map(Inches, (3, 2, 4, 2))
+    turned(holder, 10_800_000)
+    picture = deck.slides.add_slide(layout).placeholders[1].insert_picture(photo())
+    assert quarters(drawn(tmp_path, deck), (500, 300), 400, 200) == (BLACK, BLUE, RED, GREEN)
+
+    picture.left, picture.top, picture.width, picture.height = map(Inches, (3, 2, 4, 2))
+    assert quarters(drawn(tmp_path, deck), (500, 300), 400, 200) == UPRIGHT
+
+
+def test_a_turned_shape_takes_its_text_along_and_never_mirrors_it(tmp_path: Path):
+    def label(rot: int, flips: str):
+        def draw(shapes):
+            box = shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(3), Inches(2), Inches(4), Inches(2))
+            box.text = "Left ventricle"
+            turned(box, rot, flips)
+
+        return slide_drawn(tmp_path, draw)
+
+    upright = label(0, "")
+    ink = upright.convert("L").point(lambda light: 255 * (light < 128)).getbbox()
+    on_its_side = label(5_400_000, "").convert("L").point(lambda light: 255 * (light < 128))
+    left, top, right, bottom = on_its_side.getbbox()
+
+    assert abs((bottom - top) - (ink[2] - ink[0])) <= 3
+    assert abs((right - left) - (ink[3] - ink[1])) <= 3
+    assert label(0, "H").tobytes() == upright.tobytes()
+    assert label(0, "V").tobytes() == label(10_800_000, "").tobytes()
+
+
+@pytest.mark.parametrize("rot", [5_400_000, 1_800_000])
+def test_a_large_photo_is_made_small_before_it_is_turned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rot: int
+):
+    turned_sizes: list[tuple[int, int]] = []
+    transform = Image.Image.transform
+
+    def noting(self, *args, **named):
+        turned_sizes.append(self.size)
+        return transform(self, *args, **named)
+
+    monkeypatch.setattr(Image.Image, "transform", noting)
+    image = slide_drawn(
+        tmp_path,
+        lambda shapes: turned(
+            shapes.add_picture(
+                photo("JPEG", (4000, 3000)), Inches(-45), Inches(-20), Inches(100), Inches(50)
+            ),
+            rot,
+        ),
+    )
+    assert turned_sizes
+    assert all(max(size) <= 1300 for size in turned_sizes)
+    assert colour(image, 500 + 200, 500 - 100) == (RED if rot == 5_400_000 else GREEN)
