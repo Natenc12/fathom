@@ -1268,6 +1268,24 @@ export function paletteResults(now: Workspace): Pick[] {
 	return query === "" ? [...asks, ...found] : [...found, ...asks];
 }
 
+export function whyNotAsked(now: Workspace): string | undefined {
+	const question = now.palette?.query.trim() ?? "";
+	const [first] = paletteResults(now);
+	if (!question.endsWith("?") || now.classes?.shown !== "classes" || first?.message.kind === "askIn" || (first !== undefined && isAsked(now, first, question))) {
+		return undefined;
+	}
+	if (now.asking !== undefined) {
+		return "You can ask this once the current answer is in.";
+	}
+	if (now.chosen === undefined) {
+		return "Add files to a class first, then ask about them.";
+	}
+	if (noFiles(now, now.chosen)) {
+		return `${now.chosen} has no files to ask about yet.`;
+	}
+	return talkOf(now, now.chosen).opening === undefined ? "This chat did not open. Start a new chat to ask this." : "You can ask this once the chat is open.";
+}
+
 export function paletteSelected(now: Workspace): number {
 	const [first] = paletteResults(now);
 	if (now.palette?.selected !== undefined || first === undefined) {
@@ -2342,7 +2360,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const results = paletteResults(now);
 			const chosenItem = results[message.at ?? paletteSelected(now)];
 			const closed = { ...now, palette: undefined };
-			return chosenItem === undefined ? { workspace: results.length === 0 ? closed : now } : update(closed, chosenItem.message);
+			return chosenItem === undefined ? { workspace: results.length === 0 && whyNotAsked(now) === undefined ? closed : now } : update(closed, chosenItem.message);
 		}
 		case "askIn": {
 			const { className, question } = message;

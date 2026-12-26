@@ -2204,6 +2204,28 @@ test("search: while a question cannot be asked, Enter on it opens no chat that o
 	const waiting = ask(inHydrology, "How do I read a rating curve?").workspace;
 	const noFilesHere = run(inHydrology, { kind: "pick", className: "Medieval Trade" }).workspace;
 	const selected = (now: Workspace): number => withClass(view(now), "palette").flatMap((each) => nodes(each, (item) => item.attrs["role"] === "option")).findIndex((each) => each.attrs["aria-selected"] === "true");
+	const reason = (now: Workspace): string => {
+		const palette = only(withClass(view(now), "palette"));
+		const said = only(nodes(palette, (each) => each.attrs["role"] === "status"));
+		assert.equal(only(nodes(palette, (each) => each.tag === "input")).attrs["aria-describedby"], said.attrs["id"]);
+		return texts(said);
+	};
+	const opening1 = reopen(listedHydrology, 1).workspace;
+	const why: [Workspace, string][] = [
+		[waiting, "You can ask this once the current answer is in."],
+		[noFilesHere, "Medieval Trade has no files to ask about yet."],
+		[opening1, "You can ask this once the chat is open."],
+		[run(opening1, { kind: "shown", className: given.hydrology, ticket: opening1.ticket, view: { shown: "problem", message: "Could not open it." } }).workspace, "This chat did not open. Start a new chat to ask this."],
+		[run(opening, { kind: "classes", view: given.emptyLibrary }).workspace, "Add files to a class first, then ask about them."],
+	];
+	for (const [start, words] of why) {
+		const unmatched = searching(start, "Zzzzqq?");
+		assert.equal(rows(unmatched).length, 0);
+		assert.equal(reason(unmatched), words);
+		assert.doesNotMatch(texts(view(unmatched)), /Nothing matches/);
+		assert.equal(run(unmatched, { kind: "choose" }).workspace, unmatched, "Enter keeps the typed question");
+	}
+	assert.equal(withClass(view(searching(inHydrology, question)), "none").length, 0);
 	for (const start of [waiting, noFilesHere]) {
 		const typed = searching(holding(start, "What is base flow in rivers and seas?"), question);
 		assert.equal(rows(typed).length, 2);
@@ -2214,6 +2236,8 @@ test("search: while a question cannot be asked, Enter on it opens no chat that o
 		assert.equal(selected(run(typed, { kind: "move", step: -1 }).workspace), 1);
 	}
 	assert.equal(selected(searching(holding(waiting, "What is base flow in rivers?"), question)), 0, "a chat with that very question is still chosen");
+	assert.equal(selected(searching(holding(waiting, "Was ist ein Fl\u00e4chenabfluss?"), "was ist ein Fla\u0308chenabfluss?")), 0, "also when its accents are stored another way");
+	assert.equal(selected(searching(holding(waiting, "Was ist ein Flachenabfluss?"), "was ist ein Fl\u00e4chenabfluss?")), -1, "but not when the letters differ");
 });
 
 test("search: Enter on typed words that end in ? asks them, and opens a chat only when this class already has one with that very question", () => {
