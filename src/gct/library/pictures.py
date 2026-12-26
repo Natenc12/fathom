@@ -47,7 +47,13 @@ def _draw(library: Library, document_id: str, filename: str, pages: list[int]) -
     )
 
 
-def _step(library: Library, document_id: str, filename: str, pages: list[int]) -> bool:
+def _step(
+    library: Library,
+    document_id: str,
+    filename: str,
+    pages: list[int],
+    left: list[int] | None = None,
+) -> bool:
     try:
         try:
             attempt = _draw(library, document_id, filename, pages)
@@ -71,7 +77,9 @@ def _step(library: Library, document_id: str, filename: str, pages: list[int]) -
             if _stops[document_id] >= MOST_STOPS:
                 library.save_pictures(document_id, [], {}, state="unavailable")
                 return False
-        if not library.pages_without_pictures(document_id):
+        if left is None:
+            left = library.pages_without_pictures(document_id)
+        if set(left) <= {*got, *attempt.tried}:
             library.save_pictures(document_id, [], {}, state="drawn")
         return True
     except LibraryUnavailableError:
@@ -82,17 +90,17 @@ def _step(library: Library, document_id: str, filename: str, pages: list[int]) -
 
 
 def draw_step(library: Library, document_id: str, filename: str) -> bool:
-    pages = library.pages_without_pictures(document_id)[:PAGES_PER_STEP]
-    return bool(pages) and _step(library, document_id, filename, pages)
+    left = library.pages_without_pictures(document_id)
+    return bool(left) and _step(library, document_id, filename, left[:PAGES_PER_STEP], left)
 
 
 def fill_some(library: Library) -> int:
     first = library.document_to_draw()
     if first is not None:
         document_id, filename, _ = first
-        pages = library.pages_without_pictures(document_id)[:PAGES_PER_STEP]
-        if pages:
-            _step(library, document_id, filename, pages)
+        left = library.pages_without_pictures(document_id)
+        if left:
+            _step(library, document_id, filename, left[:PAGES_PER_STEP], left)
         else:
             library.save_pictures(document_id, [], {}, state="drawn")
     return library.documents_to_draw()
