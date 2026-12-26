@@ -1413,6 +1413,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 		});
 	};
+	let savedQueue = JSON.stringify(now.queue);
+	const keepWaiting = (dispatch: Dispatch): void => {
+		const queue = JSON.stringify(now.queue);
+		if (queue !== savedQueue) {
+			savedQueue = queue;
+			send([{ call: "keepWaiting", lots: now.queue }], dispatch);
+		}
+	};
 	const dispatch: Dispatch = (message) => {
 		if (message.kind === "peeked") {
 			now = update(now, message).workspace;
@@ -1494,6 +1502,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (requests.length > 0) {
 			send(requests, dispatch);
 		}
+		keepWaiting(dispatch);
 	};
 	const follow = (query: string, seen: (matches: boolean) => Message): void => {
 		const asked = root.ownerDocument.defaultView?.matchMedia?.(query);

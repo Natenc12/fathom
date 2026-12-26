@@ -369,6 +369,7 @@ const tutor = {
 	},
 	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as Drafts),
 	leftImport: () => ready(null),
+	keepWaiting: () => ready(undefined),
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),
 	checkAnswer: () => ready({ shown: "checked", verdict: "correct", feedback: "Yes." }),
 	guide: () => ready({ shown: "problem", message: "Not in this harness." }),

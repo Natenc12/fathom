@@ -215,7 +215,9 @@ it needs and draws what comes back.
   undone, and go with a deleted class. A lot that fails does not stop the next one, but the helper
   stopping does, and what was not added then says why. What was not added stays listed until files are
   added after all of them have ended, or until that file is added again. Closing Fathom drops the ones
-  waiting.
+  waiting, and the next start names them with those that were being added: one notice says how many
+  and in which classes, and each class's Files screen lists its own until files are added to that
+  class.
   (`desktop/renderer/workspace.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. The

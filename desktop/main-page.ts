@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
-import { isDrafts, isKeptQuestion, type Keeping } from "./kept-question.ts";
+import { isDrafts, isKeptQuestion, isRecord, type Keeping } from "./kept-question.ts";
 import type { KeepingImports } from "./kept-import.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ClaudeSignIn } from "./main-sign-in.ts";
@@ -9,6 +9,7 @@ import {
 	channels,
 	isDocumentId,
 	type AskStage,
+	type Batch,
 	type Frame,
 	type GuideMove,
 	type GuideTurn,
@@ -110,6 +111,10 @@ function isTextList(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every(isText);
 }
 
+function isBatches(value: unknown): value is Batch[] {
+	return Array.isArray(value) && value.every((each: unknown) => isRecord(each) && isText(each["className"]) && typeof each["batch"] === "number" && isTextList(each["paths"]));
+}
+
 function isGuideMove(value: unknown): value is GuideMove {
 	return value === "next" || value === "hint";
 }
@@ -184,7 +189,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			if (!isText(className) || !isTextList(paths) || typeof batch !== "number") {
 				return refused("An import needs a class name, a list of paths and a batch number.");
 			}
-			const kept = imports.begin(className, paths);
+			const kept = imports.begin(className, paths, batch);
 			return library.importFiles(className, paths, (step) => {
 				kept.step(step);
 				if (!event.sender.isDestroyed()) {
@@ -196,6 +201,13 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			});
 		},
 		[channels.leftImport]: () => imports.left(library),
+		[channels.keepWaiting]: (_event, lots) => {
+			if (!isBatches(lots)) {
+				return refused("Keeping the files that wait needs a class name, a list of paths and a batch number for each lot.");
+			}
+			imports.waiting(lots);
+			return Promise.resolve();
+		},
 		[channels.stopImport]: () => {
 			imports.stopping();
 			return library.stopImport();
@@ -205,6 +217,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.renameClass(className, name).then((view) => {
 						if (view.shown === "renamed") {
 							questions.classGone(className, view.name);
+							imports.classGone(className, view.name);
 						}
 						return view;
 					})
@@ -214,6 +227,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.deleteClass(className).then((view) => {
 						if (view.shown === "done") {
 							questions.classGone(className);
+							imports.classGone(className);
 						}
 						return view;
 					})

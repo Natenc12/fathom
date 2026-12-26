@@ -90,10 +90,12 @@ closed on.
   never opens in a loop. (`desktop/main-crash.ts`)
 - **Files that were not added when Fathom closed are named at the next start.** `import.json` sits
   beside `question.json`, private in the same way, with an entry for each library. While files are
-  being added it holds the class and the names of those still to come, without their folders. Stop,
-  and an import that ends while Fathom is open, delete the entry; quitting, a crash or a helper that
-  died leaves it. The next start deletes it, leaves out a file that went in after all, and says the
-  rest once.
+  being added it holds the class and the names of those still to come, without their folders, and the
+  same for each lot that waits its turn, which the page hands over as that changes. When a lot's turn
+  comes, one write moves it from waiting to being added. An import that ends while Fathom is open
+  takes its files out, and Stop deletes the entry; quitting, a crash or a helper that died leaves it.
+  The next start deletes it, leaves out a file that went in after all and a class that is gone, and
+  says the rest once, in one notice for all classes.
   (`desktop/kept-import.ts`)
 - **Words typed but not sent are kept the same way, in `drafts.json`.** Each library has its own entry,
   with the words for each of its classes. The page hands them over as they change; Fathom writes them
@@ -103,11 +105,11 @@ closed on.
   worked example, a practice problem or a review question is a line in the same entry, named by its
   class with its chat and reply, or its question and file. The next start drops those whose chat or
   file is gone. (`desktop/kept-question.ts`, `desktop/renderer/words.ts`)
-- **Both files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
-  renames that class's question and typed words itself, whatever the page remembers, so a new class
-  with an old name never gets them. Typed answers also follow a moved chat, and go with a deleted
-  chat or file and a graded review question, also when the reply comes after the window has closed.
-  (`desktop/main-page.ts`, `desktop/kept-question.ts`)
+- **All three files follow the class.** When the helper has deleted or renamed a class, the bridge drops
+  or renames that class's question, typed words and files still to be added itself, whatever the page
+  remembers, so a new class with an old name never gets them. Typed answers also follow a moved chat,
+  and go with a deleted chat or file and a graded review question, also when the reply comes after the
+  window has closed. (`desktop/main-page.ts`, `desktop/kept-question.ts`, `desktop/kept-import.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
 - **Space is given back after the delete, not during it.** The window hears that a class or file is
