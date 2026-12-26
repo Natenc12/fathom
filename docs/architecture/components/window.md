@@ -177,7 +177,7 @@ it needs and draws what comes back.
 - **Coming back shows the place you left.** A chat, Files, the Map and Review each open where they were
   last scrolled to. For a chat that is a message and how far into it, so it holds when the page is
   wider than before. If an answer came in meanwhile, the chat opens on that answer, once. A chat
-  with a guide under way opens on the guide's step instead of the place left. Where this
+  with a guide under way opens on the guide's step, or its card when there is no step to show, instead of the place left. Where this
   sits still opens the Map on its topic, and adding files opens Files at its top. A place follows its
   class through a rename and its chat to another class, and goes when either is deleted. Scrolling
   while a side panel still slides wins over the place left. Places are kept in memory only: a chat opened for the first time since Fathom started shows its last message.
@@ -272,6 +272,13 @@ it needs and draws what comes back.
   Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
   stopped.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
+- **A Stop that does not get through comes back.** When the call to stop an answer, a check in Review or
+  adding files is refused or fails, the button can be pressed again and a notice says so. Nothing is
+  said if that work has ended meanwhile, or for an earlier press than the one still on its way. The words
+  go when Stop is pressed again or the work ends. The cursor
+  goes to the message box, the answer or, on the Files screen, its heading when Stop is pressed, and
+  stays there.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/perform.ts`, `desktop/renderer/mount.ts`, `desktop/main-helper.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and lets it go
   once the answer, a refusal or an error the person has seen is in. At the next start a question still
@@ -410,6 +417,12 @@ it needs and draws what comes back.
   slides. A sidebar that is shut stays in the page, out of reach, until its slide ends. Drawing never
   moves an element beside it, because an edge that is taken out and put back loses the pointer that
   drags it. (`desktop/renderer/mount.ts`)
+- **What a person or a file wrote decides its own direction.** Hebrew and Arabic run from right to left, in
+  an answer, a quote or a name, when most of its words are Hebrew or Arabic (`direction` in
+  `desktop/renderer/prose.ts`), and the first letter decides when neither has more. In a field, and in
+  each line of a question once it is sent, the first letter decides, so sending never moves it to the other
+  side. A list keeps its bullets on one side. A name keeps its place in the layout, which stays as it is,
+  and inside one of Fathom's sentences it is kept apart, so that it cannot reorder the words around it.
 - **What moves the window goes by the order of the page.** Where an area that moves the window and one
   that does not overlap, the later one decides, whatever is drawn on top. So the strip
   along the top that moves the window comes first of all, each edge comes after the headers it lies
