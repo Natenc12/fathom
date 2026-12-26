@@ -1651,7 +1651,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (message?.kind === "review" && ["begin", "answer", "next"].includes(message.message.kind)) {
 				waitsInReview = inside(held, ".review-screen");
 			}
-			const stopHeld = [held, owed].find((each) => inside(each ?? null, ".stop-check") || (message?.kind !== "stopAsk" && inside(each ?? null, ".stop-answer:not(:disabled)"))) ?? undefined;
+			const stopHeld = [held, owed].find((each) => inside(each ?? null, ".stop-check, .stop-writing") || (message?.kind !== "stopAsk" && inside(each ?? null, ".stop-answer:not(:disabled)"))) ?? undefined;
 			const reply = held?.closest?.(".reply") ?? null;
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");

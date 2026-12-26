@@ -6611,7 +6611,7 @@ test("new classes that wait are asked for before each further set of files, also
 	const adding = { ...queued, asking: askingInConversation1().asking };
 	const waiting = run(adding, { kind: "making", open: true }, { kind: "make", name: "Biology" }).workspace;
 	const next = run(waiting, finishedStep(1, "/a/one.pdf"), endOf(given.hydrology, ["/a/one.pdf"])).requests;
-	assert.deepEqual(next.flatMap((each) => (each.call === "addClass" || each.call === "importFiles" ? [each.call] : [])), ["addClass", "importFiles"]);
+	assert.deepEqual(next.flatMap((each) => (each.call === "noteWaiting" || each.call === "addClass" || each.call === "importFiles" ? [each.call] : [])), ["noteWaiting", "addClass", "importFiles"]);
 });
 
 test("that a chat or a new chat waits for the answer is no longer said once the answer is in, failed or was stopped (issue 873), also beside an Undo", () => {

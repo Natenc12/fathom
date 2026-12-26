@@ -530,8 +530,8 @@ it needs and draws what comes back.
   message box. Then it goes back to the card's own field, or to the buttons it came from, unless the
   person has pressed a key, ⌘L or the mouse there, selected words or moved it. A Return still held down sends nothing there.
   When a Stop button goes because its work ended, a Return pressed in the next moment without typing first is taken as
-  meant for it, so it neither checks an answer again nor sends what is in the box. After Stop checking was
-  pressed it is the same; after an answer was stopped, Return sends the question that came back.
+  meant for it, so it neither checks an answer again, nor starts a review again, nor sends what is in the box. After Stop checking or
+  Stop writing was pressed it is the same; after an answer was stopped, Return sends the question that came back.
   A menu command that needs a class says "Make a class first." and opens the name field when there is
   none, and says "Open a class first." when none is open. Return or Check with nothing typed says what is missing.
   While an answer is checked the cursor is in its box, while Review questions are written on the line

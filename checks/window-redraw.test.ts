@@ -4630,6 +4630,34 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 			assert.equal(await checks(), count + 2, "pressed afresh");
 		}),
 	);
+	await t.test("Stop writing in Review", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openQuestion(page);
+			await page.evaluate("(() => { window.__starts = 0; tutor.stopReview = () => Promise.resolve(); tutor.startReview = () => { __starts += 1; return new Promise((done) => { window.__failed = () => done({ shown: 'problem', message: 'Claude is busy.' }); }); }; })()");
+			await page.click(q('[aria-label="End review"]'));
+			const [start, stop, again] = [byText(".review-screen .big-button", "Start review"), q(".stop-writing"), byText(".review-screen .big-button", "Try again")];
+			const starts = (): Promise<number> => page.evaluate("__starts");
+			await page.waitFor(`${start} !== undefined`);
+			await pressByKey(page, start);
+			await page.waitFor(`${stop} !== null`);
+			await pressByKey(page, stop);
+			assert.equal(await page.evaluate(cursorOn(start)), true);
+			await enter(page);
+			assert.equal(await starts(), 1, "a second Return on Stop writing starts no review");
+			await page.wait(750);
+			await enter(page);
+			assert.equal(await starts(), 2, "a Return later on does");
+			await page.waitFor(`${stop} !== null`);
+			await page.evaluate(`${stop}.focus()`);
+			await page.evaluate("__failed()");
+			await page.waitFor(cursorOn(again));
+			await enter(page);
+			assert.equal(await starts(), 2, "nor does one that comes as the writing fails");
+			await page.wait(750);
+			await enter(page);
+			assert.equal(await starts(), 3);
+		}),
+	);
 	await t.test("the Stop of an answer", (each) =>
 		withWindow(each, "set=small&replies=2&askDelay=600", async (page) => {
 			await openChat(page, 2);
