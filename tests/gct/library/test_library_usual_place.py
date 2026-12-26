@@ -443,6 +443,22 @@ def test_a_library_another_fathom_has_open_but_idle_is_left_for_next_time(old: P
     assert usual.current() == new
 
 
+def test_who_has_the_library_open_is_answered_within_the_apps_own_wait(
+    old: Path, monkeypatch: pytest.MonkeyPatch
+):
+    make(old, "Hydrology")
+    monkeypatch.setattr(usual, "LONGEST_LOOK", THE_APPS_LONGEST_LOOK)
+
+    def answered() -> bool:
+        try:
+            return usual._open_only_here(old)
+        except subprocess.TimeoutExpired:
+            return False
+
+    with old.open("rb"):
+        assert any(answered() for _ in range(5))
+
+
 def test_a_write_cut_off_by_a_crash_is_undone_before_the_library_moves(old: Path, new: Path):
     make(old, "Hydrology")
     subprocess.run([sys.executable, "-c", STOPS_HALFWAY, str(old)], check=False)
