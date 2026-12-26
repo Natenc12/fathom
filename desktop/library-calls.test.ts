@@ -1388,7 +1388,7 @@ test("the page's class calls tell the kept questions of a rename and a delete on
 	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
 	const calls = [page[channels.renameClass]?.(event, "Hydrology", " Rivers "), page[channels.deleteClass]?.(event, "Rivers"), page[channels.renameClass]?.(event, "Biology", "Rivers"), page[channels.deleteClass]?.(event, "Biology")];
 	assert.deepEqual(gone, []);
-	helper.answer(0, true, { name: "Rivers" });
+	helper.answer(0, true, { class: "Rivers" });
 	helper.answer(1, true, {});
 	helper.answer(2, false, null, "No.");
 	helper.answer(3, false, null, "No.");
