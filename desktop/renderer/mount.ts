@@ -1246,6 +1246,12 @@ function placeOf(now: Workspace): string | undefined {
 	return `${tab}\u0000${chosen}\u0000${card}`;
 }
 
+function startAtPageTop(root: PageRoot, { reading: was }: Workspace, { reading: is }: Workspace): void {
+	if (was?.source !== undefined && was.source === is?.source && was.page !== is.page) {
+		root.querySelector(".source-body .reader-label")?.scrollIntoView({ block: "start" });
+	}
+}
+
 function keepPickedInSight(root: PageRoot, before: Workspace, now: Workspace): void {
 	const placeIn = (each: Workspace): number => paletteSelected(each) + (whyNotAsked(each) === undefined ? 0 : 1);
 	if (before.palette !== undefined && now.palette !== undefined && placeIn(before) !== placeIn(now) && root.querySelector(".palette:active") === null) {
@@ -1628,6 +1634,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			reader.drawn(before, now, message, wasReading);
 			followNotices(root, now);
 			keepPickedInSight(root, before, now);
+			startAtPageTop(root, before, now);
 		};
 		paint();
 	};

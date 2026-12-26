@@ -1329,6 +1329,36 @@ test("a long line on Files about a file's new name leaves Add files on one line"
 	}),
 );
 
+test("source reader: Next, Previous and the arrow keys start at the top of the page, a turn back does too, and opening a source still starts at its cited words", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
+		await openChat(page, 3);
+		await page.click(q(".replies > li .cite"));
+		await page.waitFor("document.querySelector('.source-scroll .page-picture') !== null");
+		await page.wait(700);
+		const area = q(".source-scroll");
+		const counter = `${q(".pager .counter")}.textContent`;
+		const pageTop = (): Promise<number> => page.evaluate(`Math.round(${q(".source-body .reader-label")}.getBoundingClientRect().top - ${area}.getBoundingClientRect().top)`);
+		assert.equal(await page.evaluate(`${area}.scrollTop`), 0);
+		const cited = Number(/^(\d+) /.exec(await page.evaluate<string>(counter))?.[1]);
+		const turns: [string, number, () => Promise<void>][] = [
+			["Next", cited + 1, () => page.evaluate(`${q(".pager button[aria-label='Next page']")}.click()`)],
+			["the arrow key", cited + 2, async () => {
+				await page.evaluate(`${area}.focus({ preventScroll: true })`);
+				await page.key("ArrowRight", "ArrowRight", 39);
+			}],
+			["Previous", cited + 1, () => page.evaluate(`${q(".pager button[aria-label='Previous page']")}.click()`)],
+			["a turn back to the cited page", cited, () => page.evaluate(`${q(".pager button[aria-label='Previous page']")}.click()`)],
+		];
+		for (const [name, to, turn] of turns) {
+			await page.evaluate(`${area}.style.maxHeight = "300px", ${area}.scrollTop = 1e6`);
+			assert.ok((await pageTop()) < -20, `${name}: the page is not scrolled`);
+			await turn();
+			await page.waitFor(`${counter}.startsWith("${String(to)} /") && ${q(".page-picture img")} !== null`);
+			assert.ok(Math.abs(await pageTop()) <= 1, `${name} starts at ${String(await pageTop())}px`);
+		}
+	}),
+);
+
 test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 2 · speaker notes in the sources list; its reader names the notes in the header and in a label above the quote, and says why its slide's picture carries no mark; slide text and a passage from before the library update read as before", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=1&pictures=1&deck=1", async (page) => {
 		await openChat(page, 1);
