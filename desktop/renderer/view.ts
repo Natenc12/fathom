@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapLink, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, halfTyped, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { addedFromReply, aimedFiles, askingIn, cameBack, cannotAsk, chatName, chatsOf, checkedWords, chosenTopic, citedWords, classNamed, copyable, draftOf, failedElsewhere, failedHere, fileProgress, filesOf, filesToAskAgain, finishedWithNothingAdded, firstAsked, guidingOn, hintsFor, importCounts, latestChat, listeningNow, madeUp, mapOf, noFiles, nothingSaid, nothingToGuide, openChat, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalText, saysSignedOut, shownThumbnails, signingIn, sitsAt, speakerNotes, stepsShown, talkOf, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, uncheckedAnswer, uncheckedStep, unfinished, waitingLine, where, whyNotAsked, workedOf } from "./workspace.ts";
+import { addedFromReply, aimedFiles, askingIn, cameBack, cannotAsk, chatName, chatsOf, checkedWords, chosenTopic, citedWords, classNamed, copyable, draftOf, failedElsewhere, failedHere, fileProgress, filesOf, filesToAskAgain, finishedWithNothingAdded, firstAsked, guidingOn, hintsFor, importCounts, latestChat, listeningNow, madeUp, mapOf, noFiles, notCovered, nothingSaid, nothingToGuide, openChat, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalReason, refusalText, saysSignedOut, shownThumbnails, signingIn, sitsAt, speakerNotes, stepsShown, talkOf, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, uncheckedAnswer, uncheckedStep, unfinished, waitingLine, where, whyNotAsked, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -725,7 +725,7 @@ function partlyAnswered(said: Said, index: number): { line: Child[]; box: Child[
 	);
 	const box = keyedIf(
 		`gaps-${String(index)}`,
-		open && h("div", { class: "partly-box" }, h("p", { class: "partly-title" }, "Not covered by your files"), h("ul", {}, ...said.reply.gaps.map((gap) => h("li", {}, gap)))),
+		open && h("div", { class: "partly-box" }, h("p", { class: "partly-title" }, notCovered(said.reply)), h("ul", {}, ...said.reply.gaps.map((gap) => h("li", {}, gap)))),
 	);
 	return { line: [line], box: [box] };
 }
@@ -754,7 +754,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 			: [
 				...written(blocksOf(reply.answer), linker(now, className, reply, index)),
 				sourcesRow(now, index, said, partly?.line, partly?.box),
-				partly === undefined && listed("Not covered by your files:", reply.gaps),
+				partly === undefined && listed(`${notCovered(reply)}:`, reply.gaps),
 				actsRow(now, className, index, reply),
 			];
 	return keyed(`reply-${className}-${String(index)}`, h(
