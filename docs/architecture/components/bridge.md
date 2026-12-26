@@ -140,7 +140,8 @@ closed on.
 - **Space is given back after the delete, not during it.** The window hears that a class or file is
   deleted as soon as it is. Five seconds later, to let the window's own lookups pass, the bridge
   asks the helper to pack the library file, and asks again five seconds after each time it is put
-  off. The window is not told how it went. (`desktop/main-helper.ts`)
+  off. It asks once more after each start, when the pages still to be drawn are drawn, for a quit
+  that came before the first ask. The window is not told how it went. (`desktop/main-helper.ts`)
 - **The window closes before the helper stops.** As it closes, the window sends a delete that is
   still waiting for its Undo, so on quit the helper is stopped only once the window has closed.
   The bridge tells the helper `quit` before it closes the helper's input, so a delete, rename or move

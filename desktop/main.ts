@@ -210,7 +210,7 @@ function start(setup: Setup): void {
 	for (const [channel, call] of Object.entries(calls)) {
 		ipcMain.handle(channel, call);
 	}
-	void libraryCalls.fillPictures();
+	void libraryCalls.doQuietWork();
 
 	stopOnceWindowsClose(app, () => {
 		questions.saveDrafts();
