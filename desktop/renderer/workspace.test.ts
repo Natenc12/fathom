@@ -10820,3 +10820,164 @@ test("a question kept from last time does not take a student from a class with n
 	assert.equal(broughtBack(leftByQuit, choosing).workspace.chosen, medieval);
 	assert.equal(broughtBack(leftByQuit, run(choosing, { kind: "chose", paths: ["/a/towns.pdf"] }, { kind: "tab", tab: "ask" }).workspace).workspace.chosen, medieval);
 });
+
+const typedBox = (now: Workspace): string | undefined => withClass(view(now), "tryi")[0]?.attrs["value"];
+const answerBox = (now: Workspace): string => texts(only(nodes(view(now), (each) => each.attrs["placeholder"] === "Answer from memory")));
+const nextStart = (now: Workspace, library = given.library): Workspace => run({ ...opening, drafts: now.drafts }, { kind: "classes", view: library }).workspace;
+const chat4 = (now: Workspace, className: string = given.hydrology, conversation = 4, reply = given.solvedExample): Workspace => {
+	const loading = run(pick(now, className).workspace, { kind: "chat", className, conversation });
+	return run(loading.workspace, { kind: "shown", className, ticket: lastTicket(loading.requests), view: { shown: "conversation", className, conversation, replies: [reply] } }).workspace;
+};
+const tries: Message = { kind: "tried", reply: 0, answer: "0.3 million" };
+const checks: Message = { kind: "check", reply: 0, answer: "0.3 million" };
+const checkedWith = (view: Extract<Message, { kind: "checked" }>["view"]): Message => ({ kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view });
+const notesCard: ReviewCard = { ...infiltrationCard, documentId: notesId };
+const reviewOf = (now: Workspace, cards: ReviewCard[], className: string = given.hydrology, topic?: { title: string; scope: { file: string; firstPage: number; lastPage: number } }): Workspace => {
+	const begun = run(pick(now, className).workspace, { kind: "tab", tab: "review" }, { kind: "review", message: { kind: "begin", className, ...(topic === undefined ? {} : { topic }) } });
+	return run(begun.workspace, { kind: "review", message: { kind: "started", ticket: begun.workspace.review.ticket, view: { shown: "started", className, cards, total: cards.length, trouble: null } } }).workspace;
+};
+const typesAnswer = (answer: string): Message => ({ kind: "review", message: { kind: "typed", answer } });
+
+test("next start: an answer typed under a worked example or a practice problem is back in its box, only there, also when it was being checked or could not be", () => {
+	for (const reply of [given.solvedExample, given.practiceProblem]) {
+		const typing = run(workingOut(afterAnswers(reply)), tries).workspace;
+		const lost = run(typing, checks).workspace;
+		for (const now of [typing, lost, run(lost, checkedWith({ shown: "problem", message: "Claude is busy." })).workspace]) {
+			const back = nextStart(now);
+			assert.equal(typedBox(chat4(back, given.hydrology, 4, reply)), "0.3 million");
+			assert.equal(typedBox(chat4(back, given.hydrology, 3, reply)), undefined);
+			assert.equal(typedBox(chat4(back, given.cellBiology, 4, reply)), undefined);
+			assert.equal(inBox(pick(back, given.hydrology).workspace), "");
+		}
+		const back = chat4(nextStart(typing), given.hydrology, 4, reply);
+		const erased = run(back, { kind: "tried", reply: 0, answer: "" }).workspace;
+		assert.equal(typedBox(erased), "", "the box went away while it was in use");
+		assert.deepEqual(erased.drafts, {});
+	}
+});
+
+test("next start: an answer that was graded is not back, but words typed since are, and so is one being checked again", () => {
+	const checking = run(workingOut(afterAnswers(given.solvedExample)), tries, checks).workspace;
+	const right = checkedWith({ shown: "checked", verdict: "correct", feedback: "" });
+	const wrong = checkedWith({ shown: "checked", verdict: "not yet", feedback: "" });
+	assert.deepEqual(run(checking, right).workspace.drafts, {});
+	const graded = run(checking, wrong).workspace;
+	assert.deepEqual(graded.drafts, {});
+	assert.equal(typedBox(graded), "0.3 million");
+	assert.deepEqual(run(graded, { kind: "reveal", reply: 0 }).workspace.drafts, {});
+	assert.equal(typedBox(chat4(nextStart(run(graded, checks).workspace))), "0.3 million");
+	const newer: Message = { kind: "tried", reply: 0, answer: "0.2 million" };
+	assert.equal(typedBox(chat4(nextStart(run(checking, newer, wrong).workspace))), "0.2 million");
+	assert.deepEqual(run(checking, newer, right).workspace.drafts, {});
+});
+
+test("typed answers follow a moved chat and a renamed class, and go with a deleted chat or class once Undo is over", () => {
+	const typing = run(workingOut(afterAnswers(given.solvedExample)), tries).workspace;
+	const moved = nextStart(run(typing, ...chatMoved(given.hydrology, 4, given.cellBiology, 7)).workspace);
+	assert.equal(typedBox(chat4(moved, given.cellBiology, 7)), "0.3 million");
+	assert.equal(typedBox(chat4(moved)), undefined);
+	const both = run(reviewOf(typing, [notesCard]), typesAnswer("soil")).workspace;
+	const renamed = run(both, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.ok(Object.keys(renamed.drafts).length === 2 && Object.keys(renamed.drafts).every((key) => key.startsWith("Rivers\u0000")));
+
+	for (const [target, left] of [[chatIn(given.hydrology, 4), 1], [classTarget(given.hydrology), 0]] as const) {
+		const removing = run(both, { kind: "remove", target }).workspace;
+		assert.equal(Object.keys(removing.drafts).length, 2);
+		const id = removing.pending[0]?.id ?? 0;
+		assert.equal(Object.keys(run(removing, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace.drafts).length, left);
+	}
+});
+
+test("next start: words of a chat, a class or a file that is gone are dropped, and the others stay", () => {
+	const drafts = {
+		[given.hydrology]: "What is ba",
+		[`${given.hydrology}\u00003\u00000`]: "kept",
+		[`${given.hydrology}\u00004\u00000`]: "chat gone",
+		[`${given.hydrology}\u0000?21\u0000${notesId}`]: "kept",
+		[`${given.hydrology}\u0000?22\u0000d-gone`]: "file gone",
+		[`Geology\u00001\u00000`]: "class gone",
+		[`${given.cellBiology}\u00004\u00000`]: "not listed yet",
+	};
+	const back = run({ ...opening, drafts }, { kind: "classes", view: given.library }, { kind: "launch" });
+	const ticket = back.requests.flatMap((each) => (each.call === "listConversations" && each.className === given.hydrology ? [each.ticket] : []))[0] ?? 0;
+	const listed = run(back.workspace, { kind: "listed", className: given.hydrology, ticket, view: given.hydrologyConversations }).workspace;
+	assert.deepEqual(Object.values(listed.drafts), ["What is ba", "kept", "kept", "not listed yet"]);
+});
+
+test("next start: a review answer is back when its question is asked again, in Review or in a quiz, also when it was being checked, and not once it was graded", () => {
+	const typing = run(reviewOf(loaded, [notesCard]), typesAnswer("soil")).workspace;
+	const checking = run(typing, answerCard).workspace;
+	const quiz = { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 7 } };
+	for (const now of [typing, checking]) {
+		const back = nextStart(now);
+		assert.equal(answerBox(reviewOf(back, [notesCard])), "soil");
+		assert.equal(answerBox(reviewOf(back, [notesCard], given.hydrology, quiz)), "soil");
+		assert.equal(answerBox(reviewOf(back, [{ ...notesCard, id: 99 }])), "");
+		assert.equal(answerBox(reviewOf(back, [notesCard], given.cellBiology)), "");
+	}
+	const second = { ...notesCard, id: 22 };
+	const both = run(reviewOf(nextStart(typing), [second, notesCard]), typesAnswer("rain"), answerCard).workspace;
+	const graded: Message = { kind: "review", message: { kind: "graded", ticket: 1, view: { shown: "result", className: given.hydrology, question: 22, outcome: "missed", quote: "", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 6, passageId: notesCard.passageId, days: 1 } } };
+	const next = run(both, graded).workspace;
+	assert.equal(answerBox(next), "rain", "the graded answer left the screen");
+	assert.deepEqual(Object.values(next.drafts), ["soil"]);
+	assert.equal(answerBox(run(next, { kind: "review", message: { kind: "next" } }).workspace), "soil");
+	const erased = run(reviewOf(nextStart(typing), [notesCard]), typesAnswer("")).workspace;
+	assert.deepEqual([answerBox(erased), erased.drafts], ["", {}]);
+});
+
+test("a review answer goes with its deleted file, and one graded as Fathom was killed is dropped when Review no longer asks it", () => {
+	const typing = run(reviewOf(loaded, [notesCard]), typesAnswer("soil")).workspace;
+	const removing = run(typing, { kind: "remove", target: notesFile }).workspace;
+	const id = removing.pending[0]?.id ?? 0;
+	assert.equal(Object.keys(removing.drafts).length, 1);
+	assert.deepEqual(run(removing, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace.drafts, {});
+
+	const counted = run(nextStart(typing), { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ name: given.hydrology, due: 1, daily: 2, minutes: 5, total: 6, totalMinutes: 5, topics: [], week: [], next: null }] } } }).workspace;
+	const [other, third] = [{ ...notesCard, id: 22 }, { ...notesCard, id: 23 }];
+	assert.deepEqual(reviewOf(counted, [other]).drafts, {});
+	assert.equal(Object.keys(reviewOf(counted, [other, third]).drafts).length, 1, "a question that may still be due lost its words");
+	assert.equal(Object.keys(reviewOf(counted, [other], given.hydrology, { title: "Runoff", scope: { file: "watershed-notes.pdf", firstPage: 1, lastPage: 2 } }).drafts).length, 1);
+});
+
+test("Review and a quiz that hold the same question show the same typed words, also when they are extended or erased, and each question its own", () => {
+	const quizTopic = { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 7 } };
+	const second = { ...notesCard, id: 22 };
+	const end: Message = { kind: "review", message: { kind: "end" } };
+	const inReview = (now: Workspace): Workspace => run(now, { kind: "tab", tab: "ask" }, { kind: "tab", tab: "review" }).workspace;
+	const quiz = reviewOf(run(reviewOf(loaded, [notesCard, second]), typesAnswer("soil soaks")).workspace, [notesCard, second], given.hydrology, quizTopic);
+	assert.equal(answerBox(quiz), "soil soaks");
+	for (const words of ["soil soaks up rain", ""]) {
+		assert.equal(answerBox(inReview(run(quiz, typesAnswer(words), end).workspace)), words);
+	}
+	const graded: Message = { kind: "review", message: { kind: "graded", ticket: quiz.review.ticket, view: { shown: "result", className: given.hydrology, question: notesCard.id, outcome: "missed", quote: "", file: "watershed-notes.pdf", unit: "page", pageOrSlide: 6, passageId: notesCard.passageId, days: 1 } } };
+	const later = run(quiz, answerCard, graded, { kind: "review", message: { kind: "next" } }, typesAnswer("s"), typesAnswer("so"), typesAnswer("soil"), end).workspace;
+	assert.equal(answerBox(inReview(later)), "soil");
+});
+
+test("starting Review with few questions due keeps the words of a quiz put aside on a question that is not due", () => {
+	const counted = run(loaded, { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ name: given.hydrology, due: 1, daily: 2, minutes: 5, total: 6, totalMinutes: 5, topics: [], week: [], next: null }] } } }).workspace;
+	const quiz = run(reviewOf(counted, [notesCard], given.hydrology, { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 5, lastPage: 7 } }), typesAnswer("soil")).workspace;
+	const review = reviewOf(quiz, [{ ...notesCard, id: 22 }]);
+	assert.deepEqual([review.review.aside.map((each) => each.typed), Object.values(review.drafts)], [["soil"], ["soil"]]);
+});
+
+test("a chat moved onto a number that still has old words, or a class renamed to a name that has, brings only its own", () => {
+	const typing = run(workingOut(afterAnswers(given.solvedExample)), tries).workspace;
+	const stale = `${given.cellBiology}\u00007\u00003`;
+	const moved = run({ ...typing, drafts: { ...typing.drafts, [stale]: "old", [`${given.cellBiology}\u000077\u00003`]: "other chat" } }, ...chatMoved(given.hydrology, 4, given.cellBiology, 7)).workspace;
+	assert.deepEqual(Object.values(moved.drafts).sort(), ["0.3 million", "other chat"]);
+	const renamed = run({ ...typing, drafts: { ...typing.drafts, ["Rivers\u00001\u00000"]: "old" } }, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.deepEqual(Object.values(renamed.drafts), ["0.3 million"]);
+});
+
+test("next start: an answer whose check was stopped is back in its box, under an example and in Review, and picked files stay with the class they were picked for", () => {
+	const checking = run(workingOut(afterAnswers(given.solvedExample)), tries, checks).workspace;
+	const stopped = run(checking, { kind: "stopTry", reply: 0 }, checkedWith({ shown: "cancelled" })).workspace;
+	assert.equal(typedBox(chat4(nextStart(stopped))), "0.3 million");
+	const review = run(reviewOf(loaded, [notesCard]), typesAnswer("soil"), answerCard).workspace;
+	const back = run(review, { kind: "review", message: { kind: "stopCheck" } }, { kind: "review", message: { kind: "graded", ticket: review.review.ticket, view: { shown: "cancelled" } } }).workspace;
+	assert.equal(answerBox(reviewOf(nextStart(back), [notesCard])), "soil");
+	const aimed = { ...stopped, drafts: { ...stopped.drafts, [given.hydrology]: "What is ba" }, aimed: { [given.hydrology]: [notesId] } };
+	assert.deepEqual(draftsToKeep(aimed), { ...stopped.drafts, [given.hydrology]: { words: "What is ba", files: [notesId] } });
+});

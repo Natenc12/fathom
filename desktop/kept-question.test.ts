@@ -178,6 +178,46 @@ test("a class that is deleted takes its question and typed words with it, and on
 	assert.deepEqual(fs.readdirSync(folder), []);
 });
 
+test("answers typed in other boxes follow a renamed class or a moved chat and go with their class, chat or question, and nothing else does", (t) => {
+	const folder = appFolder(t);
+	const kept = keeping(folder);
+	const [chat, longer, question] = ["Hydrology\u00001\u00000", "Hydrology\u000011\u00000", "Hydrology\u0000?7\u0000d-1"];
+	void kept.keepDrafts({ "Hydrology 2": "other", [chat]: "a", [longer]: "b", [question]: "c" });
+	kept.wordsGone("Hydrology\u00001", "Biology\u00004");
+	assert.deepEqual(keeping(folder).drafts(), { "Hydrology 2": "other", "Biology\u00004\u00000": "a", [longer]: "b", [question]: "c" });
+	kept.classGone("Hydrology", "Rivers");
+	assert.deepEqual(kept.drafts(), { "Hydrology 2": "other", "Biology\u00004\u00000": "a", "Rivers\u000011\u00000": "b", "Rivers\u0000?7\u0000d-1": "c" });
+	kept.wordsGone("Rivers\u0000?7");
+	kept.wordsGone("Biology\u00004");
+	assert.deepEqual(kept.drafts(), { "Hydrology 2": "other", "Rivers\u000011\u00000": "b" });
+	kept.classGone("Rivers");
+	assert.deepEqual(keeping(folder).drafts(), { "Hydrology 2": "other" });
+});
+
+test("typed answers about a deleted file go with it, and a chat moved onto a number with old words brings only its own", (t) => {
+	const kept = keeping(appFolder(t));
+	const others = { Hydrology: "d-1", "Hydrology\u00001\u00000": "a", "Hydrology\u0000?7\u0000d-11": "b", "Biology\u0000?7\u0000d-1": "c" };
+	void kept.keepDrafts({ ...others, "Hydrology\u0000?7\u0000d-1": "gone", "Biology\u00004\u00002": "old", "Biology\u000044\u00002": "d" });
+	kept.fileGone("Hydrology", "d-1");
+	kept.wordsGone("Hydrology\u00001", "Biology\u00004");
+	assert.deepEqual(kept.drafts(), { Hydrology: "d-1", "Biology\u00004\u00000": "a", "Hydrology\u0000?7\u0000d-11": "b", "Biology\u0000?7\u0000d-1": "c", "Biology\u000044\u00002": "d" });
+});
+
+test("typed words that cannot be dropped with their chat, file or class are logged and do not fail the delete", (t) => {
+	const kept = keeping(appFolder(t));
+	void kept.keepDrafts({ Hydrology: "What is base flow" });
+	kept.saveDrafts();
+	const failure = new Error("renameSync");
+	t.mock.method(fs, "renameSync", () => {
+		throw failure;
+	});
+	const logged = t.mock.method(console, "error", () => undefined);
+	kept.wordsGone("Hydrology\u00001");
+	kept.fileGone("Hydrology", "d-1");
+	kept.classGone("Biology");
+	assert.deepEqual(logged.mock.calls.map((call) => (call.arguments as unknown[])[1]), [failure, failure, failure]);
+});
+
 test("typed words that cannot be saved are refused, leave the file as it was and are saved on close, and a damaged file is read as empty", async (t) => {
 	const folder = appFolder(t);
 	const kept = keeping(folder);
