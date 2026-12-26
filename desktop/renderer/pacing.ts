@@ -6,7 +6,7 @@ export const lineStaysFor = 400;
 export const stillWorkingAfter = 10_000;
 
 export const unfinished =
-	"Something went wrong in the tutor and this request was not finished. Try again, and if it keeps happening, quit and open the app again.";
+	"Something went wrong and this was not finished. Try again, and if it keeps happening, quit Fathom and open it again.";
 
 export function holdBeforeShowing(elapsed: number): number {
 	return elapsed < lineAppearsAfter ? 0 : Math.max(0, lineAppearsAfter + lineStaysFor - elapsed);

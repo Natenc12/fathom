@@ -636,7 +636,7 @@ def test_thumbnails_refuse_too_many_pages_and_an_unknown_file(
 
     assert too_many["ok"] is False
     assert unknown["ok"] is False
-    assert "not in this class" in str(unknown["error"])
+    assert "That file is no longer in this class" in str(unknown["error"])
     assert most["ok"] is True
 
 

@@ -404,7 +404,11 @@ def test_a_library_on_a_disk_that_is_not_connected_is_never_replaced_by_a_new_on
 
     code, _, err = terminal("add-class", "Hydrology")
 
-    assert (code, err) == (1, f"Could not open {old}; check the folder exists.\n")
+    assert code == 1
+    assert err == (
+        f"Could not open {old}, because its folder is missing. If it is on another disk, "
+        "connect the disk, then try again.\n"
+    )
     assert not os.path.lexists(new)
 
 
@@ -516,7 +520,7 @@ def test_code_in_a_git_worktree_moves_and_deletes_nothing_in_the_owners_home(
     assert usual.clean_up(NOW, lambda: False) is True
 
     assert code == 1
-    assert "was not opened: this tutor runs from the git worktree" in err
+    assert "was not opened: this copy of Fathom runs from the git worktree" in err
     assert "was not opened" in str(refused["error"])
     assert {each: each.stat().st_mtime for each in owner_home.rglob("*")} == before
 

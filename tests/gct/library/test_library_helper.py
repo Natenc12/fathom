@@ -62,8 +62,8 @@ PPTX_SLIDES = [
 WAIT = 120
 HYDROLOGY = {"class": "Hydrology"}
 UNFINISHED = (
-    "Something went wrong in the tutor and this request was not finished. Try again, and if it "
-    "keeps happening, quit and open the app again."
+    "Something went wrong and this was not finished. Try again, and if it keeps happening, quit "
+    "Fathom and open it again."
 )
 GEOLOGY = {"class": "Geology"}
 LISTED = "Hydrology\n  groundwater-slides.pptx (2 slides)\n  hydrology-notes.pdf (4 pages)\n"
@@ -1047,8 +1047,53 @@ def test_from_a_sandbox_the_helper_asks_no_claude_that_was_not_chosen(
     assert code == 1
     assert stopped["ok"] is False
     assert stopped["error"] == err.strip()
-    assert str(stopped["error"]).startswith(f"This tutor runs from the git worktree {fake_sandbox}")
+    assert str(stopped["error"]).startswith(
+        f"This copy of Fathom runs from the git worktree {fake_sandbox}"
+    )
     assert result(request("conversations", **HYDROLOGY))["conversations"] == []
+
+
+def test_a_library_whose_disk_is_missing_says_to_connect_it_before_anything_else(tmp_path: Path):
+    library = tmp_path / "not connected" / "lib.sqlite3"
+    request = in_process(cli._place(str(library)), StandInGeneration)
+    missing = "because its folder is missing. If it is on another disk, connect the disk, then "
+
+    assert request("list")["error"] == (
+        f"There is no library at {library}, {missing}quit Fathom and open it again."
+    )
+    assert request("add-class", name="Hydrology")["error"] == (
+        f"Could not open {library}, {missing}try again."
+    )
+    library.parent.mkdir()
+    assert request("list")["error"] == (
+        f"There is no library at {library}. Make a class to start a new one."
+    )
+
+
+@pytest.mark.parametrize("locked", ["the file", "its folder"])
+def test_a_library_fathom_may_not_read_says_to_give_permission(tmp_path: Path, locked: str):
+    if os.geteuid() == 0:
+        pytest.skip("root can read a locked file")
+    library = tmp_path / "study" / "lib.sqlite3"
+    library.parent.mkdir()
+    with Library(library) as opened:
+        opened.create_class("Hydrology")
+    target = library if locked == "the file" else library.parent
+    request = in_process(cli._place(str(library)), StandInGeneration)
+
+    target.chmod(0)
+    try:
+        listed, made = request("list"), request("add-class", name="Geology")
+    finally:
+        target.chmod(0o700)
+
+    wanted = (
+        f"Fathom does not have permission to open {target}. Allow it in Finder (File > Get Info, "
+        "Sharing & Permissions) or in System Settings (Privacy & Security, Files & Folders), "
+        "then quit Fathom and open it again."
+    )
+    assert (listed["error"], made["error"]) == (wanted, wanted)
+    assert [each["name"] for each in result(request("list"))["classes"]] == ["Hydrology"]
 
 
 def test_from_a_sandbox_the_helper_does_not_open_the_library_in_the_owners_home(

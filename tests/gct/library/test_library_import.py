@@ -963,7 +963,9 @@ def test_a_class_that_has_gone_is_a_plain_refusal(library, biology, files):
     result = import_file(library, biology, path)
 
     assert result == Refused(
-        RefusalReason.CLASS_MISSING, "That class is not in this library; refresh the list."
+        RefusalReason.CLASS_MISSING,
+        "That class is no longer in your library. If you still see it, quit Fathom and open it "
+        "again.",
     )
     assert library.check() == []
 

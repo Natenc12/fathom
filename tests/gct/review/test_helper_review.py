@@ -435,8 +435,8 @@ SCOPE_REFUSED = (
     "numbers from 1 up, the first no later than the last, or none of the three."
 )
 UNFINISHED = (
-    "Something went wrong in the tutor and this request was not finished. Try again, and if it "
-    "keeps happening, quit and open the app again."
+    "Something went wrong and this was not finished. Try again, and if it keeps happening, quit "
+    "Fathom and open it again."
 )
 
 
