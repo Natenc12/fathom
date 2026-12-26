@@ -52,7 +52,14 @@ const stopImport = async (page: WindowPage): Promise<void> => {
 	await page.evaluate("__harness.stopRequested = true");
 	await page.wait(400);
 };
-const progressSent = (page: WindowPage): Promise<number> => page.evaluate<number>("__harness.progressSent");
+const pagesDrawnFrom = async (page: WindowPage): Promise<string> => {
+	const sent = await page.evaluate<number>(`(() => {
+		window.__redraws = 0;
+		new MutationObserver((seen) => { window.__redraws += seen.length; }).observe(${q(".app")}, { attributes: true, attributeFilter: ["data-slides"] });
+		return __harness.progressSent;
+	})()`);
+	return `__harness.progressSent - ${String(sent)} >= 4 && window.__redraws >= 2`;
+};
 
 test("scroll positions survive an unrelated update in the chat, Files, source page, class list and Map topic panel", { skip }, async (t: TestContext) => {
 	const areas: { name: string; selector: string; arrange: (page: WindowPage) => Promise<void> }[] = [
@@ -70,18 +77,18 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 			await area.arrange(page);
 			const height = await page.evaluate<{ scrollHeight: number; clientHeight: number }>(`(() => { const s = ${q(area.selector)}; return { scrollHeight: s.scrollHeight, clientHeight: s.clientHeight }; })()`);
 			assert.ok(height.scrollHeight > height.clientHeight + 300, `${area.name} must be scrollable to test it (scrollHeight ${String(height.scrollHeight)}, clientHeight ${String(height.clientHeight)})`);
-			const stepsAtStart = await progressSent(page);
 			const previewsAtStart = await page.evaluate<number>("__harness.thumbnailReplies");
 			const set = await page.evaluate<number>(`(() => { const s = ${q(area.selector)}; s.scrollTop = 300; return s.scrollTop; })()`);
 			assert.equal(set, 300, `${area.name} took the scroll position it was set to`);
 			const afterTick = await page.evaluate<number>(`(() => { __harness.tick(); return ${q(area.selector)}.scrollTop; })()`);
 			if (afterTick !== 300) lost.push(`${area.name} lost its scroll on a minute tick (300 to ${String(afterTick)})`);
+			const pagesDrawn = await pagesDrawnFrom(page);
 			await page.evaluate("__harness.releaseThumbnails()");
 			const previewLanded = area.name === "Map topic panel" ? ` && __harness.thumbnailReplies > ${String(previewsAtStart)}` : "";
-			await page.waitUntil(`__harness.progressSent - ${String(stepsAtStart)} >= 2${previewLanded}`);
+			await page.waitUntil(`${pagesDrawn}${previewLanded}`);
 			const duringImport = await scrollOf(page, area.selector);
 			if (duringImport !== 300) lost.push(`${area.name} lost its scroll while import steps arrived (300 to ${String(duringImport)})`);
-			assert.ok((await progressSent(page)) - stepsAtStart >= 2, `${area.name}: import steps arrived after the position was set`);
+			assert.ok(await page.evaluate<boolean>(pagesDrawn), `${area.name}: import steps were drawn after the position was set`);
 			if (area.name === "Map topic panel") {
 				assert.ok((await page.evaluate<number>("__harness.thumbnailReplies")) > previewsAtStart, "a preview fetch landed after the position was set");
 			}
@@ -613,6 +620,8 @@ test("scrolling a chat while a side panel still slides is not undone", { skip },
 			const seen = await page.evaluate(`(async () => {
 				const frames = async () => { for (let frame = 0; frame < 3; frame++) await new Promise((done) => { requestAnimationFrame(done); }); };
 				${byText(".nav-row", "Home")}.click();
+				const slides = ${q(".app")}.getAnimations();
+				for (const slide of slides) slide.pause();
 				await frames();
 				${byText(".class-toggle", "Hydrology")}.click();
 				await frames();
@@ -620,11 +629,32 @@ test("scrolling a chat while a side panel still slides is not undone", { skip },
 				chat.dispatchEvent(${input});
 				chat.scrollTop = 900;
 				await frames();
-				return { sliding: ${q(".app")}.getAnimations().length > 0, at: chat.scrollTop };
+				const seen = { sliding: ${q(".app")}.getAnimations().length > 0, at: chat.scrollTop };
+				for (const slide of slides) slide.play();
+				return seen;
 			})()`);
 			assert.deepEqual(seen, { sliding: true, at: 900 }, input);
 			await page.waitFor(sidebarsRest);
 		}
+	}),
+);
+
+test("the previews of a chat's sources take no layout until one is pointed at or reached with the keyboard, and then show their words", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=6", async (page) => {
+		await openChat(page, 6);
+		await page.waitFor(q(".preview-text"));
+		const laidOut = "[...document.querySelectorAll('.preview')].filter((each) => each.getClientRects().length > 0)";
+		assert.equal(await page.evaluate<number>(`${laidOut}.length`), 0);
+		const shown = `${laidOut}.map((each) => [getComputedStyle(each).opacity, each.textContent.length > 20].join())`;
+		await page.evaluate(`${q(".replies > li:last-child .cite")}.scrollIntoView({ block: "center" })`);
+		const chip = await page.centreOf(q(".replies > li:last-child .cite"));
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...chip });
+		await page.waitFor(`${shown}.join() === "1,true"`);
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+		await page.waitFor(`${laidOut}.length === 0`);
+		await page.key("Tab", "Tab", 9);
+		await page.evaluate(`${q(".replies > li:last-child .cite")}.focus({ focusVisible: true })`);
+		await page.waitFor(`${shown}.join() === "1,true"`);
 	}),
 );
 
@@ -634,12 +664,12 @@ test("selected text stays selected across an unrelated update", { skip }, (t: Te
 		await openChat(page, 6);
 		const expected = await page.evaluate<string>(`(() => { const p = document.querySelector('.replies > li .answer p.text'); const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return s.toString(); })()`);
 		assert.ok(expected.length > 100, "the selected answer text is long enough to test");
-		const stepsAtStart = await progressSent(page);
 		await page.tick();
 		await page.wait(100);
 		assert.equal(await page.evaluate<string>("getSelection().toString()"), expected, "the minute tick kept the selection");
-		await page.waitUntil(`__harness.progressSent - ${String(stepsAtStart)} >= 2`);
-		assert.ok((await progressSent(page)) - stepsAtStart >= 2, "import steps arrived after the selection was made");
+		const pagesDrawn = await pagesDrawnFrom(page);
+		await page.waitUntil(pagesDrawn);
+		assert.ok(await page.evaluate<boolean>(pagesDrawn), "import steps were drawn after the selection was made");
 		assert.equal(await page.evaluate<string>("getSelection().toString()"), expected, "import steps kept the selection");
 		await stopImport(page);
 	}),
@@ -772,10 +802,10 @@ test("typed text, caret and focus stay in the question box while import steps ar
 		await page.click(q("textarea[name=question]"));
 		await page.type("What drives base flow in late summer");
 		await page.evaluate(`${q("textarea[name=question]")}.setSelectionRange(5, 11, "forward")`);
-		const before = await progressSent(page);
-		await page.waitUntil(`__harness.progressSent - ${String(before)} >= 2`);
-		const after = await page.evaluate<{ value: string; start: number | null; end: number | null; focused: boolean; steps: number }>(`(() => { const t = ${q("textarea[name=question]")}; return { value: t.value, start: t.selectionStart, end: t.selectionEnd, focused: document.activeElement === t, steps: __harness.progressSent }; })()`);
-		assert.ok(after.steps - before >= 2, "import steps arrived while the question box held the text");
+		const pagesDrawn = await pagesDrawnFrom(page);
+		await page.waitUntil(pagesDrawn);
+		const after = await page.evaluate<{ value: string; start: number | null; end: number | null; focused: boolean; drawn: boolean }>(`(() => { const t = ${q("textarea[name=question]")}; return { value: t.value, start: t.selectionStart, end: t.selectionEnd, focused: document.activeElement === t, drawn: ${pagesDrawn} }; })()`);
+		assert.ok(after.drawn, "import steps were drawn while the question box held the text");
 		assert.equal(after.value, "What drives base flow in late summer");
 		assert.equal(after.start, 5);
 		assert.equal(after.end, 11);
@@ -2233,15 +2263,17 @@ test("Stop is reached with Tab, puts the question back with the cursor in the bo
 );
 
 test("an answer that takes Stop away from under the cursor leaves the cursor in the message box", { skip }, (t: TestContext) =>
-	withWindow(t, "set=small&askDelay=1500", async (page) => {
+	withWindow(t, "set=small", async (page) => {
 		const stop = q(".stop-answer");
 		await openHydrology(page);
+		await holdReplies(page);
 		await page.click(questionBox);
 		await page.type("What is base flow?");
 		await page.key("Enter", "Enter", 13);
 		await page.waitFor(`${stop} !== null`);
 		await page.evaluate(`${stop}.focus()`);
 		assert.equal(await page.evaluate<boolean>(cursorOn(stop)), true);
+		await releaseReply(page);
 		await page.waitFor(`${stop} === null`);
 		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
 	}),
@@ -2254,9 +2286,15 @@ test("page keys and scrolling work together in the file and source readers: afte
 		const next = q(".source-panel [aria-label='Next page']");
 		const shows = (number: number): string => `${box}.value === ${JSON.stringify(String(number))}`;
 		const scrolls = async (key: string, code: number, text?: string): Promise<void> => {
-			await page.evaluate(`${area}.scrollTo(0, 0)`);
+			await page.evaluate(`(async () => {
+				const area = ${area};
+				area.scrollTo(0, 0);
+				for (let frame = 0; frame < 2; frame++) await new Promise((done) => { requestAnimationFrame(done); });
+				window.__rested = false;
+				area.addEventListener("scrollend", () => { window.__rested = true; }, { once: true });
+			})()`);
 			await (text === undefined ? page.key(key, key, code) : press(page, text, key, text));
-			await page.waitFor(`${area}.scrollTop > 0`);
+			await page.waitFor(`window.__rested && ${area}.scrollTop > 0`);
 		};
 		const readers: [string, () => Promise<void>, string][] = [
 			["file", async () => { await openFiles(page); await page.click(q(".file-card")); await page.waitFor(`${q(".source-body .row")} !== null`); }, ".source-body .row .t"],
@@ -2455,6 +2493,12 @@ test("after a double click on Ask, a chat or New chat, what is typed lands in th
 	),
 );
 
+async function pressStamped(page: WindowPage, x: number, y: number, seconds: number, clickCount = 1): Promise<void> {
+	for (const type of ["mousePressed", "mouseReleased"]) {
+		await page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount, timestamp: seconds });
+	}
+}
+
 test("a double click on Send sends once and stops nothing, also when the hand is unsteady or the answer is already in, and what is typed next lands in the message box", { skip }, async (t: TestContext) => {
 	const send = q(".composer .send");
 	const calls = (page: WindowPage): Promise<{ asks: number; stops: number }> =>
@@ -2468,8 +2512,10 @@ test("a double click on Send sends once and stops nothing, also when the hand is
 				await page.click(questionBox);
 				await page.type("What is base flow?");
 				const { x, y } = await page.centreOf(send);
-				await page.pressAt(x, y);
-				await page.pressAt(x + 2, y + 1, secondCounts);
+				const began = Date.now() / 1000;
+				await pressStamped(page, x, y, began);
+				await page.waitFor(askDelay === 0 ? `${send} !== null && document.querySelectorAll(".replies > li").length === ${inNewChat ? "1" : "3"}` : `${q(".composer .stop-answer")} !== null`);
+				await pressStamped(page, x + 2, y + 1, began + 0.2, secondCounts);
 				await page.type("How is it measured?");
 				assert.deepEqual(await calls(page), sentOnce, what);
 				assert.equal(await page.evaluate<string>(`${questionBox}.value`), "How is it measured?", what);
@@ -2489,32 +2535,39 @@ test("Stop counts a press right after Return, right after a click on another par
 		await page.type("What is base flow?");
 		const { x, y } = await page.centreOf(send);
 
+		const isAsking = `${stop} !== null`;
+		let at = Date.now() / 1000;
+		const pressAfter = async (seconds: number, left = x, clickCount = 1): Promise<void> => {
+			at += seconds;
+			await pressStamped(page, left, y, at, clickCount);
+		};
+
 		await page.key("Enter", "Enter", 13);
-		await page.pressAt(x, y);
+		await page.waitFor(isAsking);
+		await pressAfter(0);
 		await page.waitFor(isBack);
 		assert.equal(await stops(), 1, "after Return");
 
-		await page.wait(800);
-		await page.pressAt(x, y);
-		await page.pressAt(x - 11, y);
+		await pressAfter(0.8);
+		await page.waitFor(isAsking);
+		await pressAfter(0.15, x - 11);
 		await page.waitFor(isBack);
 		assert.equal(await stops(), 2, "a press elsewhere on the button is a press of its own");
 
-		await page.wait(800);
-		await page.pressAt(x, y);
-		await page.wait(800);
-		await page.pressAt(x, y);
-		await page.pressAt(x, y);
+		await pressAfter(0.8);
+		await page.waitFor(isAsking);
+		await pressAfter(0.8);
 		await page.waitFor(isBack);
+		await pressAfter(0.15);
 		assert.deepEqual([await stops(), await asks()], [3, 3], "a second press on Stop does not send the question again");
+		assert.equal(await page.evaluate(isBack), true);
 
-		await page.evaluate("(() => { const ask = tutor.stopAsk; tutor.stopAsk = () => { setTimeout(ask, 800); return Promise.resolve(); }; })()");
-		await page.wait(800);
+		await page.evaluate("void (tutor.stopAsk = () => Promise.resolve())");
 		await page.key("Enter", "Enter", 13);
-		await page.waitFor(`${stop} !== null`);
-		await page.pressAt(x, y);
+		await page.waitFor(isAsking);
+		await pressAfter(0.8);
 		assert.equal(await page.evaluate<boolean>(`${stop}.disabled`), true, "stopping takes a while");
-		await page.pressAt(x, y, 2);
+		await pressAfter(0.15, x, 2);
 		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true, "a double click on Stop leaves the cursor in the message box");
 	}),
 );
@@ -2526,14 +2579,12 @@ test("presses on Stop that follow each other fast stop the answer once 0.7 secon
 		await page.click(questionBox);
 		await page.type("What is base flow?");
 		const { x, y } = await page.centreOf(q(".composer .send"));
-		const mouse = (type: string, clickCount: number): Promise<unknown> => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount });
-		const began = Date.now();
+		const began = Date.now() / 1000;
 		const stops: number[] = [];
 		for (const [after, clickCount] of [[0, 1], [580, 1], [950, 2], [1320, 3], [1690, 4]] as const) {
-			await page.wait(Math.max(0, began + after - Date.now()));
-			await mouse("mousePressed", clickCount);
-			await mouse("mouseReleased", clickCount);
+			await pressStamped(page, x, y, began + after / 1000, clickCount);
 			stops.push(await calls("stopAsk"));
+			await page.waitFor(`${q(stops.at(-1) === 0 ? ".composer .stop-answer" : ".composer .send")} !== null`);
 		}
 		assert.deepEqual(stops, [0, 0, 1, 1, 1]);
 		assert.equal(await calls("ask"), 1);
@@ -2822,7 +2873,7 @@ test("sign-in to Claude (issue #418's plan): on the real page, a question that f
 );
 
 const edgeChip = "window.__edgeChip";
-const pickEdgeChip = `${edgeChip} = [...document.querySelectorAll('#conversation .cite-wrap')].sort((a, b) => b.querySelector('.preview').getBoundingClientRect().right - a.querySelector('.preview').getBoundingClientRect().right)[0]`;
+const pickEdgeChip = `${edgeChip} = [...document.querySelectorAll('#conversation .cite-wrap')].sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0]`;
 const conversationArea = `(() => { const s = ${q("#conversation .scroll")}; const r = s.getBoundingClientRect(); return { left: r.left, visibleRight: r.left + s.clientLeft + s.clientWidth, scrollLeft: s.scrollLeft, scrollTop: s.scrollTop, roomBelow: s.scrollHeight - s.clientHeight - s.scrollTop }; })()`;
 
 const untilChromeTakesTheNextSwipeAsItsOwn = 1_000;
@@ -2841,8 +2892,8 @@ test("hidden source previews (goal): in a narrow window and beside an open sourc
 				await page.waitFor(sidebarsRest);
 				await page.evaluate(`${pickEdgeChip}; ${edgeChip}.scrollIntoView({ block: "center" })`);
 				const area = await page.evaluate<{ left: number; visibleRight: number; scrollLeft: number; scrollTop: number; roomBelow: number }>(conversationArea);
-				const reach = await page.evaluate<number>(`${edgeChip}.querySelector('.preview').getBoundingClientRect().right`);
-				assert.ok(reach > area.visibleRight, `${layout.name}: a hidden preview reaches past the conversation's right edge (${String(reach)} past ${String(area.visibleRight)}), the case this check covers`);
+				const reach = await page.evaluate<number>(`(() => { const chip = ${edgeChip}.getBoundingClientRect(); return (chip.left + chip.right + parseFloat(getComputedStyle(${edgeChip}.querySelector('.preview')).width)) / 2; })()`);
+				assert.ok(reach > area.visibleRight, `${layout.name}: a preview in the middle under its source button would reach past the conversation's right edge (${String(reach)} past ${String(area.visibleRight)}), the case this check covers`);
 
 				const middle = { x: (area.left + area.visibleRight) / 2, y: layout.size.height / 2 };
 				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX: 200, deltaY: 0 });
