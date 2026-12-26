@@ -87,11 +87,10 @@ it needs and draws what comes back.
   Previous and Next are off only at the ends of the file, not while a page loads. A click on the
   page puts the cursor there, and so does a page arrow that goes off under it, not on the other
   arrow, where one more Return would turn back. From there the page keys turn pages and Down and Space scroll.
-  A turned page starts at its top in both readers. In the source reader a page whose top is already
-  in view does not move, so the page arrow stays under the pointer. Pressing a source's number
-  again, or Show the page in Review, goes back to the cited words.
-  A turned page in the source reader has its words under its picture, as in the file reader. The
-  cited quote goes, for a screen reader too, and its place stays empty so the page arrow does not move.
+  The page box and the arrows stand in the header of both readers, so they stay under the pointer
+  while pages turn, and the header names the page that is shown. A turned page starts at its top,
+  with its words under its picture. In the source reader the cited quote goes with the cited page.
+  Pressing a source's number again, or Show the page in Review, goes back to both.
   A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
   the picture above the text. The helper sends the picture along only when it is already drawn, so
   the text never waits for a drawing. A page opened before that shows its text alone, and its picture

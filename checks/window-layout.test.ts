@@ -1276,19 +1276,18 @@ test("a Guide me choice grows with its words: beside an open source every line s
 	),
 );
 
-test("source reader (AS-14): the cited words lead, the page picture follows with its highlight, Next swaps in the next page's picture and the counter, and Open in Preview names the file and page, then says which page to go to", { skip }, (t: TestContext) =>
+test("source reader (AS-14): the cited words lead, the page picture follows with its highlight, Next swaps in the next page's picture and the page in the header, and Open in Preview names the file and page, then says which page to go to", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
 		await openChat(page, 3);
 		await page.click(q(".replies > li .cite"));
 		await page.waitFor("document.querySelector('.source-scroll .page-picture') !== null");
 		await page.wait(700);
-		const opened = await page.evaluate<{ title: string; where: string; quote: string; counter: string; marks: number; rows: number; order: string[] }>(`(() => {
+		const opened = await page.evaluate<{ title: string; where: string; quote: string; marks: number; rows: number; order: string[] }>(`(() => {
 			const body = document.querySelector('.source-body');
 			return {
 				title: document.querySelector('.source-title').textContent,
-				where: document.querySelector('.source-name .where').textContent,
+				where: document.querySelector('#beside-page').textContent,
 				quote: body.querySelector('.cited-quote').textContent,
-				counter: body.querySelector('.pager .counter').textContent,
 				marks: body.querySelectorAll('.passage-mark').length,
 				rows: body.querySelectorAll('.row').length,
 				order: [...body.children].map((e) => e.className.split(' ')[0]),
@@ -1299,23 +1298,23 @@ test("source reader (AS-14): the cited words lead, the page picture follows with
 		assert.ok(opened.quote.length > 10);
 		assert.equal(opened.marks, 1);
 		assert.equal(opened.rows, 0, "with a picture the text rows give way to it");
-		assert.deepEqual(opened.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "pager"]);
-		const cited = Number(/^(\d+) \/ 12$/.exec(opened.counter)?.[1]);
+		assert.deepEqual(opened.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "page-acts"]);
+		const cited = Number(/^Page (\d+) of 12$/.exec(opened.where)?.[1]);
 
-		await page.click(q(".pager button[aria-label='Next page']"));
-		await page.waitFor(`document.querySelector('.pager .counter').textContent === '${String(cited + 1)} / 12' && document.querySelector('.page-picture img') !== null`);
-		const stepped = await page.evaluate<{ src: string; marks: number; where: string }>(`({ src: decodeURIComponent(document.querySelector('.page-picture img').src), marks: document.querySelectorAll('.passage-mark').length, where: document.querySelector('.source-name .where').textContent })`);
+		await page.click(q(".source-head button[aria-label='Next page']"));
+		await page.waitFor(`document.querySelector('#beside-page').textContent === 'Page ${String(cited + 1)} of 12' && document.querySelector('.page-picture img') !== null`);
+		const stepped = await page.evaluate<{ src: string; marks: number; where: string }>(`({ src: decodeURIComponent(document.querySelector('.page-picture img').src), marks: document.querySelectorAll('.passage-mark').length, where: document.querySelector('#beside-page').textContent })`);
 		assert.match(stepped.src, new RegExp(`page ${String(cited + 1)}<`));
 		assert.equal(stepped.marks, 0);
-		assert.equal(stepped.where, opened.where);
+		assert.equal(stepped.where, `Page ${String(cited + 1)} of 12`);
 
-		await page.click(q(".pager button[aria-label='Open in Preview']"));
+		await page.click(q(".page-acts button[aria-label='Open in Preview']"));
 		await page.waitFor("document.querySelector('.source-body .reader-hint') !== null");
 		const calls = await page.evaluate<unknown[][]>("__harness.calls.filter((c) => c.call === 'pagePicture' || c.call === 'openInPreview').map((c) => [c.call, ...c.args])");
 		assert.deepEqual(calls.map((each) => each[0]), ["pagePicture", "openInPreview"]);
 		assert.deepEqual(calls[1]?.slice(2), [`p-${opened.title}-${String(cited)}`, cited + 1]);
 		const hint = await page.evaluate<{ text: string; after: string }>("({ text: document.querySelector('.reader-hint').textContent, after: document.querySelector('.reader-hint').previousElementSibling.className })");
-		assert.deepEqual(hint, { text: `Opened in Preview. Go to page ${String(cited + 1)}.`, after: "pager" });
+		assert.deepEqual(hint, { text: `Opened in Preview. Go to page ${String(cited + 1)}.`, after: "page-acts" });
 	}),
 );
 
@@ -1336,24 +1335,24 @@ test("source reader: Next, Previous and the arrow keys start at the top of the p
 		await page.waitFor("document.querySelector('.source-scroll .page-picture') !== null");
 		await page.wait(700);
 		const area = q(".source-scroll");
-		const counter = `${q(".pager .counter")}.textContent`;
-		const pageTop = (): Promise<number> => page.evaluate(`Math.round(${q(".source-body .reader-label")}.getBoundingClientRect().top - ${area}.getBoundingClientRect().top)`);
+		const counter = `${q("#beside-page")}.textContent`;
+		const pageTop = (): Promise<number> => page.evaluate(`Math.round(${q(".source-body")}.getBoundingClientRect().top - ${area}.getBoundingClientRect().top)`);
 		assert.equal(await page.evaluate(`${area}.scrollTop`), 0);
-		const cited = Number(/^(\d+) /.exec(await page.evaluate<string>(counter))?.[1]);
+		const cited = Number(/^Page (\d+) of/.exec(await page.evaluate<string>(counter))?.[1]);
 		const turns: [string, number, () => Promise<void>][] = [
-			["Next", cited + 1, () => page.evaluate(`${q(".pager button[aria-label='Next page']")}.click()`)],
+			["Next", cited + 1, () => page.evaluate(`${q(".source-head button[aria-label='Next page']")}.click()`)],
 			["the arrow key", cited + 2, async () => {
 				await page.evaluate(`${area}.focus({ preventScroll: true })`);
 				await page.key("ArrowRight", "ArrowRight", 39);
 			}],
-			["Previous", cited + 1, () => page.evaluate(`${q(".pager button[aria-label='Previous page']")}.click()`)],
-			["a turn back to the cited page", cited, () => page.evaluate(`${q(".pager button[aria-label='Previous page']")}.click()`)],
+			["Previous", cited + 1, () => page.evaluate(`${q(".source-head button[aria-label='Previous page']")}.click()`)],
+			["a turn back to the cited page", cited, () => page.evaluate(`${q(".source-head button[aria-label='Previous page']")}.click()`)],
 		];
 		for (const [name, to, turn] of turns) {
 			await page.evaluate(`${area}.style.maxHeight = "300px", ${area}.scrollTop = 1e6`);
 			assert.ok((await pageTop()) < -20, `${name}: the page is not scrolled`);
 			await turn();
-			await page.waitFor(`${counter}.startsWith("${String(to)} /") && ${q(".page-picture img")} !== null`);
+			await page.waitFor(`${counter}.startsWith("Page ${String(to)} of") && ${q(".page-picture img")} !== null`);
 			assert.ok(Math.abs(await pageTop()) <= 1, `${name} starts at ${String(await pageTop())}px`);
 		}
 	}),
@@ -1379,7 +1378,7 @@ test("source reader: pressing a source's number again goes back to its cited wor
 			for (const turns of [0, 1]) {
 				const name = `${String(width)}x${String(height)}, ${String(turns)} pages turned`;
 				for (let turned = 0; turned < turns; turned += 1) {
-					await page.evaluate(`${q(".pager button[aria-label='Next page']")}.click()`);
+					await page.evaluate(`${q(".source-head button[aria-label='Next page']")}.click()`);
 					await page.waitFor("document.querySelector('.page-picture img') !== null");
 				}
 				await page.evaluate(`${area}.scrollTop = 1e6`);
@@ -1394,7 +1393,7 @@ test("source reader: pressing a source's number again goes back to its cited wor
 	}),
 );
 
-test("source reader: in Chrome's accessibility tree a turned page has its words and not the cited quote, whose place stays empty, and the cursor on Copy quote goes to the page", { skip }, (t: TestContext) =>
+test("source reader: in Chrome's accessibility tree a turned page has its words and not the cited quote; the cursor on Copy quote goes to the page", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
 		const told = async (): Promise<string> => {
 			const { nodes } = (await page.send("Accessibility.getFullAXTree")) as { nodes: { ignored: boolean; role?: { value: string }; name?: { value: string } }[] };
@@ -1443,21 +1442,39 @@ test("source reader: Show the page in Review, pressed again, goes back to the ci
 	}),
 );
 
-test("source reader: a turned page whose top is already in view does not move", { skip }, (t: TestContext) =>
-	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
-		await openChat(page, 3);
-		await page.click(q(".replies > li .cite"));
-		await page.waitFor("document.querySelector('.source-scroll .page-picture img') !== null");
-		await page.wait(700);
-		const area = q(".source-scroll");
-		const labelTop = `Math.round(${q(".source-body .reader-label")}.getBoundingClientRect().top - ${area}.getBoundingClientRect().top)`;
-		await page.evaluate(`${area}.style.maxHeight = "300px", ${area}.scrollTop = 0, ${area}.scrollTop = ${labelTop} - 40`);
-		assert.equal(await page.evaluate(labelTop), 40);
-		await page.evaluate(`${q(".pager button[aria-label='Next page']")}.click()`);
-		await page.waitFor("document.querySelector('.page-picture img') !== null");
-		assert.equal(await page.evaluate(labelTop), 40);
-	}),
-);
+test("source reader: in a low, a narrow and a zoomed window with a long or a Hebrew file name, the page arrows and Close stand still in the header through each turn, whole, with the name cut on one line", { skip }, async (t: TestContext) => {
+	for (const name of ["Week 1 - Streamflow and base flow in small rivers and streams of dry regions, revised.pdf", "שבוע ראשון - זרימת בסיס בנחלים קטנים ובאזורים יבשים, מהדורה מתוקנת.pdf"]) {
+		await withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
+			await page.evaluate(`(() => {
+				const open = tutor.openSource;
+				tutor.openSource = async (...at) => ({ ...(await open(...at)), file: ${JSON.stringify(name)} });
+			})()`);
+			await openChat(page, 3);
+			const buttons = ["Previous page", "Next page", "Close source"].map((each) => q(`.source-head [aria-label='${each}']`));
+			const boxes = `[${buttons.join(", ")}].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); })`;
+			const whole = `[${buttons.join(", ")}].every((e) => { const r = e.getBoundingClientRect(); const on = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const panel = ${q(".source-panel")}.getBoundingClientRect(); return e.contains(on) && r.left >= panel.left && r.right <= Math.min(panel.right, innerWidth) && r.bottom <= innerHeight; })`;
+			await page.evaluate(`${q(".replies > li .cite")}.click()`);
+			await page.waitFor(`${q(".source-title")}.textContent === ${JSON.stringify(name)} && document.querySelector('.page-picture img') !== null`);
+			for (const [width, height, narrowest] of [[1280, 800, true], [1100, 330, false], [760, 520, false], [640, 400, false], [400, 640, false]] as const) {
+				const where = `${String(width)}x${String(height)}, ${name.slice(0, 6)}`;
+				await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+				await page.evaluate(`${q(".app")}.style.setProperty("--panel-width", "${narrowest ? "300px" : "360px"}")`);
+				await page.evaluate(`${q(".replies > li .cite")}.click()`);
+				await page.wait(400);
+				const still = await page.evaluate<number[][]>(boxes);
+				assert.equal(await page.evaluate(whole), true, `${where}: an arrow or Close is cut`);
+				assert.ok(await page.evaluate<boolean>(`(() => { const e = ${q(".source-title")}; return e.offsetHeight === 24 && e.scrollWidth > e.clientWidth && e.clientWidth > 60; })()`), `${where}: the name is not cut on one line`);
+				for (const turn of ["Next page", "Next page", "Previous page"]) {
+					const arrow = q(`.source-head [aria-label='${turn}']`);
+					await page.click(arrow);
+					await page.waitFor("document.querySelector('.page-picture img') !== null");
+					assert.deepEqual(await page.evaluate(boxes), still, `${where}: ${turn} moved the header`);
+					assert.equal(await page.evaluate(cursorOn(arrow)), true, `${where}: the cursor left ${turn}`);
+				}
+			}
+		});
+	}
+});
 
 test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 2 · speaker notes in the sources list; its reader names the notes in the header and in a label above the quote, and says why its slide's picture carries no mark; slide text and a passage from before the library update read as before", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=1&pictures=1&deck=1", async (page) => {
@@ -1485,7 +1502,7 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 				const label = body.querySelector('.part-label')?.getBoundingClientRect();
 				const quote = body.querySelector('.cited-quote').getBoundingClientRect();
 				return {
-					where: document.querySelector('.source-name .where').textContent,
+					where: document.querySelector('#beside-page').textContent,
 					order: [...body.children].map((e) => e.className.split(' ')[0]),
 					texts: { label: text('part-label'), quote: text('cited-quote'), picture: text('reader-label'), note: text('picture-note') },
 					labelAboveQuote: label === undefined ? null : label.bottom <= quote.top && label.left === quote.left,
@@ -1495,7 +1512,7 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 
 		const notes = await reader(0, "p-deck-2-notes");
 		assert.equal(notes.where, "Slide 2 of 5 · speaker notes");
-		assert.deepEqual(notes.order, ["part-label", "cited-quote", "quote-actions", "reader-label", "page-picture", "pager", "picture-note"]);
+		assert.deepEqual(notes.order, ["part-label", "cited-quote", "quote-actions", "reader-label", "page-picture", "page-acts", "picture-note"]);
 		assert.deepEqual(notes.texts, {
 			label: "Speaker notes",
 			quote: "Ask the class which kind of aquifer the town of Edrin draws from. It is the unconfined one under the river terrace, which is why its wells fall quickly in a dry summer. The confined aquifer lies deeper, under the Marl clay, and the county keeps it in reserve for drought years. Point out on the map that the clay thins towards the north, where the two aquifers almost meet.",
@@ -1504,14 +1521,14 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 		});
 		assert.equal(notes.labelAboveQuote, true, "the Speaker notes label sits directly above the quote");
 
-		await press(q(".pager button[aria-label='Next slide']"));
-		await page.waitFor("document.querySelector('.pager .counter').textContent === '3 / 5' && document.querySelector('.page-picture img') !== null");
-		const stepped = await page.evaluate<{ picture: string; notes: number; where: string }>("({ picture: document.querySelector('.reader-label').textContent, notes: document.querySelectorAll('.picture-note').length, where: document.querySelector('.source-name .where').textContent })");
-		assert.deepEqual(stepped, { picture: "Slide 3", notes: 0, where: "Slide 2 of 5 · speaker notes" });
+		await press(q(".source-head button[aria-label='Next slide']"));
+		await page.waitFor("document.querySelector('#beside-page').textContent === 'Slide 3 of 5' && document.querySelector('.page-picture img') !== null");
+		const stepped = await page.evaluate<{ labels: number; notes: number; where: string }>("({ labels: document.querySelectorAll('.part-label, .reader-label').length, notes: document.querySelectorAll('.picture-note').length, where: document.querySelector('#beside-page').textContent })");
+		assert.deepEqual(stepped, { labels: 0, notes: 0, where: "Slide 3 of 5" });
 
 		const slide = await reader(1, "p-deck-2-slide");
 		assert.equal(slide.where, "Slide 2 of 5");
-		assert.deepEqual(slide.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "pager", "picture-note"]);
+		assert.deepEqual(slide.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "page-acts", "picture-note"]);
 		assert.deepEqual(slide.texts, {
 			label: null,
 			quote: "Aquifers An aquifer is rock or sediment that holds water and lets it move. A confined aquifer sits between two layers that water cannot pass. An unconfined aquifer is open to the surface through the soil above it.",
@@ -1521,7 +1538,7 @@ test("speaker notes (ruling 5, vision line 4, #419): a notes source reads slide 
 
 		const earlier = await reader(2, "p-deck-4-earlier");
 		assert.equal(earlier.where, "Slide 4 of 5");
-		assert.deepEqual(earlier.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "pager", "picture-note"]);
+		assert.deepEqual(earlier.order, ["cited-quote", "quote-actions", "reader-label", "page-picture", "page-acts", "picture-note"]);
 		assert.deepEqual(earlier.texts, {
 			label: null,
 			quote: "Wells A well is screened where it meets the aquifer it is meant to draw from. A cone of depression forms around a pumping well as the water table falls. Speaker notes: Bring the logger chart from the Edrin terrace well.",
@@ -2063,7 +2080,7 @@ test("zoomed in: words being typed beside a source go on in the box, a failure s
 
 			await page.evaluate("tutor.openInPreview = async () => ({ shown: 'stopped', message: 'Fathom lost touch with your library.' })");
 			await page.evaluate(`${q(".replies .cite")}.click()`);
-			const inPreview = q(".pager button[aria-label^=Open]");
+			const inPreview = q(".page-acts button[aria-label^=Open]");
 			await page.waitFor(inPreview);
 			await page.evaluate(`${inPreview}.click()`);
 			await page.waitFor(q(".banner [role=alert]"));

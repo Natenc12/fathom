@@ -3456,7 +3456,7 @@ test("source reader: each press on Next turns one more slide and leaves the arro
 		async (page) => {
 			await openChat(page, 1);
 			const cite = q(".replies > li .cite");
-			const next = q(".pager button[aria-label='Next slide']");
+			const next = q(".source-head button[aria-label='Next slide']");
 			const arrow = `(() => { const r = ${next}.getBoundingClientRect(); return { left: r.left, top: r.top, focused: document.activeElement === ${next}, note: ${q(".source-body")}.innerText.includes('carries no mark') }; })()`;
 			for (const scrolled of ["just to the arrows", "to its end"]) {
 				await page.waitFor(settledUnderPointer(cite));
@@ -3469,7 +3469,7 @@ test("source reader: each press on Next turns one more slide and leaves the arro
 				assert.equal(before.note, true, "the cited slide says why its picture carries no mark");
 				for (const slide of [3, 4]) {
 					await page.pressAt(x, y);
-					await page.waitFor(`document.querySelector('.pager .counter').textContent === '${String(slide)} / 5' && ${q(".source-body .page-picture img")} !== null`);
+					await page.waitFor(`document.querySelector('#beside-page').textContent === 'Slide ${String(slide)} of 5' && ${q(".source-body .page-picture img")} !== null`);
 					assert.deepEqual(await page.evaluate(arrow), { ...before, focused: true, note: false }, `panel scrolled ${scrolled}: on slide ${String(slide)} the arrow is where it was, with the cursor on it, and the line about the cited slide's picture is not shown`);
 				}
 				await page.key("Escape", "Escape", 27);

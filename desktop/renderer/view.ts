@@ -1955,14 +1955,6 @@ function turnedWords({ page, texts, drawn }: NonNullable<Workspace["reading"]>):
 	return read.shown === "page" ? pageWords(read.unit, read.text, true) : [read.message !== drawn[page] && h("p", { class: "muted" }, read.message)];
 }
 
-function headline(citation: Citation, source: SourceView | undefined): string {
-	if (source?.shown !== "source") {
-		return where(citation);
-	}
-	const place = `${source.unit === "slide" ? "Slide" : "Page"} ${String(source.pageOrSlide)} of ${String(source.pageCount)}`;
-	return source.part === "notes" ? `${place} · ${speakerNotes}` : place;
-}
-
 function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: number): Node {
 	const percent = (fraction: number): string => `${(fraction * 100).toFixed(2)}%`;
 	return h(
@@ -1992,6 +1984,20 @@ function pageBox(unit: Unit, page: number, pageCount: number): Node {
 	);
 }
 
+function pageAt(unit: Unit, page: number, pageCount: number): string {
+	return `${unit === "slide" ? "Slide" : "Page"} ${String(page)} of ${String(pageCount)}`;
+}
+
+function pageLine(said: string, box: Node, after: Child): Node {
+	return h("div", { class: "where" }, h("span", { class: "sr-only", id: "beside-page", "aria-live": "polite" }, said), box, after);
+}
+
+function pageArrows(unit: Unit, page: number, pageCount: number): Node[] {
+	const arrow = (by: -1 | 1, tip: string, name: IconName): Node =>
+		press(tip, { kind: "stepPage", by }, { class: "icon-button", "aria-label": tip, "data-tip": tip, ...(page + by < 1 || page + by > pageCount ? { disabled: "" } : {}) }, icon(name, 16));
+	return [arrow(-1, `Previous ${unit}`, "prev"), arrow(1, `Next ${unit}`, "next")];
+}
+
 function pageKeys(pageCount: number, waiting: boolean): Readonly<Record<string, Key>> {
 	const turn = (message: Message): Key => ({ message, outsideFields: true, ignoresHeld: waiting });
 	const back = turn({ kind: "stepPage", by: -1 });
@@ -2003,19 +2009,9 @@ function pageArea(file: string): Readonly<Record<string, string>> {
 	return { class: "source-scroll", role: "group", tabindex: "0", "aria-label": `${inPreview(file) ? "Pages" : "Slides"} of ${file}` };
 }
 
-function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
-	const { page } = reading;
-	const opener = inPreview(source.file) ? "Open in Preview" : "Open file";
-	return h(
-		"div",
-		{ class: "pager" },
-		iconButton("prev", `Previous ${source.unit}`, { kind: "stepPage", by: -1 }, page <= 1 ? { disabled: "" } : {}),
-		h("span", { class: "counter sr-only", "aria-live": "polite" }, `${String(page)} / ${String(source.pageCount)}`),
-		pageBox(source.unit, page, source.pageCount),
-		iconButton("next", `Next ${source.unit}`, { kind: "stepPage", by: 1 }, page >= source.pageCount ? { disabled: "" } : {}),
-		h("span", { class: "spacer" }),
-		press(opener, { kind: "preview" }, { class: "icon-button", "aria-label": opener, "data-tip": opener }, actGlyph("open", 18)),
-	);
+function openButton(file: string): Node {
+	const opener = inPreview(file) ? "Open in Preview" : "Open file";
+	return h("div", { class: "page-acts" }, press(opener, { kind: "preview" }, { class: "icon-button", "aria-label": opener, "data-tip": opener }, actGlyph("open", 18)));
 }
 
 function pictureOf(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
@@ -2051,18 +2047,17 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 	const noun = source.unit === "slide" ? "slide" : "page";
 	const notes = source.part === "notes";
 	const onCited = reading.page === source.pageOrSlide;
-	const away: Readonly<Record<string, string>> = onCited ? {} : { inert: "" };
 	return h(
 		"div",
 		{ class: "source-body", "data-enter": `source-${className}-${citation.passageId}` },
-		notes && h("p", { class: "part-label", ...away }, "Speaker notes"),
-		h("blockquote", { class: "cited-quote", dir: direction(citedWords(source.marked)), ...away }, citedWords(source.marked)),
-		h("div", { class: "quote-actions", ...away }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
-		pictured && h("p", { class: "reader-label" }, onCited ? (notes ? "The slide these notes belong to" : `Where it sits on ${noun} ${String(source.pageOrSlide)}`) : `${noun[0]?.toUpperCase() ?? ""}${noun.slice(1)} ${String(reading.page)}`),
-		pictured && pictureOf(reading, source),
-		pictured && keyed("pager", pager(reading, source)),
+		onCited && notes && h("p", { class: "part-label" }, "Speaker notes"),
+		onCited && h("blockquote", { class: "cited-quote", dir: direction(citedWords(source.marked)) }, citedWords(source.marked)),
+		onCited && h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
+		onCited && pictured && h("p", { class: "reader-label" }, notes ? "The slide these notes belong to" : `Where it sits on ${noun} ${String(source.pageOrSlide)}`),
+		pictured && keyed("picture", pictureOf(reading, source)),
+		pictured && keyed("page-acts", openButton(source.file)),
 		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
-		pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: onCited ? "picture-note" : "note-room" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
+		onCited && pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: "picture-note" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
 		!pictured && textPage(source),
 		...(onCited ? [] : turnedWords(reading)),
 	);
@@ -2071,7 +2066,10 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): Node {
 	const { citation, page, source } = reading;
 	const file = source?.shown === "source" ? source.file : citation.file;
-	const turning = source?.shown === "source" && source.picture !== null ? pageKeys(source.pageCount, page !== source.pageOrSlide && reading.drawn[page] === undefined) : {};
+	const pictured = source?.shown === "source" && source.picture !== null ? source : undefined;
+	const turning = pictured === undefined ? {} : pageKeys(pictured.pageCount, page !== pictured.pageOrSlide && reading.drawn[page] === undefined);
+	const ofNotes = source?.shown === "source" && source.part === "notes" && page === source.pageOrSlide ? ` · ${speakerNotes}` : "";
+	const place = source?.shown === "source" ? `${pageAt(source.unit, page, source.pageCount)}${ofNotes}` : where(citation);
 	return withBehaviour(
 		h(
 			"aside",
@@ -2079,8 +2077,9 @@ function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): N
 			h(
 				"div",
 				{ class: "source-head" },
-				h("div", { class: "source-name" }, h("div", { class: "source-line" }, h("b", { class: "source-title", id: "beside-name", ...headingAt(2), dir: direction(file) }, file), citation.number > 0 && h("span", { class: "source-tag", "aria-label": `Source ${String(citation.number)}` }, String(citation.number))), h("small", { class: source?.shown === "source" ? "where" : "place", id: "beside-page" }, headline(citation, source))),
-				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "aria-describedby": page === citation.pageOrSlide ? "beside-name beside-page" : "beside-name", "data-tip": "Close  Esc" }, icon("close", 16)),
+				h("div", { class: "source-name" }, h("div", { class: "source-line" }, h("b", { class: "source-title", id: "beside-name", ...headingAt(2), dir: direction(file) }, file), citation.number > 0 && h("span", { class: "source-tag", "aria-label": `Source ${String(citation.number)}` }, String(citation.number))), pictured === undefined ? h("small", { class: source?.shown === "source" ? "where" : "place", id: "beside-page" }, place) : pageLine(place, pageBox(pictured.unit, page, pictured.pageCount), ofNotes !== "" && h("span", { class: "of-class", "aria-hidden": "true" }, ofNotes.trim()))),
+				...(pictured === undefined ? [] : pageArrows(pictured.unit, page, pictured.pageCount)),
+				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "aria-describedby": "beside-name beside-page", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
 			h("div", pageArea(file), source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(now, reading, source)),
 		),
@@ -2167,9 +2166,6 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 	const loaded = page?.shown === "page" ? page : undefined;
 	const pageCount = loaded?.pageCount ?? viewing.pageCount;
 	const { unit } = viewing;
-	const where = `${unit === "slide" ? "Slide" : "Page"} ${String(viewing.page)} of ${String(pageCount)}`;
-	const step = (by: -1 | 1, tip: string, name: IconName): Node =>
-		press(tip, { kind: "stepPage", by }, { class: "icon-button", "aria-label": tip, "data-tip": tip, ...(viewing.page + by < 1 || viewing.page + by > pageCount ? { disabled: "" } : {}) }, icon(name, 16));
 	const body =
 		page === undefined
 			? h("p", { class: "waiting", role: "status", "data-enter": `file-${viewing.id}-${String(viewing.page)}`, "data-enter-delay": "200" }, `Opening ${unit} ${String(viewing.page)}\u2026`)
@@ -2188,9 +2184,8 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 			h(
 				"div",
 				{ class: "source-head" },
-				h("div", { class: "source-name" }, h("b", { class: "source-title", id: "beside-name", ...headingAt(2), dir: direction(viewing.file) }, viewing.file), h("div", { class: "where" }, h("span", { class: "sr-only", id: "beside-page", "aria-live": "polite" }, where), pageBox(unit, viewing.page, pageCount), h("span", { class: "of-class" }, `\u00b7 ${apart(viewing.className)}`))),
-				step(-1, `Previous ${unit}`, "prev"),
-				step(1, `Next ${unit}`, "next"),
+				h("div", { class: "source-name" }, h("b", { class: "source-title", id: "beside-name", ...headingAt(2), dir: direction(viewing.file) }, viewing.file), pageLine(pageAt(unit, viewing.page, pageCount), pageBox(unit, viewing.page, pageCount), h("span", { class: "of-class" }, `\u00b7 ${apart(viewing.className)}`))),
+				...pageArrows(unit, viewing.page, pageCount),
 				press("Close file", { kind: "close-file" }, { class: "icon-button back", "aria-label": "Close file", "aria-describedby": "beside-name beside-page", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
 			h("div", pageArea(viewing.file), body),
