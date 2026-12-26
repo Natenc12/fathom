@@ -1921,6 +1921,7 @@ test("a long question that fails goes back in the message box with the reason, a
 					assert.equal(await page.evaluate<string>(`${q("textarea[name=question]")}.value`), question);
 					const place = await page.evaluate<{ top: number; bottom: number; above: number; below: number }>(`(() => { const e = ${q(shown)}.getBoundingClientRect(); return { top: e.top, bottom: e.bottom, above: ${q("#scroll")}.getBoundingClientRect().top, below: ${q(".composer .box")}.getBoundingClientRect().top }; })()`);
 					if (place.above - place.top >= 1 || place.bottom - place.below >= 1) hidden.push(`${failure} at ${String(size.width)}x${String(size.height)}: ${JSON.stringify(place)}`);
+					if (failure !== "signed out" && !(await page.evaluate<boolean>(inChat(q(".replies > li:last-child .again-button"))))) hidden.push(`Ask again, ${failure} at ${String(size.width)}x${String(size.height)}`);
 				},
 				size,
 			);
