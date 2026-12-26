@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -18,7 +20,9 @@ CRASHES = "os.abort()"
 SLIDES = 5
 
 
-def drawer(*, stops_at: tuple[int, ...] = (), how: str = "pass", idle: float = 20) -> Drawer:
+def drawer(
+    *, stops_at: tuple[int, ...] = (), how: str = "pass", idle: float = 20, seconds: float = 1
+) -> Drawer:
     """The real drawing process, with low limits and slides that go wrong once drawing begins."""
     return Drawer(
         [
@@ -39,7 +43,7 @@ def draw_each(original, suffix, pages, passages, starting):
         yield from real(original, suffix, [page], passages, starting)
 
 pictures.draw_each = draw_each
-apart.PAGE_SECONDS = 1.0
+apart.PAGE_SECONDS = {seconds}
 apart.MOST_MEMORY = 500_000_000
 apart.IDLE_SECONDS = {idle}
 apart.main()
@@ -53,13 +57,19 @@ def class_id(library: Library) -> str:
     return library.create_class("Hydrology").id
 
 
-def add_deck(library: Library, class_id: str, folder: Path, name: str = "wells.pptx") -> str:
+def add_deck(
+    library: Library,
+    class_id: str,
+    folder: Path,
+    name: str = "wells.pptx",
+    stop: Callable[[], None] | None = None,
+) -> str:
     deck = Presentation()
     for number in range(1, SLIDES + 1):
         slide = deck.slides.add_slide(deck.slide_layouts[5])
         slide.shapes.title.text = f"{name}, slide {number}"
     deck.save(str(folder / name))
-    imported = importer.import_file(library, class_id, folder / name)
+    imported = importer.import_file(library, class_id, folder / name, stop=stop)
     assert isinstance(imported, importer.Imported)
     return imported.document.id
 
@@ -92,6 +102,30 @@ def test_a_file_that_keeps_stopping_the_drawing_is_left_without_the_rest_of_its_
     assert drawn(library, document_id) == [1]
     assert library.picture_state(document_id) == "unavailable"
     assert pictures.fill_some(library) == 0
+
+
+def test_stop_ends_an_import_while_one_slide_is_being_drawn(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    used = drawer(stops_at=(2,), how=NEVER_ENDS, seconds=60)
+    monkeypatch.setattr(pictures, "_drawer", used)
+    stops_at: list[float] = []
+
+    class Stopped(Exception):
+        pass
+
+    def stop() -> None:
+        if used._process is not None and not stops_at:
+            stops_at.append(time.monotonic() + 1)
+        if stops_at and time.monotonic() > stops_at[0]:
+            raise Stopped
+
+    with pytest.raises(Stopped):
+        add_deck(library, class_id, tmp_path, stop=stop)
+
+    assert time.monotonic() - stops_at[0] < 10
+    assert library.list_documents(class_id) == []
+    assert used._process is None
 
 
 def test_a_file_that_stops_the_drawing_before_its_first_slide_still_imports(

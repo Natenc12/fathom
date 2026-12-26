@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
@@ -13,6 +15,7 @@ MOST_STOPS = 3
 _drawer = Drawer()
 _stops: Counter[str] = Counter()
 _may_draw = ContextVar("may_draw", default=True)
+_stop: ContextVar[Callable[[], None] | None] = ContextVar("stop", default=None)
 
 
 class NotDrawnYet(BaseException):
@@ -23,12 +26,26 @@ def never_draw_here() -> None:
     _may_draw.set(False)
 
 
+@contextmanager
+def stopped_by(stop: Callable[[], None] | None) -> Iterator[None]:
+    before = _stop.set(stop)
+    try:
+        yield
+    finally:
+        _stop.reset(before)
+
+
 def _draw(
     library: Library, document_id: str, filename: str, pages: list[int]
 ) -> tuple[Drawn, int | None]:
     wanted = library.passages_to_place(document_id, pages)
     return _drawer.draw(
-        document_id, lambda: library.original(document_id), Path(filename).suffix, pages, wanted
+        document_id,
+        lambda: library.original(document_id),
+        Path(filename).suffix,
+        pages,
+        wanted,
+        _stop.get(),
     )
 
 

@@ -19,6 +19,7 @@ PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
 MOST_MEMORY = 3 * 1024**3
 IDLE_SECONDS = 20.0
+LOOK_SECONDS = 0.2
 _LONGEST_NOTE = 16 * 1024 * 1024
 _LARGEST_PICTURE = 64 * 1024 * 1024
 _SIZES = struct.Struct(">II")
@@ -41,6 +42,10 @@ class _Told(TypedDict, total=False):
 
 
 class DrawingStoppedError(Exception):
+    pass
+
+
+class DrawingInterrupted(BaseException):
     pass
 
 
@@ -89,6 +94,7 @@ class Drawer:
         suffix: str,
         pages: Sequence[int],
         passages: Sequence[WantedPassage] = (),
+        stop: Callable[[], None] | None = None,
     ) -> tuple[Drawn, int | None]:
         with self._alone:
             for reused in (self._process is not None, False):
@@ -101,7 +107,7 @@ class Drawer:
                     "passages": [(p.id, p.page_or_slide, p.ordinal, p.text) for p in passages],
                 }
                 self._holds = None
-                drawn, at = self._ask(note, data)
+                drawn, at = self._ask(note, data, stop)
                 if at is None:
                     self._holds = document_id
                     return drawn, None
@@ -113,7 +119,17 @@ class Drawer:
                     break
             raise DrawingStoppedError("Drawing this file was stopped before its first page.")
 
-    def _ask(self, note: _Asked, data: bytes) -> tuple[Drawn, int | None]:
+    def _wait(self, replies: int, stop: Callable[[], None]) -> None:
+        while not select.select([replies], [], [], LOOK_SECONDS)[0]:
+            try:
+                stop()
+            except BaseException as exc:
+                self.stop()
+                raise DrawingInterrupted from exc
+
+    def _ask(
+        self, note: _Asked, data: bytes, stop: Callable[[], None] | None
+    ) -> tuple[Drawn, int | None]:
         drawn = Drawn([], {})
         at = 0
         process = self._process or self._start()
@@ -121,6 +137,8 @@ class Drawer:
         try:
             _send(process.stdin.fileno(), note, data)
             while True:
+                if stop is not None:
+                    self._wait(process.stdout.fileno(), stop)
                 sizes = _read_exactly(process.stdout.fileno(), _SIZES.size)
                 note_size, picture_size = _SIZES.unpack(sizes)
                 if note_size > _LONGEST_NOTE or picture_size > _LARGEST_PICTURE:

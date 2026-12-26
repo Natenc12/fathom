@@ -42,7 +42,7 @@ def raw_connection(library: Library, library_path: Path) -> Iterator[sqlite3.Con
 class DrawsHere:
     """Draws in this process, not in the separate one, so a test can replace how a page is drawn."""
 
-    def draw(self, document_id, original, suffix, pages, passages=()):
+    def draw(self, document_id, original, suffix, pages, passages=(), stop=None):
         return drawing.draw_pages(original(), suffix, pages, passages), None
 
 

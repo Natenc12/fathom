@@ -81,7 +81,7 @@ pictures of pages and slides for the window.
 - **Pages are drawn in a process of their own.** Drawing runs other people's code on other people's
   files, so one page can crash it, never end or ask for all the Mac's memory. The helper sends the file
   to a small Python process and gets pictures back; that process ends itself when a page takes over 20
-  seconds of work or it holds over 3 GB. The page it was on is recorded as one without a picture, so no
+  seconds of work or two minutes in all, or when it holds over 3 GB. The page it was on is recorded as one without a picture, so no
   later start tries it again, and the rest are drawn by a new process. After three such pages the file
   is left without its remaining pictures. The process gets none of the helper's settings, answers in
   plain data, ends after 20 seconds without work, and ends when the helper does.
@@ -89,7 +89,8 @@ pictures of pages and slides for the window.
   memory. Parsing needs no second file under the student's filename. For PowerPoint, a temporary
   file without a name still holds the checked parts of the deck while they are read.
 - **Stopping an import removes a file saved after the stop request.** The importer checks for a
-  stop after each page and between steps while drawing pictures and preparing passages for search.
+  stop after each page it reads, between steps while preparing passages for search, and several
+  times a second while pages are drawn, so one slow page does not hold the stop up.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
 - **A new file never takes a name its class already has.** The course map and other parts of the
