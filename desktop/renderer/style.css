@@ -3145,6 +3145,10 @@ kbd {
 		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
 	}
 
+	.toasts:not(:hover, :focus-within) .toast:not(:first-child) {
+		box-shadow: none;
+	}
+
 	.toasts:not(:hover, :focus-within) .toast-more {
 		display: inline;
 	}
