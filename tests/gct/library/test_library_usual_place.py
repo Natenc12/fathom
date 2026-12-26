@@ -462,10 +462,10 @@ def test_an_open_that_began_in_the_old_place_follows_the_library(
     make(old, "Hydrology")
     new.parent.mkdir(parents=True)
 
-    def opened(path: Path, *, create: bool) -> Library:
+    def opened(path: Path, *, create: bool, timeout: float) -> Library:
         if path == old and fails:
             old.rename(new)
-        library = Library(path, create=create)
+        library = Library(path, create=create, timeout=timeout)
         if path == old:
             old.rename(new)
         return library
