@@ -28,6 +28,7 @@ from gct.library import Library, importer, pictures
 from gct.library.helper import COVER_LENGTH, NOT_STARTED, STOPPED_READING, Helper
 from gct.library.store import Exchange, SavedCitation
 from gct.providers import active
+from gct.providers.base import Message
 from gct.providers.standin import StandInGeneration
 from gct.search import meaning, model
 
@@ -786,6 +787,34 @@ def test_a_chat_moved_back_with_a_wanted_number_takes_it_only_when_it_is_free(
     assert bad["ok"] is False
     numbers = _ok(request_("conversations", **{"class": "Hydrology"}))["conversations"]
     assert [each["number"] for each in numbers] == [2, 3]
+
+
+@pytest.mark.parametrize(
+    ("op", "fields"),
+    [
+        ("ask", {"mode": "answer", "conversation": None}),
+        ("ask", {"mode": "example", "conversation": None}),
+        ("guide", {"move": "hint", "turns": []}),
+    ],
+)
+def test_half_a_character_in_a_question_is_replaced_before_anything_searches_or_answers(
+    path: Path, seeded: dict[str, str], op: str, fields: dict[str, object]
+):
+    sent: list[str] = []
+
+    class Recording(StandInGeneration):
+        def generate(self, messages: Sequence[Message]) -> str:
+            sent.extend(message["content"] for message in messages)
+            return super().generate(messages)
+
+    replies: list[str] = []
+    asked = {"id": 1, "op": op, "class": "Hydrology", "question": "Base flow \ud83d?", **fields}
+    Helper(cli._place(str(path)), Recording, replies.append).handle(json.dumps(asked).encode())
+
+    reply = json.loads(replies[-1])
+    assert reply["ok"] is True, reply["error"]
+    assert any("Base flow \ufffd?" in text for text in sent)
+    assert "\ud83d" not in "".join(sent) + str(reply)
 
 
 def test_a_page_is_one_read_not_the_whole_file(

@@ -5,3 +5,7 @@ import unicodedata
 
 def comparable(text: str) -> str:
     return unicodedata.normalize("NFKC", text)
+
+
+def storable(text: str) -> str:
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")

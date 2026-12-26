@@ -59,6 +59,7 @@ from gct.review import session
 from gct.review.check import Unchecked
 from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
 from gct.search import meaning, model
+from gct.text_forms import storable
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
@@ -756,7 +757,7 @@ class Helper:
 
     def _ask(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
-        question = request.text("question").strip()
+        question = storable(request.text("question")).strip()
         conversation = request.number_or_none("conversation")
         mode = request.mode()
         if mode != "answer":
@@ -857,7 +858,7 @@ class Helper:
         class_name = request.text("class")
         number = request.number("conversation")
         position = request.number("reply")
-        given = request.text("answer").strip()
+        given = storable(request.text("answer")).strip()
         if not given:
             raise cli._Stop("Type your answer before checking it.")
         with self._existing(notices) as library:
@@ -884,7 +885,7 @@ class Helper:
 
     def _guide(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
-        question = request.text("question").strip()
+        question = storable(request.text("question")).strip()
         move: Move = "next" if request.choice("move", MOVES) == "next" else "hint"
         turns = request.turns("turns")
         conversation = request.number_or_none("conversation")
