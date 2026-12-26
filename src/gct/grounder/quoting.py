@@ -3,17 +3,27 @@ from __future__ import annotations
 import re
 import unicodedata
 
-_OPENING = "[［【〔〖〚⟦⟬⦋⦍⦏❲⁅"
-_CLOSING = "]］】〕〗〛⟧⟭⦌⦎⦐❳⁆"
-_LOOKS_LIKE_S = "SЅՏᏕᏚꓢ𐊖𐐠"
 _PLAIN = (
-    dict.fromkeys(_OPENING, "[") | dict.fromkeys(_CLOSING, "]") | dict.fromkeys(_LOOKS_LIKE_S, "S")
+    dict.fromkeys("[【〔〖〚⟦⟬⦋⦍⦏❲⁅", "[")
+    | dict.fromkeys("]】〕〗〛⟧⟭⦌⦎⦐❳⁆", "]")
+    | dict.fromkeys("SЅՏᏕᏚꓢ𐊖𐐠", "S")
+    | dict.fromkeys("sѕꜱ", "s")
 )
-_UNSEEN = ("Cf", "Cc", "Mn", "Me")
+_UNSEEN_KINDS = ("Cf", "Mn")
+_UNSEEN = "\u115f\u1160\u2065\u2800\u3164\uffa0"
 
-_LABEL_RE = re.compile(r"\[\s*S\s*(?:\d\s*)+\]", re.I)
-_HEADING_RE = re.compile(r"^[\W_]*(?:SOURCES|QUESTION|TOPIC|SO\s+FAR)[\W_]*$", re.M)
-_PLACE_RE = re.compile(r"\.\s*\w{2,5}\s*,\s*p\s*\.\s*\d[\d\s]*\)", re.I)
+_MARKS = r"(?:[^\w\[\]]|_)*"
+_LABEL_RE = re.compile(rf"\[{_MARKS}(?:S{_MARKS}(?:\d{_MARKS})+)+\]", re.I)
+_READ_AS_A_CITATION_RE = re.compile(r"\[S\d+\]")
+_MARKS_IN_LINE = r"(?:[^\w\n]|_)*"
+_HEADING_RE = re.compile(
+    rf"^{_MARKS_IN_LINE}(?:SOURCES|QUESTION|TOPIC|SO +FAR){_MARKS_IN_LINE}$", re.M
+)
+_PLACE_RE = re.compile(r"\.\s*(?:pdf|pptx)\s*,\s*p\s*\.\s*\d[\d\s]*\)", re.I)
+
+
+def _ends_a_line(character: str) -> bool:
+    return len(f"a{character}a".splitlines()) > 1
 
 
 def _plain(text: str) -> tuple[str, list[int]]:
@@ -21,11 +31,11 @@ def _plain(text: str) -> tuple[str, list[int]]:
     places: list[int] = []
     for place, character in enumerate(text):
         if character.isspace():
-            plain = "\n" if len(f"a{character}a".splitlines()) > 1 else " "
-        elif unicodedata.category(character) in _UNSEEN:
+            plain = "\n" if _ends_a_line(character) else " "
+        elif character in _UNSEEN or unicodedata.category(character) in _UNSEEN_KINDS:
             continue
         else:
-            plain = _PLAIN.get(character) or unicodedata.normalize("NFKC", character)
+            plain = "".join(_PLAIN.get(c, c) for c in unicodedata.normalize("NFKC", character))
         seen.append(plain)
         places.extend([place] * len(plain))
     return "".join(seen), places
@@ -34,8 +44,11 @@ def _plain(text: str) -> tuple[str, list[int]]:
 def _without_labels(text: str, plain: str, places: list[int]) -> str:
     kept = list(text)
     for label in _LABEL_RE.finditer(plain):
-        kept[places[label.start()]] = "("
-        kept[places[label.end() - 1]] = ")"
+        first, last = places[label.start()], places[label.end() - 1]
+        before = plain[plain.rfind("\n", 0, label.start()) + 1 : label.start()]
+        starts_its_line = not any(each.isalnum() for each in before)
+        if starts_its_line or _READ_AS_A_CITATION_RE.fullmatch(text, first, last + 1):
+            kept[first], kept[last] = "(", ")"
     return "".join(kept)
 
 
@@ -48,5 +61,5 @@ def quoted_passage(text: str) -> str:
 
 def quoted_name(name: str) -> str:
     plain, places = _plain(name)
-    one_line = "".join(" " if len(f"a{each}a".splitlines()) > 1 else each for each in name)
+    one_line = "".join(" " if _ends_a_line(each) else each for each in name)
     return _without_labels(one_line, plain, places)

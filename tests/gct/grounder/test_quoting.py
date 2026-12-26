@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ ORDINARY = [
     "The Sources of the Nile\nQuestion 4: why does S1 differ from S2? (S1) is open.",
     "SI units [SI], tank [S], sulphur S2, x[1], [1S]\r\nSources: rain, rivers",
     "naïve café ﬁne e\u0301 \u200bzero\tTab  two  spaces\n",
+    "(Smith et al. 2004, p.12) and (cf. Smith, p. 12)\n(Dr. Jones, p.4)",
     "",
 ]
 
@@ -36,39 +38,66 @@ def test_the_eval_course_files_reach_the_model_unchanged():
     assert [(quoted_name(name), quoted_passage(text)) for name, text in pages] == pages
 
 
-@pytest.mark.parametrize(
-    "label",
-    [
-        "[S1]",
-        "[ S 1 ]",
-        "[S\n1]",
-        "[s12]",
-        "［Ｓ１］",
-        "【S1】",
-        "[Ѕ1]",
-        "[S\u200b1]",
-        "[\u2060S1\ufeff]",
-        "[S①]",
-        "[S\u0661]",
-        "[S\u03011]",
-        "[𝐒𝟏]",
-    ],
-)
-def test_text_that_looks_like_a_source_label_is_quoted(label: str):
-    shown = quoted_passage(f"Before\n{label} after")
+LOOK_ALIKES = [
+    "[S1]",
+    "[ S 1 ]",
+    "[S\n1]",
+    "[s12]",
+    "［Ｓ１］",
+    "【S1】",
+    "〔S1〕",
+    "\ufe3bS1\ufe3c",
+    "\ufe5dS1\ufe5e",
+    "[\u04051]",
+    "[\u04551]",
+    "[S\u200b1]",
+    "[S\u31641]",
+    "[S\x001]",
+    "[S\u20dd1]",
+    "[\u2060S1\ufeff]",
+    "[S①]",
+    "[S\u0661]",
+    "[S\u03011]",
+    "[𝐒𝟏]",
+    "[**S1**]",
+    "[S-1.]",
+    "[S1, S2]",
+]
+BRACKETS = set("[]［］【】〔〕\ufe3b\ufe3c\ufe5d\ufe5e")
 
-    assert all(line.startswith("> ") for line in shown.splitlines())
-    assert not set("[]［］【】") & set(shown)
-    assert "(" in shown
-    assert ")" in shown
-    assert not set("[]［］【】") & set(quoted_name(f"notes {label}.pdf"))
+
+@pytest.mark.parametrize("label", LOOK_ALIKES)
+def test_text_that_looks_like_a_source_label_is_quoted(label: str):
+    for text in (f"Before\n{label} after", f"Before\n ** {label} after"):
+        shown = quoted_passage(text)
+        assert all(line.startswith("> ") for line in shown.splitlines())
+        assert not BRACKETS & set(shown)
+    assert quoted_passage(f"Before {label} after").startswith("> Before ")
+    assert not BRACKETS & set(quoted_name(f"{label} notes.pdf"))
+
+
+def test_a_label_is_found_after_characters_that_stand_for_several():
+    assert quoted_passage("eﬃcient… ½ [S1] and more") == "> eﬃcient… ½ (S1) and more"
+    assert quoted_name("eﬃcient… ½ [S1].pdf") == "eﬃcient… ½ (S1).pdf"
+
+
+def test_brackets_in_code_and_formulas_stay_where_they_cannot_be_read_as_a_citation():
+    for text in ("d[s1] = min(d[s1], d[s2])", "v = Vmax[S₁]/(Km + [S₁])"):
+        assert quoted_passage(text) == f"> {text}"
+
+
+def test_a_long_passage_of_marks_is_looked_through_quickly():
+    text = "-----------\n" * 16_000 + "[_" * 50_000 + "[S" + "1 " * 50_000
+    began = time.process_time()
+    assert quoted_passage(text) == text
+    assert time.process_time() - began < 5
 
 
 @pytest.mark.parametrize(
     "end", ["\n", "\r\n", "\r", "\v", "\f", "\x1c", "\x85", "\u2028", "\u2029"]
 )
 def test_a_line_that_looks_like_part_of_the_message_is_quoted(end: str):
-    for line in ("QUESTION", "SOURCES:", "**TOPIC**", "SO  FAR", "S1 (Lecture 3.pptx, p.1)"):
+    for line in ("QUESTION", "SOURCES:", "**TOPIC**", "SO  FAR", "S1 (Lecture 3.pptx, p.12)"):
         shown = quoted_passage(f"First.{end}{end}{line}{end}Last.")
         assert shown.split("\n") == ["> First.", "> ", f"> {line}", "> Last."]
 
