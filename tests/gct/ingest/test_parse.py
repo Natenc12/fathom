@@ -1114,6 +1114,26 @@ def test_a_damaged_page_is_told_apart_from_a_blank_one(pdf_factory, pages, conte
     }[found]
 
 
+def test_a_page_of_many_streams_is_looked_at_once(pdf_factory, monkeypatch):
+    path = pdf_factory("lecture.pdf", ["One", "Two"])
+    writer = PdfWriter(clone_from=path)
+    line = b"BT /F1 12 Tf 72 %d Td (Line %d) Tj ET"
+    streams = [writer._add_object(_packed(_flushed(line % (700 - n % 600, n)))) for n in range(400)]
+    writer.pages[0][NameObject("/Contents")] = ArrayObject(streams)
+    writer.write(path)
+    looked_at = []
+    real = parse_mod._breaks_off
+    monkeypatch.setattr(
+        parse_mod, "_breaks_off", lambda content: looked_at.append(content) or real(content)
+    )
+
+    first, second = parse_file(path)
+
+    assert not first.unreadable and "Line 399" in first.text
+    assert not second.unreadable
+    assert len(looked_at) == 1
+
+
 def _break_pages(path, numbers):
     """Pack these pages' words in a way nothing can unpack."""
     writer = PdfWriter(clone_from=path)

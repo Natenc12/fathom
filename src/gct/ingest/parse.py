@@ -47,6 +47,7 @@ _TOUCHING = 12.0
 _ON_THE_ROW = 150.0
 
 _MOST_FORMS_CHECKED = 200
+_MOST_CONTENT_CHECKED = 2 * 1024 * 1024
 _TEXT_MARK = re.compile(rb"(?<![^\s\])>])(?:BT|ET)(?![^\s\[(</%])")
 _DRAWS = re.compile(rb"(/[^\s/()<>\[\]{}%]+)\s+Do\b")
 
@@ -427,41 +428,57 @@ def _breaks_off(content: bytes) -> bool:
     return last not in _OPERATORS and any(each.startswith(last) for each in _OPERATORS)
 
 
-def _is_whole(drawn: DictionaryObject, streams: list[PdfObject], seen: set[int]) -> bool:
-    from pypdf.generic import DictionaryObject, NullObject, StreamObject
+def _content(streams: list[PdfObject]) -> tuple[bytes, bytes]:
+    from pypdf.generic import NullObject, StreamObject
 
     parts: list[bytes] = []
+    open_until = 0
     for each in streams:
         stream = each.get_object()
         if isinstance(stream, NullObject):
             continue
         if not isinstance(stream, StreamObject):
-            return False
-        closed = _is_closed(stream)
+            raise ValueError("the page's content is missing")
         parts.append(stream.get_data())
-        if not closed and _breaks_off(b"\n".join(parts)):
-            return False
+        if not _is_closed(stream):
+            open_until = len(parts)
     content = b"\n".join(parts)
     marks = _TEXT_MARK.findall(content)
-    if marks and marks[-1] == b"BT" and _breaks_off(content):
-        return False
+    if marks and marks[-1] == b"BT":
+        return content, content
+    return content, b"\n".join(parts[:open_until])
+
+
+def _forms_drawn(drawn: DictionaryObject, content: bytes) -> list[StreamObject]:
+    from pypdf.generic import DictionaryObject, StreamObject
+
     resources = drawn["/Resources"] if "/Resources" in drawn else None
     if not isinstance(resources, DictionaryObject) or "/XObject" not in resources:
-        return True
+        return []
     forms = resources["/XObject"]
     if not isinstance(forms, DictionaryObject):
-        return True
-    for name in {each.decode("latin-1") for each in _DRAWS.findall(content)} & forms.keys():
-        form = forms[name]
-        if (
-            isinstance(form, StreamObject)
-            and form.get("/Subtype") == "/Form"
-            and id(form) not in seen
-            and len(seen) < _MOST_FORMS_CHECKED
-        ):
-            seen.add(id(form))
-            if not _is_whole(form, [form], seen):
-                return False
+        return []
+    names = {each.decode("latin-1") for each in _DRAWS.findall(content)}
+    found = [forms[name] for name in names & forms.keys()]
+    return [
+        each for each in found if isinstance(each, StreamObject) and each.get("/Subtype") == "/Form"
+    ]
+
+
+def _is_whole(page: DictionaryObject, streams: list[PdfObject]) -> bool:
+    waiting: list[tuple[DictionaryObject, list[PdfObject]]] = [(page, streams)]
+    seen: set[int] = set()
+    left = _MOST_CONTENT_CHECKED
+    while waiting:
+        drawn, parts = waiting.pop()
+        content, doubtful = _content(parts)
+        left -= len(doubtful)
+        if doubtful and left >= 0 and _breaks_off(doubtful):
+            return False
+        for form in _forms_drawn(drawn, content):
+            if id(form) not in seen and len(seen) < _MOST_FORMS_CHECKED:
+                seen.add(id(form))
+                waiting.append((form, [form]))
     return True
 
 
@@ -474,7 +491,7 @@ def _is_damaged(page: PageObject) -> bool:
         contents = page.raw_get("/Contents")
         listed = contents.get_object()
         streams = list(listed) if isinstance(listed, ArrayObject) else [contents]
-        return not _is_whole(page, streams, set())
+        return not _is_whole(page, streams)
     except MemoryError:
         raise
     except Exception:
