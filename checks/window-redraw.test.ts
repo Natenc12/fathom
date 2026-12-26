@@ -285,6 +285,42 @@ test("Guide me kept: a guided chat opens on its step, not at the place it was le
 	}),
 );
 
+test("Guide me kept: a guided chat with no step to show opens on the guide's card: a first step still being written, and one refused or not checked while Home was open", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const home = async (): Promise<void> => {
+			await page.click(byText(".nav-row", "Home"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		};
+		const comesBack = async (shows: string): Promise<void> => {
+			await page.click(byText(".class-toggle", "Hydrology"));
+			await page.waitFor(`${q(".guide-card")}?.textContent.includes(${JSON.stringify(shows)}) && ${sidebarsRest}`);
+			await page.wait(50);
+			assert.equal(await page.evaluate<boolean>(inChat(q(".guide-card"))), true, shows);
+		};
+		const endings = {
+			"so there is nothing to guide you through": `{ shown: "refusal", gaps: ["volcanoes"] }`,
+			"This step could not be checked": `{ shown: "unchecked", reasons: ["No page says so."] }`,
+		};
+		await openChat(page, 12);
+		for (const [shows, view] of Object.entries(endings)) {
+			await page.evaluate(guideReplies(view));
+			await holdReplies(page);
+			await page.evaluate(`${guideMeThrough}.click()`);
+			await page.waitFor(q(".guide-card .waiting"));
+			assert.equal(await scrollChatTo(page, 100), 100);
+			await home();
+			await comesBack("Stop guiding");
+			assert.equal(await scrollChatTo(page, 100), 100);
+			await home();
+			await releaseReply(page);
+			await page.waitFor("__harness.calls.findLast((each) => each.call === 'keepQuestion').args[0] === null");
+			await comesBack(shows);
+			await page.click(byText(".guide-card button", "Stop guiding"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		}
+	}),
+);
+
 test("Guide me kept: a step that arrives while Files is open leaves the class's other chat, the open one, at the place it was left", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
 		await page.evaluate(guideReplies(hintStep));
@@ -1123,6 +1159,57 @@ test("Stop checking puts the cursor back in the answer with its words", { skip }
 		assert.equal(await page.evaluate(`${answerBox}.value`), "my answer and more");
 	}),
 );
+
+test("a Stop that is refused comes back with a word, for an answer, a check and adding files, and the cursor is never lost", { skip }, async (t: TestContext) => {
+	const refuses = "for (const each of ['stopAsk', 'stopCheck', 'stopImport']) tutor[each] = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); });";
+	const refusedStop = async (page: WindowPage, stop: string, cursor: string): Promise<void> => {
+		await page.evaluate(refuses);
+		await page.waitFor(stop);
+		for (const time of ["first", "second"]) {
+			await page.evaluate(`${stop}.focus()`);
+			await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+			await page.waitFor(`${stop.replace(/"Stop checking"/, '"Stopping"')}?.disabled === true`);
+			assert.equal(await page.evaluate(cursorOn(cursor)), true, `the cursor while the ${time} stop is on its way`);
+			await page.evaluate("__refuse()");
+			await page.waitFor(`${stop}?.disabled === false`);
+			assert.equal(await page.evaluate(cursorOn(cursor)), true, `the cursor once the ${time} stop is refused`);
+			assert.match(await page.evaluate<string>(`${q(".toast-text")}.textContent`), /^Fathom could not stop /);
+		}
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate("document.activeElement !== document.body"), true);
+	};
+	await t.test("an answer", (each) =>
+		withWindow(each, "set=small&askDelay=60000", async (page) => {
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is base flow?");
+			await page.key("Enter", "Enter", 13);
+			await refusedStop(page, q(".composer .stop-answer"), questionBox);
+		}),
+	);
+	for (const [name, start] of [["a typed answer's check", "Check"], ["the check of an answer that is not known", "I don"]] as const) {
+		await t.test(name, (each) =>
+			withWindow(each, "set=small", async (page) => {
+				await openQuestion(page);
+				await page.evaluate("tutor.checkReview = () => new Promise(() => undefined)");
+				if (start !== "Check") {
+					await page.evaluate(`${answerBox}.select()`);
+					await page.key("Backspace", "Backspace", 8);
+				}
+				await page.click(byText(".q-card button", start));
+				await refusedStop(page, byText(".q-card .quiet-button", "Stop checking"), answerBox);
+			}),
+		);
+	}
+	await t.test("adding files", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await startImport(page);
+			await refusedStop(page, stopAdding, q(".files-title h2"));
+			await stopImport(page);
+		}),
+	);
+});
 
 test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or on the renamed row if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
