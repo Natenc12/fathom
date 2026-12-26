@@ -7229,6 +7229,22 @@ test("quit while Claude answered: an edited question that is moved with its chat
 	}
 });
 
+test("quit while Claude answered: an edited question goes back with its words when the move of its chat is undone, from that class or from elsewhere", () => {
+	const edited = run(broughtBack({ ...leftByQuit, conversation: 1 }).workspace, { kind: "draft", question: "What is base flow in winter?" }).workspace;
+	const moved = run(edited, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } }).workspace;
+	const elsewhere: [string, Message[]][] = [["there", []], ["Home", [{ kind: "home" }]], ["the class it came from", [{ kind: "pick", className: given.hydrology }]]];
+	for (const [from, going] of elsewhere) {
+		const leaving = run(moved, ...going).workspace;
+		const undone = run(leaving, { kind: "undo", id: moved.toast?.id ?? 0 }, { kind: "moved", from: given.cellBiology, number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 8 } }).workspace;
+		const question = unanswered(undone);
+		assert.ok(question);
+		assert.deepEqual([question.className, question.conversation], [given.hydrology, 8], from);
+		const back = broughtBack(question, { ...loaded, drafts: undone.drafts }).workspace;
+		assert.equal(inBox(back), "What is base flow in winter?", from);
+		assert.deepEqual(back.failedAsks, [], from);
+	}
+});
+
 test("unsent words that cannot be saved: the notice asks to send or copy them only while there are some, in any class", () => {
 	const told = (drafts: Workspace["drafts"]): string | undefined => run({ ...inHydrology, drafts }, { kind: "questionProblem", action: "draft" }).workspace.toast?.text;
 	assert.equal(told({ [given.cellBiology]: "Why?" }), "Fathom couldn’t save the words you have not sent for next time. Send them or copy them before you close Fathom.");
