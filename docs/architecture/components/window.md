@@ -72,8 +72,8 @@ it needs and draws what comes back.
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
   example: pure white on the off-white page, or the card colour in dark, with an outline and a soft
   shadow of its own. Both deepen under the pointer, and the outline stays as strong while you type.
-  In Guide me you can type your try in it too. If that step fails, the try is back in the box, unless
-  something new was typed there. The separate fields for your own answers, in Guide
+  In Guide me you can type your try in it too. If that step fails, the try is back in the box, or in
+  the card's own field when the box holds new words or another class is open. The separate fields for your own answers, in Guide
   me, a worked example and Review, are not this box. The names of the picked files scroll inside the
   box after three and a half rows, so in the smallest window the typing line and Send stay on screen
   and the top bar stays free however many are picked. On a new chat there, a question under two names

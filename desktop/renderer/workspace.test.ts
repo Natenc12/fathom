@@ -2826,6 +2826,22 @@ test("Guide me: a try typed in the message box is back in that box when the step
 	assert.equal(run(failed, clicked(choiceAt(failed, 0)), { kind: "draft", question: "" }, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace.draft, "", "a choice clicked after a typed try");
 });
 
+test("Guide me: a try typed in the message box that cannot go back there, because another class is open or new words are typed, is in the card's own field", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const typed = ask(shown, "Water from underground").workspace;
+	const onCard = (now: Workspace): string => texts(only(nodes(guideCard(now), (each) => each.tag === "textarea")));
+	const unchecked: Message = { kind: "guided", view: { shown: "unchecked", className: given.hydrology, notice: null, reasons: [] } };
+	for (const failure of [{ kind: "guided", view: { shown: "problem", message: "Claude is busy." } }, unchecked] satisfies Message[]) {
+		const back = run(typed, { kind: "pick", className: given.cellBiology }, failure, { kind: "pick", className: given.hydrology }).workspace;
+		assert.deepEqual([back.draft, onCard(back)], ["", "Water from underground"]);
+		const both = run(typed, { kind: "draft", question: "Or rain" }, failure).workspace;
+		assert.deepEqual([both.draft, onCard(both)], ["Or rain", "Water from underground"]);
+		assert.equal(run(typed, failure).workspace.guides[given.hydrology]?.typed, "");
+	}
+	const written = run(shown, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "It seeps up" }).workspace;
+	assert.equal(onCard(run(ask(written, "Or rain").workspace, { kind: "draft", question: "Snow" }, unchecked).workspace), "It seeps up");
+});
+
 test("Guide me: when the next step could not be checked, the card says so and keeps the step the student was on, where they can try again, ask for a hint or have it explained", () => {
 	const unchecked: Message = { kind: "guided", view: { shown: "unchecked", className: given.hydrology, notice: null, reasons: ["the hint carries no citation label"] } };
 	const words = "The next step could not be checked against your pages, so it is not shown. You can try this one again.";

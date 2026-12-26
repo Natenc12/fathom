@@ -643,6 +643,14 @@ function sentFromBox({ step, fromAnswer, question, pending }: Guided): string {
 	return pending?.inBox === true ? (pending.said ?? "") : "";
 }
 
+function afterFailure(now: Workspace, className: string, current: Guided, failed: string): Workspace {
+	const sent = sentFromBox(current);
+	const draft = backInBox(now, className, sent);
+	const onCard = current.step !== undefined && sent !== "" && draft !== sent && current.typed === "";
+	const guide: Guided = { ...current, pending: undefined, failed, ...(onCard ? { typed: sent, how: "write" } : {}) };
+	return { ...now, asking: undefined, guides: { ...now.guides, [className]: guide }, draft };
+}
+
 function guided(now: Workspace, view: GuideView): Step {
 	const { asking } = now;
 	if (asking?.guide !== true) {
@@ -654,13 +662,12 @@ function guided(now: Workspace, view: GuideView): Step {
 		return { workspace: { ...now, asking: undefined } };
 	}
 	if (view.shown === "problem" || view.shown === "stopped") {
-		const guides = { ...now.guides, [className]: { ...current, pending: undefined, failed: view.message } };
-		return { workspace: { ...now, asking: undefined, guides, trouble: view.shown === "stopped" ? view.message : now.trouble, draft: backInBox(now, className, sentFromBox(current)) } };
+		return { workspace: { ...afterFailure(now, className, current, view.message), trouble: view.shown === "stopped" ? view.message : now.trouble } };
 	}
 	const note = view.notice === null ? undefined : { className, text: view.notice };
 	if (view.shown === "unchecked" && current.step !== undefined) {
-		const kept: Guided = { ...current, ...(triedOnce(current) ? { triedUnchecked: true } : {}), pending: undefined, failed: nextStepUnchecked };
-		return { workspace: { ...now, asking: undefined, note, guides: { ...now.guides, [className]: kept }, draft: backInBox(now, className, sentFromBox(current)) } };
+		const kept: Guided = triedOnce(current) ? { ...current, triedUnchecked: true } : current;
+		return { workspace: { ...afterFailure(now, className, kept, nextStepUnchecked), note } };
 	}
 	const shown = current.step !== undefined && current.pending !== undefined ? [...current.shown, { step: current.step, said: current.pending.said }] : current.shown;
 	const question = view.understoodAs ?? current.question;
