@@ -769,7 +769,7 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 		case "rename-start":
 			return now.renaming === before.renaming ? () => rowOrOpener(message.target) : undefined;
 		case "move-chat":
-			return () => rowOrOpener({ kind: "chat", className: message.className, conversation: message.conversation });
+			return () => [...root.querySelectorAll('[name="rename"]'), ...rowOrOpener({ kind: "chat", className: message.className, conversation: message.conversation })];
 		case "undo": {
 			const pressed = noticesOf(before).find((each) => each.id === (message.id ?? before.toast?.id));
 			const restored = before.pending.find((held) => held.id === pressed?.id)?.target;
@@ -805,7 +805,7 @@ function neighbours(places: PageElement[], from: PageElement | null): PageElemen
 
 function rest(place: PageElement): void {
 	const spot = place.querySelector(".class-row") ?? place;
-	if (!["button", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
+	if (!["button", "input", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
 		spot.setAttribute("tabindex", "-1");
 	}
 	spot.focus({ preventScroll: true });
@@ -935,8 +935,10 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "rename-start": {
 			const field = root.querySelector('[name="rename"]');
 			field?.focus({ preventScroll: true });
-			const name = field?.value ?? "";
-			field?.setSelectionRange?.(0, message.target.kind === "file" ? withoutEnding(name).length : name.length, "none");
+			if (now.renaming?.target === message.target) {
+				const name = field?.value ?? "";
+				field?.setSelectionRange?.(0, message.target.kind === "file" ? withoutEnding(name).length : name.length, "none");
+			}
 			return;
 		}
 		case "command": {

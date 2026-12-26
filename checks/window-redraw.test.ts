@@ -2318,6 +2318,32 @@ test("the cursor goes back to what was to be renamed or moved when its class is 
 	});
 });
 
+test("a Rename or Move that is refused while another name is being typed puts the cursor back in that name, where the next key adds to it", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&askDelay=60000", async (page) => {
+		const field = q("input[name=rename]");
+		await openHydrology(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("What is an aquifer?");
+		await enter(page);
+		await page.waitFor(q(".stop-answer"));
+		await chooseByKey(page, q("[aria-label='More for Cell Biology']"), "Rename");
+		await page.waitFor(cursorOn(field));
+		await page.type("Cel");
+		await chooseByKey(page, chatMore, "Rename");
+		await page.waitFor("document.querySelector('.popup') === null");
+		assert.equal(await page.evaluate(cursorOn(field)), true, "after Rename");
+		await page.type("ls");
+		assert.deepEqual(await page.evaluate(`[${field}.value, ${cursorOn(field)}]`), ["Cells", true], "after Rename");
+		await chooseByKey(page, chatMore, "Move to another class");
+		await page.waitFor("document.activeElement.matches('.popup .menu-item:not([disabled])') && document.querySelector('.popup .menu-title') !== null");
+		await enter(page);
+		await page.waitFor("document.querySelector('.popup') === null");
+		assert.equal(await page.evaluate(cursorOn(field)), true, "after Move");
+		await page.type(" 1");
+		assert.deepEqual(await page.evaluate(`[${field}.value, ${cursorOn(field)}, ${field}.tabIndex]`), ["Cells 1", true, 0], "after Move");
+	}),
+);
+
 test("a name being typed for a chat keeps its field, its words and the cursor when the rename of another class is saved", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);

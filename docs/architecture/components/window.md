@@ -411,7 +411,8 @@ it needs and draws what comes back.
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
   When Rename or Move from a menu has to wait, it goes back to the row, or to the chat's title in the top bar
-  if the menu was opened there and the class list is hidden.
+  if the menu was opened there and the class list is hidden. If another name is being typed, it goes back to that
+  name, with nothing selected anew.
   Files, Map or Review opened by a shortcut or from Search, and Files once files were chosen, do the same;
   in a review that is going on it goes to the answer box.
   It moves only when it would be lost, and no outline shows after a click.
