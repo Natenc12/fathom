@@ -1463,7 +1463,9 @@ test("the page's class calls tell the kept questions of a rename and a delete on
 	helper.answer(1, true, {});
 	helper.answer(2, false, null, "No.");
 	helper.answer(3, false, null, "No.");
-	await Promise.all(calls);
+	for (const call of calls) {
+		await call;
+	}
 	assert.deepEqual(gone, [["Hydrology", "Rivers"], ["Rivers"]]);
 });
 
