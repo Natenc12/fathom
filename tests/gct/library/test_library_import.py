@@ -506,6 +506,37 @@ def test_only_pages_whose_words_are_in_a_picture_are_counted_as_unsearchable(
     assert library.list_documents(biology) == [result.document]
 
 
+@pytest.mark.parametrize(
+    ("line", "place", "refused"),
+    [
+        pytest.param(None, WHOLE_PAGE, True, id="a scan"),
+        pytest.param(FOOTER, WHOLE_PAGE, True, id="a scan with the name of the scanner's app"),
+        pytest.param("Name", WHOLE_PAGE, False, id="a page with a printed word"),
+        pytest.param(None, FIGURE, False, id="a small picture"),
+    ],
+)
+def test_what_was_typed_into_a_box_does_not_make_a_scan_readable(
+    library, biology, files, line, place, refused
+):
+    path = files / "Scan.pdf"
+    pdf = canvas.Canvas(str(path), pagesize=(612, 792))
+    scan = ImageReader(Image.new("RGB", (200, 260), (235, 230, 220)))
+    for at in range(4):
+        x, y, width, height = place
+        pdf.drawImage(scan, x, y, width=width, height=height)
+        if line is not None:
+            pdf.drawString(72, 40, line)
+        pdf.acroForm.textfield(name=f"{at}", x=72, y=700, width=90, value="Ada")
+        pdf.showPage()
+    pdf.save()
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Refused) == refused
+    if isinstance(result, Refused):
+        assert result.reason is RefusalReason.EMPTY
+
+
 def test_a_scan_added_before_its_printed_line_was_told_apart_stays_in_the_class(
     library, biology, files, monkeypatch
 ):

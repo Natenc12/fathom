@@ -13,7 +13,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
-from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read, is_slide_deck
+from gct.ingest.parse import (
+    FileSnapshot,
+    FormUnit,
+    ParsedUnit,
+    ParseError,
+    Read,
+    is_slide_deck,
+)
 from gct.library import pictures
 from gct.library.store import (
     Document,
@@ -253,6 +260,10 @@ def _roman(number: int) -> str:
     return written + ("", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix")[number]
 
 
+def _printed(unit: ParsedUnit) -> str:
+    return unit.printed if isinstance(unit, FormUnit) else unit.text
+
+
 def _pages_with_only_printed_lines(
     filename: str, units: list[ParsedUnit]
 ) -> tuple[set[int], set[int]]:
@@ -261,7 +272,7 @@ def _pages_with_only_printed_lines(
     lines: dict[int, set[str]] = {}
     for unit in units:
         page = unit.page_or_slide
-        each_line = {" ".join(line.split()) for line in unit.text.splitlines()} - {""}
+        each_line = {" ".join(line.split()) for line in _printed(unit).splitlines()} - {""}
         lines[page] = {line for line in each_line if not _is_stamp(line, page)}
     repeats = Counter(line for each in lines.values() for line in each)
     enough = max(FEWEST_REPEATS, len(units) * NEARLY_EVERY_PAGE)

@@ -54,6 +54,12 @@ pictures of pages and slides for the window.
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
+- **What was typed into a PDF form is part of the page.** Text boxes and chosen options are drawn in the
+  page's picture. Their words are read after the question they stand beside or below, each on a line of
+  its own. On a turned page, on one with over 500 filled boxes, or when the page's words cannot be
+  placed, they come after its text. A cited answer is marked by its whole box, unless the page has over
+  2,000. Ticks are drawn and add no words. Passwords and hidden boxes add no words either. Typed words
+  do not make a scan readable: whether a page is a scan is decided by its printed words alone.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a
   temporary failure is refused with a message to try again; nothing retries it automatically.
