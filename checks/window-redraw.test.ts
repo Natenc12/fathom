@@ -24,7 +24,9 @@ import {
 	pressEsc,
 	q,
 	questionBox,
+	recordLiveRegions,
 	releaseReply,
+	saidSince,
 	scrollChatTo,
 	scrollOf,
 	settledUnderPointer,
@@ -644,21 +646,33 @@ test("a window made larger again while waiting, or zoomed out, does not count as
 	});
 });
 
-test("a notice with Undo stands below the button that goes to the answer, and covers none of it, also in the smallest window", { skip }, async (t: TestContext) => {
+test("a notice with Undo, of one line or two, stands below the button that goes to the answer, and covers none of it, also in the smallest window", { skip }, async (t: TestContext) => {
+	const longName = "Regional hydrology and the management of shared rivers";
 	for (const size of [undefined, smallest]) {
 		await withWindow(t, "set=small&replies=12", async (page) => {
+			await openHydrology(page);
+			await page.click(q(".section-head [aria-label='New class']"));
+			await page.waitFor(q(".make input"));
+			await page.type(longName);
+			await enter(page);
+			await page.waitFor(byText(".class-toggle", longName));
 			await openChat(page, 12);
 			await holdReplies(page);
 			await sendQuestion(page);
 			await scrollChatTo(page, 300);
 			await releaseReply(page);
 			await page.waitFor(answeredWhole);
-			for (const [index, name] of ["Cell Biology", "Medieval Trade"].entries()) {
+			const heights: number[] = [];
+			for (const [index, name] of [longName, "Cell Biology"].entries()) {
 				await chooseByKey(page, q(`[aria-label='More for ${name}']`), "Delete");
 				await page.waitFor(`document.querySelectorAll(".toast-undo").length === ${String(index + 1)} && ${q(".toasts")}.getAnimations({ subtree: true }).every((each) => each.playState === "finished")`);
-				const [below, bottom] = await page.evaluate<[number, number]>(`[Math.min(...[...document.querySelectorAll(".toast")].map((each) => each.getBoundingClientRect().top)), ${toAnswer}.getBoundingClientRect().bottom]`);
-				assert.ok(bottom <= below, `${name}: ${String(bottom)} is above ${String(below)}`);
+				const seen = await page.evaluate<{ top: number; height: number }[]>(`[...document.querySelectorAll(".toast")].flatMap((each) => { const { left, top, width, height } = each.getBoundingClientRect(); return each.contains(document.elementFromPoint(left + width / 2, top + height / 2)) ? [{ top, height }] : []; })`);
+				const bottom = await page.evaluate<number>(`${toAnswer}.getBoundingClientRect().bottom`);
+				assert.ok(seen.length > 0 && seen.every(({ top }) => bottom <= top), `${name}: ${String(bottom)} is above ${JSON.stringify(seen)}`);
+				heights.push(seen[0]?.height ?? 0);
 			}
+			const [two = 0, one = 0] = heights;
+			assert.ok(size === undefined || two > one, `the long name takes two lines: ${JSON.stringify(heights)}`);
 		}, size);
 	}
 });
@@ -3988,17 +4002,6 @@ test("sign-in to Claude: signing in outside Fathom with the cursor on Sign in to
 	}
 });
 
-const recordLiveRegions = `(() => {
-	const live = '[role=status], [role=alert], [aria-live]';
-	window.__said = [];
-	new MutationObserver((changes) => {
-		const added = changes.flatMap((change) => [...change.addedNodes]).filter((node) => node instanceof Element);
-		const touched = changes.map(({ target }) => (target instanceof Element ? target : target.parentElement)?.closest(live) ?? null);
-		const regions = new Set([...touched, ...added.flatMap((element) => [element.closest(live), ...element.querySelectorAll(live)])]);
-		for (const region of regions) if (region !== null && region.isConnected && region.textContent.trim() !== "") window.__said.push(region.textContent.trim());
-	}).observe(document.body, { subtree: true, childList: true, characterData: true });
-})()`;
-const saidSince = (page: WindowPage): Promise<string[]> => page.evaluate<string[]>("window.__said.splice(0)");
 const focusedInTree = async (page: WindowPage): Promise<{ role: unknown; name: unknown; description: unknown } | undefined> => {
 	interface Value {
 		value: unknown;
