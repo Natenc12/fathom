@@ -77,7 +77,10 @@ def rank(passages: Sequence[ClassPassage], question: str) -> list[tuple[int, flo
             [(number, passage.search_text) for number, passage in enumerate(passages)],
         )
         index.executemany("INSERT INTO asked (rowid, word) VALUES (?, ?)", list(enumerate(words)))
-        lengths = dict(index.execute("SELECT doc, count(*) FROM class_tokens GROUP BY doc"))
+        lengths = {
+            number: _varint(size)
+            for number, size in index.execute("SELECT id, sz FROM class_index_docsize")
+        }
         terms: list[list[str]] = [[] for _ in words]
         for word, term in index.execute("SELECT doc, term FROM asked_tokens ORDER BY doc, offset"):
             terms[word].append(term)
@@ -103,6 +106,13 @@ def rank(passages: Sequence[ClassPassage], question: str) -> list[tuple[int, flo
         (number, scores[number])
         for number in sorted(scores, key=lambda number: (-scores[number], number))
     ]
+
+
+def _varint(data: bytes) -> int:
+    value = 0
+    for byte in data:
+        value = value << 7 | byte & 0x7F
+    return value
 
 
 def _occurrences(index: sqlite3.Connection, terms: Sequence[str]) -> dict[int, int]:
