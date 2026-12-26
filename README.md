@@ -92,7 +92,7 @@ uv run ruff format --check .
 uv run mypy
 uv run python tools/type_escapes.py --base "$(git merge-base origin/main HEAD)"
 uv run python tools/drive.py      # the whole tutor on the stand-in model and a throwaway library
-uv run pytest -m "not live"       # `live` tests call Claude on your login; run them only by hand
+uv run pytest -m "not live" -n auto  # `live` tests call Claude on your login; run them only by hand
 npm ci && npm run check           # the desktop code: tsc, eslint and the node tests in checks/
 ```
 
