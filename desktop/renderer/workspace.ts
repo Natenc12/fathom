@@ -89,7 +89,10 @@ export interface Viewing {
 	className: string;
 	id: string;
 	file: string;
+	unit: Unit;
 	page: number;
+	pageCount: number;
+	asked: number;
 	view: PageView | undefined;
 }
 
@@ -181,6 +184,7 @@ export type Message =
 	| { kind: "gaps"; reply: number }
 	| { kind: "back" }
 	| { kind: "stepPage"; by: 1 | -1 }
+	| { kind: "goToPage"; page: number }
 	| { kind: "drew"; className: string; passageId: string; page: number; view: PictureView }
 	| { kind: "copyQuote" }
 	| { kind: "preview" }
@@ -257,7 +261,7 @@ export type Message =
 	| { kind: "closing" }
 	| { kind: "move-chat"; className: string; conversation: number; to: string }
 	| { kind: "moved"; from: string; number: number; undoing: boolean; view: MovedView }
-	| { kind: "open-file"; id: string; page: number; className?: string }
+	| { kind: "open-file"; id: string; page?: number; className?: string }
 	| { kind: "close-file" }
 	| { kind: "paged"; ticket: number; view: PageView }
 	| { kind: "drop-over"; over: boolean }
@@ -401,7 +405,7 @@ export interface Workspace {
 	batch: number;
 	importing: { className: string; batch: number; files?: number; steps: ImportStep[]; result: ImportView | undefined; listing?: boolean } | undefined;
 	addedFrom: { batch: number; reply: number; question: string; files: number | undefined } | undefined;
-	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; opened: number | undefined }) | undefined;
+	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: readonly number[]; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
 	namesSent: string[];
@@ -420,6 +424,7 @@ export interface Workspace {
 	changing: readonly Change[];
 	toast: Toast | undefined;
 	viewing: Viewing | undefined;
+	lastPages: Readonly<Record<string, number>>;
 	dropping: boolean;
 	stopping: boolean;
 }
@@ -485,6 +490,7 @@ export const opening: Workspace = {
 	changing: [],
 	toast: undefined,
 	viewing: undefined,
+	lastPages: {},
 	dropping: false,
 	stopping: false,
 	addedFrom: undefined,
@@ -969,10 +975,10 @@ function loadConversation(now: Workspace, className: string, conversation: numbe
 	};
 }
 
-function readFilePage(now: Workspace, { className, id, file, page }: Omit<Viewing, "ticket" | "view">): Step {
+function readFilePage(now: Workspace, { className, id, file, unit, page, pageCount }: Omit<Viewing, "ticket" | "asked" | "view">): Step {
 	const ticket = now.ticket + 1;
 	return {
-		workspace: { ...now, ticket, viewing: { ticket, className, id, file, page, view: undefined } },
+		workspace: { ...now, ticket, viewing: { ticket, className, id, file, unit, page, pageCount, asked: page, view: undefined }, lastPages: { ...now.lastPages, [id]: page } },
 		requests: [{ call: "readPage", className, fileId: id, page, ticket }],
 	};
 }
@@ -1675,7 +1681,7 @@ function readsAfterRename(step: Step, from: string, to: string): Step {
 		step = joined(step, readFilePage(step.workspace, viewing));
 	}
 	if (reading?.className === to) {
-		return { workspace: step.workspace, requests: [...(step.requests ?? []), ...lookupFor(reading), ...drawingFor(reading)] };
+		return joined({ ...step, requests: [...(step.requests ?? []), ...lookupFor(reading)] }, drawing(step.workspace, { ...reading, drawing: [] }));
 	}
 	return step;
 }
@@ -2094,7 +2100,7 @@ function reader(before: Workspace, className: string, reply: number, citation: C
 	const now = sidebarRenameClosed(before);
 	const kept = now.peeks[peekKey(className, citation.passageId)];
 	const source = reply === -1 && kept?.picture === null ? undefined : kept;
-	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, opened: undefined };
+	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, drawing: [], opened: undefined };
 	return {
 		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
 		requests: lookupFor(reading),
@@ -2107,12 +2113,34 @@ function lookupFor({ className, citation, source }: NonNullable<Workspace["readi
 		: [];
 }
 
-function drawingFor(reading: NonNullable<Workspace["reading"]>): Request[] {
+function drawing(now: Workspace, reading: NonNullable<Workspace["reading"]>): Step {
 	const { className, citation, page, source, drawn } = reading;
-	if (source?.shown !== "source" || page === source.pageOrSlide || drawn[page] !== undefined) {
-		return [];
+	if (source?.shown !== "source" || page === source.pageOrSlide || drawn[page] !== undefined || reading.drawing.includes(page)) {
+		return { workspace: { ...now, reading } };
 	}
-	return [{ call: "drawPage", className, passageId: citation.passageId, page }];
+	return { workspace: { ...now, reading: { ...reading, drawing: [...reading.drawing, page] } }, requests: [{ call: "drawPage", className, passageId: citation.passageId, page }] };
+}
+
+function turnedTo(now: Workspace, wanted: (from: number) => number): Step {
+	const { reading, viewing } = now;
+	const beside = openBeside(now);
+	if (beside === "file" && viewing !== undefined) {
+		const page = pageWithin(wanted(viewing.page), viewing.pageCount);
+		if (page === viewing.page) {
+			return { workspace: { ...now } };
+		}
+		const turned = { ...viewing, page };
+		return viewing.view === undefined ? { workspace: { ...now, viewing: turned, lastPages: { ...now.lastPages, [viewing.id]: page } } } : readFilePage(now, turned);
+	}
+	if (beside === "source" && reading?.source?.shown === "source") {
+		const page = pageWithin(wanted(reading.page), reading.source.pageCount);
+		return page === reading.page ? { workspace: { ...now } } : drawing(now, { ...reading, page, opened: undefined });
+	}
+	return { workspace: now };
+}
+
+function pageWithin(page: number, pageCount: number): number {
+	return Math.max(1, Math.min(page, pageCount));
 }
 
 function missingAgain(now: Workspace): Step {
@@ -2497,29 +2525,23 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "chooserFailed":
 			return besideUndo({ ...now, importing: undefined }, "Fathom couldn’t open the file picker. Try again, or drag your files into the window.");
-		case "stepPage": {
-			const { reading } = now;
-			if (reading?.source?.shown !== "source") {
-				return { workspace: now };
-			}
-			const page = Math.min(Math.max(reading.page + message.by, 1), reading.source.pageCount);
-			if (page === reading.page) {
-				return { workspace: now };
-			}
-			const next = { ...reading, page, opened: undefined };
-			return { workspace: { ...now, reading: next }, requests: drawingFor(next) };
-		}
+		case "stepPage":
+			return turnedTo(now, (page) => page + message.by);
+		case "goToPage":
+			return turnedTo(now, () => message.page);
 		case "drew": {
 			const { reading } = now;
 			const { view } = message;
-			if (view.shown === "stopped") {
-				return { workspace: { ...now, trouble: view.message } };
-			}
+			const told = view.shown === "stopped" ? { ...now, trouble: view.message } : now;
 			if (reading?.source?.shown !== "source" || reading.className !== message.className || reading.citation.passageId !== message.passageId) {
-				return { workspace: now };
+				return { workspace: told };
+			}
+			const drawing = reading.drawing.filter((page) => page !== message.page);
+			if (view.shown === "stopped") {
+				return { workspace: { ...told, reading: { ...reading, drawing } } };
 			}
 			const drawn = { ...reading.drawn, [message.page]: view.shown === "picture" ? view.picture : view.message };
-			return { workspace: { ...now, reading: { ...reading, drawn } } };
+			return { workspace: { ...now, reading: { ...reading, drawn, drawing } } };
 		}
 		case "copyQuote": {
 			const { reading } = now;
@@ -2974,14 +2996,17 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (now.tab !== "files") {
 				return apply(apply(now, { kind: "tab", tab: "files" }).workspace, message);
 			}
-			const page = Math.max(1, Math.min(message.page, file.pageCount));
-			return readFilePage({ ...sidebarRenameClosed(now), menu: undefined, making: false }, { className: chosen, id: file.id, file: file.filename, page });
+			const page = pageWithin(message.page ?? now.lastPages[file.id] ?? 1, file.pageCount);
+			return readFilePage({ ...sidebarRenameClosed(now), menu: undefined, making: false }, { className: chosen, id: file.id, file: file.filename, unit: file.unit, page, pageCount: file.pageCount });
 		}
 		case "close-file":
 			return now.viewing === undefined ? { workspace: now } : { workspace: { ...now, viewing: undefined } };
 		case "paged": {
 			const { viewing } = now;
 			const { ticket, view } = message;
+			if (viewing?.ticket === ticket && viewing.asked !== viewing.page) {
+				return readFilePage(now, viewing);
+			}
 			if (viewing?.ticket !== ticket || (view.shown === "page" && (viewing.id !== view.id || viewing.page !== view.pageOrSlide))) {
 				return { workspace: now };
 			}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, ReviewCard, SavedReply, ShownFile } from "./contract.ts";
+import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, ReviewCard, SavedReply, ShownFile, SourcePicture } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -1485,6 +1485,28 @@ test("source reader (AS-14): a page that cannot be drawn says so in the picture'
 
 	const closed = run(reading.workspace, { kind: "stepPage", by: 1 }, { kind: "back" }, drawnPage(4));
 	assert.equal(closed.workspace.reading, undefined);
+});
+
+test("source reader: a page on its way holds up no other page and is not asked for twice, and its late picture is kept without changing the page on show", () => {
+	const waiting = run(readingPictured().workspace, { kind: "stepPage", by: 1 }, { kind: "stepPage", by: 1 });
+	assert.deepEqual(waiting.requests.map((each) => (each.call === "drawPage" ? each.page : undefined)), [4, 5]);
+	const back = run(waiting.workspace, drawnPage(5), { kind: "stepPage", by: -1 }, { kind: "stepPage", by: 1 });
+	assert.deepEqual(back.requests, []);
+	const src = (now: Workspace): string | undefined => only(nodes(only(withClass(view(now), "page-picture")), (each) => each.tag === "img")).attrs["src"];
+	assert.equal(src(back.workspace), "data:image/webp;base64,PAGE5");
+	const late = run(back.workspace, drawnPage(4));
+	assert.equal(src(late.workspace), "data:image/webp;base64,PAGE5");
+	const kept = run(late.workspace, { kind: "stepPage", by: -1 });
+	assert.deepEqual(kept.requests, []);
+	assert.equal(src(kept.workspace), "data:image/webp;base64,PAGE4");
+});
+
+test("source reader: after a drawing that stopped, turning to another page asks for that page", () => {
+	const stopped = run(readingPictured().workspace, { kind: "stepPage", by: 1 }, { kind: "drew", className: given.hydrology, passageId: "p-7f3a91", page: 4, view: { shown: "stopped", message: "Stopped." } }).workspace;
+	assert.equal(stopped.trouble, "Stopped.");
+	const next = run(stopped, { kind: "stepPage", by: 1 });
+	assert.deepEqual(next.requests, [{ call: "drawPage", className: given.hydrology, passageId: "p-7f3a91", page: 5 }]);
+	assert.deepEqual(run(next.workspace, { kind: "stepPage", by: -1 }).requests, [{ call: "drawPage", className: given.hydrology, passageId: "p-7f3a91", page: 4 }]);
 });
 
 test("source reader: a late picture or Preview reply for another file of the same name is not shown under the source now open", () => {
@@ -4537,7 +4559,7 @@ test("file reader: an old failure cannot replace the next page, another file or 
 		for (const shown of ["problem", "stopped"] as const) {
 			const failure = { kind: "paged", ticket: lastTicket(reading.requests), view: { shown, message: "Could not read this page." } } as const;
 			const pending = run(next.workspace, failure).workspace;
-			assert.match(texts(labelled(view(pending), "File")), /Opening page/);
+			assert.match(texts(labelled(view(pending), "File")), /Opening (page|slide) /);
 			const failed = run(pending, { ...failure, ticket: lastTicket(next.requests) }).workspace;
 			assert.match(texts(labelled(view(failed), "File")), /Could not read this page\./);
 		}
@@ -4556,6 +4578,81 @@ test("file reader: only the requested file and page can load, and a late failure
 	assert.equal(run(next.workspace, { ...reply, ticket: lastTicket(first.requests) }).workspace.viewing?.view, undefined);
 	const read = run(next.workspace, reply, { kind: "paged", ticket: lastTicket(first.requests), view: { shown: "stopped", message: "Stopped reading." } });
 	assert.match(texts(labelled(view(read.workspace), "File")), /Page 2 of 12.*Rain falls on the watershed\./);
+});
+
+const filePage = (pageOrSlide: number, picture?: SourcePicture): Extract<Message, { kind: "paged" }>["view"] => ({ shown: "page", className: given.hydrology, id: "d-1c0a", file: "watershed-notes.pdf", unit: "page", pageOrSlide, pageCount: 12, text: `Words of page ${String(pageOrSlide)}.`, ...(picture === undefined ? {} : { picture }) });
+
+const readFile = (now: Workspace, page?: number): Workspace => {
+	const asked = run(now, { kind: "open-file", id: "d-1c0a", ...(page === undefined ? {} : { page }) });
+	return run(asked.workspace, { kind: "paged", ticket: lastTicket(asked.requests), view: filePage(asked.workspace.viewing?.page ?? 0) }).workspace;
+};
+
+test("page box: a page typed in the file and source readers opens it, a number past either end opens the nearest page, and anything else changes nothing", () => {
+	const inBox = (now: Workspace): Node => only(nodes(only(withClass(view(now), "page-box")), (each) => each.tag === "input"));
+	const typed = (now: Workspace, page: string): ReturnType<typeof run> => run(now, only(withClass(view(now), "page-box")).submit?.({ page }) ?? assert.fail("the page box sends nothing"));
+	for (const [now, asked] of [
+		[readFile(inHydrology), (requests: Request[]) => requests.map((each) => (each.call === "readPage" ? each.page : undefined))],
+		[readingPictured().workspace, (requests: Request[]) => requests.map((each) => (each.call === "drawPage" ? each.page : undefined))],
+	] as const) {
+		assert.equal(inBox(now).attrs["aria-label"], "Go to page, 1 to 12");
+		const start = inBox(now).attrs["value"];
+		for (const [words, page] of [["9", 9], [" 7 ", 7], ["80", 12], ["-4", 1], ["0", 1]] as const) {
+			const gone = typed(typed(now, "5").workspace, words);
+			assert.equal(inBox(gone.workspace).attrs["value"], String(page), words);
+		}
+		assert.deepEqual(asked(typed(now, "9").requests), [9]);
+		for (const words of ["", "abc", "3.5", "4a"]) {
+			const kept = typed(now, words);
+			assert.equal(inBox(kept.workspace).attrs["value"], start, words);
+			assert.deepEqual(kept.requests, []);
+		}
+	}
+});
+
+test("file reader: pages turned while one is loading ask only for the page stopped at, once the first is in", () => {
+	const first = run(readFile(inHydrology), { kind: "stepPage", by: 1 });
+	const more = run(first.workspace, ...Array.from({ length: 6 }, (): Message => ({ kind: "stepPage", by: 1 })));
+	assert.deepEqual(more.requests, []);
+	assert.match(texts(labelled(view(more.workspace), "File")), /Page 8 of 12.*Opening page 8/);
+	const landed = run(more.workspace, { kind: "paged", ticket: lastTicket(first.requests), view: filePage(2) });
+	assert.deepEqual(landed.requests.map((each) => (each.call === "readPage" ? each.page : undefined)), [8]);
+	assert.equal(landed.workspace.viewing?.view, undefined, "page 2 is not shown under page 8's number");
+	const read = run(landed.workspace, { kind: "paged", ticket: lastTicket(landed.requests), view: filePage(8) }).workspace;
+	assert.match(texts(labelled(view(read), "File")), /Page 8 of 12.*Words of page 8\./);
+});
+
+test("page arrows: they are off only at the ends of a file, not while a page loads, they say slide in a slide deck, and the area under them says whose pages it holds", () => {
+	const off = (now: Workspace): boolean[] => ["Previous page", "Next page"].map((name) => labelled(view(now), name).attrs["disabled"] === "");
+	const loading = run(readFile(inHydrology), { kind: "stepPage", by: 1 }).workspace;
+	assert.equal(loading.viewing?.view, undefined);
+	assert.deepEqual(off(loading), [false, false]);
+	assert.deepEqual(off(run(loading, { kind: "goToPage", page: 12 }).workspace), [false, true]);
+	assert.deepEqual(off(run(loading, { kind: "goToPage", page: 1 }).workspace), [true, false]);
+	assert.equal(labelled(view(loading), "Pages of watershed-notes.pdf").attrs["tabindex"], "0");
+	const deck = view(run(inHydrology, { kind: "open-file", id: "d-9f42" }).workspace);
+	assert.deepEqual(["Previous slide", "Next slide"].map((name) => labelled(deck, name).attrs["data-tip"]), ["Previous slide", "Next slide"]);
+});
+
+test("a file opened again from Files is on the page it was left at, also after its class got a new name, and another file starts at its first", () => {
+	const left = run(readFile(inHydrology), { kind: "goToPage", page: 9 }, { kind: "close-file" }).workspace;
+	const cover = labelled(view(run(left, { kind: "tab", tab: "files" }).workspace), "Open watershed-notes.pdf");
+	assert.equal(run(left, clicked(cover)).workspace.viewing?.page, 9);
+	const other = run(left, { kind: "open-file", id: "d-9f42" });
+	assert.equal(other.workspace.viewing?.page, 1);
+	assert.equal(run(other.workspace, { kind: "open-file", id: "d-1c0a" }).workspace.viewing?.page, 9);
+	const renamed = run(left, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.equal(renamed.lastPages["d-1c0a"], 9);
+});
+
+test("file reader: the page's picture stands above its text, and a page without a picture yet shows its text alone", () => {
+	const asked = run(inHydrology, { kind: "open-file", id: "d-1c0a", page: 4 });
+	const shown = (picture?: SourcePicture): Node => labelled(view(run(asked.workspace, { kind: "paged", ticket: lastTicket(asked.requests), view: filePage(4, picture) }).workspace), "File");
+	const pictured = shown({ src: "data:image/webp;base64,PAGE4", width: 1000, height: 1294, marks: [] });
+	assert.equal(only(nodes(only(withClass(pictured, "page-picture")), (each) => each.tag === "img")).attrs["alt"], "Page 4 of watershed-notes.pdf");
+	assert.match(texts(pictured), /Text on this page.*Words of page 4\./);
+	assert.equal(withClass(shown(), "page-picture").length, 0);
+	assert.match(texts(shown()), /Words of page 4\./);
+	assert.equal(withClass(shown(), "reader-label").length, 0);
 });
 
 test("a file left open in one class stays off another class's Files tab, however that class was reached, and is still open on return", () => {
