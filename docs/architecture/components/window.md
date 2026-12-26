@@ -154,6 +154,21 @@ it needs and draws what comes back.
   chat that is opening or could not be opened, a first question that failed, Guide me, and a
   question that came back after Fathom was closed all have the box at the bottom.
   (`desktop/renderer/view.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **A question that failed stays until it is asked again or removed.** Its card keeps its place in
+  its chat, with the reason, Ask again and Remove. Ask again sends the same words and mode in the
+  same chat, limited to the picked files the class still has. Once it has none of them, the card
+  says that Ask again searches all its files. If Claude is signed out it offers the sign-in first.
+  Remove takes the question away for good, also from the next start, and empties the message box if
+  that still holds just its words. The words also go back in the message box when that class is open
+  and the box is empty. Sending them from the box in the same chat takes the card away, so one press
+  never sends them twice. The failure is still there after another chat or class was opened. A new
+  chat whose first question failed has no saved chat to come back to, so it keeps a row above the
+  class's saved chats until it is answered or removed. A failure that arrives while another class,
+  Home or another tab is open is told in a notice that names the class. Failed questions follow a
+  moved chat and a renamed class, go with a deleted one, and are not kept after Fathom is quit,
+  apart from the one described next. A later Guide me step that failed is not such a question: its
+  try stays in the guide, ready to send.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and says none waits once
   the answer, a refusal or an error the person has seen is in. At the next start a question still
@@ -306,6 +321,16 @@ it needs and draws what comes back.
   two buttons both count. A press more than two seconds after the last one the page saw always counts
   as a first one, because a click that only brings the window to the front does not reach the page.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
+- **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
+  files of every class, each file with its class beside it; the class's name also narrows files. A
+  word matches at the start of a word or inside one, and letters scattered through a name do not
+  count: only the first letters of its words do, last of all. Typed words that end in "?" are a
+  question, so asking them is the row Enter takes. The one row above it is a chat of the open class
+  (of any class, from Home) that has that very question. While they cannot be asked, no other row is
+  selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
+  Search stays open with the typed words. Among equal matches the open
+  class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
+  `desktop/renderer/workspace.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
   the name field, and a class that its new name has moved. A hidden list that comes back shows the
