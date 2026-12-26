@@ -2280,7 +2280,8 @@ kbd {
 	color: var(--t1);
 }
 
-.stop-answer svg {
+.stop-answer svg,
+.stop-check svg {
 	fill: currentColor;
 }
 

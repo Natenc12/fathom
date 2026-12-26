@@ -279,10 +279,11 @@ it needs and draws what comes back.
   stays with it, and each class keeps its own review with the answer being typed, until Fathom is quit.
   A second quiz in the same class puts a review with a half-typed answer aside until that quiz ends. What the quiz asked, the review leaves out.
   With an answer typed but not checked, Esc takes the cursor out of its box and ends nothing; otherwise
-  it ends the review. End review always ends it, and stops a check that is still running. While an answer is being checked, Stop checking is beside it. It
-  puts the card back as it was, with the typed answer and the cursor in it, and no grade is saved. A
-  grade that was already saved is shown instead. Esc never ends a review over a typed answer that is
-  still being checked.
+  it ends the review. While an answer is being checked, typed or not, Esc ends nothing, and Stop
+  checking is beside it. That puts the card back as it was, with the typed answer and the cursor in
+  it, and no grade is saved. A grade that was already saved is shown instead. End review always ends
+  the review, and stops a check that is still running. If the grade was already saved, a notice says
+  what it was and when the question comes back, and no other review in that class asks it again.
   (`desktop/renderer/review.ts`, `desktop/renderer/workspace.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
   shortcut does not, except the one that shows and hides the class list, and with reduced motion nothing

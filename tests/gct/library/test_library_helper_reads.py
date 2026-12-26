@@ -316,6 +316,12 @@ class EndableModel(HeldModel):
         self.wait()
         raise self.failure
 
+    def was_stopped(self) -> bool:
+        """Whether a stop reached it soon; it is let go either way, so a test fails, not hangs."""
+        self.release.wait(5)
+        self.release.set()
+        return self.ended
+
 
 ASKING = [
     ("ask", {"question": "What feeds base flow?"}),
@@ -350,9 +356,9 @@ def test_stopping_a_question_ends_the_running_reply_asks_for_no_other_and_saves_
     assert model.started.wait(WAIT)
 
     served.send("stop-ask", target=op)
+    assert model.was_stopped()
     replies = {str(each["id"]): each for each in [served.next(), served.next()]}
 
-    assert model.ended
     assert model.asked == 1
     assert replies["stop-ask"]["result"] == {"target": op, "stopping": True}
     assert (replies[op]["ok"], replies[op]["error_kind"]) == (False, "stopped")
@@ -397,6 +403,7 @@ def test_stopping_an_answer_check_saves_no_grade_and_lets_the_next_request_run(
     served.send("ask", **HYDROLOGY, question="What feeds base flow?")
 
     served.send("stop-ask", target="review-check")
+    assert model.was_stopped()
     replies = {str(each["id"]): each for each in served.rest()}
 
     assert model.asked == 1
@@ -415,10 +422,11 @@ def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(
     assert model.started.wait(WAIT)
 
     served.send("stop-ask", target="review-check")
-    assert served.next()["result"] == {"target": "review-check", "stopping": True}
+    acknowledged = served.next()
     model.release.set()
     [graded] = served.rest()
 
+    assert acknowledged["result"] == {"target": "review-check", "stopping": True}
     assert graded["ok"] is True
     assert due_now(course) == []
 

@@ -641,6 +641,7 @@ test("Stop checking puts the cursor back in the answer with its words", { skip }
 		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
 		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
 		await page.waitFor(byText(".q-card .quiet-button", "Stopping"));
+		assert.equal(await page.evaluate(cursorOn(answerBox)), true, "the cursor is back in the answer while the check is being stopped");
 		await page.evaluate("__stopped()");
 		await page.waitFor(`${byText(".q-card .big-button", "Check")}?.disabled === false`);
 		await page.type(" and more");

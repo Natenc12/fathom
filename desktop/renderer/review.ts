@@ -105,7 +105,7 @@ export function busy(session: ReviewSession | undefined): boolean {
 }
 
 export function halfTyped(session: ReviewSession): boolean {
-	return (session.phase === "asking" || session.phase === "checking") && session.typed.trim() !== "";
+	return session.phase === "asking" && session.typed.trim() !== "";
 }
 
 function setAside({ session, aside }: ReviewState, className: string): readonly ReviewSession[] {
@@ -253,19 +253,35 @@ function outOfDate(session: ReviewSession | undefined, classes: ReviewClass[]): 
 }
 
 function withoutAnswered(session: ReviewSession, question: number): ReviewSession | undefined {
-	const cards = session.cards.filter((card, at) => at < session.at || card.id !== question);
-	return session.phase !== "asking" || cards.length === session.cards.length ? session : withRemainingCards(session, cards);
+	if (session.phase === "checking" && cardOf(session)?.id === question) {
+		return { ...session, stopping: true, currentFileDeleted: true };
+	}
+	const answered = session.phase === "asking" ? session.at : session.at + 1;
+	const cards = session.cards.filter((card, at) => at < answered || card.id !== question);
+	return cards.length === session.cards.length ? session : withRemainingCards(session, cards);
+}
+
+export function sessionWith(now: ReviewState, ticket: number): ReviewSession | undefined {
+	return [now.session, ...now.aside].find((each) => each?.ticket === ticket);
 }
 
 export function updateReview(now: ReviewState, message: ReviewMessage): ReviewStep {
 	const step = updateNamed(now, message);
-	if (message.kind !== "graded" || message.view.shown !== "result" || step.review === now) {
+	if (message.kind !== "graded" || message.view.shown !== "result") {
 		return step;
 	}
 	const { question } = message.view;
-	const graded = [step.review.session, ...step.review.aside].find((each) => each?.ticket === message.ticket);
-	const asksAgain = (session: ReviewSession): boolean => session.className === graded?.className && session.ticket !== message.ticket;
-	return { ...step, review: changeSessions(step.review, (session) => (asksAgain(session) ? withoutAnswered(session, question) : session)) };
+	const graded = sessionWith(now, message.ticket);
+	if (graded !== undefined && step.review === now) {
+		return step;
+	}
+	const className = graded?.className ?? message.view.className;
+	const asksAgain = (session: ReviewSession): boolean => session.className === className && session.ticket !== message.ticket;
+	const checkedAgain = [now.session, ...now.aside].some((each) => each !== undefined && asksAgain(each) && each.phase === "checking" && !each.stopping && cardOf(each)?.id === question);
+	return {
+		review: changeSessions(step.review, (session) => (asksAgain(session) ? withoutAnswered(session, question) : session)),
+		requests: [...(checkedAgain ? [{ call: "stopCheck", className } as const] : []), ...step.requests, ...(graded === undefined ? [refreshed] : [])],
+	};
 }
 
 function updateNamed(now: ReviewState, message: ReviewMessage): ReviewStep {
