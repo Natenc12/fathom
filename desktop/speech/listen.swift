@@ -38,7 +38,9 @@ func levelOf(_ buffer: AVAudioPCMBuffer) -> Double {
 
 final class Listener {
 	let recognizer: SFSpeechRecognizer
-	let engine = AVAudioEngine()
+	var engine = AVAudioEngine()
+	var earlierEngines: [AVAudioEngine] = []
+	var changes = 0
 	var task: SFSpeechRecognitionTask?
 	var finished = false
 	var stopping = false
@@ -115,9 +117,8 @@ final class Listener {
 	// The recognizer keeps getting sound in the format it started with, whichever microphone it comes from.
 	func record(into request: SFSpeechAudioBufferRecognitionRequest, as wanted: AVAudioFormat) throws {
 		let input = engine.inputNode
-		input.removeTap(onBus: 0)
 		let format = input.outputFormat(forBus: 0)
-		guard format.sampleRate > 0 else { throw NoSound() }
+		guard format.sampleRate > 0 && format.channelCount > 0 else { throw NoSound() }
 		let converter = format == wanted ? nil : AVAudioConverter(from: format, to: wanted)
 		if format != wanted && converter == nil { throw NoSound() }
 		input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
@@ -142,6 +143,24 @@ final class Listener {
 		try engine.start()
 	}
 
+	// The Mac stops the engine when the microphone changes, for example when headphones connect.
+	// An engine keeps the old microphone's format, so a new one takes over. The new microphone can
+	// need a moment before it gives sound, so this tries for about three seconds in all.
+	func microphoneChanged(_ request: SFSpeechAudioBufferRecognitionRequest, _ format: AVAudioFormat) {
+		if finished || stopping || engine.isRunning { return }
+		changes += 1
+		if changes > 10 {
+			unavailable("microphone-changed", "The microphone changed, so Fathom stopped listening. Press the microphone to go on.")
+		}
+		earlierEngines.append(engine)
+		engine = AVAudioEngine()
+		do {
+			try record(into: request, as: format)
+		} catch {
+			DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.microphoneChanged(request, format) }
+		}
+	}
+
 	func fromMicrophone() {
 		let request = SFSpeechAudioBufferRecognitionRequest()
 		request.requiresOnDeviceRecognition = true
@@ -151,19 +170,13 @@ final class Listener {
 		guard format.sampleRate > 0 else {
 			unavailable("no-microphone", "No microphone was found. Connect one, then try again.")
 		}
+		NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { _ in
+			DispatchQueue.main.async { self.microphoneChanged(request, format) }
+		}
 		do {
 			try record(into: request, as: format)
 		} catch {
 			unavailable("no-microphone", "The microphone could not be opened. Close other apps that are recording, then try again.")
-		}
-		NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { _ in
-			// The Mac stops the engine when the microphone changes, for example when headphones connect.
-			if self.finished || self.stopping || self.engine.isRunning { return }
-			do {
-				try self.record(into: request, as: format)
-			} catch {
-				unavailable("microphone-changed", "The microphone changed, so Fathom stopped listening. Press the microphone to go on.")
-			}
 		}
 		say(["event": "listening"])
 		follow(request)
