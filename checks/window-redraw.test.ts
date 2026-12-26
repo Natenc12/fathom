@@ -5454,6 +5454,23 @@ test("screen reader: in Chrome's accessibility tree the mode button, Where this 
 	}),
 );
 
+test("a citation opened with Return keeps the cursor on Close source when its page comes, so the next Return closes it and turns no page", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=1&pictures=1", async (page) => {
+		await page.evaluate("(() => { const { openSource, peekSource } = tutor; const held = new Promise((come) => { window.pageComes = come; }); tutor.openSource = async (...given) => { await held; return openSource(...given); }; tutor.peekSource = async (...given) => { await held; return peekSource(...given); }; })()");
+		await openChat(page, 1);
+		await page.evaluate(`${q(".replies > li .cite")}.focus()`);
+		await press(page, "Enter", "Enter", "\r");
+		const close = q(".source-panel [aria-label='Close source']");
+		await page.waitFor(`${close} !== null && ${cursorOn(close)}`);
+		assert.equal(await page.evaluate(`${q(".source-panel [aria-label^='Previous']")} === null`), true, "the page has not come yet");
+		await page.evaluate("window.pageComes()");
+		await page.waitFor("document.querySelector('.page-picture img') !== null");
+		assert.equal(await page.evaluate(cursorOn(close)), true, `the cursor is on ${await cursorWords(page)}`);
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor("document.querySelector('.source-panel') === null");
+	}),
+);
+
 test("screen reader: in Chrome's accessibility tree the cursor lands in a box that carries the question, and the result, the end, a step and a notice are each said once", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await page.evaluate(recordLiveRegions);

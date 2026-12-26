@@ -103,7 +103,8 @@ it needs and draws what comes back.
 - **A control says what it is by name alone.** The mode button is "Mode: Guide me", the message box
   is "Your try" while a guide's step waits for one, a topic on the Map says whether it was asked
   about, and Where this sits says that it goes to the Map. Opening a source or a file puts the
-  cursor on its close button, which a screen reader describes with the file's name and page. A page's
+  cursor on its close button, which a screen reader describes with the file's name and page. It stays
+  there when the page comes. A page's
   picture is called by its page and file. (`desktop/renderer/view.ts`)
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
