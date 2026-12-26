@@ -3804,7 +3804,7 @@ mark {
 	white-space: nowrap;
 }
 
-.palette li .page-words {
+.palette li .found-words {
 	display: -webkit-box;
 	overflow: hidden;
 	-webkit-box-orient: vertical;
@@ -3813,7 +3813,7 @@ mark {
 	color: var(--t2);
 }
 
-.palette li .page-title {
+.palette li .found-title {
 	margin-inline-end: 4px;
 	color: var(--t1);
 }
@@ -3823,19 +3823,19 @@ mark {
 	font-weight: 600;
 }
 
-.palette li .page-place {
+.palette li .found-place {
 	display: flex;
 	color: var(--t3);
 	font-size: 11.5px;
 	white-space: nowrap;
 }
 
-.palette li .page-place > :last-child {
+.palette li .found-place > :last-child {
 	flex: none;
 	white-space: pre;
 }
 
-.palette li .page-file {
+.palette li .found-file {
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
@@ -3877,7 +3877,7 @@ mark {
 	background: var(--ac-tint);
 }
 
-.palette li[aria-selected="true"] :is(small, kbd, .in-chat, .page-place) {
+.palette li[aria-selected="true"] :is(small, kbd, .in-chat, .found-place) {
 	color: var(--t2);
 }
 

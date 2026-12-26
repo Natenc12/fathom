@@ -5635,8 +5635,8 @@ test("in Search a file picked with the arrows, or held under the mouse, is never
 test("in Search the pages of the files come in below the rows that are there, and Return opens one from Home with the cursor in it", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2", async (page) => {
 		const rows = "[...document.querySelectorAll('#palette-results > li')]";
-		const pageRow = `${rows}.find((row) => row.querySelector(".page-place"))`;
-		const drawn = `JSON.stringify(${rows}.filter((row) => row.getAttribute("role") === "option" && !row.querySelector(".page-place")).map((row) => [row.id, row.textContent, Math.round(row.getBoundingClientRect().top)]))`;
+		const pageRow = `${rows}.find((row) => row.querySelector(".found-place"))`;
+		const drawn = `JSON.stringify(${rows}.filter((row) => row.getAttribute("role") === "option" && !row.querySelector(".found-place")).map((row) => [row.id, row.textContent, Math.round(row.getBoundingClientRect().top)]))`;
 		await page.evaluate("void (tutor.findPages = ((find) => async (query, className) => { const view = await find(query, className); if (query !== '') await new Promise((go) => { window.__found = go; }); return view; })(tutor.findPages))");
 		await openSearch(page);
 		await page.type("discharge");
@@ -5650,8 +5650,8 @@ test("in Search the pages of the files come in below the rows that are there, an
 		const name = await page.evaluate<string>(`${pageRow}.getAttribute("aria-label")`);
 		assert.match(name, /^\S+ notes, \S+\.(pdf|pptx), (page|slide) 2, /);
 		await page.key("ArrowUp", "ArrowUp", 38);
-		await page.waitFor(`${q("#palette-results [aria-selected=true]")}?.querySelector(".page-place") && ${q(".palette input")}.getAttribute("aria-activedescendant") === ${q("#palette-results [aria-selected=true]")}.id`);
-		const file = await page.evaluate<string>(`${q("#palette-results [aria-selected=true] .page-file")}.textContent`);
+		await page.waitFor(`${q("#palette-results [aria-selected=true]")}?.querySelector(".found-place") && ${q(".palette input")}.getAttribute("aria-activedescendant") === ${q("#palette-results [aria-selected=true]")}.id`);
+		const file = await page.evaluate<string>(`${q("#palette-results [aria-selected=true] .found-file")}.textContent`);
 		await page.key("Enter", "Enter", 13);
 		await page.waitFor(`${q("#beside-name")}?.textContent === ${JSON.stringify(file)}`);
 		assert.equal(await page.evaluate(`${q(".source-head .page-box input")}.value`), "2");

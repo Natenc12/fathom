@@ -2215,8 +2215,8 @@ function pageRow({ title, snippet, file, place }: NonNullable<Found["page"]>): N
 	return h(
 		"span",
 		{ class: "asked" },
-		h("span", { class: "page-words" }, line("page-title", title), title.length > 0 && snippet.length > 0 && " ", line("page-snippet", snippet)),
-		h("span", { class: "page-place" }, h("span", { class: "page-file", dir: direction(file) }, file), h("span", {}, ` \u00b7 ${place}`)),
+		h("span", { class: "found-words", dir: direction([...title, " ", ...snippet].join("")) }, line("found-title", title), title.length > 0 && snippet.length > 0 && " ", line("found-line", snippet)),
+		h("span", { class: "found-place" }, h("span", { class: "found-file", dir: direction(file) }, file), h("span", {}, ` \u00b7 ${place}`)),
 	);
 }
 
