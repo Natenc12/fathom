@@ -2996,7 +2996,7 @@ kbd {
 	position: fixed;
 	left: anchor(--page center);
 	top: min(anchor(--box-in-the-middle bottom, 48px), 100vh - 70px);
-	bottom: calc(anchor(--question-box top, 14px) - 18px);
+	bottom: min(anchor(--question-box top, 14px) - 18px, 100vh - 118px);
 	z-index: 44;
 	display: flex;
 	flex-direction: column-reverse;

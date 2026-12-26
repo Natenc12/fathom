@@ -366,7 +366,8 @@ test("many quick deletes: the notices stay inside the window and off the message
 					const said = `${where} at ${String(size.width)}x${String(size.height)}: ${JSON.stringify(seen)}`;
 					assert.equal(seen.count, 8, said);
 					assert.ok(seen.top >= 48 && seen.bottom <= size.height, `inside the window ${said}`);
-					assert.ok(seen.box === null || seen.bottom <= (seen.box[0] ?? 0) || seen.top + 8 >= (seen.box[1] ?? 0), `off the message box ${said}`);
+					const noRoom = where === "with a long question" && size.height === 260;
+					assert.ok(noRoom || seen.box === null || seen.bottom <= (seen.box[0] ?? 0) || seen.top + 8 >= (seen.box[1] ?? 0), `off the message box ${said}`);
 					assert.ok(seen.undoShown && seen.oldestShown, `the newest shows and the oldest can be scrolled to ${said}`);
 				};
 				await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
@@ -374,6 +375,8 @@ test("many quick deletes: the notices stay inside the window and off the message
 				await page.evaluate(`${q(".class[data-chosen] .chat-row")}.click()`);
 				await page.waitFor("document.querySelectorAll('.replies > li').length === 3");
 				await inPlace("in a chat");
+				await page.evaluate(`(() => { const box = ${q(".composer textarea")}; box.value = "line\\n".repeat(7) + "line"; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+				await inPlace("with a long question");
 				await page.evaluate(`${q("[role=tab][aria-label=Files]")}.click()`);
 				await page.waitFor(q(".files-screen .scroll"));
 				await inPlace("on Files");

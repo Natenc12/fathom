@@ -66,11 +66,12 @@ export interface Toast {
 	text: string;
 	undo: Undo | undefined;
 	name?: string;
+	next?: number | undefined;
 	attended?: boolean;
 	holds?: number;
 }
 
-export type Change = { renamed: string } | { moved: number; from: string; to: string; want?: number };
+export type Change = { renamed: string } | { moved: number; from: string; to: string; undone?: number };
 
 export interface Pending {
 	id: number;
@@ -1262,13 +1263,14 @@ function withNotices(now: Workspace, notices: Toast[]): Workspace {
 	return { ...now, toast: notices.at(-1), earlier: notices.slice(0, -1) };
 }
 
-function withNotice(now: Workspace, toast: Toast): Workspace {
-	const above = noticesOf(now).filter((each) => each.undo !== undefined);
-	return withNotices(now, [...above, above.at(-1)?.attended === true ? { ...toast, attended: true } : toast]);
+export function heldByAttention(now: Workspace): boolean | undefined {
+	const undos = noticesOf(now).filter((each) => each.undo !== undefined);
+	return undos.length === 0 ? undefined : undos.some((each) => each.attended === true);
 }
 
-function movedOnFrom({ undo: first }: Toast, { undo: next }: Toast): boolean {
-	return first?.kind === "unmove" && next?.kind === "unmove" && next.from === first.to && next.number === first.conversation;
+function withNotice(now: Workspace, toast: Toast): Workspace {
+	const above = noticesOf(now).filter((each) => each.undo !== undefined);
+	return withNotices(now, [...above, toast.undo !== undefined && heldByAttention(now) === true ? { ...toast, attended: true } : toast]);
 }
 
 function chatOf(undo: Extract<Undo, { kind: "unmove" }>): Target {
@@ -1280,8 +1282,7 @@ export function canUndo(now: Workspace, toast: Toast): boolean {
 	if (undo?.kind !== "unmove") {
 		return undo !== undefined;
 	}
-	const gone = now.pending.some(({ target }) => same(target, chatOf(undo)) || same(target, { kind: "class", name: undo.from }));
-	return !gone && !noticesOf(now).some((each) => movedOnFrom(toast, each));
+	return toast.next === undefined && !now.pending.some(({ target }) => same(target, chatOf(undo)) || same(target, { kind: "class", name: undo.from }));
 }
 
 function withoutNotices(now: Workspace, gone: Toast[]): Workspace {
@@ -1289,27 +1290,33 @@ function withoutNotices(now: Workspace, gone: Toast[]): Workspace {
 		return now;
 	}
 	const left = withNotices(now, noticesOf(now).filter((each) => !gone.includes(each)));
-	return withoutNotices(left, noticesOf(left).filter((each) => gone.some((next) => movedOnFrom(each, next))));
+	return withoutNotices(left, noticesOf(left).filter((each) => gone.some(({ id }) => id === each.next)));
+}
+
+function offeredLast(now: Workspace): Toast | undefined {
+	return noticesOf(now).findLast((each) => canUndo(now, each));
+}
+
+function saidBeside(toast: Toast, words: string): Toast {
+	const said = /[.?!…]”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
+	return toast.text.includes(words) ? toast : { ...toast, name: toast.name ?? toast.text, text: `${said} ${words}` };
 }
 
 function besideUndo(now: Workspace, words: string): Step {
-	const { toast } = now;
-	if (toast?.undo === undefined) {
-		return toasted(now, words);
-	}
-	const said = /[.?!…]”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
-	return toast.text.includes(words) ? { workspace: now } : { workspace: { ...now, toast: { ...toast, name: toast.name ?? toast.text, text: `${said} ${words}` } } };
+	const toast = offeredLast(now);
+	return toast === undefined ? toasted(now, words) : { workspace: withNotices(now, noticesOf(now).map((each) => (each === toast ? saidBeside(each, words) : each))) };
 }
 
 function attended(now: Workspace, on: boolean): Step {
-	if (now.toast?.undo === undefined || (now.toast.attended === true) === on) {
+	const held = heldByAttention(now);
+	if (held === undefined || held === on) {
 		return { workspace: now };
 	}
-	const noticed = withNotices(now, noticesOf(now).map((each) => ({ ...each, attended: on })));
-	return on ? { workspace: noticed } : heldLonger(noticed);
+	const noticed = withNotices(now, noticesOf(now).map((each) => (each.undo === undefined ? each : { ...each, attended: on })));
+	return on ? { workspace: noticed } : heldLonger(noticed, (each) => each.undo !== undefined);
 }
 
-function heldLonger(now: Workspace, wanted: (toast: Toast) => boolean = () => true): Step {
+function heldLonger(now: Workspace, wanted: (toast: Toast) => boolean): Step {
 	const held = noticesOf(now).filter(wanted);
 	return {
 		workspace: withNotices(now, noticesOf(now).map((each) => (held.includes(each) ? { ...each, holds: (each.holds ?? 1) + 1 } : each))),
@@ -1329,9 +1336,9 @@ function expired(now: Workspace, id: number): Step {
 		return { workspace: counted };
 	}
 	const held = now.pending.find((each) => each.id === id);
-	const renaming = held !== undefined && now.changing.some((each) => "renamed" in each && each.renamed === owner(held.target));
+	const mustWait = held !== undefined && (renamingClass(now, owner(held.target)) || (held.target.kind === "class" && movingOut(now, held.target.name)));
 	const cannotYet = toast.undo !== undefined && !canUndo(now, toast);
-	return renaming || cannotYet ? heldLonger(counted, (each) => each === left) : { workspace: withoutNotices(counted, [left]) };
+	return mustWait || cannotYet ? heldLonger(counted, (each) => each === left) : { workspace: withoutNotices(counted, [left]) };
 }
 
 function undone(now: Workspace, toast: Toast): Step {
@@ -1342,7 +1349,7 @@ function undone(now: Workspace, toast: Toast): Step {
 			const waits = "Wait for this class to finish what it is doing, then press Undo again.";
 			return { workspace: withNotices(now, noticesOf(now).map((each) => (each === toast ? { ...toast, name: toast.name ?? toast.text, text: waits } : each))) };
 		}
-		const sent = changeSent(cleared, { moved: conversation, from: to, to: from, want: number }, "This chat moves back as soon as Fathom finishes what it is doing.");
+		const sent = changeSent(cleared, { moved: conversation, from: to, to: from, undone: toast.id }, "This chat moves back as soon as Fathom finishes what it is doing.");
 		return joined(sent, { workspace: sent.workspace, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true, want: number }] });
 	}
 	const target = now.pending.find((held) => held.id === toast.id)?.target;
@@ -1351,13 +1358,14 @@ function undone(now: Workspace, toast: Toast): Step {
 	if (target === undefined || inside === undefined) {
 		return { workspace: restored };
 	}
-	const words = `${targetLabel(now, target)} comes back with it.`;
-	return heldLonger(withNotices(restored, noticesOf(restored).map((each) => (each.id === inside.id ? { ...each, name: each.name ?? each.text, text: `${each.text}. ${words}` } : each))), (each) => each.id === inside.id);
+	const label = target.kind === "file" ? target.filename : (toast.name ?? toast.text).replace("Deleted this", "This").replace("Deleted ", "");
+	return heldLonger(withNotices(restored, noticesOf(restored).map((each) => (each.id === inside.id ? saidBeside(each, `${label} comes back with it.`) : each))), (each) => each.id === inside.id);
 }
 
 function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo === undefined ? noticeWindow : undoWindow): Step {
-	if (undo === undefined && now.toast?.undo !== undefined) {
-		return heldLonger(besideUndo(now, text).workspace, (each) => each.id === now.toast?.id);
+	const beside = undo === undefined ? offeredLast(now) : undefined;
+	if (beside !== undefined) {
+		return heldLonger(besideUndo(now, text).workspace, (each) => each.id === beside.id);
 	}
 	const id = now.ticket + 1;
 	return { workspace: withNotice({ ...now, ticket: id }, { id, text, undo }), requests: [{ call: "hold", id, ms }] };
@@ -1368,7 +1376,7 @@ function troubled(now: Workspace, view: Trouble): Step {
 }
 
 function listFailed(now: Workspace, view: Trouble): Step {
-	if (view.shown === "problem" && now.toast?.undo !== undefined) {
+	if (view.shown === "problem" && offeredLast(now) !== undefined) {
 		return besideUndo(now, view.message);
 	}
 	return now.classes?.shown === "classes" ? troubled(now, view) : { workspace: { ...now, classes: view } };
@@ -1439,14 +1447,14 @@ export function withoutEnding(filename: string): string {
 }
 
 function commitPending(now: Workspace, wanted: (held: Pending) => boolean = () => true): Step {
-	const waiting = now.pending.filter((held) => !held.committing);
+	const waiting = now.pending.filter(({ committing, target }) => !committing && !(target.kind === "class" && movingOut(now, target.name)));
 	const classes = waiting.filter((held) => held.target.kind === "class" && wanted(held)).map((held) => owner(held.target));
 	const due = waiting.filter((held) => wanted(held) || classes.includes(owner(held.target)));
 	if (due.length === 0) {
 		return { workspace: now };
 	}
 	const pending = now.pending.map((held) => (due.includes(held) ? { ...held, committing: true } : held));
-	const lost = noticesOf(now).filter(({ id, undo }) => (undo?.kind === "unmove" ? due.some(({ target }) => same(target, chatOf(undo))) || classes.includes(undo.from) || classes.includes(undo.to) : due.some((held) => held.id === id)));
+	const lost = noticesOf(now).filter(({ id, undo, next }) => (undo?.kind === "unmove" ? (next === undefined && due.some(({ target }) => same(target, chatOf(undo)))) || classes.includes(undo.from) || classes.includes(undo.to) : due.some((held) => held.id === id)));
 	return { workspace: { ...withoutNotices(now, lost), pending }, requests: due.map(commitRequest) };
 }
 
@@ -1686,6 +1694,14 @@ function nameOf(now: Workspace, target: Target): string {
 	return target.filename;
 }
 
+function renamingClass(now: Workspace, className: string): boolean {
+	return now.changing.some((each) => "renamed" in each && each.renamed === className);
+}
+
+function movingOut(now: Workspace, className: string): boolean {
+	return now.changing.some((each) => "moved" in each && each.from === className);
+}
+
 function changing(now: Workspace, className: string): boolean {
 	return now.changing.some((each) => ("renamed" in each ? each.renamed === className : each.from === className || each.to === className));
 }
@@ -1754,19 +1770,27 @@ function withoutRow(now: Workspace, className: string, conversation: number): Wo
 	return { ...now, lists: { ...now.lists, [className]: { ...listed, view } } };
 }
 
+function movedBack(toast: Toast, conversation: number): Toast {
+	return toast.undo?.kind === "unmove" ? { ...toast, next: undefined, undo: { ...toast.undo, conversation } } : toast;
+}
+
+function movedAgain(now: Workspace, chat: Target): Workspace {
+	const last = now.toast;
+	const before = now.earlier.find(({ next, undo }) => next === undefined && undo?.kind === "unmove" && same(chatOf(undo), chat));
+	return last === undefined || before === undefined ? now : withNotices(now, noticesOf(now).map((each) => (each === before ? { ...each, next: last.id } : each)));
+}
+
 function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>): Step {
 	const { view, from, number, undoing } = message;
 	const sent = before.changing.find((change) => "moved" in change && change.moved === number && change.from === from);
-	const wasBackAt = ({ undo }: Toast): boolean => undoing && sent !== undefined && "moved" in sent && undo?.kind === "unmove" && undo.to === sent.to && undo.conversation === sent.want;
 	const answered = changeAnswered(before, (change) => change === sent);
-	const chats = noticesOf(answered).filter(wasBackAt);
-	const now =
-		view.shown === "moved"
-			? withNotices(answered, noticesOf(answered).map((each) => (chats.includes(each) && each.undo?.kind === "unmove" ? { ...each, undo: { ...each.undo, conversation: view.conversation } } : each)))
-			: withoutNotices(answered, chats);
+	const undoneId = sent !== undefined && "moved" in sent ? sent.undone : undefined;
+	const backAt = undoneId === undefined ? [] : noticesOf(answered).filter((each) => each.next === undoneId);
+	const now = view.shown === "moved" ? withNotices(answered, noticesOf(answered).map((each) => (backAt.includes(each) ? movedBack(each, view.conversation) : each))) : withoutNotices(answered, backAt);
 	if (view.shown === "problem") {
 		const told = toasted(now, view.message);
-		return joined(told, listing(told.workspace, from));
+		const classWaits = heldLonger(told.workspace, ({ id }) => now.pending.some((held) => held.id === id && same(held.target, { kind: "class", name: from })));
+		return joined(joined(told, classWaits), listing(classWaits.workspace, from));
 	}
 	if (view.shown === "stopped") {
 		return { workspace: { ...now, trouble: view.message } };
@@ -1793,10 +1817,11 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	} else {
 		step = { workspace: next, requests: step.requests ?? [] };
 	}
-	const chat = targetLabel(now, { kind: "chat", className: from, conversation: number });
-	const text = `Moved ${chat} ${undoing ? "back to" : "to"} ${to}`;
+	const chat: Target = { kind: "chat", className: from, conversation: number };
+	const text = `Moved ${targetLabel(now, chat)} ${undoing ? "back to" : "to"} ${to}`;
 	const undo: Undo | undefined = undoing ? undefined : { kind: "unmove", from, to, number, conversation: view.conversation };
-	return progressChanged(joined(step, toasted(step.workspace, text, undo)));
+	const told = toasted(step.workspace, text, undo);
+	return progressChanged(joined(step, undo === undefined ? told : { ...told, workspace: movedAgain(told.workspace, chat) }));
 }
 
 export function dropTarget(now: Workspace): string | undefined {

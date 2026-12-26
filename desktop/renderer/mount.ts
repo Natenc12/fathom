@@ -1,7 +1,7 @@
 import type { Edge } from "./frame.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding } from "./workspace.ts";
+import { hearing, heldByAttention, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -1294,7 +1294,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let pointed = false;
 	const attend = (): void => {
 		const on = pointed || inside(root.ownerDocument.activeElement, ".toast");
-		if (now.toast?.undo !== undefined && on !== (now.toast.attended === true)) {
+		const held = heldByAttention(now);
+		if (held !== undefined && on !== held) {
 			dispatch({ kind: "attend", on });
 		}
 	};
