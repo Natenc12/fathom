@@ -186,7 +186,7 @@ def answer(
             if verdict.outcome == "remembered"
             else after_missed(today)
         )
-        saved_first = library.record_review(
+        counted = library.record_review(
             class_id,
             question_id,
             after=last,
@@ -196,9 +196,9 @@ def answer(
             streak=streak,
             due_on=due_on,
         )
-        if saved_first is None:
+        if counted:
             return Result(verdict.outcome, verdict.quote, streak, due_on)
         last = library.last_review_attempt(question_id)
-        if saved_first.streak or last is None or last.given == given.strip():
-            return _saved(saved_first)
-        asked = saved_first
+        asked = library.review_question(class_id, question_id)
+        if asked.streak or last is None or last.given == given.strip():
+            return _saved(asked)

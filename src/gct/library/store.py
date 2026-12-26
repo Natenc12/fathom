@@ -2015,10 +2015,10 @@ class Library:
         answered_at: datetime,
         streak: int,
         due_on: date,
-    ) -> ReviewQuestion | None:
+    ) -> bool:
         with self._transaction("The result was not saved"):
             if self.last_review_attempt(question_id) != after:
-                return self.review_question(class_id, question_id)
+                return False
             cursor = self._connection.execute(
                 "UPDATE review_questions SET streak = ?, due_on = ? WHERE id = ? AND class_id = ?",
                 (streak, due_on.isoformat(), question_id, class_id),
@@ -2037,7 +2037,7 @@ class Library:
                     given,
                 ),
             )
-        return None
+        return True
 
     def review_overviews(self, today: date) -> list[ReviewOverview]:
         with self._reading("The review could not be read"):
