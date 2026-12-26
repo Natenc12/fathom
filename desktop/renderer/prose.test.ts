@@ -216,5 +216,11 @@ test("the cited words keep a slide's own lines, and a page's title and list item
 		"1. Name the ions that the sodium-potassium pump moves out of a cell",
 		"2. Name the ions it moves in",
 	]);
+	assert.deepEqual(quoteParts("Sodium,\npotassium,\ncalcium", "slide"), ["Sodium,", "potassium,", "calcium"]);
+	assert.deepEqual(quoteParts("The river never ran dry,\nbecause groundwater fed it.\nShow the record.", "notes"), ["The river never ran dry, because groundwater fed it.", "Show the record."]);
+	const columns = "Department of Physiology, University of Edrin, 12 Harbour Street, Edrin, and the Varrow Institute\nActive transport needs energy,\nusually supplied by the hy\u2010\ndrolysis of ATP. The best\nknown example is the pump in\nthe membrane of the cell.";
+	assert.equal(quoteParts(columns, "page").length, 1);
+	assert.deepEqual(quoteParts("the cell and\nin. This keeps the inside of the cell negative and ready to fire again.\n\nThe pump", "page"), ["the cell and in. This keeps the inside of the cell negative and ready to fire again.", "The pump"]);
+	assert.deepEqual(quoteParts("Types\n\u2022Diffusion needs no energy\n\uf0b7 Active transport does", "page"), ["Types", "\u2022Diffusion needs no energy", "\uf0b7 Active transport does"]);
 	assert.deepEqual(quoteParts(" \n", "page"), []);
 });

@@ -78,7 +78,8 @@ it needs and draws what comes back.
   meets trouble, the slide on screen stays. Once its deck is finished no slide is marked, so one that
   could not be drawn again is not asked for any more.
 - **The cited words keep their lines.** Beside an answer a slide's title and points each have a line
-  of their own. A page's title and list items do too, while lines the page only wrapped are joined.
+  of their own. On a page a short title, a new paragraph and a list item with its mark do too, where
+  they can be told from the lines that were only wrapped, which are joined.
   Copy quote still gives one line. (`quoteParts` in `desktop/renderer/prose.ts`)
 - **A file can be read by page number.** The file and source readers share one page box, "Page 60 of
   80": a number past either end opens the nearest page, and anything else gives way to the page on
