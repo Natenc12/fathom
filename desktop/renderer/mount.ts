@@ -1570,7 +1570,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const reply = held?.closest?.(".reply") ?? null;
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
-			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : message?.kind === "off-list" ? placesAfterRow(root, held) : undefined;
+			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : inside(held, ".off-list") && now.tab === "files" && before.chosen === now.chosen ? placesAfterRow(root, held) : undefined;
 			const leavesBox = inside(held, ".toast, .aims");
 			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;

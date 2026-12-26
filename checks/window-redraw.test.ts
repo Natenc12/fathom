@@ -2673,8 +2673,16 @@ test("taking a file that was not added off the list by keyboard (issue 894) puts
 		const off = (name: string): string => q(`[aria-label='Take ${name}.pdf off the list']`);
 		await page.waitFor(`${off("three")} !== null`);
 		assert.equal(await page.evaluate(`[...document.querySelectorAll("*")].filter((each) => each.contains(${off("three")}) && ["auto", "scroll"].includes(getComputedStyle(each).overflowX) && each.scrollWidth > each.clientWidth).length`), 0, "the hint of the button leaves nothing to scroll sideways");
-		await pressByKey(page, off("two"));
-		assert.equal(await page.evaluate(cursorOn(off("three"))), true, "the next one");
+		const drop = (file: string): Promise<void> => page.evaluate(`(() => {
+			const files = new DataTransfer();
+			files.items.add(new File(["x"], ${JSON.stringify(file)}));
+			document.querySelector(".app").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: files }));
+		})()`);
+		await page.evaluate("tutor.importFiles = () => new Promise(() => {}); tutor.pathsOfDropped = () => ['/a/two.pdf']");
+		await page.evaluate(`${off("two")}.focus()`);
+		await drop("two.pdf");
+		await page.waitFor(`${off("two")} === null`);
+		assert.equal(await page.evaluate(cursorOn(off("three"))), true, "also when the file is added again");
 		await enter(page);
 		assert.equal(await page.evaluate(cursorOn(off("one"))), true, "the one before");
 		await enter(page);
