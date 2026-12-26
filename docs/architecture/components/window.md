@@ -259,7 +259,8 @@ it needs and draws what comes back.
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
   under the top bar while the list is hidden, names the class, how far it is and how many wait. The
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
-  Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does. When
+  Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does, or the card the files were added on, and
+  goes once files are added again. When
   that Stop does not get through, the lot being read goes on, the waiting files stay out and the notice
   says so. In a narrow window the line stays above an open source. A
   screen reader hears each lot begin and how many wait, that files wait, Stop and how each lot ended, once each and

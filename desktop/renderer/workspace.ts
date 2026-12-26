@@ -55,7 +55,7 @@ import type {
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
-import { busy, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, updateReview } from "./review.ts";
+import { addingLine, busy, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, updateReview } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { apart, unmarked } from "./prose.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
@@ -517,6 +517,7 @@ export interface Workspace {
 	stopping: StopRequest | undefined;
 	stopRefused?: string | undefined;
 	stopTook?: number;
+	stopSaid?: string;
 	announcement: string;
 	announcedNotice: number | undefined;
 }
@@ -1192,7 +1193,9 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	}
 	const picked = filesOf(now, className).filter((file) => kept.files.includes(file.filename));
 	if (elsewhere) {
-		return asCard(now, kept, picked.map((file) => file.id));
+		return kept.edited === true && mode !== "practice" && draftOf(now, className).trim() !== "" && unanswered(now) === null
+			? { workspace: { ...now, ...(now.chosen === className ? { mode } : {}), waiting: kept, leftByQuit: recoveryNotice(now, kept), aimed: { ...now.aimed, [className]: picked.map((file) => file.id) } } }
+			: asCard(now, kept, picked.map((file) => file.id));
 	}
 	const opened = apply(now, conversation === null ? { kind: "fresh", className } : { kind: "chat", className, conversation });
 	const back: Workspace = {
@@ -1457,7 +1460,8 @@ function stopSays(now: Workspace): Step {
 	}
 	const { added, total } = counts;
 	const stay = added === 1 ? "The file already added stays" : `The ${String(added)} files already added stay`;
-	return toldIn(now, added === 0 ? "Stopped. No files were added." : `Stopped. ${stay}, and ${String(total - added)} ${total - added === 1 ? "was" : "were"} not added.`);
+	const stopSaid = added === 0 ? "Stopped. No files were added." : `Stopped. ${stay}, and ${String(total - added)} ${total - added === 1 ? "was" : "were"} not added.`;
+	return toldIn({ ...now, stopSaid }, stopSaid);
 }
 
 function peeksFor(now: Workspace, className: string, replies: ({ citations: Citation[] } | undefined)[]): Request[] {
@@ -2364,12 +2368,20 @@ function takenBack(before: Workspace, message: Message, now: Workspace): string[
 	return [...refused, ...stoppedBefore(before, message, now), ...visited(before, now)];
 }
 
+function filesBegin(before: Workspace, now: Workspace): boolean {
+	const known = [...importsOf(before), ...before.queue].map((each) => each.batch);
+	return [...importsOf(now), ...now.queue].some((each) => !known.includes(each.batch));
+}
+
 function stoppedBefore(before: Workspace, message: Message, now: Workspace): string[] {
 	if (message.kind === "check" && now.chosen !== undefined && now.worked !== before.worked) {
 		return ["", ` in ${apart(now.chosen)}`, " in another chat"].map(checkStopped);
 	}
 	if (message.kind === "review" && message.message.kind === "add" && now.review.adding !== before.review.adding) {
 		return ["", ` in ${apart(message.message.className)}`].map(addStopped);
+	}
+	if (before.stopSaid !== undefined && filesBegin(before, now)) {
+		return [before.stopSaid];
 	}
 	return [];
 }
@@ -2558,7 +2570,14 @@ function forgotten(now: Workspace, className: string): Workspace {
 function withoutPages(now: Workspace, className: string, filename: string, documentId: string): Workspace {
 	const peeks = Object.fromEntries(Object.entries(now.peeks).filter(([, view]) => view.file !== filename || (view.documentId !== undefined && view.documentId !== documentId)));
 	const thumbs = Object.fromEntries(Object.entries(now.thumbs).filter(([key]) => !key.startsWith(`${className}\u0000${filename}\u0000`)));
-	return { ...now, peeks, thumbs };
+	const settled = Object.entries(now.review.adds).filter(([, line]) => line !== addingLine);
+	const adding = Object.entries(now.review.adds).filter(([, line]) => line === addingLine);
+	const review = settled.length === 0 ? now.review : { ...now.review, adds: Object.fromEntries(adding) };
+	return { ...now, peeks, thumbs, review };
+}
+
+function questionForgotten(now: Workspace, { className, conversation }: { className: string; conversation: number }): Workspace {
+	return now.waiting?.className === className && now.waiting.conversation === conversation ? { ...now, waiting: undefined, unseen: undefined } : now;
 }
 
 function without(now: Workspace, target: Target): Workspace {
@@ -2572,20 +2591,20 @@ function without(now: Workspace, target: Target): Workspace {
 		};
 	}
 	if (target.kind === "file") {
+		const left = withoutPages(now, target.className, target.filename, target.id);
 		return {
-			...withoutPages(now, target.className, target.filename, target.id),
+			...left,
 			classes:
 				classes?.shown === "classes"
 					? { ...classes, classes: classes.classes.map((each) => (each.name === target.className ? { ...each, files: each.files.filter((file) => file.id !== target.id) } : each)) }
 					: classes,
-			review: changeReviewFile(now.review, target.className, { id: target.id, from: target.filename, to: undefined }),
+			review: changeReviewFile(left.review, target.className, { id: target.id, from: target.filename, to: undefined }),
 		};
 	}
 	const lost = `${target.className}\u0000${String(target.conversation)}\u0000`;
-	const deletedPractice = recoveringPractice(now, target.className)?.conversation === target.conversation;
 	const failedAsks = now.failedAsks.filter((each) => each.className !== target.className || each.conversation !== target.conversation);
 	const guides = now.guides.filter((each) => each.className !== target.className || each.conversation !== target.conversation);
-	const forgetting = { ...now, failedAsks, guides, worked: workedKept(now.worked, (key) => key.startsWith(lost)), ...(deletedPractice ? { waiting: undefined, unseen: undefined } : {}) };
+	const forgetting = { ...questionForgotten(now, target), failedAsks, guides, worked: workedKept(now.worked, (key) => key.startsWith(lost)) };
 	return withoutRow(forgetting, target.className, target.conversation);
 }
 
@@ -2614,6 +2633,7 @@ function remapped(before: Workspace, from: string, to: string): Workspace {
 	return {
 		...now,
 		chosen: now.chosen === from ? to : now.chosen,
+		menu: now.menu === undefined ? undefined : { ...now.menu, target: retargeted(now.menu.target, from, to) },
 		palette: withQuestions(now.palette, (each) => (each.className === from ? { ...each, className: to } : each)),
 		expanded: rekey(now.expanded),
 		talks: rekey(now.talks),
@@ -2868,7 +2888,9 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 		`${to}\u0000${String(view.conversation)}\u0000`,
 	);
 	const along = <Held extends { className: string; conversation: number | null }>(held: Held): Held => (held.className === from && held.conversation === number ? { ...held, className: to, conversation: view.conversation } : held);
-	let next: Workspace = { ...step.workspace, failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), palette: withQuestions(now.palette, along), worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
+	const there = <Held extends { target: Target }>(held: Held | undefined): Held | undefined =>
+		held !== undefined && same(held.target, { kind: "chat", className: from, conversation: number }) ? { ...held, target: { kind: "chat", className: to, conversation: view.conversation } } : held;
+	let next: Workspace = { ...step.workspace, menu: there(now.menu), renaming: there(now.renaming), failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), palette: withQuestions(now.palette, along), worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
 	const wasOpen = talkOf(now, from).conversation === number;
 	const draft = draftOf(now, from);
 	const free = draftOf(now, to).trim() === "";
@@ -2879,7 +2901,7 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	const { waiting } = now;
 	if (waiting?.className === from && waiting.conversation === number) {
 		const { edited, ...asked } = waiting;
-		next = { ...next, waiting: { ...asked, className: to, conversation: view.conversation, ...(goes && edited === true ? { edited } : {}) } };
+		next = { ...next, waiting: { ...asked, className: to, conversation: view.conversation, ...(edited === true && goes ? { edited } : {}) } };
 	}
 	if (wasOpen) {
 		next = { ...withoutAsk(onNewChat(next, from), from), ...(undoing ? { aimed: next.aimed } : {}) };
@@ -2894,6 +2916,9 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 		step = joined(step, update({ ...next, chosen: to }, { kind: "resume", conversation: view.conversation }));
 	} else {
 		step = { workspace: next, requests: step.requests ?? [] };
+	}
+	if (wasOpen && now.leftByQuit?.className === from && (goes || (now.chosen === from && draft.trim() === ""))) {
+		step = { ...step, workspace: { ...step.workspace, leftByQuit: { ...now.leftByQuit, className: to } } };
 	}
 	const chat: Target = { kind: "chat", className: from, conversation: number };
 	const text = `Moved ${targetLabel(now, chat)} ${undoing ? "back to" : "to"} ${apart(to)}`;
@@ -4262,8 +4287,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return expired(now, message.id);
 		case "closing": {
 			const { workspace, requests = [] } = commitPending(now);
-			const deleted = workspace.pending.flatMap(({ target, committing }) => (committing && target.kind === "class" ? [target.name] : []));
-			return { workspace: deleted.reduce(forgotten, workspace), requests };
+			const deleted = workspace.pending.flatMap(({ target, committing }) => (committing ? [target] : []));
+			return { workspace: deleted.reduce((left, target) => (target.kind === "class" ? forgotten(left, target.name) : target.kind === "chat" ? questionForgotten(left, target) : left), workspace), requests };
 		}
 		case "removed": {
 			const held = now.pending.find((each) => each.id === message.id);
