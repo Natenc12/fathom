@@ -5,6 +5,7 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -13,6 +14,7 @@ from collections.abc import Awaitable, Callable, Iterator, Sequence
 from concurrent.futures import Future
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 from urllib.parse import urlsplit
@@ -26,13 +28,14 @@ STATUS_SECONDS = 20.0
 UNREACHED_TRIES = 4
 
 CLAUDE_ADDRESS = "api.anthropic.com"
-ADDRESS_ENV = "ANTHROPIC_BASE_URL"
+_ADDRESS_LINE = re.compile(r"^Anthropic base URL: (.+)$", re.M)
+_PROVIDER_LINE = re.compile(r"^API provider: (.+)$", re.M)
 
 LOGIN_OVERRIDES = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "ANTHROPIC_CUSTOM_HEADERS",
-    ADDRESS_ENV,
+    "ANTHROPIC_BASE_URL",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_PROFILE",
     "ANTHROPIC_FEDERATION_RULE_ID",
@@ -186,14 +189,29 @@ def claude_environment() -> dict[str, str]:
     return kept | CLI_ENV
 
 
-def another_address() -> str | None:
-    folder = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()
+@cache
+def _reported_address(program: str, time_limit: float) -> str | None:
+    text = subprocess.run(
+        [program, "auth", "status", "--text"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        env=claude_environment(),
+        timeout=time_limit,
+        check=False,
+    ).stdout
+    if provider := _PROVIDER_LINE.search(text):
+        return provider[1].strip()
+    address = _ADDRESS_LINE.search(text)
+    host = urlsplit(address[1].strip()).hostname if address else None
+    return None if host == CLAUDE_ADDRESS else host
+
+
+def another_address(program: str, time_limit: float) -> str | None:
     try:
-        settings = json.loads(Path(folder, ".claude.json").read_text(encoding="utf-8"))
-        address = urlsplit(settings["env"][ADDRESS_ENV]).hostname
-    except OSError, ValueError, LookupError, TypeError, AttributeError, RuntimeError:
+        return _reported_address(program, time_limit)
+    except OSError, subprocess.TimeoutExpired, ValueError:
         return None
-    return None if address == CLAUDE_ADDRESS else address or None
 
 
 def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> SignInState:
@@ -224,7 +242,7 @@ def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> 
         "ready",
         email=email if isinstance(email, str) else None,
         plan=plan if isinstance(plan, str) else None,
-        address=another_address(),
+        address=another_address(program, time_limit),
     )
 
 

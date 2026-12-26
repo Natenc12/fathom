@@ -37,7 +37,9 @@ Claude answers for the eval.
   same settings the SDK passes. The sign-in check, `signed_in_state()`, runs that program as
   `auth status --json` with a 20-second limit and keeps only whether it is signed in, the email
   and the plan: `loggedIn` true is ready, false is signed out, and anything else is could not
-  check. The recorder uses the same check with its own one-minute limit. Nothing reads, logs or
+  check. When it is signed in, `auth status --text` says once per opening whether Claude's own settings
+  on the Mac, a school's managed ones among them, send questions through another address, and only
+  that host or service is kept. The recorder uses the same check with its own one-minute limit. Nothing reads, logs or
   keeps a token.
 - **Signing in without Terminal.** The window's main process runs `python -m gct.providers.sign_in`,
   which runs that program as `auth login --claudeai` in the same environment, so the sign-in

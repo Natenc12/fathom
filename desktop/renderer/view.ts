@@ -375,7 +375,7 @@ function claudeFoot(now: Workspace): Node | false {
 	}
 	switch (claude.state) {
 		case "ready":
-			return h("div", { class: "claude-foot ready" }, dot, h("span", {}, "Claude ready", claude.email !== null && h("span", { class: "who", title: claude.email }, claude.email), claude.address !== undefined && h("span", { class: "who", title: addressMeans(claude.address) }, `through ${claude.address}`)));
+			return h("div", { class: "claude-foot ready" }, dot, h("span", {}, "Claude ready", claude.email !== null && h("span", { class: "who", title: claude.email }, claude.email), claude.address !== undefined && h("span", { class: "who through", title: addressMeans(claude.address) }, `through ${claude.address}`)));
 		case "signed-out":
 			return h("div", { class: "claude-foot signed-out" }, dot, h("span", {}, "Not signed in"), press("Sign in", { kind: "signIn" }, { class: "act" }));
 		case "unknown":
