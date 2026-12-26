@@ -1191,11 +1191,22 @@ def test_a_class_name_differing_only_in_capitals_is_refused(run, library: Path):
     assert run("add-class", "biology") == (
         1,
         "",
-        "There is already a class called 'Biology'. Names that differ only in capital letters "
-        "are too easy to mix up; choose another name.\n",
+        "There is already a class called 'Biology', which reads the same as this name. "
+        "Choose another name.\n",
     )
     with Library(library) as opened:
         assert [found.name for found in opened.list_classes()] == ["Biology"]
+
+
+def test_a_class_is_the_same_however_its_accents_are_stored(run, library: Path):
+    run("add-class", "Ge\u0301ologie")
+
+    code, _, err = run("add-class", "g\u00e9ologie")
+    assert code == 1
+    assert "which reads the same as this name" in err
+    assert run("ask", "G\u00e9ologie", "What is a fault?", generator=never)[2].startswith(
+        "The class Ge\u0301ologie has no files yet"
+    )
 
 
 @pytest.mark.parametrize(("chosen", "used"), [(None, USUAL), ("~/term.sqlite3", "term.sqlite3")])

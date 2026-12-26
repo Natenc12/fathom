@@ -277,8 +277,8 @@ def test_a_rename_differing_only_in_capitals_from_another_class_is_refused_but_n
 
     assert clash["ok"] is False
     assert clash["error"] == (
-        "There is already a class called 'Hydrology'. Names that differ only in "
-        "capital letters are too easy to mix up; choose another name."
+        "There is already a class called 'Hydrology', which reads the same as this name. "
+        "Choose another name."
     )
     assert own == {"class": "HYDROLOGY"}
     assert [each["name"] for each in _ok(request_("list"))["classes"]] == ["Geology", "HYDROLOGY"]

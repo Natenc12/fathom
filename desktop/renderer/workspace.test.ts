@@ -4560,6 +4560,9 @@ test("a class deleted and then made again under the same name, in the same or ot
 		assert.equal(again.workspace.toast, undefined, "the Undo of a delete that is already being saved is still on screen");
 	}
 
+	const accented = run(inHydrology, { kind: "remove", target: { kind: "class", name: "Ge\u0301ologie" } }, { kind: "make", name: "G\u00e9ologie" });
+	assert.deepEqual(accented.requests.slice(-2).map(({ call }) => call), ["deleteClass", "addClass"], "accents stored another way read the same");
+
 	const other = run(removed, { kind: "make", name: "Geology" });
 	assert.deepEqual(other.requests, [{ call: "addClass", name: "Geology" }]);
 	assert.deepEqual(other.workspace.toast?.undo, { kind: "restore" });

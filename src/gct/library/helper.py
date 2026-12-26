@@ -61,6 +61,7 @@ from gct.review import session
 from gct.review.check import Unchecked
 from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
 from gct.search import meaning, model
+from gct.text_forms import class_as_read
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
@@ -235,7 +236,7 @@ class _Request:
         given = [self.fields.get("class"), self.fields.get("to")]
         if self.fields.get("op") in ("add-class", "rename-class"):
             given.append(self.fields.get("name"))
-        return {name.strip().casefold() for name in given if isinstance(name, str)}
+        return {class_as_read(name) for name in given if isinstance(name, str)}
 
 
 def _next_label(day: date, today: date) -> str:
@@ -1042,7 +1043,7 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             others = [each for each in library.list_classes() if each.id != target.id]
-            cli._refuse_capitals_clash(others, name.strip())
+            cli._refuse_a_name_that_reads_the_same(others, name.strip())
             renamed = library.rename_class(target.id, name)
         return _Reply(result={"class": renamed.name})
 

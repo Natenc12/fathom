@@ -221,7 +221,7 @@ test("sign-in to Claude (issue #418's plan): a helper failure marked as Claude b
 test("a class the library refuses comes back with the helper's own words", async () => {
 	const helper = new StandInHelper();
 	const refusal =
-		"There is already a class called 'Hydrology'. Names that differ only in capital letters are too easy to mix up; choose another name.";
+		"There is already a class called 'Hydrology', which reads the same as this name. Choose another name.";
 
 	const made = new LibraryCalls(helper).addClass("hydrology");
 	helper.answer(0, false, {}, refusal);

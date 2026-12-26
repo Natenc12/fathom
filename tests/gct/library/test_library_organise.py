@@ -619,6 +619,7 @@ def test_renaming_a_conversation_trims_the_title_and_a_second_rename_replaces_it
         ("   ", "at least one visible character"),
         ("x" * (TITLE_LIMIT + 1), f"{TITLE_LIMIT} characters or fewer"),
         ("\ud800", "cannot be saved"),
+        ("Exam\x00prep", "Remove the NUL character"),
     ],
 )
 def test_a_bad_conversation_title_is_refused_and_the_old_one_stays(

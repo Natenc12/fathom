@@ -2432,7 +2432,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "make": {
 			const name = message.name.trim();
-			const flushed = commitPending(now, ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase());
+			const flushed = commitPending(now, ({ target }) => target.kind === "class" && asRead(target.name) === asRead(name));
 			const cleared = { ...flushed.workspace, refusedName: undefined };
 			return name === "" ? { workspace: cleared } : { workspace: cleared, requests: [...(flushed.requests ?? []), { call: "addClass", name }] };
 		}
