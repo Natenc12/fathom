@@ -147,7 +147,7 @@ test("an answer reused from the last redraw is the answer a new drawing would gi
 				...(submit === undefined ? [] : [submit({ rename: "a new name", name: "a new name", answer: "my try" })]),
 			]);
 			const inReplies = drawn.flatMap(every).flatMap(({ click }) => (click === undefined ? [] : [click]));
-			const waits = arriving.length > 0 && (step < 6 || script.length > 0 || one([true, true, false]));
+			const waits = arriving.length > 0 && (step < 6 || (script.length === 0 && one([true, true, false])));
 			const message = waits ? arriving.shift() : script.length > 0 ? script.shift() : one([buttons, inReplies.length > 0 ? inReplies : buttons, unasked, changesToWhatItCites].map(one));
 			assert.ok(message);
 			done.push(message.kind);
