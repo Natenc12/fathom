@@ -3051,10 +3051,13 @@ test("voice input (brief): leaving the question box for another tab, Home or Sea
 
 test("voice input (approved preview): while listening the suggested question and its Tab hint are not drawn, a Listening label is inside the box, and the placeholder is empty", () => {
 	const box = (now: Workspace): Node => only(withClass(view(now), "box"));
+	const hidesItsPlaceholder = (now: Workspace): boolean => only(nodes(box(now), (each) => each.tag === "textarea")).attrs["data-suggests"] === "true";
 	assert.equal(withClass(box(inHydrology), "ghost").length, 1);
+	assert.equal(hidesItsPlaceholder(inHydrology), true, "or the placeholder shows through the suggestion");
 
 	const now = listening();
 	assert.deepEqual(withClass(box(now), "ghost"), []);
+	assert.equal(hidesItsPlaceholder(now), false);
 	assert.equal(only(withClass(box(now), "hear")).tag, "span");
 	assert.equal(texts(only(withClass(box(now), "hear"))), "Listening");
 	assert.equal(only(nodes(box(now), (each) => each.tag === "textarea")).attrs["placeholder"], "");
