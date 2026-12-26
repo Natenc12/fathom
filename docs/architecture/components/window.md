@@ -36,16 +36,19 @@ it needs and draws what comes back.
   question was limited to them, and adds that nothing in them matched when search found nothing. A
   Worked example or Practice problem can be refused on a topic the files do explain, so there, when
   search did find pages, the sentence says Fathom found no solved problem on it, and an "Answer now"
-  button asks the same question as a plain one, on the same files. It does not say
-  there is none, because a request reads only the best matching pages. The library does not save
-  which mode a question was asked in, so in a chat opened again such a refusal, a plain question's
-  too, says only that Fathom did not find what was asked for in the files it searched. Once a file
-  was added after the question the sentence names the files it searched too, not the class's.
+  button asks the same question as a plain one, on the same files. Once the picked files are
+  deleted that button is off, and the sentence no longer points to it. It does not say
+  there is none, because a request reads only the best matching pages. A refusal keeps its words and
+  buttons when its chat is opened again, until a file is added after the question, the chat is
+  moved to another class or Fathom is quit. From then on the sentence names the files it searched, not
+  the class's. The window remembers the mode of each question and each move only until then, and the
+  library saves neither. So after a quit a refusal, a plain question's too, says only what is true
+  either way: that Fathom did not find what was asked for in the files it searched. The same holds
+  once a move is undone, if something was asked in the other class meanwhile.
   "Add files that cover it" opens the Files screen's file picker and shows the import under that refusal, so the person
   stays in their chat. "Ask again" stands before it, and after "Answer now", where the files searched may not be the files of
-  the class now: once a file was added after the question, and in a chat opened again, because the
-  library does not save that a chat was moved from another class. Right after a refusal it is not
-  there, since the same files would be searched. It asks the question as it was understood, at the
+  the class now: once a file was added after the question, in a chat moved from another class,
+  and in any chat from before Fathom was last quit. Otherwise it is not there, since the same files would be searched. It asks the question as it was understood, at the
   end of the chat, in the mode the message box shows. It searches what the message box
   shows, unless that leaves out every file added since. Then a question that searched the whole class
   searches the whole class again, and the picked files are taken off; one limited to picked files
@@ -54,7 +57,8 @@ it needs and draws what comes back.
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
   "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
-  not cover, and starts closed. An answer whose citations could not be checked is not shown, as the
+  not cover, and starts closed. Where a refusal would name the files it searched and offer "Ask
+  again", the box and the copied text name them too, and the box has the same button. An answer whose citations could not be checked is not shown, as the
   vision says: a grey "Not checked" line, a plain sentence that it could not be checked against the
   files, and an "Ask again" button that sends the same question again in the same chat, in the mode
   the message box shows. Its text, sources and the reasons it failed are not drawn, so it still looks
@@ -111,7 +115,8 @@ it needs and draws what comes back.
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
   example: pure white on the off-white page, or the card colour in dark, with an outline and a soft
   shadow of its own. Both deepen under the pointer, and the outline stays as strong while you type.
-  In Guide me you can type your try in it too. If that step fails, the try is back in the box, or in
+  In Guide me you can type your try in it too, and it speaks of picking only while there are choices
+  to pick. If that step fails, the try is back in the box, or in
   the card's own field when the box holds new words or another chat or class is open. The separate fields for your own answers, in Guide
   me, a worked example and Review, are not this box. The names of the picked files scroll inside the
   box after three and a half rows, so in the smallest window the typing line and Send stay on screen
@@ -119,6 +124,9 @@ it needs and draws what comes back.
   they stand in one row that scrolls sideways, so the answer keeps its lines. Where the box still has no room to grow downward,
   as when zoomed in, it grows upward over the class's name, so Send stays in the window or can be scrolled to.
   (`desktop/renderer/style.css`)
+- **An earlier Guide me step has its number, not a tick.** Under it stands what the student tried, or that a hint was
+  asked for. The window is not told whether a try was right: only the next step's hint says so, in words.
+  (`desktop/renderer/view.ts`)
 - **A Guide me step that cannot be checked does not end the guide.** The step is not shown. The card
   says so in one line, without the reasons, and stays on the step before it, where the student can
   try again, ask for a hint or, once they have tried, have it explained. A first step that cannot be
@@ -286,7 +294,9 @@ it needs and draws what comes back.
   that were being added: one notice says how many, and each class's Files screen lists its own.
   (`desktop/renderer/workspace.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
-  under the top bar while the list is hidden, names the class, how far it is and how many wait. The
+  under the top bar while the list is hidden, names the class, how far it is and how many wait. Its
+  bar gives reading the first half of a file and making it ready to search the second, so it only grows
+  within one batch. The next batch that waits starts it again from the left. The
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
   The helper does one thing at a time, so files sent while an answer, a hint, a check or Review is under way
   wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
@@ -749,7 +759,8 @@ it needs and draws what comes back.
 - `desktop/renderer/words.ts`: names the box each typed answer belongs to.
 - `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions. A file name that only says what kind of file it is,
-  which copy or when gives none.
+  which copy or when gives none. A range such as "chapters 1-6" or "pages 998 - 1024" stays whole, and one of weeks,
+  lectures, sessions, classes or parts is left out whole.
 - `desktop/renderer/palette.ts`: the command palette's search ranking, which orders its entries by
   how well they match what the person types.
 - `desktop/renderer/contract.ts`: the type of the bridge's object, written out for the window.
