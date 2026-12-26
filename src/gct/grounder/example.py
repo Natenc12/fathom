@@ -156,26 +156,25 @@ class _Parsed:
 
 
 def _parse(raw: str) -> _Parsed:
-    sections: list[_Section] = []
+    parts: list[tuple[str, int | None, list[str]]] = []
     stray: list[str] = []
     for line in raw.strip().splitlines():
         header = _HEADER.match(line)
         if header:
             name = header.group("name").upper().split()[0]
             number = header.group("number")
-            sections.append(
-                _Section(
+            parts.append(
+                (
                     "NO EXAMPLE" if name == "NO" else name,
                     int(number) if number else None,
-                    header.group("rest"),
+                    [header.group("rest")],
                 )
             )
-        elif sections:
-            last = sections[-1]
-            sections[-1] = _Section(last.name, last.number, f"{last.text}\n{line}")
+        elif parts:
+            parts[-1][2].append(line)
         elif line.strip():
             stray.append(line.strip())
-    cleaned = [_Section(each.name, each.number, each.text.strip()) for each in sections]
+    cleaned = [_Section(name, number, "\n".join(lines).strip()) for name, number, lines in parts]
     refusal = [each for each in cleaned if each.name == "NO EXAMPLE"]
     return _Parsed(
         sections=[each for each in cleaned if each.name != "NO EXAMPLE"],

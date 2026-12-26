@@ -57,6 +57,15 @@ def test_an_example_line_with_a_long_run_of_spaces_is_read_at_once(chunks, scrip
     assert time.process_time() - began < SECONDS_ALLOWED
 
 
+def test_an_example_with_very_many_empty_lines_is_read_at_once(chunks, scripted):
+    reply = "ANSWER: 4 [S1]" + " \n" * 1_000_000 + "x"
+    began = time.process_time()
+
+    worked_example("q", chunks(1), generator=scripted(reply, reply))
+
+    assert time.process_time() - began < 10
+
+
 def test_a_check_with_many_empty_lines_is_read_at_once(scripted):
     began = time.process_time()
 
