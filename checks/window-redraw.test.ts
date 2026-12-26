@@ -2540,6 +2540,28 @@ test("sign-in to Claude: with the keyboard, a chat question ends on Ask again, a
 	});
 });
 
+test("sign-in to Claude: with two failed questions, the cursor ends on Ask again of the one whose Sign in to Claude was pressed", { skip }, async (t: TestContext) => {
+	for (const pressed of ["What is base flow?", "What is recharge?"]) {
+		await withWindow(t, "set=small&replies=1&claude=ready&askSignedOut=1&askDelay=20", async (page) => {
+			await openHydrology(page);
+			for (const [failed, question] of ["What is base flow?", "What is recharge?"].entries()) {
+				await page.evaluate(`${questionBox}.focus()`);
+				await page.evaluate(`${questionBox}.select()`);
+				await page.type(question);
+				await pressEnter(page);
+				await page.waitFor(`document.querySelectorAll("[data-sign-in]").length === ${String(failed + 1)}`);
+			}
+			await page.evaluate(`[...document.querySelectorAll(".reply")].find((each) => each.textContent.startsWith(${JSON.stringify(pressed)})).querySelector("[data-sign-in]").focus()`);
+			await pressEnter(page);
+			await page.waitFor(signInRuns);
+			await signInTo(page, "signed-in");
+			await page.waitFor(signedIn);
+			assert.equal(await cursorWords(page), "Ask again");
+			assert.equal(await page.evaluate(`document.activeElement.closest(".reply").querySelector(".question").textContent`), pressed);
+		});
+	}
+});
+
 test("sign-in to Claude: with the source page open and slow replies, a signed-out check ends on Sign in to Claude and Try again ends on Next question", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&claude=ready", async (page) => {
 		await page.evaluate(signedOutReview);
