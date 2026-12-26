@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 OPENING = "Opening pages"
 MIN_HEADING, MAX_HEADING, MAX_HEADING_WORDS = 3, 70, 9
@@ -164,28 +164,49 @@ def natural_key(filename: str) -> list[tuple[int, int, str]]:
 
 
 def build(files: Sequence[MapFile], cited: Collection[tuple[str, int, int]]) -> CourseMap:
+    return counted(outline(files), [each.document_id or each.filename for each in files], cited)
+
+
+def counted(
+    course: CourseMap, files: Sequence[str], cited: Collection[tuple[str, int, int]]
+) -> CourseMap:
     messages_by_file: dict[str, set[tuple[int, int]]] = {}
     for file, page, message in cited:
         messages_by_file.setdefault(file, set()).add((page, message))
+
+    def with_counts(topic: Topic, touching: set[tuple[int, int]]) -> Topic:
+        numbers = {page.page for page in topic.pages}
+        here = [(page, message) for page, message in touching if page in numbers]
+        pages, messages = {page for page, _ in here}, {message for _, message in here}
+        return replace(topic, pages_cited=len(pages), questions=len(messages))
+
+    made = [
+        (name, tuple(with_counts(topic, messages_by_file[file]) for topic in topics))
+        if file in messages_by_file
+        else (name, topics)
+        for file, (name, topics) in zip(files, course.files, strict=True)
+    ]
+    return CourseMap(tuple(made), course.links)
+
+
+def outline(files: Sequence[MapFile]) -> CourseMap:
     built: list[tuple[str, tuple[Topic, ...]]] = []
     page_texts: dict[str, dict[int, str]] = {}
     names = Counter(each.filename for each in files)
     for index, each in enumerate(files):
-        touching = messages_by_file.get(each.document_id or each.filename, set())
         made: list[Topic] = []
         prefix = f"{each.filename}#"
         if names[each.filename] > 1:
             prefix = f"document:{each.document_id}:" if each.document_id else f"file:{index}:"
         for title, pages in _split(each.pages):
-            numbers = {page.page for page in pages}
             identifier = f"{prefix}{pages[0].page}"
             made.append(
                 Topic(
                     id=identifier,
                     title=title,
                     pages=tuple(TopicPage(page.page, page.passage) for page in pages),
-                    pages_cited=len({page for page, _ in touching if page in numbers}),
-                    questions=len({message for page, message in touching if page in numbers}),
+                    pages_cited=0,
+                    questions=0,
                 )
             )
             page_texts[identifier] = {page.page: _normal(page.text) for page in pages}
@@ -220,12 +241,15 @@ def _links(
             for number, text in page_texts[source.id].items():
                 words = text.split()
                 for start, word in enumerate(words):
-                    for length in lengths.get(word, ()):
-                        first_pages.setdefault(" ".join(words[start : start + length]), number)
+                    if word in lengths:
+                        for length in lengths[word]:
+                            phrase = " ".join(words[start : start + length])
+                            if phrase in named:
+                                first_pages.setdefault(phrase, number)
             found = sorted(
                 (place, target_id, number)
                 for phrase, number in first_pages.items()
-                for place, other, target_id in named.get(phrase, ())
+                for place, other, target_id in named[phrase]
                 if other != file_index
             )
             links.extend(Link(source.id, target_id, number) for _, target_id, number in found)
