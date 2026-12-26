@@ -6812,6 +6812,23 @@ test("quit while Claude answered: a question edited in the box comes back once a
 	assert.equal(askAgainButtons(typedMeanwhile).length, 1, "other words that share a word with the question are not an edit of it");
 });
 
+test("quit while Claude answered: an edited question comes back once also when a class was opened before it arrived", () => {
+	const edit = "What is base flow in winter?";
+	const kept: KeptQuestion = { ...leftByQuit, conversation: 1, files: ["watershed-notes.pdf"], edited: true };
+	for (const className of [given.hydrology, given.cellBiology]) {
+		const back = broughtBack(kept, pick({ ...loaded, drafts: { [given.hydrology]: edit } }, className).workspace).workspace;
+		assert.deepEqual(back.failedAsks, [], className);
+		assert.deepEqual(unanswered(back), kept, className);
+		const there = pick(back, given.hydrology).workspace;
+		assert.equal(inBox(there), edit);
+		assert.deepEqual(ask(there, edit).requests.map((each) => each.call === "ask" && each.files), [[notesId]]);
+		assert.equal(unanswered(run(there, { kind: "draft", question: "" }).workspace), null);
+	}
+	assert.equal(broughtBack({ ...kept, mode: "example" }, pick({ ...loaded, drafts: { [given.hydrology]: edit } }, given.hydrology).workspace).workspace.mode, "example");
+	const emptied = broughtBack(kept, pick(loaded, given.cellBiology).workspace).workspace;
+	assert.equal(emptied.failedAsks.length, 1, "without its edit the question is on its card");
+});
+
 test("quit while Claude answered: an edited question that is moved with its chat stays one with its words, and has its own card where other words are waiting", () => {
 	const edited = run(broughtBack({ ...leftByQuit, conversation: 1 }).workspace, { kind: "draft", question: "What is base flow in winter?" }).workspace;
 	const move: Message = { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } };
