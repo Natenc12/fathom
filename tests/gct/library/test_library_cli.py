@@ -332,11 +332,11 @@ def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(
     assert out.splitlines()[:-2] == [
         f"There is no file at {tmp_path / 'lectur-03.pdf'}. Check the file's name and folder, "
         "then try again; you can drag the file from Finder onto Terminal to type its path.",
-        "scan.pdf has no text the tutor can search; it is probably a scan or made only of "
+        "scan.pdf has no text Fathom can search; it is probably a scan or made only of "
         "pictures. Use a version with text you can select, or run text recognition (OCR) on it "
         "first.",
         "cut.pdf could not be read. It may be damaged, only partly downloaded, or not really a "
-        "PDF. Download it again, or open it and save a fresh copy, then import that.",
+        "PDF. Download it again, or open it and save a fresh copy, then add that copy.",
         "Imported lecture-03.pdf (2 pages).",
     ]
     assert [record.name for record in caplog.records if record.name.startswith("pypdf")] == []

@@ -1102,9 +1102,14 @@ function conversation(now: Workspace, className: string): Node {
 	);
 }
 
+function badgeOf(name: string): string {
+	const ending = /\.([a-z0-9]{1,4})$/i.exec(name)?.[1]?.toUpperCase();
+	return ending === "PPTX" ? "PPT" : (ending ?? "FILE");
+}
+
 function fileRow(kind: string, file: string, state: string): Node {
 	const name = file.split("/").pop() ?? file;
-	const type = name.toLowerCase().endsWith(".pptx") ? "PPT" : "PDF";
+	const type = badgeOf(name);
 	return h("li", { class: `file ${kind}` }, h("span", { class: `cover ${type === "PPT" ? "slides" : "pages"}`, "aria-hidden": "true" }, type), h("span", { class: "file-text" }, h("span", { class: "name" }, name), h("span", { class: "muted" }, state)));
 }
 
@@ -1112,7 +1117,7 @@ function partlyRead(now: Workspace, className: string): Child {
 	const steps = now.importing?.steps ?? [];
 	const files = filesOf(now, className);
 	const rows = steps.flatMap((step) => (step.step === "finished" ? files.filter((file) => file.id === step.partlyRead).map((file) => fileRow("partly", file.filename, step.message)) : []));
-	return keyedIf("partly-read", rows.length > 0 && h("ul", { class: "file-list", "aria-label": "Files with pages the tutor cannot search" }, ...rows));
+	return keyedIf("partly-read", rows.length > 0 && h("ul", { class: "file-list", "aria-label": "Files with pages Fathom cannot search" }, ...rows));
 }
 
 function finishedWithNothingAdded(step: ImportStep): boolean {

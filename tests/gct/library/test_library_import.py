@@ -289,40 +289,40 @@ def test_a_reading_with_copy_or_print_restrictions_imports(library, biology, fil
             "Reader.pdf",
             ["Course reader"] + [SCAN] * 40,
             "Imported Reader.pdf (41 pages). Answers cannot use 40 of its pages: scans and "
-            "pictures have no text the tutor can search. To use every page, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and import that.",
+            "pictures have no text Fathom can search. To use every page, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="one page of text before forty scans",
         ),
         pytest.param(
             "Photos.pptx",
             ["Field trip", SCAN, SCAN],
             "Imported Photos.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
-            "pictures have no text the tutor can search. To use every slide, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and import that.",
+            "pictures have no text Fathom can search. To use every slide, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="slides of pictures only",
         ),
         pytest.param(
             "Ink.pptx",
             ["Field trip", INK, INK],
             "Imported Ink.pptx (3 slides). Answers cannot use 2 of its slides: scans and "
-            "pictures have no text the tutor can search. To use every slide, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and import that.",
+            "pictures have no text Fathom can search. To use every slide, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="slides of handwriting only",
         ),
         pytest.param(
             "Reader.pdf",
             ["Course reader", SCAN_IN_FORMS, None, "Index"],
             "Imported Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
-            "pictures have no text the tutor can search. To use every page, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and import that.",
+            "pictures have no text Fathom can search. To use every page, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="a quarter scanned, its picture nested in forms, the blank page not counted",
         ),
         pytest.param(
             "Reader.pdf",
             [SCAN, "Chapter 1", "Chapter 2", "Chapter 3"],
             "Imported Reader.pdf (4 pages). Answers cannot use 1 of its pages: scans and "
-            "pictures have no text the tutor can search. To use every page, run text recognition "
-            "(OCR) on the file, or find a version with text you can select, and import that.",
+            "pictures have no text Fathom can search. To use every page, run text recognition "
+            "(OCR) on the file, or find a version with text you can select, and add that one.",
             id="exactly a quarter without text, all of it scanned",
         ),
         pytest.param(
@@ -441,9 +441,9 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
 
     assert result == Refused(
         RefusalReason.INSTALL_INCOMPLETE,
-        "The tutor cannot open Reading.pdf because part of its own installation is missing; "
-        "this is not a problem with the file. Reinstall the tutor (in Terminal, run uv sync in "
-        "its folder), then import the file again.",
+        "Fathom cannot open Reading.pdf because part of its own installation is missing; "
+        "this is not a problem with the file. Put a fresh copy of Fathom on this Mac (from "
+        "the code, run uv sync in its folder), then add the file again.",
     )
     assert library.list_documents(biology) == library_with_a_document
     assert library.check() == []
@@ -589,20 +589,20 @@ REFUSALS = {
         write_encrypted_pdf,
         RefusalReason.PROTECTED,
         "Exam.pdf is password-protected. Open it, save a copy without the password, "
-        "and import that copy.",
+        "and add that copy.",
     ),
     "password-protected PowerPoint": (
         "Exam.pptx",
         lambda path: path.write_bytes(OLE_SIGNATURE + b"\x00" * 512) and path,
         RefusalReason.PROTECTED,
         "Exam.pptx is password-protected. Open it, save a copy without the password, "
-        "and import that copy.",
+        "and add that copy.",
     ),
     "scanned PDF with no text": (
         "Scan.pdf",
         lambda path: write_scanned_pdf(path, 3),
         RefusalReason.EMPTY,
-        "Scan.pdf has no text the tutor can search; it is probably a scan or made only of "
+        "Scan.pdf has no text Fathom can search; it is probably a scan or made only of "
         "pictures. Use a version with text you can select, or run text recognition (OCR) on it "
         "first.",
     ),
@@ -610,7 +610,7 @@ REFUSALS = {
         "Photos.pptx",
         lambda path: write_pptx(path, [None, None]),
         RefusalReason.EMPTY,
-        "Photos.pptx has no text the tutor can search; it is probably a scan or made only of "
+        "Photos.pptx has no text Fathom can search; it is probably a scan or made only of "
         "pictures. Use a version with text you can select, or run text recognition (OCR) on it "
         "first.",
     ),
@@ -619,86 +619,86 @@ REFUSALS = {
         lambda path: cut_in_half(write_pdf(path, [f"Page {n} text" for n in range(20)])),
         RefusalReason.UNPARSEABLE,
         "Half.pdf could not be read. It may be damaged, only partly downloaded, or not really "
-        "a PDF. Download it again, or open it and save a fresh copy, then import that.",
+        "a PDF. Download it again, or open it and save a fresh copy, then add that copy.",
     ),
     "PowerPoint cut off halfway": (
         "Half.pptx",
         lambda path: cut_in_half(write_pptx(path, [f"Slide {n}" for n in range(20)])),
         RefusalReason.UNPARSEABLE,
         "Half.pptx could not be read. It may be damaged, only partly downloaded, or not really "
-        "a PowerPoint file. Download it again, or open it and save a fresh copy, then import "
-        "that.",
+        "a PowerPoint file. Download it again, or open it and save a fresh copy, then add "
+        "that copy.",
     ),
     "web page saved as a PDF": (
         "Lecture.pdf",
         _html_saved_as_pdf,
         RefusalReason.UNPARSEABLE,
         "Lecture.pdf could not be read. It may be damaged, only partly downloaded, or not "
-        "really a PDF. Download it again, or open it and save a fresh copy, then import that.",
+        "really a PDF. Download it again, or open it and save a fresh copy, then add that copy.",
     ),
     "Word file renamed to PDF": (
         "Essay.pdf",
         _word_file_renamed,
         RefusalReason.UNPARSEABLE,
         "Essay.pdf could not be read. It may be damaged, only partly downloaded, or not "
-        "really a PDF. Download it again, or open it and save a fresh copy, then import that.",
+        "really a PDF. Download it again, or open it and save a fresh copy, then add that copy.",
     ),
     "PDF renamed to PowerPoint": (
         "Deck.pptx",
         lambda path: write_pdf(path, ["Not a deck"]),
         RefusalReason.UNPARSEABLE,
         "Deck.pptx could not be read. It may be damaged, only partly downloaded, or not really "
-        "a PowerPoint file. Download it again, or open it and save a fresh copy, then import "
-        "that.",
+        "a PowerPoint file. Download it again, or open it and save a fresh copy, then add "
+        "that copy.",
     ),
     "empty file": (
         "Empty.pdf",
         lambda path: path.write_bytes(b"") or path,
         RefusalReason.UNPARSEABLE,
         "Empty.pdf could not be read. It may be damaged, only partly downloaded, or not "
-        "really a PDF. Download it again, or open it and save a fresh copy, then import that.",
+        "really a PDF. Download it again, or open it and save a fresh copy, then add that copy.",
     ),
     "file over the size limit": (
         "Textbook.pdf",
         _over_size,
         RefusalReason.TOO_BIG,
-        "Textbook.pdf is 251 MB, and the tutor takes files up to 250 MB. Split it into smaller "
-        "files, or save a copy with smaller pictures, and import those.",
+        "Textbook.pdf is 251 MB, and Fathom takes files up to 250 MB. Split it into smaller "
+        "files, or save a copy with smaller pictures, and add those.",
     ),
     "PDF over the page limit": (
         "Reader.pdf",
         lambda path: write_pdf(path, [f"Page {n}" for n in range(MAX_PDF_PAGES + 1)]),
         RefusalReason.TOO_MANY_PAGES,
-        "Reader.pdf has 2,001 pages, and the tutor takes up to 2,000 pages per file. "
-        "Split it into smaller PDFs and import each one.",
+        "Reader.pdf has 2,001 pages, and Fathom takes up to 2,000 pages per file. "
+        "Split it into smaller PDFs and add each one.",
     ),
     "PowerPoint over the slide limit": (
         "Course.pptx",
         lambda path: write_pptx(path, ["Only the first slide has text"] + [None] * MAX_SLIDES),
         RefusalReason.TOO_MANY_PAGES,
-        "Course.pptx has 501 slides, and the tutor takes up to 500 slides per file. "
-        "Split it into smaller decks and import each one.",
+        "Course.pptx has 501 slides, and Fathom takes up to 500 slides per file. "
+        "Split it into smaller decks and add each one.",
     ),
     "Word document": (
         "Essay.docx",
         _word_file_renamed,
         RefusalReason.UNSUPPORTED,
         "Essay.docx is not a PDF or PowerPoint (.pptx) file. "
-        "Save or export it as a PDF, then import that.",
+        "Save or export it as a PDF, then add that copy.",
     ),
     "old PowerPoint format": (
         "Old.ppt",
         lambda path: path.write_bytes(OLE_SIGNATURE + b"\x00" * 512) and path,
         RefusalReason.UNSUPPORTED,
         "Old.ppt is not a PDF or PowerPoint (.pptx) file. "
-        "Save or export it as a PDF, then import that.",
+        "Save or export it as a PDF, then add that copy.",
     ),
     "PDF with no ending on its name": (
         "Reading",
         lambda path: write_pdf(path, ["A real PDF"]),
         RefusalReason.UNSUPPORTED,
-        "Reading has no .pdf or .pptx at the end of its name, so the tutor cannot tell what "
-        "kind of file it is. Add the right ending to the name and import it again.",
+        "Reading has no .pdf or .pptx at the end of its name, so Fathom cannot tell what "
+        "kind of file it is. Add the right ending to the name and add it again.",
     ),
     "file that has gone": (
         "Moved.pdf",
@@ -846,7 +846,7 @@ def test_a_full_disk_during_the_powerpoint_copy_is_a_plain_refusal(
 
     assert result == Refused(
         RefusalReason.DISK_FULL,
-        "There is not enough disk space to import Week 3.pptx. "
+        "There is not enough disk space to add Week 3.pptx. "
         "Free some space on this Mac, then try again.",
     )
     assert library.list_documents(biology) == library_with_a_document
@@ -897,8 +897,8 @@ def test_text_that_cannot_be_stored_is_a_plain_refusal(library, biology, files, 
 
     assert result == Refused(
         RefusalReason.UNPARSEABLE,
-        "Garbled.pdf has text the tutor cannot store, which usually means the file is damaged. "
-        "Open it and save a fresh copy, then import that.",
+        "Garbled.pdf has text Fathom cannot store, which usually means the file is damaged. "
+        "Open it and save a fresh copy, then add that copy.",
     )
     assert library.list_documents(biology) == []
 
@@ -916,7 +916,7 @@ def test_another_disk_failure_during_the_copy_is_a_plain_refusal(
 
     assert result == Refused(
         RefusalReason.NO_WORKING_COPY,
-        "The tutor could not make a working copy of Week 3.pptx on this Mac. "
+        "Fathom could not make a working copy of Week 3.pptx on this Mac. "
         "Try again; if it keeps happening, restart the Mac.",
     )
 
@@ -938,15 +938,15 @@ def test_too_long_names_the_parser_limits_and_never_mentions_words(
 
     assert from_pdf == Refused(
         RefusalReason.TOO_LONG,
-        "Map.pdf has a page too detailed for the tutor to read: it unpacks to more than 16 MB. "
+        "Map.pdf has a page too detailed for Fathom to read: it unpacks to more than 16 MB. "
         "Make a fresh copy with File > Print > Save as PDF, or split off the pages you need, "
-        "and import that.",
+        "and add that one.",
     )
     assert from_deck == Refused(
         RefusalReason.TOO_LONG,
-        "Video.pptx is too big for the tutor once unpacked: the limits are 1 GB in all, "
+        "Video.pptx is too big for Fathom once unpacked: the limits are 1 GB in all, "
         "512 MB for any one picture or video, and 10,000 slides, pictures and other pieces. "
-        "Remove large videos or pictures, or split the deck, and import it again.",
+        "Remove large videos or pictures, or split the deck, and add it again.",
     )
     assert "word" not in (from_pdf.message + from_deck.message).lower()
     assert library.list_documents(biology) == []
