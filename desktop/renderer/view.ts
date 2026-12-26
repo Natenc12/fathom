@@ -714,7 +714,7 @@ function exampleView(now: Workspace, className: string, reply: SavedReply, examp
 	];
 	return h(
 		"div",
-		{ class: `worked ${made ? "made-up" : "from-files"}` },
+		{ class: `worked ${made ? "made-up" : "from-files"}`, ...(made ? { role: "group", "aria-label": "Practice problem" } : {}) },
 		h("p", { class: "worked-top", ...(made ? headingAt(2) : {}) }, `${made ? "Try one more" : "Worked example"} · ${count}`),
 		made && h("p", { class: "made-up-label" }, icon("warning", 13), `${madeUp} · no page to check it against`),
 		h("div", { class: "soft-panel worked-problem" }, ...worked(now, className, example.problem, reply, index)),

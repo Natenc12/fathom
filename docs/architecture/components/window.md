@@ -349,15 +349,18 @@ it needs and draws what comes back.
   The reason it failed is not kept.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A failed question that is back in the box says so.** When its words could go back, a notice and the hidden
-  line say "Your question is back in the message box.", until it is changed, erased or sent. With the cursor in
-  the box the question is selected, so the next words typed replace it, and an arrow key or a click edits it; it
-  also stands on its card with Ask again. After Stop it is not selected, because the box may be the only place
-  that has it. The reason starts with what happened. Only the Terminal puts "ERROR: no answer." before it, and
+  line say "Your question is back in the message box.", until it is changed, erased or sent. As long as
+  the box has the same words as a card of the open chat, they are selected when the cursor is or comes there from the
+  keyboard, also by a letter typed elsewhere, so the next words typed replace them. A click puts the caret where it is
+  made, an arrow key goes on from there, and any edit ends it. A question that was stopped, and a try in a Guide me
+  step that failed, are not selected, because the box may be the only place that has them. When another class's waiting
+  question was not sent because of the failure, the same notice says both. The reason starts with what happened. Only the Terminal puts "ERROR: no answer." before it, and
   only there does an unclear follow-up speak of the model's reply.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`, `src/gct/library/helper.py`)
-- **A new chat starts in Answer now.** That holds however an empty chat is opened: New chat, a class not asked
-  yet, or after the open chat was deleted. A mode picked in the empty chat stays, and so does one that goes with
-  unsent words in the box. A chat asked before opens in the mode the box shows, as before.
+- **A new chat starts in Answer now.** That holds only for New chat, or a press on the open class, which does the same.
+  Going to another class or chat changes no mode, so unsent words, a failed question and one that waits keep theirs. A
+  mode picked in the empty chat stays, and so does one that goes with unsent words in the box, or with a question
+  that waits.
   (`desktop/renderer/workspace.ts`)
 - **A shown step is said and has the cursor.** Show step and Show the answer say the words that came, not only
   that they came. From the keyboard the cursor is then on the step, so a second Return shows nothing more and Tab
@@ -590,11 +593,12 @@ it needs and draws what comes back.
   meant for it, so it neither checks an answer again, nor starts a review again, nor sends what is in the box. After Stop checking or
   Stop writing was pressed it is the same; after an answer was stopped, Return sends the question that came back.
   The same goes when a button puts the cursor in an answer box: Return pressed again at once does not send a half-typed answer.
+  Esc is no such press: after it closed a source, Return checks what is typed at once, as it does later.
   A page opened from a Review question closes when the next question comes, or the review ends.
   Return sends what is typed everywhere: a question, an answer in Review, one in a Guide me step and one to a worked example.
   ⌘Return does too, and Shift-Return adds a line where the box has room for more. A held Return sends nothing.
-  In Ask, a letter, digit or sign typed while the cursor is on a button, on a shown step or a new problem, or on nothing goes to the message box, after what is
-  there, and the cursor with it. Space, keys with ⌘, Control or Option, and accents still being composed stay where they are,
+  In Ask, a letter, digit or sign typed while the cursor is anywhere but in a field, also on the pages of a source, goes to the message box, where the
+  caret was there, and the cursor with it. The keys that move the pages stay with them. Space, keys with ⌘, Control or Option, and accents still being composed stay where they are,
   and so does everything while a menu, Search or a name field is open or something covers the box.
   A menu command that needs a class says "Make a class first." and opens the name field when there is
   none, and says "Open a class first." when none is open. Return or Check with nothing typed says what is missing.

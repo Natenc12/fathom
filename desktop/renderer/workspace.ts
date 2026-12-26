@@ -756,6 +756,11 @@ function withBox(now: Workspace, className: string, words: string): Workspace {
 	return guide === undefined ? withDraft(now, className, words) : guide.box === words ? now : withGuide(now, { ...guide, box: words });
 }
 
+export function heldOnCard(now: Workspace): boolean {
+	const { chosen } = now;
+	return chosen !== undefined && failedHere(now, chosen).some((each) => each.question === boxOf(now, chosen));
+}
+
 export function unsentWords(now: Workspace): Drafts {
 	const held = [
 		...now.guides.filter((each) => each.step === undefined).map((each) => ({ ...each, words: [each.typed, each.pending?.fromBox === true ? (each.pending.said ?? "") : "", each.box] })),
@@ -1105,7 +1110,9 @@ function saysItIsBack(step: Step, before: Workspace, className: string, question
 	}
 	const words = "Your question is back in the message box.";
 	const others = workspace.questionsBack.filter((each) => each.className !== className);
-	return joined(step, toasted({ ...workspace, questionsBack: [...others, { className, question, here: true, words }] }, words));
+	const back = { ...workspace, questionsBack: [...others, { className, question, here: true, words }] };
+	const { toast } = back;
+	return toast === undefined || toast === before.toast ? joined(step, toasted(back, words)) : { ...step, workspace: withNotice(back, withPart(toast, { words })) };
 }
 
 function withoutFailed(now: Workspace, className: string, question: string, mode: FailedAsk["mode"]): Workspace {
@@ -5498,13 +5505,12 @@ function announced(before: Workspace, message: Message, now: Workspace): Workspa
 }
 
 function newChatInAnswerNow(before: Workspace, message: Message, now: Workspace): Workspace {
-	const { chosen, mode } = now;
-	if (chosen === undefined || mode === "answer" || message.kind === "renamed-class" || !nothingSaid(now, chosen) || draftOf(now, chosen).trim() !== "") {
+	const { chosen } = now;
+	const asksForOne = message.kind === "fresh" || (message.kind === "command" && message.command === "new-chat");
+	if (!asksForOne || chosen === undefined || now.next !== undefined || draftOf(now, chosen).trim() !== "" || (chosen === before.chosen && nothingSaid(before, chosen))) {
 		return now;
 	}
-	const [was, is] = [talkOf(before, chosen), talkOf(now, chosen)];
-	const opened = chosen !== before.chosen || was.conversation !== is.conversation || was.newChat !== is.newChat || was.replies !== is.replies;
-	return opened ? { ...now, mode: "answer" } : now;
+	return { ...now, mode: "answer" };
 }
 
 export function update(now: Workspace, message: Message): Step {

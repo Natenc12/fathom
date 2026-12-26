@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { boxOf, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue } from "./workspace.ts";
+import { boxOf, heldOnCard, nextGoes, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing, lastWordsDue } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -1677,6 +1677,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let onSignIn = false;
 	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
+	let lastPress: { key?: string | undefined; inComposer?: boolean } = {};
+	let leftWithWindow: unknown;
 	let justLeft: { answer: PageElement | null } | undefined;
 	let movedUnder: { kind: "stopAsk" | "listen" } | undefined;
 	let waitsOn: PageElement | undefined;
@@ -1881,7 +1883,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			returnToAnswer();
 			const stopGone = stopHeld !== undefined && (!stopHeld.isConnected || (stopHeld === held && page.activeElement !== held));
-			const toAnswer = inside(held, "button") && page.activeElement !== held && inside(page.activeElement, '[name="answer"], .tryi');
+			const toAnswer = lastPress.key !== "Escape" && inside(held, "button") && page.activeElement !== held && inside(page.activeElement, '[name="answer"], .tryi');
 			if (stopGone || toAnswer) {
 				const left = { answer: stopGone ? null : page.activeElement };
 				justLeft = left;
@@ -2060,7 +2062,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				field.value = draft;
 				spokenOver = spacedForSpeech(draft);
 				grow(field);
-				if ((message.kind === "asked" || message.kind === "guided") && (message.view.shown === "problem" || message.view.shown === "stopped") && field === root.ownerDocument.activeElement) {
+				if ((message.kind === "asked" || message.kind === "guided") && heldOnCard(now) && field === root.ownerDocument.activeElement) {
 					field.setSelectionRange?.(0, draft.length, "none");
 				}
 				if (!wasReading && (message.kind === "asked" || message.kind === "guided")) {
@@ -2162,6 +2164,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	}, true);
 	root.addEventListener("keydown", (event) => {
+		lastPress = { key: event.key };
 		if (event.key !== "Enter") {
 			justLeft = undefined;
 		} else if (justLeft !== undefined && (justLeft.answer ?? event.target) === event.target) {
@@ -2178,6 +2181,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	}, true);
 	root.addEventListener("pointerdown", (event) => {
+		lastPress = { inComposer: inside(event.target as PageElement | null, ".composer") };
 		waitsInBox = undefined;
 		waitsInReview &&= inside(event.target as PageElement | null, ".review-screen");
 		places = undefined;
@@ -2197,7 +2201,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const beside = openBeside(now);
 		const covered = openOver(now).some((each) => each !== "making" && each !== "renaming");
 		const at = event.target as PageElement | null;
-		if (typesWords(event) && (at === root.ownerDocument.body || inside(at, "button") || at?.matches?.('[tabindex="-1"]') === true) && openOver(now).length === 0 && !now.listOver && !(now.tight && beside !== undefined)) {
+		if (typesWords(event) && !inside(at, "input, textarea") && openOver(now).length === 0 && !now.listOver && !(now.tight && beside !== undefined)) {
 			const box = questionField();
 			box?.setSelectionRange?.(box.selectionEnd ?? 0, box.selectionEnd ?? 0, "none");
 			box?.focus({ preventScroll: true });
@@ -2244,6 +2248,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		attend();
 	});
 	root.addEventListener("focusin", (event) => {
+		const box = questionField();
+		if (event.target === box && box !== leftWithWindow && lastPress.inComposer !== true && heldOnCard(now) && box?.value === boxOf(now, now.chosen)) {
+			box.setSelectionRange?.(0, box.value.length, "none");
+		}
 		owed = undefined;
 		if (event.target !== waitsInBox?.box) {
 			waitsInBox = undefined;
@@ -2257,6 +2265,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			focused.closest?.(".aim")?.scrollIntoView({ block: "nearest" });
 		}
 		attend();
+	});
+	root.addEventListener("focusout", (event) => {
+		leftWithWindow = event.target === root.ownerDocument.activeElement ? event.target : undefined;
 	});
 	root.addEventListener("focusout", attend);
 	send([{ call: "listClasses", ticket: now.classTicket }, { call: "status" }, { call: "look" }], dispatch);

@@ -4121,6 +4121,7 @@ test("Practice problem pressed by keyboard waits in the message box and lands on
 		await page.waitFor(cursorOn(questionBox));
 		await page.evaluate("__deliver()");
 		await page.waitFor(`${problems} === 1 && ${cursorOn(q(".worked.made-up"))}`);
+		assert.deepEqual((await focusedInTree(page))?.name, "Practice problem");
 
 		await pressByKey(page, practice);
 		await page.waitFor(cursorOn(questionBox));
@@ -4320,6 +4321,93 @@ test("a question that failed comes back in the box selected, so that the next wo
 		await page.evaluate(`${q(".stop-answer")}.click()`);
 		await page.waitFor(`${questionBox}.value === "And quick flow?"`);
 		assert.deepEqual(await page.evaluate(`[${cursorOn(questionBox)}, ${selected}]`), [true, ""]);
+	}),
+);
+
+test("a failed question still in the box is selected on every way into it by key, until a click, an arrow key or an edit, so that the next question takes its place (issue 964)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&pictures=1", async (page) => {
+		const failed = "What is base flow made of?";
+		const box = `[${cursorOn(questionBox)}, ${questionBox}.value, ${questionBox}.value.slice(${questionBox}.selectionStart, ${questionBox}.selectionEnd)]`;
+		const cite = q(".replies > li .cite");
+		await openChat(page, 2);
+		await page.evaluate("tutor.ask = () => new Promise((done) => { window.__fail = () => done({ shown: 'problem', message: 'Claude is busy.' }); })");
+		const failAway = async (): Promise<void> => {
+			await page.evaluate(`(${questionBox}.focus(), ${questionBox}.select())`);
+			await page.type(failed);
+			await enter(page);
+			await page.waitFor(q(".stop-answer"));
+			await page.evaluate(`${cite}.focus()`);
+			await page.evaluate("__fail()");
+			await page.waitFor(`${questionBox}.value === ${JSON.stringify(failed)} && !(${cursorOn(questionBox)})`);
+		};
+		await failAway();
+		for (let presses = 0; presses < 20 && !(await page.evaluate<boolean>(cursorOn(questionBox))); presses += 1) {
+			await page.key("Tab", "Tab", 9);
+		}
+		assert.deepEqual(await page.evaluate(box), [true, failed, failed], "by Tab");
+		await page.key("Tab", "Tab", 9);
+		await press(page, "W", "KeyW", "W");
+		await page.type("hy");
+		assert.deepEqual(await page.evaluate(box), [true, "Why", ""], "a letter typed on a button");
+
+		await failAway();
+		await sendCommand(page, "tab-files");
+		await page.waitFor(cursorOn(q(".main h2")));
+		await sendCommand(page, "tab-ask");
+		await page.waitFor(cursorOn(questionBox));
+		assert.deepEqual(await page.evaluate(box), [true, failed, failed], "after a look at Files");
+		await page.key("ArrowRight", "ArrowRight", 39);
+		await page.type(" x");
+		await page.evaluate(`${cite}.focus()`);
+		await press(page, "y", "KeyY", "y");
+		assert.deepEqual(await page.evaluate(box), [true, `${failed} xy`, ""], "an edit ends it");
+
+		await failAway();
+		await page.click(questionBox);
+		assert.deepEqual(await page.evaluate(box), [true, failed, ""], "a click puts the caret");
+	}),
+);
+
+test("a failed try in a Guide me step comes back without being selected, because only the box holds it (issue 964)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 2);
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(onStep(1));
+		await page.evaluate("tutor.guide = () => Promise.resolve({ shown: 'problem', message: 'Claude is busy.' })");
+		await page.click(questionBox);
+		await page.type("my try");
+		await enter(page);
+		await page.waitFor(`document.body.textContent.includes("Claude is busy.") && ${questionBox}.value === "my try"`);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("!");
+		assert.equal(await page.evaluate(`${questionBox}.value`), "my try!");
+	}),
+);
+
+test("a letter typed while the cursor is on the pages of an open source goes to the message box, and Page Down still moves the pages (issue 963)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
+		const pages = q(".source-scroll");
+		await openChat(page, 3);
+		await page.click(q(".replies > li .cite"));
+		await page.waitFor(`${pages} !== null && ${sidebarsRest}`);
+		await page.evaluate(`${pages}.focus()`);
+		await page.key("PageDown", "PageDown", 34);
+		assert.equal(await page.evaluate(cursorOn(pages)), true);
+		await press(page, "W", "KeyW", "W");
+		assert.deepEqual(await page.evaluate(`[${cursorOn(questionBox)}, ${questionBox}.value]`), [true, "W"]);
+	}),
+);
+
+test("Return right after Esc closed a source over a typed Review answer checks it, as it does a moment later (issue 963)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openQuestion(page);
+		await page.evaluate("tutor.checkReview = () => new Promise(() => undefined)");
+		await page.click(byText(".q-card .quiet-button", "Show the page"));
+		await page.waitFor(`${cursorOn(q(".source-panel .back"))} && ${sidebarsRest}`);
+		await pressEsc(page);
+		await enter(page);
+		await page.waitFor(q(".stop-check"));
 	}),
 );
 
