@@ -6,7 +6,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { scratchFolder } from "./scratch.ts";
-import { browserMissing, chromePath, killOutright, processesNamingProfile, processesNamingProfileAfter } from "./window-browser/browser.ts";
+import { browserMissing, chromePath, killOutright, processesNamingProfile, processesNamingProfileAfter, withWindow, type WindowPage } from "./window-browser/browser.ts";
 
 const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` : false;
 const browserHelper = pathToFileURL(path.join(import.meta.dirname, "window-browser", "browser.ts")).href;
@@ -84,5 +84,36 @@ test("a window's Chrome profile folder is removed once the test process that ope
 		assert.deepEqual(await processesNamingProfile(profile), [], "Chrome processes still named the profile when its folder was removed, so they can write it back");
 		await wait(stayGoneMs);
 		assert.equal(existsSync(profile), false, `the removed profile folder came back within ${String(stayGoneMs / 1000)} seconds`);
+	}),
+);
+
+const putAButtonInTheWindow = (page: WindowPage): Promise<void> =>
+	page.evaluate(`(() => {
+		const button = document.createElement("button");
+		button.id = "pressed";
+		button.style.cssText = "position: fixed; z-index: 9; top: 200px; left: 100px; width: 40px; height: 40px";
+		button.addEventListener("click", () => { button.dataset.clicked = "yes"; });
+		document.body.append(button);
+	})()`);
+const button = "document.getElementById('pressed')";
+
+const asSlowAsABusyMachineBeforeThePress = `addEventListener("mousemove", () => { const until = performance.now() + 600; while (performance.now() < until); }, { once: true })`;
+
+test("a press waits for a control that stands still at the start of a slide and moves later", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await putAButtonInTheWindow(page);
+		await page.evaluate(`void ${button}.animate([{ left: "100px" }, { left: "100px", offset: 0.5 }, { left: "400px" }], { duration: 1000, fill: "forwards" })`);
+		await page.evaluate(asSlowAsABusyMachineBeforeThePress);
+		await page.click(button);
+		assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), "yes");
+	}),
+);
+
+test("a press that lands on something else fails and names what it hit", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await putAButtonInTheWindow(page);
+		await page.evaluate(`addEventListener("mousemove", () => { const cover = document.createElement("div"); cover.id = "arrived-late"; cover.style.cssText = "position: fixed; z-index: 10; inset: 0"; document.body.append(cover); }, { once: true })`);
+		await assert.rejects(page.click(button), /landed on <div id="arrived-late"/);
+		assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), undefined);
 	}),
 );
