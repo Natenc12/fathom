@@ -1062,12 +1062,18 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let places: (() => PageElement[]) | undefined;
 	let landedOn: PageElement | null = null;
 	const typedSince = new WeakMap<object, Map<number, string[]>>();
-	let edits = 0;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
 	let renamed: string | undefined;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
+	const forgetReplacedWords = (): void => {
+		for (const field of root.querySelectorAll("[name]")) {
+			if ([...(typedSince.get(field)?.values() ?? [])].some((typed) => typed.at(-1) !== field.value)) {
+				typedSince.delete(field);
+			}
+		}
+	};
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
 		const before = drawn;
 		drawn = now;
@@ -1092,6 +1098,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
+			forgetReplacedWords();
 			const open = openInList(now);
 			const opens = open !== undefined && open !== inSight && message?.kind !== "asked" && !changesChatOrClass(message);
 			const opened = message?.kind === "pick" ? '[aria-current="true"]' : "[aria-current]";
@@ -1181,9 +1188,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const notice = offeredLast(now);
 		const typed = notice === undefined || at === null ? undefined : typedSince.get(at)?.get(notice.id);
 		if (notice === undefined || (typed !== undefined && typed.length > 1 && typed.at(-1) === at?.value)) {
-			const before = edits;
+			const before = String(typedFields(root));
 			page.execCommand?.("undo");
-			if (notice === undefined || edits !== before) {
+			if (notice === undefined || String(typedFields(root)) !== before) {
 				return;
 			}
 		}
@@ -1320,18 +1327,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		if (field?.value === undefined) {
 			return;
 		}
-		const since = typedSince.get(field) ?? new Map<number, string[]>();
-		for (const { id } of noticesOf(now)) {
-			if (since.get(id)?.at(-1) !== field.value) {
-				since.set(id, [field.value]);
-			}
-		}
-		typedSince.set(field, since);
+		const { value } = field;
+		const since = typedSince.get(field);
+		typedSince.set(field, new Map(noticesOf(now).map(({ id }) => [id, since?.get(id) ?? [value]])));
 	});
 	root.addEventListener("input", (event) => {
 		const field = event.target as PageElement | null;
 		const { value } = field ?? {};
-		edits += 1;
 		if (field === null || value === undefined) {
 			return;
 		}

@@ -1937,3 +1937,25 @@ test("what is opened or renamed is brought into sight in the class list, also on
 	assert.deepEqual(shownBy(reordered), ["class-row Water"]);
 	assert.deepEqual(shownBy(reordered), []);
 });
+
+test("Cmd-Z whose undo of typing changes no text, though the browser says it undid something, presses the Undo on screen in the same press", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "remove", target: { kind: "class", name: given.cellBiology } });
+	const box = root.querySelector('[name="question"]') ?? assert.fail("there is no message box");
+	box.focus();
+	const page = Object.assign(root.ownerDocument, {
+		undone: 0,
+		execCommand: () => {
+			page.undone += 1;
+			root.fire("input", { target: box, inputType: "historyUndo" });
+			return true;
+		},
+	});
+	root.fire("beforeinput", { target: box });
+	box.value = "What is";
+	root.fire("input", { target: box, inputType: "insertText" });
+	dispatch({ kind: "command", command: "undo" });
+	assert.equal(page.undone, 1);
+	assert.equal(root.querySelector(".toast-undo"), null);
+	assert.equal(box.value, "What is");
+});

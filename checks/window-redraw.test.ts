@@ -1391,6 +1391,15 @@ test("Cmd-Z goes through words typed and deleted after a delete before it brings
 
 		await chooseByKey(page, chatMore, "Delete");
 		await page.evaluate(`${questionBox}.focus()`);
+		for (const words of ["How", "What", "How"]) {
+			await page.type(words);
+			await clear();
+		}
+		assert.deepEqual([await afterZ(), await afterZ(), await afterZ(), await afterZ()], [[1, "How"], [1, "What"], [1, "How"], [1, ""]], "the same words typed twice");
+		assert.deepEqual(await afterZ(), [0, ""]);
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
 		await page.type("Why");
 		await page.click(q("[aria-label='New class']"));
 		const name = q("input[name=name]");
@@ -1427,6 +1436,38 @@ test("Cmd-Z after a question was sent brings back the class deleted before, not 
 		assert.deepEqual(await page.evaluate("[window.__moves[1][0], window.__moves[1][2]]"), ["Cell Biology", "Hydrology"]);
 	}),
 );
+
+test("Cmd-Z in a box whose words Fathom changed: once a failed question's words are back in it one press brings back the class, and words typed after a question was sent go first", { skip }, async (t: TestContext) => {
+	const deletedThenTyped = async (page: WindowPage): Promise<() => Promise<unknown>> => {
+		await openHydrology(page);
+		await chooseByKey(page, q("[aria-label='More for Cell Biology']"), "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("How");
+		await page.evaluate(`${questionBox}.select()`);
+		await page.key("Backspace", "Backspace", 8);
+		await page.type("What is base flow?");
+		return async () => {
+			await commandZ(page);
+			return [await undosShown(page), await page.evaluate(typedIn(questionBox))];
+		};
+	};
+	await withWindow(t, "set=small", async (page) => {
+		const afterZ = await deletedThenTyped(page);
+		await page.evaluate("__harness.askSignedOut = true");
+		await enter(page);
+		await page.waitFor(`${typedIn(questionBox)} === ""`);
+		await page.waitFor(`${typedIn(questionBox)} === "What is base flow?"`);
+		await page.evaluate(`${questionBox}.focus()`);
+		assert.deepEqual(await afterZ(), [0, "What is base flow?"]);
+	});
+	await withWindow(t, "set=small", async (page) => {
+		const afterZ = await deletedThenTyped(page);
+		await enter(page);
+		await page.waitFor(`${typedIn(questionBox)} === ""`);
+		await page.type("Why");
+		assert.deepEqual([await afterZ(), await afterZ()], [[1, ""], [0, ""]]);
+	});
+});
 
 test("the cursor goes with a chat moved to another class and back with Undo, and to a class that was renamed", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
