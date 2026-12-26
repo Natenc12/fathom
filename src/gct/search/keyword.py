@@ -87,8 +87,8 @@ def rank(passages: Sequence[ClassPassage], question: str) -> list[tuple[int, flo
         counts = [_occurrences(index, word_terms) for word_terms in terms]
     except sqlite3.Error as exc:
         raise LibraryError(
-            "The class could not be searched; try again, and if it keeps happening, quit and open "
-            "the app again."
+            "The class could not be searched; try again, and if it keeps happening, quit Fathom "
+            "and open it again."
         ) from exc
     finally:
         index.close()

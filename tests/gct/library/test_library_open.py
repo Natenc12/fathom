@@ -266,8 +266,8 @@ def test_a_library_with_an_outdated_rule_is_refused_and_left_untouched(
 
     error = _refuses_untouched(library_path, OutdatedLibraryError)
 
-    assert "earlier build" in str(error)
-    assert "create a new library and import your course files again" in str(error)
+    assert "early version of Fathom" in str(error)
+    assert "make a class and add your course files again" in str(error)
 
 
 def test_a_closed_library_cannot_be_used(library_path: Path):
@@ -288,8 +288,9 @@ def _everything(folder: Path) -> list[str]:
 
 def _refusal(path: Path, sandbox: Path) -> str:
     return (
-        f"{path} was not opened: this tutor runs from the git worktree {sandbox}, and that "
-        f"library is in your home folder outside it. Use a library in {sandbox / '.work'} instead."
+        f"{path} was not opened: this copy of Fathom runs from the git worktree {sandbox}, and "
+        f"that library is in your home folder outside it. Use a library in "
+        f"{sandbox / '.work'} instead."
     )
 
 

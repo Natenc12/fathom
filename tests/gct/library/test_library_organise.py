@@ -555,9 +555,9 @@ def test_deleting_an_unknown_conversation_or_class_is_refused_in_the_stores_word
 ):
     hydrology = library.create_class("Hydrology")
 
-    with pytest.raises(UnknownConversationError, match="There is no conversation 4 in this class"):
+    with pytest.raises(UnknownConversationError, match="That chat is no longer in this class"):
         library.delete_conversation(hydrology.id, 4)
-    with pytest.raises(UnknownClassError, match="That class is not in this library"):
+    with pytest.raises(UnknownClassError, match="That class is no longer in your library"):
         library.delete_conversation("no-such-class", 1)
 
 

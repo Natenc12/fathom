@@ -29,7 +29,7 @@ LOCKED = "another window is using the library"
 READ_ONLY = "the library file is read-only"
 DISK_FULL = "the disk is full"
 DAMAGED = "the library file is damaged; restore it from a backup"
-OTHER = "something went wrong; try again, and if it keeps happening, quit and open the app again"
+OTHER = "something went wrong; try again, and if it keeps happening, quit Fathom and open it again"
 
 
 @pytest.fixture

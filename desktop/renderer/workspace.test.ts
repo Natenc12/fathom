@@ -2051,9 +2051,9 @@ test("missing source: a citation whose passage is gone says so and still names t
 
 	const trouble = run(answered, clicked(only(cites(view(answered)))), {
 		kind: "source",
-		view: { shown: "stopped", className: given.hydrology, passageId: given.notesPage9.passageId, message: "The tutor lost touch with your library. Quit the app and open it again." },
+		view: { shown: "stopped", className: given.hydrology, passageId: given.notesPage9.passageId, message: "Fathom lost touch with your library. Quit Fathom and open it again." },
 	}).workspace;
-	assert.match(texts(only(withClass(view(trouble), "source-panel"))), /The tutor lost touch with your library\./);
+	assert.match(texts(only(withClass(view(trouble), "source-panel"))), /Fathom lost touch with your library\./);
 });
 
 test("missing source: a passage that was gone when the chat was opened is asked for again on a click, so a file added back opens", () => {
@@ -2105,7 +2105,7 @@ test("a slide already on screen stays when asking for its new picture meets trou
 	const cite = clicked(only(cites(view(answered)).filter((each) => texts(each) === "2")));
 	for (const trouble of [
 		{ shown: "problem", message: "Another window is using the library; close it and try again." },
-		{ shown: "stopped", message: "The tutor lost touch with your library. Quit the app and open it again." },
+		{ shown: "stopped", message: "Fathom lost touch with your library. Quit Fathom and open it again." },
 	] as const) {
 		const failure = { ...trouble, className: given.hydrology, passageId: given.slide7.passageId };
 		const kept = run(early, cite, { kind: "source", view: failure }).workspace;
@@ -2192,8 +2192,8 @@ test("exact evidence: a source that arrives for a citation no longer open is not
 });
 
 test("failed state: the tutor stopping, a status call that finds trouble, or the library not opening, shows its message in the quiet banner and nothing shows while all is well", () => {
-	const stopped = run(inHydrology, { kind: "stopped", message: "The tutor could not start properly. Quit the app and open it again." }).workspace;
-	assert.match(texts(only(withClass(view(stopped), "banner"))), /The tutor could not start properly\./);
+	const stopped = run(inHydrology, { kind: "stopped", message: "Fathom could not start properly. Quit Fathom and open it again." }).workspace;
+	assert.match(texts(only(withClass(view(stopped), "banner"))), /Fathom could not start properly\./);
 	const problem = run(opening, { kind: "status", view: { shown: "problem", message: "The library file could not be opened.", claude: { state: "unused" } } }).workspace;
 	assert.match(texts(only(withClass(view(problem), "banner"))), /The library file could not be opened\./);
 	const ready = run(inHydrology, { kind: "status", view: { shown: "ready", claude: { state: "unused" } } }).workspace;
@@ -2266,7 +2266,7 @@ test("history (vision 6, approved design): a class with no saved chats shows not
 	newChat(empty);
 	labelled(view(empty), `New chat in ${given.hydrology}`);
 
-	const message = "The conversations could not be listed: the library file is locked by another program.";
+	const message = "The chats could not be listed: the library file is locked by another program.";
 	const refused = listed(inHydrology, given.hydrology, 1, { shown: "problem", message });
 	assert.equal(texts(only(withClass(view(refused), "trouble"))), message);
 	assert.equal(texts(only(withClass(view(run(refused, { kind: "fold", className: given.hydrology }).workspace), "trouble"))), message, "folding hides why the chats are missing");
@@ -2554,7 +2554,7 @@ test("open failure (plan for vision 6): a chat the library cannot open shows the
 	assert.equal(sendButton(failed).attrs["disabled"], "");
 	assert.deepEqual(ask(failed, "Where is the gauge?").requests, []);
 
-	const lost = "The tutor lost touch with your library. Quit the app and open it again.";
+	const lost = "Fathom lost touch with your library. Quit Fathom and open it again.";
 	const stoppedWorkspace = run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "stopped", message: lost } }).workspace;
 	const stopped = view(stoppedWorkspace);
 	assert.deepEqual(withClass(only(withClass(stopped, "chat")), "trouble"), []);
@@ -3082,7 +3082,7 @@ test("worked example (brief, prototype): a right answer unlocks every step and t
 	const wrong = after({ ...base, view: { shown: "checked", verdict: "not yet", feedback: "Look at step 2 again." } });
 	assert.match(tryText(wrong), /Not yet\. Look at step 2 again\./);
 	assert.equal(shownSteps(wrong).length, 1);
-	assert.match(tryText(after({ ...base, view: { shown: "problem", message: "The tutor could not check that." } })), /The tutor could not check that\./);
+	assert.match(tryText(after({ ...base, view: { shown: "problem", message: "Fathom could not check that." } })), /Fathom could not check that\./);
 
 	const right = after({ ...base, view: { shown: "checked", verdict: "correct", feedback: "" } });
 	assert.match(tryText(right), /That is right\./);

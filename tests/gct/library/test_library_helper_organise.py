@@ -37,6 +37,10 @@ PAGES = ["Hydrology studies\nhow water   moves.", "Base flow is fed by groundwat
 LONG_PAGE = "word " * 100
 ASKED = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)
 
+FILE_GONE = (
+    "That file is no longer in this class. If you still see it, quit Fathom and open it again."
+)
+
 
 @pytest.fixture(autouse=True)
 def providers(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -304,7 +308,7 @@ def test_deleting_a_file_by_its_id_removes_only_that_file(
 
     assert deleted == {"class": "Hydrology", "file": seeded["long"]}
     assert again["ok"] is False
-    assert "That document is not in this class" in str(again["error"])
+    assert "That file is no longer in this class" in str(again["error"])
     [_, hydrology] = _ok(request_("list"))["classes"]
     assert [file["filename"] for file in hydrology["files"]] == ["notes.pdf"]
 
@@ -317,7 +321,9 @@ def test_deleting_a_conversation_replies_with_its_number_and_an_unknown_one_is_r
     zero = request_("delete-conversation", **{"class": "Hydrology", "number": 0})
 
     assert deleted == {"class": "Hydrology", "conversation": 1}
-    assert unknown["error"] == "There is no conversation 1 in this class; refresh the list."
+    assert unknown["error"] == (
+        "That chat is no longer in this class. If you still see it, quit Fathom and open it again."
+    )
     assert zero["ok"] is False
 
 
@@ -375,7 +381,7 @@ def test_a_page_is_given_whole_with_its_place_and_a_missing_one_is_refused(
         "text": PAGES[0],
     }
     assert past["error"] == "notes.pdf has no page 3; it has 2 pages."
-    assert unknown["error"] == "That document is not in this class; refresh the list."
+    assert unknown["error"] == FILE_GONE
     assert elsewhere["ok"] is False
 
 
@@ -652,7 +658,7 @@ def test_renaming_a_file_refuses_a_blank_a_changed_ending_a_clash_and_a_file_not
         == "A file called 'Other.pdf' is already in this class; choose another name."
     )
     assert "slashes" in attempt("a/b.pdf")
-    assert attempt("x.pdf", "Geology") == "That document is not in this class; refresh the list."
+    assert attempt("x.pdf", "Geology") == FILE_GONE
     assert request_("rename-file", **{"class": "Hydrology", "file": notes})["ok"] is False
     same = _ok(
         request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "notes.pdf"})
