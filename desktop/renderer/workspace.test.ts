@@ -8041,6 +8041,7 @@ test("picking a topic on the Map draws again only the files whose marked topic c
 	assert.deepEqual([marked(shut), marked(shut, "data-return").length], [[], 1], "a shut topic is marked to return to");
 	assert.equal(linked(first), 2);
 	assert.equal(linked(mapped({ ...hydrologyMap, files, links: [] })), 0, "the same files with no links");
+	assert.equal(linked(first), 2);
 	const asked = mapped({ ...hydrologyMap, files: files.map((file) => ({ ...file, topics: file.topics.map((topic) => ({ ...topic, questions: 1 })) })) });
 	assert.ok(withClass(view(asked), "outline-file").every((file) => withClass(file, "topic-dot").every((dot) => dot.attrs["data-state"] === "asked")), "new counts are shown");
 });
