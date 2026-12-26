@@ -1008,7 +1008,7 @@ test("files being added: the Files heading counts through the files chosen or dr
 	assert.equal(heading(dropped, given.hydrology), "Files2 files · 12 pages · 18 slides · Adding 1 of 2 files", "a dropped file that cannot be added is not counted");
 });
 
-test("a file whose last page is read says it is getting ready to search, then how far it is, until it is in", () => {
+test("a file whose last page is read says it is getting ready, then how far it is, until it is in", () => {
 	const lab = "/Users/student/Course files/rivers-lab.pdf";
 	const read = (number: number): Message => ({ kind: "progress", progress: { batch: 1, step: "read", file: lab, unit: "page", number, of: 6 } });
 	const shown = (now: Workspace): { says: string; bar: Record<string, string> } => {
@@ -1018,11 +1018,27 @@ test("a file whose last page is read says it is getting ready to search, then ho
 	const almost = run(addFiles(inHydrology).workspace, { kind: "chose", paths: [lab] }, read(5)).workspace;
 	assert.deepEqual(shown(almost), { says: "rivers-lab.pdfReading page 5 of 6", bar: { class: "fill", style: "width: 83%" } });
 	const read6 = run(almost, read(6)).workspace;
-	assert.deepEqual(shown(read6), { says: "rivers-lab.pdfGetting it ready to search…", bar: { class: "fill moving" } });
+	assert.deepEqual(shown(read6), { says: "rivers-lab.pdfGetting it ready…", bar: { class: "fill moving" } });
 	const ready = run(read6, { kind: "progress", progress: { batch: 1, step: "ready", file: lab, percent: 40 } }).workspace;
-	assert.deepEqual(shown(ready), { says: "rivers-lab.pdfGetting it ready to search, 40%", bar: { class: "fill", style: "width: 40%" } });
+	assert.deepEqual(shown(ready), { says: "rivers-lab.pdfGetting it ready, 40%", bar: { class: "fill", style: "width: 40%" } });
 	assert.deepEqual(nodes(view(ready), (node) => node.attrs["role"] === "status" || node.attrs["aria-live"] !== undefined).filter((node) => texts(node).includes("40%")), [], "a screen reader isn't told each new percent");
 	assert.equal(ready.announcement, read6.announcement);
+});
+
+test("the bar of files being added gives reading the first half of a file and making it ready the second, and never goes back", () => {
+	const paths = ["/a/one.pdf", "/a/two.pdf"];
+	const steps: ImportStep[] = paths.flatMap((file): ImportStep[] => [
+		{ step: "started", file },
+		...[1, 2, 3, 4].map((number): ImportStep => ({ step: "read", file, unit: "page", number, of: 4 })),
+		...[0, 50, 100].map((percent): ImportStep => ({ step: "ready", file, percent })),
+		{ step: "finished", file, imported: true, message: "", length: "4 pages" },
+	]);
+	let now = run(dropping(loaded, given.hydrology, ...paths).workspace, { kind: "home" }).workspace;
+	const widths = steps.map((step) => {
+		now = run(now, { kind: "progress", progress: { batch: 1, ...step } }).workspace;
+		return Number(/\d+/.exec(only(withClass(only(withClass(view(now), "adding")), "fill")).attrs["style"] ?? "")?.[0]);
+	});
+	assert.deepEqual(widths, [0, 6, 13, 19, 25, 25, 38, 50, 50, 50, 56, 63, 69, 75, 75, 88, 100, 100]);
 });
 
 test("re-added file: a file already in the class shows the tutor's words, not Added, and is not counted as added", () => {

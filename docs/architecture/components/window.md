@@ -271,7 +271,8 @@ it needs and draws what comes back.
   that were being added: one notice says how many, and each class's Files screen lists its own.
   (`desktop/renderer/workspace.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
-  under the top bar while the list is hidden, names the class, how far it is and how many wait. The
+  under the top bar while the list is hidden, names the class, how far it is and how many wait. Its
+  bar gives reading the first half of a file and making it ready to search the second, so it only grows. The
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
   The helper does one thing at a time, so files sent while an answer, a hint, a check or Review is under way
   wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait
