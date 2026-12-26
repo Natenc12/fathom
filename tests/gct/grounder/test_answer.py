@@ -836,3 +836,16 @@ class TestStages:
         answer("q", [], "owner-1", generator=generator, on_stage=lambda s, c: seen.append(s))
 
         assert (seen, generator.call_count) == ([], 0)
+
+
+def test_after_two_unsound_replies_the_reason_given_is_the_last_ones(chunks, scripted):
+    out_of_range = "Base flow is fed by groundwater [S9].\nCOVERAGE: complete"
+    unmarked = "Base flow is fed by groundwater [S1]."
+
+    first = answer("q", chunks(1), "owner", generator=scripted(out_of_range, unmarked))
+    second = answer("q", chunks(1), "owner", generator=scripted(unmarked, out_of_range))
+
+    assert isinstance(first, IntegrityFlagged)
+    assert isinstance(second, IntegrityFlagged)
+    assert "S9" not in " ".join(first.integrity.reasons)
+    assert "S9" in " ".join(second.integrity.reasons)
