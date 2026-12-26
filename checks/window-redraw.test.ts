@@ -2893,7 +2893,7 @@ test("files dropped while others are read are added after them, Stop is reached 
 );
 
 test("while an answer is written in a narrow window or at 200% zoom, the line about files going to a Hebrew class and its Stop fit beside the question's Stop, and stay in reach over an open source", { skip }, (t: TestContext) =>
-	withWindow(t, "set=small&replies=2&askDelay=60000", async (page) => {
+	withWindow(t, "set=small&replies=2", async (page) => {
 		const name = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd";
 		const [line, act, answer] = [q(".main > .adding"), q(".main > .adding .act"), q(".composer .stop-answer")];
 		const drop = (file: string): Promise<unknown> =>
@@ -2907,9 +2907,12 @@ test("while an answer is written in a narrow window or at 200% zoom, the line ab
 		await drop("two.pdf");
 		await openChat(page, 2);
 		await page.click(questionBox);
+		await page.evaluate("tutor.ask = () => new Promise(() => undefined)");
 		await page.type("What is base flow?");
 		await page.key("Enter", "Enter", 13);
 		await page.waitFor(answer);
+		await page.waitFor(`${q(".waiting")}?.textContent.includes(${JSON.stringify(name)})`);
+		assert.equal(await page.evaluate(`(() => { const name = ${q(".waiting bdi")}; const before = document.createRange(); before.selectNodeContents(name.previousSibling); return name.getBoundingClientRect().left - before.getBoundingClientRect().right < 1; })()`), true, "the class name stands apart from the sentence it is in");
 		const seen = (element: string): string => `(() => { const box = ${element}.getBoundingClientRect(); const [x, y] = [box.x + box.width / 2, box.y + box.height / 2]; return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight && ${element}.contains(document.elementFromPoint(x, y)); })()`;
 		for (const [width, height] of [[380, 620], [550, 310]] as const) {
 			await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
