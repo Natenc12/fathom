@@ -1595,6 +1595,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const step = update(now, message);
 		if (message.kind === "attend") {
 			now = step.workspace;
+			followNotices(root, now);
 			send(step.requests ?? [], dispatch);
 			return;
 		}

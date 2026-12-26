@@ -3176,6 +3176,7 @@ kbd {
 }
 
 .toast {
+	position: relative;
 	display: flex;
 	flex: none;
 	align-items: center;
@@ -3188,6 +3189,14 @@ kbd {
 	box-shadow: var(--float);
 	pointer-events: auto;
 	animation: toast-in var(--base) var(--eo) both;
+}
+
+/* Covers the gap to the notice above, so the notices stay open while the pointer crosses it. */
+.toast:not(:last-child)::before {
+	content: "";
+	position: absolute;
+	inset: -7px 0 auto;
+	height: 7px;
 }
 
 @container (width < 300px) {

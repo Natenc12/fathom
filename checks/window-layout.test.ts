@@ -432,11 +432,31 @@ test("in a small window the newest notice stands alone and says how many are und
 			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
 			await page.tick();
 			assert.deepEqual((await undosInSight()).slice(0, 2), [true, true], `the pointer brings the others up ${inWindow}`);
+			for (const step of [4, 5, 6, 7]) {
+				for (const older of [1, 2]) {
+					await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+					await page.wait(50);
+					const from = await page.centreOf(q(".toast-undo"));
+					await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...from });
+					await page.tick();
+					const to = await page.centreOf(`document.querySelectorAll(".toast-undo")[${String(older)}]`);
+					const steps = Math.ceil((from.y - to.y) / step);
+					for (let at = 1; at <= steps; at++) {
+						await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: from.x + ((to.x - from.x) * at) / steps, y: Math.max(to.y, from.y - step * at) });
+						await page.tick();
+					}
+					assert.ok(await page.evaluate(`document.querySelectorAll(".toast-undo")[${String(older)}].matches(":hover")`), `the pointer reaches older Undo ${String(older)}, ${String(step)}px at a time ${inWindow}`);
+				}
+			}
+			await page.evaluate(`${q(".toasts")}.scrollTop = -1000`);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+			await page.wait(100);
+			assert.deepEqual(await undosInSight(), newestOnly, `the newest is back when the pointer leaves ${inWindow}`);
 			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
 			await page.evaluate("[...document.querySelectorAll('.toast-undo')].at(-1).focus()");
 			assert.equal((await undosInSight()).at(-1), true, `the cursor brings the oldest up ${inWindow}`);
 			await page.evaluate(`${questionBox}.focus()`);
-			await page.tick();
+			await page.wait(100);
 			assert.deepEqual(await undosInSight(), newestOnly, `the newest is back when the cursor leaves ${inWindow}`);
 			assert.deepEqual(await saidSince(page), [], `folding and unfolding say nothing ${inWindow}`);
 
