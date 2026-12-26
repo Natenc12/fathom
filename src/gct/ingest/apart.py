@@ -10,8 +10,8 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Sequence
-from typing import Any
+from collections.abc import Callable, Mapping, Sequence
+from typing import TypedDict
 
 from gct.ingest.pictures import Box, Drawn, PagePicture, WantedPassage
 
@@ -23,7 +23,21 @@ _LONGEST_NOTE = 16 * 1024 * 1024
 _LARGEST_PICTURE = 64 * 1024 * 1024
 _SIZES = struct.Struct(">II")
 
-type _Note = dict[str, Any]
+
+class _Asked(TypedDict):
+    same: bool
+    suffix: str
+    pages: list[int]
+    passages: list[tuple[int, int, int, str]]
+
+
+class _Told(TypedDict, total=False):
+    page: int
+    width: int
+    height: int
+    marks: list[tuple[int, list[tuple[float, float, float, float]]]]
+    done: bool
+    failed: str
 
 
 class DrawingStoppedError(Exception):
@@ -45,12 +59,12 @@ def _read_exactly(file: int, count: int) -> bytes:
     return b"".join(parts)
 
 
-def _receive(file: int) -> tuple[_Note, bytes]:
+def _receive(file: int) -> tuple[_Asked, bytes]:
     note, data = _SIZES.unpack(_read_exactly(file, _SIZES.size))
     return json.loads(_read_exactly(file, note)), _read_exactly(file, data)
 
 
-def _send(file: int, note: _Note, data: bytes = b"") -> None:
+def _send(file: int, note: Mapping[str, object], data: bytes = b"") -> None:
     text = json.dumps(note).encode()
     for part in (_SIZES.pack(len(text), len(data)) + text, data):
         left = memoryview(part)
@@ -80,11 +94,11 @@ class Drawer:
             for reused in (self._process is not None, False):
                 same = reused and self._holds == document_id
                 data = b"" if same else original()
-                note = {
+                note: _Asked = {
                     "same": same,
                     "suffix": suffix,
                     "pages": list(pages),
-                    "passages": [[p.id, p.page_or_slide, p.ordinal, p.text] for p in passages],
+                    "passages": [(p.id, p.page_or_slide, p.ordinal, p.text) for p in passages],
                 }
                 self._holds = None
                 drawn, at = self._ask(note, data)
@@ -99,7 +113,7 @@ class Drawer:
                     break
             raise DrawingStoppedError("Drawing this file was stopped before its first page.")
 
-    def _ask(self, note: _Note, data: bytes) -> tuple[Drawn, int | None]:
+    def _ask(self, note: _Asked, data: bytes) -> tuple[Drawn, int | None]:
         drawn = Drawn([], {})
         at = 0
         process = self._process or self._start()
@@ -111,7 +125,7 @@ class Drawer:
                 note_size, picture_size = _SIZES.unpack(sizes)
                 if note_size > _LONGEST_NOTE or picture_size > _LARGEST_PICTURE:
                     raise _Ended
-                told = json.loads(_read_exactly(process.stdout.fileno(), note_size))
+                told: _Told = json.loads(_read_exactly(process.stdout.fileno(), note_size))
                 picture = _read_exactly(process.stdout.fileno(), picture_size)
                 if "failed" in told:
                     raise DrawingStoppedError(told["failed"])
