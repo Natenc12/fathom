@@ -71,7 +71,7 @@ interface PageElement {
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "submit" | "keydown" | "beforeinput" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "pointerout" | "focusin" | "focusout" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "beforeinput" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "pointerout" | "focusin" | "focusout" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter" | "scroll",
 		listener: (event: PageEvent) => void,
 		capture?: boolean,
 	) => void;
@@ -216,6 +216,10 @@ export function placePreview(target: unknown): void {
 
 const nearTheEnd = 40;
 
+function toEnd(scroll: PageElement): number {
+	return (scroll.scrollHeight ?? 0) - (scroll.clientHeight ?? 0) - (scroll.scrollTop ?? 0);
+}
+
 function keepEndClearOf(messageBox: PageElement): void {
 	const chat = messageBox.closest?.(".chat") ?? null;
 	const scroll = chat?.querySelector(".scroll") ?? null;
@@ -223,11 +227,10 @@ function keepEndClearOf(messageBox: PageElement): void {
 	if (chat === null || scroll === null || box === undefined) {
 		return;
 	}
-	const toEnd = (): number => (scroll.scrollHeight ?? 0) - (scroll.clientHeight ?? 0) - (scroll.scrollTop ?? 0);
-	const before = toEnd();
+	const before = toEnd(scroll);
 	chat.setAttribute("style", `--box-height: ${String(box.height)}px`);
 	if (before <= nearTheEnd) {
-		scroll.scrollTop = (scroll.scrollTop ?? 0) + toEnd() - before;
+		scroll.scrollTop = (scroll.scrollTop ?? 0) + toEnd(scroll) - before;
 	}
 }
 
@@ -263,6 +266,40 @@ function followMessageBox(root: PageRoot): void {
 		fitToWidth(chat);
 		whenResized(chat, () => {
 			fitToWidth(chat);
+		});
+	}
+}
+
+const roomKept = new WeakMap<object, { newest: number; all: number }>();
+
+function keepRoomForNotices(root: PageRoot): void {
+	const heights = [...root.querySelectorAll(".toast")].map((each) => each.getBoundingClientRect?.().height ?? 0);
+	const newest = heights[0] ?? 0;
+	const all = Math.max(0, Math.min(heights.reduce((sum, each) => sum + each + 6, -6), 162));
+	const kept = roomKept.get(root) ?? { newest: 0, all: 0 };
+	const less = Math.max(kept.newest - newest, kept.all - all) + (newest === 0 ? 24 : 0);
+	const wouldMove = (page: PageElement): boolean => (page.scrollTop ?? 0) > 0 && (page.scrollHeight ?? 0) - (page.clientHeight ?? 0) - (page.scrollTop ?? 0) < less;
+	const stays = (kept.newest > newest || kept.all > all) && [...root.querySelectorAll(".scroll, .source-scroll, .topic-scroll")].some(wouldMove);
+	const room = stays ? { newest: Math.max(kept.newest, newest), all: Math.max(kept.all, all) } : { newest, all };
+	if (room.all === 0 && kept.all === 0) {
+		return;
+	}
+	roomKept.set(root, room);
+	root.setAttribute("style", `--newest-notice: ${String(newest)}px; --room-for-newest: ${String(room.newest)}px; --room-for-all: ${String(room.all)}px`);
+}
+
+function followNotices(root: PageRoot, now: Workspace): void {
+	keepRoomForNotices(root);
+	const list = root.querySelector(".toasts");
+	if (list === null) {
+		return;
+	}
+	if (heldByAttention(now) !== true) {
+		list.scrollTop = 0;
+	}
+	for (const each of list.querySelectorAll(".toast")) {
+		whenResized(each, () => {
+			keepRoomForNotices(root);
 		});
 	}
 }
@@ -1011,7 +1048,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			focusQuestion();
 			return;
 		case "kept":
-			focusQuestion();
+			if (root.ownerDocument.activeElement?.getAttribute("name") !== "name") {
+				focusQuestion();
+			}
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
 			return;
 		case "review": {
@@ -1054,26 +1093,32 @@ function opensGuide(before: Workspace, now: Workspace): boolean {
 	return guide !== undefined && guide !== guideOnScreen(before);
 }
 
-function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void {
+function questionHere(before: Workspace, now: Workspace): Workspace["asking"] {
 	const question = now.asking ?? before.asking;
+	const guideShown = question?.guide === undefined || [before, now].some((each) => guideHere(each, question.className)?.id === question.guide);
+	return question?.className === now.chosen && guideShown ? question : undefined;
+}
+
+function followQuestion(root: PageRoot, before: Workspace, now: Workspace, reading: boolean): void {
+	const question = questionHere(before, now);
 	const sentOrAnswered = (now.asking === undefined) !== (before.asking === undefined);
-	if (!sentOrAnswered || question === undefined || question.className !== now.chosen) {
-		return;
-	}
-	if (question.guide !== undefined && ![before, now].some((each) => guideHere(each, question.className)?.id === question.guide)) {
+	if (!sentOrAnswered || question === undefined || (reading && now.asking === undefined)) {
 		return;
 	}
 	showLatest(root, now, question, now.asking === undefined);
 }
 
-function showLatest(root: PageRoot, now: Workspace, question: NonNullable<Workspace["asking"]>, answered: boolean): void {
+function showLatest(root: PageRoot, now: Workspace, question: { className: string; guide?: number | undefined }, answered: boolean): void {
 	const guiding = question.guide !== undefined;
 	const last = root.querySelector(".replies > li:last-child");
 	last?.scrollIntoView({ block: answered && !guiding ? "nearest" : "end" });
 	const questionStarts = last?.getBoundingClientRect?.().top ?? 0;
 	const chatStarts = root.querySelector(".chat > .scroll")?.getBoundingClientRect?.().top ?? 0;
-	if (answered && !guiding && questionStarts < chatStarts - 1) {
-		last?.querySelector(".answer")?.scrollIntoView({ block: "nearest" });
+	const answer = last?.querySelector(".answer");
+	const answerStarts = answer?.getBoundingClientRect?.().top ?? 0;
+	const boxStarts = root.querySelector(".composer .box")?.getBoundingClientRect?.().top ?? Infinity;
+	if (answered && !guiding && (questionStarts < chatStarts - 1 || answerStarts + nearTheEnd > boxStarts)) {
+		answer?.scrollIntoView({ block: "nearest" });
 	}
 	if (answered) {
 		last?.querySelector(".answer ~ .failed-acts")?.scrollIntoView({ block: "nearest" });
@@ -1081,6 +1126,102 @@ function showLatest(root: PageRoot, now: Workspace, question: NonNullable<Worksp
 	if (answered && guiding && guideHere(now, question.className)?.failed === undefined) {
 		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 	}
+}
+
+interface Reader {
+	reading: () => boolean;
+	drawn: (before: Workspace, now: Workspace, message: Message | undefined, reading: boolean) => void;
+	scrolled: (now: Workspace) => void;
+	goToAnswer: (now: Workspace, byKey: boolean) => void;
+}
+
+function followReader(root: PageRoot): Reader {
+	let away = false;
+	let last = { top: 0, width: 0 };
+	let unread = new Set<string>();
+	const look = (page: PageElement): typeof last => ({ top: page.scrollTop ?? 0, width: page.clientWidth ?? 0 });
+	const latest = (now: Workspace): PageElement | null => {
+		const guiding = guideOnScreen(now) !== undefined;
+		return root.querySelector(".replies > li:last-child")?.querySelector(guiding ? ".guide-panel" : ".answer") ?? null;
+	};
+	const reading = (): boolean => {
+		const page = root.querySelector(".chat > .scroll");
+		if (page === null) {
+			return false;
+		}
+		const at = look(page);
+		const scrolledUp = at.width === last.width && at.top < last.top;
+		away = toEnd(page) > nearTheEnd && (away || scrolledUp);
+		last = at;
+		return away;
+	};
+	const inSight = (now: Workspace): boolean => {
+		const starts = latest(now)?.getBoundingClientRect?.().top ?? Infinity;
+		const boxStarts = root.querySelector(".composer .box")?.getBoundingClientRect?.().top ?? 0;
+		const page = root.querySelector(".chat > .scroll");
+		return page === null || toEnd(page) <= nearTheEnd || starts + nearTheEnd <= boxStarts;
+	};
+	const offer = (now: Workspace): void => {
+		const chat = root.querySelector(".chat");
+		const button = root.querySelector(".to-answer");
+		const place = now.tab === "ask" ? placeOf(now) : undefined;
+		if (chat === null || place === undefined) {
+			return;
+		}
+		if (unread.has(place) && inSight(now)) {
+			unread.delete(place);
+		}
+		if (unread.has(place)) {
+			chat.setAttribute("data-unread", "");
+			return;
+		}
+		if (button !== null && root.ownerDocument.activeElement === button) {
+			root.querySelector('[name="question"]')?.focus({ preventScroll: true });
+		}
+		chat.removeAttribute("data-unread");
+	};
+	return {
+		reading,
+		drawn: (before, now, message, wasReading) => {
+			const after = (place: string): string | undefined => placeAfter(place, before, message);
+			const was = placeOf(before);
+			const to = placeOf(now);
+			unread = new Set([...unread].flatMap((place) => after(place) ?? []));
+			const page = root.querySelector(".chat > .scroll");
+			const sent = now.asking !== undefined && before.asking === undefined;
+			if (page !== null && (sent || to !== (was === undefined ? undefined : after(was)))) {
+				last = look(page);
+				away = !sent && toEnd(page) > nearTheEnd;
+			}
+			if (page !== null) {
+				whenResized(page, reading);
+			}
+			if (sent) {
+				unread.delete(to ?? "");
+			}
+			const answer = (message?.kind === "asked" || message?.kind === "guided") && message.view.shown !== "cancelled";
+			if (answer && wasReading && to !== undefined && questionHere(before, now) !== undefined) {
+				unread.add(to);
+			}
+			offer(now);
+		},
+		scrolled: (now) => {
+			reading();
+			offer(now);
+		},
+		goToAnswer: (now, byKey) => {
+			const className = now.chosen ?? "";
+			const place = latest(now) ?? root.querySelector(".replies > li:last-child");
+			if (byKey && place !== null) {
+				rest(place);
+			} else {
+				(root.querySelector('.guide-free [name="answer"]') ?? root.querySelector('[name="question"]'))?.focus({ preventScroll: true });
+			}
+			showLatest(root, now, { className, guide: guideHere(now, className)?.id }, true);
+			unread.delete(placeOf(now) ?? "");
+			offer(now);
+		},
+	};
 }
 
 function chatPlace(now: Workspace, className: string): string | undefined {
@@ -1265,7 +1406,7 @@ function keepAnswerFields(root: PageRoot): (before: Workspace, now: Workspace, m
 
 const longestDoubleClick = 2000;
 const unsteadyDoubleClick = { ms: 700, px: 5 };
-export const sourcesGatherFor = 250;
+export const gatherFor = 250;
 
 function sameButton(first: PageElement, button: PageElement | null): boolean {
 	const repeats = first.getAttribute("data-repeats");
@@ -1371,6 +1512,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let pressedByKey = false;
 	const leavePlace = keepPlaces(root);
 	const leaveAnswer = keepAnswerFields(root);
+	const reader = followReader(root);
+	let wasReading = false;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
 	const forgetReplacedWords = (): void => {
 		for (const field of root.querySelectorAll("[name]")) {
@@ -1412,6 +1555,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			const returnToPlace = leavePlace(before, now, message);
 			const returnToAnswer = leaveAnswer(before, now, message);
+			wasReading = reader.reading();
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
 			forgetReplacedWords();
 			returnToPlace();
@@ -1524,7 +1668,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				pageArea(owed)?.focus({ preventScroll: true });
 			}
 			returnToAnswer();
-			followQuestion(root, before, now);
+			followQuestion(root, before, now, wasReading);
+			reader.drawn(before, now, message, wasReading);
+			followNotices(root, now);
 			keepPickedInSight(root, before, now);
 		};
 		paint();
@@ -1547,15 +1693,15 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepDrafts", drafts }], dispatch);
 		}
 	};
-	let sourcesWaitToBeDrawn = false;
-	const drawSourcesTogether = (arrived: Message): void => {
-		if (sourcesWaitToBeDrawn) {
+	let waitsToBeDrawn = false;
+	const drawTogether = (arrived: Message): void => {
+		if (waitsToBeDrawn) {
 			return;
 		}
-		sourcesWaitToBeDrawn = true;
-		later(clock, sourcesGatherFor, () => {
-			sourcesWaitToBeDrawn = false;
-			if (now.peeks !== drawn.peeks) {
+		waitsToBeDrawn = true;
+		later(clock, gatherFor, () => {
+			waitsToBeDrawn = false;
+			if (now !== drawn) {
 				redraw(dispatch, arrived);
 			}
 		});
@@ -1593,9 +1739,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			undoLast();
 			return;
 		}
-		if (message.kind === "peeked") {
+		if (message.kind === "to-answer") {
+			reader.goToAnswer(now, pressedByKey);
+			return;
+		}
+		const pageCount = message.kind === "progress" && message.progress.step === "read" && message.progress.number < message.progress.of;
+		if (message.kind === "peeked" || pageCount) {
 			now = update(now, message).workspace;
-			drawSourcesTogether(message);
+			drawTogether(message);
 			return;
 		}
 		if (message.kind === "listen" && !listeningNow(now)) {
@@ -1629,6 +1780,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const step = update(now, message);
 		if (message.kind === "attend") {
 			now = step.workspace;
+			followNotices(root, now);
 			send(step.requests ?? [], dispatch);
 			return;
 		}
@@ -1655,7 +1807,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				field.value = draft;
 				spokenOver = spacedForSpeech(draft);
 				grow(field);
-				if (message.kind === "asked" || message.kind === "guided") {
+				if (!wasReading && (message.kind === "asked" || message.kind === "guided")) {
 					root.querySelector(".replies > li:last-child .answer")?.scrollIntoView({ block: "nearest" });
 				}
 			}
@@ -1775,6 +1927,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	});
 	pressOnce(root);
+	root.addEventListener("scroll", () => {
+		reader.scrolled(now);
+	}, true);
 	root.addEventListener("click", (event) => {
 		pressedByKey = (event.detail ?? 0) === 0;
 	}, true);

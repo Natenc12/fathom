@@ -18,7 +18,8 @@ import pytest
 
 from gct.ingest import pictures as drawing
 from gct.ingest.apart import Attempt
-from gct.library import Library, pictures, usual
+from gct.ingest.parse import FileSnapshot, parse_file
+from gct.library import Library, importer, pictures, usual
 
 
 @pytest.fixture(autouse=True)
@@ -50,6 +51,27 @@ class DrawsHere:
 
     def draw(self, document_id, original, suffix, pages, passages=(), stop=None):
         return Attempt(drawing.draw_pages(original(), suffix, pages, passages), list(pages))
+
+
+class ReadsHere:
+    """Reads in this process, not in the separate one, so a test can replace how a file is read."""
+
+    def __init__(self, parse=parse_file, count=drawing.count_with_pictures):
+        self._parse, self._count = parse, count
+
+    def read(self, snapshot: FileSnapshot, read, stop=None):
+        return self._parse(snapshot, read=read)
+
+    def count_with_pictures(self, snapshot: FileSnapshot, pages, stop=None):
+        return self._count(snapshot.data, Path(snapshot.name).suffix, pages)
+
+
+@pytest.fixture
+def reads_here(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    def replace(**parts: object) -> None:
+        monkeypatch.setattr(importer, "_reader", ReadsHere(**parts))
+
+    return replace
 
 
 @pytest.fixture
