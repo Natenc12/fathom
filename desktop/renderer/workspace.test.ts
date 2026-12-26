@@ -675,7 +675,11 @@ test("files tab (brief): Add files imports into the chosen class, cancelling the
 
 	const ended = run(reading, ...given.mixedImportEnds.map((progress): Message => ({ kind: "progress", progress })));
 	assert.equal(texts(only(withClass(view(ended.workspace), "added"))), "rivers-lab.pdfAdded");
-	assert.match(texts(only(withClass(view(ended.workspace), "failed"))), /^PPTfield-photos\.pptxfield-photos\.pptx has no text the tutor can search/);
+	assert.match(texts(only(withClass(view(ended.workspace), "failed"))), /^PPTfield-photos\.pptxfield-photos\.pptx has no text Fathom can search/);
+	for (const [name, badge] of [["notes.txt", "TXT"], ["Essay.DOCX", "DOCX"], ["scan.pdf", "PDF"], ["Reading", "FILE"], ["Lecture v1.2", "FILE"], ["essay.pages", "FILE"]] as const) {
+		const refused = run(asked.workspace, { kind: "chose", paths: [`/Users/student/${name}`] }, { kind: "progress", progress: { batch: 1, step: "finished", file: `/Users/student/${name}`, imported: false, message: "Not added.", length: null } });
+		assert.equal(texts(only(withClass(view(refused.workspace), "failed"))), `${badge}${name}Not added.`, "a file that was not added shows its own kind, not PDF");
+	}
 	const done = run(ended.workspace, { kind: "imported", view: given.mixedImportDone });
 	assert.match(texts(view(done.workspace)), /1 of 2 files added\./);
 	assert.deepEqual(done.requests, [{ call: "listClasses", ticket: 1 }, { call: "reviewOverview" }]);
@@ -753,7 +757,7 @@ test("re-added file: a file already in the class shows the tutor's words, not Ad
 test("partly scanned file: the tutor's words about the pages it cannot search show under the name the file has in the class, above the class's files and under the refusal the files were added from, until the file is deleted", () => {
 	const reader = "/Users/student/Course files/course-reader.pdf";
 	const lab = "/Users/student/Course files/rivers-lab.pdf";
-	const partly = "Imported course-reader (2).pdf (41 pages). Answers cannot use 40 of its pages: scans and pictures have no text the tutor can search.";
+	const partly = "Imported course-reader (2).pdf (41 pages). Answers cannot use 40 of its pages: scans and pictures have no text Fathom can search.";
 	const saved = { id: "d-77e1", filename: "course-reader (2).pdf", length: "41 pages", unit: "page", pageCount: 41, addedAt: null, firstPage: "Course reader" } as const;
 	const withSaved = given.library.shown === "classes" ? given.library.classes.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, saved] } : each)) : [];
 	const ends = (batch: number): Message[] => [
