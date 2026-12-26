@@ -1037,3 +1037,39 @@ def test_a_refusal_has_no_document_to_use_by_mistake(library, biology, files):
     assert isinstance(result, Refused)
     with pytest.raises(AttributeError):
         result.document  # noqa: B018
+
+
+def test_a_page_after_one_that_cannot_be_found_has_one_number_for_its_words_picture_and_marks(
+    library, biology, files
+):
+    texts = ["First", "Second", "Water rises in a stem"]
+    whole = import_file(library, biology, write_pdf(files / "Whole.pdf", texts))
+    path = write_pdf(files / "Damaged.pdf", texts)
+    writer = PdfWriter(clone_from=path)
+    pages = writer.root_object["/Pages"]
+    pages["/Kids"].insert(2, NullObject())
+    pages[NameObject("/Count")] = NumberObject(4)
+    writer.write(path)
+    counted = []
+
+    damaged = import_file(library, biology, path, read=lambda *page: counted.append(page))
+
+    assert isinstance(whole, Imported) and isinstance(damaged, Imported)
+    assert counted == [(1, 4), (2, 4), (4, 4)]
+    found = library.passages_to_place(damaged.document.id, [1, 2, 3, 4])
+    words = {each.page_or_slide: each for each in found}
+    assert [(number, words[number].text.strip()) for number in words] == [
+        (1, "First"),
+        (2, "Second"),
+        (4, "Water rises in a stem"),
+    ]
+    assert library.page_picture(damaged.document.id, 3) is None
+    drawn = library.page_picture(damaged.document.id, 4)
+    as_whole = library.page_picture(whole.document.id, 3)
+    assert drawn is not None and as_whole is not None
+    assert drawn.image == as_whole.image
+    marks = [
+        library.marks_in_document(damaged.document.id, passage)
+        for passage in search(library, biology, "stem")
+    ]
+    assert any(marks)
