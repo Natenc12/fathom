@@ -3256,14 +3256,25 @@ test("a chat that was used after the last question of the class it comes to, or 
 	}
 });
 
-test("a chat whose question was stopped, or that was moved away and brought back with Undo, is still the one used last", () => {
-	const stopped = run(ask(inConversation1(), "And in winter?").workspace, { kind: "stopAsk" }, cancelled).workspace;
+test("a chat whose question was stopped or failed, also when it was moved away and brought back with Undo, is still the one used last", () => {
+	const open = run(inConversation1(), { kind: "clock", clock: { at: Date.parse("2026-12-20T10:00:00+00:00"), hour: 10 } }).workspace;
+	const stopped = run(ask(open, "And in winter?").workspace, { kind: "stopAsk" }, cancelled).workspace;
 	assert.equal(inBox(stopped), "And in winter?");
 	const again = (now: Workspace): Workspace => listed(now, given.hydrology, now.lists[given.hydrology]?.newest ?? 0, given.hydrologyConversations);
 	assert.deepEqual(chatOrder(again(stopped)), [1, 3, 2]);
-	const away = run(stopped, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 6 } }).workspace;
-	const back = run(away, { kind: "moved", from: given.cellBiology, number: 6, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } }).workspace;
-	assert.deepEqual(chatOrder(again(back)), [1, 3, 2]);
+	const failed = run(ask(open, "And in winter?").workspace, askFailed).workspace;
+	const there = chatList(given.cellBiology, chatAt(5, "2026-12-16T10:00:00+00:00"), chatAt(6, "2026-12-14T19:20:00+00:00"));
+	const withoutIt = chatList(given.hydrology, ...summaries(given.hydrologyConversations).filter((each) => each.number !== 1));
+	const listedAll = (now: Workspace): Workspace =>
+		listed(listed(now, given.hydrology, now.lists[given.hydrology]?.newest ?? 0, withoutIt), given.cellBiology, now.lists[given.cellBiology]?.newest ?? 0, there);
+	for (const used of [stopped, failed]) {
+		const away = run(used, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 6 } }).workspace;
+		assert.deepEqual(chatOrder(listedAll(away), given.cellBiology), [6, 5], "it was used after the chats of the class it went to");
+		for (const between of [away, listedAll(away)]) {
+			const back = run(between, { kind: "moved", from: given.cellBiology, number: 6, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } }).workspace;
+			assert.deepEqual(chatOrder(again(back)), [1, 3, 2], between === away ? "before the lists came" : "after the lists came");
+		}
+	}
 });
 
 test("worked example (review): a hidden step or answer holds no control the keyboard can reach and none of its words, and showing one brings its words and source number", () => {
@@ -8195,12 +8206,14 @@ test("Guide me kept: a step that could not be checked while another chat, class 
 test("Guide me kept: seeing one guide's failure does not count as seeing another's", () => {
 	const failure: Message = { kind: "guided", view: { shown: "problem", message: "Claude is busy." } };
 	const first = twoSteps(started().workspace);
-	const failedFirst = run(first, clicked(choiceAt(first, 0)), failure).workspace;
-	const second = twoSteps(ask(newChatFrom(failedFirst), "What is runoff?").workspace);
+	const failedFirst = run(newChatFrom(run(first, clicked(choiceAt(first, 0))).workspace), failure).workspace;
+	const second = twoSteps(ask(failedFirst, "What is runoff?").workspace);
 	const both = run(second, clicked(choiceAt(second, 0)), { kind: "fresh" }, failure).workspace;
-	assert.equal(unanswered(both)?.question, "What is runoff?");
-	assert.equal(unanswered(run(both, clicked(guidedRow(both))).workspace)?.question, "What is runoff?");
-	assert.equal(unanswered(run(both, clicked(guidedRow(both, "What is runoff?"))).workspace), null);
+	for (const [seen, other] of [["What is base flow?", "What is runoff?"], ["What is runoff?", "What is base flow?"]] as const) {
+		const one = run(both, clicked(guidedRow(both, seen))).workspace;
+		assert.equal(unanswered(one)?.question, other);
+		assert.equal(unanswered(run(one, clicked(guidedRow(one, other))).workspace), null);
+	}
 });
 
 test("Guide me kept: Ask again on a failed question does not end the guide under way in its chat", () => {
@@ -8349,6 +8362,11 @@ test("a Hebrew question, class, chat or file is kept apart in the notices about 
 	const moved = run(listedHydrology, { kind: "renamed-class", name: given.cellBiology, view: { shown: "renamed", name: waterTheory } }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: waterTheory, conversation: 7 } }).workspace;
 	assert.ok(said(moved)?.endsWith(` to ${waterTheoryApart}`), said(moved));
 
+	const conversations = [{ number: 1, title: question, firstQuestion: question, questions: 1, startedAt: "2026-12-14T17:30:00+00:00", lastAskedAt: "2026-12-14T17:30:00+00:00" }];
+	const named = listed(inHydrology, given.hydrology, 1, { shown: "conversations", className: given.hydrology, conversations });
+	const beside = run(named, { kind: "remove", target: chatIn(given.hydrology, 1) }, { kind: "leftImport", left: { className: given.hydrology, files: ["a.pdf", "b.pdf"] } }).workspace;
+	assert.equal(said(beside), `Deleted \u201c${questionApart}\u201d Fathom closed before it added 2 files to Hydrology. See Files in that class.`, "no full stop after a name that ends in a question mark");
+
 	const held = holding(inHydrology, { [given.hydrology]: [{ ...notesNow, filename: file }] });
 	const both = run(held, { kind: "remove", target: { kind: "file", className: given.hydrology, id: notesNow.id, filename: file } }, { kind: "remove", target: classTarget(given.hydrology) }).workspace;
 	const [first] = noticesOf(both);
@@ -8369,6 +8387,10 @@ test("rows of a failed, a stopped and a guided chat in Hebrew, a typed answer to
 	assert.equal(only(withClass(view(stopped), "question")).attrs["dir"], "auto");
 
 	assert.equal(only(withClass(view(run(afterAnswers(given.solvedExample), { kind: "workOut", reply: 0 }).workspace), "tryi")).attrs["dir"], "auto");
+	const { example } = given.solvedExample;
+	assert.ok(example);
+	const inHebrew = afterAnswers({ ...given.solvedExample, example: { ...example, problem: { text: "\u05d4\u05de\u05d0\u05d2\u05e8 \u05de\u05d0\u05d1\u05d3 storage.", citations: [1] } } });
+	assert.equal(only(withClass(only(withClass(view(inHebrew), "worked-problem")), "text")).attrs["dir"], "rtl", "the last line of a worked example's part");
 	const reading = run(inWaterTheory, { kind: "open-file", id: notesId }).workspace;
 	assert.deepEqual(only(withClass(view(reading), "of-class")).children, ["\u00b7 ", { tag: "bdi", attrs: { dir: "rtl" }, children: [waterTheory] }]);
 });
