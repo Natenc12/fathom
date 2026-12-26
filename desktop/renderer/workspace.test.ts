@@ -8477,7 +8477,7 @@ test("the list of files to pick (issue 967): typing filters it as Search does, s
 	const picked = run(open, { kind: "aim", className: given.hydrology, id: "d-week-3" }).workspace;
 	const found = run(picked, { kind: "filter", words: "week 9" }).workspace;
 	assert.deepEqual(rowsIn(found), ["Week 9.pdf", "Week 19.pdf", "Week 29.pdf", "Week 3.pdf"]);
-	assert.equal(texts(only(withClass(view(found), "also"))), "Also pickedWeek 3.pdf12 pages");
+	assert.equal(texts(only(withClass(view(found), "also"))), "PickedWeek 3.pdf12 pages");
 	assert.deepEqual(rowsIn(run(open, { kind: "filter", words: "WATERSHED" }).workspace), ["watershed-notes.pdf"]);
 	assert.equal(run(found, { kind: "filtered" }).workspace.announcement, "3 files match.");
 	assert.equal(run(open, { kind: "filter", words: "week 1" }, { kind: "filtered" }).workspace.announcement, "13 files match.");

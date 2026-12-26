@@ -949,7 +949,7 @@ function filePicker(now: Workspace, className: string): Node {
 			{ class: "file-rows", role: "menu", "aria-label": `Files in ${className}` },
 			...found.map(row),
 			found.length === 0 && h("p", { class: "none" }, noFileMatches(now)),
-			alsoPicked.length > 0 && keyed("also", h("div", { class: "also", role: "group", "aria-label": "Also picked" }, h("p", { "aria-hidden": "true" }, "Also picked"), ...alsoPicked.map(row))),
+			alsoPicked.length > 0 && keyed("also", h("div", { class: "also", role: "group", "aria-label": "Picked" }, h("p", { "aria-hidden": "true" }, "Picked"), ...alsoPicked.map(row))),
 		),
 	);
 }

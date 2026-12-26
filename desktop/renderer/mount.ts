@@ -1626,7 +1626,9 @@ function typeToFindFile(root: PageRoot, dispatch: Dispatch): void {
 			if (fileFilter(root) === null) {
 				dispatch({ kind: "filter", words: "" });
 			}
-			fileFilter(root)?.focus({ preventScroll: true });
+			const field = fileFilter(root);
+			field?.focus({ preventScroll: true });
+			field?.setSelectionRange?.(event.key === "Backspace" ? (field.value?.length ?? 0) : 0, field.value?.length ?? 0, "none");
 		}
 	}, true);
 }
