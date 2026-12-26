@@ -21,6 +21,7 @@ import type {
 	ImportStep,
 	ImportView,
 	KeptQuestion,
+	LeftImport,
 	Look,
 	LookChoice,
 	LookView,
@@ -108,6 +109,7 @@ export type Request =
 	| { call: "ask"; className: string; question: string; conversation: number | null; mode?: ExampleMode; files?: string[] }
 	| { call: "keepQuestion"; question: KeptQuestion | null }
 	| { call: "keptQuestion" }
+	| { call: "leftImport" }
 	| { call: "checkAnswer"; className: string; conversation: number; reply: number; answer: string }
 	| { call: "guide"; className: string; question: string; move: GuideMove; turns: GuideTurn[]; files?: string[]; conversation?: number }
 	| { call: "openSource"; className: string; passageId: string }
@@ -208,6 +210,7 @@ export type Message =
 	| { kind: "cancelSignIn" }
 	| { kind: "signInEnded"; end: SignInEnd }
 	| { kind: "askAgain" }
+	| { kind: "leftImport"; left: LeftImport | null }
 	| { kind: "kept"; question: KeptQuestion | null }
 	| { kind: "questionProblem"; action: "restore" | "clear" | "save" }
 	| { kind: "classes"; ticket?: number; view: ClassesView }
@@ -1686,6 +1689,27 @@ const commandMessages: Record<Command, Message | undefined> = {
 	back: { kind: "back" },
 };
 
+const notAddedByQuit = "Not added: Fathom closed before this file was finished. Add it again.";
+
+function leftByQuit(now: Workspace, left: LeftImport | null): Step {
+	if (left === null || now.importing !== undefined || !classNamed(now).includes(left.className)) {
+		return { workspace: now };
+	}
+	const { className } = left;
+	const files = left.files.map((file) => ({ file, imported: false, message: notAddedByQuit }));
+	const importing = {
+		className,
+		batch: now.batch,
+		files: files.length,
+		steps: files.map((each) => ({ step: "finished", length: null, ...each }) as const),
+		result: { shown: "done", className, files, stopped: true } as const,
+		listing: true,
+	};
+	const [only] = left.files;
+	const what = files.length === 1 && only !== undefined ? `\u201c${only}\u201d` : `${String(files.length)} files`;
+	return toasted({ ...now, importing }, `Fathom closed before it added ${what} to ${className}. See Files in that class.`, undefined, undoWindow);
+}
+
 function commandMessage(command: string): Message | undefined {
 	return Object.hasOwn(commandMessages, command) ? commandMessages[command as Command] : undefined;
 }
@@ -2409,7 +2433,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "launch": {
 			const step = listMissing(now);
-			return { workspace: unfolded(step.workspace), requests: [{ call: "keptQuestion" }, ...(step.requests ?? [])] };
+			return { workspace: unfolded(step.workspace), requests: [{ call: "keptQuestion" }, { call: "leftImport" }, ...(step.requests ?? [])] };
 		}
 		case "made": {
 			const { view } = message;
@@ -2429,6 +2453,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			const failed = listFailed({ ...made, classes: held }, view.classes);
 			return joined(failed, picked(failed.workspace, view.name));
 		}
+		case "leftImport":
+			return leftByQuit(now, message.left);
 		case "progress": {
 			const { importing } = now;
 			if (importing?.batch !== message.progress.batch) {

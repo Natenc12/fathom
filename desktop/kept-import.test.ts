@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { existsSync, statSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import { scratchFolder } from "../checks/scratch.ts";
+import { importFile, keepingImportsIn, type KeepingImports } from "./kept-import.ts";
+import { stoppedWorking } from "./main-helper.ts";
+import type { ClassesView, ImportStep, ImportView, ShownFile } from "./preload-bridge.ts";
+
+const paths = ["/Users/someone/one.pdf", "/Users/someone/two.pdf", "/Users/someone/three.pptx"];
+const done: Extract<ImportView, { shown: "done" }> = { shown: "done", className: "Hydrology", files: [], stopped: false };
+
+function finished(file: string, imported: boolean): ImportStep {
+	return { step: "finished", file, imported, message: "", length: null };
+}
+
+function holding(...filenames: string[]): Parameters<KeepingImports["left"]>[0] {
+	const files = filenames.map((filename): ShownFile => ({ id: filename, filename, unit: "page", pageCount: 1, length: "1 page", addedAt: null, firstPage: "" }));
+	const view: ClassesView = { shown: "classes", classes: [{ name: "Hydrology", pair: 0, files, pagesCited: 0 }] };
+	return { listClasses: () => Promise.resolve(view) };
+}
+
+function appFolder(t: TestContext): string {
+	return path.join(scratchFolder(t, "kept-import-"), "app");
+}
+
+test("files not yet added when Fathom quits are named once at the next start, without those that went in or were refused before", async (t) => {
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	const kept = imports.begin("Hydrology", ["/a/refused.pdf", ...paths]);
+	kept.step({ step: "started", file: "refused.pdf" });
+	kept.step(finished("refused.pdf", false));
+	kept.step(finished("one.pdf", true));
+	imports.closing();
+	kept.step(finished("two.pdf", false));
+	kept.step(finished("three.pptx", false));
+	kept.ended({ ...done, stopped: true });
+
+	const next = keepingImportsIn(folder, "");
+	assert.deepEqual(await next.left(holding("one.pdf")), { className: "Hydrology", files: ["two.pdf", "three.pptx"] });
+	assert.equal(await next.left(holding("one.pdf")), null);
+	assert.equal(existsSync(importFile(folder)), false);
+});
+
+test("a file that still went in while Fathom was quitting is not named", async (t) => {
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	const kept = imports.begin("Hydrology", paths);
+	imports.closing();
+	kept.step(finished("one.pdf", true));
+	kept.step(finished("two.pdf", false));
+	assert.deepEqual(await keepingImportsIn(folder, "").left(holding()), { className: "Hydrology", files: ["two.pdf", "three.pptx"] });
+});
+
+test("an import that ended while Fathom was open, also with Stop, leaves nothing to say", async (t) => {
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	for (const stopped of [false, true]) {
+		imports.begin("Hydrology", paths).ended({ ...done, stopped });
+		assert.equal(await keepingImportsIn(folder, "").left(holding()), null);
+	}
+});
+
+test("files left by a crash or a helper that died are named, but not one the class holds, nor any of a class that is gone", async (t) => {
+	const folder = appFolder(t);
+	const begin = (): void => {
+		keepingImportsIn(folder, "").begin("Hydrology", paths).ended({ shown: "stopped", message: stoppedWorking });
+	};
+	begin();
+	assert.deepEqual(await keepingImportsIn(folder, "").left(holding("one.pdf")), { className: "Hydrology", files: ["two.pdf", "three.pptx"] });
+	begin();
+	assert.equal(await keepingImportsIn(folder, "").left({ listClasses: () => Promise.resolve({ shown: "classes", classes: [] }) }), null);
+	begin();
+	assert.equal(await keepingImportsIn(folder, "").left({ listClasses: () => Promise.resolve({ shown: "problem", message: "Busy." }) }), null);
+	assert.equal((await keepingImportsIn(folder, "").left(holding()))?.files.length, 3, "the names were lost though the classes could not be read");
+});
+
+test("the names are kept apart for each library, without their folders and for this user only, and a damaged or unwritable file stops nothing", async (t) => {
+	const folder = appFolder(t);
+	keepingImportsIn(folder, "/one.sqlite3").begin("Hydrology", paths);
+	keepingImportsIn(folder, "/two.sqlite3").begin("Hydrology", ["/b/other.pdf"]);
+	assert.equal(statSync(importFile(folder)).mode & 0o777, 0o600);
+	assert.deepEqual((await keepingImportsIn(folder, "/two.sqlite3").left(holding()))?.files, ["other.pdf"]);
+	assert.deepEqual((await keepingImportsIn(folder, "/one.sqlite3").left(holding()))?.files, ["one.pdf", "two.pdf", "three.pptx"]);
+
+	keepingImportsIn(folder, "").begin("Hydrology", paths);
+	writeFileSync(importFile(folder), "{");
+	assert.equal(await keepingImportsIn(folder, "").left(holding()), null);
+
+	const blocked = path.join(scratchFolder(t, "kept-import-"), "file");
+	writeFileSync(blocked, "");
+	const logged = t.mock.method(console, "error", () => undefined);
+	keepingImportsIn(blocked, "").begin("Hydrology", paths).step(finished("one.pdf", true));
+	assert.ok(logged.mock.callCount() > 0);
+});

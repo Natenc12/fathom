@@ -42,6 +42,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		listConversations: answer("listConversations"),
 		ask: answer("ask"),
 		keepQuestion: answer("keepQuestion"),
+		leftImport: answer("leftImport"),
 		keptQuestion: answer("keptQuestion"),
 		checkAnswer: answer("checkAnswer"),
 		guide: answer("guide"),

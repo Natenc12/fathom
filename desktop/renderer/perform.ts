@@ -122,6 +122,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				},
 			);
 			return;
+		case "leftImport":
+			void tutor.leftImport().then((left) => {
+				reply({ kind: "leftImport", left });
+			});
+			return;
 		case "checkAnswer":
 			void tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer).then((view) => {
 				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.reply - 1, view });
