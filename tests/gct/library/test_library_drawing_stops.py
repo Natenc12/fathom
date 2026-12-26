@@ -358,6 +358,7 @@ def one_reply(said: str, picture: bytes) -> tuple[list[bytes], list[int], int | 
             f"""
 import os
 from gct.ingest.apart import _SIZES
+os.read(0, 1)
 for note, data in [(b'{{"page": 1}}', b""), ({said.encode()!r}, {picture!r})]:
     os.write(1, _SIZES.pack(len(note), len(data)) + note + data)
 """,
