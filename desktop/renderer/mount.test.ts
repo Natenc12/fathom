@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
-import { mount, placePreview } from "./mount.ts";
+import { mount, placePreview, sourcesGatherFor } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
 import { opening } from "./workspace.ts";
 import type { Message, Request } from "./workspace.ts";
@@ -1958,4 +1958,49 @@ test("Cmd-Z whose undo of typing changes no text, though the browser says it und
 	assert.equal(page.undone, 1);
 	assert.equal(root.querySelector(".toast-undo"), null);
 	assert.equal(box.value, "What is");
+});
+
+function sourceArrives(passageId: string): Message {
+	assert.ok(given.page3.shown === "source");
+	return { kind: "peeked", view: { ...given.page3, passageId } };
+}
+
+function answeredWithSources(): ReturnType<typeof started> {
+	const open = started();
+	open.dispatch({ kind: "send", question: "What is base flow?" });
+	open.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	return open;
+}
+
+test("a long chat's sources are drawn together, not with one redraw each", () => {
+	const { dispatch, root, timers } = answeredWithSources();
+	const before = timers.length;
+	const words = (): string => root.querySelector(".preview-text")?.textContent ?? "";
+	for (let each = 0; each < 400; each++) {
+		dispatch(sourceArrives(`other-${String(each)}`));
+	}
+	dispatch(sourceArrives(given.page3.passageId));
+	const waiting = timers.slice(before);
+	assert.deepEqual([words(), waiting.map(({ ms }) => ms)], ["", [sourcesGatherFor]], "nothing is drawn yet, and one redraw is on its way");
+
+	waiting[0]?.run();
+	assert.notEqual(words(), "");
+	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "true", "a side panel that is still sliding open keeps sliding");
+	dispatch(sourceArrives("later"));
+	assert.equal(timers.length, before + 2, "a source that comes later is drawn too");
+
+	dispatch({ kind: "draft", question: "And quick flow?" });
+	dispatch({ kind: "tab", tab: "files" });
+	root.querySelector(".app")?.setAttribute("data-slides", "not drawn since");
+	timers.at(-1)?.run();
+	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "not drawn since", "sources that another redraw already drew are not drawn again");
+});
+
+test("a source that came but is not drawn yet opens without being asked for again", () => {
+	const { dispatch, sent } = answeredWithSources();
+	dispatch(sourceArrives(given.page3.passageId));
+	const citation = given.grounded.citations.find((each) => each.passageId === given.page3.passageId);
+	assert.ok(citation);
+	dispatch({ kind: "open", reply: 0, citation });
+	assert.deepEqual(sent.filter((each) => each.call === "openSource"), []);
 });

@@ -986,6 +986,7 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 }
 
 const longestDoubleClick = 2000;
+export const sourcesGatherFor = 250;
 
 function sameButton(first: PageElement, button: PageElement | null): boolean {
 	const repeats = first.getAttribute("data-repeats");
@@ -1182,6 +1183,19 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepQuestion", question }], dispatch);
 		}
 	};
+	let sourcesWaitToBeDrawn = false;
+	const drawSourcesTogether = (arrived: Message): void => {
+		if (sourcesWaitToBeDrawn) {
+			return;
+		}
+		sourcesWaitToBeDrawn = true;
+		later(clock, sourcesGatherFor, () => {
+			sourcesWaitToBeDrawn = false;
+			if (now.peeks !== drawn.peeks) {
+				redraw(dispatch, arrived);
+			}
+		});
+	};
 	const undoLast = (): void => {
 		const page = root.ownerDocument;
 		const at = page.activeElement;
@@ -1207,6 +1221,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	const dispatch: Dispatch = (message) => {
 		if (message.kind === "command" && message.command === "undo") {
 			undoLast();
+			return;
+		}
+		if (message.kind === "peeked") {
+			now = update(now, message).workspace;
+			drawSourcesTogether(message);
 			return;
 		}
 		if (message.kind === "listen" && !listeningNow(now)) {
