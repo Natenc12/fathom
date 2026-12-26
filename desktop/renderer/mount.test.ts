@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
-import { mount, placePreview, sourcesGatherFor } from "./mount.ts";
+import { mount, placePreview, gatherFor } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
 import { opening } from "./workspace.ts";
 import type { Message, Request } from "./workspace.ts";
@@ -1991,13 +1991,14 @@ test("held presses (review): a progress message arriving between the press and t
 	const document = new FakeDocument();
 	const root = new FakeElement(document, "div");
 	let listing = 0;
+	const waiting: (() => void)[] = [];
 	const dispatch = mount(root as unknown as PageRoot, (requests) => {
 		for (const request of requests) {
 			if (request.call === "listConversations" && request.className === given.hydrology) {
 				listing = request.ticket;
 			}
 		}
-	});
+	}, { later: (_ms, run) => waiting.push(run) });
 	dispatch({ kind: "classes", view: given.library });
 	dispatch({ kind: "pick", className: given.hydrology });
 	dispatch({ kind: "listed", className: given.hydrology, ticket: listing, view: given.hydrologyConversations });
@@ -2008,6 +2009,8 @@ test("held presses (review): a progress message arriving between the press and t
 
 	root.fire("mousedown");
 	dispatch({ kind: "progress", progress: { step: "read", file: "/files/big.pdf", unit: "page", number: 4, of: 400, batch: 1 } });
+	waiting.at(-1)?.();
+	assert.match(root.textContent, /4 of 400/, "the page count is drawn while the mouse is down");
 	const underPointer = root.querySelectorAll("button").find((each) => each.getAttribute("class") === "toast-undo");
 	assert.equal(underPointer, undo, "a progress message replaced the button while the mouse was down");
 	root.fire("mouseup");
@@ -2219,7 +2222,7 @@ test("a long chat's sources are drawn together, not with one redraw each", () =>
 	}
 	dispatch(sourceArrives(given.page3.passageId));
 	const waiting = timers.slice(before);
-	assert.deepEqual([words(), waiting.map(({ ms }) => ms)], ["", [sourcesGatherFor]], "nothing is drawn yet, and one redraw is on its way");
+	assert.deepEqual([words(), waiting.map(({ ms }) => ms)], ["", [gatherFor]], "nothing is drawn yet, and one redraw is on its way");
 
 	waiting[0]?.run();
 	assert.notEqual(words(), "");
@@ -2232,6 +2235,34 @@ test("a long chat's sources are drawn together, not with one redraw each", () =>
 	root.querySelector(".app")?.setAttribute("data-slides", "not drawn since");
 	timers.at(-1)?.run();
 	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "not drawn since", "sources that another redraw already drew are not drawn again");
+});
+
+test("the pages of files being added are drawn together, so typing does not wait behind them, while a file's last page and its end show at once", () => {
+	const { dispatch, root, timers } = started();
+	dispatch({ kind: "drop", paths: ["/files/big.pdf"] });
+	const before = timers.length;
+	const read = (number: number): void => {
+		dispatch({ kind: "progress", progress: { step: "read", file: "/files/big.pdf", unit: "page", number, of: 400, batch: 1 } });
+	};
+	for (let number = 1; number <= 300; number++) {
+		read(number);
+	}
+	const waiting = timers.slice(before);
+	assert.doesNotMatch(root.textContent, /of 400/, "nothing is drawn yet");
+	assert.deepEqual(waiting.map(({ ms }) => ms), [gatherFor], "one redraw is on its way");
+	waiting[0]?.run();
+	assert.match(root.textContent, /300 of 400/, "it shows the newest page");
+
+	read(301);
+	assert.equal(timers.length, before + 2, "a page read later is drawn too");
+	read(400);
+	assert.doesNotMatch(root.textContent, /of 400/);
+	assert.match(root.textContent, /Getting it ready/);
+	root.querySelector(".app")?.setAttribute("data-slides", "not drawn since");
+	timers.at(-1)?.run();
+	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "not drawn since", "pages that another redraw already drew are not drawn again");
+	dispatch({ kind: "progress", progress: { step: "finished", file: "/files/big.pdf", imported: false, message: "big.pdf could not be read.", length: null, batch: 1 } });
+	assert.match(root.textContent, /big\.pdf could not be read/);
 });
 
 test("a source that came but is not drawn yet opens without being asked for again", () => {
