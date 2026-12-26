@@ -81,8 +81,8 @@ pictures of pages and slides for the window.
 - **A PDF page that cannot be read costs only itself.** The other pages are added under their own
   numbers. The message names each broken page, or counts them when there are more than five, apart from
   any scans. pypdf often gives a damaged page back as an empty one, so the import checks for itself that
-  the page's content is there, unpacks to its end and does not stop inside a run of text; a blank page
-  passes. When some words of a damaged page were read they are kept, and the message says that the page
+  the page's content is there, can be unpacked and does not break off inside a string or an instruction; a
+  blank page passes, and so does a page that is only written carelessly. When some words of a damaged page were read they are kept, and the message says that the page
   could be read only in part. Nothing about it is stored: opened later, such a page says that no text was found and that
   it may be a scan, a picture or damaged. A file with no page to read is refused, and so is one that
   passes a limit.
