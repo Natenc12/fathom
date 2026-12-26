@@ -222,5 +222,8 @@ test("the cited words keep a slide's own lines, and a page's title and list item
 	assert.equal(quoteParts(columns, "page").length, 1);
 	assert.deepEqual(quoteParts("the cell and\nin. This keeps the inside of the cell negative and ready to fire again.\n\nThe pump", "page"), ["the cell and in. This keeps the inside of the cell negative and ready to fire again.", "The pump"]);
 	assert.deepEqual(quoteParts("Types\n\u2022Diffusion needs no energy\n\uf0b7 Active transport does", "page"), ["Types", "\u2022Diffusion needs no energy", "\uf0b7 Active transport does"]);
+	for (const list of [["Ions", "\u2022 Sodium,", "\u2022 potassium,", "\u2022 calcium"], ["Which organelle makes ATP in cells?", "A. Nucleus", "B. Mitochondrion", "C. Ribosome"], ["Question 4", "a) Name the ions that move out", "b) Name the ions that move in"]]) {
+		assert.deepEqual(quoteParts(list.join("\n"), "page"), list);
+	}
 	assert.deepEqual(quoteParts(" \n", "page"), []);
 });
