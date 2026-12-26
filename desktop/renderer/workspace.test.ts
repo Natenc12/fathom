@@ -1168,6 +1168,30 @@ test("message box: the words typed in a class follow it to a new name, and follo
 	assert.deepEqual(run(both, { kind: "home" }, move).workspace.drafts, both.drafts);
 });
 
+test("message box: Undo of a chat move brings back the words that went with the chat, from wherever it is pressed, and never the other class's own", () => {
+	const move: Message = { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } };
+	const back: Message = { kind: "moved", from: given.cellBiology, number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } };
+	const sent = (now: Workspace): Workspace => run(now, { kind: "move-chat", className: given.hydrology, conversation: 1, to: given.cellBiology }, move).workspace;
+	const undone = (now: Workspace): Workspace => run(now, { kind: "undo" }, back).workspace;
+	const draft = (question: string): Message => ({ kind: "draft", question });
+
+	const waiting = { ...inConversation1(), drafts: { [given.cellBiology]: "What is a cell wall?" } };
+	assert.equal(inBox(sent(waiting)), "What is a cell wall?");
+	const kept = undone(sent(waiting));
+	assert.equal(kept.chosen, given.hydrology);
+	assert.equal(inBox(kept), "");
+	assert.deepEqual(kept.drafts, waiting.drafts, "the other class keeps its own words");
+
+	const typed = sent(run(inConversation1(), draft("And in winter?")).workspace);
+	assert.deepEqual(undone(typed).drafts, { [given.hydrology]: "And in winter?" });
+	assert.deepEqual(undone(run(typed, { kind: "home" }).workspace).drafts, { [given.hydrology]: "And in winter?" }, "also from Home");
+	assert.deepEqual(undone(run(typed, { kind: "fresh" }).workspace).drafts, { [given.hydrology]: "And in winter?" }, "also once its chat is closed");
+	assert.deepEqual(undone(run(sent(inConversation1()), draft("And in spring?")).workspace).drafts, { [given.hydrology]: "And in spring?" }, "words typed in the chat after the move");
+	assert.deepEqual(undone(run(typed, { kind: "fresh" }, draft("What is a cell?")).workspace).drafts, { [given.cellBiology]: "What is a cell?" }, "words typed for another chat stay");
+	const taken = { ...typed, drafts: { ...typed.drafts, [given.hydrology]: "What is recharge?" } };
+	assert.deepEqual(undone(taken).drafts, taken.drafts, "words waiting in the class are not written over");
+});
+
 test("failed ask: a question that failed stays in its place in its chat when other questions are answered, fail or are sent, and goes once it is sent again", () => {
 	const first = run(ask(inHydrology, "What is base flow?").workspace, askFailed).workspace;
 	const second = run(ask(first, "What is recharge?").workspace, askFailed).workspace;

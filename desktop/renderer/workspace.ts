@@ -61,7 +61,7 @@ export type Target =
 
 export type Undo =
 	| { kind: "restore" }
-	| { kind: "unmove"; from: string; to: string; number: number; conversation: number };
+	| { kind: "unmove"; from: string; to: string; number: number; conversation: number; words: string | undefined };
 
 export interface Toast {
 	id: number;
@@ -73,7 +73,7 @@ export interface Toast {
 	holds?: number;
 }
 
-export type Change = { renamed: string } | { moved: number; from: string; to: string; undone?: number };
+export type Change = { renamed: string } | { moved: number; from: string; to: string; undone?: number; words?: string | undefined };
 
 export interface Pending {
 	id: number;
@@ -1563,12 +1563,12 @@ function expired(now: Workspace, id: number): Step {
 function undone(now: Workspace, toast: Toast): Step {
 	const cleared = withNotices(now, noticesOf(now).filter((each) => each !== toast));
 	if (toast.undo?.kind === "unmove") {
-		const { from, to, conversation, number } = toast.undo;
+		const { from, to, conversation, number, words } = toast.undo;
 		if ([from, to].some((each) => changing(now, each) || askingIn(now, each))) {
 			const waits = "Wait for this class to finish what it is doing, then press Undo again.";
 			return heldLonger(withNotices(now, noticesOf(now).map((each) => (each === toast ? { ...toast, name: toast.name ?? toast.text, text: waits } : each))), (each) => each.id === toast.id);
 		}
-		const sent = changeSent(cleared, { moved: conversation, from: to, to: from, undone: toast.id }, "This chat moves back as soon as Fathom finishes what it is doing.");
+		const sent = changeSent(cleared, { moved: conversation, from: to, to: from, undone: toast.id, words }, "This chat moves back as soon as Fathom finishes what it is doing.");
 		return joined(sent, { workspace: sent.workspace, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true, want: number }] });
 	}
 	const target = now.pending.find((held) => held.id === toast.id)?.target;
@@ -2036,19 +2036,24 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 		next = { ...next, waiting: { ...waiting, className: to, conversation: view.conversation } };
 	}
 	const wasOpen = talkOf(now, from).conversation === number;
+	const draft = draftOf(now, from);
+	const free = draftOf(now, to).trim() === "";
+	const cameAlong = sent !== undefined && "moved" in sent ? sent.words : undefined;
+	const goes = free && draft.trim() !== "" && (undoing ? cameAlong !== undefined && (wasOpen || draft === cameAlong) : wasOpen && now.chosen === from);
 	if (wasOpen) {
 		next = { ...withoutAsk(onNewChat(next, from), from), ...(undoing ? { aimed: next.aimed } : {}) };
 	}
+	if (goes) {
+		next = withDraft(withDraft(next, from, ""), to, draft);
+	}
 	if (wasOpen && now.chosen === from) {
-		const draft = draftOf(next, from);
-		const along = draftOf(next, to).trim() === "" ? withDraft(withDraft(next, from, ""), to, draft) : next;
-		step = joined(step, update({ ...along, chosen: to }, { kind: "resume", conversation: view.conversation }));
+		step = joined(step, update({ ...next, chosen: to }, { kind: "resume", conversation: view.conversation }));
 	} else {
 		step = { workspace: next, requests: step.requests ?? [] };
 	}
 	const chat: Target = { kind: "chat", className: from, conversation: number };
 	const text = `Moved ${targetLabel(now, chat)} ${undoing ? "back to" : "to"} ${to}`;
-	const undo: Undo | undefined = undoing ? undefined : { kind: "unmove", from, to, number, conversation: view.conversation };
+	const undo: Undo | undefined = undoing ? undefined : { kind: "unmove", from, to, number, conversation: view.conversation, words: free ? (goes ? draft : "") : undefined };
 	const told = toasted(step.workspace, text, undo);
 	return progressChanged(joined(step, undo === undefined ? told : { ...told, workspace: movedAgain(told.workspace, chat) }));
 }
