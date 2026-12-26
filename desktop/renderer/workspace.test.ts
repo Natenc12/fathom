@@ -9942,6 +9942,11 @@ test("screen reader: stopping files is said once and how it ended once, in the n
 	const beside = run(adding, { kind: "remove", target: { kind: "file", className: given.cellBiology, id: "d-other", filename: "membranes.pdf" } }, { kind: "stop" }, endOf(given.hydrology, ["/a/one.pdf"], true)).workspace;
 	assert.equal(beside.announcement, "Stopped. No files were added.");
 
+	const firstIn = run(adding, finishedStep(1, "/a/one.pdf"), endOf(given.hydrology, ["/a/one.pdf"])).workspace;
+	const stoppedElsewhere = run(pick(firstIn, given.cellBiology).workspace, { kind: "stop" }, endOf(medieval, ["/a/towns.pdf"], true)).workspace;
+	assert.match(spoken(stoppedElsewhere), /^Stopped\. The file already added stays/);
+	assert.equal(run(stoppedElsewhere, libraryListed).workspace.announcement, stoppedElsewhere.announcement, "the list that comes late takes the place of how Stop ended");
+
 	const onFiles = run(dropping(loaded, given.hydrology, "/a/one.pdf").workspace, { kind: "drop", paths: ["/a/two.pdf"] }, { kind: "stop" }, endOf(given.hydrology, ["/a/one.pdf"], true)).workspace;
 	assert.deepEqual([spoken(onFiles), toastWords(onFiles)], ["", []]);
 	const listed = run(onFiles, libraryListed).workspace;

@@ -1396,6 +1396,11 @@ function notingWaiting(before: Workspace, step: Step): Step {
 	return { ...step, requests: [{ call: "noteWaiting", waiting }, ...(step.requests ?? [])] };
 }
 
+function withListsTold(now: Workspace): Workspace {
+	const told = (each: Importing): Importing => (each.listing === true ? { ...each, told: true } : each);
+	return { ...now, importing: now.importing && told(now.importing), imported: now.imported.map(told) };
+}
+
 function stopSays(now: Workspace): Step {
 	const all = outcomesOf(now).filter((each) => each.earlier !== true);
 	const last = all.at(-1);
@@ -3894,7 +3899,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				imported: tutorGone ? [...now.imported, ...now.queue.map((each) => notBegun(each, message.view))] : now.imported,
 			};
 			const told: Step = now.stopping !== undefined ? stopSays(ended) : { workspace: ended };
-			const noticed = told.workspace === ended || told.workspace.importing === undefined ? told : { ...told, workspace: { ...told.workspace, importing: { ...told.workspace.importing, told: true as const } } };
+			const noticed = told.workspace === ended ? told : { ...told, workspace: withListsTold(told.workspace) };
 			const refreshed = joined(noticed, classList(noticed.workspace));
 			const listed = { ...refreshed, requests: [...(refreshed.requests ?? []), ...(again.requests ?? [])] };
 			return now.maps[importing.className] === undefined ? listed : joined(listed, mapping(listed.workspace, importing.className));

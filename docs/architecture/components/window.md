@@ -231,7 +231,7 @@ it needs and draws what comes back.
   stopping does, and what was not added then says why. What was not added stays listed in its class until
   that file is added again or Fathom closes, whatever is added to this or another class meanwhile. A
   file of the same name from another folder takes it off once it is in the class, one for one among files added
-  together. A file left by a quit is known by its name alone, so one file of that name takes one off the list. The
+  together. Entries of that name that came from separate sets all go off with one good file. A file left by a quit is known by its name alone, so one file of that name takes one off the list. The
   count of files added is that of the latest lots in the class. Closing Fathom drops the ones
   waiting; the window tells the bridge which wait each time that changes, so the next start can name them.
   (`desktop/renderer/workspace.ts`)
