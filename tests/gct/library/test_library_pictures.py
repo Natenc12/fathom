@@ -795,6 +795,7 @@ def test_the_source_opens_in_under_150_ms(tmp_path: Path):
     assert max(times) < 0.150
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_a_file_whose_pictures_will_not_draw_still_imports(
     course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -814,6 +815,7 @@ def test_a_file_whose_pictures_will_not_draw_still_imports(
     assert pictures.fill_some(library) == 0
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_one_page_that_will_not_draw_does_not_cost_the_others(
     course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -863,6 +865,7 @@ def test_a_deck_leaves_memory_after_each_step_of_drawing_it(
         gc.enable()
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_a_page_whose_passages_cannot_be_placed_keeps_its_picture_without_a_mark(
     course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -1129,6 +1132,7 @@ def all_drawn(library: Library, class_id: str) -> bool:
     return all(library.page_picture(document.id, page) is not None for page in pages)
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_a_disk_that_fills_while_pages_are_drawn_costs_no_page_its_picture(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
