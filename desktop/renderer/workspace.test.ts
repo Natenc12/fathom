@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, ReviewCard, SavedReply, ShownFile, SourcePicture } from "./contract.ts";
+import type { CheckView, ClassesView, ConversationSummary, ConversationsView, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, ReviewCard, SavedReply, ShownFile, SourcePicture } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -8591,7 +8591,7 @@ test("stop: while an answer is made Stop has Send's place, one press asks once a
 });
 
 const stopRefused = (requests: Request[]): Message => {
-	const request = requests.find((each) => each.call === "stopAsk" || each.call === "stopCheck" || each.call === "stopImport");
+	const request = requests.find((each) => each.call === "stopAsk" || each.call === "stopCheck" || each.call === "stopImport" || each.call === "stopCheckAnswer" || each.call === "stopAddReview");
 	assert.ok(request !== undefined);
 	return { kind: "stopRefused", request };
 };
@@ -8618,6 +8618,58 @@ test("stop: when the call to stop an answer is refused, Stop comes back with a w
 	assert.deepEqual(toastWords(away), ["Fathom could not stop answering in Hydrology. Press Stop to try again."]);
 	const practising = run(afterAnswers(given.solvedExample), { kind: "practice", reply: 0 }, { kind: "stopAsk" });
 	assert.deepEqual(toastWords(run(practising.workspace, stopRefused(practising.requests)).workspace), ["Fathom could not stop writing. Press Stop to try again."]);
+});
+
+test("stop: checking the answer to a worked example or a practice problem can be stopped, and the typed answer is back in its box, ready to check again", () => {
+	for (const reply of [given.solvedExample, given.practiceProblem]) {
+		const start = run(inHydrology, { kind: "asked", view: given.answered(reply, 4) }, { kind: "workOut", reply: 0 }, { kind: "tried", reply: 0, answer: "0.2 million" }).workspace;
+		const stopChecking = (now: Workspace): Node => only(withClass(view(now), "stop-check"));
+		const box = (now: Workspace): string | undefined => only(withClass(view(now), "tryi")).attrs["value"];
+		const verdict = (shown: CheckView): Message => ({ kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: shown });
+		assert.equal(withClass(view(start), "stop-check").length, 0);
+		const checking = run(start, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+		const stopping = run(checking, clicked(stopChecking(checking)));
+		assert.deepEqual(stopping.requests, [{ call: "stopCheckAnswer", className: given.hydrology, conversation: 4, reply: 1 }]);
+		assert.equal(stopChecking(stopping.workspace).attrs["disabled"], "");
+		assert.deepEqual(nodes(only(withClass(view(stopping.workspace), "try")), (each) => each.attrs["role"] === "status").map(texts), ["Stopping…"]);
+		assert.deepEqual(run(stopping.workspace, { kind: "stopTry", reply: 0 }).requests, []);
+
+		const more = run(stopping.workspace, { kind: "tried", reply: 0, answer: "0.2 million or so" }, verdict({ shown: "cancelled" })).workspace;
+		assert.equal(box(more), "0.2 million or so");
+		const stopped = run(stopping.workspace, verdict({ shown: "cancelled" })).workspace;
+		assert.deepEqual([box(stopped), toastWords(stopped)], ["0.2 million", ["Stopped. Your answer was not checked."]]);
+		assert.equal(withClass(view(stopped), "try-result").length, 0);
+		assert.equal(run(stopped, { kind: "check", reply: 0, answer: "0.2 million" }).requests[0]?.call, "checkAnswer");
+		const again = run(stopped, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+		assert.deepEqual(toastWords(again), [], "a new check takes the notice away");
+		const elsewhere = run(stopping.workspace, { kind: "tab", tab: "files" }, verdict({ shown: "cancelled" }), { kind: "tab", tab: "ask" }, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+		assert.deepEqual(toastWords(elsewhere), [], "also when it was given on another screen");
+		assert.deepEqual(toastWords(run(stopping.workspace, { kind: "fresh" }, verdict({ shown: "cancelled" })).workspace), ["Stopped. Your answer in another chat was not checked."]);
+		assert.deepEqual(toastWords(run(stopping.workspace, { kind: "tab", tab: "files" }, verdict({ shown: "cancelled" })).workspace), ["Stopped. Your answer in Hydrology was not checked."]);
+		const right = run(stopping.workspace, verdict({ shown: "checked", verdict: "correct", feedback: "" })).workspace;
+		assert.match(texts(only(withClass(view(right), "try-result"))), /That is right/);
+		assert.deepEqual(toastWords(right), []);
+	}
+});
+
+test("stop: when the call to stop checking an example's answer is refused, Stop checking comes back with a word and can be pressed again, and nothing is said once that check has ended", () => {
+	const start = run(inHydrology, { kind: "asked", view: given.answered(given.solvedExample, 4) }, { kind: "workOut", reply: 0 }).workspace;
+	const checking = run(start, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+	const stopping = run(checking, { kind: "stopTry", reply: 0 });
+	const refused = stopRefused(stopping.requests);
+	const back = run(stopping.workspace, refused).workspace;
+	assert.deepEqual(toastWords(back), ["Fathom could not stop checking your answer. Press Stop checking to try again."]);
+	const button = only(withClass(view(back), "stop-check"));
+	assert.deepEqual([texts(button), button.attrs["disabled"]], ["Stop checking", undefined]);
+	const again = run(back, clicked(button));
+	assert.deepEqual([again.requests, toastWords(again.workspace)], [[{ call: "stopCheckAnswer", className: given.hydrology, conversation: 4, reply: 1 }], []]);
+	assert.equal(run(again.workspace, refused).workspace, again.workspace, "a refusal of the first press leaves the second alone");
+	const away = run(stopping.workspace, { kind: "pick", className: given.cellBiology }, refused).workspace;
+	assert.deepEqual(toastWords(away), ["Fathom could not stop checking your answer in Hydrology. Press Stop checking to try again."]);
+	const verdict: Message = { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "checked", verdict: "not yet", feedback: "" } };
+	assert.deepEqual(toastWords(run(back, verdict).workspace), []);
+	const over = run(stopping.workspace, verdict).workspace;
+	assert.equal(run(over, refused).workspace, over);
 });
 
 test("stop: when the call to stop adding files is refused, Stop adding comes back with a word and can be pressed again, and nothing is said once the adding has ended", () => {
@@ -9355,7 +9407,15 @@ test("screen reader: a Stop that is refused is said once, and when those words a
 	const checking = run(reviewing(1), { kind: "tab", tab: "review" }, answerCard).workspace;
 	const answered: Message = { kind: "asked", view: given.answered({ ...given.grounded, citations: [] }) };
 	const checkStopped: Message = { kind: "review", message: { kind: "graded", ticket: checking.review.ticket, view: { shown: "cancelled" } } };
+	const trying = run(inHydrology, { kind: "asked", view: given.answered(given.solvedExample, 4) }, { kind: "workOut", reply: 0 }, { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
+	const passageId = given.notesPage3.passageId;
+	const reviewAdd: Message = { kind: "review", message: { kind: "add", className: given.hydrology, passageId } };
+	const toReview = run(inHydrology, { kind: "asked", view: given.answered(given.grounded, 4) }, reviewAdd).workspace;
+	const tryStopped: Message = { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "cancelled" } };
+	const addStopped: Message = { kind: "review", message: { kind: "added", passageId, view: { shown: "cancelled" } } };
 	const works: [Workspace, Message, string, Message, string][] = [
+		[trying, { kind: "stopTry", reply: 0 }, "Fathom could not stop checking your answer. Press Stop checking to try again.", tryStopped, "Stopped. Your answer was not checked."],
+		[toReview, { kind: "review", message: { kind: "stopAdd", passageId, reply: 0 } }, "Fathom could not stop adding to Review. Press Stop adding to Review to try again.", addStopped, "Stopped. Nothing was added to Review."],
 		[asking, { kind: "stopAsk" }, "Fathom could not stop answering. Press Stop to try again.", answered, "Answer ready."],
 		[asking, { kind: "stopAsk" }, "Fathom could not stop answering. Press Stop to try again.", cancelled, "Stopped. Your question is back in the message box."],
 		[adding, { kind: "stop" }, "Fathom could not stop adding files. Press Stop adding to try again.", { kind: "imported", view: { shown: "problem", message: "The disk is full." } }, ""],
@@ -9382,6 +9442,29 @@ test("screen reader: a Stop that is refused is said once, and when those words a
 			saysOnce(run(again, ends).workspace, end, `${name}, pressed again and ended`);
 			assert.equal(run(refused, ends).workspace.toast?.undo, from.toast?.undo);
 		}
+	}
+	for (const [work, ends, again] of [[trying, tryStopped, { kind: "check", reply: 0, answer: "0.2 million" }], [toReview, addStopped, reviewAdd]] as const) {
+		const stopped = run(work, deletes, ends).workspace;
+		assert.match(stopped.toast?.text ?? "", /^Deleted .*Stopped\. /);
+		saysOnce(run(stopped, again).workspace, "", `${again.kind} takes the words of the last stop away, and the delete beside them is not said again`);
+	}
+	const deletesFile: Message = { kind: "remove", target: { kind: "file", className: given.cellBiology, id: "d-1", filename: "notes.pdf" } };
+	const twoExamples = run(inHydrology, { kind: "asked", view: given.answered(given.solvedExample, 4) }, { kind: "asked", view: given.answered(given.solvedExample, 4) }, deletesFile).workspace;
+	const endsCheck = (reply: number): Message => ({ kind: "checked", className: given.hydrology, conversation: 4, reply, view: { shown: "cancelled" } });
+	const endsAdd = (each: string): Message => ({ kind: "review", message: { kind: "added", passageId: each, view: { shown: "cancelled" } } });
+	const pairs: [Message[], Message, Message, string][] = [
+		[[0, 1].flatMap((reply): Message[] => [{ kind: "workOut", reply }, { kind: "check", reply, answer: "0.2 million" }, { kind: "stopTry", reply }]), endsCheck(0), endsCheck(1), "Stopped. Your answer was not checked."],
+		[["p-1", "p-2"].flatMap((each, reply): Message[] => [{ kind: "review", message: { kind: "add", className: given.hydrology, passageId: each } }, { kind: "review", message: { kind: "stopAdd", passageId: each, reply } }]), endsAdd("p-1"), endsAdd("p-2"), "Stopped. Nothing was added to Review."],
+	];
+	for (const [starts, first, second, words] of pairs) {
+		const started = run(twoExamples, ...starts);
+		assert.equal(started.requests.filter((each) => each.call === "stopCheckAnswer" || each.call === "stopAddReview").length, 2);
+		const one = run(started.workspace, first).workspace;
+		const two = run(one, second).workspace;
+		assert.ok(two.toast?.undo !== undefined, "the Undo is still on offer");
+		assert.equal(one.announcement, words);
+		assert.notEqual(two.announcement, one.announcement, "the same words are a change, so they are said again");
+		assert.equal(two.announcement.trim(), words);
 	}
 	const both = refusedOn(run(checking, { kind: "tab", tab: "ask" }, { kind: "send", question: "What is base flow?" }, deletes).workspace, { kind: "stopAsk" });
 	const thenCheck = run(both, checkStopped).workspace;

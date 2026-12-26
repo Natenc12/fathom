@@ -295,8 +295,20 @@ it needs and draws what comes back.
   Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
   stopped.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
-- **A Stop that does not get through comes back.** When the call to stop an answer, a check in Review or
-  adding files is refused or fails, the button can be pressed again and a notice says so. Nothing is
+- **A check of an example's answer, and Add to Review, can be stopped.** Stop checking stands between
+  the typed answer and "Checking…" under a worked example and a practice problem, so "Checking…" keeps
+  Check's place under the pointer. In a narrow window it is only its icon, so the answer can still be
+  read. The typed answer stays in its box, ready to check again, and the cursor goes there. While a
+  question is being added to Review, a Stop stands last among the answer's buttons, which stay in sight
+  and do not move, and the button is back at Add to Review afterwards. If the work ends while the cursor
+  is on Stop, the cursor goes to the typed answer, to the shown answer when it was right, or to the
+  Review button. The question is saved whole or not at all. A verdict or question that was already
+  finished is shown. A notice says what was stopped, and a new
+  check or adding again takes its notice away.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/review.ts`, `desktop/renderer/view.ts`,
+  `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **A Stop that does not get through comes back.** When the call to stop an answer, a check, a question
+  being added to Review or adding files is refused or fails, the button can be pressed again and a notice says so. Nothing is
   said if that work has ended meanwhile, or for an earlier press than the one still on its way. The words
   go when Stop is pressed again or the work ends. The cursor
   goes to the message box, the answer or, on the Files screen, its heading when Stop is pressed, and
@@ -489,8 +501,8 @@ it needs and draws what comes back.
   stopped, is said in the words of its notice. The words of every passing notice go in the line too,
   with that Undo is there, until the notice goes, and no notice is a status itself. A step for a guide
   that was put aside is said with the guide's question. A Review question is not put in the line: it
-  describes its answer box, so it is read when the cursor lands there. When the words of a refused Stop
-  are taken away again, nothing else in that notice is said a second time. What Undo brings back is
+  describes its answer box, so it is read when the cursor lands there. When the words of a refused Stop,
+  or of a check or an add that was stopped, are taken away again, nothing else in that notice is said a second time. What Undo brings back is
   said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. A copied
   quote is said there too. Search has a hidden line of its own, which says once that it is
   looking through the questions, and once that nothing matches.
@@ -525,8 +537,8 @@ it needs and draws what comes back.
   (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`,
   `desktop/renderer/style.css`)
 - **On some buttons the second press of a double click does nothing.** A chat, a class's name, the
-  four icons, New chat in the top bar, a chat's title and the button that hides the class list take
-  one press, so the cursor stays where that press put it, such as in the message box. On any button
+  four icons, New chat in the top bar, a chat's title, the button that hides the class list, and Check
+  under an example with its Stop take one press, so the cursor stays where that press put it, such as in the message box. On any button
   the second press does nothing when the first was on a different one, so a double click on a class on
   Home does not open a source on the page that came up. A button that stays in place, such as Next
   page, counts every press. So do two that move or are drawn anew, which `data-repeats` marks: the ×
