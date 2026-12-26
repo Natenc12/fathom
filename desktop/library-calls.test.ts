@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { scratchFolder } from "../checks/scratch.ts";
+import type { KeepingImports } from "./kept-import.ts";
 import type { Keeping } from "./kept-question.ts";
 import { chosenFiles, Helper, isNewUserWithNoLibrary, LibraryCalls, noLibraryYet, stopOnceWindowsClose, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
 import { notOurPage, pageCalls, type PageEvent } from "./main-page.ts";
@@ -20,7 +21,8 @@ interface Sent {
 }
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
-const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null) };
+const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined };
+const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), stopping: () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
 const noFrame = { frame: (): Frame => ({ sidebar: 264, panel: 360 }), setFrame: (): void => undefined };
 
 class StandInHelper {
@@ -287,6 +289,43 @@ test("an import passes on which saved file was only partly read, and nothing els
 	assert.deepEqual(steps, [{ ...finished, partlyRead: "d-77e1" }, finished]);
 });
 
+test("Stop names the question that is running, an ask or a guide step, and sends nothing once it is answered", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	await calls.stopAsk();
+	assert.deepEqual(helper.ops(), []);
+
+	const asked = calls.ask("Hydrology", "What is base flow?", null);
+	void calls.stopAsk();
+	assert.deepEqual(helper.sent[1]?.fields, { op: "stop-ask", target: 100 });
+	helper.sent[0]?.answer({ reply: { ok: false, result: {}, error: "Stopped.", cancelled: true } });
+	assert.deepEqual(await asked, { shown: "cancelled" });
+	await calls.stopAsk();
+	assert.deepEqual(helper.ops(), ["ask", "stop-ask"]);
+
+	const guided = calls.guide("Hydrology", "What is base flow?", "next", []);
+	void calls.stopAsk();
+	assert.deepEqual(helper.sent[3]?.fields, { op: "stop-ask", target: 102 });
+	helper.sent[2]?.answer({ reply: { ok: false, result: {}, error: "Stopped.", cancelled: true } });
+	assert.deepEqual(await guided, { shown: "cancelled" });
+});
+
+test("the helper's word for a stopped question reaches the window as cancelled, not as a problem", async () => {
+	const standInProcess = `
+		const lines = require("node:readline").createInterface({ input: process.stdin });
+		lines.on("line", (line) => {
+			const { id } = JSON.parse(line);
+			process.stdout.write(JSON.stringify({ id, type: "reply", ok: false, result: {}, error: "Stopped.", error_kind: "stopped" }) + "\\n");
+		});
+	`;
+	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname, env: process.env }, () => undefined);
+	try {
+		assert.deepEqual(await new LibraryCalls(helper).ask("Hydrology", "What is base flow?", null), { shown: "cancelled" });
+	} finally {
+		await helper.stop();
+	}
+});
+
 test("an import with a refused file comes back done with each file's outcome, not as a problem", async () => {
 	const helper = new StandInHelper();
 	const missing = "/Users/student/Desktop/missing.pdf";
@@ -524,7 +563,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the forty-six named calls, each on its own channel", async () => {
+test("the preload gives the page only the forty-nine named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -565,8 +604,11 @@ test("the preload gives the page only the forty-six named calls, each on its own
 		"frame",
 		"guide",
 		"importFiles",
+		"keepDrafts",
 		"keepQuestion",
+		"keptDrafts",
 		"keptQuestion",
+		"leftImport",
 		"listClasses",
 		"listConversations",
 		"look",
@@ -594,6 +636,7 @@ test("the preload gives the page only the forty-six named calls, each on its own
 		"startListening",
 		"startReview",
 		"status",
+		"stopAsk",
 		"stopImport",
 		"stopListening",
 		"thumbnails",
@@ -609,6 +652,9 @@ test("the preload gives the page only the forty-six named calls, each on its own
 	await bridge["ask"]?.("Hydrology", "base flow", null, undefined, ["d1"]);
 	await bridge["keepQuestion"]?.(null);
 	await bridge["keptQuestion"]?.();
+	await bridge["keepDrafts"]?.({ Hydrology: "What is ba" });
+	await bridge["keptDrafts"]?.();
+	await bridge["leftImport"]?.();
 	await bridge["checkAnswer"]?.("Hydrology", 1, 2, "0.2 million");
 	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", []);
 	await bridge["guide"]?.("Hydrology", "How is it measured?", "next", [], undefined, 1);
@@ -639,6 +685,7 @@ test("the preload gives the page only the forty-six named calls, each on its own
 	await bridge["startListening"]?.();
 	await bridge["stopListening"]?.();
 	await bridge["stopImport"]?.();
+	await bridge["stopAsk"]?.();
 	await bridge["renameClass"]?.("Hydrology", "Rivers");
 	await bridge["deleteClass"]?.("Hydrology");
 	await bridge["deleteFile"]?.("Hydrology", "d1");
@@ -659,6 +706,9 @@ test("the preload gives the page only the forty-six named calls, each on its own
 		["tutor:ask", "Hydrology", "base flow", null, null, ["d1"]],
 		["tutor:keep-question", null],
 		["tutor:kept-question"],
+		["tutor:keep-drafts", { Hydrology: "What is ba" }],
+		["tutor:kept-drafts"],
+		["tutor:left-import"],
 		["tutor:check-answer", "Hydrology", 1, 2, "0.2 million"],
 		["tutor:guide", "Hydrology", "What is base flow?", "next", []],
 		["tutor:guide", "Hydrology", "How is it measured?", "next", [], null, 1],
@@ -689,6 +739,7 @@ test("the preload gives the page only the forty-six named calls, each on its own
 		["tutor:start-listening"],
 		["tutor:stop-listening"],
 		["tutor:stop-import"],
+		["tutor:stop-ask"],
 		["tutor:rename-class", "Hydrology", "Rivers"],
 		["tutor:delete-class", "Hydrology"],
 		["tutor:delete-file", "Hydrology", "d1"],
@@ -1056,6 +1107,19 @@ test("Review keeps the speaker notes label on the question and its result", asyn
 	assert.equal(graded.part, "notes");
 });
 
+test("a page read from a file comes with its picture when the helper sends one, and without it when there is none yet", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const page = { class: "Hydrology", id: "d1", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, page_count: 4, text: "Base flow." };
+	const pictured = calls.readPage("Hydrology", "d1", 2);
+	const plain = calls.readPage("Hydrology", "d1", 2);
+	helper.answer(0, true, { ...page, picture: { mime: "image/webp", width: 1000, height: 1294, data: "UEFHRQ==", marks: [] } });
+	helper.answer(1, true, page);
+	const shown = { shown: "page", className: "Hydrology", id: "d1", file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2, pageCount: 4, text: "Base flow." };
+	assert.deepEqual(await pictured, { ...shown, picture: { src: "data:image/webp;base64,UEFHRQ==", width: 1000, height: 1294, marks: [] } });
+	assert.deepEqual(await plain, shown);
+});
+
 test("an opened source comes back split around its passage; a missing one keeps the helper's words and a malformed one gets the unfinished wording", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
@@ -1325,14 +1389,65 @@ for (const action of ["save", "clear", "restore"] as const) {
 				throw failure;
 			},
 			unanswered: () => Promise.reject(failure),
+			keepDrafts: () => Promise.reject(failure),
+			drafts: () => {
+				throw failure;
+			},
+			saveDrafts: () => undefined,
+			classGone: () => undefined,
 		};
-		const calls = pageCalls(new LibraryCalls(new StandInHelper()), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions);
+		const calls = pageCalls(new LibraryCalls(new StandInHelper()), () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports);
 		const call = calls[action === "restore" ? channels.keptQuestion : channels.keepQuestion];
 		assert.ok(call);
 		const result = action === "restore" ? call(page) : call(page, action === "clear" ? null : waiting);
 		await assert.rejects(result, { message: "Fathom couldn’t access the saved question." });
+		if (action !== "clear") {
+			const drafts = action === "restore" ? calls[channels.keptDrafts]?.(page) : calls[channels.keepDrafts]?.(page, { Hydrology: "What is ba" });
+			await assert.rejects(drafts ?? Promise.resolve(), { message: "Fathom couldn’t access the saved question." });
+		}
 	});
 }
+
+test("the page's import calls tell the kept names what is added, each step, how it ended and that Stop was pressed", async () => {
+	const helper = new StandInHelper();
+	const told: unknown[] = [];
+	const imports: KeepingImports = {
+		begin: (className, files) => {
+			told.push(["begin", className, files]);
+			return { step: (step) => told.push(step.step), ended: (view) => told.push(["ended", view.shown]) };
+		},
+		stopping: () => {
+			told.push("stopping");
+		},
+		closing: () => undefined,
+		left: () => Promise.resolve(null),
+	};
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, imports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	const adding = page[channels.importFiles]?.(event, "Hydrology", ["/a.pdf"], 1);
+	await new Promise((resolve) => setImmediate(resolve));
+	helper.sent[0]?.progress({ step: "started", file: "a.pdf" });
+	void page[channels.stopImport]?.(event);
+	helper.answer(0, false, null, "No.");
+	await adding;
+	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "started", "stopping", ["ended", "problem"]]);
+});
+
+test("the page's class calls tell the kept questions of a rename and a delete once the helper has done them, and not of one it refused", async () => {
+	const helper = new StandInHelper();
+	const gone: unknown[] = [];
+	const questions: Keeping = { ...noQuestions, classGone: (...names) => gone.push(names) };
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	const calls = [page[channels.renameClass]?.(event, "Hydrology", " Rivers "), page[channels.deleteClass]?.(event, "Rivers"), page[channels.renameClass]?.(event, "Biology", "Rivers"), page[channels.deleteClass]?.(event, "Biology")];
+	assert.deepEqual(gone, []);
+	helper.answer(0, true, { class: "Rivers" });
+	helper.answer(1, true, {});
+	helper.answer(2, false, null, "No.");
+	helper.answer(3, false, null, "No.");
+	await Promise.all(calls.map((call) => Promise.resolve(call)));
+	assert.deepEqual(gone, [["Hydrology", "Rivers"], ["Rivers"]]);
+});
 
 test("every page call is refused from any other page or with malformed arguments, and import progress goes back to the calling page with its batch", async () => {
 	const helper = new StandInHelper({ stopped: stoppedWorking });
@@ -1399,7 +1514,18 @@ test("every page call is refused from any other page or with malformed arguments
 				kept.push("asked for");
 				return Promise.resolve(null);
 			},
+			keepDrafts: (drafts) => {
+				kept.push(drafts);
+				return Promise.resolve();
+			},
+			drafts: () => {
+				kept.push("drafts asked for");
+				return {};
+			},
+			saveDrafts: () => undefined,
+			classGone: () => undefined,
 		},
+		noImports,
 	);
 	const wellFormed: Record<string, unknown[]> = {
 		[channels.listClasses]: [],
@@ -1410,6 +1536,9 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.ask]: ["Hydrology", "sediment loss", 1, "example"],
 		[channels.keepQuestion]: [waiting],
 		[channels.keptQuestion]: [],
+		[channels.keepDrafts]: [{ Hydrology: "What is ba" }],
+		[channels.keptDrafts]: [],
+		[channels.leftImport]: [],
 		[channels.checkAnswer]: ["Hydrology", 1, 2, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "next", []],
 		[channels.showConversation]: ["Hydrology", 1],
@@ -1434,6 +1563,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.startListening]: [],
 		[channels.stopListening]: [],
 		[channels.stopImport]: [],
+		[channels.stopAsk]: [],
 		[channels.renameClass]: ["Hydrology", "Rivers"],
 		[channels.deleteClass]: ["Hydrology"],
 		[channels.deleteFile]: ["Hydrology", "d1"],
@@ -1449,6 +1579,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.listConversations]: [null],
 		[channels.ask]: ["Hydrology", "sediment loss", 1, "quiz"],
 		[channels.keepQuestion]: [{ ...waiting, files: [7] }],
+		[channels.keepDrafts]: [{ Hydrology: 7 }],
 		[channels.checkAnswer]: ["Hydrology", 1, 0.5, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "gentle", "next", []],
 		[channels.showConversation]: ["Hydrology", 1.5],
@@ -1499,7 +1630,7 @@ test("every page call is refused from any other page or with malformed arguments
 	assert.deepEqual(signIns, []);
 	const keepQuestion = calls[channels.keepQuestion];
 	assert.ok(keepQuestion);
-	for (const wrong of [undefined, "What is base flow?", { ...waiting, className: 7 }, { ...waiting, conversation: "1" }, { ...waiting, question: null }, { ...waiting, mode: "quiz" }, { ...waiting, chatGone: "yes" }]) {
+	for (const wrong of [undefined, "What is base flow?", { ...waiting, className: 7 }, { ...waiting, conversation: "1" }, { ...waiting, question: null }, { ...waiting, mode: "quiz" }, { ...waiting, chatGone: "yes" }, { ...waiting, stopped: "yes" }]) {
 		await assert.rejects(keepQuestion(from("tutor://app/"), wrong), /needs/, `kept ${JSON.stringify(wrong)}`);
 	}
 	assert.deepEqual(kept, []);
@@ -1511,7 +1642,7 @@ test("every page call is refused from any other page or with malformed arguments
 	void keepQuestion(from("tutor://app/"), null);
 	void setFrame(from("tutor://app/"), { sidebar: 264, panel: 360, sidebarHidden: true });
 	await settled();
-	assert.deepEqual(kept, [waiting, "asked for", null]);
+	assert.deepEqual(kept, [waiting, "asked for", { Hydrology: "What is ba" }, "drafts asked for", null]);
 	assert.deepEqual(looks, ["light"]);
 	assert.deepEqual(frames, [{ sidebar: 220, panel: 520 }, { sidebar: 264, panel: 360, sidebarHidden: true }]);
 	assert.deepEqual(await calls[channels.frame]?.(from("tutor://app/")), { sidebar: 300, panel: 420 });
@@ -1533,6 +1664,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "move-conversation", class: "Hydrology", number: 1, to: "Geology" },
 			{ op: "conversations", class: "Hydrology" },
 			{ op: "ask", class: "Hydrology", question: "sediment loss", conversation: 1, mode: "example" },
+			{ op: "stop-ask", target: 112 },
 			{ op: "check-answer", class: "Hydrology", conversation: 1, reply: 2, answer: "0.2 million" },
 			{ op: "guide", class: "Hydrology", question: "What is base flow?", move: "next", turns: [] },
 			{ op: "show", class: "Hydrology", number: 1 },
@@ -1551,7 +1683,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[28]?.progress({ id: 29, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[29]?.progress({ id: 30, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[12]?.progress({ id: 13, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],
@@ -1575,7 +1707,7 @@ const baseFlowHint = {
 function topicCalls(library: LibraryCalls) {
 	const page: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
 	const unused = { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (): LookView => ({ choice: "dark", shown: "dark" }), ...noFrame };
-	const calls = pageCalls(library, () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions);
+	const calls = pageCalls(library, () => Promise.resolve([]), unused, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, noImports);
 	const thumbnails = calls[channels.thumbnails];
 	const start = calls[channels.startReview];
 	const more = calls[channels.moreReview];
@@ -1780,7 +1912,7 @@ test("page pictures for a topic come back as WebP data the window can draw, and 
 test("moving a chat back passes the original number as want only when asked, a whole number only is accepted, and a rename of a file answers with the new filename", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
-	const page = pageCalls(calls, () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions);
+	const page = pageCalls(calls, () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, noImports);
 	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
 	const move = page[channels.moveConversation];
 	assert.ok(move);
@@ -1814,7 +1946,7 @@ test("moving a chat back passes the original number as want only when asked, a w
 test("asking about picked files (AS-11): the file IDs go to the helper as files, a question with none sends no files field, and a file list that is not text is refused", async () => {
 	const helper = new StandInHelper({ stopped: stoppedWorking });
 	const from = (url: string): PageEvent => ({ senderFrame: { url }, sender: { isDestroyed: () => false, send: () => undefined } });
-	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (choice: LookChoice): LookView => ({ choice, shown: "dark" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions);
+	const calls = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: (): LookView => ({ choice: "dark", shown: "dark" }), set: (choice: LookChoice): LookView => ({ choice, shown: "dark" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, noImports);
 	const ask = calls[channels.ask];
 	assert.ok(ask);
 

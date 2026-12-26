@@ -40,6 +40,7 @@ export interface ReviewSession {
 	results: ReviewOutcome[];
 	graded: Graded | undefined;
 	message: string | undefined;
+	signedOut?: true | undefined;
 	typed: string;
 	outdated: ReviewClass | undefined;
 }
@@ -48,6 +49,7 @@ export interface ReviewState {
 	overviews: Readonly<Record<string, ReviewClass>>;
 	overviewProblem: string | undefined;
 	session: ReviewSession | undefined;
+	aside: readonly ReviewSession[];
 	ticket: number;
 	adds: Readonly<Record<string, string>>;
 }
@@ -56,6 +58,7 @@ export const noReview: ReviewState = {
 	overviews: {},
 	overviewProblem: undefined,
 	session: undefined,
+	aside: [],
 	ticket: 0,
 	adds: {},
 };
@@ -97,6 +100,36 @@ export function dueIn(review: ReviewState, className: string): number {
 
 export function busy(session: ReviewSession | undefined): boolean {
 	return session?.phase === "starting" || session?.phase === "checking";
+}
+
+export function halfTyped(session: ReviewSession): boolean {
+	return session.phase === "asking" && session.typed.trim() !== "";
+}
+
+function setAside({ session, aside }: ReviewState, className: string): readonly ReviewSession[] {
+	const keeps = session !== undefined && (session.className !== className || halfTyped(session));
+	return keeps ? [...aside, session] : aside;
+}
+
+export function takenUp(now: ReviewState, session: ReviewSession): ReviewState {
+	return session === now.session ? now : { ...now, session, aside: setAside(now, session.className).filter((each) => each !== session) };
+}
+
+export function takenUpIn(now: ReviewState, className: string): ReviewState {
+	const session = now.session?.className === className ? undefined : now.aside.findLast((each) => each.className === className);
+	return session === undefined ? now : takenUp(now, session);
+}
+
+export function changeSessions(now: ReviewState, change: (session: ReviewSession) => ReviewSession | undefined): ReviewState {
+	return { ...now, session: now.session === undefined ? undefined : change(now.session), aside: now.aside.flatMap((each) => change(each) ?? []) };
+}
+
+export function needsSignIn(session: ReviewSession | undefined): boolean {
+	return session?.signedOut === true && session.message !== undefined;
+}
+
+export function hidesSignInBanner(session: ReviewSession | undefined): boolean {
+	return needsSignIn(session) || (session?.signedOut === true && session.phase === "checking");
 }
 
 export function cardOf(session: ReviewSession): ReviewCard | undefined {
@@ -162,10 +195,11 @@ function lastInTopic(session: ReviewSession): ReviewSession {
 }
 
 export function changeReviewFile(now: ReviewState, className: string, change: FileChange): ReviewState {
-	const { session } = now;
-	if (session?.className !== className) {
-		return now;
-	}
+	const changed = changeSessions(now, (session) => (session.className === className ? changeSessionFile(session, change) : session));
+	return changed.session === now.session && changed.aside.length === now.aside.length && changed.aside.every((each, at) => each === now.aside[at]) ? now : changed;
+}
+
+function changeSessionFile(session: ReviewSession, change: FileChange): ReviewSession | undefined {
 	const { topic, graded, at } = session;
 	const { to } = change;
 	const affected = (source: Pick<ReviewCard, "file" | "documentId">): boolean => matches(change, source.file, source.documentId);
@@ -173,30 +207,27 @@ export function changeReviewFile(now: ReviewState, className: string, change: Fi
 	const active = !session.currentFileDeleted && current !== undefined && affected(current);
 	const waiting = busy(session) || session.fetching;
 	if (!waiting && !active && !session.cards.some(affected)) {
-		return now;
+		return session;
 	}
 	const changed = waiting ? { ...session, changesWhileWaiting: [...session.changesWhileWaiting, change] } : session;
 	if (to !== undefined) {
 		const firstLive = session.currentFileDeleted ? at + 1 : at;
 		const cards = session.cards.map((card, index) => index >= firstLive && affected(card) ? { ...card, file: to } : card);
 		return {
-			...now,
-			session: {
-				...changed,
-				cards,
-				topic: active ? onFile(topic, to) : topic,
-				graded: active && graded !== undefined ? { ...graded, file: to } : graded,
-			},
+			...changed,
+			cards,
+			topic: active ? onFile(topic, to) : topic,
+			graded: active && graded !== undefined ? { ...graded, file: to } : graded,
 		};
 	}
 	if (active && topic !== undefined && session.phase !== "starting") {
 		const close = session.phase === "asking" || session.phase === "failed";
-		return { ...now, session: close ? undefined : lastInTopic(changed) };
+		return close ? undefined : lastInTopic(changed);
 	}
 	const answered = session.phase === "asking" ? at : at + 1;
 	const cards = session.cards.filter((card, index) => index < answered || !affected(card));
 	const currentFileDeleted = session.currentFileDeleted || (session.phase !== "asking" && active);
-	return { ...now, session: withRemainingCards({ ...changed, currentFileDeleted }, cards) };
+	return withRemainingCards({ ...changed, currentFileDeleted }, cards);
 }
 
 function withGrade(session: ReviewSession, result: Graded): ReviewSession {
@@ -227,7 +258,32 @@ function outOfDate(session: ReviewSession | undefined, classes: ReviewClass[]): 
 	return session?.phase === "done" && session.topic === undefined && session.cards.length === 0 && classes.some((each) => each.name === session.className && each.due > 0);
 }
 
+function withoutAnswered(session: ReviewSession, question: number): ReviewSession | undefined {
+	const cards = session.cards.filter((card, at) => at < session.at || card.id !== question);
+	return session.phase !== "asking" || cards.length === session.cards.length ? session : withRemainingCards(session, cards);
+}
+
 export function updateReview(now: ReviewState, message: ReviewMessage): ReviewStep {
+	const step = updateNamed(now, message);
+	if (message.kind !== "graded" || message.view.shown !== "result" || step.review === now) {
+		return step;
+	}
+	const { question } = message.view;
+	const graded = [step.review.session, ...step.review.aside].find((each) => each?.ticket === message.ticket);
+	const asksAgain = (session: ReviewSession): boolean => session.className === graded?.className && session.ticket !== message.ticket;
+	return { ...step, review: changeSessions(step.review, (session) => (asksAgain(session) ? withoutAnswered(session, question) : session)) };
+}
+
+function updateNamed(now: ReviewState, message: ReviewMessage): ReviewStep {
+	const waiting = "ticket" in message ? now.aside.find((each) => each.ticket === message.ticket) : undefined;
+	if (waiting === undefined) {
+		return updateCurrent(now, message);
+	}
+	const { review, requests } = updateCurrent({ ...now, session: waiting }, message);
+	return { review: { ...review, session: now.session, aside: now.aside.flatMap((each) => (each === waiting ? (review.session ?? []) : each)) }, requests };
+}
+
+function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 	const { session } = now;
 	switch (message.kind) {
 		case "overview":
@@ -266,7 +322,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 				outdated: undefined,
 			};
 			return {
-				review: { ...now, ticket, session: started },
+				review: { ...now, ticket, session: started, aside: setAside(now, message.className) },
 				requests: [{ call: "startReview", className: message.className, ticket, ...scopeOf(message.topic) }],
 			};
 		}
@@ -319,7 +375,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 			}
 			const { view } = message;
 			if (view.shown === "problem" || view.shown === "stopped") {
-				const asking: ReviewSession = { ...session, phase: "asking", currentFileDeleted: false, changesWhileWaiting: [], message: view.message };
+				const asking: ReviewSession = { ...session, signedOut: undefined, phase: "asking", currentFileDeleted: false, changesWhileWaiting: [], message: view.message };
 				const next = session.currentFileDeleted ? withRemainingCards(asking, session.cards.filter((_, at) => at !== session.at)) : asking;
 				return { review: { ...now, session: next }, requests: [] };
 			}
@@ -330,6 +386,7 @@ export function updateReview(now: ReviewState, message: ReviewMessage): ReviewSt
 					...now,
 					session: {
 						...checked,
+						signedOut: undefined,
 						phase: "graded",
 						results: [...session.results, view.outcome],
 						outdated: now.overviews[session.className],

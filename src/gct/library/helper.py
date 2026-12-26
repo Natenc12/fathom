@@ -28,6 +28,7 @@ from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.parse import NOTES_HEADING, split_slide
+from gct.ingest.pictures import PagePicture
 from gct.library import cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
@@ -64,6 +65,9 @@ from gct.search import meaning, model
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
+STOPPED = "stopped"
+STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved."
+ASKS = ("ask", "guide")
 QUIET_SECONDS = 3.0
 UNFINISHED = (
     "Something went wrong in the tutor and this request was not finished. "
@@ -118,6 +122,13 @@ class _Reply:
     result: Message = field(default_factory=dict)
     error: str | None = None
     error_kind: str | None = None
+
+
+@dataclass
+class _Asked:
+    begun: bool = False
+    stopped: bool = False
+    model: cli._Watched | None = None
 
 
 @dataclass(frozen=True)
@@ -201,6 +212,12 @@ class _Request:
             raise _BadRequest("This request needs a non-empty document ID.")
         return identifier
 
+    def target(self, what: str) -> str | int:
+        value = self.fields.get("target")
+        if isinstance(value, bool) or not isinstance(value, str | int):
+            raise _BadRequest(f"This request needs 'target' as the id of the {what} to stop.")
+        return value
+
     def review_scope(self) -> ReviewScope | None:
         document_id = self.document_id()
         filename, first, last = (
@@ -270,6 +287,10 @@ def _failed_answer(model: cli._Watched, error: str) -> _Reply:
     return _Reply(ok=False, error=error, error_kind=SIGNED_OUT if signed_out else None)
 
 
+def _stopped_asking() -> _Reply:
+    return _Reply(ok=False, error=STOPPED_ASKING, error_kind=STOPPED)
+
+
 def _failed_review(model: cli._Watched, exc: Exception) -> _Reply:
     if isinstance(exc, LibraryError) or model.failure is None:
         raise exc
@@ -300,6 +321,7 @@ class Helper:
         self._stopping = threading.Lock()
         self._pending: set[str | int] = set()
         self._stops: set[str | int] = set()
+        self._asks: dict[str | int, _Asked] = {}
         self._ending = False
         self._outline: (
             tuple[
@@ -336,6 +358,9 @@ class Helper:
                 if parsed is not None and parsed.fields.get("op") == "stop-import":
                     self._stop_import(parsed)
                     continue
+                if parsed is not None and parsed.fields.get("op") == "stop-ask":
+                    self._stop_ask(parsed)
+                    continue
                 if parsed is not None and parsed.fields.get("op") == "library-file":
                     self._answer_aside(self._library_file, parsed)
                     continue
@@ -346,6 +371,8 @@ class Helper:
                 if parsed is not None and op not in IN_THE_BACKGROUND:
                     with self._stopping:
                         self._pending.add(parsed.id)
+                        if op in ASKS:
+                            self._asks[parsed.id] = _Asked()
                 may_read_now = reads_wait_for is not None and reads_wait_for.done()
                 is_change = parsed is not None and op not in READS + READS_GO_AHEAD_OF
                 if is_change and reads_wait_for is not None:
@@ -378,9 +405,7 @@ class Helper:
     def _stop_import(self, request: _Request) -> None:
         reply = _Reply()
         try:
-            target = request.fields.get("target")
-            if isinstance(target, bool) or not isinstance(target, str | int):
-                raise _BadRequest("This request needs 'target' as the id of the import to stop.")
+            target = request.target("import")
             with self._stopping:
                 running = target in self._pending
                 if running:
@@ -389,6 +414,55 @@ class Helper:
         except _BadRequest as exc:
             reply = _Reply(ok=False, error=str(exc))
         self._reply_to(request.id, reply, io.StringIO())
+
+    def _stop_ask(self, request: _Request) -> None:
+        try:
+            target = request.target("question")
+        except _BadRequest as exc:
+            self._reply_to(request.id, _Reply(ok=False, error=str(exc)), io.StringIO())
+            return
+        with self._stopping:
+            asked = self._asks.get(target)
+            waiting = asked is not None and not asked.begun and not asked.stopped
+            if asked is not None:
+                asked.stopped = True
+            if waiting:
+                self._pending.discard(target)
+            model = None if asked is None else asked.model
+        if model is not None:
+            model.stop()
+        if waiting:
+            self._reply_to(target, _stopped_asking(), io.StringIO())
+        reply = _Reply(result={"target": target, "stopping": asked is not None})
+        self._reply_to(request.id, reply, io.StringIO())
+
+    def _begins(self, request: str | int) -> bool:
+        with self._stopping:
+            asked = self._asks.get(request)
+            if asked is None:
+                return True
+            if asked.stopped:
+                del self._asks[request]
+                return False
+            asked.begun = True
+            return True
+
+    def _model_for(self, request: _Request) -> cli._Watched:
+        model = self._watched()
+        with self._stopping:
+            asked = self._asks.get(request.id)
+            if asked is not None:
+                asked.model = model
+            stopped = asked is not None and asked.stopped
+        if stopped:
+            model.stop()
+        return model
+
+    def _failed_asking(self, request: _Request, model: cli._Watched, error: str) -> _Reply:
+        with self._stopping:
+            asked = self._asks.get(request.id)
+            stopped = asked is not None and asked.stopped
+        return _stopped_asking() if stopped else _failed_answer(model, error)
 
     def _clean_up(self, worker: ThreadPoolExecutor) -> None:
         if not usual.clean_up(self._clock(), self._someone_waits):
@@ -456,6 +530,7 @@ class Helper:
         with self._stopping:
             self._pending.discard(request)
             self._stops.discard(request)
+            self._asks.pop(request, None)
 
     def _someone_waits(self) -> bool:
         with self._stopping:
@@ -471,6 +546,8 @@ class Helper:
         try:
             parsed = _parsed(line)
             request = parsed.id
+            if not self._begins(request):
+                return
             with cli._pdf_reader_quiet():
                 reply = self._reply(parsed, notices)
         except Exception:
@@ -547,6 +624,7 @@ class Helper:
             "page": self._page,
             "rename-file": self._rename_file,
             "stop-import": self._stop_import_here,
+            "stop-ask": self._stop_ask_here,
         }
 
     def _today(self) -> date:
@@ -827,7 +905,7 @@ class Helper:
                 target,
                 question,
                 conversation,
-                self._generator,
+                lambda: self._model_for(request),
                 self._stages(request),
                 request.optional_texts("files"),
             )
@@ -836,7 +914,7 @@ class Helper:
                 case Failed():
                     printed = io.StringIO()
                     cli._print_failure(asked, result, model, printed, said=_said, notice=str)
-                    return _failed_answer(model, printed.getvalue().strip())
+                    return self._failed_asking(request, model, printed.getvalue().strip())
                 case Grounded() | Partial() | Refusal() | IntegrityFlagged():
                     pass
                 case _:
@@ -867,7 +945,7 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             earlier = cli._earlier(library, self._place, target, question, conversation)
-            model = cli._Watched(self._generator())
+            model = self._model_for(request)
             asked = ask_example(
                 library,
                 target.id,
@@ -881,7 +959,7 @@ class Helper:
             if isinstance(asked.result, Failed):
                 printed = io.StringIO()
                 cli._print_failure(asked, asked.result, model, printed, said=_said, notice=str)
-                return _failed_answer(model, printed.getvalue().strip())
+                return self._failed_asking(request, model, printed.getvalue().strip())
             saved = example_exchange(
                 asked,
                 question,
@@ -959,7 +1037,7 @@ class Helper:
                 )
 
             earlier = cli._earlier(library, self._place, target, question, conversation)
-            model = cli._Watched(self._generator())
+            model = self._model_for(request)
             step = guided_step(
                 library,
                 target.id,
@@ -974,8 +1052,8 @@ class Helper:
             result = step.result
             if isinstance(result, Failed):
                 failure = model.failure
-                return _failed_answer(
-                    model, result.error.message if failure is None else _said(failure)
+                return self._failed_asking(
+                    request, model, result.error.message if failure is None else _said(failure)
                 )
             shown: Message = {
                 "class": target.name,
@@ -1035,6 +1113,9 @@ class Helper:
 
     def _stop_import_here(self, request: _Request, notices: io.StringIO) -> _Reply:
         raise _BadRequest("Stopping an import is handled as the request arrives.")
+
+    def _stop_ask_here(self, request: _Request, notices: io.StringIO) -> _Reply:
+        raise _BadRequest("Stopping a question is handled as the request arrives.")
 
     def _rename_class(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
@@ -1103,6 +1184,7 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             read = library.read_page(target.id, file, number)
+            picture = library.page_picture(read.document.id, number)
         document = read.document
         unit = cli._unit(document.filename)
         if read.page is None:
@@ -1120,6 +1202,7 @@ class Helper:
                 "page_or_slide": number,
                 "page_count": document.page_count,
                 "text": read.page.text,
+                **({} if picture is None else {"picture": _picture(picture)}),
             }
         )
 
@@ -1185,10 +1268,7 @@ class Helper:
                 "picture": None
                 if picture is None
                 else {
-                    "mime": "image/webp",
-                    "width": picture.width,
-                    "height": picture.height,
-                    "data": base64.b64encode(picture.image).decode("ascii"),
+                    **_picture(picture),
                     "marks": [[box.x0, box.y0, box.x1, box.y1] for box in marks],
                     "earlier": earlier,
                 },
@@ -1308,13 +1388,7 @@ class Helper:
                 "class": target.name,
                 "file": cited.filename,
                 "page_or_slide": page,
-                "picture": {
-                    "mime": "image/webp",
-                    "width": picture.width,
-                    "height": picture.height,
-                    "data": base64.b64encode(picture.image).decode("ascii"),
-                    "marks": [],
-                },
+                "picture": _picture(picture),
             }
         )
 
@@ -1410,6 +1484,16 @@ def _claude(found: SignInState | None) -> Message | None:
     if found.state == "ready":
         return {"state": "ready", "email": found.email, "plan": found.plan}
     return {"state": found.state}
+
+
+def _picture(picture: PagePicture) -> Message:
+    return {
+        "mime": "image/webp",
+        "width": picture.width,
+        "height": picture.height,
+        "data": base64.b64encode(picture.image).decode("ascii"),
+        "marks": [],
+    }
 
 
 def _thumbnail(image: bytes) -> Message:
