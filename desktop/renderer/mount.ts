@@ -1123,10 +1123,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	});
 	root.addEventListener("pointerdown", (event) => {
-		waitsInReview &&= inside(event.target as PageElement | null, ".review-screen");
 		if (!inside(event.target as PageElement | null, ".mode, .plus")) {
 			dispatch({ kind: "modes", open: false });
 			dispatch({ kind: "adding", open: undefined });
+		}
+		if (!inside(event.target as PageElement | null, ".review-screen")) {
+			waitsInReview = false;
+			owed = inside(owed ?? null, ".review-screen") ? undefined : owed;
 		}
 	});
 	root.ownerDocument.addEventListener?.("keydown", (event) => {

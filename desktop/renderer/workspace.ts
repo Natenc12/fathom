@@ -3132,6 +3132,8 @@ function noticeWords(was: Toast | undefined, is: Toast | undefined): string | un
 	return is.undo === undefined ? is.text : `${sentence(is.text)} ${undoIsThere}`;
 }
 
+const readyWords = "Claude is ready.";
+
 function outcomeOf(before: Workspace, message: Message, now: Workspace): { className: string | undefined; words: string } | undefined {
 	const { asking, chosen } = before;
 	switch (message.kind) {
@@ -3179,7 +3181,7 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): { class
 			return words === undefined ? undefined : { className: importing.className, words };
 		}
 		case "status":
-			return before.claude?.state === "unknown" && now.claude?.state === "ready" && now.toast === before.toast ? { className: now.chosen, words: "Claude is ready." } : undefined;
+			return (before.claude?.state === "unknown" || before.claude?.state === "signed-out") && now.claude?.state === "ready" && now.toast === before.toast ? { className: now.chosen, words: readyWords } : undefined;
 		case "review": {
 			const words = reviewWords(before, message.message, now);
 			const className = now.review.session?.className;
@@ -3195,7 +3197,8 @@ function movedOn(before: Workspace, message: Message, now: Workspace): boolean {
 	const otherChat = was?.conversation !== is?.conversation || was?.newChat !== is?.newChat;
 	const asks = now.asking !== undefined && before.asking === undefined;
 	const reviewGoesOn = message.kind === "review" && ["begin", "answer", "next", "end"].includes(message.message.kind);
-	return now.chosen !== before.chosen || now.tab !== before.tab || otherChat || asks || reviewGoesOn || message.kind === "removeFailed";
+	const notReadyNow = message.kind === "status" && now.claude?.state !== "ready" && now.announcement.startsWith(readyWords);
+	return now.chosen !== before.chosen || now.tab !== before.tab || notReadyNow || otherChat || asks || reviewGoesOn || message.kind === "removeFailed";
 }
 
 function announced(before: Workspace, message: Message, now: Workspace): Workspace {

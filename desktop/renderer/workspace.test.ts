@@ -1402,6 +1402,11 @@ test("screen reader: signing in to Claude is said in one place, once, and so is 
 	assert.equal(spoken(later), "");
 	const rechecked = run(checkedAs(loaded, { state: "unknown" }), { kind: "recheck" }, ready).workspace;
 	assert.deepEqual([spoken(rechecked), roles(rechecked)], ["Claude is ready.", undefined]);
+	const elsewhere = run(out, { kind: "recheck" }, ready).workspace;
+	assert.equal(spoken(elsewhere), "Claude is ready.", "a sign-in made outside Fathom is not said");
+	for (const claude of [{ state: "signed-out" }, { state: "unknown" }] as const) {
+		assert.equal(spoken(checkedAs(elsewhere, claude)), "", "the line still says Claude is ready");
+	}
 	assert.equal(spoken(run(back, { kind: "expired", id: back.toast?.id ?? -1 }, { kind: "recheck" }, ready).workspace), "", "a check that finds nothing new is said");
 });
 

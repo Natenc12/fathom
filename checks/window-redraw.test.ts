@@ -1756,7 +1756,7 @@ test("Check pressed with the source page open, and Next while a question is stil
 			await page.evaluate("window.__reply()");
 		};
 		const dontKnow = byText(".q-card .link-button", "I don’t know");
-		for (const [button, elsewhere] of [[check, false], [dontKnow, false], [check, true]] as const) {
+		for (const [button, elsewhere] of [[check, false], [dontKnow, false], [check, "search"], [check, "page"]] as const) {
 			await page.click(q("[aria-label='End review']"));
 			await page.click(byText(".review-screen .big-button", "Start review"));
 			await page.waitFor(cursorOn(answerBox));
@@ -1764,7 +1764,9 @@ test("Check pressed with the source page open, and Next while a question is stil
 			await page.click(byText(".q-card .quiet-button", "Show the page"));
 			await page.waitFor(`${q(".source-panel")} !== null && ${sidebarsRest}`);
 			await page.click(button);
-			if (elsewhere) {
+			if (elsewhere === "page") {
+				await page.click(q(".source-panel .row .t"));
+			} else if (elsewhere === "search") {
 				await page.click(q(".search"));
 				await page.waitFor(cursorOn(q("input[name=query]")));
 				await pressEsc(page);
@@ -1774,7 +1776,7 @@ test("Check pressed with the source page open, and Next while a question is stil
 			await page.waitFor(q(".feedback"));
 			await page.wait(60);
 			const next = byText(".q-card .big-button", "Next question");
-			assert.equal(await page.evaluate(cursorOn(next)), !elsewhere, elsewhere ? "a student who went elsewhere is moved" : `after ${button}`);
+			assert.equal(await page.evaluate(cursorOn(next)), elsewhere === false, elsewhere !== false ? `a student who went to the ${elsewhere} is moved` : `after ${button}`);
 			await page.evaluate(`${next}.focus()`);
 			await press(page, "Enter", "Enter", "\r");
 			await reply();
