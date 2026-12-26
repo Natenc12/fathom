@@ -102,7 +102,7 @@ def test_a_library_made_before_unicode_forms_is_refused_not_upgraded(library_pat
     connection.close()
     before = library_path.read_bytes()
 
-    with pytest.raises(OutdatedLibraryError, match="import your course files again"):
+    with pytest.raises(OutdatedLibraryError, match="add your course files again"):
         Library(library_path)
 
     assert library_path.read_bytes() == before
