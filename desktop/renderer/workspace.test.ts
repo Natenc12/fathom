@@ -4223,6 +4223,18 @@ test("Guide me (issue 846): Ask again while more files are being added keeps the
 	assert.match(texts(guideCard(run(again, { kind: "guided", view: baseFlowStep }).workspace)), /Adding files: 0 of 1 read…Stop adding/);
 });
 
+test("Guide me (issue 846): Ask again once the files are added leaves the line that they were added with the guide that ended", () => {
+	const refused = run(started().workspace, notCoveredGuide).workspace;
+	const file = "/Users/student/field-notes.pdf";
+	const ended = { file, imported: true, message: "Imported field-notes.pdf (6 pages)." };
+	const adding = run(refused, clicked(button(guideCard(refused), "Add files that cover it")), { kind: "chose", paths: [file] }).workspace;
+	const done = withNewFile(run(adding, { kind: "progress", progress: { batch: adding.batch, step: "finished", length: "6 pages", ...ended } }, { kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [ended] } }).workspace);
+	assert.match(texts(guideCard(done)), /1 of 1 file added\./);
+	const again = run(done, clicked(button(guideCard(done), "Ask again"))).workspace;
+	assert.doesNotMatch(texts(guideCard(again)), /file added/, "while the first step is written");
+	assert.doesNotMatch(texts(guideCard(run(again, notCoveredGuide).workspace)), /file added/);
+});
+
 test("Guide me (issue 846): a guide on picked files that was not covered takes the files added since along when asked again", () => {
 	const picked = run(inGuideMode, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
 	const refused = run(ask(picked, "What is base flow?").workspace, notCoveredGuide).workspace;

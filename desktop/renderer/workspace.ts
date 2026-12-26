@@ -3401,7 +3401,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const again = startsGuide(aimed, chosen, guide.question, aimedFiles(aimed, chosen), guide);
 			const started = guideHere(again.workspace, chosen);
 			const { addedFrom } = again.workspace;
-			return addedFrom?.reply !== -guide.id || started === undefined ? again : { ...again, workspace: { ...again.workspace, addedFrom: { ...addedFrom, reply: -started.id } } };
+			return addedFrom?.reply !== -guide.id || started === undefined || !unfinished(now) ? again : { ...again, workspace: { ...again.workspace, addedFrom: { ...addedFrom, reply: -started.id } } };
 		}
 		case "guideAnswer": {
 			const guide = chosen === undefined ? undefined : guideHere(now, chosen);

@@ -115,7 +115,7 @@ it needs and draws what comes back.
   refusal's Ask again would search. "Answer now" is there only when a step was shown before the guide
   ended, since the files hold something then, and not when the guide's answer is already above it. It
   searches the files the guide was on. Stop guiding takes the card away. An import still running stays on
-  the card when the guide is asked again.
+  the card when the guide is asked again. The line that files were added stays with the guide that ended.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A guide stays with its chat.** It is kept in the window, with its steps, tries and picked files,
   until Stop guiding or Explain it to me, or until Fathom is quit. Another chat, a new chat, another
