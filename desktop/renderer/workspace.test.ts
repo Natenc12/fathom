@@ -3802,6 +3802,63 @@ test("a chat moved away while Home or another class is open leaves its old class
 	}
 });
 
+test("until a chat move or a class rename is answered, nothing that would find the wrong chat or a class that is gone is sent, and typed words stay", () => {
+	const elsewhere = { kind: "file", className: "Medieval Trade", id: "d-other", filename: "towns.pdf" } as const;
+	const chat = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
+	const importing = run(pick(loaded, given.cellBiology).workspace, { kind: "drop", paths: ["/a/long.pdf"] }).workspace;
+	const start = run(importing, { kind: "asked", view: given.answered(given.solvedExample) }).workspace;
+	const solved = { ...pick(start, given.hydrology).workspace, talks: afterAnswers(given.solvedExample).talks };
+	const typed = run(solved, { kind: "draft", question: "What is base flow?" }).workspace;
+	const waits: Message[] = [
+		{ kind: "remove", target: chat },
+		{ kind: "remove", target: { kind: "class", name: given.hydrology } },
+		{ kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" },
+		{ kind: "rename-start", target: chat },
+		{ kind: "send", question: "What is base flow?" },
+		{ kind: "check", reply: 0, answer: "0.2 million" },
+		{ kind: "review", message: { kind: "begin", className: given.hydrology } },
+		{ kind: "review", message: { kind: "add", className: given.hydrology, passageId: given.notesPage3.passageId } },
+	];
+	const moving = run(typed, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" });
+	assert.equal(moving.workspace.toast?.text, "This chat moves as soon as Fathom finishes what it is doing.");
+	const renaming = run(typed, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Water" });
+	assert.equal(renaming.workspace.toast?.text, "The new name is saved as soon as Fathom finishes what it is doing.");
+	for (const [change, sent, call] of [["move", moving, "moveConversation"], ["rename", renaming, "renameClass"]] as const) {
+		assert.deepEqual(sent.requests.filter((each) => each.call !== "hold").map((each) => each.call), [call]);
+		for (const message of waits) {
+			const tried = run(sent.workspace, message);
+			assert.deepEqual(tried.requests.filter((each) => each.call !== "hold"), [], `${message.kind} was sent while a ${change} was waiting`);
+			assert.equal(tried.workspace.toast?.text, "Wait for this class to finish what it is doing, then try again.");
+			assert.equal(tried.workspace.draft, "What is base flow?");
+			assert.deepEqual(tried.workspace.pending, []);
+		}
+		assert.equal(run(sent.workspace, { kind: "remove", target: elsewhere }).workspace.pending.length, change === "move" ? 0 : 1, "a class that takes no part in a rename waited for it");
+	}
+
+	const answered = [
+		run(moving.workspace, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "problem", message: "No." } }),
+		run(renaming.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "problem", message: "No." } }),
+	];
+	for (const { workspace } of answered) {
+		assert.equal(run(workspace, { kind: "remove", target: chat }).workspace.pending.length, 1, "the class still waits after the answer came");
+	}
+	const water = run(renaming.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Water" } }).workspace;
+	assert.ok(run(water, { kind: "send", question: "What is base flow?" }).requests.some((each) => each.call === "ask" && each.className === "Water"));
+});
+
+test("Undo of a chat move waits for a rename of either class, and keeps its place", () => {
+	const done = run(inHydrology, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } }).workspace;
+	const renaming = { ...done, changing: [{ renamed: "Medieval Trade" }] };
+	const early = run(renaming, { kind: "undo" }, { kind: "undo" });
+	assert.deepEqual(early.requests, []);
+	assert.equal(early.workspace.toast?.text, "Wait for this class to finish what it is doing, then press Undo again.");
+
+	const undone = run({ ...early.workspace, changing: [] }, { kind: "undo" });
+	assert.deepEqual(undone.requests, [{ call: "moveConversation", className: "Medieval Trade", conversation: 7, to: given.hydrology, undoing: true, want: 1 }]);
+	assert.deepEqual(run(undone.workspace, { kind: "remove", target: { kind: "chat", className: "Medieval Trade", conversation: 7 } }).workspace.pending, []);
+	assert.deepEqual(run(undone.workspace, { kind: "moved", from: "Medieval Trade", number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } }).workspace.changing, []);
+});
+
 test("a chat name the library refuses says why, and the old name comes back", () => {
 	const target = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
 	const sent = run(listedHydrology, { kind: "rename-start", target }, { kind: "rename", name: "x".repeat(153) });
