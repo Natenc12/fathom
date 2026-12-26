@@ -200,6 +200,28 @@ raise SystemExit(sign_in.main(sys.stdin.buffer))
 """
 
 
+@pytest.mark.parametrize("code", [0, 3])
+def test_a_login_that_ends_while_fathom_is_open_gives_its_own_exit_code(tmp_path: Path, code: int):
+    """#593: Python was aborted on its way out, so a sign-in that worked read as unfinished."""
+    # The login takes a moment, so the helper is already waiting on the input Fathom holds open.
+    program = stand_in(tmp_path, f"sleep 0.5\nexit {code}")
+    running = subprocess.Popen(
+        [sys.executable, "-I", "-B", "-c", POINTED, program],
+        stdin=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    assert running.stdin is not None and running.stderr is not None
+    try:
+        ended = running.wait(timeout=20)
+        assert (ended, running.stderr.read()) == (code, "")
+    finally:
+        running.kill()
+        running.wait()
+        running.stdin.close()
+        running.stderr.close()
+
+
 def test_when_fathom_goes_away_the_sign_in_it_started_ends_too(tmp_path: Path):
     program = stand_in(tmp_path, "echo $$\nexec sleep 60")
     running = subprocess.Popen(
