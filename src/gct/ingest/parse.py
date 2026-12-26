@@ -132,14 +132,14 @@ def _opens_without_password(reader: PdfReader) -> bool:
         return False
 
 
-def _page_numbers(reader: PdfReader) -> tuple[int, list[int]]:
-    """How many pages the file has, and the number of each page the reader gives.
+def _page_numbers(reader: PdfReader) -> list[int]:
+    """The number of each page the reader gives.
 
     The reader leaves out a page it cannot find in a damaged file. That page still has its
     number, so that the ones after it are called what they are called where pages are drawn.
     """
     given = len(reader.pages)  # also refuses a list of pages that never ends
-    total = 0
+    number = 0
     found: list[int] = []
     levels = [iter([reader.root_object["/Pages"]])]
     while levels:
@@ -149,17 +149,17 @@ def _page_numbers(reader: PdfReader) -> tuple[int, list[int]]:
             continue
         node = entry.get_object()
         if not isinstance(node, DictionaryObject) or not node:
-            total += 1
+            number += 1
             continue
         kind = node["/Type"] if "/Type" in node else "/Pages" if "/Kids" in node else "/Page"
         if kind == "/Pages" and "/Kids" in node:
             kids = node["/Kids"]
             levels.append(iter(kids if isinstance(kids, ArrayObject) else []))
             continue
-        total += 1
+        number += 1
         if kind == "/Page":
-            found.append(total)
-    return (total, found) if len(found) == given else (given, list(range(1, given + 1)))
+            found.append(number)
+    return found if len(found) == given else list(range(1, given + 1))
 
 
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
@@ -171,7 +171,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             reader = PdfReader(source)
             if reader.is_encrypted and not _opens_without_password(reader):
                 raise ParseError("protected", f"{path.name} is password-protected")
-            total, numbers = _page_numbers(reader)
+            numbers = _page_numbers(reader)
     except (
         ParseError,
         pypdf.errors.LimitReachedError,
@@ -183,6 +183,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     except Exception as exc:
         raise ParseError("unparseable", f"could not read PDF {path.name}: {exc}") from exc
 
+    total = max(numbers, default=0)
     units: list[ParsedUnit] = []
     for i, page in zip(numbers, reader.pages, strict=True):
         try:
@@ -196,8 +197,6 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
         read(i, total)
         if text.strip():
             units.append(ParsedUnit(text=text, file=path.name, page_or_slide=i))
-    if numbers and numbers[-1] != total:
-        read(total, total)
     return units
 
 
