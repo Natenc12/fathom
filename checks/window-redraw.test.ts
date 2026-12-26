@@ -353,6 +353,37 @@ test("coming back to a chat puts you where you were in it: from each tab, Home, 
 	}),
 );
 
+test("a question found in Search opens its chat at that question, over the place left in it and in a narrow window, with the cursor in the message box", { skip }, async (t: TestContext) => {
+	for (const size of [{ width: 1280, height: 800 }, { width: 760, height: 520 }]) {
+		await withWindow(
+			t,
+			"set=small&replies=30",
+			async (page) => {
+				const top = (at: number): string => `(${q(`.replies > li[data-reply="${String(at)}"]`)}.getBoundingClientRect().top - ${q(".chat > .scroll")}.getBoundingClientRect().top)`;
+				const goTo = async (words: string): Promise<void> => {
+					await openSearch(page);
+					await page.type(words);
+					await page.waitFor(byText("#palette-results [aria-selected=true] .in-chat", "in \u201cWhy does infiltration slow down"));
+					await page.key("Enter", "Enter", 13);
+				};
+				await openHydrology(page);
+				await page.evaluate("(() => { const read = tutor.askedQuestions; tutor.askedQuestions = async () => { const view = await read(); return { ...view, questions: view.questions.filter((each) => each.className === 'Hydrology' && each.conversation === 3) }; }; })()");
+				for (const at of [11, 3]) {
+					await goTo(`Question ${String(at + 1)}:`);
+					assert.ok(await page.waitUntil(`${q(`.replies > li[data-reply="${String(at)}"]`)} !== null && Math.abs(${top(at)} - 24) <= 2`), `question ${String(at + 1)} is at the top at ${String(size.width)}px: ${String(await page.evaluate<number>(top(at)))}`);
+					assert.equal(await page.evaluate<boolean>(`document.activeElement === ${q("textarea[name=question]")}`), true);
+				}
+				await page.click(q("[role=tab][aria-label=Files]"));
+				await page.waitFor(q(".files-screen .scroll"));
+				await page.click(q("[role=tab][aria-label=Ask]"));
+				await page.waitFor(q(".replies > li"));
+				assert.ok(Math.abs((await page.evaluate<number>(top(3))) - 24) <= 2, "another tab and back keeps the place, wherever it is by then");
+			},
+			size,
+		);
+	}
+});
+
 test("an answer that arrives while another page is open is in sight on coming back, once", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
 		await openChat(page, 12);

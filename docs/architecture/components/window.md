@@ -477,11 +477,18 @@ it needs and draws what comes back.
   word matches at the start of a word or inside one, and letters scattered through a name do not
   count: only the first letters of its words do, last of all. Typed words that end in "?" are a
   question, so asking them is the row Enter takes. The one row above it is a chat of the open class
-  (of any class, from Home) that has that very question. While they cannot be asked, no other row is
+  (of any class, from Home) in which that very question was asked. While they cannot be asked, no other row is
   selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
   Search stays open with the typed words. Among equal matches the open
   class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
   `desktop/renderer/workspace.ts`)
+- **Search finds the questions asked in saved chats, and opens the chat at that question.** Such a row
+  shows the question, its chat and its class, and stands below every name that has the words. One chat
+  fills three rows at most, and a question in the same words as its chat's name has no row of its own.
+  Answers and the practice problems Fathom made up are not searched. The questions are read when Search
+  opens, not at launch, and let go when it closes. If they arrive after typing began, Enter still opens
+  the row it would have opened. The question opened goes to the top of the page, over the place left
+  in that chat. (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
   the name field, a class that its new name has moved, and the open chat when a question puts it first. A hidden list that comes back shows the

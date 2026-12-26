@@ -89,7 +89,7 @@ interface PageElement {
 	matches?: (selector: string) => boolean;
 	focus: (options: { preventScroll: boolean }) => void;
 	blur?: () => void;
-	scrollIntoView: (options: { block: "nearest" | "center" | "end" }) => void;
+	scrollIntoView: (options: { block: "nearest" | "center" | "start" | "end" }) => void;
 	requestSubmit?: () => void;
 	animate?: (frames: { translate: string }[], timing: { duration: number; easing: string }) => unknown;
 }
@@ -1078,6 +1078,15 @@ function placeOf(now: Workspace): string | undefined {
 	return `${tab}\u0000${chosen}\u0000${card}`;
 }
 
+function questionToShow(before: Workspace, now: Workspace): { reply: number } | undefined {
+	if (now.chosen === undefined || now.tab !== "ask") {
+		return undefined;
+	}
+	const { goTo, opening } = talkOf(now, now.chosen);
+	const was = talkOf(before, now.chosen);
+	return opening !== undefined || (was.goTo === goTo && was.opening === undefined) ? undefined : goTo;
+}
+
 function placeAfter(place: string, before: Workspace, message: Message | undefined): string | undefined {
 	const [tab = "", className = "", rest = ""] = place.split("\u0000");
 	if (message?.kind === "renamed-class" && message.view.shown === "renamed" && message.name === className) {
@@ -1147,8 +1156,9 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			}
 			const question = unseen.get(to);
 			unseen.delete(to);
-			const showsGuide = opensGuide(before, now);
-			if (!showsGuide && (to === from || sent || showsItsOwnPlace.has(message?.kind ?? ""))) {
+			const goTo = questionToShow(before, now);
+			const showsGuide = goTo === undefined && opensGuide(before, now);
+			if (!showsGuide && goTo === undefined && (to === from || sent || showsItsOwnPlace.has(message?.kind ?? ""))) {
 				return;
 			}
 			const place = left.get(to);
@@ -1157,15 +1167,18 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 				if (page === null || turn !== thisTurn) {
 					return;
 				}
-				if (showsGuide) {
+				if (goTo !== undefined) {
+					const at = talkOf(now, now.chosen ?? "").replies.findIndex((said) => said.unsaved === null && said.savedIndex === goTo.reply - 1);
+					root.querySelector(`[data-reply="${String(at)}"]`)?.scrollIntoView({ block: "start" });
+				} else if (showsGuide) {
 					root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 				} else if (place !== undefined) {
 					page.scrollTop = (messageTops()[place.message] ?? 0) + place.past;
 				}
-				if (question !== undefined && !showsGuide) {
+				if (question !== undefined && !showsGuide && goTo === undefined) {
 					showLatest(root, now, question, true);
 				}
-				if ((place ?? question) !== undefined && (root.querySelector(".app")?.getAnimations?.().length ?? 0) > 0) {
+				if ((goTo ?? place ?? question) !== undefined && (root.querySelector(".app")?.getAnimations?.().length ?? 0) > 0) {
 					root.ownerDocument.defaultView?.requestAnimationFrame?.(show);
 				}
 			};

@@ -8,7 +8,9 @@ import type {
 	ClaudeView,
 	Command,
 	ConversationSummary,
+	AskedQuestion,
 	ConversationsView,
+	QuestionsView,
 	ConversationView,
 	ExampleMode,
 	GuideHint,
@@ -148,6 +150,7 @@ export type Request =
 	| { call: "deleteConversation"; className: string; conversation: number; id: number }
 	| { call: "moveConversation"; className: string; conversation: number; to: string; undoing: boolean; want?: number }
 	| { call: "listConversations"; className: string; ticket: number }
+	| { call: "askedQuestions" }
 	| { call: "showConversation"; className: string; conversation: number; ticket: number }
 	| ReviewRequest;
 
@@ -244,6 +247,8 @@ export type Message =
 	| { kind: "source"; view: SourceReply }
 	| { kind: "peeked"; view: SourceView }
 	| { kind: "listed"; className: string; ticket: number; view: ConversationsView }
+	| { kind: "questionsRead"; view: QuestionsView }
+	| { kind: "question"; className: string; conversation: number; reply: number }
 	| { kind: "shown"; className: string; ticket: number; view: ConversationView }
 	| { kind: "mapped"; className: string; ticket: number; view: MapView }
 	| { kind: "thumbed"; view: ThumbnailsView }
@@ -357,6 +362,7 @@ export interface Talk {
 	replies: Said[];
 	opening: number | undefined;
 	failed: string | undefined;
+	goTo?: { reply: number } | undefined;
 }
 
 export interface FailedAsk {
@@ -399,6 +405,8 @@ export interface Mapping {
 export interface Palette {
 	query: string;
 	selected: number | undefined;
+	questions?: AskedQuestion[];
+	late?: AskedQuestion[];
 }
 
 export interface Copied {
@@ -1264,7 +1272,7 @@ function shown(now: Workspace, className: string, ticket: number, view: Conversa
 	}
 	const opened: Talk =
 		view.shown === "conversation"
-			? { ...newConversation, conversation: view.conversation, replies: view.replies.map((reply, savedIndex) => ({ reply, unsaved: null, savedIndex })) }
+			? { ...newConversation, conversation: view.conversation, replies: view.replies.map((reply, savedIndex) => ({ reply, unsaved: null, savedIndex })), goTo: talk.goTo }
 			: { ...talk, opening: undefined, failed: view.message };
 	const trouble = view.shown === "stopped" ? view.message : now.trouble;
 	const replies = view.shown === "conversation" ? view.replies : [];
@@ -1576,6 +1584,8 @@ export interface Pick {
 	label: string;
 	hint: string;
 	within?: string;
+	asked?: true;
+	chat?: string;
 	message: Message;
 }
 
@@ -1650,6 +1660,37 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 
 const shownResults = 12;
 const shownAsks = 4;
+const shownOfOneChat = 3;
+
+function questionItems(now: Workspace): Pick[] {
+	const byChat = new Map<string, AskedQuestion[]>();
+	for (const each of now.palette?.questions ?? []) {
+		const chat = `${each.className}\u0000${String(each.conversation)}`;
+		byChat.set(chat, [each, ...(byChat.get(chat) ?? [])]);
+	}
+	const names = classNamed(now);
+	return [...names.filter((name) => name === now.chosen), ...names.filter((name) => name !== now.chosen)].flatMap((className) =>
+		chatsOf(now, className).flatMap((chat) => {
+			const said = new Set([chatName(chat).trim()]);
+			return (byChat.get(`${className}\u0000${String(chat.number)}`) ?? [])
+				.filter(({ question }) => !said.has(question.trim()) && said.add(question.trim()))
+				.map(({ question, reply }): Pick => ({ label: question, hint: className, chat: chatName(chat), asked: true, message: { kind: "question", className, conversation: chat.number, reply } }));
+		}),
+	);
+}
+
+function fewOfOneChat(found: Pick[]): Pick[] {
+	const shown = new Map<string, number>();
+	return found.filter(({ message }) => {
+		if (message.kind !== "question") {
+			return true;
+		}
+		const chat = `${message.className}\u0000${String(message.conversation)}`;
+		const before = shown.get(chat) ?? 0;
+		shown.set(chat, before + 1);
+		return before < shownOfOneChat;
+	});
+}
 
 function askRows(now: Workspace, query: string): Pick[] {
 	const question = query.trim();
@@ -1669,16 +1710,33 @@ function sameWords(one: string, other: string): boolean {
 }
 
 function isAsked(now: Workspace, { label, message }: Pick, question: string): boolean {
-	return message.kind === "chat" && (now.chosen === undefined || message.className === now.chosen) && sameWords(label.trim(), question);
+	return (message.kind === "chat" || message.kind === "question") && (now.chosen === undefined || message.className === now.chosen) && sameWords(label.trim(), question);
 }
 
+function sameRow(one: Pick, other: Pick): boolean {
+	return one.label === other.label && JSON.stringify(one.message) === JSON.stringify(other.message);
+}
+
+function withLate({ late, ...palette }: Palette): Palette {
+	return late === undefined ? palette : { ...palette, questions: late };
+}
+
+const foundIn = new WeakMap<Workspace, Pick[]>();
+
 export function paletteResults(now: Workspace): Pick[] {
+	const known = foundIn.get(now);
+	const found = known ?? paletteFound(now);
+	foundIn.set(now, found);
+	return found;
+}
+
+function paletteFound(now: Workspace): Pick[] {
 	if (now.palette === undefined) {
 		return [];
 	}
 	const query = now.palette.query.trim();
 	const asks = askRows(now, query);
-	const ranked = rank(paletteItems(now, query !== ""), query);
+	const ranked = fewOfOneChat(rank(query === "" ? paletteItems(now, false) : [...paletteItems(now, true), ...questionItems(now)], query));
 	const room = shownResults - asks.length;
 	if (query.endsWith("?")) {
 		const same = ranked.filter((each) => isAsked(now, each, query)).slice(0, 1);
@@ -3187,11 +3245,12 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "search":
 			if (message.open) {
-				return listMissing({ ...now, palette: now.palette ?? { query: "", selected: 0 }, menu: undefined, modes: false, adding: undefined, making: false });
+				const open = listMissing({ ...now, palette: now.palette ?? { query: "", selected: 0 }, menu: undefined, modes: false, adding: undefined, making: false });
+				return now.palette === undefined ? joined(open, { workspace: open.workspace, requests: [{ call: "askedQuestions" }] }) : open;
 			}
 			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: undefined } };
 		case "typed":
-			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, selected: message.query.trim().endsWith("?") ? undefined : 0 } } };
+			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { ...withLate(now.palette), query: message.query, selected: message.query.trim().endsWith("?") ? undefined : 0 } } };
 		case "move": {
 			if (now.palette === undefined) {
 				return { workspace: now };
@@ -3208,7 +3267,32 @@ function stepFor(now: Workspace, message: Message): Step {
 			const results = paletteResults(now);
 			const chosenItem = results[message.at ?? paletteSelected(now)];
 			const closed = { ...now, palette: undefined };
-			return chosenItem === undefined ? { workspace: results.length === 0 && whyNotAsked(now) === undefined ? closed : now } : update(closed, chosenItem.message);
+			return chosenItem === undefined ? { workspace: results.length === 0 && now.palette.questions !== undefined && whyNotAsked(now) === undefined ? closed : now } : update(closed, chosenItem.message);
+		}
+		case "questionsRead": {
+			const { palette } = now;
+			if (palette === undefined) {
+				return { workspace: now };
+			}
+			const { view } = message;
+			if (view.shown !== "questions") {
+				return troubled({ ...now, palette: { ...palette, questions: palette.questions ?? [] } }, view);
+			}
+			const found: Palette = { ...palette, questions: view.questions };
+			const row = paletteResults(now)[paletteSelected(now)];
+			if (row === undefined) {
+				return { workspace: { ...now, palette: found } };
+			}
+			const at = paletteResults({ ...now, palette: found }).findIndex((each) => sameRow(each, row));
+			return { workspace: { ...now, palette: at === -1 ? { ...palette, questions: [], late: view.questions } : { ...found, selected: at } } };
+		}
+		case "question": {
+			const { className, conversation, reply } = message;
+			const step = apply(now, { kind: "chat", className, conversation });
+			const talk = talkOf(step.workspace, className);
+			return step.workspace.chosen === className && step.workspace.tab === "ask" && talk.conversation === conversation
+				? { ...step, workspace: { ...step.workspace, talks: { ...step.workspace.talks, [className]: { ...talk, goTo: { reply } } } } }
+				: step;
 		}
 		case "askIn": {
 			const { className, question } = message;

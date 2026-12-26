@@ -2198,6 +2198,25 @@ test("the second click of a double click does nothing on the four icons, New cha
 	assert.equal(seen()["menus"], 1);
 });
 
+test("a question found in Search in a chat with a guide under way is scrolled to, not the guide's step, and the guide stays", () => {
+	const { root, dispatch, sent } = started(false, opening);
+	const opens = sent.length;
+	dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	const loading = sent.slice(opens).find((each) => each.call === "showConversation");
+	assert.ok(loading);
+	dispatch({ kind: "shown", className: given.hydrology, ticket: loading.ticket, view: given.hydrologyConversation1 });
+	dispatch({ kind: "guideStart", question: "What is base flow?" });
+	dispatch({ kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } });
+	for (const away of [{ kind: "tab", tab: "ask" }, { kind: "home" }] satisfies Message[]) {
+		dispatch(away);
+		root.ownerDocument.scrolledTo = [];
+		dispatch({ kind: "question", className: given.hydrology, conversation: 1, reply: 2 });
+		const inChat = root.ownerDocument.scrolledTo.filter((each) => each.getAttribute("data-reply") !== null || each.getAttribute("class") === "guide-panel");
+		assert.deepEqual(inChat.map((each) => each.getAttribute("data-reply")), ["1"], away.kind);
+		assert.equal(root.querySelectorAll(".guide-panel").length, 1);
+	}
+});
+
 test("a double click on another class's name brings back what was open there, also when its second click lands on a chat, and one click more on the name goes to its new chat page", () => {
 	const { dispatch, root, sent } = started();
 	const listing = sent.findLast((each) => each.call === "listConversations");

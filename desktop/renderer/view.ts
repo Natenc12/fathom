@@ -2084,6 +2084,7 @@ function paletteIcon(message: Message): IconName {
 	switch (message.kind) {
 		case "chat":
 		case "unsaved-chat":
+		case "question":
 		case "askIn":
 			return "ask";
 		case "open":
@@ -2132,16 +2133,18 @@ function searchPalette(now: Workspace): Node | false {
 						withBehaviour(
 								h(
 									"li",
-									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === selected) },
+									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === selected), ...(result.chat === undefined ? {} : { "aria-label": `${apart(result.label)}, asked in the chat \u201c${apart(result.chat)}\u201d, ${apart(result.hint)}` }) },
 									icon(paletteIcon(result.message), 14),
-									h("span", { class: "label", dir: direction(result.label) }, result.label),
+									result.chat === undefined
+										? h("span", { class: "label", dir: direction(result.label) }, result.label)
+										: h("span", { class: "asked" }, h("span", { class: "label", dir: direction(result.label) }, result.label), h("span", { class: "in-chat" }, `in \u201c${apart(result.chat)}\u201d`)),
 									h("small", { dir: direction(result.hint) }, result.hint),
 									at === selected && h("kbd", { "aria-hidden": "true" }, "↵"),
 								),
 								{ click: { kind: "choose", at } },
 							),
 					),
-					results.length === 0 && blocked === undefined && h("li", { class: "none" }, "Nothing matches"),
+					results.length === 0 && blocked === undefined && h("li", { class: "none" }, palette.questions === undefined ? "Looking through your questions\u2026" : "Nothing matches"),
 				),
 			),
 		),
