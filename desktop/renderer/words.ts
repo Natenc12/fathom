@@ -26,6 +26,15 @@ export function guideChat(key: string): { className: string; conversation: numbe
 	return chat === "guide" ? { className, conversation: null } : last === "guide" ? { className, conversation: Number(chat) } : undefined;
 }
 
+export function leavingKey(className: string, conversation: number): string {
+	return `${chatWords(className, conversation)}\u0000box`;
+}
+
+export function leavingFrom(key: string): string | undefined {
+	const [className, , last] = key.split("\u0000");
+	return last === "box" ? className : undefined;
+}
+
 export function isAbout(key: string, className: string, documentId: string): boolean {
 	const [of, question, file] = key.split("\u0000");
 	return of === className && question?.startsWith("?") === true && file === documentId;

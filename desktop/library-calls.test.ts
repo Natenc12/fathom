@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { scratchFolder } from "../checks/scratch.ts";
-import type { KeepingImports } from "./kept-import.ts";
-import type { Keeping } from "./kept-question.ts";
+import { keepingImportsIn, type KeepingImports } from "./kept-import.ts";
+import { keepingIn, type Keeping } from "./kept-question.ts";
 import { chosenFiles, Helper, isNewUserWithNoLibrary, libraryGone, LibraryCalls, noLibraryYet, stopOnceWindowsClose, stoppedWorking, unfinished, type Outcome } from "./main-helper.ts";
 import { notOurPage, pageCalls, type PageEvent } from "./main-page.ts";
 import { bridgeName, channels, type AskStage, type DoneView, type Frame, type GuideView, type ImportProgress, type ImportStep, type LookChoice, type LookView, type SavedReply } from "./preload-bridge.ts";
@@ -1599,6 +1599,59 @@ test("the first class of a library is told to the kept files and the page", asyn
 		assert.deepEqual(await made, { shown: "made", name: "Hydrology", pair: 6, classes: shownClasses, ...(newLibrary ? { newLibrary } : {}) });
 		assert.deepEqual(told, newLibrary ? ["questions", "imports"] : []);
 	}
+});
+
+test("a delete answered as Fathom closes: words and a question go with a class or chat that was deleted, and stay with one the library could not delete", async (t) => {
+	const chat = "Hydrology\u00001\u00000";
+	const words = { Hydrology: "What is ba", [chat]: "groundwater", "Hydrology\u00001\u0000box": "It seeps", "Hydrology\u0000?7\u0000d1": "rain", Biology: "What is a cell" };
+	const asked = { className: "Hydrology", conversation: 1, question: "What is base flow?", mode: "answer" as const, files: [] };
+	const no: Outcome = { reply: { ok: false, result: null, error: "The disk is full." } };
+	const yes: Outcome = { reply: { ok: true, result: {}, error: null } };
+	for (const [channel, answer, left] of [
+		[channels.deleteClass, yes, { Biology: "What is a cell" }],
+		[channels.deleteConversation, yes, { Hydrology: "What is ba", "Hydrology\u0000?7\u0000d1": "rain", Biology: "What is a cell" }],
+		[channels.deleteClass, no, words],
+		[channels.deleteConversation, no, words],
+		[channels.deleteClass, { stopped: stoppedWorking }, words],
+	] as const) {
+		const folder = path.join(scratchFolder(t, "delete-at-close-"), "app");
+		const questions = keepingIn(folder, "");
+		questions.keep(asked);
+		void questions.keepDrafts(words);
+		const helper = new StandInHelper();
+		const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, noImports);
+		const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+		const deleted = channel === channels.deleteClass ? page[channel]?.(event, "Hydrology") : page[channel]?.(event, "Hydrology", 1);
+		questions.saveDrafts();
+		helper.sent[0]?.answer(answer);
+		await deleted;
+		assert.deepEqual(keepingIn(folder, "").drafts(), left);
+		const kept = JSON.parse(readFileSync(path.join(folder, "drafts.json"), "utf8")) as unknown;
+		assert.deepEqual(kept, { "": left });
+		assert.equal(existsSync(path.join(folder, "question.json")), answer !== yes);
+	}
+});
+
+test("a class just made is told to the kept files under its name, so nothing kept for one deleted before is taken for its own", async (t) => {
+	const folder = path.join(scratchFolder(t, "made-again-"), "app");
+	const before = keepingIn(folder, "");
+	before.keep({ className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] });
+	void before.keepDrafts({ Hydrology: "What is ba", Biology: "What is a cell" });
+	before.saveDrafts();
+	keepingImportsIn(folder, "").waiting([{ className: "Hydrology", paths: ["/a/one.pdf"] }, { className: "Biology", paths: ["/a/two.pdf"] }]);
+	const [questions, imports] = [keepingIn(folder, ""), keepingImportsIn(folder, "")];
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const page = pageCalls(calls, () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, questions, imports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	const made = page[channels.addClass]?.(event, "Hydrology");
+	helper.answer(0, true, { class: "Hydrology", pair: 6, new_library: false });
+	helper.answer(1, true, listed);
+	await made;
+	assert.deepEqual(questions.drafts(), { Biology: "What is a cell" });
+	assert.equal(existsSync(path.join(folder, "question.json")), false);
+	const both = { classes: [...listed.classes, { name: "Biology", files: [], pair: 1, pages_cited: 0 }] };
+	assert.deepEqual(await imports.left(new LibraryCalls(new StandInHelper({ reply: { ok: true, result: both, error: null } }))), { className: "Biology", files: ["two.pdf"] });
 });
 
 test("typed answers are told of a chat that was moved or deleted, a file that was deleted and a question that was graded once the helper has done it, and not of one it refused", async () => {

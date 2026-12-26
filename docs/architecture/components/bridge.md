@@ -115,6 +115,8 @@ closed on.
 - **A write that was cut off leaves nothing behind.** At the start the bridge removes the half-written files
   of these three from its folder once they are a minute old. A younger one may still be on its way to being
   saved by another copy of Fathom. (`desktop/left-over.ts`)
+- **A class just made has nothing from before it.** Its name was free, so the bridge and the window drop
+  anything still kept under that name. (`desktop/main-page.ts`, `desktop/kept-import.ts`)
 - **All three files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
   renames that class's question, typed words, guides and waiting files itself, whatever the page remembers, so a
   new class with an old name does not normally get them. The question, typed answers and guides also follow a moved chat and go with a deleted
@@ -128,6 +130,9 @@ closed on.
   off. The window is not told how it went. (`desktop/main-helper.ts`)
 - **The window closes before the helper stops.** As it closes, the window sends a delete that is
   still waiting for its Undo, so on quit the helper is stopped only once the window has closed.
+  What was kept for a class, chat or file goes only when the helper says the delete is done, also when
+  that answer comes after the window has closed. If the library refuses the delete, or the helper has
+  died, the class comes back with its words.
   The bridge tells the helper `quit` before it closes the helper's input, so a delete, rename or move
   behind an import or an answer is saved in the helper's three seconds, not lost.
   (`desktop/main-helper.ts`)

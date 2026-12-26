@@ -20,6 +20,8 @@ export interface KeepingImports {
 	left: (library: Listing) => Promise<LeftImport | null>;
 }
 
+type WaitingLot = { className: string; files: string[] };
+
 interface Saved extends LeftImport {
 	held?: string[];
 	added: number;
@@ -60,6 +62,16 @@ type Listing = Pick<LibraryCalls, "listClasses">;
 
 function filesOf(listed: ClassesView, className: string): ShownFile[] | undefined {
 	return listed.shown === "classes" ? (listed.classes.find((each) => each.name === className)?.files ?? []) : undefined;
+}
+
+function lotsOf(lots: readonly WaitingLot[], className: string, newName: string | undefined): WaitingLot[] {
+	return lots.flatMap((each) => (each.className !== className ? [each] : newName === undefined ? [] : [{ ...each, className: newName }]));
+}
+
+function followed(saved: Saved, className: string, newName: string | undefined): Saved {
+	const { files, waiting } = saved;
+	const mine = saved.className === className;
+	return { ...saved, className: mine ? (newName ?? "") : saved.className, files: mine && newName === undefined ? [] : files, ...(waiting === undefined ? {} : { waiting: lotsOf(waiting, className, newName) }) };
 }
 
 function newSince(held: string[] | undefined, files: readonly ShownFile[]): number {
@@ -149,8 +161,11 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			}
 		},
 		classGone: (className, newName) => {
+			if (before !== undefined) {
+				before = followed(before, className, newName);
+			}
 			if (waiting.some((each) => each.className === className)) {
-				waiting = waiting.flatMap((each) => (each.className !== className ? [each] : newName === undefined ? [] : [{ ...each, className: newName }]));
+				waiting = lotsOf(waiting, className, newName);
 				save();
 			}
 		},

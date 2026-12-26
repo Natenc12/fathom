@@ -174,6 +174,9 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						if (view.shown === "made" && view.newLibrary === true) {
 							questions.libraryStarted();
 							imports.libraryStarted();
+						} else if (view.shown === "made") {
+							questions.classGone(view.name);
+							imports.classGone(view.name);
 						}
 						return view;
 					})
