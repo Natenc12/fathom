@@ -8,7 +8,9 @@ import type {
 	ClaudeView,
 	Command,
 	ConversationSummary,
+	AskedQuestion,
 	ConversationsView,
+	QuestionsView,
 	ConversationView,
 	ExampleBody,
 	ExampleMode,
@@ -151,6 +153,7 @@ export type Request =
 	| { call: "deleteConversation"; className: string; conversation: number; id: number }
 	| { call: "moveConversation"; className: string; conversation: number; to: string; undoing: boolean; want?: number }
 	| { call: "listConversations"; className: string; ticket: number }
+	| { call: "askedQuestions" }
 	| { call: "showConversation"; className: string; conversation: number; ticket: number }
 	| ReviewRequest;
 
@@ -247,6 +250,8 @@ export type Message =
 	| { kind: "source"; view: SourceReply }
 	| { kind: "peeked"; view: SourceView }
 	| { kind: "listed"; className: string; ticket: number; view: ConversationsView }
+	| { kind: "questionsRead"; view: QuestionsView }
+	| { kind: "question"; className: string; conversation: number; reply: number }
 	| { kind: "shown"; className: string; ticket: number; view: ConversationView }
 	| { kind: "mapped"; className: string; ticket: number; view: MapView }
 	| { kind: "thumbed"; view: ThumbnailsView }
@@ -361,6 +366,7 @@ export interface Talk {
 	replies: Said[];
 	opening: number | undefined;
 	failed: string | undefined;
+	goTo?: { reply: number } | undefined;
 }
 
 export interface FailedAsk {
@@ -405,6 +411,8 @@ export interface Mapping {
 export interface Palette {
 	query: string;
 	picked: string | undefined;
+	questions?: AskedQuestion[];
+	late?: AskedQuestion[];
 }
 
 export interface Copied {
@@ -1369,11 +1377,25 @@ function answered(now: Workspace, asked: AskView): Step {
 
 function loadConversation(now: Workspace, className: string, conversation: number): Step {
 	const ticket = now.ticket + 1;
-	const talk = { ...newConversation, conversation, opening: ticket };
+	const was = talkOf(now, className);
+	const talk = { ...newConversation, conversation, opening: ticket, goTo: was.conversation === conversation ? was.goTo : undefined };
 	return {
 		workspace: { ...now, ticket, talks: { ...now.talks, [className]: talk } },
 		requests: [{ call: "showConversation", className, conversation, ticket }],
 	};
+}
+
+export function waitsForAnswer(now: Workspace, message: Message): string | undefined {
+	if (message.kind === "fresh") {
+		const className = message.className ?? now.chosen;
+		return className !== undefined && answerComing(now, className) ? "You can start a new chat when the answer is in." : undefined;
+	}
+	if ((message.kind !== "chat" && message.kind !== "question" && message.kind !== "unsaved-chat") || !answerComing(now, message.className)) {
+		return undefined;
+	}
+	const { conversation, newChat } = talkOf(now, message.className);
+	const onScreen = message.kind === "unsaved-chat" ? conversation === null && newChat === message.newChat : conversation === message.conversation;
+	return onScreen ? undefined : "You can open this chat when the answer is in.";
 }
 
 function holdsUnsaved(now: Workspace, className: string, conversation: number): boolean {
@@ -1397,7 +1419,7 @@ function shown(now: Workspace, className: string, ticket: number, view: Conversa
 	}
 	const opened: Talk =
 		view.shown === "conversation"
-			? { ...newConversation, conversation: view.conversation, replies: view.replies.map((reply, savedIndex) => ({ reply, unsaved: null, savedIndex })) }
+			? { ...newConversation, conversation: view.conversation, replies: view.replies.map((reply, savedIndex) => ({ reply, unsaved: null, savedIndex })), goTo: talk.goTo }
 			: { ...talk, opening: undefined, failed: view.message };
 	const trouble = view.shown === "stopped" ? view.message : now.trouble;
 	const replies = view.shown === "conversation" ? view.replies : [];
@@ -1715,6 +1737,8 @@ export interface Pick {
 	label: string;
 	hint: string;
 	within?: string;
+	asked?: true;
+	chat?: string;
 	message: Message;
 }
 
@@ -1790,6 +1814,47 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 const shownResults = 12;
 const shownAsks = 4;
 const matchesUnderAsks = 3;
+const shownOfOneChat = 3;
+
+function questionItems(now: Workspace): Pick[] {
+	const byChat = new Map<string, AskedQuestion[]>();
+	for (const each of now.palette?.questions ?? []) {
+		const chat = `${each.className}\u0000${String(each.conversation)}`;
+		const asked = byChat.get(chat);
+		if (asked === undefined) {
+			byChat.set(chat, [each]);
+		} else {
+			asked.push(each);
+		}
+	}
+	const names = classNamed(now);
+	return [...names.filter((name) => name === now.chosen), ...names.filter((name) => name !== now.chosen)].flatMap((className) =>
+		chatsOf(now, className).flatMap((chat) => {
+			const said = new Set([chatName(chat).trim()]);
+			return (byChat.get(`${className}\u0000${String(chat.number)}`) ?? [])
+				.reverse()
+				.filter(({ question }) => !said.has(question.trim()) && said.add(question.trim()))
+				.map(({ question, reply }): Pick => ({ label: question, hint: className, chat: chatName(chat), asked: true, message: { kind: "question", className, conversation: chat.number, reply } }));
+		}),
+	);
+}
+
+function withQuestions(palette: Palette | undefined, change: (each: AskedQuestion) => AskedQuestion): Palette | undefined {
+	return palette && { ...palette, ...(palette.questions && { questions: palette.questions.map(change) }), ...(palette.late && { late: palette.late.map(change) }) };
+}
+
+function fewOfOneChat(found: Pick[]): Pick[] {
+	const shown = new Map<string, number>();
+	return found.filter(({ message }) => {
+		if (message.kind !== "question") {
+			return true;
+		}
+		const chat = `${message.className}\u0000${String(message.conversation)}`;
+		const before = shown.get(chat) ?? 0;
+		shown.set(chat, before + 1);
+		return before < shownOfOneChat;
+	});
+}
 
 function isQuestion(words: string): boolean {
 	return /[?\u061f]$/.test(words);
@@ -1812,15 +1877,28 @@ function sameWords(one: string, other: string): boolean {
 }
 
 function isAsked(now: Workspace, { label, message }: Pick, question: string): boolean {
-	return message.kind === "chat" && (now.chosen === undefined || message.className === now.chosen) && sameWords(label.trim(), question);
+	return (message.kind === "chat" || message.kind === "question") && (now.chosen === undefined || message.className === now.chosen) && sameWords(label.trim(), question);
 }
 
+function withLate({ late, ...palette }: Palette): Palette {
+	return late === undefined ? palette : { ...palette, questions: late };
+}
+
+const foundIn = new WeakMap<Workspace, Pick[]>();
+
 export function paletteResults(now: Workspace): Pick[] {
+	const known = foundIn.get(now);
+	const found = known ?? paletteFound(now);
+	foundIn.set(now, found);
+	return found;
+}
+
+function paletteFound(now: Workspace): Pick[] {
 	if (now.palette === undefined) {
 		return [];
 	}
 	const query = now.palette.query.trim();
-	const ranked = rank(paletteItems(now, query !== ""), query);
+	const ranked = fewOfOneChat(rank(query === "" ? paletteItems(now, false) : [...paletteItems(now, true), ...questionItems(now)], query));
 	const all = askRows(now, query);
 	const asks = isQuestion(query) || ranked.length === 0 ? all : all.slice(0, shownAsks);
 	if (isQuestion(query)) {
@@ -2266,6 +2344,7 @@ function remapped(before: Workspace, from: string, to: string): Workspace {
 	return {
 		...now,
 		chosen: now.chosen === from ? to : now.chosen,
+		palette: withQuestions(now.palette, (each) => (each.className === from ? { ...each, className: to } : each)),
 		expanded: rekey(now.expanded),
 		talks: rekey(now.talks),
 		lists: Object.fromEntries(Object.entries(now.lists).filter(([key]) => key !== from)),
@@ -2500,8 +2579,8 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 		`${from}\u0000${String(number)}\u0000`,
 		`${to}\u0000${String(view.conversation)}\u0000`,
 	);
-	const along = <Held extends InChat & { className: string }>(held: Held): Held => (held.className === from && held.conversation === number ? { ...held, className: to, conversation: view.conversation } : held);
-	let next: Workspace = { ...step.workspace, failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
+	const along = <Held extends { className: string; conversation: number | null }>(held: Held): Held => (held.className === from && held.conversation === number ? { ...held, className: to, conversation: view.conversation } : held);
+	let next: Workspace = { ...step.workspace, failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), palette: withQuestions(now.palette, along), worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
 	const wasOpen = talkOf(now, from).conversation === number;
 	const draft = draftOf(now, from);
 	const free = draftOf(now, to).trim() === "";
@@ -3009,10 +3088,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			return now.lists[className] === undefined ? listing(turned, className) : { workspace: turned };
 		}
 		case "chat": {
-			if (answerComing(now, message.className)) {
+			if (waitsForAnswer(now, message) !== undefined) {
 				return { workspace: now };
 			}
-			if (holdsUnsaved(now, message.className, message.conversation)) {
+			if (answerComing(now, message.className) || holdsUnsaved(now, message.className, message.conversation)) {
 				return message.className === chosen ? { workspace: { ...now, tab: "ask", palette: undefined, menu: undefined, modes: false, adding: undefined, making: false } } : picked(now, message.className);
 			}
 			const into = { ...now, chosen: message.className, tab: "ask" as const, palette: undefined, modes: false, adding: undefined, making: false, expanded: message.className === chosen ? now.expanded : { ...now.expanded, [message.className]: true } };
@@ -3299,7 +3378,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "unsaved-chat": {
 			const { className, newChat } = message;
-			if (answerComing(now, className) || ![...now.failedAsks, ...now.guides].some((each) => each.className === className && each.newChat === newChat)) {
+			if (waitsForAnswer(now, message) !== undefined || ![...now.failedAsks, ...now.guides].some((each) => each.className === className && each.newChat === newChat)) {
 				return { workspace: now };
 			}
 			const open = talkOf(now, className);
@@ -3396,11 +3475,12 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "search":
 			if (message.open) {
-				return listMissing({ ...now, palette: now.palette ?? { query: "", picked: undefined }, menu: undefined, modes: false, adding: undefined, making: false });
+				const open = listMissing({ ...now, palette: now.palette ?? { query: "", picked: undefined }, menu: undefined, modes: false, adding: undefined, making: false });
+				return now.palette === undefined ? joined(open, { workspace: open.workspace, requests: [{ call: "askedQuestions" }] }) : open;
 			}
 			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: undefined } };
 		case "typed":
-			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, picked: undefined } } };
+			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { ...withLate(now.palette), query: message.query, picked: undefined } } };
 		case "move": {
 			if (now.palette === undefined) {
 				return { workspace: now };
@@ -3418,7 +3498,37 @@ function stepFor(now: Workspace, message: Message): Step {
 			const results = paletteResults(now);
 			const chosenItem = results[message.at ?? paletteSelected(now)];
 			const closed = { ...now, palette: undefined };
-			return chosenItem === undefined ? { workspace: results.length === 0 && whyNotAsked(now) === undefined ? closed : now } : update(closed, chosenItem.message);
+			if (chosenItem === undefined) {
+				return { workspace: results.length === 0 && now.palette.questions !== undefined && whyNotAsked(now) === undefined ? closed : now };
+			}
+			const waits = waitsForAnswer(now, chosenItem.message);
+			return waits === undefined ? update(closed, chosenItem.message) : toasted(closed, waits);
+		}
+		case "questionsRead": {
+			const { palette } = now;
+			if (palette === undefined) {
+				return { workspace: now };
+			}
+			const { view } = message;
+			if (view.shown !== "questions") {
+				return troubled({ ...now, palette: { ...palette, questions: palette.questions ?? [] } }, view);
+			}
+			const returnOpens = (each: Workspace): string | undefined => {
+				const row = paletteResults(each)[paletteSelected(each)];
+				return row && rowKey(row);
+			};
+			const row = returnOpens(now);
+			const found: Workspace = { ...now, palette: { ...palette, questions: view.questions, picked: row ?? palette.picked } };
+			const same = paletteResults(now).length === 0 || returnOpens(found) === row;
+			return { workspace: same ? found : { ...now, palette: { ...palette, questions: [], late: view.questions } } };
+		}
+		case "question": {
+			const { className, conversation, reply } = message;
+			const step = apply(now, { kind: "chat", className, conversation });
+			const talk = talkOf(step.workspace, className);
+			return step.workspace.chosen === className && step.workspace.tab === "ask" && talk.conversation === conversation
+				? { ...step, workspace: { ...step.workspace, reading: undefined, returnTo: undefined, talks: { ...step.workspace.talks, [className]: { ...talk, goTo: { reply } } } } }
+				: step;
 		}
 		case "askIn": {
 			const { className, question } = message;
@@ -3489,7 +3599,12 @@ function stepFor(now: Workspace, message: Message): Step {
 			return message.look === now.shown ? { workspace: now } : { workspace: { ...now, shown: message.look } };
 		case "command": {
 			const next = commandMessage(message.command);
-			return next === undefined ? { workspace: now } : update(apply(now, { kind: "menu-close" }).workspace, next);
+			if (next === undefined) {
+				return { workspace: now };
+			}
+			const ready = apply(now, { kind: "menu-close" }).workspace;
+			const waits = waitsForAnswer(ready, next);
+			return waits === undefined ? update(ready, next) : toasted(ready, waits);
 		}
 		case "status":
 			return checked(now, message.view);
