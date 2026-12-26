@@ -784,7 +784,9 @@ export function stopOnceWindowsClose(app: Quitting, stop: () => Promise<unknown>
 		event.preventDefault();
 		void stop().then(() => {
 			stopped = true;
-			app.quit();
+			setImmediate(() => {
+				app.quit();
+			});
 		});
 	});
 }
