@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import type { CheckView, ClassesView, ConversationSummary, ConversationsView, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, ReviewCard, SavedReply, ShownFile, SourcePicture } from "./contract.ts";
+import type { CheckView, ClassesView, ConversationSummary, ConversationsView, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, PageView, ReviewCard, SavedReply, ShownFile, SourcePicture } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -2093,6 +2093,41 @@ test("source reader: after a drawing that stopped, turning to another page asks 
 	const next = run(stopped, { kind: "stepPage", by: 1 });
 	assert.deepEqual(next.requests, [{ call: "drawPage", className: given.hydrology, passageId: "p-7f3a91", page: 5 }]);
 	assert.deepEqual(run(next.workspace, { kind: "stepPage", by: -1 }).requests, [{ call: "drawPage", className: given.hydrology, passageId: "p-7f3a91", page: 4 }]);
+});
+
+test("source reader: a turned page has its words under its picture and not the cited quote, and the cited page has its quote back", () => {
+	assert.ok(given.page3Pictured.shown === "source");
+	const at = { className: given.hydrology, passageId: "p-7f3a91" };
+	const read = (page: number): Request => ({ call: "readTurned", ...at, fileId: "d-1c0a", page });
+	const words = (page: number, view: PageView): Message => ({ kind: "turnedText", ...at, page, view });
+	const loaded = (page: number, text: string): Message => words(page, { shown: "page", className: given.hydrology, id: "d-1c0a", file: "watershed-notes.pdf", unit: "page", pageOrSlide: page, pageCount: 12, text });
+	const reading = readingPictured({ ...given.page3Pictured, documentId: "d-1c0a" }).workspace;
+	const body = (now: Workspace): Node => only(withClass(view(now), "source-body"));
+	const labels = (now: Workspace): string[] => withClass(body(now), "reader-label").map(texts);
+	const cited = (now: Workspace): (string | undefined)[] => ["cited-quote", "quote-actions"].map((each) => only(withClass(body(now), each)).attrs["inert"]);
+	assert.deepEqual([labels(reading), cited(reading)], [["Where it sits on page 3"], [undefined, undefined]]);
+
+	const next = run(reading, { kind: "stepPage", by: 1 });
+	assert.deepEqual(next.requests, [read(4), { call: "drawPage", ...at, page: 4 }]);
+	assert.deepEqual([labels(next.workspace), cited(next.workspace)], [["Page 4"], ["", ""]]);
+	const shown = run(next.workspace, loaded(4, "Quick flow\nfollows a storm."), drawnPage(4)).workspace;
+	assert.deepEqual(labels(shown), ["Page 4", "Text on this page"]);
+	assert.deepEqual(withClass(body(shown), "t").map(texts), ["Quick flow", "follows a storm."]);
+	const back = run(shown, { kind: "stepPage", by: -1 });
+	assert.deepEqual([labels(back.workspace), cited(back.workspace), withClass(body(back.workspace), "t")], [["Where it sits on page 3"], [undefined, undefined], []]);
+	assert.deepEqual(run(back.workspace, { kind: "stepPage", by: 1 }).requests, []);
+
+	assert.match(texts(body(run(next.workspace, loaded(4, " ")).workspace)), /Fathom found no text on this page\. It may be a scan or a picture\./);
+	const refused = { shown: "problem", message: "Fathom stopped before it finished." } as const;
+	const both = run(next.workspace, words(4, refused), { kind: "drew", ...at, page: 4, view: refused }).workspace;
+	assert.equal(texts(body(both)).split(refused.message).length, 2, "one reason for both is said once");
+	assert.match(texts(body(run(next.workspace, words(4, refused), drawnPage(4)).workspace)), /Fathom stopped before it finished\./);
+
+	const elsewhere = run(next.workspace, { ...loaded(4, "Another file."), passageId: "p-other" } as Message).workspace;
+	assert.deepEqual(labels(elsewhere), ["Page 4"]);
+	const stopped = run(next.workspace, words(4, { shown: "stopped", message: "Stopped." }), drawnPage(4)).workspace;
+	assert.equal(stopped.trouble, "Stopped.");
+	assert.deepEqual(run(stopped, { kind: "stepPage", by: 1 }, { kind: "stepPage", by: -1 }).requests.slice(-1), [read(4)]);
 });
 
 test("source reader: a late picture or Preview reply for another file of the same name is not shown under the source now open", () => {

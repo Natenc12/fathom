@@ -90,6 +90,8 @@ it needs and draws what comes back.
   A turned page starts at its top in both readers. In the source reader a page whose top is already
   in view does not move, so the page arrow stays under the pointer. Pressing a source's number
   again, or Show the page in Review, goes back to the cited words.
+  A turned page in the source reader has its words under its picture, as in the file reader. The
+  cited quote goes, for a screen reader too, and its place stays empty so the page arrow does not move.
   A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
   the picture above the text. The helper sends the picture along only when it is already drawn, so
   the text never waits for a drawing. A page opened before that shows its text alone, and its picture

@@ -156,6 +156,11 @@ const chats: Record<string, ConversationSummary[]> = Object.fromEntries(
 	]),
 );
 
+const documentOf = (className: string, filename: string): { documentId?: string } => {
+	const documentId = classes.find((each) => each.name === className)?.files.find((each) => each.filename === filename)?.id;
+	return documentId === undefined ? {} : { documentId };
+};
+
 const cite = (n: number, file: string, page: number) => ({ number: n, passageId: `p-${file}-${String(page)}`, file, unit: "page", pageOrSlide: page });
 
 function deckReply(i: number) {
@@ -395,6 +400,7 @@ const tutor = {
 			shown: "source",
 			className,
 			passageId,
+			...documentOf(className, file),
 			file,
 			unit: "page",
 			pageOrSlide: Number(page),

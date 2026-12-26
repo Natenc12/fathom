@@ -1632,6 +1632,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				box.focus({ preventScroll: true });
 				waitsInBox = { box, from: held };
 			}
+			if (held !== null && inside(held, "[inert]")) {
+				pageArea(held)?.focus({ preventScroll: true });
+			}
 			if (cursor() === null && inside(held, ".stop-answer")) {
 				questionField()?.focus({ preventScroll: true });
 			}

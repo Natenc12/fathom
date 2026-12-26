@@ -1394,6 +1394,37 @@ test("source reader: pressing a source's number again goes back to its cited wor
 	}),
 );
 
+test("source reader: in Chrome's accessibility tree a turned page has its words and not the cited quote, whose place stays empty, and the cursor on Copy quote goes to the page", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
+		const told = async (): Promise<string> => {
+			const { nodes } = (await page.send("Accessibility.getFullAXTree")) as { nodes: { ignored: boolean; role?: { value: string }; name?: { value: string } }[] };
+			return nodes.filter((each) => !each.ignored && each.role?.value === "StaticText").map((each) => each.name?.value ?? "").join(" ");
+		};
+		const area = q(".source-scroll");
+		const words = `[...document.querySelectorAll('.source-body .t')].map((e) => e.textContent)`;
+		await openChat(page, 3);
+		await page.click(q(".replies > li .cite"));
+		await page.waitFor("document.querySelector('.source-scroll .page-picture img') !== null");
+		await page.wait(700);
+		await page.send("Accessibility.enable");
+		const quote = await page.evaluate<string>(`${q(".cited-quote")}.textContent`);
+		assert.ok((await told()).includes(quote));
+
+		await page.evaluate(`${q("[aria-label='Copy quote']")}.focus()`);
+		await page.key("ArrowRight", "ArrowRight", 39);
+		await page.waitFor(`${words}.length > 0 && document.querySelector('.page-picture img') !== null`);
+		const [first = "", ...others] = await page.evaluate<string[]>(words);
+		const heard = await told();
+		assert.ok(heard.includes("Text on this page") && heard.includes(first) && heard.includes(others.at(-1) ?? ""));
+		assert.equal((await page.evaluate<string>(`${area}.innerText`)).includes(quote), false);
+		assert.equal(heard.split(quote).length - 1, await page.evaluate(`${q(".main")}.innerText.split(${JSON.stringify(quote)}).length - 1`), "the reader does not say the quote");
+		assert.equal(await page.evaluate(cursorOn(area)), true);
+		await page.key("ArrowLeft", "ArrowLeft", 37);
+		await page.waitFor(`${words}.length === 0`);
+		assert.ok((await page.evaluate<string>(`${area}.innerText`)).includes(quote));
+	}),
+);
+
 test("source reader: Show the page in Review, pressed again, goes back to the cited words too", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&pictures=1", async (page) => {
 		await openHydrology(page);

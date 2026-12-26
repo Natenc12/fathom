@@ -1941,6 +1941,20 @@ function textPage(source: PageText): Node {
 	);
 }
 
+function pageWords(unit: Unit, text: string, pictured: boolean): Child[] {
+	return text.trim() === ""
+		? [h("p", { class: "muted" }, `Fathom found no text on this ${unit}. It may be a scan or a picture.`)]
+		: [pictured && h("p", { class: "reader-label" }, `Text on this ${unit}`), textPage({ before: text, marked: "", after: "" })];
+}
+
+function turnedWords({ page, texts, drawn }: NonNullable<Workspace["reading"]>): Child[] {
+	const read = texts[page];
+	if (read === undefined) {
+		return [];
+	}
+	return read.shown === "page" ? pageWords(read.unit, read.text, true) : [read.message !== drawn[page] && h("p", { class: "muted" }, read.message)];
+}
+
 function headline(citation: Citation, source: SourceView | undefined): string {
 	if (source?.shown !== "source") {
 		return where(citation);
@@ -2037,18 +2051,20 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 	const noun = source.unit === "slide" ? "slide" : "page";
 	const notes = source.part === "notes";
 	const onCited = reading.page === source.pageOrSlide;
+	const away: Readonly<Record<string, string>> = onCited ? {} : { inert: "" };
 	return h(
 		"div",
 		{ class: "source-body", "data-enter": `source-${className}-${citation.passageId}` },
-		notes && h("p", { class: "part-label" }, "Speaker notes"),
-		h("blockquote", { class: "cited-quote", dir: direction(citedWords(source.marked)) }, citedWords(source.marked)),
-		h("div", { class: "quote-actions" }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
+		notes && h("p", { class: "part-label", ...away }, "Speaker notes"),
+		h("blockquote", { class: "cited-quote", dir: direction(citedWords(source.marked)), ...away }, citedWords(source.marked)),
+		h("div", { class: "quote-actions", ...away }, press(copied ? "Copied" : "Copy quote", { kind: "copyQuote" }, { class: "icon-button", "aria-label": "Copy quote", "data-tip": copied ? "Copied" : "Copy quote" }, actGlyph(copied ? "check" : "copy", 16))),
 		pictured && h("p", { class: "reader-label" }, onCited ? (notes ? "The slide these notes belong to" : `Where it sits on ${noun} ${String(source.pageOrSlide)}`) : `${noun[0]?.toUpperCase() ?? ""}${noun.slice(1)} ${String(reading.page)}`),
 		pictured && pictureOf(reading, source),
 		pictured && keyed("pager", pager(reading, source)),
 		pictured && reading.opened !== undefined && h("p", { class: "reader-hint", role: "status" }, `${inPreview(source.file) ? "Opened in Preview" : "Opened"}. Go to ${noun} ${String(reading.opened)}.`),
 		pictured && source.unit === "slide" && keyed("picture-note", h("p", { class: onCited ? "picture-note" : "note-room" }, notes ? "Speaker notes are not on the slide, so its picture carries no mark." : "A slide is one passage, so its picture carries no mark.")),
 		!pictured && textPage(source),
+		...(onCited ? [] : turnedWords(reading)),
 	);
 }
 
@@ -2163,10 +2179,7 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 						"div",
 						{ class: "source-body", "data-enter": `file-${viewing.id}-${String(viewing.page)}` },
 						loaded.picture !== undefined && pagePicture(loaded.picture, loaded.file, loaded.unit, loaded.pageOrSlide, false),
-						loaded.picture !== undefined && loaded.text.trim() !== "" && h("p", { class: "reader-label" }, `Text on this ${loaded.unit}`),
-						loaded.text.trim() === ""
-							? h("p", { class: "muted" }, `Fathom found no text on this ${loaded.unit}. It may be a scan or a picture.`)
-							: textPage({ before: loaded.text, marked: "", after: "" }),
+						...pageWords(loaded.unit, loaded.text, loaded.picture !== undefined),
 					);
 	return withBehaviour(
 		h(

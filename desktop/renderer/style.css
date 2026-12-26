@@ -5339,7 +5339,8 @@ button.page-tile:hover {
 	font-size: 11.5px;
 }
 
-.reader .note-room {
+.reader .note-room,
+.source-body > [inert] {
 	visibility: hidden;
 }
 
