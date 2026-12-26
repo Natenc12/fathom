@@ -1,4 +1,4 @@
-import type { AskStage, ConversationSummary, Drafts, ExampleMode, Heard, ImportProgress, KeptQuestion, ShownClass, ShownFile, TutorBridge } from "../../desktop/renderer/contract.ts";
+import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptDrafts, KeptQuestion, ShownClass, ShownFile, TutorBridge } from "../../desktop/renderer/contract.ts";
 
 declare const location: { readonly search: string };
 
@@ -337,8 +337,8 @@ const tutor = {
 		log("listConversations", className);
 		return later(5, { shown: "conversations", className, conversations: structuredClone(chats[className] ?? []) });
 	},
-	ask: async (className: string, question: string, conversation: number | null, mode?: ExampleMode) => {
-		log("ask", className, question, conversation, mode ?? null);
+	ask: async (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => {
+		log("ask", className, question, conversation, mode ?? null, ...(files === undefined ? [] : [files]));
 		for (const listener of harness.listeners.stage) listener({ stage: "searching" });
 		const stopped = new Promise<boolean>((done) => {
 			stopAsking = () => {
@@ -363,11 +363,11 @@ const tutor = {
 		log("keepQuestion", question);
 		return ready(undefined);
 	},
-	keepDrafts: (drafts: Drafts) => {
+	keepDrafts: (drafts: KeptDrafts) => {
 		log("keepDrafts", drafts);
 		return ready(undefined);
 	},
-	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as Drafts),
+	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as KeptDrafts),
 	leftImport: () => ready(null),
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),
 	checkAnswer: () => ready({ shown: "checked", verdict: "correct", feedback: "Yes." }),

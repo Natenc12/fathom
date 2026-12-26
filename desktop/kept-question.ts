@@ -3,7 +3,7 @@ import fs, { constants, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
-import type { Drafts, KeptQuestion } from "./preload-bridge.ts";
+import type { KeptDrafts, KeptQuestion } from "./preload-bridge.ts";
 import { saveDelay } from "./window-state.ts";
 
 type Saved = KeptQuestion & { askedAt: string };
@@ -13,8 +13,8 @@ type Chats = Pick<LibraryCalls, "listClasses" | "listConversations" | "showConve
 export interface Keeping {
 	keep: (question: KeptQuestion | null) => void;
 	unanswered: (library: Chats) => Promise<KeptQuestion | null>;
-	keepDrafts: (drafts: Drafts) => Promise<void>;
-	drafts: () => Drafts;
+	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
+	drafts: () => KeptDrafts;
 	saveDrafts: () => void;
 	classGone: (className: string, newName?: string) => void;
 }
@@ -48,8 +48,8 @@ function isSaved(value: unknown): value is Saved {
 	return isKeptQuestion(value) && "askedAt" in value && typeof value.askedAt === "string";
 }
 
-export function isDrafts(value: unknown): value is Drafts {
-	return isRecord(value) && Object.values(value).every((draft) => typeof draft === "string");
+export function isDrafts(value: unknown): value is KeptDrafts {
+	return isRecord(value) && Object.values(value).every((draft) => typeof draft === "string" || (isRecord(draft) && typeof draft["words"] === "string" && Array.isArray(draft["files"]) && draft["files"].every((file) => typeof file === "string")));
 }
 
 function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Value): Record<string, Value> {
@@ -109,10 +109,10 @@ export function draftsFile(folder: string): string {
 
 function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> & { draftOf: (className: string, newName: string | undefined) => void } {
 	const file = draftsFile(folder);
-	let waiting: { drafts: Drafts; save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
-	const write = (drafts: Drafts): void => {
+	let waiting: { drafts: KeptDrafts; save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
+	const write = (drafts: KeptDrafts): void => {
 		const others = Object.entries(savedIn(file, isDrafts)).filter(([each]) => each !== library);
-		const typed = Object.entries(drafts).filter(([, draft]) => draft.trim() !== "");
+		const typed = Object.entries(drafts).filter(([, draft]) => (typeof draft === "string" ? draft : draft.words).trim() !== "");
 		replace(file, typed.length === 0 ? others : [...others, [library, Object.fromEntries(typed)]]);
 	};
 	const saveDrafts = (): void => {
@@ -141,7 +141,7 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 		},
 		saveDrafts,
 		draftOf: (className, newName) => {
-			const followed = (drafts: Drafts): Drafts => {
+			const followed = (drafts: KeptDrafts): KeptDrafts => {
 				const { [className]: draft, ...others } = drafts;
 				return draft === undefined || newName === undefined ? others : { ...others, [newName]: draft };
 			};

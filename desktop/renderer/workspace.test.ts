@@ -5,7 +5,7 @@ import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, Gu
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, cannotAsk, copyText, draftOf, filesOf, guideHere, noFiles, opening, paletteResults, paletteSelected, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf } from "./workspace.ts";
+import { aimedFiles, cannotAsk, copyText, draftOf, draftsToKeep, filesOf, fromKept, guideHere, noFiles, opening, paletteResults, paletteSelected, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -7675,6 +7675,27 @@ test("quit while Claude answered: words typed while it was being answered stay i
 	const same = broughtBack(leftByQuit, { ...loaded, drafts: { [given.hydrology]: "What is base flow?" } }).workspace;
 	assert.deepEqual(askAgainButtons(same), []);
 	assert.equal(inBox(same), "What is base flow?");
+});
+
+test("quit with an unsent question: its picked files come back with the words, but for one deleted since, and stay its own beside a question Fathom was closed on", () => {
+	const typed = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "aim", className: given.hydrology, id: slidesId }, { kind: "draft", question: "And quick flow?" }).workspace;
+	const next = { ...loaded, ...fromKept(draftsToKeep(typed)) };
+	const sentWith = (now: Workspace): Request[] => ask(now, inBox(now)).requests;
+	const asked = { call: "ask", className: given.hydrology, question: "And quick flow?", conversation: null };
+	assert.deepEqual(sentWith(pick(next, given.hydrology).workspace), [{ ...asked, files: [notesId, slidesId] }]);
+
+	assert.ok(loaded.classes?.shown === "classes");
+	const classes = loaded.classes.classes.map((each) => ({ ...each, files: each.files.filter((file) => file.id !== slidesId).map((file) => (file.id === notesId ? { ...file, filename: "stream-notes.pdf" } : file)) }));
+	const changed = pick(run(next, { kind: "classes", view: { shown: "classes", classes } }).workspace, given.hydrology).workspace;
+	assert.deepEqual(aimedFiles(changed, given.hydrology).map((file) => file.filename), ["stream-notes.pdf"]);
+	assert.deepEqual(sentWith(changed), [{ ...asked, files: [notesId] }]);
+
+	const beside = broughtBack({ ...leftByQuit, files: [] }, next).workspace;
+	assert.deepEqual(aimedFiles(beside, given.hydrology).map((file) => file.id), [notesId, slidesId], "the box holds other words than the question on the card");
+	const nonePicked = { ...loaded, ...fromKept({ [given.hydrology]: { words: leftByQuit.question, files: [] } }) };
+	assert.deepEqual(aimedFiles(broughtBack({ ...leftByQuit, files: ["watershed-notes.pdf"] }, nonePicked).workspace, given.hydrology), [], "a file taken off the question before the quit stays off");
+	const earlier = { ...loaded, ...fromKept({ [given.hydrology]: leftByQuit.question }) };
+	assert.deepEqual(aimedFiles(broughtBack({ ...leftByQuit, files: ["watershed-notes.pdf"] }, earlier).workspace, given.hydrology).map((file) => file.id), [notesId], "words an earlier Fathom kept have no picks of their own");
 });
 
 test("quit while Claude answered: a question edited in the box comes back once at the next start, as edited, with its mode and picked files", () => {

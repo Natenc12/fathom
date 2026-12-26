@@ -9,13 +9,13 @@ import type {
 	ClassesView,
 	ConversationsView,
 	ConversationView,
-	Drafts,
 	Frame,
 	GuideView,
 	Heard,
 	DoneView,
 	ImportProgress,
 	ImportView,
+	KeptDrafts,
 	KeptQuestion,
 	LeftImport,
 	LookChoice,
@@ -153,7 +153,7 @@ const bridge: TutorBridge = {
 	leftImport: () => ipcRenderer.invoke(leftImport) as Promise<LeftImport | null>,
 	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestion | null>,
 	keepDrafts: (drafts) => ipcRenderer.invoke(keepDrafts, drafts) as Promise<void>,
-	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<Drafts>,
+	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<KeptDrafts>,
 	checkAnswer: (className, conversation, reply, answer) =>
 		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
 	guide: (className, question, move, turns, files, conversation) =>

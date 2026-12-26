@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { draftOf, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, signingIn, withWords } from "./workspace.ts";
+import { draftOf, draftsToKeep, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, signingIn, withWords } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -1443,11 +1443,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepQuestion", question }], dispatch);
 		}
 	};
-	let savedDrafts = now.drafts;
+	let savedDrafts = JSON.stringify(draftsToKeep(now));
 	const keepDrafts = (dispatch: Dispatch): void => {
-		if (now.drafts !== savedDrafts) {
-			savedDrafts = now.drafts;
-			send([{ call: "keepDrafts", drafts: now.drafts }], dispatch);
+		const drafts = draftsToKeep(now);
+		const words = JSON.stringify(drafts);
+		if (words !== savedDrafts) {
+			savedDrafts = words;
+			send([{ call: "keepDrafts", drafts }], dispatch);
 		}
 	};
 	let sourcesWaitToBeDrawn = false;

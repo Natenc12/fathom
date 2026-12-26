@@ -22,6 +22,7 @@ import type {
 	ImportProgress,
 	ImportStep,
 	ImportView,
+	KeptDrafts,
 	KeptQuestion,
 	LeftImport,
 	Look,
@@ -123,7 +124,7 @@ export type Request =
 	| { call: "keepQuestion"; question: KeptQuestion | null }
 	| { call: "keptQuestion" }
 	| { call: "leftImport" }
-	| { call: "keepDrafts"; drafts: Drafts }
+	| { call: "keepDrafts"; drafts: KeptDrafts }
 	| { call: "checkAnswer"; className: string; conversation: number; reply: number; answer: string }
 	| { call: "guide"; className: string; question: string; move: GuideMove; turns: GuideTurn[]; files?: string[]; conversation?: number }
 	| { call: "openSource"; className: string; passageId: string }
@@ -554,6 +555,18 @@ export function talkOf(now: Workspace, className: string): Talk {
 
 export function draftOf(now: Workspace, className: string | undefined): string {
 	return className === undefined ? "" : (now.drafts[className] ?? "");
+}
+
+export function draftsToKeep({ drafts, aimed }: Workspace): KeptDrafts {
+	return Object.fromEntries(Object.entries(drafts).map(([className, words]) => [className, aimed[className] === undefined ? words : { words, files: aimed[className] }]));
+}
+
+export function fromKept(kept: KeptDrafts): { drafts: Drafts; aimed: Workspace["aimed"] } {
+	const all = Object.entries(kept);
+	return {
+		drafts: Object.fromEntries(all.map(([className, draft]) => [className, typeof draft === "string" ? draft : draft.words])),
+		aimed: Object.fromEntries(all.flatMap(([className, draft]) => (typeof draft === "string" ? [] : [[className, draft.files]]))),
+	};
 }
 
 export function withDraft(now: Workspace, className: string, draft: string): Workspace {
@@ -1018,7 +1031,7 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	const back: Workspace = {
 		...opened.workspace,
 		leftByQuit: recoveryNotice(now, kept),
-		aimed: { ...now.aimed, [className]: picked.map((file) => file.id) },
+		aimed: { ...now.aimed, [className]: now.aimed[className] ?? picked.map((file) => file.id) },
 	};
 	if (mode === "practice") {
 		return conversation === null ? { workspace: back, requests: [...(opened.requests ?? []), noLongerKept] } : { ...opened, workspace: { ...back, waiting: kept, unseen: "practice" } };
@@ -2526,7 +2539,7 @@ function withWorked(now: Workspace, className: string, reply: number, progress: 
 }
 
 function onNewChat(now: Workspace, className: string): Workspace {
-	const aimed = nothingSaid(now, className) ? now.aimed : { ...now.aimed, [className]: [] };
+	const aimed = now.aimed[className] === undefined || nothingSaid(now, className) ? now.aimed : { ...now.aimed, [className]: [] };
 	return { ...withoutEnded(now, className), aimed, talks: { ...now.talks, [className]: newConversation } };
 }
 

@@ -111,6 +111,22 @@ test("the words typed in each class are saved once typing pauses, for this libra
 	assert.equal(existsSync(questionFile(folder)), false);
 });
 
+test("the files picked for typed words are saved with them, follow a renamed class and go with a deleted one, beside words saved by an earlier Fathom", (t) => {
+	const folder = appFolder(t);
+	mkdirSync(folder, { recursive: true });
+	writeFileSync(draftsFile(folder), JSON.stringify({ "/scratch/lib.sqlite3": { Hydrology: "What is ba" }, "": { Hydrology: { words: "What is base", files: [7] } } }));
+	const kept = keeping(folder, "/scratch/lib.sqlite3");
+	assert.deepEqual(kept.drafts(), { Hydrology: "What is ba" });
+	assert.deepEqual(keeping(folder, "").drafts(), {}, "picks that are not file ids are damage");
+	const picked = { words: "What is base flow", files: ["d-notes", "d-slides"] };
+	void kept.keepDrafts({ Hydrology: picked, Biology: { words: " ", files: ["d-cells"] }, Rocks: "What is basalt" });
+	kept.saveDrafts();
+	assert.deepEqual(kept.drafts(), { Hydrology: picked, Rocks: "What is basalt" });
+	kept.classGone("Hydrology", "Rivers");
+	kept.classGone("Rocks");
+	assert.deepEqual(kept.drafts(), { Rivers: picked });
+});
+
 test("closing Fathom saves the last words at once, and the file is gone when nothing typed is left", (t) => {
 	t.mock.timers.enable({ apis: ["setTimeout"] });
 	const folder = appFolder(t);

@@ -3247,6 +3247,29 @@ test("on the real page, a question Fathom was closed on that was then edited in 
 	});
 });
 
+test("on the real page, the files picked for an unsent question are back beside its words after a quit, and Enter asks about those files only", { skip }, async (t: TestContext) => {
+	const box = q("textarea[name=question]");
+	const kept = await withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.click(q(".plus-button"));
+		await page.click(byText(".plus .menu-item", "Ask about specific files"));
+		await page.click(byText(".plus .menu-item", "hydrology-week-01.pdf"));
+		await page.click(box);
+		await page.type("What feeds a spring?");
+		return page.evaluate<unknown>("__harness.calls.findLast((each) => each.call === 'keepDrafts').args[0]");
+	});
+	await withWindow(t, `set=small&drafts=${encodeURIComponent(JSON.stringify(kept))}`, async (page) => {
+		await openHydrology(page);
+		await page.waitFor(`${q(".aim")} !== null`);
+		assert.equal(await textOf(page, ".aim"), "hydrology-week-01.pdf");
+		assert.equal(await page.evaluate(`${box}.value`), "What feeds a spring?");
+		await page.click(box);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor("__harness.calls.some((each) => each.call === 'ask')");
+		assert.deepEqual(await page.evaluate("__harness.calls.find((each) => each.call === 'ask').args.at(-1)"), ["d-hyd-0"]);
+	});
+});
+
 test("on the real page, a question Fathom was closed on in a class with no files left shows its line and an Add files button inside the small window", { skip }, (t: TestContext) => {
 	const kept = { className: "Medieval Trade", conversation: null, question: "Why did the Hanseatic League decline?", mode: "answer", files: [] };
 	return withWindow(

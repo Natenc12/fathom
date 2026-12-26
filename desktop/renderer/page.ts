@@ -3,7 +3,7 @@ import { firstFrame } from "./frame.ts";
 import { mount } from "./mount.ts";
 import { performOne } from "./perform.ts";
 import type { PageRoot, Send } from "./mount.ts";
-import { opening } from "./workspace.ts";
+import { fromKept, opening } from "./workspace.ts";
 import type { Message } from "./workspace.ts";
 
 interface Box {
@@ -67,7 +67,7 @@ const [frame, drafts] = await Promise.all([tutor.frame().catch(() => firstFrame)
 
 if (root !== null) {
 	keepScrollBarRoomOnThePage();
-	const dispatch = mount(root, perform, undefined, { pathsOf: (files) => tutor.pathsOfDropped(files) }, { ...opening, frame, drafts: drafts ?? {} });
+	const dispatch = mount(root, perform, undefined, { pathsOf: (files) => tutor.pathsOfDropped(files) }, { ...opening, frame, ...fromKept(drafts ?? {}) });
 	if (drafts === undefined) {
 		dispatch({ kind: "questionProblem", action: "drafts" });
 	}
