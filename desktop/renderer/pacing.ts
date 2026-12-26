@@ -33,6 +33,34 @@ export function orUnfinished<View>(call: Promise<View>): Promise<View | Trouble>
 	return call.catch((): Trouble => ({ shown: "problem", message: unfinished }));
 }
 
+export const peeksAtOnce = 8;
+
+export type InTurn = <View>(call: () => Promise<View>) => Promise<View>;
+
+export function fewAtOnceNewestFirst(most: number): InTurn {
+	let running = 0;
+	const waiting: (() => void)[] = [];
+	return async (call) => {
+		if (running === most) {
+			await new Promise<void>((begin) => {
+				waiting.push(begin);
+			});
+		} else {
+			running += 1;
+		}
+		try {
+			return await call();
+		} finally {
+			const next = waiting.pop();
+			if (next === undefined) {
+				running -= 1;
+			} else {
+				next();
+			}
+		}
+	};
+}
+
 export function askPaced<View>(
 	call: () => Promise<View>,
 	reply: (message: Message) => void,

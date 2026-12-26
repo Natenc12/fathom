@@ -1,10 +1,18 @@
 import type { TutorBridge } from "./contract.ts";
-import { askPaced, orUnfinished, realTimers } from "./pacing.ts";
-import type { Timers } from "./pacing.ts";
+import { askPaced, fewAtOnceNewestFirst, orUnfinished, peeksAtOnce, realTimers } from "./pacing.ts";
+import type { InTurn, Timers } from "./pacing.ts";
 import type { Message, Request } from "./workspace.ts";
 
 export interface Clipboard {
 	writeText: (text: string) => Promise<void>;
+}
+
+const peeking = new WeakMap<TutorBridge, InTurn>();
+
+function peeksInTurn(tutor: TutorBridge): InTurn {
+	const known = peeking.get(tutor) ?? fewAtOnceNewestFirst(peeksAtOnce);
+	peeking.set(tutor, known);
+	return known;
 }
 
 export function performOne(request: Request, reply: (message: Message) => void, tutor: TutorBridge, clipboard: Clipboard, timers: Timers = realTimers()): void {
@@ -176,7 +184,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "peekSource":
-			void orUnfinished(tutor.openSource(request.className, request.passageId)).then((view) => {
+			void orUnfinished(peeksInTurn(tutor)(() => tutor.openSource(request.className, request.passageId))).then((view) => {
 				reply({ kind: "peeked", view });
 			});
 			return;

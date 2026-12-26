@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ConversationsView, MapView, TutorBridge } from "./contract.ts";
 import { performOne } from "./perform.ts";
-import { stillWorkingAfter, unfinished, type Timers } from "./pacing.ts";
+import { peeksAtOnce, stillWorkingAfter, unfinished, type Timers } from "./pacing.ts";
 import { opening, unfinished as unfinishedImport, update } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
@@ -524,4 +524,47 @@ test("Quiz me on a map topic (goal): the topic's file and pages reach the bridge
 	assert.deepEqual((await perform({ call: "moreReview", className: "Hydrology", ticket: 2, scope })).seen, [{ method: "moreReview", args: ["Hydrology", scope] }]);
 	assert.deepEqual((await perform({ call: "startReview", className: "Hydrology", ticket: 3 })).seen, [{ method: "startReview", args: ["Hydrology", null] }]);
 	assert.deepEqual((await perform({ call: "moreReview", className: "Hydrology", ticket: 3 })).seen, [{ method: "moreReview", args: ["Hydrology", null] }]);
+});
+
+test("sources fetched ahead for a long chat go a few at a time, the newest answer's first, so a click is asked for at once, and one that fails lets the next go", async () => {
+	const asked: string[] = [];
+	const answers: (() => void)[] = [];
+	const peeked: string[] = [];
+	const tutor: TutorBridge = {
+		...standIn([]),
+		openSource: (_className, passageId) => {
+			asked.push(passageId);
+			return new Promise((answer, fail) => {
+				answers.push(() => {
+					if (passageId === "p1") {
+						fail(new Error("gone"));
+					} else {
+						answer({ shown: "problem", message: passageId });
+					}
+				});
+			});
+		},
+	};
+	const settled = (): Promise<void> => new Promise((done) => setImmediate(done));
+	const wanted = Array.from({ length: 20 }, (_, at) => `p${String(at + 1)}`);
+	for (const passageId of wanted) {
+		performOne({ call: "peekSource", className: "Hydrology", passageId }, (message) => {
+			assert.ok(message.kind === "peeked" && message.view.shown === "problem");
+			peeked.push(message.view.message);
+		}, tutor, { writeText: () => Promise.resolve() });
+	}
+	await settled();
+	assert.deepEqual(asked, wanted.slice(0, peeksAtOnce));
+
+	performOne({ call: "openSource", className: "Hydrology", passageId: "clicked" }, () => undefined, tutor, { writeText: () => Promise.resolve() });
+	assert.equal(asked.at(-1), "clicked");
+
+	for (let at = 0; at < answers.length; at += 1) {
+		answers[at]?.();
+		await settled();
+		assert.ok(asked.length - at - 1 <= peeksAtOnce + 1);
+	}
+	const inTurn = [...wanted.slice(0, peeksAtOnce), ...wanted.slice(peeksAtOnce).reverse()];
+	assert.deepEqual(asked.filter((each) => each !== "clicked"), inTurn);
+	assert.deepEqual(peeked, [unfinished, ...inTurn.slice(1)]);
 });
