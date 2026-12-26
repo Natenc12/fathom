@@ -298,6 +298,7 @@ export interface Guided {
 	step: GuideHint | undefined;
 	ended: Exclude<GuideView, GuideHint | { shown: "problem" } | { shown: "stopped" }> | undefined;
 	pending: Trying | undefined;
+	triedUnchecked?: true;
 	failed: string | undefined;
 }
 
@@ -593,7 +594,7 @@ function turnOf({ step, said }: Guided["shown"][number]): GuideTurn {
 }
 
 export function triedOnce(guided: Guided): boolean {
-	return guided.shown.some((turn) => turn.said !== null) || (guided.pending?.said ?? null) !== null;
+	return guided.triedUnchecked === true || guided.shown.some((turn) => turn.said !== null) || (guided.pending?.said ?? null) !== null;
 }
 
 function guideRequest(className: string, guided: Guided, move: GuideMove, turns: GuideTurn[]): Request {
@@ -633,6 +634,8 @@ function failedQuestion(now: Workspace, className: string): string | undefined {
 	return now.failedAsk?.className === className ? now.failedAsk.question : guide?.failed === undefined ? undefined : guide.question;
 }
 
+const nextStepUnchecked = "The next step could not be checked against your pages, so it is not shown. You can try this one again.";
+
 function sentFromBox({ step, fromAnswer, question, pending }: Guided): string {
 	if (step === undefined) {
 		return fromAnswer ? "" : question;
@@ -655,6 +658,10 @@ function guided(now: Workspace, view: GuideView): Step {
 		return { workspace: { ...now, asking: undefined, guides, trouble: view.shown === "stopped" ? view.message : now.trouble, draft: backInBox(now, className, sentFromBox(current)) } };
 	}
 	const note = view.notice === null ? undefined : { className, text: view.notice };
+	if (view.shown === "unchecked" && current.step !== undefined) {
+		const kept: Guided = { ...current, ...(triedOnce(current) ? { triedUnchecked: true } : {}), pending: undefined, failed: nextStepUnchecked };
+		return { workspace: { ...now, asking: undefined, note, guides: { ...now.guides, [className]: kept }, draft: backInBox(now, className, sentFromBox(current)) } };
+	}
 	const shown = current.step !== undefined && current.pending !== undefined ? [...current.shown, { step: current.step, said: current.pending.said }] : current.shown;
 	const question = view.understoodAs ?? current.question;
 	const next: Guided =

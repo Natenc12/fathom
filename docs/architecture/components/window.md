@@ -80,6 +80,11 @@ it needs and draws what comes back.
   or more scrolls inside the box after three lines. Where the box still has no room to grow downward,
   as when zoomed in, it grows upward over the class's name, so Send stays in the window or can be scrolled to.
   (`desktop/renderer/style.css`)
+- **A Guide me step that cannot be checked does not end the guide.** The step is not shown. The card
+  says so in one line, without the reasons, and stays on the step before it, where the student can
+  try again, ask for a hint or, once they have tried, have it explained. A first step that cannot be
+  checked leaves no step to go back to, so only Stop guiding is left, as when the files do not cover
+  the question. (`desktop/renderer/workspace.ts`)
 - **A new chat searches all files.** Files picked in the message box limit the questions of that class
   until their × is pressed or a new chat takes the place of the open one: with New chat, or because the
   open chat is deleted or moved away. A new chat that has no question yet keeps the files picked for it.

@@ -2826,6 +2826,48 @@ test("Guide me: a try typed in the message box is back in that box when the step
 	assert.equal(run(failed, clicked(choiceAt(failed, 0)), { kind: "draft", question: "" }, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace.draft, "", "a choice clicked after a typed try");
 });
 
+test("Guide me: when the next step could not be checked, the card says so and keeps the step the student was on, where they can try again, ask for a hint or have it explained", () => {
+	const unchecked: Message = { kind: "guided", view: { shown: "unchecked", className: given.hydrology, notice: null, reasons: ["the hint carries no citation label"] } };
+	const words = "The next step could not be checked against your pages, so it is not shown. You can try this one again.";
+	const failure = (now: Workspace): string[] => withClass(guideCard(now), "failed").map(texts);
+	const first = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+
+	const kept = run(first, clicked(choiceAt(first, 1)), unchecked).workspace;
+	assert.deepEqual(failure(kept), [words]);
+	assert.equal(texts(only(withClass(guideCard(kept), "guide-question"))), baseFlowStep.question);
+	assert.deepEqual(withClass(guideCard(kept), "guide-past"), []);
+	assert.deepEqual(guideButtons(kept), ["AGroundwater seeping in", "BLast night's rain", "Give me a hint", "Explain it to me", "Stop guiding"]);
+	assert.equal(kept.draft, "");
+
+	const again = run(kept, clicked(choiceAt(kept, 0)));
+	assert.deepEqual(again.requests.flatMap((each) => (each.call === "guide" ? each.turns.map((turn) => turn.said) : [])), ["Groundwater seeping in"]);
+	assert.deepEqual(failure(again.workspace), []);
+	const second = run(again.workspace, { kind: "guided", view: nextStep }).workspace;
+	assert.deepEqual(failure(second), []);
+	assert.deepEqual(withClass(guideCard(second), "guide-said").map(texts), ["Groundwater seeping in"]);
+	assert.deepEqual(run(kept, clicked(button(guideCard(kept), "Give me a hint"))).requests.flatMap((each) => (each.call === "guide" ? [[each.move, each.turns.map((turn) => turn.said)]] : [])), [["hint", [null]]]);
+	assert.deepEqual(run(kept, clicked(button(guideCard(kept), "Explain it to me"))).requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null }]);
+
+	const hinted = run(first, clicked(button(guideCard(first), "Give me a hint")), unchecked).workspace;
+	assert.deepEqual(failure(hinted), [words]);
+	assert.deepEqual(guideButtons(hinted), ["AGroundwater seeping in", "BLast night's rain", "Give me a hint", "Stop guiding"]);
+
+	const typed = run(ask(first, "Water from underground").workspace, unchecked).workspace;
+	assert.equal(typed.draft, "Water from underground");
+	const writing = run(first, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "It seeps up" }, { kind: "say", text: "It seeps up" }, unchecked).workspace;
+	assert.equal(texts(only(nodes(guideCard(writing), (each) => each.tag === "textarea"))), "It seeps up");
+});
+
+test("Guide me: a first step that could not be checked, and a later one the files do not cover, still end the guide", () => {
+	const base = { className: given.hydrology, notice: null };
+	const unchecked = run(started().workspace, { kind: "guided", view: { ...base, shown: "unchecked", reasons: ["the hint carries no citation label"] } }).workspace;
+	assert.match(texts(guideCard(unchecked)), /This step could not be checked against your pages, so it is not shown\..*the hint carries no citation label/);
+	assert.deepEqual(guideButtons(unchecked), ["Stop guiding"]);
+	const first = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const refused = run(first, clicked(choiceAt(first, 0)), { kind: "guided", view: { ...base, shown: "refusal", gaps: ["volcanoes"] } }).workspace;
+	assert.deepEqual(guideButtons(refused), ["Stop guiding"]);
+});
+
 test("Guide me (AS-15): the answer box's send arrow is disabled and never ready while a step is loading", () => {
 	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const typed = run(shown, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "x" }).workspace;
