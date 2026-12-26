@@ -273,6 +273,7 @@ def test_the_window_is_told_which_slides_still_show_an_earlier_picture(old_libra
     assert (picture(slide), picture(page)) == ((False, False), (False, False))
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_only_slide_decks_are_drawn_again(old_library: Path, monkeypatch: pytest.MonkeyPatch):
     asked: list[str] = []
     real = drawing.draw_pages
@@ -291,6 +292,7 @@ def test_only_slide_decks_are_drawn_again(old_library: Path, monkeypatch: pytest
     assert asked == [".PPTX", ".PPTX"]
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_a_slide_that_cannot_be_drawn_again_keeps_its_earlier_picture(
     old_library: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -312,6 +314,7 @@ def test_a_slide_that_cannot_be_drawn_again_keeps_its_earlier_picture(
     assert rows(old_library, "SELECT * FROM earlier_pictures") == []
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_a_deck_that_cannot_be_opened_again_keeps_every_earlier_picture(
     old_library: Path, monkeypatch: pytest.MonkeyPatch
 ):
