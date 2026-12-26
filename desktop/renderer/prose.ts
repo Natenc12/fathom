@@ -234,6 +234,10 @@ export function apart(name: string): string {
 	return hasRightToLeft(name) ? `${marks[direction(name)]}${name}\u2069` : name;
 }
 
+export function unmarked(text: string): string {
+	return text.replace(/[\u2066-\u2069]/g, "");
+}
+
 export function inPieces(text: string): (string | { name: string; dir: Direction })[] {
 	if (!isolated.test(text)) {
 		return [text];
