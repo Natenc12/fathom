@@ -19,7 +19,9 @@ from pypdf.generic import (
 )
 
 from gct.ingest import parse, right_to_left
+from gct.ingest.drawn import Box, WantedPassage
 from gct.ingest.parse import FileSnapshot, FormUnit, parse_file
+from gct.ingest.pictures import draw_pages
 
 SIZE = 12
 WIDTH, HEIGHT = 600, 800
@@ -217,6 +219,30 @@ def test_what_a_form_box_holds_follows_the_line_it_stands_on():
     [unit] = parse_file(FileSnapshot("page.pdf", data))
     assert isinstance(unit, FormUnit)
     assert unit.text.split("\n") == ["اسم الطالب:", "سارة", *(said(line) for line in ARABIC)]
+    text = "\n".join(["اسم الطالب:", "سارة", said(ARABIC[0])])
+    boxes = draw_pages(data, ".pdf", [1], [WantedPassage(7, 1, 0, text)]).marks[7]
+    assert len(boxes) == 3
+    assert boxes[-1].x1 * WIDTH == pytest.approx(200, abs=3)
+
+
+@pytest.mark.parametrize("lines", [ARABIC, HEBREW], ids=["Arabic", "Hebrew"])
+def test_a_cited_passage_is_marked_on_its_own_lines(lines):
+    data = pdf(lines)
+    text = "\n".join(said(line) for line in lines[1:3])
+    [boxes] = draw_pages(data, ".pdf", [1], [WantedPassage(7, 1, 0, text)]).marks.values()
+    for at, box in zip((1, 2), boxes, strict=True):
+        ink = [x for letter, x in _placed(lines[at]) if letter != " "]
+        middle = 1 - (HEIGHT - 100 - 30 * at + SIZE / 3) / HEIGHT
+        assert box.y0 < middle < box.y1
+        assert box.x0 * WIDTH == pytest.approx(ink[0], abs=3)
+        assert box.x1 * WIDTH == pytest.approx(ink[-1] + SIZE / 2, abs=3)
+
+
+def test_part_of_a_line_is_marked_from_the_right():
+    [box] = draw_pages(pdf([HEBREW[0]]), ".pdf", [1], [WantedPassage(7, 1, 0, "התא (ראו")]).marks[7]
+    assert isinstance(box, Box)
+    assert box.x1 * WIDTH == pytest.approx(RIGHT_EDGE, abs=3)
+    assert box.x0 * WIDTH > RIGHT_EDGE - 60
 
 
 def test_a_page_with_too_many_letters_is_left_alone(monkeypatch):

@@ -39,6 +39,7 @@ from gct.ingest.parse import (
     place_after,
     slide_shapes,
 )
+from gct.ingest.right_to_left import Letters, Reading, in_reading_order, reads_from_the_right
 from gct.ingest.scripts import Piece, joined
 
 PICTURE_WIDTH = 1000
@@ -432,6 +433,17 @@ def _runs(text_page: pdfium.PdfTextPage, indexes: Sequence[int]) -> list[Words]:
     return runs
 
 
+def _runs_from_the_right(reading: Reading) -> list[Words]:
+    found: list[Words] = []
+    compared = 0
+    start = 0
+    for run in reading.runs:
+        own = "".join(letter for letter, at in reading.letters[start : run.end] if at >= 0)
+        compared, start = compared + len(_letters(own)), run.end
+        found.append(Words(max(0, compared - 1), -run.right, -run.left, run.y))
+    return found
+
+
 @dataclass(frozen=True)
 class _Placed:
     typed: str
@@ -444,13 +456,18 @@ def _in_reading_order(
     text_page: pdfium.PdfTextPage,
     indexes: Sequence[int],
     boxes: Sequence[_FormBox],
+    reading: Reading | None,
 ) -> list[_Placed]:
     whole = [_Placed(each.typed, each.box, len(indexes)) for each in boxes]
     if page.get_rotation() or len(boxes) > MOST_BOXES_PLACED:
         return whole
-    runs = _runs(text_page, indexes)
-    numbered = [replace(each, at=number) for number, each in enumerate(runs)]
     edges = [each.edges for each in boxes]
+    if reading is None:
+        runs = _runs(text_page, indexes)
+    else:
+        runs = _runs_from_the_right(reading)
+        edges = [(-right, bottom, -left, top) for left, bottom, right, top in edges]
+    numbered = [replace(each, at=number) for number, each in enumerate(runs)]
     for number, box in enumerate(edges):
         after = place_after(box, edges, numbered)
         if after < len(runs):
@@ -537,29 +554,55 @@ def _place_on_page(
         return {}
     text_page = page.get_textpage()
     try:
-        text = _page_characters(text_page)
-        letters = _comparable_characters(text)
-        flat = "".join(letter for letter, _ in letters)
-        indexes = [index for _, index in letters]
-        filled = _in_reading_order(page, text_page, indexes, _form_boxes(page, form, width, height))
+        characters = _page_characters(text_page)
+        drawn = [(character, at) for at, character in enumerate(characters)]
+        reading = in_reading_order(text_page) if reads_from_the_right("".join(characters)) else None
         placed: dict[int, list[Box]] = {}
-        for passage in passages:
-            wanted = _letters(passage.text)
-            typed: list[Box] = []
-            near = passage.ordinal / max(1, max(each.ordinal for each in passages) + 1)
-            if filled and wanted not in flat:
-                span, typed = _with_typed(passage.text, flat, filled, near)
-            else:
-                span = _find_span(flat, wanted, near)
-            boxes = typed
-            if span is not None:
-                first, last = indexes[span[0]], indexes[span[1]]
-                boxes = _boxes(page, text_page, text, (first, last), width, height) + typed
-            if boxes:
-                placed[passage.id] = boxes
+        if reading is not None:
+            placed = _place_in(
+                page, text_page, reading.letters, reading, width, height, passages, form
+            )
+        left = [passage for passage in passages if passage.id not in placed]
+        if left:
+            placed |= _place_in(page, text_page, drawn, None, width, height, left, form)
         return placed
     finally:
         text_page.close()
+
+
+def _place_in(
+    page: pdfium.PdfPage,
+    text_page: pdfium.PdfTextPage,
+    read: Letters,
+    reading: Reading | None,
+    width: int,
+    height: int,
+    passages: Sequence[WantedPassage],
+    form: pdfium.PdfFormEnv | None,
+) -> dict[int, list[Box]]:
+    letters = _comparable_characters([letter for letter, _ in read])
+    flat = "".join(letter for letter, _ in letters)
+    places = [place for _, place in letters]
+    boxes_on_page = _form_boxes(page, form, width, height)
+    filled = _in_reading_order(page, text_page, places, boxes_on_page, reading)
+    placed: dict[int, list[Box]] = {}
+    for passage in passages:
+        wanted = _letters(passage.text)
+        typed: list[Box] = []
+        near = passage.ordinal / max(1, max(each.ordinal for each in passages) + 1)
+        if filled and wanted not in flat:
+            span, typed = _with_typed(passage.text, flat, filled, near)
+        else:
+            span = _find_span(flat, wanted, near)
+        boxes = typed
+        if span is not None:
+            cited = read[places[span[0]] : places[span[1]] + 1]
+            indexes = [at for letter, at in cited if at >= 0 and not letter.isspace()]
+            is_mirrored = reading is not None
+            boxes = _boxes(page, text_page, indexes, width, height, is_mirrored) + typed
+        if boxes:
+            placed[passage.id] = boxes
+    return placed
 
 
 def _to_device(
@@ -576,29 +619,32 @@ def _to_device(
 def _boxes(
     page: pdfium.PdfPage,
     text_page: pdfium.PdfTextPage,
-    text: Sequence[str],
-    span: tuple[int, int],
+    indexes: Iterable[int],
     width: int,
     height: int,
+    from_the_right: bool,
 ) -> list[Box]:
-    lines: list[list[float]] = []
-    for index in range(span[0], span[1] + 1):
-        if text[index].isspace():
-            continue
+    drawn: list[Sequence[float]] = []
+    for index in indexes:
         left, bottom, right, top = text_page.get_charbox(index)
         if right <= left or top <= bottom:
             continue
         x_a, y_a = _to_device(page, width, height, left, top)
         x_b, y_b = _to_device(page, width, height, right, bottom)
-        x0, x1 = sorted((x_a, x_b))
-        y0, y1 = sorted((y_a, y_b))
-        if lines and _same_line(lines[-1], x0, y0, x1, y1):
+        drawn.append((min(x_a, x_b), min(y_a, y_b), max(x_a, x_b), max(y_a, y_b)))
+    lines = _in_lines(drawn, from_the_right)
+    return _clamped(_in_lines(lines, True) if from_the_right else lines, width, height)
+
+
+def _in_lines(drawn: Iterable[Sequence[float]], from_the_right: bool) -> list[Sequence[float]]:
+    lines: list[Sequence[float]] = []
+    for x0, y0, x1, y1 in drawn:
+        if lines and _same_line(lines[-1], x0, y0, x1, y1, from_the_right):
             line = lines[-1]
-            line[0], line[1] = min(line[0], x0), min(line[1], y0)
-            line[2], line[3] = max(line[2], x1), max(line[3], y1)
+            lines[-1] = (min(line[0], x0), min(line[1], y0), max(line[2], x1), max(line[3], y1))
         else:
-            lines.append([x0, y0, x1, y1])
-    return _clamped(lines, width, height)
+            lines.append((x0, y0, x1, y1))
+    return lines
 
 
 def _clamped(lines: Iterable[Sequence[float]], width: int, height: int) -> list[Box]:
@@ -614,12 +660,15 @@ def _clamped(lines: Iterable[Sequence[float]], width: int, height: int) -> list[
     return [box for box in clamped if box.x1 > box.x0 and box.y1 > box.y0]
 
 
-def _same_line(line: Sequence[float], x0: float, y0: float, x1: float, y1: float) -> bool:
+def _same_line(
+    line: Sequence[float], x0: float, y0: float, x1: float, y1: float, from_the_right: bool
+) -> bool:
     overlap = min(line[3], y1) - max(line[1], y0)
     shorter = min(line[3] - line[1], y1 - y0)
     if shorter <= 0 or overlap < _LINE_GAP_MAX_FRACTION * shorter:
         return False
-    return x0 - line[2] <= _COLUMN_GAP_HEIGHTS * max(line[3] - line[1], y1 - y0)
+    gap = max(x0 - line[2], line[0] - x1) if from_the_right else x0 - line[2]
+    return gap <= _COLUMN_GAP_HEIGHTS * max(line[3] - line[1], y1 - y0)
 
 
 @cache
