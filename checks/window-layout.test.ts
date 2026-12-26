@@ -332,6 +332,56 @@ test("the Undo notice stays clear of the question box, its open menu, the chat r
 	}
 });
 
+test("many quick deletes: the notices stay inside the window and off the message box, the newest in sight and the oldest a scroll away, in a chat, a new chat and on Files", { skip }, async (t: TestContext) => {
+	for (const size of [
+		{ width: 1280, height: 800 },
+		{ width: 760, height: 520 },
+		{ width: 380, height: 520 },
+		{ width: 380, height: 260 },
+	]) {
+		await withWindow(
+			t,
+			"set=big&replies=3",
+			async (page) => {
+				await openHydrology(page);
+				await page.evaluate("(() => { const wait = setTimeout; window.setTimeout = (run, ms) => wait(run, ms === 7000 ? 60000 : ms); })()");
+				for (let at = 0; at < 8; at++) {
+					await page.evaluate("[...document.querySelectorAll('.class[data-chosen] .chat-item .more')].at(-1).click()");
+					await page.waitFor(q(".popup"));
+					await page.evaluate(`${byText(".popup .menu-item", "Delete")}.click()`);
+				}
+				const inPlace = async (where: string): Promise<void> => {
+					await page.wait(400);
+					const seen = await page.evaluate<{ count: number; top: number; bottom: number; box: number[] | null; undoShown: boolean; oldestShown: boolean }>(`(() => {
+						const list = ${q(".toasts")};
+						const { top, bottom } = list.getBoundingClientRect();
+						const box = ${q(".composer .box")}?.getBoundingClientRect();
+						const shown = (undo) => { undo.scrollIntoView({ block: "nearest" }); const r = undo.getBoundingClientRect(); return undo.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)); };
+						const undos = [...document.querySelectorAll(".toast-undo")];
+						const [undoShown, oldestShown] = [list.scrollTop === 0 && shown(undos[0]), shown(undos.at(-1))];
+						list.scrollTop = 0;
+						return { count: undos.length, top, bottom: bottom - 24, box: box ? [box.top, box.bottom] : null, undoShown, oldestShown };
+					})()`);
+					const said = `${where} at ${String(size.width)}x${String(size.height)}: ${JSON.stringify(seen)}`;
+					assert.equal(seen.count, 8, said);
+					assert.ok(seen.top >= 48 && seen.bottom <= size.height, `inside the window ${said}`);
+					assert.ok(seen.box === null || seen.bottom <= (seen.box[0] ?? 0) || seen.top + 8 >= (seen.box[1] ?? 0), `off the message box ${said}`);
+					assert.ok(seen.undoShown && seen.oldestShown, `the newest shows and the oldest can be scrolled to ${said}`);
+				};
+				await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
+				await inPlace("in a new chat");
+				await page.evaluate(`${q(".class[data-chosen] .chat-row")}.click()`);
+				await page.waitFor("document.querySelectorAll('.replies > li').length === 3");
+				await inPlace("in a chat");
+				await page.evaluate(`${q("[role=tab][aria-label=Files]")}.click()`);
+				await page.waitFor(q(".files-screen .scroll"));
+				await inPlace("on Files");
+			},
+			{ width: 1280, height: 800 },
+		);
+	}
+});
+
 const hintOf = (selector: string): string => `(() => {
 	const e = ${selector};
 	const s = getComputedStyle(e, "::after");
