@@ -758,13 +758,18 @@ function ownerAndHeading(root: PageRoot, target: Target): PageElement[] {
 	return [...(target.kind === "chat" ? rowOf(root, { kind: "class", name: target.className }, false) : []), ...root.querySelectorAll(".main h2")];
 }
 
-function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message: Message | undefined, cards: boolean): (() => PageElement[]) | undefined {
+function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message: Message | undefined, cards: boolean, opener: PageElement | null): (() => PageElement[]) | undefined {
+	const rowOrOpener = (target: Target): PageElement[] => [...rowOf(root, target, cards), ...(opener === null ? [] : [opener])];
 	const renamed = before.renaming?.target;
 	if (renamed !== undefined && now.renaming === undefined && message?.kind !== "remove") {
 		const target: Target = message?.kind === "renamed-class" && message.view.shown === "renamed" ? { kind: "class", name: message.view.name } : renamed;
 		return () => rowOf(root, target, cards);
 	}
 	switch (message?.kind) {
+		case "rename-start":
+			return now.renaming === before.renaming ? () => rowOrOpener(message.target) : undefined;
+		case "move-chat":
+			return () => [...root.querySelectorAll('[name="rename"]'), ...rowOrOpener({ kind: "chat", className: message.className, conversation: message.conversation })];
 		case "undo": {
 			const pressed = noticesOf(before).find((each) => each.id === (message.id ?? before.toast?.id));
 			const restored = before.pending.find((held) => held.id === pressed?.id)?.target;
@@ -800,7 +805,7 @@ function neighbours(places: PageElement[], from: PageElement | null): PageElemen
 
 function rest(place: PageElement): void {
 	const spot = place.querySelector(".class-row") ?? place;
-	if (!["button", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
+	if (!["button", "input", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
 		spot.setAttribute("tabindex", "-1");
 	}
 	spot.focus({ preventScroll: true });
@@ -930,8 +935,10 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "rename-start": {
 			const field = root.querySelector('[name="rename"]');
 			field?.focus({ preventScroll: true });
-			const name = field?.value ?? "";
-			field?.setSelectionRange?.(0, message.target.kind === "file" ? withoutEnding(name).length : name.length, "none");
+			if (now.renaming?.target === message.target) {
+				const name = field?.value ?? "";
+				field?.setSelectionRange?.(0, message.target.kind === "file" ? withoutEnding(name).length : name.length, "none");
+			}
 			return;
 		}
 		case "command": {
@@ -1278,7 +1285,7 @@ function moveByKey(root: PageRoot, dispatch: Dispatch): void {
 }
 
 const sinceFathomWrote = 0;
-const editsKept = 300;
+const typedKept = 20_000_000;
 const signInButtons = "[data-sign-in], .banner.sign-in button, .claude-foot button";
 
 export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops, start: Workspace = opening): Dispatch {
@@ -1374,7 +1381,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (cursor() === null) {
 				const owedGone = now.tab === "files" && owed?.isConnected === false;
 				const arrives = now.chosen !== undefined && owed?.isConnected !== true && (before.tab !== now.tab || message?.kind === "command" || owedGone);
-				places = afterRemoving ?? placesAfter(root, before, now, message, cards) ?? (arrives ? () => placesOn(root, now) : places);
+				places = afterRemoving ?? placesAfter(root, before, now, message, cards, cameFrom) ?? (arrives ? () => placesOn(root, now) : places);
 				if (held?.isConnected === true) {
 					held.focus({ preventScroll: true });
 				}
@@ -1636,7 +1643,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				typed.splice(Math.max(typed.lastIndexOf(value, -2), 0));
 			}
 			typed.push(value);
-			typed.splice(0, typed.length - editsKept);
+			let size = typed.reduce((sum, text) => sum + text.length, 0);
+			while (size > typedKept) {
+				size -= typed.shift()?.length ?? size;
+			}
 		}
 	}, true);
 	root.addEventListener("pointerdown", (event) => {

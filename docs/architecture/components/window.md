@@ -316,8 +316,9 @@ it needs and draws what comes back.
   behind Search, and the tooltip of that button names the key. If words were typed since then in the
   field the cursor is in, those go first, as in any app; words typed before it go after it. With no Undo
   on screen it only undoes typing: once words were typed in that field it takes back the newest typing on the
-  page, which can be in another field, and it goes back at most about 300 edits. Words that Fathom put in a box or took out of it stay so, as when
-  another class shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
+  page, which can be in another field. It stops only past 20 million characters kept for a field, about
+  6,300 typed one by one. Words that Fathom put in a box or took out of it stay so, as when another class
+  shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
   still where the delete left it, it goes to what came back. While a panel of the system has the
   keyboard, such as the file chooser, Cmd-Z goes to that panel.
   (`desktop/menu.ts`, `desktop/renderer/mount.ts`)
@@ -409,6 +410,9 @@ it needs and draws what comes back.
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
+  When Rename or Move from a menu has to wait, it goes back to the row, or to the chat's title in the top bar
+  if the menu was opened there and the class list is hidden. If another name is being typed, it goes back to that
+  name, with nothing selected anew.
   Files, Map or Review opened by a shortcut or from Search, and Files once files were chosen, do the same;
   in a review that is going on it goes to the answer box.
   It moves only when it would be lost, and no outline shows after a click.

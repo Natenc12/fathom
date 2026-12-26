@@ -2510,6 +2510,23 @@ function classesPaired(classes: [string, number][], now = opening): Workspace {
 	return run(now, { kind: "classes", view: { shown: "classes", classes: classes.map(([name, pair]) => ({ name, pair, pagesCited: 0, files: [] })) } }).workspace;
 }
 
+test("the saved rename of a class closes only that class's own name field: one open on another class, chat or file stays, and one inside the renamed class follows its new name", () => {
+	const home = classesNamed(["Biology", "Chemistry"]);
+	const saved: Message = { kind: "renamed-class", name: "Biology", view: { shown: "renamed", name: "Zoology" } };
+	const chatIn = (className: string): Target => ({ kind: "chat", className, conversation: 1 });
+	const fileIn = (className: string): Target => ({ kind: "file", className, id: "d-1", filename: "notes.pdf" });
+	for (const [target, after] of [
+		[{ kind: "class", name: "Biology" }, undefined],
+		[{ kind: "class", name: "Chemistry" }, { kind: "class", name: "Chemistry" }],
+		[chatIn("Chemistry"), chatIn("Chemistry")],
+		[fileIn("Chemistry"), fileIn("Chemistry")],
+		[chatIn("Biology"), chatIn("Zoology")],
+		[fileIn("Biology"), fileIn("Zoology")],
+	] as [Target, Target | undefined][]) {
+		assert.deepEqual(run(home, { kind: "rename-start", target }, saved).workspace.renaming?.target, after);
+	}
+});
+
 test("a class keeps the shape and colour saved with it whatever its place in the list: renamed past another class, beside one being deleted, brought back by Undo, and with the class list hidden", () => {
 	const home = classesPaired([["Biology", 3], ["Chemistry", 0], ["Geology", 7]]);
 	const marks = { Biology: "circle rgb(168, 98, 42), #e0a06a", Chemistry: "hexagon rgb(74, 111, 165), #8fb0e0", Geology: "triangle rgb(168, 98, 42), #e0a06a" };
