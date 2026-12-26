@@ -181,8 +181,8 @@ test("an empty answer cannot be sent, and a check that fails keeps the question 
 	const asking = started(onReview.workspace);
 	assert.deepEqual(run(asking, { kind: "review", message: { kind: "answer", answer: "  " } }).requests, []);
 	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
-	const broken = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: { shown: "problem", message: "The tutor could not check this answer." } } });
-	assert.equal(texts(only(withClass(view(broken.workspace), "trouble"))), "The tutor could not check this answer.");
+	const broken = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: { shown: "problem", message: "Fathom could not check this answer." } } });
+	assert.equal(texts(only(withClass(view(broken.workspace), "trouble"))), "Fathom could not check this answer.");
 	assert.equal(broken.workspace.review.session?.phase, "asking");
 });
 
@@ -303,8 +303,8 @@ test("a class with no questions yet explains Review and starts one; a failed sta
 	const screen = only(withClass(view(run(fresh, { kind: "reviewTab", className: given.hydrology }).workspace), "review-screen"));
 	assert.match(texts(only(withClass(screen, "rv-text"))), /^ReviewFathom writes questions from your pages.*Start review$/);
 	const begun = run(fresh, { kind: "reviewTab", className: given.hydrology }, { kind: "review", message: { kind: "begin", className: given.hydrology } });
-	const failed = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "problem", message: "The tutor could not write questions." } } }).workspace;
-	assert.equal(texts(only(withClass(view(failed), "trouble"))), "The tutor could not write questions.");
+	const failed = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "problem", message: "Fathom could not write questions." } } }).workspace;
+	assert.equal(texts(only(withClass(view(failed), "trouble"))), "Fathom could not write questions.");
 	button(view(failed), "Try again");
 });
 
@@ -329,7 +329,7 @@ test("Quiz me on a map topic: a topic with nothing due and nothing to write ends
 	const none = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [], total: 0, trouble: "the reply was not one QUESTION line and one ANSWER line" } } }).workspace;
 	assert.match(texts(only(withClass(view(none), "done"))), /^Nothing to review yetNothing on Infiltration is due today, and no new question could be written from its pages\./);
 
-	const failed = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "problem", message: "The tutor could not write questions." } } }).workspace;
+	const failed = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "problem", message: "Fathom could not write questions." } } }).workspace;
 	assert.deepEqual(run(failed, clicked(button(view(failed), "Try again"))).requests, [{ call: "startReview", className: given.hydrology, ticket: 2, scope: infiltration.scope }]);
 });
 
@@ -650,11 +650,11 @@ test("a question that cannot be written ends the review early with the reason, w
 	assert.match(texts(only(withClass(view(early.workspace), "done"))), /^Done for today1 remembered\..* No more questions could be written from your pages today\./);
 	assert.deepEqual(early.requests, [{ call: "reviewOverview" }]);
 
-	const quiet = run(workspace, { kind: "review", message: { kind: "more", ticket: more, view: { shown: "problem", message: "The tutor could not write the next question." } } });
+	const quiet = run(workspace, { kind: "review", message: { kind: "more", ticket: more, view: { shown: "problem", message: "Fathom could not write the next question." } } });
 	assert.equal(texts(button(view(quiet.workspace), "See how it went")), "See how it went↵");
 	const done = run(quiet.workspace, clicked(button(view(quiet.workspace), "See how it went")));
 	assert.equal(done.workspace.review.session?.phase, "done");
-	assert.match(texts(only(withClass(view(done.workspace), "done"))), / The tutor could not write the next question\./);
+	assert.match(texts(only(withClass(view(done.workspace), "done"))), / Fathom could not write the next question\./);
 });
 
 function countedDue(due: number): Message {
@@ -763,7 +763,7 @@ test("Start review in a second class while an answer in the first is being check
 test("a class where nothing can be written says so in a plain sentence, never the writer's reason", () => {
 	const begun = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology } });
 	const none = run(begun.workspace, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [], total: 0, trouble: "the reply was not one QUESTION line and one ANSWER line" } } });
-	assert.match(texts(only(withClass(view(none.workspace), "done"))), /^Nothing to review yetNo more questions could be written from your pages today\./);
+	assert.match(texts(only(withClass(view(none.workspace), "done"))), /^Done for nowNo more questions could be written from your pages today\. 2 more are due today\.Back to Ask/);
 	assert.doesNotMatch(texts(view(none.workspace)), /QUESTION line/);
 });
 
@@ -797,9 +797,17 @@ test("Go again with every page already asked about says All caught up and when t
 });
 
 test("with nothing left due, a class whose pages gave no question, a topic and an answered review keep their own words, never All caught up", () => {
-	assert.match(doneWords(nothingAsked(tomorrow, "the reply was not one QUESTION line and one ANSWER line")), /^Nothing to review yetNo more questions could be written from your pages today\./);
-	assert.match(doneWords(nothingAsked(tomorrow, null, infiltration)), /^Nothing to review yetNothing on Infiltration is due today, and no new question could be written from its pages\./);
+	assert.match(doneWords(nothingAsked(tomorrow, "the reply was not one QUESTION line and one ANSWER line")), /^Done for todayNo more questions could be written from your pages today\. Next review tomorrow, 4 questions\.Back to Ask/);
+	assert.match(doneWords(nothingAsked(tomorrow, null, infiltration)), /^Done for todayNothing on Infiltration is due today, and no new question could be written from its pages\. Next review tomorrow, 4 questions\.Back to Ask/);
 	assert.match(doneWords(run(answeredAll(), overview(tomorrow)).workspace), /^Done for today1 remembered\. Next review tomorrow, 4 questions\.Back to Ask/);
+});
+
+test("a topic or class with nothing to ask after an earlier review says done for today, for now while more is due, and nothing to review yet only when no question was ever made", () => {
+	const never: ReviewClass = { ...tomorrow, next: null, topics: [{ file: "watershed-notes.pdf", questions: 0, strength: 0 }] };
+	assert.match(doneWords(nothingAsked({ ...tomorrow, next: null }, "no question")), /^Done for todayNo more questions could be written from your pages today\. Nothing else is scheduled yet\.Back to Ask/);
+	assert.match(doneWords(nothingAsked(hydrology, null, infiltration)), /^Done for nowNothing on Infiltration is due today, and no new question could be written from its pages\. 2 more are due today\.Back to Ask/);
+	assert.match(doneWords(nothingAsked(never, "no question")), /^Nothing to review yetNo more questions could be written from your pages today\.Back to Ask/);
+	assert.match(doneWords(nothingAsked(never, null, infiltration)), /^Nothing to review yetNothing on Infiltration is due today, and no new question could be written from its pages\.Back to Ask/);
 });
 
 test("a review that found nothing to ask closes once a question in its class is due, so Review offers it; a topic's result, an answered review and one just starting stay", () => {
@@ -869,4 +877,90 @@ test("a class renamed with a Review session open keeps the session, its due line
 	const gone = run(removed.workspace, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace;
 	assert.equal(gone.review.session, undefined);
 	assert.deepEqual(gone.review.overviews, {});
+});
+
+const signedOutWords = "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.";
+const signedOutReply = { shown: "problem", message: signedOutWords, signedOut: true } as const;
+const claudeReady: Message = { kind: "status", view: { shown: "ready", claude: { state: "ready", email: null, plan: null } } };
+const signedInAgain: Message[] = [{ kind: "signIn" }, { kind: "signInEnded", end: "signed-in" }, claudeReady];
+const signInButton = (now: Workspace): Node => only(nodes(view(now), (each) => "data-sign-in" in each.attrs));
+
+function signInFirst(failed: Workspace, screen: string): Workspace {
+	assert.deepEqual(withClass(view(failed), "banner"), [], "the banner offers the sign-in a second time");
+	assert.ok(texts(only(withClass(view(failed), "review-screen"))).includes(signedOutWords));
+	assert.deepEqual(run(failed, clicked(signInButton(failed))).requests, [{ call: "signIn" }], screen);
+	assert.deepEqual(nodes(only(withClass(view(failed), "review-screen")), (each) => each.tag === "button" && texts(each).startsWith("Try again")), [], "Try again would fail again");
+	const waiting = run(failed, { kind: "signIn" }).workspace;
+	assert.deepEqual([texts(signInButton(waiting)), signInButton(waiting).attrs["disabled"], signInButton(waiting).click], ["Signing in…", "", undefined]);
+	assert.equal(texts(signInButton(run(waiting, { kind: "signInEnded", end: "cancelled" }).workspace)), "Sign in to Claude");
+	const back = run(failed, ...signedInAgain).workspace;
+	assert.match(texts(signInButton(back)), /^Try again/);
+	return back;
+}
+
+test("sign-in to Claude: a review, or a quiz, that cannot start because Claude is signed out offers Sign in to Claude, then Try again with the same topic", () => {
+	const topic: QuizTopic = { title: "Base flow", scope: { file: first.file, firstPage: 3, lastPage: 3 } };
+	for (const asked of [{}, { topic }] satisfies { topic?: QuizTopic }[]) {
+		const begun: Workspace = run(onReview.workspace, claudeReady, { kind: "review", message: { kind: "begin", className: given.hydrology, ...asked } }).workspace;
+		const failed = run(begun, { kind: "review", message: { kind: "started", ticket: begun.review.ticket, view: signedOutReply } }).workspace;
+		const back = signInFirst(failed, "a review that did not start");
+		assert.ok(button(view(back), "Close"));
+		const again = run(back, clicked(signInButton(back)));
+		assert.deepEqual(again.requests, [{ call: "startReview", className: given.hydrology, ticket: begun.review.ticket + 1, ...("topic" in asked ? { scope: topic.scope } : {}) }]);
+
+		const other = run(begun, { kind: "review", message: { kind: "started", ticket: begun.review.ticket, view: { shown: "problem", message: "The library is busy." } } }).workspace;
+		assert.deepEqual(clicked(button(view(other), "Try again")).kind, "review", "any other failure keeps Try again");
+	}
+});
+
+test("sign-in to Claude: an answer that cannot be checked because Claude is signed out keeps its words and offers Sign in to Claude in Check's place, then Try again checks it", () => {
+	const typed = run(started(onReview.workspace), claudeReady, { kind: "review", message: { kind: "typed", answer: "groundwater" } }).workspace;
+	const checking = run(typed, { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+	const back = signInFirst(run(checking, { kind: "review", message: { kind: "graded", ticket: checking.review.ticket, view: signedOutReply } }).workspace, "an answer that was not checked");
+	const form = only(withClass(view(back), "q-card"));
+	assert.equal(texts(only(nodes(form, (each) => each.tag === "textarea"))), "groundwater");
+	assert.equal(only(nodes(form, (each) => each.attrs["type"] === "submit")).attrs["data-sign-in"], "");
+	assert.ok(form.submit);
+	const again = run(back, form.submit({ answer: "groundwater" }));
+	assert.deepEqual(again.requests, [{ call: "checkReview", className: given.hydrology, question: first.id, answer: "groundwater", ticket: checking.review.ticket }]);
+	const other = run(again.workspace, { kind: "review", message: { kind: "graded", ticket: checking.review.ticket, view: { shown: "problem", message: "Claude is busy." } } }).workspace;
+	assert.ok(button(view(other), "Check"), "a later failure of another kind still offers the sign-in");
+});
+
+test("sign-in to Claude: a review that ends early because Claude is signed out offers Sign in to Claude at its end, then Try again starts another", () => {
+	const graded = afterFirstAnswer();
+	const ended = run(graded.workspace, claudeReady, { kind: "review", message: { kind: "next" } }, { kind: "review", message: { kind: "more", ticket: graded.more, view: signedOutReply } }).workspace;
+	const back = signInFirst(ended, "a review that ended early");
+	assert.ok(texts(only(withClass(view(back), "done"))).startsWith("Done for today1 remembered."));
+	assert.deepEqual(run(back, clicked(signInButton(back))).requests, [{ call: "startReview", className: given.hydrology, ticket: graded.workspace.review.ticket + 1 }]);
+
+	const stillGraded = run(graded.workspace, claudeReady, { kind: "review", message: { kind: "more", ticket: graded.more, view: signedOutReply } }).workspace;
+	assert.equal(nodes(view(stillGraded), (each) => "data-sign-in" in each.attrs).length, 0, "a result that is on screen is not covered by the sign-in");
+	assert.equal(withClass(view(stillGraded), "banner").length, 1, "the banner says it meanwhile");
+	assert.ok(signInButton(run(stillGraded, { kind: "review", message: { kind: "next" } }).workspace));
+});
+
+const banners = (now: Workspace): string[] => withClass(view(now), "banner").map(texts);
+
+test("sign-in to Claude: only the Review that failed hides the banner: it is there on another tab, in another class and on Home, and stays hidden while the answer is checked again", () => {
+	const typed = run(started(onReview.workspace), claudeReady).workspace;
+	const checked = (from: Workspace, view: ReviewResultView): Workspace => {
+		const checking = run(from, { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+		return run(checking, { kind: "review", message: { kind: "graded", ticket: checking.review.ticket, view } }).workspace;
+	};
+	const failed = checked(typed, signedOutReply);
+	assert.deepEqual(banners(failed), []);
+	for (const away of [{ kind: "tab", tab: "files" }, { kind: "tab", tab: "ask" }, { kind: "home" }, { kind: "reviewTab", className: given.cellBiology }] satisfies Message[]) {
+		const left = run(failed, away).workspace;
+		assert.ok(left.review.session, "the review is still there");
+		assert.deepEqual(banners(left), ["Fathom can’t answer yet: Claude isn’t signed in on this Mac.Sign in to Claude"], JSON.stringify(away));
+	}
+	const again = run(failed, { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
+	assert.deepEqual(banners(again), [], "the banner flashes while the answer is checked again");
+	assert.deepEqual(banners(checked(failed, signedOutReply)), []);
+	const other = checked(failed, { shown: "problem", message: "Claude is busy." });
+	assert.equal(banners(other).length, 1, "another failure offers no sign-in of its own");
+	const unfinished = run(failed, { kind: "signIn" }, { kind: "signInEnded", end: "not-finished" }).workspace;
+	assert.deepEqual(banners(unfinished), ["Fathom can’t answer yet: the sign-in to Claude didn’t finish."], "a second offer beside the one in Review");
+	assert.deepEqual(banners(run(unfinished, { kind: "home" }).workspace), ["Fathom can’t answer yet: the sign-in to Claude didn’t finish.Try again"]);
 });
