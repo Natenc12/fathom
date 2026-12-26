@@ -57,7 +57,7 @@ import type {
 } from "./contract.ts";
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
-import { holds, rank } from "./palette.ts";
+import { holds, rank, writtenWithoutSpaces } from "./palette.ts";
 import { addingLine, busy, cardOf, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, tryMoreLine, updateReview, writingAgain } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { apart, unmarked } from "./prose.ts";
@@ -187,6 +187,7 @@ export type Request =
 	| { call: "listConversations"; className: string; ticket: number }
 	| { call: "askedQuestions" }
 	| { call: "pauseInTyping"; query: string }
+	| { call: "restAfterTyping"; typed: number; heard?: string | undefined }
 	| { call: "findPages"; query: string; className?: string; without: string[]; look: number }
 	| { call: "showConversation"; className: string; conversation: number; ticket: number }
 	| ReviewRequest;
@@ -290,6 +291,7 @@ export type Message =
 	| { kind: "listed"; className: string; ticket: number; view: ConversationsView }
 	| { kind: "questionsRead"; view: QuestionsView }
 	| { kind: "typingPaused"; query: string }
+	| { kind: "typingRested"; typed: number; heard?: string | undefined }
 	| { kind: "pagesFound"; query: string; look: number; view: PagesView }
 	| { kind: "openReady"; id: number }
 	| { kind: "question"; className: string; conversation: number; reply: number }
@@ -466,6 +468,8 @@ export interface Palette {
 	pages?: { query: string; found: FoundPage[] };
 	nothing?: boolean;
 	look?: number;
+	typed?: number;
+	told?: number | undefined;
 }
 
 export interface Copied {
@@ -2584,7 +2588,8 @@ function returnOpens(now: Workspace): string | undefined {
 }
 
 function findingPages(now: Workspace, query: string): Request[] {
-	const without = everyFile(now).filter((id) => !shownFiles(now).includes(id));
+	const shown = new Set(shownFiles(now));
+	const without = everyFile(now).filter((id) => !shown.has(id));
 	return classesWithFiles(now).length === 0 ? [] : [{ call: "findPages", query, ...(now.chosen === undefined ? {} : { className: now.chosen }), without, look: now.palette?.look ?? 0 }];
 }
 
@@ -2604,12 +2609,13 @@ function lookingAgain(before: Workspace, step: Step): Step {
 		return step;
 	}
 	const sought = soughtIn(workspace, palette.query);
-	const again = { ...workspace, palette: { ...palette, sought, look: (palette.look ?? 0) + 1, picked: returnOpens(before) ?? palette.picked } };
-	return joined(step, { workspace: again, requests: sought === undefined ? [] : findingPages(again, sought) });
+	const typed = (palette.typed ?? 0) + 1;
+	const again = { ...workspace, palette: { ...palette, sought, typed, look: (palette.look ?? 0) + 1, picked: returnOpens(before) ?? palette.picked } };
+	return joined(step, { workspace: again, requests: sought === undefined ? [] : [...findingPages(again, sought), { call: "restAfterTyping", typed }] });
 }
 
 function soughtIn(now: Workspace, query: string): string | undefined {
-	return query.trim().length >= fewestLettersToFind && classesWithFiles(now).length > 0 ? query : undefined;
+	return (query.trim().length >= fewestLettersToFind || writtenWithoutSpaces.test(query)) && classesWithFiles(now).length > 0 ? query : undefined;
 }
 
 function typedInSearch(now: Workspace, query: string): Step {
@@ -2617,9 +2623,10 @@ function typedInSearch(now: Workspace, query: string): Step {
 		return { workspace: now };
 	}
 	const sought = soughtIn(now, query);
+	const typed = (now.palette.typed ?? 0) + 1;
 	return {
-		workspace: { ...now, palette: { ...withLate(now.palette), query, picked: undefined, sought, nothing: foundNothing(now) } },
-		requests: sought === undefined ? [] : [{ call: "pauseInTyping", query }],
+		workspace: { ...now, palette: { ...withLate(now.palette), query, picked: undefined, sought, typed, told: undefined, nothing: foundNothing(now) } },
+		requests: sought === undefined ? [] : [{ call: "pauseInTyping", query }, { call: "restAfterTyping", typed }],
 	};
 }
 
@@ -4566,6 +4573,19 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "typingPaused":
 			return { workspace: now, requests: now.palette?.sought === message.query && lookingInFiles(now) ? findingPages(now, message.query) : [] };
+		case "typingRested": {
+			const { palette, announcement } = now;
+			const { typed, heard } = message;
+			if (palette?.sought === undefined || palette.typed !== typed) {
+				return { workspace: now };
+			}
+			if (lookingInFiles(now)) {
+				return { workspace: now, requests: [{ call: "restAfterTyping", typed }] };
+			}
+			const told = pagesListed(now);
+			const stillSaid = announcement !== "" && announcement !== heard && told > 0 && told !== palette.told;
+			return stillSaid ? { workspace: now, requests: [{ call: "restAfterTyping", typed, heard: announcement }] } : { workspace: { ...now, palette: { ...palette, told } } };
+		}
 		case "pagesFound": {
 			const { palette } = now;
 			const { query, look, view } = message;
@@ -5346,10 +5366,9 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome
 			const label = targetLabel(now, target);
 			return { className: now.chosen, words: `${label.charAt(0).toUpperCase()}${label.slice(1)} is back.` };
 		}
-		case "pagesFound": {
-			const count = pagesListed(now);
-			const newWords = now.palette?.pages !== before.palette?.pages && message.query !== before.palette?.pages?.query;
-			return count > 0 && (newWords || count !== pagesListed(before)) ? { className: now.chosen, words: `${plural(count, "page")} ${inYourFiles}` } : undefined;
+		case "typingRested": {
+			const told = now.palette?.told ?? 0;
+			return told > 0 && told !== before.palette?.told ? { className: now.chosen, words: `${plural(told, "page")} ${inYourFiles}` } : undefined;
 		}
 		case "copied":
 			return message.ok && message.reply === -1 && now.copied !== before.copied ? { className: now.chosen, words: "Copied" } : undefined;

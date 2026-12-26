@@ -65,9 +65,18 @@ function points({ label, hint = "", within, asked }: Entry, query: string, words
 	return words.length === 1 && initials(plain(label)).includes(query) ? 1 : 0;
 }
 
+const lettersWithoutSpaces =
+	"\\u0e01-\\u0e3a\\u0e40-\\u0e4e\\u0e50-\\u0e59\\u0e80-\\u0eff\\u1000-\\u1049\\u1050-\\u109d\\u1780-\\u17d3\\u17dc-\\u17e9\\u3005-\\u3007\\u3040-\\u309f\\u30a1-\\u30fa\\u30fc-\\u30ff\\u3400-\\u9fff\\uf900-\\ufaff\\uff66-\\uff9f\\u{20000}-\\u{3ffff}";
+export const writtenWithoutSpaces = new RegExp(`[${lettersWithoutSpaces}]`, "u");
+const foundWord = new RegExp(`[${lettersWithoutSpaces}]+|(?:(?![${lettersWithoutSpaces}])[\\p{L}\\p{N}\\p{M}])+`, "gu");
+
+function wordsAsFound(text: string): string[] {
+	return plain(text.normalize("NFKC")).replace(/[\u064b-\u0652]/g, "").normalize("NFC").match(foundWord) ?? [];
+}
+
 export function holds(text: string, query: string): boolean {
-	const held = plain(text);
-	return wordsOf(plain(query)).every((word) => startsAWord(held, word));
+	const held = wordsAsFound(text);
+	return wordsAsFound(query).every((word) => held.some((each) => (writtenWithoutSpaces.test(word) ? each.includes(word) : each.startsWith(word))));
 }
 
 export function rank<T extends Entry>(items: T[], query: string): T[] {

@@ -742,6 +742,7 @@ test("search (brief): Cmd-K lists actions, classes and chats, typing narrows the
 		{ call: "askedQuestions" },
 		{ call: "findPages", query: "", className: given.hydrology, without: [], look: 0 },
 		{ call: "pauseInTyping", query: "losing" },
+		{ call: "restAfterTyping", typed: 1 },
 		{ call: "showConversation", className: given.hydrology, conversation: 3, ticket: 4 },
 	]);
 	const searched = run(loaded, { kind: "search", open: true });
@@ -852,7 +853,8 @@ test("search: pages of the files are asked for once typing pauses, from the seco
 	const open = run(listedHydrology, { kind: "search", open: true }).workspace;
 	assert.deepEqual(run(open, { kind: "typed", query: "k" }).requests, []);
 	const typed = run(open, { kind: "typed", query: "kre" });
-	assert.deepEqual(typed.requests, [{ call: "pauseInTyping", query: "kre" }]);
+	assert.deepEqual(typed.requests, [{ call: "pauseInTyping", query: "kre" }, { call: "restAfterTyping", typed: 1 }]);
+	assert.deepEqual(run(open, { kind: "typed", query: "\u9176" }).requests.map((each) => each.call), ["pauseInTyping", "restAfterTyping"], "one character can be a word in Chinese");
 	const on = run(typed.workspace, { kind: "typed", query: "krebs" }).workspace;
 	assert.deepEqual(run(on, { kind: "typingPaused", query: "kre" }).requests, [], "it waits for the last letter");
 	assert.deepEqual(run(on, { kind: "typingPaused", query: "krebs" }).requests, [{ call: "findPages", query: "krebs", className: given.hydrology, without: [], look: 0 }]);
@@ -986,16 +988,57 @@ test("search: a reply never moves the highlight to another page, so Return opens
 	assert.equal(paletteSelected(run(gone, { kind: "move", step: 1 }).workspace), 0);
 });
 
-test("search: how many pages came is said once for each pause, and taken back with the next letter", () => {
+test("search: how many pages came is said once, when typing has rested, and never over words said a moment ago", () => {
 	const file = firstFile(listedHydrology, given.hydrology);
 	const pages = [1, 2].map((page) => pageOf(file.id, page, ["", "Krebs"]));
-	const now = run(typedIn(listedHydrology, "kreb"), pagesFor("kreb", ...pages)).workspace;
-	assert.equal(now.announcement, "2 pages in your files");
-	const typed = run(now, { kind: "typed", query: "krebs" }).workspace;
-	assert.equal(typed.announcement, "");
-	assert.equal(run(typed, pagesFor("krebs", ...pages.slice(1))).workspace.announcement, "1 page in your files");
-	assert.equal(run(typed, pagesFor("krebs")).workspace.announcement, "");
-	assert.equal(run(now, { kind: "search", open: false }).workspace.announcement, "");
+	const quiet = typedIn({ ...listedHydrology, announcement: "" }, "krebs");
+	const now = run(quiet, pagesFor("krebs", ...pages)).workspace;
+	assert.equal(now.announcement, "", "not while the next letter may come");
+	const told = run(now, { kind: "typingRested", typed: 1 }).workspace;
+	assert.equal(told.announcement, "2 pages in your files");
+	assert.equal(run(told, { kind: "typingRested", typed: 1 }).workspace.announcement, told.announcement);
+	const more = run(told, { kind: "typed", query: "krebs " }).workspace;
+	assert.equal(more.announcement, "");
+	assert.equal(run(more, pagesFor("krebs ", ...pages), { kind: "typingRested", typed: 1 }).workspace.announcement, "", "a rest before the last letter");
+	assert.deepEqual(run(quiet, { kind: "typingRested", typed: 1 }).requests, [{ call: "restAfterTyping", typed: 1 }], "the pages are not in yet");
+	assert.equal(run(quiet, pagesFor("krebs"), { kind: "typingRested", typed: 1 }).workspace.announcement, "");
+	assert.equal(run(told, { kind: "search", open: false }).workspace.announcement, "");
+
+	const answered = { ...now, announcement: "Answer ready, 3 sources." };
+	const waits = run(answered, { kind: "typingRested", typed: 1 });
+	assert.equal(waits.workspace.announcement, answered.announcement);
+	assert.deepEqual(waits.requests, [{ call: "restAfterTyping", typed: 1, heard: answered.announcement }]);
+	const heard = { kind: "typingRested", typed: 1, heard: answered.announcement } as const;
+	assert.equal(run(answered, heard).workspace.announcement, "2 pages in your files");
+	assert.equal(run({ ...now, announcement: "1 of 1 file added." }, heard).workspace.announcement, "1 of 1 file added.", "newer words are heard first");
+});
+
+test("search: a page stays while a word is typed in writing without spaces, or in Arabic with vowel marks", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	const written = [["\u8d38", "\u8d38\u6613", "\u5510\u671d\u7684\u8d38\u6613\u8def\u7ebf"], ["\u0e14\u0e49", "\u0e14\u0e49\u0e27\u0e22", "\u0e01\u0e32\u0e23\u0e14\u0e49\u0e27\u0e22"], ["\u30d7\u30ed", "\u30d7\u30ed\u30c8\u30f3", "\u7d30\u80de\u306e\u30d7\u30ed\u30c8\u30f3"], ["\u0643\u0631", "\u0643\u0631\u064a\u0628", "\u0643\u0652\u0631\u0650\u064a\u0628\u0652\u0633"], ["dn", "dna", "\u590d\u5236DNA"]] as const;
+	for (const [first, next, page] of written) {
+		const now = run(typedIn(listedHydrology, first), pagesFor(first, pageOf(file.id, 1, [], page))).workspace;
+		assert.equal(pagesShown(run(now, { kind: "typed", query: next }).workspace).length, 1, page);
+		assert.equal(pagesShown(run(now, { kind: "typed", query: `${next}\u6c34` }).workspace).length, 0, page);
+	}
+});
+
+test("search: which files to leave out is worked out in one pass over them", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	let reads = 0;
+	const files = Array.from({ length: 1000 }, (_, at) => ({
+		...file,
+		get id() {
+			reads += 1;
+			return `file ${String(at)}`;
+		},
+	}));
+	assert.ok(given.library.shown === "classes");
+	const many: Workspace = { ...listedHydrology, classes: { ...given.library, classes: given.library.classes.map((each) => ({ ...each, files: each.name === given.hydrology ? files : [] })) } };
+	const typed = typedIn(many, "krebs");
+	reads = 0;
+	assert.deepEqual(run(typed, { kind: "typingPaused", query: "krebs" }).requests, [{ call: "findPages", query: "krebs", className: given.hydrology, without: [], look: 0 }]);
+	assert.ok(reads < 20 * files.length, `${String(reads)} reads`);
 });
 
 test("search: a question keeps Ask first, with the pages below", () => {

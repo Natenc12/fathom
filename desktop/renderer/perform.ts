@@ -1,5 +1,5 @@
 import type { TutorBridge } from "./contract.ts";
-import { askPaced, orUnfinished, pauseInTyping, realTimers } from "./pacing.ts";
+import { askPaced, orUnfinished, pauseInTyping, realTimers, restAfterTyping, wordsAreHeardFor } from "./pacing.ts";
 import type { Timers } from "./pacing.ts";
 import type { Message, Request } from "./workspace.ts";
 
@@ -233,6 +233,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 		case "pauseInTyping":
 			timers.after(pauseInTyping, () => {
 				reply({ kind: "typingPaused", query: request.query });
+			});
+			return;
+		case "restAfterTyping":
+			timers.after(request.heard === undefined ? restAfterTyping : wordsAreHeardFor, () => {
+				reply({ kind: "typingRested", typed: request.typed, heard: request.heard });
 			});
 			return;
 		case "findPages":

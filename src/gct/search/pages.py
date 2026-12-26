@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 MOST_PAGES = 6
 MOST_OF_ONE_FILE = 3
+FEW_PAGES = 2
 MOST_WORDS = 12
 MOST_LETTERS = 300
 CLOSE_IN_MEANING = 0.36
@@ -114,15 +115,20 @@ class PageFinder:
                 held = _holding(pages, words, _still_typed(query))
                 ordered = [(each.document_id, each.page) for each in _in_order(held, words, files)]
                 found = [_shown(connection, *place, held) for place in _best(ordered)]
-            if found or not _has_a_meaning(query):
+            if len(found) > FEW_PAGES or not _has_a_meaning(query):
                 return found
             try:
                 (asked,) = self._load_model().embed([query])
             except model.ModelError:
-                return []
+                return found
             with _snapshot(library) as connection:
                 close = self._close(connection, self._files(connection, here, without), asked)
-                return [_shown(connection, *place, held, close[place]) for place in _best(close)]
+                more = _best([*ordered, *(place for place in close if place not in ordered)])
+                return found + [
+                    _shown(connection, *place, held, close[place])
+                    for place in more
+                    if place not in ordered
+                ]
 
     def _files(
         self, connection: sqlite3.Connection, here: str | None, without: Collection[str]

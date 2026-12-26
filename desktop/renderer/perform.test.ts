@@ -232,6 +232,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	listConversations: { call: "listConversations", className: "Hydrology", ticket: 3 },
 	askedQuestions: { call: "askedQuestions" },
 	pauseInTyping: { call: "pauseInTyping", query: "krebs" },
+	restAfterTyping: { call: "restAfterTyping", typed: 2, heard: "1 of 1 file added." },
 	findPages: { call: "findPages", query: "krebs", className: "Hydrology", without: ["f2"], look: 1 },
 	showConversation: { call: "showConversation", className: "Hydrology", conversation: 4, ticket: 5 },
 	renameConversation: { call: "renameConversation", className: "Hydrology", conversation: 4, name: "Base flow" },
@@ -292,6 +293,7 @@ test("map (review): every request the window can make is answered by exactly one
 		listConversations: "listed",
 		askedQuestions: "questionsRead",
 		pauseInTyping: "typingPaused",
+		restAfterTyping: "typingRested",
 		findPages: "pagesFound",
 		showConversation: "shown",
 		renameConversation: "renamed-chat",
@@ -353,7 +355,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
 	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening", "stopListening"];
 	const neverAnswered = ["signInAgain", "leftImport", "noteWaiting", "cancelSignIn", "look", "setLook", "setFrame"];
-	const withoutBridge = ["readClock", "hold", "pauseInTyping"];
+	const withoutBridge = ["readClock", "hold", "pauseInTyping", "restAfterTyping"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {
 		const messages: Message[] = [];

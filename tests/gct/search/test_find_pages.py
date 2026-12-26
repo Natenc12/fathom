@@ -261,8 +261,8 @@ def test_finding_pages_leaves_the_library_as_it_was_and_sees_what_changes(librar
     assert [each.document_id for each in finder.find(library, "osmosis")] == [second]
 
 
-def test_the_search_model_is_loaded_only_when_no_page_holds_the_words(library: Library):
-    add(library, "Biology", "a.pdf", ["Osmosis moves water."])
+def test_the_search_model_is_loaded_only_when_few_pages_hold_the_words(library: Library):
+    add(library, "Biology", "a.pdf", ["Osmosis moves water."] * 3)
     loads: list[str] = []
 
     def load() -> meaning.Embeds:
@@ -275,6 +275,19 @@ def test_the_search_model_is_loaded_only_when_no_page_holds_the_words(library: L
     assert loads == []
     assert finder.find(library, "asdf") == []
     assert loads == ["loaded"]
+
+
+def test_pages_close_in_meaning_fill_the_places_below_the_few_that_hold_the_words(
+    library: Library,
+):
+    pages = ["Copying dna by hand.", "Helicase unwinds it.", "Strands part.", "Not close."]
+    embedder = Turned({"Copying": 0.5, "Helicase": 0.9, "Strands": 0.85, "dna": 1.0})
+    add(library, "Biology", "a.pdf", pages)
+    meaning.prepare(library, library.list_classes()[0].id, embedder)
+
+    assert words_only(library, "copying dna") == [("a.pdf", 1)]
+    found = PageFinder(lambda: Turned({"copying dna": 1.0})).find(library, "copying dna")
+    assert [each.page for each in found] == [1, 2, 3]
 
 
 def test_a_search_model_that_did_not_load_is_tried_again(library: Library):

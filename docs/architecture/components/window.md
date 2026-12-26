@@ -692,7 +692,8 @@ it needs and draws what comes back.
   what it would have done, also when that is nothing, and the picked row scrolls back into sight unless
   the mouse is held. The question opened goes to the top of the page, over the place left
   in that chat, as soon as the chat is open and on screen. (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
-- **Search finds pages in the files, and opens the file there.** From the second letter on, once typing
+- **Search finds pages in the files, and opens the file there.** From the second letter on, or the first in
+  writing without spaces between words, once typing
   pauses for 150 ms, Search asks for the pages of every class that fit the words. At most six come in
   below all the other rows, under "In your files", so no row that is there moves and Enter does what it did. Each
   shows the page's title and a line of its own words with the found ones in bold, then its file and page, and its
@@ -700,7 +701,8 @@ it needs and draws what comes back.
   the typed words. Files whose delete waits for its Undo, or whose class's does, are named in the request, so
   their places go to other files. When files come or go while Search is open, it looks again. A reply never moves
   the highlight: the row Enter opens stays highlighted, and when it is gone no row is until the student moves.
-  A screen reader hears once for each pause how many pages came, and a page's name ends with its line. Choosing one opens the
+  A screen reader hears how many pages came, once,
+  a second after the last key and never over words said in the last four seconds, and a page's name ends with its line. Choosing one opens the
   Files tab of its class on that page; closing it puts the cursor on the file. Without any row, Search
   says that it looks through the files, and says that nothing matches only once that is done.
   How pages are chosen is on the [search](search.md) page. (`pageItems` in `desktop/renderer/workspace.ts`)
