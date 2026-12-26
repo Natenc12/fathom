@@ -12,6 +12,8 @@ interface PageEvent {
 	readonly shiftKey?: boolean;
 	readonly metaKey?: boolean;
 	readonly ctrlKey?: boolean;
+	readonly altKey?: boolean;
+	readonly repeat?: boolean;
 	readonly isComposing?: boolean;
 	readonly clientX?: number;
 	readonly clientY?: number;
@@ -66,7 +68,7 @@ interface PageElement {
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "submit" | "keydown" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "focusin" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "focusin" | "focusout" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
 		capture?: boolean,
 	) => void;
@@ -128,11 +130,15 @@ function later(clock: Clock, ms: number, run: () => void): void {
 const svgTags = new Set(["svg", "g", "path", "circle", "rect", "line"]);
 const svgSpace = "http://www.w3.org/2000/svg";
 
+const pageTurns = new Set(["stepPage", "goToPage", "open-file"]);
 const reviewStarts = new Set(["begin", "next", "end"]);
 
 function clearedBy(message: Message): string | undefined {
 	if (message.kind === "review") {
 		return reviewStarts.has(message.message.kind) ? "answer" : undefined;
+	}
+	if (pageTurns.has(message.kind)) {
+		return "page";
 	}
 	return message.kind === "send" ? "question" : undefined;
 }
@@ -276,6 +282,13 @@ function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispat
 	if (key.whenEmpty === true && typed !== "") {
 		return;
 	}
+	if (key.outsideFields === true && (event.shiftKey === true || event.metaKey === true || event.ctrlKey === true || event.altKey === true || inside(event.target as PageElement | null, "input, textarea"))) {
+		return;
+	}
+	if (key.ignoresHeld === true && event.repeat === true) {
+		event.preventDefault();
+		return;
+	}
 	if (key.fill !== undefined) {
 		event.preventDefault();
 		made.value = key.fill;
@@ -293,6 +306,15 @@ function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispat
 		event.preventDefault();
 		dispatch(key.message);
 	}
+}
+
+function pageNumber(target: unknown): PageElement | null {
+	return (target as Partial<PageElement> | null)?.closest?.('[name="page"]') ?? null;
+}
+
+function selectPageNumber(target: unknown): void {
+	const field = pageNumber(target);
+	field?.setSelectionRange?.(0, field.value?.length ?? 0, "none");
 }
 
 const drawnAs = new WeakMap<object, Node | string>();
@@ -639,7 +661,11 @@ function patch(made: PageElement, next: Node, at: Patching, form: Around): void 
 		const name = next.attrs["name"];
 		if (name !== undefined && name === at.cleared) {
 			made.value = fieldValue(next) ?? "";
-			at.grown.push(made);
+			if (next.tag === "textarea") {
+				at.grown.push(made);
+			} else {
+				made.setSelectionRange?.(0, made.value.length, "none");
+			}
 		}
 		if (next.tag === "textarea") {
 			return;
@@ -1125,6 +1151,15 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	});
 	pressOnce(root);
+	root.addEventListener("click", (event) => {
+		selectPageNumber(event.target);
+	});
+	root.addEventListener("focusout", (event) => {
+		const field = pageNumber(event.target);
+		if (field !== null) {
+			field.value = field.getAttribute("value") ?? "";
+		}
+	});
 	root.addEventListener("pointerover", (event) => {
 		placePreview(event.target);
 	});

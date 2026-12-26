@@ -67,6 +67,14 @@ it needs and draws what comes back.
   the source again when it is next opened, so the new picture shows once it is drawn. If that asking
   meets trouble, the slide on screen stays. Once its deck is finished no slide is marked, so one that
   could not be drawn again is not asked for any more.
+- **A file can be read by page number.** The file and source readers share one page box, "Page 60 of
+  80": a number past either end opens the nearest page, and anything else gives way to the page on
+  show. While the cursor is in the panel and not in a text field, the left and right arrows and Page
+  Up and Page Down turn pages, and Home and End go to the ends. One page is fetched at a time: a
+  held key waits for each page to show, and quick presses go straight to the page they add up to.
+  A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
+  the picture above the text. The helper sends the picture along only when it is already drawn, so
+  the text never waits for a drawing.
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked

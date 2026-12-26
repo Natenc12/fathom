@@ -897,9 +897,11 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 
 		await page.click(cover(1));
 		await page.waitFor(panelOpened);
+		await page.waitFor(q(".source-panel [aria-label='Previous page']:enabled"));
 		await page.evaluate("tutor.readPage = () => new Promise(() => undefined)");
-		await page.click(q(".source-panel [aria-label='Next page']"));
-		assert.equal(await page.evaluate(panelOpened), false, "while the next page loads, Close does not take the cursor, so a second Return on Next page cannot close the file");
+		await page.click(q(".source-panel [aria-label='Previous page']"));
+		await page.waitFor(q(".source-panel [aria-label='Previous page']:disabled"));
+		assert.equal(await page.evaluate(panelOpened), false, "while the next page loads, Close does not take the cursor, so a second Return on the page button cannot close the file");
 	});
 	await withWindow(t, "set=small", async (page) => {
 		await openMapTopic(page);
