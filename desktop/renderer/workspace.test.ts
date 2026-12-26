@@ -1239,6 +1239,51 @@ test("failed ask: the card says that Ask again searches all files once none of t
 	assert.deepEqual(note(run(failedWith(notesId), { kind: "classes", view: emptied }).workspace), [], "with no files at all there is nothing to search");
 });
 
+const weekOneName = (): Message => ({ kind: "renamed-file", className: given.hydrology, id: notesId, view: { shown: "renamed", name: "week 1.pdf" } });
+
+test("failed ask: a picked file stays picked when its new name comes while the question is being answered, also for the next start and under a refusal", () => {
+	const picked = run(inHydrology, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	for (const mode of ["answer", "example", "guide"] as const) {
+		const asked = ask(run(picked, { kind: "mode", mode }).workspace, "What is base flow?");
+		const renamed = run(asked.workspace, weekOneName()).workspace;
+		assert.deepEqual(unanswered(renamed)?.files, ["week 1.pdf"], `${mode}: what is kept for the next start has the new name`);
+		const failed: Workspace = run(renamed, mode === "guide" ? { kind: "guided", view: { shown: "problem", message: "Claude is busy." } } : askFailed).workspace;
+		assert.deepEqual(withClass(view(failed), "note").map(texts), [], mode);
+		assert.deepEqual(run(failed, clicked(only(askAgainButtons(failed)))).requests, asked.requests, mode);
+	}
+
+	const refused = run(ask(picked, "Who?").workspace, weekOneName(), { kind: "asked", view: given.answered({ ...given.refusal, askedAt: "2026-12-20T10:00:00+00:00" }) }).workspace;
+	const added = withNewFile(refused);
+	assert.deepEqual(run(added, clicked(againUnder(added))).requests.flatMap((each) => (each.call === "ask" ? [each.files] : [])), [[notesId, "d-field"]]);
+});
+
+test("failed ask: a picked file renamed after the question failed stays picked, also when its chat went to another class and back", () => {
+	const asked = ask(run(inConversation1(), { kind: "aim", className: given.hydrology, id: notesId }).workspace, "And in winter?");
+	const failed = run(asked.workspace, askFailed).workspace;
+	const asksFor = (now: Workspace): unknown => run(now, clicked(only(askAgainButtons(now)))).requests.flatMap((each) => (each.call === "ask" ? [each.files] : []));
+	assert.deepEqual(asksFor(run(failed, weekOneName()).workspace), [[notesId]]);
+
+	const open = (now: { workspace: Workspace; requests: Request[] }, className: string, conversation: number): Workspace =>
+		run(now.workspace, { kind: "shown", className, ticket: lastTicket(now.requests.filter((each) => each.call === "showConversation")), view: { shown: "conversation", className, conversation, replies: [given.grounded] } }).workspace;
+	const there = open(run(failed, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } }), given.cellBiology, 7);
+	assert.deepEqual(withClass(view(there), "note").map(texts), ["The file you picked is no longer in this class. Ask again searches all its files."]);
+	assert.deepEqual(asksFor(there), [undefined]);
+	const back = open(run(there, weekOneName(), { kind: "moved", from: given.cellBiology, number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } }), given.hydrology, 1);
+	assert.deepEqual(asksFor(back), [[notesId]]);
+});
+
+test("failed ask: of two files with one name only the picked one is asked about again, and one deleted while the question was being answered is told", () => {
+	assert.ok(given.library.shown === "classes");
+	const { classes } = given.library;
+	const withFiles = (change: (files: ShownFile[]) => ShownFile[]): Message => ({ kind: "classes", view: { shown: "classes", classes: classes.map((each) => (each.name === given.hydrology ? { ...each, files: change(each.files) } : each)) } });
+	const asking = run(ask(run(inHydrology, withFiles((files) => [...files, { ...notesNow, id: "d-twin" }]), { kind: "aim", className: given.hydrology, id: notesId }).workspace, "What is base flow?").workspace);
+	const failed = run(asking.workspace, askFailed).workspace;
+	assert.deepEqual(run(failed, clicked(only(askAgainButtons(failed)))).requests.flatMap((each) => (each.call === "ask" ? [each.files] : [])), [[notesId]]);
+
+	const gone = run(asking.workspace, withFiles((files) => files.filter((file) => file.id !== notesId)), askFailed).workspace;
+	assert.deepEqual(withClass(view(gone), "note").map(texts), ["The file you picked is no longer in this class. Ask again searches all its files."]);
+});
+
 test("failed ask: a practice problem and a question with the same words do not take each other's failure away", () => {
 	const words = given.solvedExample.question;
 	const practice: Message = { kind: "practice", reply: 0 };
