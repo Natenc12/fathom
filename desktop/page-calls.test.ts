@@ -152,7 +152,7 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage"
 	stopListening: { arguments: [], reaches: "voice.stop" },
 };
 
-test("the table below covers every channel the page can call", () => {
+test("every channel the page can call is in the table", () => {
 	assert.deepEqual(Object.keys(every).map((name) => channels[name as keyof typeof every]).sort(), Object.keys(calls).sort());
 });
 
@@ -187,17 +187,17 @@ function isReport(value: unknown): value is (step: AskStage | ImportProgress) =>
 	return typeof value === "function";
 }
 
-const reports: [name: "ask" | "guide" | "importFiles", sent: unknown[], step: AskStage | ImportProgress][] = [
-	["ask", ["Hydrology", "What is base flow?", null], { stage: "searching" }],
-	["guide", ["Hydrology", "What is base flow?", "next", []], { stage: "searching" }],
-	["importFiles", ["Hydrology", ["/a.pdf"], 7], { batch: 7, step: "read", file: "/a.pdf", unit: "page", number: 1, of: 2 }],
+const reports: [name: "ask" | "guide" | "importFiles", sent: unknown[], on: string, step: AskStage | ImportProgress][] = [
+	["ask", ["Hydrology", "What is base flow?", null], channels.askStage, { stage: "searching" }],
+	["guide", ["Hydrology", "What is base flow?", "next", []], channels.askStage, { stage: "searching" }],
+	["importFiles", ["Hydrology", ["/a.pdf"], 7], channels.importProgress, { batch: 7, step: "read", file: "/a.pdf", unit: "page", number: 1, of: 2 }],
 ];
 
-for (const [name, sent, step] of reports) {
+for (const [name, sent, on, step] of reports) {
 	test(`how far ${name} is goes to the window that asked, and nowhere once that window is closed`, async () => {
 		const got: unknown[] = [];
 		let closed = false;
-		const window: PageEvent = { ...page, sender: { isDestroyed: () => closed, send: (_channel, progress) => got.push(progress) } };
+		const window: PageEvent = { ...page, sender: { isDestroyed: () => closed, send: (channel, progress) => got.push([channel, progress]) } };
 		const call = calls[channels[name]];
 		assert.ok(call);
 		reached.length = 0;
@@ -205,9 +205,9 @@ for (const [name, sent, step] of reports) {
 		const report = reached[0]?.find(isReport);
 		assert.ok(report);
 		report(step);
-		assert.deepEqual(got, [step]);
+		assert.deepEqual(got, [[on, step]]);
 		closed = true;
 		report(step);
-		assert.deepEqual(got, [step]);
+		assert.deepEqual(got, [[on, step]]);
 	});
 }
