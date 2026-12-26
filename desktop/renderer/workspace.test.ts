@@ -4235,6 +4235,11 @@ test("not answered: a refusal moved to another class can be asked again there, a
 	assert.match(texts(only(withClass(view(partlyHome), "partly-box"))), /^Not covered by the files it searched.*Ask again$/);
 	const copied = run(partlyHome, { kind: "copy", reply: 1 }).requests.map((each) => (each.call === "copy" ? each.text : ""));
 	assert.match(copied.join(), /Not covered by the files it searched:/);
+	const further: Message = { kind: "moved", from: given.cellBiology, number: 2, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 1 } };
+	const backOnce: Message = { kind: "moved", from: "Medieval Trade", number: 1, undoing: true, view: { shown: "moved", className: given.cellBiology, conversation: 2 } };
+	const twice = run(shownAs(run(there, further), "Medieval Trade", 1, [lateRefusal]), backOnce);
+	const backTwice = shownAs(run(shownAs(twice, given.cellBiology, 2, [lateRefusal]), back), given.hydrology, 4, [lateRefusal]);
+	assert.match(texts(refusedCard(backTwice)), /Your files for this class do not cover this/, "two moves and two Undos with nothing asked between leave its words as they were");
 	const again = shownAs(run(home, { kind: "moved", from: given.hydrology, number: 4, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 2 } }), given.cellBiology, 2, [lateRefusal, later]);
 	const homeAgain = shownAs(run(again, back), given.hydrology, 4, [lateRefusal, later]);
 	assert.match(texts(refusedCard(homeAgain, 1)), /in the files Fathom searched/, "also after another move and Undo with nothing asked between");

@@ -1864,7 +1864,7 @@ function noteMoved(now: Workspace, from: string, number: number, to: string, und
 	}
 	const { [toSecond(first)]: before, ...others } = now.movedChats;
 	const until = toSecond(last);
-	return undoing && before?.home === to && until <= before.until ? others : { ...others, [toSecond(first)]: { home: before === undefined ? from : undefined, until } };
+	return undoing && before?.home === to && until <= before.until ? others : { ...others, [toSecond(first)]: { home: before === undefined ? from : until <= before.until ? before.home : undefined, until } };
 }
 
 function mayBeElsewhere(now: Workspace, className: string, { reply, mode }: Said): boolean {

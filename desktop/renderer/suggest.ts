@@ -21,7 +21,7 @@ function asTopic(text: string): string {
 }
 
 const number = String.raw`\d+(?:\.\d+)*`;
-const range = String.raw`${number}(?:(?:,?\s*(?:to|and|&)|\s*[-\u2013\u2014,])\s*${number}(?![\p{L}\d]))*`;
+const range = String.raw`${number}(?:(?:,?\s*(?:to|through|thru|and|or|&|\+)|\s*[-\u2013\u2014,])\s*${number}(?![\p{L}\d]))*`;
 const partOfAWhole = "chapters?|chaps?|chs?|sections?|secs?|units?|modules?|topics?|volumes?|vols?|pages?|pp?|weeks?|wks?|lectures?|lecs?|sessions?|class(?:es)?|parts?";
 const hyphenKept = new RegExp(String.raw`(?<=(?<!\p{L})(?:${partOfAWhole})\.?[\s_-]*)${number}(?:[\s_]*-[\s_]*${number})+(?!-?\d|\p{L})|(?<=\p{L}[-_ ]?)(?:\d{1,3}-\d{1,3}|(?:1\d|20)\d\d-(?:\d\d){1,2})(?![-\d])|[-_]+`, "giu");
 
