@@ -55,4 +55,7 @@ whether the right passage was found, and whether the answer was grounded.
   `tests/gct/eval/test_questions.py`, `tests/gct/eval/test_worked_examples.py`,
   `tests/gct/eval/test_guided.py`, `tests/gct/eval/test_review_eval.py`,
   `tests/gct/eval/test_replay_examples.py`, `tests/gct/eval/test_replay_practice_exam.py`,
-  `tests/gct/eval/test_source_coverage.py`, `tests/gct/eval/test_record_replies.py`.
+  `tests/gct/eval/test_source_coverage.py`, `tests/gct/eval/test_record_replies.py`,
+  `tests/gct/eval/test_synthetic_suite.py` (pins the practice exam's scores),
+  `tests/gct/eval/test_synthetic_course.py`, `tests/gct/eval/test_search_questions.py`,
+  `tests/gct/eval/test_long_pages.py`.

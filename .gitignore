@@ -31,7 +31,7 @@ build/
 data/dogfood/**
 !data/dogfood/**/
 !data/dogfood/**/manifest.md
-# Staged uploads (ADR 0010, `gct.staging`) — bytes a student sent; never committed.
+# Staged uploads from the old web app (ADR 0010), now removed; never committed.
 data/staging/
 
 # --- Scratch folder at the checkout root: practice libraries, the downloaded search model and the desktop window's own data ---

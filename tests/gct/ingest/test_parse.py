@@ -882,12 +882,11 @@ class TestSlideNotes:
 
 
 class TestNulSanitization:
-    """NUL (0x00) never leaves `parse_file` - the write path's one Postgres-fatal character.
+    """NUL (0x00) never leaves `parse_file` - the one character the old Postgres store refused.
 
     The real carrier is OCR junk on `Livingston Cosmogony.pdf` p.11 (dogfood corpus): one NUL
-    that survived parse and chunking, was embedded (money spent), and then killed `index_file`'s
-    insert with `psycopg.DataError: PostgreSQL text fields cannot contain NUL` - all-or-nothing
-    rollback, file unindexable. These tests pin the fix at its chokepoint.
+    that survived parse and chunking, was embedded (money spent), and then made Postgres refuse the
+    whole file. These tests pin the fix at its chokepoint.
 
     The carrier cannot be synthesized honestly: reportlab substitutes NUL before it reaches the
     PDF bytes (it round-trips as a glyph-box, verified), and PPTX bodies are XML 1.0, which
