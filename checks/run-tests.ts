@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import path from "node:path";
+import { partCalled } from "./parts.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -53,11 +54,17 @@ function startRun(): string {
 	return folder;
 }
 
+const [option, name = "", ...others] = process.argv.slice(2);
+
+const part = option === "--part" ? partCalled(name, repositoryRoot) : undefined;
+
+const asked = part === undefined ? process.argv.slice(2) : [...others, ...part.files];
+
 const runFolder = startRun();
 
-const tests = spawn(process.execPath, ["--test", ...process.argv.slice(2)], {
+const tests = spawn(process.execPath, ["--test", ...asked], {
 	stdio: "inherit",
-	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder },
+	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder, FATHOM_WINDOW_SHARE: part?.share ?? "1/1" },
 });
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
