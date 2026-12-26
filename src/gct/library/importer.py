@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import math
 import os
 from collections.abc import Callable, Iterator
@@ -171,12 +172,20 @@ def _import(
         )
     if kind is None:
         raise _Refusal(RefusalReason.UNSUPPORTED, _not_a_pdf_or_pptx(name))
+    try:
+        in_class = {each.sha256: each for each in library.list_documents(class_id)}
+    except UnknownClassError as exc:
+        raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
+    except LibraryError as exc:
+        raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
     original = _read(path)
+    already = in_class.get(hashlib.sha256(original).hexdigest())
+    if already is not None:
+        return Imported(already, already_in_class=True)
     with _working_copy(name), _installed(name):
         count, units = _parse(FileSnapshot(name, original), kind, read)
     try:
-        free = _free_name(library, class_id, name)
-        saved = library.save_document(class_id, free, original, count, units)
+        saved = library.save_document(class_id, name, original, count, units)
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
     except DocumentContentError as exc:
@@ -196,15 +205,6 @@ def _import(
             _drop(library, class_id, imported)
             raise
     return imported
-
-
-def _free_name(library: Library, class_id: str, name: str) -> str:
-    taken = {each.filename.lower() for each in library.list_documents(class_id)}
-    path, free, number = Path(name), name, 2
-    while free.lower() in taken:
-        free = f"{path.stem} ({number}){path.suffix}"
-        number += 1
-    return free
 
 
 def _drop(library: Library, class_id: str, imported: Imported) -> None:

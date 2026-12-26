@@ -551,6 +551,58 @@ def test_quitting_still_saves_an_answer_that_ends_in_time(
         assert len(library.list_conversations(hydrology.id)) == 2
 
 
+def test_a_file_deleted_while_it_is_added_again_stays_deleted_when_the_app_quits(
+    course: Course, serve: Callable[..., Served], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = Held()
+    real = importer._read
+
+    def read(*given) -> bytes:
+        held.wait()
+        return real(*given)
+
+    monkeypatch.setattr(importer, "_read", read)
+    served.send("import", **HYDROLOGY, files=[str(tmp_path / "notes.pdf")])
+    assert held.started.wait(WAIT)
+    served.send("delete-file", **HYDROLOGY, file=course.file_id)
+    served.send("quit")
+    assert (served.next()["id"], held.release.is_set()) == ("delete-file", False)
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        assert library.list_documents(hydrology.id) == []
+
+
+def test_a_file_renamed_while_another_is_added_never_shares_its_name(
+    course: Course, serve: Callable[..., Served], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = Held()
+    save = Library.save_document
+
+    def save_document(*given):
+        held.wait()
+        return save(*given)
+
+    monkeypatch.setattr(Library, "save_document", save_document)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks)])
+    assert held.started.wait(WAIT)
+    served.send("rename-file", **HYDROLOGY, file=course.file_id, name="Rocks.pdf")
+    served.send("quit")
+    assert served.next()["ok"] is True
+    held.release.set()
+
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [("import", True)]
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        names = [each.filename for each in library.list_documents(hydrology.id)]
+        assert sorted(names) == ["Rocks.pdf", "rocks (2).pdf"]
+
+
 def test_a_change_that_needs_the_one_still_running_as_the_app_quits_is_done_after_it(
     course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
 ):

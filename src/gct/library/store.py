@@ -14,7 +14,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager, suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import cache
@@ -939,6 +939,17 @@ class Library:
             raise UnknownDocumentError("That document is not in this class; refresh the list.")
         return Document(*row)
 
+    def _free_filename(self, class_id: str, filename: str) -> str:
+        names = self._connection.execute(
+            "SELECT filename FROM documents WHERE class_id = ?", (class_id,)
+        )
+        taken = {name.lower() for (name,) in names}
+        path, free, number = Path(filename), filename, 2
+        while free.lower() in taken:
+            free = f"{path.stem} ({number}){path.suffix}"
+            number += 1
+        return free
+
     def save_document(
         self,
         class_id: str,
@@ -995,10 +1006,11 @@ class Library:
             ).fetchone()
             if existing is not None:
                 return SavedDocument(self._document(class_id, existing[0]), already_in_class=True)
+            saved = replace(saved, filename=self._free_filename(class_id, filename))
             self._connection.execute(
                 "INSERT INTO documents (id, class_id, filename, sha256, page_count, original) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (saved.id, class_id, filename, sha256, page_count, original),
+                (saved.id, class_id, saved.filename, sha256, page_count, original),
             )
             self._connection.execute(
                 "INSERT INTO document_added (document_id, added_at) VALUES (?, ?)",
