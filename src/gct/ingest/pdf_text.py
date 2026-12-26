@@ -112,7 +112,9 @@ def may_hold_one(text: str) -> bool:
     return _MAY_HOLD_ONE.search(text) is not None
 
 
-def with_raised_numbers(original: bytes, pages: Mapping[int, str]) -> dict[int, str]:
+def with_raised_numbers(
+    original: bytes, pages: Mapping[int, str], typed: Mapping[int, Collection[int]] | None = None
+) -> dict[int, str]:
     import pypdfium2 as pdfium
 
     rewritten = {}
@@ -123,7 +125,7 @@ def with_raised_numbers(original: bytes, pages: Mapping[int, str]) -> dict[int, 
             try:
                 page = document[number - 1]
                 try:
-                    rewritten[number] = _rewritten(text, page)
+                    rewritten[number] = _beside_typed(text, (typed or {}).get(number, ()), page)
                 finally:
                     page.close()
             except Exception:
@@ -131,6 +133,13 @@ def with_raised_numbers(original: bytes, pages: Mapping[int, str]) -> dict[int, 
     finally:
         document.close()
     return rewritten
+
+
+def _beside_typed(text: str, typed: Collection[int], page: pdfium.PdfPage) -> str:
+    lines = text.split("\n")
+    printed = [line for at, line in enumerate(lines) if at not in typed]
+    marked = iter(_rewritten("\n".join(printed), page).split("\n"))
+    return "\n".join(line if at in typed else next(marked) for at, line in enumerate(lines))
 
 
 def _rewritten(text: str, page: pdfium.PdfPage) -> str:

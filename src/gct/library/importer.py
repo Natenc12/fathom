@@ -3,6 +3,9 @@ from __future__ import annotations
 import errno
 import math
 import os
+import re
+import unicodedata
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -11,7 +14,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
-from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
+from gct.ingest.parse import (
+    FileSnapshot,
+    FormUnit,
+    ParsedUnit,
+    ParseError,
+    Read,
+    is_slide_deck,
+)
 from gct.library import pictures
 from gct.library.store import (
     Document,
@@ -29,6 +39,14 @@ MAX_PDF_PAGES = 2_000
 MAX_SLIDES = 500
 DRAWING_SHARE = 0.5
 UNSEARCHABLE_SHARE = 1 / 4
+MOST_PAGES_NAMED = 5
+NEARLY_EVERY_PAGE = 4 / 5
+FEWEST_REPEATS = 3
+LONGEST_REPEATED = 60
+
+_PAGE_NUMBER = re.compile(r"\W*(?:page|pg|p)?\W*(\d{1,6}|[ivxlc]+)\W*(?:(?:of\W*)?\d+)?\W*")
+_MARKED = re.compile("[\u00b2\u00b3\u00b9\u2070-\u208e]")
+_SCANNER_NAME = re.compile(r"scanned (with|by|using)( \S+){1,4}", re.IGNORECASE)
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
 
@@ -54,23 +72,60 @@ class RefusalReason(Enum):
 class Imported:
     document: Document
     already_in_class: bool
+    unreadable: tuple[int, ...] = ()
+    cut_short: tuple[int, ...] = ()
     unsearchable: int = 0
+    reads_differently_now: bool = False
 
     @property
     def message(self) -> str:
         name = self.document.filename
         if self.already_in_class:
-            return f"{name} is already in this class, so nothing was added."
+            already = f"{name} is already in this class, so nothing was added."
+            if not self.reads_differently_now:
+                return already
+            return (
+                f"{already} Fathom reads this file differently now. To use the new reading, delete "
+                "it and add it again: its Review questions go with it, and some old answers may no "
+                "longer open their source."
+            )
         kind = _KINDS[Path(name).suffix.lower()]
         imported = f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
+        if self.unreadable:
+            imported = f"{imported} {_could_not_be_read(self.unreadable, kind.unit)}"
+        if self.cut_short:
+            imported = f"{imported} {_read_only_in_part(self.cut_short, kind.unit)}"
         if not self.unsearchable:
             return imported
+        cannot = "also cannot" if self.unreadable or self.cut_short else "cannot"
         return (
-            f"{imported} Answers cannot use {self.unsearchable:,} of its {kind.unit}s: scans and "
+            f"{imported} Answers {cannot} use {self.unsearchable:,} of its {kind.unit}s: scans and "
             f"pictures have no text Fathom can search. To use every {kind.unit}, run text "
             "recognition (OCR) on the file, or find a version with text you can select, and "
             "add that one."
         )
+
+
+def _named(pages: tuple[int, ...], unit: str) -> str:
+    numbers = [f"{page:,}" for page in pages]
+    if len(pages) == 1:
+        return f"{unit.capitalize()} {numbers[0]}"
+    if len(pages) > MOST_PAGES_NAMED:
+        return _units(len(pages), unit)
+    return f"{unit.capitalize()}s {', '.join(numbers[:-1])} and {numbers[-1]}"
+
+
+def _could_not_be_read(pages: tuple[int, ...], unit: str) -> str:
+    whose = "its" if len(pages) == 1 else "their"
+    return f"{_named(pages, unit)} could not be read, so {whose} words are not searchable."
+
+
+def _read_only_in_part(pages: tuple[int, ...], unit: str) -> str:
+    whose = "its" if len(pages) == 1 else "their"
+    return (
+        f"{_named(pages, unit)} could be read only in part, so some of {whose} words are not "
+        "searchable."
+    )
 
 
 @dataclass(frozen=True)
@@ -190,9 +245,12 @@ def _import(
     with _working_copy(name), _installed(name):
         snapshot = FileSnapshot(name, original)
         count, units = _parse(snapshot, kind, read, stop)
+    texts = [unit for unit in units if not unit.unreadable]
+    with_text = {unit.page_or_slide for unit in texts}
+    broken = [unit.page_or_slide for unit in units if unit.unreadable]
     try:
         free = _free_name(library, class_id, name)
-        saved = library.save_document(class_id, free, original, count, units)
+        saved = library.save_document(class_id, free, original, count, texts)
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
     except DocumentContentError as exc:
@@ -203,7 +261,12 @@ def _import(
         ) from exc
     except LibraryError as exc:
         raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
-    imported = Imported(saved.document, saved.already_in_class)
+    imported = Imported(
+        saved.document,
+        saved.already_in_class,
+        unreadable=tuple(page for page in broken if page not in with_text),
+        cut_short=tuple(page for page in broken if page in with_text),
+    )
     if not saved.already_in_class:
         try:
             imported = replace(imported, unsearchable=_unsearchable(snapshot, count, units, stop))
@@ -211,7 +274,45 @@ def _import(
         except BaseException:
             _drop(library, class_id, imported)
             raise
+    elif _is_outdated(library, saved.document, count, texts):
+        would_be_added = not _is_refused_as_a_scan(snapshot, count, units, stop)
+        imported = replace(imported, reads_differently_now=would_be_added)
     return imported
+
+
+def _is_refused_as_a_scan(
+    snapshot: FileSnapshot,
+    count: int,
+    units: list[ParsedUnit],
+    stop: Callable[[], None] | None,
+) -> bool:
+    try:
+        _unsearchable(snapshot, count, units, stop)
+    except _Refusal:
+        return True
+    return False
+
+
+def _is_outdated(library: Library, document: Document, count: int, units: list[ParsedUnit]) -> bool:
+    now = {unit.page_or_slide: unit.text for unit in units}
+    try:
+        kept = library.document_pages(document.class_id, document.id)
+    except LibraryError:
+        return False
+    return document.page_count != count or any(
+        _reads_differently(page.text, now.get(page.page_or_slide, "")) for page in kept
+    )
+
+
+def _reads_differently(kept: str, now: str) -> bool:
+    if kept.split() == now.split():
+        return False
+    only_lost_marks = _unmarked(kept) == _unmarked(now) and not _MARKED.search(now)
+    return not only_lost_marks
+
+
+def _unmarked(text: str) -> list[str]:
+    return unicodedata.normalize("NFKC", text).replace("\u2212", "-").split()
 
 
 def _free_name(library: Library, class_id: str, name: str) -> str:
@@ -253,20 +354,95 @@ def _draw_pictures(
             return
 
 
+def _roman(number: int) -> str:
+    written = ""
+    for value, letters in ((100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x")):
+        written += letters * (number // value)
+        number %= value
+    return written + ("", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix")[number]
+
+
+def _printed(unit: ParsedUnit) -> str:
+    return unit.printed if isinstance(unit, FormUnit) else unit.text
+
+
+_ROMAN = {_roman(number): number for number in range(1, 200)}
+
+
+def _page_number(line: str) -> int | None:
+    found = _PAGE_NUMBER.fullmatch(line.casefold())
+    if found is None:
+        return None
+    return int(found[1]) if found[1].isdecimal() else _ROMAN.get(found[1])
+
+
+def _pages_with_only_printed_lines(
+    filename: str, units: list[ParsedUnit]
+) -> tuple[set[int], set[int]]:
+    if is_slide_deck(filename):
+        return set(), set()
+    lines = {
+        unit.page_or_slide: {" ".join(line.split()) for line in _printed(unit).splitlines()} - {""}
+        for unit in units
+    }
+    enough = max(FEWEST_REPEATS, len(units) * NEARLY_EVERY_PAGE)
+    shifts: Counter[int] = Counter()
+    for page, each in lines.items():
+        numbers = {_page_number(line) for line in each}
+        shifts.update({number - page for number in numbers if number is not None})
+
+    def number_on(page: int, line: str) -> int | None:
+        number = _page_number(line)
+        if number is None or (number != page and shifts[number - page] < enough):
+            return None
+        return number
+
+    words: dict[int, set[str]] = {}
+    like_years: set[int] = set()
+    for page, each in lines.items():
+        known = {line: number_on(page, line) for line in each}
+        words[page] = {
+            line
+            for line, number in known.items()
+            if number is None and not _SCANNER_NAME.fullmatch(line)
+        }
+        if any(number != page and number >= 1000 for number in known.values() if number):
+            like_years.add(page)
+    repeats = Counter(line for each in words.values() for line in each)
+    stamped = {page for page, each in words.items() if not each} - like_years
+    repeated = {
+        page
+        for page, each in words.items()
+        if sum(len(line) for line in each) <= LONGEST_REPEATED
+        and all(repeats[line] >= enough for line in each)
+    }
+    return stamped, repeated - stamped
+
+
 def _unsearchable(
     snapshot: FileSnapshot,
     count: int,
-    units: list[ParsedUnit],
+    read: list[ParsedUnit],
     stop: Callable[[], None] | None,
 ) -> int:
     enough = count * UNSEARCHABLE_SHARE
-    without_text = set(range(1, count + 1)) - {unit.page_or_slide for unit in units}
-    if len(without_text) < enough:
+    units = [unit for unit in read if not unit.unreadable]
+    without_text = set(range(1, count + 1)) - {unit.page_or_slide for unit in read}
+    stamped, repeated = _pages_with_only_printed_lines(snapshot.name, units)
+    if len(without_text) + len(stamped) + len(repeated) < enough:
         return 0
     try:
-        found = _reader.count_with_pictures(snapshot, without_text, stop)
+        found = _reader.count_with_pictures(snapshot, without_text, stop) if without_text else 0
+        scans, covered = (
+            _reader.count_with_pictures(snapshot, pages, stop, covering=True) if pages else 0
+            for pages in (stamped, repeated)
+        )
     except Exception:
         return 0
+    if scans == len(units):
+        empty, kind = RefusalReason.EMPTY, _KINDS[Path(snapshot.name).suffix.lower()]
+        raise _Refusal(empty, _parse_message(empty, snapshot.name, kind))
+    found += scans + covered
     return found if found >= enough else 0
 
 
