@@ -20,15 +20,13 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
 
-from PIL import Image
-
 from gct.contracts import SLIDE_TEXT, SPEAKER_NOTES
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
 from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
+from gct.ingest.drawn import PagePicture
 from gct.ingest.parse import NOTES_HEADING, split_slide
-from gct.ingest.pictures import PagePicture
 from gct.library import cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
@@ -793,6 +791,14 @@ class Helper:
             check()
             report("read", unit=unit, number=number, of=total)
 
+        shown = -1
+
+        def ready(share: float) -> None:
+            nonlocal shown
+            if (percent := int(share * 100)) > shown:
+                shown = percent
+                report("ready", percent=percent)
+
         report("started")
         length = None
         partly: dict[str, str] = {}
@@ -804,6 +810,7 @@ class Helper:
                 read=read,
                 missing=_no_chosen_file,
                 stop=check,
+                ready=ready,
                 incomplete=_cannot_open,
                 partly_read=lambda document_id: partly.update(partly_read=document_id),
             )
@@ -1417,6 +1424,8 @@ def _picture(picture: PagePicture) -> Message:
 
 
 def _thumbnail(image: bytes) -> Message:
+    from PIL import Image
+
     with Image.open(io.BytesIO(image)) as full:
         width = min(full.width, THUMBNAIL_WIDTH)
         height = max(1, round(full.height * width / full.width))
