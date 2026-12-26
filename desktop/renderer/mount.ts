@@ -1282,7 +1282,7 @@ function moveByKey(root: PageRoot, dispatch: Dispatch): void {
 }
 
 const sinceFathomWrote = 0;
-const editsKept = 300;
+const typedKept = 20_000_000;
 const signInButtons = "[data-sign-in], .banner.sign-in button, .claude-foot button";
 
 export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops, start: Workspace = opening): Dispatch {
@@ -1640,7 +1640,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				typed.splice(Math.max(typed.lastIndexOf(value, -2), 0));
 			}
 			typed.push(value);
-			typed.splice(0, typed.length - editsKept);
+			let size = typed.reduce((sum, text) => sum + text.length, 0);
+			while (size > typedKept) {
+				size -= typed.shift()?.length ?? size;
+			}
 		}
 	}, true);
 	root.addEventListener("pointerdown", (event) => {
