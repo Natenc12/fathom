@@ -190,8 +190,12 @@ jobs:
       - run: npm ci
 
       - run: npx tsc --noEmit
+        timeout-minutes: 3
 
+      # It takes about ten seconds here. On GitHub's Macs it hung twice in one day, for over
+      # thirteen minutes, so a limit of its own ends it soon.
       - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
+        timeout-minutes: 3
 
   # On a pull request these run on Linux only; a run on main has them all on Macs as well.
   desktop-windows:
