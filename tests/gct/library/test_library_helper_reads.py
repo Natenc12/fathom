@@ -11,6 +11,7 @@ are saved on the reads' thread instead, because the slow work may be ended befor
 
 from __future__ import annotations
 
+import base64
 import io
 import json
 import logging
@@ -295,6 +296,37 @@ def test_a_source_opens_while_a_file_is_imported_and_stop_still_stops_the_import
         "Hydrology": 1,
     }
     assert served.rest() == []
+
+
+def test_a_page_brings_its_picture_and_one_not_drawn_yet_is_read_without_waiting_for_it(
+    course: Course,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    here = course.reads()["page"]
+    served = serve()
+    served.send("page", **here)
+    drawn = picture(served.next())
+    assert isinstance(drawn, dict)
+    with Library(course.path) as library:
+        saved = library.page_picture(course.file_id, 2)
+    assert saved is not None
+    assert base64.b64decode(drawn["data"]) == saved.image
+    assert (drawn["width"], drawn["height"]) == (saved.width, saved.height)
+
+    course.forget_pictures()
+    held = hold(monkeypatch, "import")
+    served.send("import")
+    assert held.started.wait(WAIT)
+    served.send("page", **here)
+    plain = served.next()
+    held.release.set()
+
+    assert (plain["id"], plain["ok"]) == ("page", True)
+    result = plain["result"]
+    assert isinstance(result, dict)
+    assert result["text"]
+    assert "picture" not in result
 
 
 class EndableModel(HeldModel):

@@ -41,7 +41,7 @@ class FakeElement {
 	}
 
 	get value(): string {
-		return this.#value ?? (this.tagName === "TEXTAREA" ? this.textContent : "");
+		return this.#value ?? (this.tagName === "TEXTAREA" ? this.textContent : (this.getAttribute("value") ?? ""));
 	}
 
 	set value(text: string) {
@@ -171,6 +171,20 @@ function started(macIsDark = false, start = opening): { dispatch: (message: Mess
 function focused(root: FakeElement): FakeElement | null {
 	return root.ownerDocument.activeElement;
 }
+
+test("search: choosing a file puts the cursor on the opened file's Close button, as opening it from its card does", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "search", open: true });
+	dispatch({ kind: "typed", query: "watershed notes" });
+	dispatch({ kind: "choose" });
+	const close = root.querySelector(".back");
+	assert.ok(close);
+	assert.equal(focused(root), close);
+
+	root.ownerDocument.activeElement = null;
+	dispatch({ kind: "close-file" });
+	assert.equal(focused(root)?.getAttribute("aria-label"), "Open watershed-notes.pdf", "closing it leaves the cursor on its card");
+});
 
 test("menu commands (review): Search puts the cursor in the search field, not the question box behind it, so typing searches instead of asking", () => {
 	const { dispatch, root } = started();
@@ -492,6 +506,121 @@ function placedBeside(chip: Rect, conversation: Rect, { visibleWidth, messageBox
 	return set;
 }
 
+function readingFile(): { open: ReturnType<typeof started>; box: () => FakeElement; press: (key: string, event?: object) => void; asked: () => number[]; answer: () => void } {
+	const open = started();
+	const asks = (): Extract<Request, { call: "readPage" }>[] => open.sent.filter((each) => each.call === "readPage");
+	const answer = (): void => {
+		const last = asks().at(-1) ?? assert.fail("no page was asked for");
+		open.dispatch({ kind: "paged", ticket: last.ticket, view: { shown: "page", className: given.hydrology, id: last.fileId, file: "watershed-notes.pdf", unit: "page", pageOrSlide: last.page, pageCount: 12, text: `Words of page ${String(last.page)}.` } });
+	};
+	const press = (key: string, event: object = {}): void => {
+		open.root.querySelector(".source-panel")?.fire("keydown", { key, target: null, ...event });
+	};
+	open.dispatch({ kind: "open-file", id: "d-1c0a" });
+	answer();
+	return { open, box: () => open.root.querySelector('[name="page"]') ?? assert.fail("there is no page box"), press, asked: () => asks().map((each) => each.page), answer };
+}
+
+test("page keys: the arrows, Page Up and Page Down turn pages in the right sidebar, Home and End go to the ends, and none does while words are typed or with Shift, Option or Command", () => {
+	const { box, press, asked, answer } = readingFile();
+	for (const [key, page] of [["ArrowRight", 2], ["PageDown", 3], ["ArrowLeft", 2], ["PageUp", 1], ["End", 12], ["Home", 1]] as const) {
+		press(key);
+		answer();
+		assert.equal(asked().at(-1), page, key);
+		assert.equal(box().getAttribute("value"), String(page), key);
+	}
+	const before = asked().length;
+	press("ArrowRight", { target: { closest: (selector: string) => (selector === "input, textarea" ? {} : null) } });
+	for (const held of ["shiftKey", "altKey", "metaKey", "ctrlKey"]) {
+		press("ArrowRight", { [held]: true });
+	}
+	assert.equal(asked().length, before);
+});
+
+test("page keys: a held key turns a page only once the one before it is shown, and quick separate presses all count", () => {
+	const { press, asked, answer } = readingFile();
+	press("ArrowRight");
+	for (let at = 0; at < 30; at++) {
+		press("ArrowRight", { repeat: true });
+	}
+	assert.deepEqual(asked(), [1, 2]);
+	answer();
+	assert.deepEqual(asked(), [1, 2], "nothing was waiting in line");
+	press("ArrowRight", { repeat: true });
+	assert.deepEqual(asked(), [1, 2, 3]);
+	press("ArrowRight");
+	press("ArrowRight");
+	answer();
+	assert.deepEqual(asked(), [1, 2, 3, 5]);
+});
+
+test("holding Enter on a button presses it once", () => {
+	const { root } = started();
+	const button = { closest: (selector: string) => (selector === "button" ? button : null) };
+	const enter = (repeat: boolean): boolean => {
+		let prevented = false;
+		root.fire("keydown", { key: "Enter", target: button, repeat, preventDefault: () => { prevented = true; } });
+		return prevented;
+	};
+	assert.deepEqual([enter(false), enter(true)], [false, true]);
+});
+
+test("page keys: in the source panel they turn pages too, and a held key waits for the picture of each page", () => {
+	const open = readingSource();
+	open.dispatch({ kind: "source", view: given.page3Pictured });
+	const asked = (): number[] => open.sent.flatMap((each) => (each.call === "drawPage" ? [each.page] : []));
+	const press = (key: string, repeat = false): void => {
+		open.root.querySelector(".source-panel")?.fire("keydown", { key, target: null, repeat });
+	};
+	const drew = (page: number): void => {
+		open.dispatch({ kind: "drew", className: given.hydrology, passageId: given.notesPage3.passageId, page, view: { shown: "picture", picture: { src: `data:image/webp;base64,PAGE${String(page)}`, width: 1000, height: 1294, marks: [] } } });
+	};
+	const shown = (): string | null | undefined => open.root.querySelector('[name="page"]')?.getAttribute("value");
+	press("ArrowRight");
+	for (let at = 0; at < 30; at++) {
+		press("ArrowRight", true);
+	}
+	assert.deepEqual([shown(), asked()], ["4", [4]]);
+	drew(4);
+	press("ArrowRight", true);
+	drew(5);
+	assert.deepEqual([shown(), asked()], ["5", [4, 5]]);
+	for (const [key, page] of [["PageUp", "4"], ["ArrowLeft", "3"], ["PageDown", "4"], ["End", "12"], ["Home", "1"]] as const) {
+		press(key);
+		assert.equal(shown(), page, key);
+	}
+	assert.deepEqual(asked(), [4, 5, 12, 1], "a separate press does not wait for page 12");
+	press("ArrowRight", true);
+	drew(12);
+	press("ArrowRight", true);
+	assert.deepEqual([shown(), asked()], ["1", [4, 5, 12, 1]], "a held key waits for page 1, which is on show");
+	drew(1);
+	press("ArrowRight", true);
+	assert.deepEqual([shown(), asked()], ["2", [4, 5, 12, 1, 2]]);
+});
+
+test("page box: Enter leaves the page opened in the box with its number selected, words that are no number give way to the page on show, and so does a number left without Enter", () => {
+	const { open, box, asked, answer } = readingFile();
+	const enter = (typed: string): void => {
+		box().value = typed;
+		open.root.querySelector(".page-box")?.fire("submit");
+	};
+	enter("80");
+	answer();
+	assert.equal(asked().at(-1), 12);
+	assert.deepEqual([box().value, box().selectionStart, box().selectionEnd], ["12", 0, 2]);
+	enter("abc");
+	assert.equal(box().value, "12");
+	box().value = "7";
+	box().focus();
+	open.root.fire("focusout", { target: { closest: () => box() } });
+	assert.equal(box().value, "7", "the cursor is still in the box when another app comes to the front");
+	open.root.ownerDocument.activeElement = null;
+	open.root.fire("focusout", { target: { closest: () => box() } });
+	assert.equal(box().value, "12");
+	assert.equal(asked().at(-1), 12);
+});
+
 test("citation preview (approved preview): the preview opens centred under its chip, slides inside the conversation at its edge, and opens above a chip near its bottom", () => {
 	const wholeChat = rect(212, 1000, 52, 526);
 	const besideSource = rect(212, 660, 52, 526);
@@ -659,6 +788,26 @@ test("class and file names (review): a name refused while the next is being type
 		dispatch({ kind: "made", view: { shown: "problem", message: "Choose another name." } });
 		assert.deepEqual([box.value, box.selectionStart, box.selectionEnd], [typed, at, at]);
 	}
+});
+
+test("class and file names (review): Rename selects a file's name without its ending, and the whole name of a class or a chat", () => {
+	const { dispatch, root, sent } = started();
+	const listing = sent.findLast((each) => each.call === "listConversations");
+	assert.ok(listing);
+	dispatch({ kind: "listed", className: given.hydrology, ticket: listing.ticket, view: given.hydrologyConversations });
+	const selected = (): string | undefined => {
+		const box = root.querySelector('[name="rename"]');
+		return box?.value.slice(box.selectionStart, box.selectionEnd);
+	};
+	dispatch(renameHydrology);
+	assert.equal(selected(), given.hydrology);
+	dispatch({ kind: "rename-start", target: { kind: "chat", className: given.hydrology, conversation: 1 } });
+	assert.equal(selected(), given.grounded.question);
+	dispatch({ kind: "tab", tab: "files" });
+	dispatch(renameNotes);
+	assert.equal(selected(), "watershed-notes");
+	dispatch({ kind: "rename-start", target: { kind: "file", className: given.hydrology, id: "d-9f42", filename: "groundwater-week-5.pptx" } });
+	assert.equal(selected(), "groundwater-week-5");
 });
 
 test("class and file names (review): choosing Rename on a second file opens a box of its own, not the one holding the name typed for the first", () => {
@@ -2062,6 +2211,7 @@ test("a double click on End review ends only the quiz on top, and the cursor is 
 	open.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, topic: { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 7, lastPage: 7 } } } });
 	const ticket = ticketOf(open.sent, "startReview");
 	open.dispatch({ kind: "review", message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards: [{ ...baseFlowQuestion, id: 77 }], total: 1, trouble: null } } });
+	open.root.querySelector('[aria-label="End review"]')?.focus();
 	for (const detail of [1, 2]) {
 		open.root.querySelector('[aria-label="End review"]')?.fire("click", { detail });
 	}
