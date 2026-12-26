@@ -1145,8 +1145,7 @@ def test_closing_the_helpers_input_ends_it_cleanly_and_leaves_the_library_sound(
 def test_quitting_while_a_long_file_is_read_deletes_the_waiting_classes_before_its_last_page(
     start, tmp_path: Path
 ):
-    """The app ends the helper a few seconds after it says quit. Reading a PDF keeps Python busy,
-    and one delete beside it could take all of that time."""
+    """The app ends the helper a few seconds after it says quit, whatever else is still running."""
     names = [f"Class {number}" for number in range(8)]
     pages = 500
     book = canvas.Canvas(str(tmp_path / "book.pdf"))

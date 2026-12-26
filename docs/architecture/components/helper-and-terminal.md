@@ -35,9 +35,9 @@ Two front doors to the same library code.
   worker is done. A later change that names a class of a refused change, or of the change still
   running on the first, waits with it, so a class is not deleted while a chat is on its way out.
   Changes to other classes do not wait. From `quit` on, Python's threads also take turns far more
-  often than usual: saving an added file's passages keeps Python busy, and one change beside it could
-  otherwise take all of the three seconds there are. Input that closes without that line is not a
-  quit: everything sent is still done, in order.
+  often than usual, so a waiting change is held up less by the passages of an added file being cut
+  and saved beside it. Input that closes without that line is not a quit: everything sent is still
+  done, in order.
 - The review overview takes its turn on the first worker instead, without holding up later lookups.
   Closing a review asks for it once, perhaps while Claude is still writing the next question. That
   question is due today, so the counts have to come after it.
