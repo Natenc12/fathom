@@ -259,7 +259,7 @@ export type Message =
 	| { kind: "closing" }
 	| { kind: "move-chat"; className: string; conversation: number; to: string }
 	| { kind: "moved"; from: string; number: number; undoing: boolean; view: MovedView }
-	| { kind: "open-file"; id: string; page: number }
+	| { kind: "open-file"; id: string; page: number; className?: string }
 	| { kind: "close-file" }
 	| { kind: "paged"; ticket: number; view: PageView }
 	| { kind: "drop-over"; over: boolean }
@@ -356,7 +356,7 @@ export interface Mapping {
 
 export interface Palette {
 	query: string;
-	selected: number;
+	selected: number | undefined;
 }
 
 export interface Copied {
@@ -1249,6 +1249,7 @@ export function hintsFor(now: Workspace, className: string): string[] {
 export interface Pick {
 	label: string;
 	hint: string;
+	within?: string;
 	message: Message;
 }
 
@@ -1301,7 +1302,19 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 			message: { kind: "chat", className: name, conversation: chat.number },
 		})),
 	);
-	return [...actions, ...opens, ...views, ...classes, ...chats];
+	if (!searching) {
+		return [...actions, ...opens, ...views, ...classes, ...chats];
+	}
+	const names = classNamed(now);
+	const files = [...names.filter((name) => name === here), ...names.filter((name) => name !== here)].flatMap((name) =>
+		filesOf(now, name).map((file): Pick => ({
+			label: file.filename,
+			hint: name,
+			within: name,
+			message: { kind: "open-file", className: name, id: file.id, page: 1 },
+		})),
+	);
+	return [...actions, ...classes, ...files, ...opens, ...views, ...chats];
 }
 
 const shownResults = 12;
@@ -1320,14 +1333,57 @@ function askRows(now: Workspace, query: string): Pick[] {
 		}));
 }
 
+function sameWords(one: string, other: string): boolean {
+	return one.normalize("NFC").toLowerCase() === other.normalize("NFC").toLowerCase();
+}
+
+function isAsked(now: Workspace, { label, message }: Pick, question: string): boolean {
+	return message.kind === "chat" && (now.chosen === undefined || message.className === now.chosen) && sameWords(label.trim(), question);
+}
+
 export function paletteResults(now: Workspace): Pick[] {
 	if (now.palette === undefined) {
 		return [];
 	}
-	const { query } = now.palette;
+	const query = now.palette.query.trim();
 	const asks = askRows(now, query);
-	const found = rank(paletteItems(now, query.trim() !== ""), query).slice(0, shownResults - asks.length);
-	return query.trim() === "" ? [...asks, ...found] : [...found, ...asks];
+	const ranked = rank(paletteItems(now, query !== ""), query);
+	const room = shownResults - asks.length;
+	if (query.endsWith("?")) {
+		const same = ranked.filter((each) => isAsked(now, each, query)).slice(0, 1);
+		return [...same, ...asks, ...ranked.filter((each) => !same.includes(each)).slice(0, room - same.length)];
+	}
+	const found = ranked.slice(0, room);
+	return query === "" ? [...asks, ...found] : [...found, ...asks];
+}
+
+export function whyNotAsked(now: Workspace): string | undefined {
+	const question = now.palette?.query.trim() ?? "";
+	const [first] = paletteResults(now);
+	if (!question.endsWith("?") || now.classes?.shown !== "classes" || first?.message.kind === "askIn" || (first !== undefined && isAsked(now, first, question))) {
+		return undefined;
+	}
+	if (now.chosen !== undefined && noFiles(now, now.chosen)) {
+		return `${now.chosen} has no files to ask about yet.`;
+	}
+	if (now.asking !== undefined) {
+		return "You can ask this once the current answer is in.";
+	}
+	if (now.chosen === undefined ? now.changing.length > 0 : changing(now, now.chosen)) {
+		return "You can ask this once the change to this class is saved.";
+	}
+	if (now.chosen === undefined) {
+		return "Add files to a class first, then ask about them.";
+	}
+	return talkOf(now, now.chosen).opening === undefined ? "This chat did not open. Start a new chat to ask this." : "You can ask this once the chat is open.";
+}
+
+export function paletteSelected(now: Workspace): number {
+	const [first] = paletteResults(now);
+	if (now.palette?.selected !== undefined || first === undefined) {
+		return now.palette?.selected ?? 0;
+	}
+	return first.message.kind === "askIn" || isAsked(now, first, now.palette?.query.trim() ?? "") ? 0 : -1;
 }
 
 const undoWindow = 7000;
@@ -2609,13 +2665,14 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: undefined } };
 		case "typed":
-			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, selected: 0 } } };
+			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, selected: message.query.trim().endsWith("?") ? undefined : 0 } } };
 		case "move": {
 			if (now.palette === undefined) {
 				return { workspace: now };
 			}
 			const count = paletteResults(now).length;
-			const selected = count === 0 ? 0 : (now.palette.selected + message.step + count) % count;
+			const from = paletteSelected(now);
+			const selected = count === 0 ? 0 : from === -1 ? (message.step > 0 ? 0 : count - 1) : (from + message.step + count) % count;
 			return { workspace: { ...now, palette: { ...now.palette, selected } } };
 		}
 		case "choose": {
@@ -2623,9 +2680,9 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const results = paletteResults(now);
-			const chosenItem = results[message.at ?? now.palette.selected];
+			const chosenItem = results[message.at ?? paletteSelected(now)];
 			const closed = { ...now, palette: undefined };
-			return chosenItem === undefined ? { workspace: closed } : update(closed, chosenItem.message);
+			return chosenItem === undefined ? { workspace: results.length === 0 && whyNotAsked(now) === undefined ? closed : now } : update(closed, chosenItem.message);
 		}
 		case "askIn": {
 			const { className, question } = message;
@@ -2996,6 +3053,10 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "moved":
 			return moved(now, message);
 		case "open-file": {
+			if (message.className !== undefined && message.className !== chosen) {
+				const into = picked(now, message.className);
+				return joined(into, apply(into.workspace, { kind: "open-file", id: message.id, page: message.page }));
+			}
 			if (chosen === undefined) {
 				return { workspace: now };
 			}
