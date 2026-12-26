@@ -356,6 +356,8 @@ class Helper:
                     worker.submit(self._finish_read, reader.submit(self._read, parsed), line)
                     continue
                 sent = worker.submit(self.handle, line)
+                if is_change:
+                    changes.append((sent, line))
                 if reads_wait_for is None and self._place.chosen is None:
                     worker.submit(self._clean_up, worker)
                 if op not in READS + READS_GO_AHEAD_OF or reads_wait_for is None:
