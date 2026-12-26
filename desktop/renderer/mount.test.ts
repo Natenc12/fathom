@@ -1678,7 +1678,9 @@ test("question box: a dictation of a Guide me try left by opening another chat s
 	assert.equal(sent.filter((each) => each.call === "stopListening").length, 1);
 	dispatch(spoken(true));
 	assert.equal(questionField(root)?.value, "What is runoff?");
-	assert.deepEqual(drafts(sent).at(-1), { [given.hydrology]: "What is runoff?\nMaybe In rivers" });
+	const kept = drafts(sent).at(-1) ?? {};
+	assert.equal(kept[given.hydrology], "What is runoff?");
+	assert.deepEqual(fromKept(kept).guides.map((each) => each.box), ["Maybe In rivers"]);
 });
 
 test("question box: words heard so far are saved while the dictation still runs, so quitting then keeps them", () => {
