@@ -179,7 +179,7 @@ test("Review session (brief): one question at a time with progress, Check with t
 
 test("an empty answer cannot be sent, and a check that fails keeps the question open with the helper's words", () => {
 	const asking = started(onReview.workspace);
-	assert.deepEqual(run(asking, { kind: "review", message: { kind: "answer", answer: "  " } }).requests, []);
+	assert.deepEqual(run(asking, { kind: "review", message: { kind: "answer", answer: "  " } }).requests.map((each) => each.call), ["hold"], "only the notice's clock");
 	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
 	const broken = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: { shown: "problem", message: "The tutor could not check this answer." } } });
 	assert.equal(texts(only(withClass(view(broken.workspace), "trouble"))), "The tutor could not check this answer.");
@@ -269,7 +269,7 @@ test("screen reader: a review that cannot start and an answer that cannot be che
 	const onAsk = check(run(checking, { kind: "tab", tab: "ask" }).workspace, signedOut);
 	assert.deepEqual([spoken(onAsk), withClass(view(onAsk), "banner").length], ["Not checked.", 1], "away from Review the banner says why");
 	const again = run(check(checking, problem), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
-	assert.equal(spoken(again), "", "a second try leaves the first failure in the line");
+	assert.equal(spoken(again), "Checking your answer. You can stop it.", "a second try leaves the first failure in the line");
 });
 
 test("screen reader: a check that is stopped is said as stopped, once, and a grade for a review put aside, or for one that was ended, is said once with its class", () => {
@@ -636,6 +636,12 @@ test("when the call to stop the writing of a review is refused, Stop writing com
 	assert.deepEqual([away.review.session?.className, away.review.aside.map((each) => each.className)], [given.cellBiology, [given.hydrology]]);
 	const renamed = run(pressed.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }, pressed.refused).workspace;
 	assert.equal(renamed.review.session?.className, "Rivers");
+
+	const both = press(run(toCellBiology(pressed.workspace), begin(given.cellBiology)).workspace);
+	const oneBack = run(both.workspace, pressed.refused).workspace;
+	assert.deepEqual([oneBack.review.session?.className, toastWords(oneBack)], [given.hydrology, ["Fathom could not stop writing questions in Hydrology. Press Stop writing to try again."]], "the stop of one class was forgotten when another's was stopped");
+	const second = run(oneBack, both.refused).workspace;
+	assert.deepEqual([second.review.session?.className, second.review.aside.map((each) => each.className), second.review.stopped], [given.cellBiology, [given.hydrology], []]);
 });
 
 test("Stop checking asks once, and puts the card back as it was with the typed answer and no grade", () => {
