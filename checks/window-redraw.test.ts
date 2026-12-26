@@ -286,6 +286,23 @@ test("typed text, caret and focus stay in the question box while import steps ar
 	}),
 );
 
+test("coming back to the window asks Claude's state again and leaves the question box alone", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big&claude=ready", async (page) => {
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label=Ask]"));
+		await page.click(q("textarea[name=question]"));
+		await page.type("What drives base flow");
+		await page.evaluate(`${q("textarea[name=question]")}.setSelectionRange(5, 11, "forward")`);
+		const asked = "__harness.calls.filter((each) => each.call === 'status').length";
+		const before = await page.evaluate<number>(asked);
+		await page.evaluate("void window.dispatchEvent(new Event('focus'))");
+		await page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+		assert.equal(await page.evaluate<number>(asked), before + 1);
+		const after = await page.evaluate(`(() => { const t = ${q("textarea[name=question]")}; return [t.value, t.selectionStart, t.selectionEnd, document.activeElement === t]; })()`);
+		assert.deepEqual(after, ["What drives base flow", 5, 11, true]);
+	}),
+);
+
 async function pressWhileUpdating(page: WindowPage, selector: string, between: () => Promise<void>): Promise<string> {
 	await page.evaluate(`(${selector}).scrollIntoView({ block: "center" })`);
 	await page.waitFor(settledUnderPointer(selector));

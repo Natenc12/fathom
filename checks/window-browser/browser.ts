@@ -333,6 +333,10 @@ async function connect(address: string): Promise<Connection> {
 	let nextId = 0;
 	const send: Send = (method, params = {}) =>
 		new Promise((done, fail) => {
+			if (socket.readyState !== WebSocket.OPEN) {
+				fail(new Error(`${method}: Chrome closed the debugging connection`));
+				return;
+			}
 			const id = ++nextId;
 			const timer = setTimeout(() => {
 				settle({ id, error: { message: `no answer within ${String(chromeCeilingMs / 1000)} seconds` } });
