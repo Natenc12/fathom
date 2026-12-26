@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from gct.ingest import pictures
+from gct.ingest.apart import Attempt, Drawer, NotStartedError
 from gct.ingest.pictures import PagePicture
 from gct.library.store import Library, LibraryError, LibraryUnavailableError
 
 PAGES_PER_STEP = 12
+MOST_STOPS = 3
+_drawer = Drawer()
+_stops: Counter[str] = Counter()
 _may_draw = ContextVar("may_draw", default=True)
+_stop: ContextVar[Callable[[], None] | None] = ContextVar("stop", default=None)
 
 
 class NotDrawnYet(BaseException):
@@ -19,30 +26,60 @@ def never_draw_here() -> None:
     _may_draw.set(False)
 
 
-def _draw(library: Library, document_id: str, filename: str, pages: list[int]) -> pictures.Drawn:
-    original = library.original(document_id)
+@contextmanager
+def stopped_by(stop: Callable[[], None] | None) -> Iterator[None]:
+    before = _stop.set(stop)
+    try:
+        yield
+    finally:
+        _stop.reset(before)
+
+
+def _draw(library: Library, document_id: str, filename: str, pages: list[int]) -> Attempt:
     wanted = library.passages_to_place(document_id, pages)
-    return pictures.draw_pages(original, Path(filename).suffix, pages, wanted)
+    return _drawer.draw(
+        document_id,
+        lambda: library.original(document_id),
+        Path(filename).suffix,
+        pages,
+        wanted,
+        _stop.get(),
+    )
 
 
-def _step(library: Library, document_id: str, filename: str, pages: list[int]) -> bool:
+def _step(
+    library: Library,
+    document_id: str,
+    filename: str,
+    pages: list[int],
+    left: list[int] | None = None,
+) -> bool:
     try:
         try:
-            drawn = _draw(library, document_id, filename, pages)
+            attempt = _draw(library, document_id, filename, pages)
         except LibraryError:
             raise
+        except NotStartedError as exc:
+            raise LibraryUnavailableError(str(exc)) from exc
         except Exception:
             library.save_pictures(document_id, [], {}, state="unavailable")
             return False
-        got = {each.page_or_slide for each in drawn.pictures}
+        got = {each.page_or_slide for each in attempt.drawn.pictures}
         library.save_pictures(
             document_id,
-            drawn.pictures,
-            drawn.marks,
+            attempt.drawn.pictures,
+            attempt.drawn.marks,
             state="drawing",
-            skipped=[page for page in pages if page not in got],
+            skipped=[page for page in attempt.tried if page not in got],
         )
-        if not library.pages_without_pictures(document_id):
+        if attempt.stopped_at is not None:
+            _stops[document_id] += 1
+            if _stops[document_id] >= MOST_STOPS:
+                library.save_pictures(document_id, [], {}, state="unavailable")
+                return False
+        if left is None:
+            left = library.pages_without_pictures(document_id)
+        if set(left) <= {*got, *attempt.tried}:
             library.save_pictures(document_id, [], {}, state="drawn")
         return True
     except LibraryUnavailableError:
@@ -53,17 +90,17 @@ def _step(library: Library, document_id: str, filename: str, pages: list[int]) -
 
 
 def draw_step(library: Library, document_id: str, filename: str) -> bool:
-    pages = library.pages_without_pictures(document_id)[:PAGES_PER_STEP]
-    return bool(pages) and _step(library, document_id, filename, pages)
+    left = library.pages_without_pictures(document_id)
+    return bool(left) and _step(library, document_id, filename, left[:PAGES_PER_STEP], left)
 
 
 def fill_some(library: Library) -> int:
     first = library.document_to_draw()
     if first is not None:
         document_id, filename, _ = first
-        pages = library.pages_without_pictures(document_id)[:PAGES_PER_STEP]
-        if pages:
-            _step(library, document_id, filename, pages)
+        left = library.pages_without_pictures(document_id)
+        if left:
+            _step(library, document_id, filename, left[:PAGES_PER_STEP], left)
         else:
             library.save_pictures(document_id, [], {}, state="drawn")
     return library.documents_to_draw()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
 import os
@@ -51,8 +52,39 @@ LOGIN_OVERRIDES = (
     "CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST",
 )
 
+REPORTS_ELSEWHERE = (
+    "CLAUDE_CODE_ENABLE_TELEMETRY",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+    "ENABLE_ENHANCED_TELEMETRY_BETA",
+    "ENABLE_BETA_TRACING_DETAILED",
+    "BETA_TRACING_ENDPOINT",
+    "CLAUDE_CODE_DEBUG_LOGS_DIR",
+    "CLAUDE_CODE_DIAGNOSTICS_FILE",
+    "BUN_CONFIG_VERBOSE_FETCH",
+    "DEBUG",
+    "DEBUG_SDK",
+)
+REPORTS_ELSEWHERE_PREFIXES = ("OTEL_", "ANT_OTEL_", "CLAUDE_CODE_OTEL_", "CLAUDE_CODE_PERFETTO_")
+
+REPORTS_OFF = {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "0",
+    "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA": "0",
+    "ENABLE_ENHANCED_TELEMETRY_BETA": "0",
+    "ENABLE_BETA_TRACING_DETAILED": "0",
+    "BETA_TRACING_ENDPOINT": "",
+    "OTEL_LOG_RAW_API_BODIES": "0",
+    "OTEL_LOGS_EXPORTER": "none",
+    "OTEL_METRICS_EXPORTER": "none",
+    "OTEL_TRACES_EXPORTER": "none",
+    "CLAUDE_CODE_DEBUG_LOGS_DIR": "",
+    "CLAUDE_CODE_DIAGNOSTICS_FILE": "",
+    "BUN_CONFIG_VERBOSE_FETCH": "",
+}
+
 CLI_ENV = {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1", "DISABLE_DOCTOR_COMMAND": "1"}
 SKILLS_OFF = ("design", "doctor", "plugin-authoring")
+NOTHING_KEPT = {"no-session-persistence": None}
+UNTITLED = {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"}
 CLI_SETTINGS = json.dumps({"skillOverrides": {name: "off" for name in SKILLS_OFF}})
 
 INSTALL_HINT = (
@@ -126,16 +158,22 @@ def sdk_installed() -> bool:
 
 
 def claude_program() -> str | None:
-    try:
-        import claude_agent_sdk
-    except ImportError:
+    package = importlib.util.find_spec("claude_agent_sdk")
+    if package is None or package.origin is None:
         return None
-    bundled = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
+    bundled = Path(package.origin).parent / "_bundled" / "claude"
     return str(bundled) if bundled.is_file() else shutil.which("claude")
 
 
+def _set_aside(name: str) -> bool:
+    return name in LOGIN_OVERRIDES + REPORTS_ELSEWHERE or name.startswith(
+        REPORTS_ELSEWHERE_PREFIXES
+    )
+
+
 def claude_environment() -> dict[str, str]:
-    kept = {name: value for name, value in os.environ.items() if name not in LOGIN_OVERRIDES}
+    found = {name: os.environ.get(name) for name in list(os.environ) if not _set_aside(name)}
+    kept = {name: value for name, value in found.items() if value is not None}
     return kept | CLI_ENV
 
 
@@ -173,9 +211,9 @@ def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> 
 @contextmanager
 def login_overrides_removed() -> Iterator[list[str]]:
     with _env_lock:
-        saved = {name: os.environ.pop(name) for name in LOGIN_OVERRIDES if name in os.environ}
+        saved = {name: os.environ.pop(name) for name in list(os.environ) if _set_aside(name)}
         if saved:
-            _log.info("Claude uses this Mac's login; set aside for the call: %s", sorted(saved))
+            _log.info("Set aside for the call to Claude: %s", sorted(saved))
         try:
             yield sorted(saved)
         finally:
@@ -236,7 +274,13 @@ class ClaudeGeneration:
         unreached = 0
         with tempfile.TemporaryDirectory(prefix="gct-claude-") as folder:
             prompt, options = request(sdk, self._model, messages, folder)
-            options = replace(options, verbatim_prompts=True)
+            options = replace(
+                options,
+                verbatim_prompts=True,
+                extra_args=dict(NOTHING_KEPT),
+                env=options.env | UNTITLED,
+                settings=json.dumps(json.loads(options.settings) | {"env": REPORTS_OFF}),
+            )
             try:
                 with anyio.fail_after(self._time_limit):
                     stream = sdk.query(prompt=prompt, options=options)

@@ -15,6 +15,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -310,7 +311,7 @@ def test_a_path_with_no_file_and_a_folder_get_plain_messages(run, tmp_path: Path
         1,
         f"There is no file at {missing}. Check the file's name and folder, then try again; "
         "you can drag the file from Finder onto Terminal to type its path.\n"
-        f"{folder} is a folder, not a file. Import the PDF or PowerPoint files inside it "
+        f"{folder} is a folder, not a file. Add the PDF or PowerPoint files inside it "
         "instead.\n",
         "",
     )
@@ -332,11 +333,11 @@ def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(
     assert out.splitlines()[:-2] == [
         f"There is no file at {tmp_path / 'lectur-03.pdf'}. Check the file's name and folder, "
         "then try again; you can drag the file from Finder onto Terminal to type its path.",
-        "scan.pdf has no text the tutor can search; it is probably a scan or made only of "
+        "scan.pdf has no text Fathom can search; it is probably a scan or made only of "
         "pictures. Use a version with text you can select, or run text recognition (OCR) on it "
         "first.",
         "cut.pdf could not be read. It may be damaged, only partly downloaded, or not really a "
-        "PDF. Download it again, or open it and save a fresh copy, then import that.",
+        "PDF. Download it again, or open it and save a fresh copy, then add that copy.",
         "Imported lecture-03.pdf (2 pages).",
     ]
     assert [record.name for record in caplog.records if record.name.startswith("pypdf")] == []
@@ -660,6 +661,16 @@ def test_an_answer_prints_without_bold_marks_with_sources_numbered_and_one_line_
     assert code == 0
     assert f"\nGROUNDED: answered from your files.\n\n{NUMBERED_ANSWER}\nAnswered by" in out
     assert run("show", "Hydrology", "1")[1].count(NUMBERED_ANSWER) == 1
+
+
+def test_an_answer_with_thousands_of_bold_words_prints_at_once(run, hydrology: Path):
+    reply = "**wet** " * 20_000 + "[S1].\nCOVERAGE: complete"
+    began = time.process_time()
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert time.process_time() - began < 10
+    assert "wet " * 20_000 + "[1]." in out
 
 
 def test_bold_marks_inside_words_or_without_a_partner_are_left_as_written(run, hydrology: Path):
