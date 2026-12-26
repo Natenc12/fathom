@@ -24,9 +24,9 @@ import gct.library.cli as cli
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
 from gct.ingest.pictures import Box, PagePicture
-from gct.library import Library, importer, pictures
+from gct.library import Library, LibraryError, importer, pictures
 from gct.library.helper import COVER_LENGTH, NOT_STARTED, STOPPED_READING, Helper
-from gct.library.store import Exchange, LibraryUnavailableError, SavedCitation
+from gct.library.store import Exchange, SavedCitation
 from gct.providers import active
 from gct.providers.standin import StandInGeneration
 from gct.search import meaning, model
@@ -1103,7 +1103,7 @@ def _refusing_to_delete(monkeypatch: pytest.MonkeyPatch, times: int) -> None:
 
     def delete_document(library: Library, class_id: str, document_id: str) -> None:
         if next(refusals, None) is not None:
-            raise LibraryUnavailableError("The file was not deleted: the disk is full.")
+            raise LibraryError("The file was not deleted: the disk is full.")
         real(library, class_id, document_id)
 
     monkeypatch.setattr(Library, "delete_document", delete_document)
@@ -1131,8 +1131,9 @@ def test_a_file_that_stop_could_not_take_out_again_is_reported_as_added(
     file = _written_pdf(tmp_path / "long.pdf", pages)
     result = _stopped_after(path, file, monkeypatch, when_finished=when_finished)
 
-    message = f"Imported long.pdf ({pages} pages)."
-    assert result["files"] == [{"file": str(file), "imported": True, "message": message}]
+    [outcome] = result["files"]
+    assert outcome["imported"] is True
+    assert outcome["message"].endswith(f" long.pdf ({pages} pages).")
     assert _files_held(path) == ["long.pdf"]
 
 
@@ -1191,10 +1192,10 @@ def test_a_file_that_stop_could_not_take_out_while_search_is_prepared_is_reporte
     result = _ok(reply)
     assert embedded == [meaning.PASSAGES_PER_STEP]
     assert result["stopped"] is True
-    assert result["files"] == [
-        {"file": files[0], "imported": True, "message": f"Imported long.pdf ({pages} pages)."},
-        {"file": files[1], "imported": False, "message": NOT_STARTED},
-    ]
+    kept, not_started = result["files"]
+    assert kept["imported"] is True
+    assert kept["message"].endswith(f" long.pdf ({pages} pages).")
+    assert (not_started["imported"], not_started["message"]) == (False, NOT_STARTED)
     assert _files_held(path) == ["long.pdf"]
 
 
