@@ -184,7 +184,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "peekSource":
-			void orUnfinished(peeksInTurn(tutor)(() => tutor.openSource(request.className, request.passageId))).then((view) => {
+			void orUnfinished(peeksInTurn(tutor).run(() => tutor.openSource(request.className, request.passageId))).then((view) => {
 				reply({ kind: "peeked", view });
 			});
 			return;
@@ -252,6 +252,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			reply({ kind: "clock", clock: { at: timers.now(), hour: new Date().getHours() } });
 			return;
 		case "renameFile":
+			peeksInTurn(tutor).sendWaiting();
 			void orUnfinished(tutor.renameFile(request.className, request.fileId, request.name)).then((view) => {
 				reply({ kind: "renamed-file", className: request.className, id: request.fileId, view });
 			});
@@ -262,6 +263,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "renameClass":
+			peeksInTurn(tutor).sendWaiting();
 			void orUnfinished(tutor.renameClass(request.name, request.to)).then((view) => {
 				reply({ kind: "renamed-class", name: request.name, view });
 			});

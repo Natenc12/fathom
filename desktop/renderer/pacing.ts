@@ -35,29 +35,38 @@ export function orUnfinished<View>(call: Promise<View>): Promise<View | Trouble>
 
 export const peeksAtOnce = 8;
 
-export type InTurn = <View>(call: () => Promise<View>) => Promise<View>;
+export interface InTurn {
+	run: <View>(call: () => Promise<View>) => Promise<View>;
+	sendWaiting: () => void;
+}
 
 export function fewAtOnceNewestFirst(most: number): InTurn {
 	let running = 0;
 	const waiting: (() => void)[] = [];
-	return async (call) => {
-		if (running === most) {
-			await new Promise<void>((begin) => {
-				waiting.push(begin);
-			});
-		} else {
-			running += 1;
+	const ended = (): void => {
+		running -= 1;
+		if (running < most) {
+			waiting.pop()?.();
 		}
-		try {
-			return await call();
-		} finally {
-			const next = waiting.pop();
-			if (next === undefined) {
-				running -= 1;
-			} else {
-				next();
+	};
+	return {
+		run: (call) =>
+			new Promise((answer, fail) => {
+				const send = (): void => {
+					running += 1;
+					call().then(answer, fail).finally(ended);
+				};
+				if (running < most) {
+					send();
+				} else {
+					waiting.push(send);
+				}
+			}),
+		sendWaiting: () => {
+			for (const send of waiting.splice(0).reverse()) {
+				send();
 			}
-		}
+		},
 	};
 }
 
