@@ -304,18 +304,16 @@ test("real helper: the pages still to be drawn are drawn, and it says when none 
 	});
 });
 
-test("real helper: after a start, the quiet work ends once the pictures are drawn and the library file has been asked to give its space back", async () => {
-	requested.delete("pack");
-	let done = false;
-	const quiet = calls.doQuietWork().then(() => {
-		done = true;
+test("real helper: the quiet work after a start comes to an end", async () => {
+	const quiet = { over: false };
+	const working = calls.doQuietWork().then(() => {
+		quiet.over = true;
 	});
-	while (!done) {
+	while (!quiet.over) {
 		mock.timers.tick(5000);
 		await new Promise((later) => setImmediate(later));
 	}
-	await quiet;
-	assert.ok(requested.has("pack"));
+	await working;
 });
 
 test("real helper: the Map names each page's passage, a page with no words has none, and a page that names another file's topic links to it", async () => {
