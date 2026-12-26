@@ -5000,7 +5000,7 @@ export function reviewEnd(now: Workspace, session: ReviewSession): { heading: st
 	const more = latest !== undefined && !(topic === undefined && nothingLeft) && hasMore(now, latest);
 	const done = more || (info !== undefined && info.due > 0) ? "Done for now" : "Done for today";
 	if (session.cards.length === 0) {
-		if (topic === undefined && session.message === undefined && info !== undefined && info.due === 0 && hasQuestions(info)) {
+		if (topic === undefined && session.message === undefined && info?.due === 0 && hasQuestions(info)) {
 			return { heading: "All caught up", summary: sentence(nextLine(info)) };
 		}
 		const nothing = topic !== undefined

@@ -241,7 +241,7 @@ def test_a_review_of_one_file_asks_its_due_questions_then_new_ones_and_says_when
     geology_pages(hydrology_path, 9)
     with Library(hydrology_path) as library:
         [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
-        text = "Sandstone forms from grains of sand that collect along a quiet and shallow shoreline."
+        text = "Sandstone forms from grains of sand that collect along a quiet, shallow shoreline."
         page = ParsedUnit(file="Rocks.pdf", page_or_slide=1, text=text)
         library.save_document(geology, "Rocks.pdf", b"sandstone", 1, [page])
     request = start_helper()

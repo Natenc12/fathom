@@ -1628,7 +1628,7 @@ function topicRows(now: Workspace, info: ReviewClass): Node | false {
 		h(
 			"section",
 			{ class: "rv-panel" },
-			h("h4", {}, "By file"),
+			h("h4", {}, "Review one file"),
 			h(
 				"ul",
 				{ class: "rv-topics" },

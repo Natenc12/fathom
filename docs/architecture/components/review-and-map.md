@@ -62,7 +62,7 @@ Two study aids built from one class's files.
   is no button. The end of a round gives the same count, and says "Done for now" while more is due or
   left and "Done for today" when nothing is. The helper says of each file how many questions are due
   and whether a new one can still be written.
-- **One file can be reviewed alone.** A file's row under "By file" in Review, or Review this file in its
+- **One file can be reviewed alone.** A file's row under "Review one file" in Review, or Review this file in its
   ⋯ menu in Files, starts a review of all its pages: its due questions first, then new ones, in the
   same rounds of six. It is the Map's quiz with every page of the file as its range, so grading and
   the gaps are the same. The end says whether the file has more to ask. A file with nothing to ask
