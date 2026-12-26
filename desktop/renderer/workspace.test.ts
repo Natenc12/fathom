@@ -10000,3 +10000,50 @@ test("the notice that sends a student back stays, and goes on being said, when i
 	assert.ok(renamed.toast?.text.includes("Go back to it"));
 	assert.equal(spoken(renamed), spoken(failed));
 });
+
+test("screen reader: beside an Undo, a drop says only its own words, says the same words again as a change, and a drop that goes well says nothing", () => {
+	const drop = (...paths: string[]): Message => ({ kind: "drop", paths });
+	const refused = run(inHydrology, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }, drop("/a/notes.txt")).workspace;
+	const only = "Only PDF and PowerPoint files can be added.";
+	assert.equal(spoken(refused), only);
+	const again = run(refused, drop("/a/other.txt")).workspace;
+	assert.equal(spoken(again).trim(), only);
+	assert.notEqual(spoken(again), spoken(refused), "the same words again are a change");
+	assert.equal(spoken(run(refused, drop("/a/notes.pdf", "/a/notes.txt")).workspace), "Skipped 1 file that is not PDF or PowerPoint.");
+	assert.equal(spoken(run(refused, drop("/a/notes.pdf")).workspace), "");
+});
+
+test("the notice that sends a student back names the class the question is in now, after its chat is moved or its class renamed, and goes once it is on screen", () => {
+	const back = (className: string): string => `Deleted Medieval Trade. Your question in ${className} was not answered. Go back to it to try again.`;
+	const failed = run(ask(inConversation1(), "And in winter?").workspace, { kind: "home" }, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }, { kind: "asked", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	const first = (now: Workspace): string | undefined => noticesOf(now)[0]?.text;
+	assert.equal(first(failed), back(given.hydrology));
+
+	const renamed = run(failed, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.equal(first(renamed), back("Rivers"));
+	assert.equal(spoken(renamed), spoken(failed));
+	assert.equal(first(run(renamed, { kind: "pick", className: "Rivers" }).workspace), "Deleted Medieval Trade");
+
+	const moved = run(failed, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } }).workspace;
+	assert.equal(first(moved), back(given.cellBiology));
+	assert.match(spoken(moved), /^Moved .+ Undo is available\.$/);
+	const opening = run(moved, { kind: "chat", className: given.cellBiology, conversation: 7 });
+	const open = run(opening.workspace, { kind: "shown", className: given.cellBiology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.cellBiology, conversation: 7, replies: [given.grounded] } }).workspace;
+	assert.equal(first(open), "Deleted Medieval Trade");
+});
+
+test("a question brought back into the chat on screen is not said to be somewhere to go back to", () => {
+	const kept = { ...leftByQuit, conversation: 1 };
+	const here = broughtBack(kept, inConversation1()).workspace;
+	assert.equal(here.failedAsks.length, 1);
+	assert.equal(here.toast, undefined);
+	assert.match(broughtBack(kept, run(inConversation1(), { kind: "tab", tab: "files" }).workspace).workspace.toast?.text ?? "", /Go back to it/);
+});
+
+test("a drop refused while its class is being renamed: its words go when the next drop is taken", () => {
+	const naming = run(inHydrology, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" }).workspace;
+	const refused = run(naming, { kind: "drop", paths: ["/a/notes.pdf"] }).workspace;
+	assert.equal(refused.toast?.text, "Wait for Hydrology to finish what it is doing, then try again.");
+	const renamed = run(refused, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.equal(run(renamed, { kind: "drop", paths: ["/a/notes.pdf"] }).workspace.toast, undefined);
+});

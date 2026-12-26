@@ -956,8 +956,23 @@ function awaitingAVisit(now: Workspace): (FailedAsk | Guided)[] {
 	return [...now.failedAsks, ...now.guides].filter((each) => each.unseen === true);
 }
 
-function goBackWords(all: (FailedAsk | Guided)[]): string[] {
+function goBackWords(all: { className: string }[]): string[] {
 	return all.flatMap(({ className }) => [notAnswered(className, "question"), notAnswered(className, "practice problem"), closedBefore(className), stoppedByStudent(className)]);
+}
+
+function goBackNamed(before: Workspace, message: Message, now: Workspace): Workspace {
+	const [from, to] =
+		message.kind === "renamed-class" && message.view.shown === "renamed"
+			? [message.name, message.view.name]
+			: message.kind === "moved" && message.view.shown === "moved" && awaitingAVisit(before).some((each) => each.className === message.from && each.conversation === message.number)
+				? [message.from, message.view.className]
+				: [];
+	if (from === undefined || to === undefined || awaitingAVisit(now).some((each) => each.className === from)) {
+		return now;
+	}
+	const named = goBackWords([{ className: to }]);
+	const renamed = (text: string): string => goBackWords([{ className: from }]).reduce((left, words, at) => left.replace(words, () => named[at] ?? words), text);
+	return withNotices(now, noticesOf(now).map((each) => ({ ...each, text: renamed(each.text) })));
 }
 
 function visited(before: Workspace, now: Workspace): string[] {
@@ -1150,7 +1165,8 @@ function asCard(now: Workspace, kept: KeptQuestion, files: string[]): Step {
 		leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) },
 		unseen: true,
 	};
-	return toasted({ ...now, ticket: id, failedAsks: [...now.failedAsks, card] }, kept.stopped === true ? stoppedByStudent(className) : closedBefore(className));
+	const back = { ...now, ticket: id, failedAsks: [...now.failedAsks, card] };
+	return now.chosen === className && now.tab === "ask" && failedHere(back, className).includes(card) ? { workspace: back } : toasted(back, kept.stopped === true ? stoppedByStudent(className) : closedBefore(className));
 }
 
 function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
@@ -2647,8 +2663,12 @@ function changeAnswered(now: Workspace, answered: (change: Change) => boolean): 
 	return { ...now, changing: now.changing.filter((each) => !answered(each)) };
 }
 
+function waitWords(className: string): string {
+	return `Wait for ${apart(className)} to finish what it is doing, then try again.`;
+}
+
 function waitForClass(now: Workspace, className: string): Step {
-	return toasted({ ...now, menu: undefined }, `Wait for ${apart(className)} to finish what it is doing, then try again.`);
+	return toasted({ ...now, menu: undefined }, waitWords(className));
 }
 
 function removing(now: Workspace, target: Target): Step {
@@ -2779,6 +2799,10 @@ function dropMessageGone(now: Workspace): Workspace {
 	);
 }
 
+function dropWordsGone(before: Workspace, message: Message, now: Workspace): string[] {
+	return message.kind === "drop" || message.kind === "chose" ? noticesOf(before).flatMap((each) => (each.fromDrop === undefined || noticesOf(now).includes(each) ? [] : [each.fromDrop])) : [];
+}
+
 function dropSays(now: Workspace, message: string): Step {
 	const { workspace, requests } = toasted(now, message);
 	const id = offeredLast(now)?.id ?? workspace.toast?.id;
@@ -2822,7 +2846,7 @@ function dropped(now: Workspace, paths: string[]): Step {
 		return dropSays(base, "Files are still being added. Stop them or wait before dropping more.");
 	}
 	if (changing(now, target)) {
-		return waitForClass(base, target);
+		return dropSays({ ...base, menu: undefined }, waitWords(target));
 	}
 	const flushed = commitFileDeletes(base, target);
 	const batch = now.batch + 1;
@@ -4476,7 +4500,7 @@ function newlyTold(was: Toast | undefined, is: Toast): boolean {
 
 function announced(before: Workspace, message: Message, now: Workspace): Workspace {
 	const outcome = outcomeOf(before, message, now) ?? keptAtStart(before, now);
-	const old = takenBack(before, message, now);
+	const old = [...takenBack(before, message, now), ...dropWordsGone(before, message, now)];
 	const changed = noticesOf(now).flatMap((is) => {
 		const words = noticeWords(noticesOf(before).find((each) => each.id === is.id), is, endsSomething(message), old);
 		return words === undefined ? [] : [{ id: is.id, words, told: words === is.told }];
@@ -4503,7 +4527,7 @@ export function update(now: Workspace, message: Message): Step {
 	const review = answered.chosen === undefined ? answered.review : takenUpIn(answered.review, answered.chosen);
 	const settled = { ...applied, workspace: withoutTakenBack(now, message, review === answered.review ? answered : { ...answered, review }) };
 	const signed = signedOutIn(message) ? { ...settled, workspace: withClaudeSignedOut(settled.workspace, message) } : settled;
-	const step = { ...signed, workspace: announced(now, message, signed.workspace) };
+	const step = { ...signed, workspace: goBackNamed(now, message, announced(now, message, signed.workspace)) };
 	const left =
 		hearing(step.workspace) &&
 		(!sameBox(now, step.workspace) ||
