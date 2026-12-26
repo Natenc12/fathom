@@ -284,6 +284,11 @@ export interface Worked {
 
 export type GuideHow = "choose" | "write";
 
+interface Trying {
+	said: string | null;
+	inBox?: true;
+}
+
 export interface Guided {
 	files?: string[];
 	fromAnswer: boolean;
@@ -294,7 +299,8 @@ export interface Guided {
 	shown: { step: GuideHint; said: string | null }[];
 	step: GuideHint | undefined;
 	ended: Exclude<GuideView, GuideHint | { shown: "problem" } | { shown: "stopped" }> | undefined;
-	pending: { said: string | null } | undefined;
+	pending: Trying | undefined;
+	triedUnchecked?: true;
 	failed: string | undefined;
 }
 
@@ -592,7 +598,7 @@ function turnOf({ step, said }: Guided["shown"][number]): GuideTurn {
 }
 
 export function triedOnce(guided: Guided): boolean {
-	return guided.shown.some((turn) => turn.said !== null) || (guided.pending?.said ?? null) !== null;
+	return guided.triedUnchecked === true || guided.shown.some((turn) => turn.said !== null) || (guided.pending?.said ?? null) !== null;
 }
 
 function guideRequest(className: string, guided: Guided, move: GuideMove, turns: GuideTurn[]): Request {
@@ -607,7 +613,7 @@ function stopsListening(now: Workspace): Request[] {
 	return listeningNow(now) ? [{ call: "stopListening" }] : [];
 }
 
-function guideStep(now: Workspace, className: string, guided: Guided, pending: { said: string | null }, move: GuideMove): Step {
+function guideStep(now: Workspace, className: string, guided: Guided, pending: Trying, move: GuideMove): Step {
 	const { step } = guided;
 	if (step === undefined) {
 		return { workspace: now };
@@ -632,6 +638,23 @@ function failedQuestion(now: Workspace, className: string): string | undefined {
 	return now.failedAsk?.className === className ? now.failedAsk.question : guide?.failed === undefined ? undefined : guide.question;
 }
 
+const nextStepUnchecked = "The next step could not be checked against your pages, so it is not shown. You can try this one again.";
+
+function sentFromBox({ step, fromAnswer, question, pending }: Guided): string {
+	if (step === undefined) {
+		return fromAnswer ? "" : question;
+	}
+	return pending?.inBox === true ? (pending.said ?? "") : "";
+}
+
+function afterFailure(now: Workspace, className: string, current: Guided, failed: string): Workspace {
+	const sent = sentFromBox(current);
+	const draft = backInBox(now, className, sent);
+	const onCard = current.step !== undefined && sent !== "" && draft !== sent && current.typed === "";
+	const guide: Guided = { ...current, pending: undefined, failed, ...(onCard ? { typed: sent, how: "write" } : {}) };
+	return { ...now, asking: undefined, guides: { ...now.guides, [className]: guide }, draft };
+}
+
 function guided(now: Workspace, view: GuideView): Step {
 	const { asking } = now;
 	if (asking?.guide !== true) {
@@ -643,11 +666,13 @@ function guided(now: Workspace, view: GuideView): Step {
 		return { workspace: { ...now, asking: undefined } };
 	}
 	if (view.shown === "problem" || view.shown === "stopped") {
-		const guides = { ...now.guides, [className]: { ...current, pending: undefined, failed: view.message } };
-		const draft = current.step === undefined && !current.fromAnswer ? backInBox(now, className, current.question) : now.draft;
-		return { workspace: { ...now, asking: undefined, guides, trouble: view.shown === "stopped" ? view.message : now.trouble, draft } };
+		return { workspace: { ...afterFailure(now, className, current, view.message), trouble: view.shown === "stopped" ? view.message : now.trouble } };
 	}
 	const note = view.notice === null ? undefined : { className, text: view.notice };
+	if (view.shown === "unchecked" && current.step !== undefined) {
+		const kept: Guided = triedOnce(current) ? { ...current, triedUnchecked: true } : current;
+		return { workspace: { ...afterFailure(now, className, kept, nextStepUnchecked), note } };
+	}
 	const shown = current.step !== undefined && current.pending !== undefined ? [...current.shown, { step: current.step, said: current.pending.said }] : current.shown;
 	const question = view.understoodAs ?? current.question;
 	const next: Guided =
@@ -886,6 +911,12 @@ function loadConversation(now: Workspace, className: string, conversation: numbe
 		workspace: { ...now, ticket, talks: { ...now.talks, [className]: talk } },
 		requests: [{ call: "showConversation", className, conversation, ticket }],
 	};
+}
+
+function holdsUnsaved(now: Workspace, className: string, conversation: number): boolean {
+	const talk = talkOf(now, className);
+	const onlyHere = now.guides[className] !== undefined || talk.replies.some((each) => each.unsaved !== null);
+	return onlyHere && talk.conversation === conversation && talk.opening === undefined && talk.failed === undefined;
 }
 
 function readFilePage(now: Workspace, { className, id, file, page }: Omit<Viewing, "ticket" | "view">): Step {
@@ -1998,6 +2029,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (askingIn(now, message.className)) {
 				return { workspace: now };
 			}
+			if (holdsUnsaved(now, message.className, message.conversation)) {
+				return message.className === chosen ? { workspace: { ...now, tab: "ask", palette: undefined, menu: undefined, modes: false, adding: undefined, making: false } } : picked(now, message.className);
+			}
 			const into = { ...now, chosen: message.className, tab: "ask" as const, palette: undefined, modes: false, adding: undefined, making: false, expanded: message.className === chosen ? now.expanded : { ...now.expanded, [message.className]: true } };
 			return update(into, { kind: "resume", conversation: message.conversation });
 		}
@@ -2225,7 +2259,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined || question === "" || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			const sent = now.guides[chosen]?.step !== undefined ? apply(now, { kind: "say", text: question }) : now.mode === "guide" ? apply(now, { kind: "guideStart", question, followUp: true }) : plainAsk(now.guides[chosen]?.failed === undefined ? now : withoutGuide(now, chosen), chosen, question);
+			const guide = now.guides[chosen];
+			const sent = guide?.step !== undefined ? guideStep(now, chosen, guide, { said: question, inBox: true }, "next") : now.mode === "guide" ? apply(now, { kind: "guideStart", question, followUp: true }) : plainAsk(guide?.failed === undefined ? now : withoutGuide(now, chosen), chosen, question);
 			return sent.workspace === now ? sent : { ...sent, workspace: { ...sent.workspace, draft: "" } };
 		}
 		case "draft": {
