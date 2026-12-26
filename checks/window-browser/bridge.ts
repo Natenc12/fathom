@@ -1,4 +1,4 @@
-import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptQuestion, ShownClass, ShownFile, TutorBridge } from "../../desktop/renderer/contract.ts";
+import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptDrafts, KeptQuestion, ShownClass, ShownFile, TutorBridge } from "../../desktop/renderer/contract.ts";
 
 declare const location: { readonly search: string };
 
@@ -100,6 +100,7 @@ Object.assign(globalThis, {
 });
 
 const day = 86_400_000;
+let stopAsking = (): void => undefined;
 const stopping = (): boolean => harness.stopRequested;
 const now = Date.now();
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -336,23 +337,48 @@ const tutor = {
 		log("listConversations", className);
 		return later(5, { shown: "conversations", className, conversations: structuredClone(chats[className] ?? []) });
 	},
-	ask: async (className: string, question: string, conversation: number | null, mode?: ExampleMode) => {
-		log("ask", className, question, conversation, mode ?? null);
+	ask: async (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => {
+		log("ask", className, question, conversation, mode ?? null, ...(files === undefined ? [] : [files]));
 		for (const listener of harness.listeners.stage) listener({ stage: "searching" });
-		await later(harness.askDelay, undefined);
+		const stopped = new Promise<boolean>((done) => {
+			stopAsking = () => {
+				done(true);
+			};
+		});
+		if (await Promise.race([later(harness.askDelay, false), stopped])) {
+			return { shown: "cancelled" };
+		}
 		if (harness.askSignedOut) {
 			return { shown: "problem", message: "Fathom couldn\u2019t answer: Claude isn\u2019t signed in on this Mac, or its sign-in has expired.", signedOut: true };
 		}
-		const refused = { state: "REFUSAL", heading: "not answered, because it was not found in your files for this class.", nothingMatched: true, answer: "", citations: [] };
+		const refused = { state: "REFUSAL", heading: "not answered, because it was not found in your files for this class.", nothingMatched: mode === undefined, answer: "", citations: [] };
 		return { shown: "answered", className, conversation: conversation ?? 999, notice: null, reply: { ...reply(className, 0), question, ...(harness.answer === undefined ? {} : { answer: harness.answer }), ...(harness.refuseQuestions ? refused : {}) } };
+	},
+	stopAsk: () => {
+		log("stopAsk");
+		stopAsking();
+		return ready(undefined);
 	},
 	keepQuestion: (question: KeptQuestion | null) => {
 		log("keepQuestion", question);
 		return ready(undefined);
 	},
+	keepDrafts: (drafts: KeptDrafts) => {
+		log("keepDrafts", drafts);
+		return ready(undefined);
+	},
+	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as KeptDrafts),
+	leftImport: () => ready(null),
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),
 	checkAnswer: () => ready({ shown: "checked", verdict: "correct", feedback: "Yes." }),
 	guide: () => ready({ shown: "problem", message: "Not in this harness." }),
+	askedQuestions: () => {
+		log("askedQuestions");
+		const questions = Object.entries(chats).flatMap(([className, held]) =>
+			held.flatMap(({ number, firstQuestion }) => Array.from({ length: replyCount }, (_, i) => ({ className, conversation: number, reply: i + 1, question: i === 0 ? firstQuestion : reply(className, i).question }))),
+		);
+		return later(5, { shown: "questions", questions });
+	},
 	showConversation: (className: string, conversation: number) => {
 		log("showConversation", className, conversation);
 		return later(5, { shown: "conversation", className, conversation, replies: Array.from({ length: replyCount }, (_, i) => reply(className, i)) });
@@ -414,6 +440,10 @@ const tutor = {
 	startReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	moreReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	checkReview: () => ready({ shown: "problem", message: "Not in this harness." }),
+	stopCheck: () => {
+		log("stopCheck");
+		return ready(undefined);
+	},
 	addReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	onHelperStopped: (listener: Listener<string>) => {
 		harness.listeners.stopped.push(listener);
