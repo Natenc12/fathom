@@ -70,8 +70,8 @@ pictures of pages and slides for the window.
   clearly above or below the line, and nothing stands over it, under it or after it at its height.
   A number beside a root sign, or beside a line drawn over what follows, stays plain. This is a step
   of its own after the file is read, in the same separate process, with small limits (5 seconds of
-  work and 0.02 for each page, at most 15, four times that in all, and 512 MB). When it runs over them or fails,
-  the file is added with the text as it was read. A page of over 10,000 separately placed pieces of
+  work and 0.1 for each page, at most 120, four times that in all, and 512 MB). When it runs over them or
+  fails, the pages it got to keep their raised numbers and the others stay as they were read. A page of over 10,000 separately placed pieces of
   text is not looked at. Fractions, longer exponents, letters, answers typed into a form and the unseen
   text layer of a scan keep the text as it was. A
   form drawn inside the page is not looked at, unless it is the whole page. Search folds these forms, so

@@ -394,6 +394,30 @@ def test_a_file_whose_numbers_cannot_be_marked_is_added_with_its_plain_text(
     assert isinstance(importer.import_file(library, class_id, deck), Imported)
 
 
+@pytest.mark.parametrize("goes_wrong", ["work(60)", "time.sleep(60)", "os.abort()", "1 / 0"])
+def test_the_pages_marked_before_it_goes_wrong_keep_their_raised_numbers(
+    library: Library,
+    class_id: str,
+    tmp_path: Path,
+    raw_connection: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    goes_wrong: str,
+):
+    page = Canvas(str(tmp_path / "book.pdf"))
+    for _ in range(3):
+        write_page(page)
+        page.showPage()
+    page.save()
+    third = f"return (each for each in real_mark(*asked) if each[0] < 3 or {goes_wrong})"
+    monkeypatch.setattr(importer, "_reader", reader(mark=third, seconds=0.5))
+
+    assert texts_after(library, class_id, tmp_path / "book.pdf", raw_connection) == [
+        "The sample holds 10²³ particles",
+        "The sample holds 10²³ particles",
+        "The sample holds 1023 particles",
+    ]
+
+
 def test_stop_ends_an_import_while_its_numbers_are_being_marked(
     library: Library, class_id: str, notes: Path, monkeypatch: pytest.MonkeyPatch
 ):

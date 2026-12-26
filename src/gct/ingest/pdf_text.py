@@ -116,25 +116,23 @@ def may_hold_one(text: str) -> bool:
 
 def with_raised_numbers(
     original: bytes, pages: Mapping[int, str], typed: Mapping[int, Collection[int]] | None = None
-) -> dict[int, str]:
+) -> Iterator[tuple[int, str]]:
     import pypdfium2 as pdfium
 
-    rewritten = {}
     document = pdfium.PdfDocument(original)
     try:
         for number, text in pages.items():
-            rewritten[number] = text
             try:
                 page = document[number - 1]
                 try:
-                    rewritten[number] = _beside_typed(text, (typed or {}).get(number, ()), page)
+                    marked = _beside_typed(text, (typed or {}).get(number, ()), page)
                 finally:
                     page.close()
             except Exception:
-                continue
+                marked = text
+            yield number, marked
     finally:
         document.close()
-    return rewritten
 
 
 def _beside_typed(text: str, typed: Collection[int], page: pdfium.PdfPage) -> str:
