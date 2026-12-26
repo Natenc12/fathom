@@ -4086,9 +4086,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: { ...(graded ? withDraft(now, key, "") : now), worked: { ...now.worked, [key]: { ...here, attempt: { view } } } } };
 		}
 		case "practice": {
-			const { conversation, replies } = chosen === undefined ? { conversation: null, replies: [] } : talkOf(now, chosen);
+			const { replies } = chosen === undefined ? { replies: [] } : talkOf(now, chosen);
 			const question = replies[message.reply]?.reply;
-			if (chosen === undefined || conversation === null || question === undefined || question.example === null || cannotAsk(now, chosen)) {
+			if (chosen === undefined || question === undefined || question.example === null || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
 			return asks(now, chosen, question.understoodAs ?? question.question, "practice");

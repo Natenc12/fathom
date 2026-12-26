@@ -4130,6 +4130,16 @@ test("worked example not found: Answer now asks the same question as a plain ans
 	assert.deepEqual([none("example", declined), none("example", given.refusal), none("answer", declined)], [1, 0, 0]);
 });
 
+test("practice problem (issue 953): it is asked for under a worked example that could not be saved, and is saved in a new chat", () => {
+	const unsaved = run(inHydrology, { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: given.solvedExample, message: "Not saved." } }).workspace;
+	const asked = run(unsaved, clicked(button(view(unsaved), "Practice problem")));
+	const request = asked.requests.find((each) => each.call === "ask");
+	assert.deepEqual([request?.mode, request?.conversation ?? null], ["practice", null]);
+	const written = run(asked.workspace, { kind: "asked", view: given.answered(given.practiceProblem, 7) }).workspace;
+	assert.equal(withClass(view(written), "reply").length, 2);
+	assert.equal(run(written, { kind: "practice", reply: 0 }).requests.find((each) => each.call === "ask")?.conversation, 7);
+});
+
 test("practice problem not written: the reply says Fathom found no solved problem to go by, as Worked example does", () => {
 	const solved = run(afterAnswers(given.solvedExample), { kind: "aim", className: given.hydrology, id: notesId }).workspace;
 	const refused = run(solved, { kind: "practice", reply: 0 }, { kind: "asked", view: given.answered(declined) }).workspace;
