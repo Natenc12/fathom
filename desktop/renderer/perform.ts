@@ -50,6 +50,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "drew", className: request.className, passageId: request.passageId, page: request.page, view });
 			});
 			return;
+		case "readTurned":
+			void orUnfinished(tutor.readPage(request.className, request.fileId, request.page)).then((view) => {
+				reply({ kind: "turnedText", className: request.className, passageId: request.passageId, page: request.page, view });
+			});
+			return;
 		case "openInPreview":
 			void orUnfinished(tutor.openInPreview(request.className, request.passageId, request.page)).then((view) => {
 				reply({ kind: "previewed", className: request.className, passageId: request.passageId, page: request.page, view });
