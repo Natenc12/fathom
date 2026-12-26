@@ -312,6 +312,15 @@ it needs and draws what comes back.
   and a chat scrolled to its end stays there while the box grows. The top of the box counts as the
   bottom of the chat for all that is scrolled into view, for a button reached with Tab, and for the
   room a source preview has. (`desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **Cmd-Z takes back what came last.** Cmd-Z and Edit > Undo press the newest Undo on screen, also
+  behind Search, and the tooltip of that button names the key. If words were typed since then in the
+  field the cursor is in, those go first, as in any app; words typed before it go after it. With no Undo
+  on screen it only undoes typing: once words were typed in that field it takes back the newest typing on the
+  page, which can be in another field, and it goes back at most about 300 edits. Words that Fathom put in a box or took out of it stay so, as when
+  another class shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
+  still where the delete left it, it goes to what came back. While a panel of the system has the
+  keyboard, such as the file chooser, Cmd-Z goes to that panel.
+  (`desktop/menu.ts`, `desktop/renderer/mount.ts`)
 - **The top bar has four icons and the chat's title.** The icons are Ask, Review, Map and Files, in
   that order, which is also the order of Cmd-1 to Cmd-4, the View menu and search. They show no words:
   the name and the shortcut are in the tooltip, and Review's name says how many questions are due, as
@@ -372,7 +381,9 @@ it needs and draws what comes back.
   (`desktop/renderer/frame.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **Close and Esc shut the right sidebar.** Esc does not while the cursor is in a field you type in,
   other than Review's answer box, or while Search or a menu is open. The cursor goes back to what
-  opened it, also when it was on the sidebar's edge, which goes too. Shutting a source opened from
+  opened it, also when it was on the sidebar's edge, which goes too. Return on a topic takes the
+  cursor to the title of its panel, where a second Return does nothing, and a click leaves it on the topic
+  in the list, except below 520px, where the list is out of sight and the title takes it too. Shutting a source opened from
   the Map brings its topic back. A topic that was shut stays shut in that class until a topic, or Where
   this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
   is quit.
@@ -398,6 +409,8 @@ it needs and draws what comes back.
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
+  Files, Map or Review opened by a shortcut or from Search, and Files once files were chosen, do the same;
+  in a review that is going on it goes to the answer box.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu

@@ -2280,6 +2280,54 @@ test("what is opened or renamed is brought into sight in the class list, also on
 	assert.deepEqual(shownBy(reordered), []);
 });
 
+test("Cmd-Z whose undo of typing changes no text, though the browser says it undid something, presses the Undo on screen in the same press", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "remove", target: { kind: "class", name: given.cellBiology } });
+	const box = root.querySelector('[name="question"]') ?? assert.fail("there is no message box");
+	box.focus();
+	const page = Object.assign(root.ownerDocument, {
+		undone: 0,
+		execCommand: () => {
+			page.undone += 1;
+			root.fire("input", { target: box, inputType: "historyUndo" });
+			return true;
+		},
+	});
+	root.fire("beforeinput", { target: box });
+	box.value = "What is";
+	root.fire("input", { target: box, inputType: "insertText" });
+	dispatch({ kind: "command", command: "undo" });
+	assert.equal(page.undone, 1);
+	assert.equal(root.querySelector(".toast-undo"), null);
+	assert.equal(box.value, "What is");
+});
+
+test("Cmd-Z goes back a few hundred edits of a box and then does nothing, also when the browser's step reaches further back than that", () => {
+	for (const stride of [1, 250]) {
+		const { dispatch, root } = started();
+		const box = root.querySelector('[name="question"]') ?? assert.fail("there is no message box");
+		box.focus();
+		const page = Object.assign(root.ownerDocument, {
+			undone: 0,
+			execCommand: () => {
+				page.undone += 1;
+				box.value = "a".repeat(Math.max(box.value.length - stride, 0));
+				root.fire("input", { target: box, inputType: "historyUndo" });
+				return true;
+			},
+		});
+		for (let length = 1; length <= 1000; length += 1) {
+			root.fire("beforeinput", { target: box });
+			box.value = "a".repeat(length);
+			root.fire("input", { target: box, inputType: "insertText" });
+		}
+		for (let press = 0; press < 1000; press += 1) {
+			dispatch({ kind: "command", command: "undo" });
+		}
+		assert.deepEqual({ undone: page.undone, left: box.value.length }, stride === 1 ? { undone: 299, left: 701 } : { undone: 2, left: 500 });
+	}
+});
+
 test("Esc right after typing the first words of a review answer leaves the box, keeps the words and does not end the review", () => {
 	const { root } = quizAsking([baseFlowQuestion]);
 	const endTip = (): string | null | undefined => root.querySelector('[aria-label="End review"]')?.getAttribute("data-tip");
