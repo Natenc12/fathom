@@ -179,7 +179,7 @@ GUIDING = {
     "id": 1,
     "op": "guide",
     "class": "Hydrology",
-    "question": "What is base flow?",
+    "question": "How is the aquifer recharged?",
     "move": "next",
     "turns": [
         {"hint": "Look below.", "question": "Is it rain?", "said": "Perhaps melting snow"},
