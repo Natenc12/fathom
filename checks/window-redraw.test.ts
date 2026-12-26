@@ -399,13 +399,15 @@ test("a question found in Search opens its chat at that question, over the place
 			async (page) => {
 				const top = (at: number): string => `(${q(`.replies > li[data-reply="${String(at)}"]`)}.getBoundingClientRect().top - ${q(".chat > .scroll")}.getBoundingClientRect().top)`;
 				const goTo = async (words: string): Promise<void> => {
+					await page.evaluate("window.__questionsRead = false");
 					await openSearch(page);
+					await page.waitFor("window.__questionsRead");
 					await page.type(words);
 					await page.waitFor(byText("#palette-results [aria-selected=true] .in-chat", "in \u201cWhy does infiltration slow down"));
 					await page.key("Enter", "Enter", 13);
 				};
 				await openHydrology(page);
-				await page.evaluate("(() => { const read = tutor.askedQuestions; tutor.askedQuestions = async () => { const view = await read(); return { ...view, questions: view.questions.filter((each) => each.className === 'Hydrology' && each.conversation === 3) }; }; })()");
+				await page.evaluate("(() => { const read = tutor.askedQuestions; tutor.askedQuestions = async () => { const view = await read(); setTimeout(() => { window.__questionsRead = true; }); return { ...view, questions: view.questions.filter((each) => each.className === 'Hydrology' && each.conversation === 3) }; }; })()");
 				for (const at of [11, 3]) {
 					await goTo(`Question ${String(at + 1)}:`);
 					assert.ok(await page.waitUntil(`${q(`.replies > li[data-reply="${String(at)}"]`)} !== null && Math.abs(${top(at)} - 24) <= 2`), `question ${String(at + 1)} is at the top at ${String(size.width)}px: ${String(await page.evaluate<number>(top(at)))}`);
@@ -2348,7 +2350,7 @@ test("Cmd-Z takes back only what was typed in the box since Fathom last changed 
 		await page.evaluate(`${questionBox}.blur()`);
 		assert.deepEqual(await afterZ(), [0, "How do rivers"], "with the cursor outside the box too");
 	});
-	await withWindow(t, "set=small&askDelay=5000", async (page) => {
+	await withWindow(t, "set=small&askDelay=60000", async (page) => {
 		const afterZ = pressing(page);
 		await openHydrology(page);
 		await page.evaluate(`${questionBox}.focus()`);
@@ -2559,7 +2561,7 @@ test("Guide me's try (issue 817): the box's line that the class's unsent words a
 			const fits = async (line: string): Promise<void> => {
 				for (const { width, height } of [smallest, { width: 900, height: 800 }, { width: 940, height: 800 }, { width: 960, height: 800 }]) {
 					await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
-					await page.waitFor(`innerWidth === ${String(width)} && ${sidebarsRest}`);
+					await page.waitFor(`innerWidth === ${String(width)} && ${classListShows(width >= 880)} && ${sidebarsRest}`);
 					const [shown, bar, room] = await page.evaluate<[string, number, number]>(`(() => { const field = ${questionBox}; const style = getComputedStyle(field); const pen = document.createElement("canvas").getContext("2d"); pen.font = style.font; const source = ${q(".source-scroll")}; return [field.placeholder, source.offsetWidth - source.clientWidth, field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - pen.measureText(field.placeholder).width]; })()`);
 					assert.ok(bar > 0, "scroll bars are drawn");
 					assert.ok(room > 0, `${String(width)}px wide: ${String(room)}px left for ${shown}`);
@@ -3288,15 +3290,17 @@ test("Stop is reached with Tab, puts the question back with the cursor in the bo
 );
 
 test("an answer that takes Stop away from under the cursor leaves the cursor in the message box", { skip }, (t: TestContext) =>
-	withWindow(t, "set=small&askDelay=1500", async (page) => {
+	withWindow(t, "set=small", async (page) => {
 		const stop = q(".stop-answer");
 		await openHydrology(page);
+		await holdReplies(page);
 		await page.click(questionBox);
 		await page.type("What is base flow?");
 		await page.key("Enter", "Enter", 13);
 		await page.waitFor(`${stop} !== null`);
 		await page.evaluate(`${stop}.focus()`);
 		assert.equal(await page.evaluate<boolean>(cursorOn(stop)), true);
+		await releaseReply(page);
 		await page.waitFor(`${stop} === null`);
 		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
 	}),
@@ -3510,6 +3514,12 @@ test("after a double click on Ask, a chat or New chat, what is typed lands in th
 	),
 );
 
+async function pressStamped(page: WindowPage, x: number, y: number, seconds: number, clickCount = 1): Promise<void> {
+	for (const type of ["mousePressed", "mouseReleased"]) {
+		await page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount, timestamp: seconds });
+	}
+}
+
 test("a double click on Send sends once and stops nothing, also when the hand is unsteady or the answer is already in, and what is typed next lands in the message box", { skip }, async (t: TestContext) => {
 	const send = q(".composer .send");
 	const calls = (page: WindowPage): Promise<{ asks: number; stops: number }> =>
@@ -3523,8 +3533,10 @@ test("a double click on Send sends once and stops nothing, also when the hand is
 				await page.click(questionBox);
 				await page.type("What is base flow?");
 				const { x, y } = await page.centreOf(send);
-				await page.pressAt(x, y);
-				await page.pressAt(x + 2, y + 1, secondCounts);
+				const began = Date.now() / 1000;
+				await pressStamped(page, x, y, began);
+				await page.waitFor(askDelay === 0 ? `${send} !== null && document.querySelectorAll(".replies > li").length === ${inNewChat ? "1" : "3"}` : `${q(".composer .stop-answer")} !== null`);
+				await pressStamped(page, x + 2, y + 1, began + 0.2, secondCounts);
 				await page.type("How is it measured?");
 				assert.deepEqual(await calls(page), sentOnce, what);
 				assert.equal(await page.evaluate<string>(`${questionBox}.value`), "How is it measured?", what);
@@ -3544,32 +3556,39 @@ test("Stop counts a press right after Return, right after a click on another par
 		await page.type("What is base flow?");
 		const { x, y } = await page.centreOf(send);
 
+		const isAsking = `${stop} !== null`;
+		let at = Date.now() / 1000;
+		const pressAfter = async (seconds: number, left = x, clickCount = 1): Promise<void> => {
+			at += seconds;
+			await pressStamped(page, left, y, at, clickCount);
+		};
+
 		await page.key("Enter", "Enter", 13);
-		await page.pressAt(x, y);
+		await page.waitFor(isAsking);
+		await pressAfter(0);
 		await page.waitFor(isBack);
 		assert.equal(await stops(), 1, "after Return");
 
-		await page.wait(800);
-		await page.pressAt(x, y);
-		await page.pressAt(x - 11, y);
+		await pressAfter(0.8);
+		await page.waitFor(isAsking);
+		await pressAfter(0.15, x - 11);
 		await page.waitFor(isBack);
 		assert.equal(await stops(), 2, "a press elsewhere on the button is a press of its own");
 
-		await page.wait(800);
-		await page.pressAt(x, y);
-		await page.wait(800);
-		await page.pressAt(x, y);
-		await page.pressAt(x, y);
+		await pressAfter(0.8);
+		await page.waitFor(isAsking);
+		await pressAfter(0.8);
 		await page.waitFor(isBack);
+		await pressAfter(0.15);
 		assert.deepEqual([await stops(), await asks()], [3, 3], "a second press on Stop does not send the question again");
+		assert.equal(await page.evaluate(isBack), true);
 
-		await page.evaluate("(() => { const ask = tutor.stopAsk; tutor.stopAsk = () => { setTimeout(ask, 800); return Promise.resolve(); }; })()");
-		await page.wait(800);
+		await page.evaluate("void (tutor.stopAsk = () => Promise.resolve())");
 		await page.key("Enter", "Enter", 13);
-		await page.waitFor(`${stop} !== null`);
-		await page.pressAt(x, y);
+		await page.waitFor(isAsking);
+		await pressAfter(0.8);
 		assert.equal(await page.evaluate<boolean>(`${stop}.disabled`), true, "stopping takes a while");
-		await page.pressAt(x, y, 2);
+		await pressAfter(0.15, x, 2);
 		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true, "a double click on Stop leaves the cursor in the message box");
 	}),
 );
@@ -3581,14 +3600,12 @@ test("presses on Stop that follow each other fast stop the answer once 0.7 secon
 		await page.click(questionBox);
 		await page.type("What is base flow?");
 		const { x, y } = await page.centreOf(q(".composer .send"));
-		const mouse = (type: string, clickCount: number): Promise<unknown> => page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount });
-		const began = Date.now();
+		const began = Date.now() / 1000;
 		const stops: number[] = [];
 		for (const [after, clickCount] of [[0, 1], [580, 1], [950, 2], [1320, 3], [1690, 4]] as const) {
-			await page.wait(Math.max(0, began + after - Date.now()));
-			await mouse("mousePressed", clickCount);
-			await mouse("mouseReleased", clickCount);
+			await pressStamped(page, x, y, began + after / 1000, clickCount);
 			stops.push(await calls("stopAsk"));
+			await page.waitFor(`${q(stops.at(-1) === 0 ? ".composer .stop-answer" : ".composer .send")} !== null`);
 		}
 		assert.deepEqual(stops, [0, 0, 1, 1, 1]);
 		assert.equal(await calls("ask"), 1);
@@ -4266,14 +4283,14 @@ test("a check that fails after the student pressed the name of the open source l
 		for (const pressed of [true, false]) {
 			await page.click(check);
 			await page.waitFor(`${byText(".q-card .big-button", "Checking")}?.disabled === true`);
-			await page.wait(150);
+			await page.waitFor("document.activeElement.disabled !== true");
 			if (pressed) {
 				await page.click(q(".source-title"));
 			}
 			await page.evaluate("void (window.__was = document.activeElement, window.__reply())");
 			await page.waitFor(`${check}?.disabled === false && ${q(".q-card .trouble")} !== null`);
 			await page.wait(60);
-			assert.equal(await page.evaluate("document.activeElement.closest('.q-card') === null"), pressed);
+			await page.waitFor(`(document.activeElement.closest(".q-card") === null) === ${String(pressed)}`);
 			assert.equal(await page.evaluate("document.activeElement === window.__was"), pressed, "the cursor is where the student put it");
 		}
 	}),

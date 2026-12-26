@@ -1905,7 +1905,7 @@ test("zoomed in: words being typed beside a source go on in the box, a failure s
 		async (page) => {
 			const sizeTo = async (width: number): Promise<void> => {
 				await page.send("Emulation.setDeviceMetricsOverride", { ...smallest, width, deviceScaleFactor: 2, mobile: false });
-				await page.waitFor(`innerWidth === ${String(width)}`);
+				await page.waitFor(`innerWidth === ${String(width)} && ${q(".app")}.getAttribute("data-tight") === "${String(width < 520)}"`);
 			};
 			const cursor = async (on: string, why: string): Promise<void> => {
 				assert.ok(await page.waitUntil(cursorOn(on)), why);
