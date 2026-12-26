@@ -194,7 +194,10 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			});
 		},
 		[channels.leftImport]: () => imports.left(library),
-		[channels.stopImport]: () => library.stopImport(),
+		[channels.stopImport]: () => {
+			imports.stopping();
+			return library.stopImport();
+		},
 		[channels.renameClass]: (_event, className, name) =>
 			isText(className) && isText(name) ? library.renameClass(className, name) : refused("Renaming a class needs its name and the new name."),
 		[channels.deleteClass]: (_event, className) =>

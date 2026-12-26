@@ -14,8 +14,14 @@ function finished(file: string, imported: boolean): ImportStep {
 	return { step: "finished", file, imported, message: "", length: null };
 }
 
+const longAgo = "2026-01-01T00:00:00+00:00";
+
 function holding(...filenames: string[]): Parameters<KeepingImports["left"]>[0] {
-	const files = filenames.map((filename): ShownFile => ({ id: filename, filename, unit: "page", pageCount: 1, length: "1 page", addedAt: null, firstPage: "" }));
+	return holdingFrom(new Date().toISOString(), ...filenames);
+}
+
+function holdingFrom(addedAt: string, ...filenames: string[]): Parameters<KeepingImports["left"]>[0] {
+	const files = filenames.map((filename): ShownFile => ({ id: filename, filename, unit: "page", pageCount: 1, length: "1 page", addedAt, firstPage: "" }));
 	const view: ClassesView = { shown: "classes", classes: [{ name: "Hydrology", pair: 0, files, pagesCited: 0 }] };
 	return { listClasses: () => Promise.resolve(view) };
 }
@@ -59,6 +65,42 @@ test("an import that ended while Fathom was open, also with Stop, leaves nothing
 		imports.begin("Hydrology", paths).ended({ ...done, stopped });
 		assert.equal(await keepingImportsIn(folder, "").left(holding()), null);
 	}
+});
+
+test("a file that was not added is named though the class holds one of the same name", async (t) => {
+	const folder = appFolder(t);
+	const twice = keepingImportsIn(folder, "");
+	const kept = twice.begin("Hydrology", ["/week-1/notes.pdf", "/week-2/notes.pdf"]);
+	kept.step(finished("notes.pdf", true));
+	twice.closing();
+	kept.step(finished("notes.pdf", false));
+	assert.deepEqual((await keepingImportsIn(folder, "").left(holding("notes.pdf")))?.files, ["notes.pdf"]);
+
+	keepingImportsIn(folder, "").begin("Hydrology", ["/new/week-6.pdf"]);
+	assert.deepEqual((await keepingImportsIn(folder, "").left(holdingFrom(longAgo, "week-6.pdf")))?.files, ["week-6.pdf"]);
+
+	keepingImportsIn(folder, "").begin("Hydrology", ["/new/week-6.pdf"]);
+	const added = await holding("week-6 (2).pdf").listClasses();
+	assert.equal(await keepingImportsIn(folder, "").left({ listClasses: () => Promise.resolve(added) }), null, "a file that went in under a free name was named");
+});
+
+test("files the student stopped are not named when Fathom quits before the import has ended", async (t) => {
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	const kept = imports.begin("Hydrology", paths);
+	imports.stopping();
+	imports.closing();
+	kept.step(finished("one.pdf", false));
+	kept.ended({ ...done, stopped: true });
+	assert.equal(await keepingImportsIn(folder, "").left(holding()), null);
+});
+
+test("adding files again after the helper died does not lose the names of those it left", async (t) => {
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	imports.begin("Hydrology", paths).ended({ shown: "stopped", message: stoppedWorking });
+	imports.begin("Geology", ["/b/rocks.pdf"]).ended({ shown: "stopped", message: stoppedWorking });
+	assert.deepEqual(await keepingImportsIn(folder, "").left(holding()), { className: "Hydrology", files: ["one.pdf", "two.pdf", "three.pptx"] });
 });
 
 test("files left by a crash or a helper that died are named, but not one the class holds, nor any of a class that is gone", async (t) => {
