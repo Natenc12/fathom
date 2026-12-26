@@ -236,7 +236,8 @@ it needs and draws what comes back.
   (`desktop/renderer/frame.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **Close and Esc shut the right sidebar.** Esc does not while the cursor is in a field you type in,
   other than Review's answer box, or while Search or a menu is open. The cursor goes back to what
-  opened it, also when it was on the sidebar's edge, which goes too. Shutting a source opened from
+  opened it, also when it was on the sidebar's edge, which goes too. Return on a topic takes the
+  cursor into its panel, and a click leaves it on the topic. Shutting a source opened from
   the Map brings its topic back. A topic that was shut stays shut in that class until a topic, or Where
   this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
   is quit.
@@ -252,6 +253,8 @@ it needs and draws what comes back.
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
+  Files, Map or Review opened by a shortcut or from Search, and Files once files were chosen, do the same;
+  in a review that is going on it goes to the answer box.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu

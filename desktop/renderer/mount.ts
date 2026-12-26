@@ -746,6 +746,11 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 	}
 }
 
+function placesOn(root: PageRoot, now: Workspace): PageElement[] {
+	const inSession = now.tab === "review" && now.review.session?.className === now.chosen;
+	return [...root.querySelectorAll('[name="question"]'), ...root.querySelectorAll(inSession ? ".review-session [data-autofocus]" : ".main h2")];
+}
+
 function neighbours(places: PageElement[], from: PageElement | null): PageElement[] {
 	const at = places.findIndex((each) => each === from);
 	return at === -1 ? [] : [...places.slice(at + 1), ...places.slice(0, at).reverse()];
@@ -881,7 +886,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
 			if (opens) {
 				focusWhatOpened(message.command === "back");
-			} else {
+			} else if (message.command !== "add-files") {
 				focusQuestion();
 			}
 			return;
@@ -1052,6 +1057,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
 	let renamed: string | undefined;
+	let pressedByKey = false;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
 		const before = drawn;
@@ -1077,6 +1083,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
+			if (message?.kind === "topic" && pressedByKey) {
+				root.querySelector(".topic-panel .back")?.focus({ preventScroll: true });
+			}
 			const open = openInList(now);
 			const opens = open !== undefined && open !== inSight && message?.kind !== "asked" && !changesChatOrClass(message);
 			const opened = message?.kind === "pick" ? '[aria-current="true"]' : "[aria-current]";
@@ -1097,7 +1106,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				}
 			};
 			if (cursor() === null) {
-				places = afterRemoving ?? placesAfter(root, before, now, message, cards) ?? places;
+				const owedGone = now.tab === "files" && owed?.isConnected === false;
+				const arrives = now.chosen !== undefined && owed?.isConnected !== true && (before.tab !== now.tab || message?.kind === "command" || message?.kind === "chose" || owedGone);
+				places = afterRemoving ?? placesAfter(root, before, now, message, cards) ?? (arrives ? () => placesOn(root, now) : places);
 				if (held?.isConnected === true) {
 					held.focus({ preventScroll: true });
 				}
@@ -1289,6 +1300,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	});
 	pressOnce(root);
+	root.addEventListener("click", (event) => {
+		pressedByKey = (event.detail ?? 0) === 0;
+	}, true);
 	moveByKey(root, dispatch);
 	let pointed = false;
 	const attend = (): void => {

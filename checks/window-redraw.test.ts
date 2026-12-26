@@ -1349,6 +1349,122 @@ test("after files were added from the Add files tile, the cursor is back on the 
 	}),
 );
 
+const sendCommand = (page: WindowPage, command: string): Promise<void> => page.evaluate(`__harness.listeners.command.forEach((listener) => { listener(${JSON.stringify(command)}); })`);
+const heading = (words: string): string => `(${q(".main h2")}.textContent === ${JSON.stringify(words)} && ${cursorOn(q(".main h2"))})`;
+
+test("Return on a Map topic takes the cursor into the topic's panel and Esc back to the topic, also from a linked topic, and a click leaves it on the topic", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label=Map]"));
+		const row = (at: number): string => `document.querySelectorAll('.topic-row')[${String(at)}]`;
+		const close = q(".topic-panel .back");
+		await page.waitFor(row(3));
+		await pressByKey(page, row(3));
+		await page.waitFor(cursorOn(close));
+		assert.equal(await page.evaluate(`${q(".topic-panel h2")}.textContent === ${row(3)}.querySelector(".label").textContent`), true);
+		await pressEsc(page);
+		await page.waitFor(`${close} === null && ${cursorOn(row(3))}`);
+
+		await pressByKey(page, row(3));
+		await page.waitFor(cursorOn(close));
+		const linked = await page.evaluate<string>(`${q(".link-row b")}.textContent`);
+		await pressByKey(page, q(".link-row"));
+		await page.waitFor(`${q(".topic-panel h2")}.textContent === ${JSON.stringify(linked)} && ${cursorOn(close)}`);
+		await pressEsc(page);
+		await page.waitFor(cursorOn(q(".topic-row[data-return]")));
+		assert.equal(await page.evaluate("document.activeElement.querySelector('.label').textContent"), linked);
+
+		await page.waitFor(sidebarsRest);
+		await page.click(row(1));
+		await page.waitFor(close);
+		assert.equal(await page.evaluate(cursorOn(row(1))), true, "a click leaves the cursor on the topic");
+	}),
+);
+
+test("Files, Map and Review opened by shortcut from the message box put the cursor on their heading, or in the answer box of a review that is going on, and a cursor in the class list stays there", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await openChat(page, 3);
+		for (const [command, words] of [["tab-files", "Files"], ["tab-map", "Map"]] as const) {
+			await page.evaluate(`${questionBox}.focus()`);
+			await sendCommand(page, command);
+			await page.waitFor(heading(words));
+			await sendCommand(page, "tab-ask");
+			await page.waitFor(cursorOn(questionBox));
+		}
+		await openQuestion(page);
+		await sendCommand(page, "tab-files");
+		await page.waitFor(heading("Files"));
+		await page.evaluate("document.activeElement.blur()");
+		await sendCommand(page, "tab-review");
+		await page.waitFor(cursorOn(answerBox));
+		await pressByKey(page, q("[aria-label='End review']"));
+		await sendCommand(page, "tab-ask");
+		await sendCommand(page, "tab-review");
+		await page.waitFor(heading("Today\u2019s review"));
+		await sendCommand(page, "tab-files");
+		await page.waitFor(heading("Files"));
+		await page.evaluate("document.activeElement.blur()");
+		await sendCommand(page, "tab-files");
+		await page.waitFor(heading("Files"));
+
+		await sendCommand(page, "tab-ask");
+		const chat = q(".class[data-chosen] .chat-row");
+		await page.evaluate(`${chat}.focus()`);
+		await sendCommand(page, "tab-files");
+		await page.waitFor(q(".files-screen"));
+		assert.equal(await page.evaluate(cursorOn(chat)), true);
+
+		await sendCommand(page, "tab-ask");
+		await sendCommand(page, "search");
+		await page.waitFor(cursorOn(q("input[name=query]")));
+		await page.type("files");
+		await page.waitFor(`${q("#palette-results [aria-selected=true] .label")}?.textContent === "Files"`);
+		await enter(page);
+		await page.waitFor(heading("Files"));
+	}),
+);
+
+test("File > Add files leaves the cursor where it was when the chooser closes without files, and on Files' heading when files take the page there or its button away", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await openChat(page, 3);
+		await page.evaluate("(() => { tutor.chooseFiles = () => new Promise((chosen) => { window.__choose = chosen; }); Object.assign(__harness, { importPagesPerFile: 3 }); })()");
+		const chooses = async (files: string[], from: string): Promise<void> => {
+			await sendCommand(page, "add-files");
+			assert.equal(await page.evaluate(cursorOn(from)), true, "while the chooser is open");
+			await page.evaluate(`window.__choose(${JSON.stringify(files)})`);
+		};
+		const chat = q(".class[data-chosen] .chat-row");
+		for (const from of [questionBox, chat]) {
+			await page.evaluate(`${from}.focus()`);
+			await chooses([], from);
+			await page.wait(100);
+			assert.equal(await page.evaluate(cursorOn(from)), true);
+		}
+		const added = (name: string): Promise<void> => page.waitFor(`${byText(".file-card .file-name", name)} !== undefined && ${q(".add-tile")}.disabled === false`);
+		await page.evaluate(`${questionBox}.focus()`);
+		await chooses(["/fictional/new-a.pdf"], questionBox);
+		await page.waitFor(heading("Files"));
+		await added("new-a.pdf");
+		assert.equal(await page.evaluate(heading("Files")), true, "it stays there while the file is read");
+
+		const card = q(".file-card .file-open");
+		await page.evaluate(`${card}.focus()`);
+		await chooses(["/fictional/new-b.pdf"], card);
+		await added("new-b.pdf");
+		assert.equal(await page.evaluate(cursorOn(card)), true, "a cursor on a file stays on it");
+
+		await page.evaluate("document.activeElement.blur()");
+		await sendCommand(page, "add-files");
+		await page.waitFor(heading("Files"));
+		await page.evaluate("window.__choose([])");
+
+		await pressByKey(page, q(".files-head .quiet-button"));
+		await page.evaluate("window.__choose(['/fictional/new-c.pdf'])");
+		await page.waitFor(heading("Files"));
+		await added("new-c.pdf");
+	}),
+);
+
 test("Show the answer puts the cursor on the answer, and the arrows move between a Guide me step's two ways to answer, from the keyboard", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await page.evaluate(guideReplies(hintStep));
