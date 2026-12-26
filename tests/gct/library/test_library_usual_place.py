@@ -976,9 +976,18 @@ def test_a_clean_up_gets_its_turn_after_lookups_that_had_their_own_thread(
 def test_the_helper_says_which_file_is_really_in_use(
     old: Path, new: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    assert helped({"op": "library-file"})[0]["result"] == {"file": str(new), "exists": False}
+    assert helped({"op": "library-file"})[0]["result"] == {
+        "file": str(new),
+        "exists": False,
+        "missing": f"There is no library at {new}. Make a class to start a new one.",
+    }
     make(old, "Hydrology")
     assert helped({"op": "library-file"})[0]["result"] == {"file": str(new), "exists": True}
     monkeypatch.setenv(cli.LIBRARY_ENV, "~/term.sqlite3")
-    named = {"file": str(old.with_name("term.sqlite3")), "exists": False}
+    term = old.with_name("term.sqlite3")
+    named = {
+        "file": str(term),
+        "exists": False,
+        "missing": f"There is no library at {term}. Make a class to start a new one.",
+    }
     assert helped({"op": "library-file"})[0]["result"] == named

@@ -1308,7 +1308,10 @@ class Helper:
 
     def _library_file(self, request: _Request, notices: io.StringIO) -> _Reply:
         file = self._place.path.absolute()
-        return _Reply(result={"file": str(file), "exists": file.exists()})
+        if file.exists():
+            return _Reply(result={"file": str(file), "exists": True})
+        missing = cli._no_library(self._place)
+        return _Reply(result={"file": str(file), "exists": False, "missing": missing})
 
     def _check(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:

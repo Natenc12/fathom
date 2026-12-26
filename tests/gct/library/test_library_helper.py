@@ -1084,6 +1084,7 @@ def test_a_library_fathom_may_not_read_says_to_give_permission(tmp_path: Path, l
     target.chmod(0)
     try:
         listed, made = request("list"), request("add-class", name="Geology")
+        shown = result(request("library-file"))
     finally:
         target.chmod(0o700)
 
@@ -1093,6 +1094,7 @@ def test_a_library_fathom_may_not_read_says_to_give_permission(tmp_path: Path, l
         "then quit Fathom and open it again."
     )
     assert (listed["error"], made["error"]) == (wanted, wanted)
+    assert locked == "the file" or shown["missing"] == wanted
     assert [each["name"] for each in result(request("list"))["classes"]] == ["Hydrology"]
 
 

@@ -402,6 +402,7 @@ test("the helper process's progress lines reach the request they belong to, befo
 
 test("Show library in Finder shows the file the helper uses, and says so when there is none or the helper has stopped", async () => {
 	const file = "/Users/someone/Library/Application Support/Fathom/tutor.sqlite3";
+	const missing = `Fathom does not have permission to open ${file}.`;
 	const seen: string[] = [];
 	const asked = async (outcome: Outcome, isNewUser = true): Promise<void> => {
 		const helper = new StandInHelper(outcome);
@@ -410,11 +411,11 @@ test("Show library in Finder shows the file the helper uses, and says so when th
 	};
 
 	await asked({ reply: { ok: true, result: { file, exists: true }, error: null } });
-	await asked({ reply: { ok: true, result: { file, exists: false }, error: null } });
-	await asked({ reply: { ok: true, result: { file, exists: false }, error: null } }, false);
+	await asked({ reply: { ok: true, result: { file, exists: false, missing }, error: null } });
+	await asked({ reply: { ok: true, result: { file, exists: false, missing }, error: null } }, false);
 	await asked({ stopped: stoppedWorking });
 
-	assert.deepEqual(seen, [`shown ${file}`, noLibraryYet, `There is no library at ${file}. If it is on another disk, connect the disk, then quit Fathom and open it again.`, stoppedWorking]);
+	assert.deepEqual(seen, [`shown ${file}`, noLibraryYet, missing, stoppedWorking]);
 });
 
 test("someone is new only with no library in Fathom's folder, none in the home folder and none named", (t) => {
@@ -440,6 +441,12 @@ test("someone is new only with no library in Fathom's folder, none in the home f
 	assert.equal(isNewUserWithNoLibrary(), true);
 	process.env["GCT_LIBRARY"] = "~/term.sqlite3";
 	assert.equal(isNewUserWithNoLibrary(), false);
+	process.env["GCT_LIBRARY"] = "";
+	const unreadable = path.join(home, "unreadable");
+	mkdirSync(unreadable);
+	symlinkSync("Library", path.join(unreadable, "Library"));
+	process.env["HOME"] = unreadable;
+	assert.equal(isNewUserWithNoLibrary(), false, "a folder that cannot be looked into may hold a library");
 });
 
 test("the helper process gets exactly the settings it is given, none of the window's own", async () => {

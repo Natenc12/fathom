@@ -302,7 +302,11 @@ function savedReply(found: unknown): SavedReply | undefined {
 export function isNewUserWithNoLibrary(): boolean {
 	const chosen = process.env["GCT_LIBRARY"]?.trim() ?? "";
 	const usualPlaces = [path.join(homedir(), "tutor.sqlite3"), path.join(homedir(), "Library/Application Support/Fathom/tutor.sqlite3")];
-	return chosen === "" && usualPlaces.every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
+	try {
+		return chosen === "" && usualPlaces.every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
+	} catch {
+		return false;
+	}
 }
 
 export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUserWithNoLibrary): ClassesView {
@@ -829,7 +833,8 @@ export class LibraryCalls {
 		} else if (result?.["exists"] === true) {
 			show(file);
 		} else {
-			tell(this.#isNewUser() ? noLibraryYet : `There is no library at ${file}. If it is on another disk, connect the disk, then quit Fathom and open it again.`);
+			const missing = result?.["missing"];
+			tell(!this.#isNewUser() && isText(missing) ? missing : noLibraryYet);
 		}
 	}
 
