@@ -32,7 +32,8 @@ Two front doors to the same library code.
   the waiting changes on the second, in order, after any lookups already there, while the first
   finishes what it is doing. An import finishes the file it is adding and starts none after it. A
   change refused on the second, as when the library is locked, is tried once more when the first
-  worker is done. From `quit` on, Python's threads also take turns far more often than usual:
+  worker is done, and so is every later change that names the same class: a class must not be deleted
+  before the chat that leaves it has moved. Changes to other classes do not wait. From `quit` on, Python's threads also take turns far more often than usual:
   reading a PDF keeps Python busy, and one change beside it could otherwise take all of the three
   seconds there are. Input that closes without that line is not a quit: everything sent is still
   done, in order.

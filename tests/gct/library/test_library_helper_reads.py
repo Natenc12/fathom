@@ -590,6 +590,51 @@ def test_a_change_refused_while_another_runs_as_the_app_quits_is_tried_again_aft
         assert library.list_classes() == []
 
 
+def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_its_classes(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    """A class deleted before its chat has moved out takes the chat with it."""
+    with Library(course.path) as library:
+        library.create_class("Geology")
+        library.create_class("Physics")
+    served = serve()
+    held = hold(monkeypatch, "ask")
+    served.send("ask")
+    assert held.started.wait(WAIT)
+    move = Library.move_conversation
+    refusals = iter([LibraryError("The library is busy.")])
+
+    def move_conversation(*given):
+        for refusal in refusals:
+            raise refusal
+        return move(*given)
+
+    monkeypatch.setattr(Library, "move_conversation", move_conversation)
+    served.send("move-conversation", **HYDROLOGY, number=1, to="Geology")
+    served.send("delete-class", **{"class": "hydrology "})
+    served.send("rename-class", **{"class": "Geology", "name": "Rocks"})
+    served.send("rename-conversation", **{"class": "Rocks", "number": 1, "name": "Rivers"})
+    served.send("delete-class", **{"class": "Physics"})
+    served.send("quit")
+    early = served.next()
+    with pytest.raises(queue.Empty):
+        served.replies.get(timeout=0.5)
+    held.release.set()
+
+    assert (early["id"], early["ok"]) == ("delete-class", True)
+    assert [(each["id"], each["ok"]) for each in served.rest()] == [
+        ("ask", True),
+        ("move-conversation", True),
+        ("delete-class", True),
+        ("rename-class", True),
+        ("rename-conversation", True),
+    ]
+    with Library(course.path) as library:
+        [left] = library.list_classes()
+        assert left.name == "Rocks"
+        assert [each.title for each in library.list_conversations(left.id)] == ["Rivers"]
+
+
 @pytest.mark.parametrize("sent", [("pictures", "list"), ("list", "pictures")])
 def test_only_one_thread_opens_the_library_until_the_first_request_has_upgraded_it(
     sent: tuple[str, str], course: Course, monkeypatch: pytest.MonkeyPatch
