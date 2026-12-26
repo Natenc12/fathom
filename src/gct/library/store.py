@@ -603,8 +603,11 @@ _PYTHON_STEPS: Mapping[int, Callable[[sqlite3.Connection], None]] = {
 }
 
 
-_ENDINGS = (".pdf", ".pptx")
-_NO_FILE_NAME = "Give the file a name with at least one visible character."
+def _ending(filename: str) -> str:
+    for ending in (".pdf", ".pptx"):
+        if filename.lower().endswith(ending):
+            return filename[-len(ending) :]
+    return ""
 
 
 def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
@@ -1073,7 +1076,7 @@ class Library:
     def rename_document(self, class_id: str, document_id: str, name: str) -> Document:
         wanted = name.strip() if isinstance(name, str) else ""
         if not wanted:
-            raise DocumentNameError(_NO_FILE_NAME)
+            raise DocumentNameError("Give the file a name with at least one visible character.")
         if "/" in wanted or "\\" in wanted or "\x00" in wanted:
             raise DocumentNameError(
                 "Remove the slashes and other special characters from the file's name."
@@ -1087,15 +1090,18 @@ class Library:
         with self._transaction("The file was not renamed"):
             self._refuse_unknown_class(class_id)
             current = self._document(class_id, document_id)
-            ending = Path(current.filename).suffix
-            if wanted.lower() == ending.lower():
-                raise DocumentNameError(_NO_FILE_NAME)
-            if not wanted.lower().endswith(_ENDINGS):
+            ending = _ending(current.filename)
+            if not _ending(wanted):
                 wanted += ending
             if not wanted.lower().endswith(ending.lower()):
                 raise DocumentNameError(
                     f"Keep the file's ending, {ending.lower()}, so Fathom still knows what kind "
                     "of file it is."
+                )
+            if not wanted[: len(wanted) - len(ending)].replace(".", "").strip():
+                raise DocumentNameError(
+                    f"Give the file a name before its ending, {ending.lower()}, with more than "
+                    "dots and spaces."
                 )
             clash = self._connection.execute(
                 "SELECT 1 FROM documents WHERE class_id = ? AND id <> ? "
