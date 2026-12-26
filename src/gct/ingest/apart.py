@@ -13,19 +13,25 @@ import threading
 import time
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import takewhile
 from pathlib import Path
 from typing import TypedDict
 
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
 from gct.ingest.parse import FileSnapshot, FormUnit, ParsedUnit, ParseError, Read
+from gct.ingest.pdf_text import may_hold_one
 
 PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
 READ_PAGE_SECONDS = 60.0
 READ_STUCK_SECONDS = 240.0
+MARK_SECONDS = 5.0
+MARK_PAGE_SECONDS = 0.02
+MOST_MARK_SECONDS = 15.0
+MARK_STUCK_TIMES = 4
 MOST_MEMORY = 3 * 1024**3
+MOST_MARK_MEMORY = 512 * 1024**2
 MOST_KEPT_MEMORY = 512 * 1024**2
 IDLE_SECONDS = 20.0
 STEP_SECONDS = 3.0
@@ -50,11 +56,17 @@ class _AskedToRead(TypedDict):
     covering: bool
 
 
+class _AskedToMark(TypedDict):
+    mark: list[int]
+    typed: list[tuple[int, ...]]
+
+
 class _Read(TypedDict, total=False):
     page: int
     of: int
     text_of: int
     printed: str
+    typed: tuple[int, ...]
     found: int
     refused: str
     why: str
@@ -183,7 +195,10 @@ class Reader(_Apart):
     def read(
         self, snapshot: FileSnapshot, read: Read, stop: Callable[[], None] | None = None
     ) -> list[ParsedUnit]:
-        return self._ask(snapshot, None, False, read, stop)[0]
+        units, _ = self._ask(snapshot, None, False, read, stop)
+        if Path(snapshot.name).suffix.lower() == ".pdf":
+            return self._with_raised_numbers(snapshot, units, stop)
+        return units
 
     def count_with_pictures(
         self,
@@ -194,6 +209,44 @@ class Reader(_Apart):
         covering: bool = False,
     ) -> int:
         return self._ask(snapshot, sorted(pages), covering, None, stop)[1]
+
+    def _with_raised_numbers(
+        self, snapshot: FileSnapshot, units: list[ParsedUnit], stop: Callable[[], None] | None
+    ) -> list[ParsedUnit]:
+        asked = {each.page_or_slide: each for each in units if may_hold_one(each.text)}
+        pages = {number: each.text for number, each in asked.items()}
+        if not pages:
+            return units
+        texts = json.dumps(list(pages.values())).encode()
+        note: _AskedToMark = {
+            "mark": [len(texts), *pages],
+            "typed": [
+                each.typed_lines if isinstance(each, FormUnit) else () for each in asked.values()
+            ],
+        }
+        with self._alone:
+            for reused in (self._process is not None, False):
+                begun = finished = False
+                try:
+                    replies = self._replies(note, texts + snapshot.data, stop)
+                    next(replies)
+                    begun = True
+                    marked = dict(zip(pages, json.loads(next(replies)[1]), strict=True))
+                    finished = True
+                    break
+                except _Ended, ValueError, NotStartedError:
+                    if begun or not reused:
+                        return units
+                except Interrupted as interrupted:
+                    assert interrupted.__cause__ is not None
+                    raise interrupted.__cause__ from None
+                finally:
+                    if not finished:
+                        self.stop()
+        return [
+            replace(each, text=marked.get(each.page_or_slide, each.text)) if each.text else each
+            for each in units
+        ]
 
     def _ask(
         self,
@@ -219,7 +272,7 @@ class Reader(_Apart):
                         if "text_of" in told:
                             given = page_text.decode(), snapshot.name, told["text_of"]
                             units.append(
-                                FormUnit(*given, told["printed"])
+                                FormUnit(*given, told["printed"], tuple(told["typed"]))
                                 if "printed" in told
                                 else ParsedUnit(*given)
                             )
@@ -363,6 +416,33 @@ def _keep_within(memory: int, parent: int) -> None:
     os._exit(1)
 
 
+def _keep_marking_within(memory: int, marked: threading.Event) -> None:
+    while not marked.wait(0.02):
+        if _memory_now() > memory:
+            os._exit(1)
+
+
+def _mark(replies: int, asked: _AskedToMark, data: bytes) -> None:
+    from gct.ingest.pdf_text import with_raised_numbers
+
+    _send(replies, {})
+    size, *numbers = asked["mark"]
+    pages = dict(zip(numbers, json.loads(data[:size]), strict=True))
+    seconds = min(MARK_SECONDS + MARK_PAGE_SECONDS * len(pages), MOST_MARK_SECONDS)
+    marked = threading.Event()
+    limit = _memory_now() + MOST_MARK_MEMORY
+    threading.Thread(target=_keep_marking_within, args=(limit, marked), daemon=True).start()
+    _allow(seconds, MARK_STUCK_TIMES * seconds)
+    try:
+        typed = dict(zip(numbers, asked["typed"], strict=True))
+        pages = with_raised_numbers(data[size:], pages, typed)
+    except Exception:
+        pages = dict(pages)
+    marked.set()
+    _allow(0)
+    _send(replies, {}, json.dumps(list(pages.values())).encode())
+
+
 def _allow(seconds: float, stuck_seconds: float = 0) -> None:
     signal.setitimer(signal.ITIMER_PROF, seconds)
     signal.setitimer(signal.ITIMER_REAL, stuck_seconds)
@@ -392,6 +472,7 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
                 note: _Read = {"text_of": unit.page_or_slide}
                 if isinstance(unit, FormUnit):
                     note["printed"] = unit.printed[:_MOST_PRINTED]
+                    note["typed"] = unit.typed_lines
                 _send(replies, note, unit.text.encode())
         else:
             suffix, covering = Path(name).suffix, asked["covering"]
@@ -443,8 +524,9 @@ def main() -> None:
 
     while select.select([requests], [], [], IDLE_SECONDS)[0]:
         text, data = _receive(requests, sys.maxsize)
-        if "read" in json.loads(text):
-            _read_file(replies, json.loads(text), data)
+        if "read" in json.loads(text) or "mark" in json.loads(text):
+            step = _read_file if "read" in json.loads(text) else _mark
+            step(replies, json.loads(text), data)
             del data
             if _memory_now() > MOST_KEPT_MEMORY:
                 return

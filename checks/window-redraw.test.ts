@@ -1062,16 +1062,17 @@ test("keyboard focus returns to the button that was pressed also when a Guide me
 	withWindow(t, "set=small&replies=2&claude=unknown", async (page) => {
 		const addFiles = q(".add-tile");
 		const tryAgain = q(".claude-foot.unknown .act");
-		const stepPending = "__harness.calls.findLast((each) => each.call === 'keepQuestion').args[0]";
+		const stepsDone = "(Object.values(__harness.calls.findLast((each) => each.call === 'keepDrafts')?.args[0] ?? {}).find((each) => each.guide !== undefined)?.guide.shown.length ?? -1)";
 		const stepArrivesFirst = async (startStep: string, leaveAsk: () => Promise<void>, button: string, name: string): Promise<void> => {
 			await page.click(q("[role=tab][aria-label=Ask]"));
 			await page.click(startStep);
 			await leaveAsk();
 			await page.evaluate("window.__answer = undefined");
 			await page.click(button);
-			await page.waitFor(`window.__answer !== undefined && ${button}.disabled && ${stepPending} !== null`);
+			await page.waitFor(`window.__answer !== undefined && ${button}.disabled`);
+			const before = await page.evaluate<number>(stepsDone);
 			await page.evaluate("__step()");
-			await page.waitFor(`${stepPending} === null`);
+			await page.waitFor(`${stepsDone} === ${String(before + 1)}`);
 			assert.ok(await page.evaluate<boolean>(`${button}.disabled`), `the step arrives while ${name} is still waiting`);
 			await page.evaluate("__answer()");
 			await page.waitFor(`!${button}.disabled`);
@@ -5202,7 +5203,7 @@ test("on the real page, the files picked for an unsent question are back beside 
 	});
 });
 
-test("on the real page, a try half typed in a Guide me step and the files picked for its question are both back after a quit", { skip }, async (t: TestContext) => {
+test("on the real page, a Guide me under way is put aside in its chat after a quit, with the try half typed in it and the files picked for its question", { skip }, async (t: TestContext) => {
 	const box = q("textarea[name=question]");
 	const kept = await withWindow(t, "set=small", async (page) => {
 		await page.evaluate("tutor.guide = (className) => Promise.resolve({ shown: 'hint', className, notice: null, hint: 'Reread the page.', citations: [], question: 'What feeds it?', choices: ['Groundwater', 'Rain'] })");
@@ -5222,8 +5223,17 @@ test("on the real page, a try half typed in a Guide me step and the files picked
 	});
 	await withWindow(t, `set=small&drafts=${encodeURIComponent(JSON.stringify(kept))}`, async (page) => {
 		await openHydrology(page);
-		await page.waitFor(`${q(".aim")} !== null`);
-		assert.deepEqual([await textOf(page, ".aim"), await page.evaluate(`${box}.value`)], ["hydrology-week-01.pdf", "Water seeps"]);
+		const row = q(".draft-row");
+		await page.waitFor(`${row} !== null`);
+		assert.deepEqual(await page.evaluate(`[${q(".guide-card")} === null, ${box}.value]`), [true, ""]);
+		await page.click(row);
+		await page.waitFor(`${q(".guide-card .choice")} !== null`);
+		assert.equal(await page.evaluate(`${box}.value`), "Water seeps");
+		await page.evaluate("tutor.guide = (...sent) => { window.__guide = sent; return new Promise(() => undefined); }");
+		await page.click(box);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor("window.__guide !== undefined");
+		assert.deepEqual(await page.evaluate("(() => { const [, question, , turns, files] = __guide; return [question, turns.map((each) => each.said), files]; })()"), ["What is base flow?", ["Water seeps"], ["d-hyd-0"]]);
 	});
 });
 
