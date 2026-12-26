@@ -508,7 +508,7 @@ export function copyText(reply: SavedReply): string {
 	const sources = reply.citations.map((citation) => `[${String(citation.number)}] ${citation.file}, ${where(citation)}`);
 	return [
 		exampleText(reply),
-		reply.gaps.length > 0 ? `Not covered by your files:\n${reply.gaps.map((gap) => `- ${gap}`).join("\n")}` : "",
+		reply.gaps.length > 0 ? `${notCovered(reply)}:\n${reply.gaps.map((gap) => `- ${gap}`).join("\n")}` : "",
 		sources.length > 0 ? `Sources:\n${sources.join("\n")}` : "",
 	]
 		.filter((part) => part !== "")
@@ -842,6 +842,10 @@ function peeksFor(now: Workspace, className: string, replies: ({ citations: Cita
 
 export function pickedFilesWords(picked: number): string {
 	return picked === 1 ? "the file you picked" : "the files you picked";
+}
+
+export function notCovered({ pickedFiles = [] }: SavedReply): string {
+	return `Not covered by ${pickedFiles.length === 0 ? "your files" : pickedFilesWords(pickedFiles.length)}`;
 }
 
 export function refusalReason(reply: SavedReply): string | undefined {

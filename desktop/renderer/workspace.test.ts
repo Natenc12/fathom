@@ -5,7 +5,7 @@ import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, Im
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, cannotAsk, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords } from "./workspace.ts";
+import { aimedFiles, cannotAsk, copyText, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -5180,6 +5180,9 @@ test("partly answered (AS-06): clicking it lists each uncovered point on its own
 	assert.ok(box);
 	assert.equal(texts(only(withClass(box, "partly-title"))), "Not covered by your files");
 	assert.deepEqual(nodes(box, (each) => each.tag === "li").map(texts), uncovered);
+	const fromPicked = run(afterAnswers({ ...partlyTwice, pickedFiles: ["a.pdf", "b.pptx"] }), { kind: "gaps", reply: 0 }).workspace;
+	assert.equal(texts(only(withClass(view(fromPicked), "partly-title"))), "Not covered by the files you picked");
+	assert.match(copyText({ ...partlyTwice, pickedFiles: ["a.pdf"] }), /\n\nNot covered by the file you picked:\n- /);
 	const closedAgain = run(opened, clicked(line)).workspace;
 	assert.equal(partlyOf(only(answers(closedAgain))).line.attrs["aria-expanded"], "false");
 	assert.equal(partlyOf(only(answers(closedAgain))).box, undefined);
