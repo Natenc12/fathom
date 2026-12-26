@@ -2550,6 +2550,21 @@ test("a new chat stands first from its first answer on, also when an older chat 
 	assert.deepEqual(chatOrder(listed(answered.workspace, given.hydrology, lastTicket(answered.requests), saved)), [3, 1, 2]);
 });
 
+test("a new chat whose list comes late or fails does not go back on top of a chat that was asked in since", () => {
+	const answered = run(ask(listedHydrology, "What is base flow?").workspace, { kind: "asked", view: given.answered(given.grounded, 4) });
+	const refused = listed(answered.workspace, given.hydrology, lastTicket(answered.requests), { shown: "problem", message: "The chats could not be read." });
+	const first = reopen(refused, 1);
+	const open = run(first.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(first.requests), view: given.hydrologyConversation1 }).workspace;
+	const asked = run(ask(open, "And in winter?").workspace, { kind: "asked", view: given.answered(given.grounded, 1) });
+	const saved = [chatAt(4, "2026-12-20T10:00:00+00:00"), ...summaries(given.hydrologyConversations).map((each) => (each.number === 1 ? { ...each, lastAskedAt: "2026-12-20T10:05:00+00:00" } : each))];
+	assert.deepEqual(chatOrder(listed(asked.workspace, given.hydrology, lastTicket(asked.requests), chatList(given.hydrology, ...saved))), [1, 4, 3, 2]);
+
+	const back = run(answered.workspace, { kind: "chat", className: given.hydrology, conversation: 1 });
+	const asking = ask(run(back.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(back.requests), view: given.hydrologyConversation1 }).workspace, "And in winter?").workspace;
+	const late = chatList(given.hydrology, chatAt(4, "2026-12-20T10:00:00+00:00"), ...summaries(given.hydrologyConversations));
+	assert.deepEqual(chatOrder(listed(asking, given.hydrology, lastTicket(answered.requests), late)), [1, 4, 3, 2], "the list comes while the next question is being answered");
+});
+
 test("the dates of a class's chats are read when its list comes, not again each time the window is drawn", (t: TestContext) => {
 	const many = listed(inHydrology, given.hydrology, 1, chatList(given.hydrology, ...Array.from({ length: 200 }, (_, at) => chatAt(at + 1, new Date(1_780_000_000_000 + ((at * 37) % 200) * 1000).toISOString()))));
 	const parse = t.mock.method(Date, "parse");

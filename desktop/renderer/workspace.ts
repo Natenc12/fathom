@@ -320,7 +320,7 @@ export interface Talk {
 export interface Listing {
 	newest: number;
 	view: ConversationsView | undefined;
-	begun?: number | undefined;
+	askedLast?: number | undefined;
 }
 
 export interface Place {
@@ -561,9 +561,9 @@ function progressChanged(step: Step): Step {
 	return { ...step, workspace: { ...workspace, homeProgress: "stale" } };
 }
 
-function listing(now: Workspace, className: string, begun = now.lists[className]?.begun): Step {
+function listing(now: Workspace, className: string, askedLast = now.lists[className]?.askedLast): Step {
 	const ticket = now.ticket + 1;
-	const lists = { ...now.lists, [className]: { newest: ticket, view: now.lists[className]?.view, begun } };
+	const lists = { ...now.lists, [className]: { newest: ticket, view: now.lists[className]?.view, askedLast } };
 	return { workspace: { ...now, ticket, lists }, requests: [{ call: "listConversations", className, ticket }] };
 }
 
@@ -1148,7 +1148,7 @@ function lastUsedFirst(listed: Listing, view: ConversationsView): ConversationsV
 		return wasAt > at ? { at: wasAt, chat: { ...chat, lastAskedAt: was.lastAskedAt } } : { at, chat };
 	});
 	const conversations = timed.sort((a, b) => b.at - a.at || b.chat.number - a.chat.number).map(({ chat }) => chat);
-	return { ...view, conversations: listed.begun === undefined ? conversations : putFirst(conversations, listed.begun, 0) };
+	return { ...view, conversations: listed.askedLast === undefined ? conversations : putFirst(conversations, listed.askedLast, 0) };
 }
 
 function putFirst(conversations: ConversationSummary[], number: number, at: number): ConversationSummary[] {
@@ -1167,7 +1167,7 @@ function usedNow(now: Workspace, className: string, conversation: number | null)
 		return now.lists;
 	}
 	const view = { ...listed.view, conversations: putFirst(listed.view.conversations, conversation, now.clock?.at ?? 0) };
-	return { ...now.lists, [className]: { ...listed, view } };
+	return { ...now.lists, [className]: { ...listed, view, askedLast: conversation } };
 }
 
 export function goesFirst(before: Workspace, now: Workspace): boolean {
