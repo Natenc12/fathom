@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
-import { constants, tmpdir } from "node:os";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism, constants, tmpdir } from "node:os";
 import path from "node:path";
-import { partCalled } from "./parts.ts";
+import { pathToFileURL } from "node:url";
+import { everyTestFile, partCalled, sharesSideBySide } from "./parts.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -58,9 +59,30 @@ const [option, name = "", ...others] = process.argv.slice(2);
 
 const part = option === "--part" ? partCalled(name, repositoryRoot) : undefined;
 
-const asked = part === undefined ? process.argv.slice(2) : [...others, ...part.files];
-
 const runFolder = startRun();
+
+function inSharesSideBySide(asked: string): string[] {
+	const file = path.resolve(asked);
+	const shares = sharesSideBySide(path.relative(repositoryRoot, file), availableParallelism());
+	if (shares.length < 2) {
+		return [asked];
+	}
+	return shares.map((share, before) => {
+		const shareOfIt = path.join(runFolder, `${path.basename(file, ".test.ts")}-${String(before + 1)}.test.mjs`);
+		writeFileSync(shareOfIt, `process.env.FATHOM_WINDOW_SHARE = ${JSON.stringify(share)};\nawait import(${JSON.stringify(pathToFileURL(file).href)});\n`);
+		return shareOfIt;
+	});
+}
+
+function filesSideBySide(): string[] {
+	const given = process.argv.slice(2);
+	const asked = given.length === 0 ? everyTestFile(repositoryRoot).map((file) => path.join(repositoryRoot, file)) : given;
+	const files = asked.flatMap(inSharesSideBySide);
+	const more = files.length - asked.length;
+	return more === 0 ? files : [`--test-concurrency=${String(availableParallelism() + more)}`, ...files];
+}
+
+const asked = part === undefined ? filesSideBySide() : [...others, ...part.files];
 
 const tests = spawn(process.execPath, ["--test", ...asked], {
 	stdio: "inherit",

@@ -26,6 +26,24 @@ export interface Part {
 	share?: string;
 }
 
+function testsWithoutAWindow(root: string): string[] {
+	return ["checks", "desktop"]
+		.flatMap((folder) => globSync(`${folder}/**/*.test.ts`, { cwd: root }))
+		.filter((file) => !windowChecks.includes(file))
+		.sort();
+}
+
+export const everyTestFile = (root: string): string[] => [...windowChecks, ...testsWithoutAWindow(root)];
+
+const processorsForShares = 4;
+
+const sideBySide = new Map([[redraw, 3], [layout, 2]]);
+
+export function sharesSideBySide(file: string, processors: number): string[] {
+	const shares = processors < processorsForShares ? 1 : (sideBySide.get(file) ?? 1);
+	return Array.from({ length: shares }, (_, before) => `${String(before + 1)}/${String(shares)}`);
+}
+
 export function partCalled(name: string, root: string): Part {
 	if (!parts.includes(name)) {
 		throw new Error(`There is no part "${name}" of the tests. The parts are ${parts.join(", ")}.`);
@@ -37,10 +55,5 @@ export function partCalled(name: string, root: string): Part {
 	if (windowPartsOnAMac.includes(name)) {
 		return { files: windowChecks, share: `${whatOnlyAMacShows}${share(windowPartsOnAMac)}` };
 	}
-	return {
-		files: ["checks", "desktop"]
-			.flatMap((folder) => globSync(`${folder}/**/*.test.ts`, { cwd: root }))
-			.filter((file) => !windowChecks.includes(file))
-			.sort(),
-	};
+	return { files: testsWithoutAWindow(root) };
 }

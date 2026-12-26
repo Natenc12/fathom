@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
-import { partCalled, parts, partsOnAMac, partsOnLinux, whatOnlyAMacShows, windowChecks, windowPartsOnAMac } from "./parts.ts";
+import { everyTestFile, partCalled, parts, partsOnAMac, partsOnLinux, sharesSideBySide, whatOnlyAMacShows, windowChecks, windowPartsOnAMac } from "./parts.ts";
 import { scratchFolder } from "./scratch.ts";
 import { inShare, needsAMac } from "./window-browser/share.ts";
 
@@ -236,6 +236,7 @@ test("every test file is in one of CI's parts, and a part that does not exist is
 
 	const rest = partCalled("rest", repositoryRoot).files;
 	assert.deepEqual([...rest, ...windowChecks].sort(), tests.sort(), "every test file is in the rest or among the window checks");
+	assert.deepEqual(everyTestFile(repositoryRoot).sort(), tests, "a run without a part has every test file");
 	assert.throws(() => partCalled("windows-9", repositoryRoot), /no part "windows-9"/);
 });
 
@@ -319,8 +320,7 @@ shared("turns the wheel", { skip: false }, () => appendFileSync(process.env.READ
 	assert.deepEqual([onMac("1/2"), onMac("2/2"), onMac("1/1")], ["swipes", "wheel", "swipeswheel"]);
 });
 
-test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {
-	const where = machine(t);
+function withoutChrome(where: Machine): string {
 	const noChrome = path.join(where.fixtures, "no-chrome.mjs");
 	writeFileSync(
 		noChrome,
@@ -331,6 +331,34 @@ fs.existsSync = (file) => !/google.chrome/i.test(String(file)) && real(file);
 syncBuiltinESMExports();
 `,
 	);
+	return noChrome;
+}
+
+test("a run on four processors or more has each window check in one of the processes side by side, and leaves none out", (t) => {
+	for (const file of windowChecks) {
+		assert.deepEqual(sharesSideBySide(file, 2), ["1/1"]);
+		const shares = sharesSideBySide(file, 4);
+		assert.ok(shares.length > 1, file);
+		for (let nth = 0; nth < 100; nth += 1) {
+			assert.equal(shares.filter((share) => inShare(share, nth)).length, 1, `check ${String(nth)}`);
+		}
+	}
+	assert.deepEqual(sharesSideBySide("checks/scratch.test.ts", 8), ["1/1"]);
+
+	const where = machine(t);
+	const quick = { ...environment(where), NODE_OPTIONS: `--import=${withoutChrome(where)}`, FATHOM_REQUIRE_BROWSER: "", FATHOM_WINDOW_SHARE: "" };
+	const checksRunBy = (command: string[], env: NodeJS.ProcessEnv): string[] => {
+		const { stdout } = spawnSync(process.execPath, [...command, "--test-reporter=tap", ...windowChecks], { cwd: repositoryRoot, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+		return [...stdout.matchAll(/^ok \d+ - (.+?) # SKIP/gm)].map(([, check = ""]) => check).sort();
+	};
+	const inOneProcessEach = checksRunBy(["--test"], { ...quick, FATHOM_WINDOW_SHARE: "1/1" });
+	assert.ok(inOneProcessEach.length > 100, "the window checks are found");
+	assert.deepEqual(checksRunBy([runTests], quick), inOneProcessEach);
+});
+
+test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {
+	const where = machine(t);
+	const noChrome = withoutChrome(where);
 	const status = (required: string, ...wanted: string[]): number | null =>
 		spawnSync(process.execPath, [runTests, ...wanted], {
 			cwd: repositoryRoot,
