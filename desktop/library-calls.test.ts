@@ -1119,8 +1119,9 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 				total_minutes: 5,
 				daily: 6,
 				week: [{ date: "2026-12-18", label: "Fri", count: 2 }],
-				next: { label: "tomorrow", count: 1 },
-				topics: [{ file: "hydrology-notes.pdf", questions: 3, strength: 2 }],
+				next: { date: "2026-12-19", label: "tomorrow", count: 1 },
+				minutes_for: [0, 1],
+				topics: [{ document_id: "d-1", file: "hydrology-notes.pdf", pages: 12, questions: 3, strength: 2, due: 2, left: 3, week: [2], next: null }],
 			},
 		],
 	});
@@ -1135,8 +1136,9 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 				totalMinutes: 5,
 				daily: 6,
 				week: [{ date: "2026-12-18", label: "Fri", count: 2 }],
-				next: { label: "tomorrow", count: 1 },
-				topics: [{ file: "hydrology-notes.pdf", questions: 3, strength: 2 }],
+				next: { date: "2026-12-19", label: "tomorrow", count: 1 },
+				minutesFor: [0, 1],
+				topics: [{ documentId: "d-1", file: "hydrology-notes.pdf", pages: 12, questions: 3, strength: 2, due: 2, left: 3, week: [2], next: null }],
 			},
 		],
 	});

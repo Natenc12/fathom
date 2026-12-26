@@ -117,6 +117,7 @@ export type {
 	ReviewResultView,
 	ReviewScope,
 	ReviewStartView,
+	ReviewNext,
 	ReviewTopic,
 	ReviewWork,
 	MovedView,
