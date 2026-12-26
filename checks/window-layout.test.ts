@@ -469,15 +469,15 @@ const markContrast = (mark: string, part: "backgroundColor" | "color" | "stroke"
 	return ${contrastOver}("${part}" === "stroke" ? [...under, getComputedStyle(track).stroke] : under, getComputedStyle(mark)["${part}"]);
 })()`;
 
-test("the marks that show progress stand out at least 3 to 1 from their tracks, in light and dark, on Home, the Map and Review", { skip }, async (t: TestContext) => {
-	for (const look of ["light", "dark"]) {
+test("the marks that show progress stand out at least 3 to 1 from their tracks, in light and dark, with Increase contrast on or off, on Home, the Map and Review", { skip }, async (t: TestContext) => {
+	for (const [look, contrast] of [["light", "no-preference"], ["dark", "no-preference"], ["light", "more"], ["dark", "more"]] as const) {
 		await withWindow(t, "set=small&replies=2", async (page) => {
 			const standsOut = async (what: string, ...of: Parameters<typeof markContrast>): Promise<void> => {
 				await page.waitFor(`${q(of[0])} !== null && document.getAnimations().every((each) => each.playState !== "running")`);
-				const contrast = await page.evaluate<number>(markContrast(...of));
-				assert.ok(contrast >= 3, `${what} is ${contrast.toFixed(2)} to 1 from its track in ${look}`);
+				const found = await page.evaluate<number>(markContrast(...of));
+				assert.ok(found >= 3, `${what} is ${found.toFixed(2)} to 1 from its track in ${look}, contrast ${contrast}`);
 			};
-			await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: look }] });
+			await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: look }, { name: "prefers-contrast", value: contrast }] });
 			await page.evaluate(`(() => {
 				const info = { name: "Hydrology", due: 2, minutes: 2, total: 2, totalMinutes: 2, daily: 6, week: [{ date: "2026-12-23", label: "Today", count: 2 }, { date: "2026-12-24", label: "Thu", count: 0 }], next: null, topics: [{ file: "hydrology-week-01.pdf", questions: 2, strength: 3 }] };
 				tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [info] });
@@ -554,7 +554,7 @@ test("contrast (goal): the words on a selected row stand out 4.5 to 1 and the ri
 				await page.waitFor(q(".palette li[aria-selected=true] kbd"));
 				await atLeast(4.5, "a hint in Search", wordContrast(q(".palette li[aria-selected=true] small")));
 				await atLeast(4.5, "the key in Search", wordContrast(q(".palette li[aria-selected=true] kbd")));
-				await edges(".palette li[aria-selected=true]");
+				await edges(".palette li[aria-selected=true]", ".nav-row[aria-current]");
 				await pressEsc(page);
 				await openChat(page, 2);
 				await edges(".composer .box", ".chat-row[aria-current]", ".tab[aria-selected=true]");
@@ -562,7 +562,7 @@ test("contrast (goal): the words on a selected row stand out 4.5 to 1 and the ri
 				await page.click(q(".source-pill"));
 				await page.waitFor(q(".source-pill[aria-pressed=true]"));
 				await atLeast(4.5, "the open source's page", wordContrast(q(".source-pill[aria-pressed=true] .pill-place")));
-				await edges(".source-pill[aria-pressed=true]");
+				await edges(".source-pill[aria-pressed=true]", ".source-pill:not([aria-pressed=true])");
 				await pressEsc(page);
 				await openMapTopic(page);
 				await page.waitFor("document.getAnimations().every((each) => each.playState !== 'running')");
@@ -578,15 +578,23 @@ test("contrast (goal): the words on a selected row stand out 4.5 to 1 and the ri
 
 test("a source's number takes a press 24px wide and high, numbers side by side never take each other's, and only the last answer shows its buttons at rest", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2", async (page) => {
-		await page.evaluate("(() => { const { showConversation } = tutor; tutor.showConversation = async (...given) => { const view = await showConversation(...given); view.replies[1].answer = 'Base flow is steady. [1] It comes from groundwater. [1][2]'; return view; }; })()");
+		await page.evaluate("(() => { const { showConversation } = tutor; tutor.showConversation = async (...given) => { const view = await showConversation(...given); view.replies[1].answer = 'Base flow is steady. [1] It comes from groundwater. [1][2][1]'; return view; }; })()");
 		await openChat(page, 2);
 		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
 		const areas = await page.evaluate<{ left: number; right: number; height: number }[]>(`[...document.querySelectorAll(".replies > li:last-child .cite")].map((e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); const s = getComputedStyle(e, "::before"); return { left: left + parseFloat(s.left), right: right - parseFloat(s.right), height: bottom - top - parseFloat(s.top) - parseFloat(s.bottom) }; })`);
-		const [alone, first, second] = areas;
-		assert.ok(alone !== undefined && first !== undefined && second !== undefined && areas.length === 3);
-		assert.ok(alone.right - alone.left >= 24 && areas.every((each) => each.height >= 24), JSON.stringify(areas));
-		assert.ok(first.right <= second.left, JSON.stringify(areas));
-		assert.deepEqual(await page.evaluate<string[]>("[...document.querySelectorAll('.replies .answer-acts')].map((e) => getComputedStyle(e).opacity)"), ["0", "1"]);
+		const [, first, second, third] = areas;
+		assert.ok(first !== undefined && second !== undefined && third !== undefined && areas.length === 4);
+		assert.ok(areas.every((each) => each.right - each.left >= 24 && each.height >= 24), JSON.stringify(areas));
+		assert.ok(first.right <= second.left && second.right <= third.left, JSON.stringify(areas));
+		const shown = "[...document.querySelectorAll('.replies .answer-acts')].map((e) => getComputedStyle(e).opacity)";
+		assert.deepEqual(await page.evaluate<string[]>(shown), ["0", "1"]);
+		await holdReplies(page);
+		await page.click(questionBox);
+		await page.type("How is it measured?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".reply.pending"));
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+		assert.deepEqual(await page.evaluate<string[]>(shown), ["0", "1"], "the last answer keeps its buttons while the next question is waiting");
 	}),
 );
 

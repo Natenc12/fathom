@@ -7,6 +7,7 @@
 	--ln: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
 	--ln-strong: light-dark(rgba(28, 28, 24, 0.22), rgba(255, 255, 245, 0.2));
 	--track: light-dark(rgba(28, 28, 24, 0.22), rgba(255, 255, 245, 0.2));
+	--bar-track: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
 	--ink: light-dark(rgb(28, 28, 26), #ececea);
 	--on-ink: light-dark(rgb(255, 255, 255), #1c1c1a);
 	--field-ln: light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
@@ -1388,13 +1389,9 @@ kbd {
 	inset: -5px -4.5px;
 }
 
-/* Two numbers side by side share the room between them. */
-.cite-wrap[data-next="cite"] > .cite::before {
-	right: -1px;
-}
-
-.cite-wrap[data-next="cite"] + .cite-wrap > .cite::before {
-	left: -3px;
+/* Two numbers side by side stand far enough apart for each to take a press 24px wide. */
+.cite-wrap[data-next="cite"] {
+	margin-right: 5px;
 }
 
 .cite:hover {
@@ -2448,7 +2445,7 @@ kbd {
 .bar {
 	height: 2px;
 	border-radius: 1px;
-	background: var(--ln);
+	background: var(--bar-track);
 }
 
 .bar[data-tip]::before {
@@ -3074,18 +3071,16 @@ kbd {
 		--field-ln: var(--ln-strong);
 	}
 
-	:is(.chat-row, .draft-row, .topic-row)[aria-current],
+	:is(.nav-row, .chat-row, .draft-row, .topic-row)[aria-current],
 	.tab[aria-selected="true"],
+	.tab[aria-selected="true"]:hover,
 	.palette li[aria-selected="true"] {
 		box-shadow: inset 0 0 0 1px var(--ln-strong);
 	}
 
-	.bar,
-	.mini-bar {
-		background: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
-	}
-
-	.source-pill[aria-pressed="true"] {
+	.source-pill,
+	.source-pill[aria-pressed="true"],
+	.file-open {
 		border-color: var(--ln-strong);
 	}
 
@@ -3952,7 +3947,7 @@ mark {
 	display: block;
 	height: 3px;
 	border-radius: 2px;
-	background: var(--ln);
+	background: var(--bar-track);
 	overflow: hidden;
 }
 
@@ -4862,7 +4857,7 @@ button.page-tile:hover {
 }
 
 .reply:hover .answer-acts,
-.reply:last-child .answer-acts,
+.reply:not(:has(~ .reply .answer-acts)) .answer-acts,
 .answer-acts:focus-within,
 .answer-acts:has([data-state="failed"]) {
 	opacity: 1;
