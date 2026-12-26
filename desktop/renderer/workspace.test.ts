@@ -3891,6 +3891,7 @@ test("a chat moved twice: its first Undo is offered again once the second move i
 
 	const refused = run(undoing.workspace, { kind: "moved", from: trade, number: 7, undoing: true, view: { shown: "problem", message: "The library is busy." } }).workspace;
 	assert.deepEqual(offered(refused), [], "the chat is not where the first Undo would look for it");
+	assert.deepEqual(noticesOf(refused).filter((each) => each.undo !== undefined), [], "and no hidden notice stays behind");
 	assert.deepEqual(noticesOf(run(waited, { kind: "expired", id: second }).workspace), []);
 });
 
