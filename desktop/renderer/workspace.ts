@@ -1738,8 +1738,8 @@ function commitRequest(held: Pending): Request {
 	}
 }
 
-function asRead(filename: string): string {
-	return filename.toLowerCase().normalize("NFC");
+function asRead(name: string): string {
+	return name.toLowerCase().normalize("NFC");
 }
 
 export function withoutEnding(filename: string): string {

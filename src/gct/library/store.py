@@ -1669,13 +1669,13 @@ class Library:
                 f"this one has {len(wanted)}."
             )
         try:
-            wanted.encode("utf-8")
+            savable = b"\x00" not in wanted.encode("utf-8")
         except UnicodeEncodeError:
+            savable = False
+        if not savable:
             raise ConversationTitleError(
                 "Retype the chat's name; it contains characters that cannot be saved."
-            ) from None
-        if "\x00" in wanted:
-            raise ConversationTitleError("Remove the NUL character from the chat's name.")
+            )
         with self._transaction("The chat was not renamed"):
             self._refuse_unknown_class(class_id)
             conversation_id = self._conversation_id(class_id, number)

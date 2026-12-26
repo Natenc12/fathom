@@ -294,11 +294,20 @@ def test_two_classes_that_already_read_the_same_both_stay_usable(
 ):
     composed, apart = "G\u00e9ologie", "Ge\u0301ologie"
     with Library(path) as library:
-        library.create_class(composed)
+        kept = library.create_class(composed)
         library.create_class(apart)
+        library.save_exchange(kept.id, _exchange("What is strata?", 1), conversation=None)
 
     assert _ok(request_("delete-class", **{"class": apart})) == {"class": apart}
-    assert request_("delete-class", **{"class": apart})["ok"] is False
+    for op, more in (
+        ("delete-class", {}),
+        ("rename-class", {"name": "Rocks"}),
+        ("delete-conversation", {"number": 1}),
+        ("rename-conversation", {"number": 1, "name": "Rocks"}),
+    ):
+        assert "no longer exists" in str(request_(op, **{"class": apart, **more})["error"]), op
+    listed = _ok(request_("conversations", **{"class": composed}))["conversations"]
+    assert [(each["number"], each["title"]) for each in listed] == [(1, None)]
     with Library(path) as library:
         library.create_class(apart)
     assert _ok(request_("rename-class", **{"class": apart, "name": "Rocks"})) == {"class": "Rocks"}
