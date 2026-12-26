@@ -260,7 +260,9 @@ test("real helper: a citation opens its page with the cited words, the marked pi
 	assert.notEqual(pageTwo, picture.src);
 	assert.deepEqual(as(await calls.openSource("Hydrology", "gone"), "missing").passageId, "gone");
 	assert.match(as(await calls.openInPreview("Hydrology", "gone", 1), "problem").message, /not in this class/);
-	assert.deepEqual(await calls.readPage("Hydrology", documentId, 1), { shown: "page", className: "Hydrology", id: documentId, file: "notes.pdf", unit: "page", pageOrSlide: 1, pageCount: 4, text: baseFlow });
+	const { picture: read, ...page } = as(await calls.readPage("Hydrology", documentId, 1), "page");
+	assert.deepEqual([read?.src, read?.marks], [picture.src, []]);
+	assert.deepEqual(page, { shown: "page", className: "Hydrology", id: documentId, file: "notes.pdf", unit: "page", pageOrSlide: 1, pageCount: 4, text: baseFlow });
 	const { thumbnails } = as(await calls.thumbnails("Hydrology", "notes.pdf", [1, 2], documentId), "thumbnails");
 	assert.deepEqual(thumbnails.map((each) => [each.page, fromAPicture.test(each.src)]), [[1, true], [2, true]]);
 	assert.equal(as(await calls.thumbnails("Hydrology", "an earlier name.pdf", [1], documentId), "thumbnails").thumbnails.length, 1);
@@ -346,6 +348,6 @@ test("real helper: every call the window's side can make was made above, each on
 });
 
 test("real helper: every field the window's side looked for in these results is one the helper sends", () => {
-	const sentOnlyInOtherCases = ["page-picture.picture.earlier", "status.second_library"];
+	const sentOnlyInOtherCases = ["page-picture.picture.earlier", "page.picture.earlier", "status.second_library"];
 	assert.deepEqual([...lookedFor.difference(found)].toSorted(), sentOnlyInOtherCases);
 });
