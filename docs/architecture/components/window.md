@@ -319,6 +319,12 @@ it needs and draws what comes back.
   this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
   is quit.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
+- **A typed answer is not lost on the way.** What is typed under a worked example or practice problem
+  stays with it, and each class keeps its own review with the answer being typed, until Fathom is quit.
+  A second quiz in the same class puts a review with a half-typed answer aside until that quiz ends. What the quiz asked, the review leaves out.
+  With an answer typed but not checked, Esc takes the cursor out of its box and ends nothing; otherwise
+  it ends the review. End review always ends it.
+  (`desktop/renderer/review.ts`, `desktop/renderer/workspace.ts`)
 - **Menus and rows of choices move with the arrow keys.** Opening a menu puts the cursor on its first
   item, or on the mode chosen. The arrows go round, Home and End go to the ends, Esc closes the menu, and
   Tab closes it and goes on from the button that opened it. Ask, Review, Map and Files, and a Guide me
