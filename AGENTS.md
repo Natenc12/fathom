@@ -96,7 +96,7 @@ uv run ruff format --check .
 uv run mypy
 uv run python tools/type_escapes.py --base "$(git merge-base origin/main HEAD)"
 uv run python tools/drive.py
-uv run pytest -m "not live"
+uv run pytest -m "not live" -n auto
 
 npm ci
 npm run check                       # tsc, eslint and the node tests in checks/ and desktop/

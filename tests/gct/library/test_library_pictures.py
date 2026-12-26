@@ -753,12 +753,14 @@ def seconds_waiting_for_a_processor() -> float:
     macOS counts the time a process is runnable, which includes the time it runs, so the time it
     ran is taken off. Its counters are in Mach ticks, not nanoseconds. It brings a thread's
     runnable time up to date only when the thread is switched in, wakes or ends its 10 ms time
-    slice, while the time run is current, so a reading can fall short by up to one slice. Off
-    macOS this reads zero and a test timed with it keeps the plain wall clock: CI's Linux check
-    runs on a machine of its own.
+    slice, while the time run is current, so a reading can fall short by up to one slice.
+
+    Linux counts the wait itself, in nanoseconds, for each thread: CI's Linux check runs several
+    tests at once, so this one can wait there too.
     """
     if sys.platform != "darwin":
-        return 0.0
+        threads = Path("/proc/self/task").glob("*/schedstat")
+        return sum(int(each.read_text().split()[1]) for each in threads) / 1e9
     system = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
     usage, timebase = _UsageV4(), _Timebase()
     if system.proc_pid_rusage(os.getpid(), RUSAGE_INFO_V4, ctypes.byref(usage)) != 0:

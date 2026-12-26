@@ -156,8 +156,11 @@ jobs:
         timeout-minutes: 2
         run: uv run python tools/drive.py
 
+      # -n auto runs one worker process for each processor, four on this runner; worksteal gives an
+      # idle worker the tests another has not reached. Each test makes its own library and home
+      # folder, so they do not meet.
       - name: Tests (everything except paid-API `live`)
-        run: uv run pytest -m "not live"
+        run: uv run pytest -m "not live" -n auto --dist worksteal
 
   # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/ and
   # desktop/, and the Python tests that only run on a Mac. Three Macs share them, side by side. The
