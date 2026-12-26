@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import itertools
 import json
-from collections.abc import Callable
-from datetime import datetime, timedelta
+import time
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -66,6 +67,15 @@ class Clock:
 @pytest.fixture
 def clock() -> Clock:
     return Clock()
+
+
+@pytest.fixture
+def chicago(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    with monkeypatch.context() as patched:
+        patched.setenv("TZ", "America/Chicago")
+        time.tzset()
+        yield
+    time.tzset()
 
 
 @pytest.fixture
@@ -263,6 +273,25 @@ def test_a_review_starts_with_six_questions_and_a_miss_returns_tomorrow(start_he
 
     clock.now = START + timedelta(days=1)
     assert overview(request, "Hydrology")["due"] == 6
+
+
+@pytest.mark.usefixtures("chicago")
+def test_a_question_missed_in_the_evening_is_due_the_next_morning_though_utc_is_a_day_ahead(
+    start_helper, clock
+):
+    friday_at_eight = datetime(2026, 12, 19, 2, 0, tzinfo=UTC)
+    clock.now = friday_at_eight
+    request = start_helper()
+    [card] = result(request("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+
+    missed = result(request("review-check", **HYDROLOGY, question=card["id"], answer=None))
+
+    assert missed["days"] == 1
+    evening = overview(request, "Hydrology")
+    assert (evening["due"], evening["next"]) == (0, {"label": "tomorrow", "count": 1})
+    assert evening["week"][0]["label"] == "Fri"  # type: ignore[index]
+    clock.now = friday_at_eight + timedelta(hours=12)
+    assert overview(request, "Hydrology")["due"] == 1
 
 
 def test_an_answer_that_gets_the_point_is_remembered_and_returns_in_three_days(
