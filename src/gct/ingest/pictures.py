@@ -8,7 +8,7 @@ import unicodedata
 from collections import deque
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, suppress
 from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
@@ -28,7 +28,16 @@ from pptx.shapes.graphfrm import GraphicFrame
 from pptx.shapes.picture import Picture
 
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
-from gct.ingest.parse import paragraph_text, slide_shapes
+from gct.ingest.parse import (
+    MOST_BOXES_PLACED,
+    MOST_OPTIONS,
+    MOST_TYPED,
+    Words,
+    can_be_seen,
+    paragraph_text,
+    place_after,
+    slide_shapes,
+)
 
 PICTURE_WIDTH = 1000
 MAX_PICTURE_SIDE = 2000
@@ -37,6 +46,7 @@ MOST_PACKED_AT_ONCE = 4
 MOST_PIXELS = 100_000_000
 PICTURE_FORMATS = ("BMP", "GIF", "JPEG", "PNG", "TIFF", "WEBP")
 COVERING_SHARE = 1 / 2
+MOST_BOXES_MARKED = 2_000
 _LARGEST_SHAPE = 20
 
 _EMU_PER_POINT = 12_700
@@ -103,6 +113,8 @@ class Original:
     def pdf(self) -> pdfium.PdfDocument:
         if self._pdf is None:
             self._pdf = pdfium.PdfDocument(self._data)
+            with suppress(pdfium.PdfiumError):
+                self._pdf.init_forms()
         return self._pdf
 
     def deck(self):
@@ -265,8 +277,9 @@ def _draw_pdf(
                     )
                     bitmap = page.render(scale=scale).to_pil()
                     marks = packing.start(number, bitmap)
+                    wanted = on_page.get(number, [])
                     marks.update(
-                        _place_on_page(page, bitmap.width, bitmap.height, on_page.get(number, []))
+                        _place_on_page(page, bitmap.width, bitmap.height, wanted, document.formenv)
                     )
                 finally:
                     page.close()
@@ -330,8 +343,190 @@ def _nearest(page: str, wanted: str, near: float) -> int | None:
     return min(found, key=lambda each: abs(each - near * len(page)))
 
 
+def _letters(text: str) -> str:
+    return "".join(letter for letter, _ in _comparable_characters(text))
+
+
+@dataclass(frozen=True)
+class _FormBox:
+    typed: str
+    box: Box
+    edges: tuple[float, float, float, float]
+
+
+def _form_boxes(
+    page: pdfium.PdfPage, form: pdfium.PdfFormEnv | None, width: int, height: int
+) -> list[_FormBox]:
+    found: list[_FormBox] = []
+    count = pdfium_raw.FPDFPage_GetAnnotCount(page.raw)
+    if form is None or count > MOST_BOXES_MARKED:
+        return found
+    whole, left = page.get_bbox(), MOST_TYPED
+    for at in range(count):
+        if left < 0:
+            break
+        annotation = pdfium_raw.FPDFPage_GetAnnot(page.raw, at)
+        if not annotation:
+            continue
+        try:
+            typed = _letters(_typed_in(form, annotation))
+            left -= len(typed)
+            edges = pdfium_raw.FS_RECTF()
+            if typed and pdfium_raw.FPDFAnnot_GetRect(annotation, edges):
+                corners = ((edges.left, edges.top), (edges.right, edges.bottom))
+                (x_a, y_a), (x_b, y_b) = (_to_device(page, width, height, x, y) for x, y in corners)
+                edges_on_page = (min(x_a, x_b), min(y_a, y_b), max(x_a, x_b), max(y_a, y_b))
+                place = edges.left, edges.bottom, edges.right, edges.top
+                if not can_be_seen(place, whole):
+                    continue
+                found += [
+                    _FormBox(typed, box, place) for box in _clamped([edges_on_page], width, height)
+                ]
+        finally:
+            pdfium_raw.FPDFPage_CloseAnnot(annotation)
+    return sorted(found, key=lambda each: (-each.edges[3], each.edges[0]))
+
+
+def _typed_in(form: pdfium.PdfFormEnv, annotation) -> str:
+    kind = pdfium_raw.FPDFAnnot_GetFormFieldType(form.raw, annotation)
+    if kind == pdfium_raw.FPDF_FORMFIELD_TEXTFIELD:
+        return _wide_text(pdfium_raw.FPDFAnnot_GetFormFieldValue, form.raw, annotation)
+    if kind in (pdfium_raw.FPDF_FORMFIELD_COMBOBOX, pdfium_raw.FPDF_FORMFIELD_LISTBOX):
+        chosen = [
+            _wide_text(pdfium_raw.FPDFAnnot_GetOptionLabel, form.raw, annotation, at)
+            for at in range(
+                min(pdfium_raw.FPDFAnnot_GetOptionCount(form.raw, annotation), MOST_OPTIONS)
+            )
+            if pdfium_raw.FPDFAnnot_IsOptionSelected(form.raw, annotation, at)
+        ]
+        return ", ".join(chosen) or _wide_text(
+            pdfium_raw.FPDFAnnot_GetFormFieldValue, form.raw, annotation
+        )
+    return ""
+
+
+def _wide_text(ask, *of) -> str:
+    size = ask(*of, None, 0)
+    text = (pdfium_raw.FPDF_WCHAR * (size // 2))()
+    ask(*of, text, size)
+    return bytes(text).decode("utf-16-le", "replace").rstrip("\0")
+
+
+def _runs(text_page: pdfium.PdfTextPage, indexes: Sequence[int]) -> list[Words]:
+    runs: list[Words] = []
+    x, y = ctypes.c_double(), ctypes.c_double()
+    before = -2
+    for at, index in enumerate(indexes):
+        pdfium_raw.FPDFText_GetCharOrigin(text_page.raw, index, x, y)
+        right = text_page.get_charbox(index)[2]
+        if index - before <= 1 and runs and abs(runs[-1].y - y.value) < 2:
+            runs[-1] = replace(runs[-1], at=at, right=right)
+        else:
+            runs.append(Words(at, x.value, right, y.value))
+        before = index
+    return runs
+
+
+@dataclass(frozen=True)
+class _Placed:
+    typed: str
+    box: Box
+    at: int
+
+
+def _in_reading_order(
+    page: pdfium.PdfPage,
+    text_page: pdfium.PdfTextPage,
+    indexes: Sequence[int],
+    boxes: Sequence[_FormBox],
+) -> list[_Placed]:
+    whole = [_Placed(each.typed, each.box, len(indexes)) for each in boxes]
+    if page.get_rotation() or len(boxes) > MOST_BOXES_PLACED:
+        return whole
+    runs = _runs(text_page, indexes)
+    numbered = [replace(each, at=number) for number, each in enumerate(runs)]
+    edges = [each.edges for each in boxes]
+    for number, box in enumerate(edges):
+        after = place_after(box, edges, numbered)
+        if after < len(runs):
+            at = runs[after].at + 1 if after >= 0 else 0
+            whole[number] = replace(whole[number], at=at)
+    return sorted(whole, key=lambda each: each.at)
+
+
+@dataclass(frozen=True)
+class _TypedLine:
+    text: str
+    at: int
+    cut: tuple[bool, bool]
+
+
+def _is_typed(line: str, typed: str, cut: Sequence[bool]) -> bool:
+    first, last = cut
+    return bool(line) and (
+        line == typed
+        or (first and typed.endswith(line))
+        or (last and typed.startswith(line))
+        or (first and last and line in typed)
+    )
+
+
+def _find_typed(
+    lines: Sequence[_TypedLine], placed: Sequence[_Placed], near: float
+) -> list[Box] | None:
+    found = [
+        (start, placed[start : start + len(lines)])
+        for start in range(len(placed) - len(lines) + 1)
+        if all(
+            _is_typed(line.text, placed[start + at].typed, line.cut)
+            for at, line in enumerate(lines)
+        )
+    ]
+    if not found:
+        return None
+    middle = near * len(placed)
+    _, nearest = min(
+        found,
+        key=lambda run: (
+            sum(abs(box.at - line.at) for box, line in zip(run[1], lines, strict=True)),
+            abs(run[0] - middle),
+        ),
+    )
+    return [each.box for each in nearest]
+
+
+def _with_typed(
+    passage: str, page: str, placed: Sequence[_Placed], near: float
+) -> tuple[tuple[int, int] | None, list[Box]]:
+    lines = [_letters(line) for line in passage.splitlines()]
+    values = {each.typed for each in placed}
+    typed: dict[int, tuple[bool, bool]] = {}
+    for at, line in enumerate(lines):
+        cut = at == 0, at == len(lines) - 1
+        if line in values or (any(cut) and any(_is_typed(line, value, cut) for value in values)):
+            typed[at] = cut
+    own = "".join(line for at, line in enumerate(lines) if at not in typed)
+    span = _find_span(page, own, near)
+    after = span[0] if span is not None else round(near * len(page))
+    wanted: list[_TypedLine] = []
+    for at, line in enumerate(lines):
+        if at in typed:
+            wanted.append(_TypedLine(line, after, typed[at]))
+        else:
+            after += len(line)
+    together = _find_typed(wanted, placed, near)
+    if together is not None:
+        return span, together
+    alone = [_find_typed([line], placed, near) or [] for line in wanted]
+    return span, list(dict.fromkeys(box for boxes in alone for box in boxes))
+
+
 def _place_on_page(
-    page: pdfium.PdfPage, width: int, height: int, passages: Sequence[WantedPassage]
+    page: pdfium.PdfPage,
+    width: int,
+    height: int,
+    passages: Sequence[WantedPassage],
+    form: pdfium.PdfFormEnv | None = None,
 ) -> dict[int, list[Box]]:
     if not passages:
         return {}
@@ -341,15 +536,20 @@ def _place_on_page(
         letters = _comparable_characters(text)
         flat = "".join(letter for letter, _ in letters)
         indexes = [index for _, index in letters]
+        filled = _in_reading_order(page, text_page, indexes, _form_boxes(page, form, width, height))
         placed: dict[int, list[Box]] = {}
         for passage in passages:
-            wanted = "".join(letter for letter, _ in _comparable_characters(passage.text))
+            wanted = _letters(passage.text)
+            typed: list[Box] = []
             near = passage.ordinal / max(1, max(each.ordinal for each in passages) + 1)
-            span = _find_span(flat, wanted, near)
-            if span is None:
-                continue
-            first, last = indexes[span[0]], indexes[span[1]]
-            boxes = _boxes(page, text_page, text, (first, last), width, height)
+            if filled and wanted not in flat:
+                span, typed = _with_typed(passage.text, flat, filled, near)
+            else:
+                span = _find_span(flat, wanted, near)
+            boxes = typed
+            if span is not None:
+                first, last = indexes[span[0]], indexes[span[1]]
+                boxes = _boxes(page, text_page, text, (first, last), width, height) + typed
             if boxes:
                 placed[passage.id] = boxes
         return placed
@@ -393,6 +593,10 @@ def _boxes(
             line[2], line[3] = max(line[2], x1), max(line[3], y1)
         else:
             lines.append([x0, y0, x1, y1])
+    return _clamped(lines, width, height)
+
+
+def _clamped(lines: Iterable[Sequence[float]], width: int, height: int) -> list[Box]:
     clamped = [
         Box(
             max(0.0, x0 / width),
