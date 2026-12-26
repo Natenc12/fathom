@@ -1303,11 +1303,6 @@ function saidBeside(toast: Toast, words: string): Toast {
 	return toast.text.includes(words) ? toast : { ...toast, name: toast.name ?? toast.text, text: `${said} ${words}` };
 }
 
-function besideUndo(now: Workspace, words: string): Step {
-	const toast = offeredLast(now);
-	return toast === undefined ? toasted(now, words) : { workspace: withNotices(now, noticesOf(now).map((each) => (each === toast ? saidBeside(each, words) : each))) };
-}
-
 function attended(now: Workspace, on: boolean): Step {
 	const held = heldByAttention(now);
 	if (held === undefined || held === on) {
@@ -1366,7 +1361,7 @@ function undone(now: Workspace, toast: Toast): Step {
 function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo === undefined ? noticeWindow : undoWindow): Step {
 	const beside = undo === undefined ? offeredLast(now) : undefined;
 	if (beside !== undefined) {
-		return heldLonger(besideUndo(now, text).workspace, (each) => each.id === beside.id);
+		return heldLonger(withNotices(now, noticesOf(now).map((each) => (each === beside ? saidBeside(each, text) : each))), (each) => each.id === beside.id);
 	}
 	const id = now.ticket + 1;
 	return { workspace: withNotice({ ...now, ticket: id }, { id, text, undo }), requests: [{ call: "hold", id, ms }] };
@@ -1378,7 +1373,7 @@ function troubled(now: Workspace, view: Trouble): Step {
 
 function listFailed(now: Workspace, view: Trouble): Step {
 	if (view.shown === "problem" && offeredLast(now) !== undefined) {
-		return besideUndo(now, view.message);
+		return toasted(now, view.message);
 	}
 	return now.classes?.shown === "classes" ? troubled(now, view) : { workspace: { ...now, classes: view } };
 }
@@ -1719,7 +1714,7 @@ function changeSent(now: Workspace, change: Change, words: string): Step {
 	if (!busyAnywhere(now)) {
 		return { workspace: sent };
 	}
-	return besideUndo(sent, words);
+	return toasted(sent, words);
 }
 
 function changeAnswered(now: Workspace, answered: (change: Change) => boolean): Workspace {
@@ -2609,7 +2604,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				clear: "Fathom couldn’t clear the saved question. It may appear again next time.",
 				restore: "Fathom couldn’t check for an unanswered question from last time.",
 			}[message.action];
-			return besideUndo(now, text);
+			return toasted(now, text);
 		}
 		case "classes": {
 			if (message.ticket !== undefined && message.ticket !== now.classTicket) {

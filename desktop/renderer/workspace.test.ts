@@ -3875,6 +3875,18 @@ test("a chat deleted and then its class: each Undo brings back its own, the chat
 	assert.deepEqual(offered(gone.workspace), []);
 });
 
+test("what is said beside an Undo stays as long as any other notice, however little time the Undo had left", () => {
+	const deleted = run(inHydrology, { kind: "remove", target: chatIn(given.hydrology, 1) }).workspace;
+	const id = deleted.toast?.id ?? 0;
+	const said = run(deleted, { kind: "questionProblem", action: "save" });
+	assert.match(said.workspace.toast?.text ?? "", /^Deleted .+ Fathom couldn\u2019t save this question/);
+	assert.ok(said.requests.some((each) => each.call === "hold" && each.id === id && each.ms === 7000));
+	const kept = run(said.workspace, { kind: "expired", id });
+	assert.equal(kept.workspace.toast?.text, said.workspace.toast?.text, "it does not go with the time the Undo had left");
+	assert.deepEqual(sentDeletes(kept.requests), []);
+	assert.equal(sentDeletes(run(kept.workspace, { kind: "expired", id }).requests).length, 1);
+});
+
 test("a chat moved twice: its first Undo is offered again once the second move is undone, for the chat where it then is, and goes with the second when that can no longer be undone", () => {
 	const twice = run(listedHydrology, ...chatMoved(given.hydrology, 1, given.cellBiology, 5), ...chatMoved(given.cellBiology, 5, trade, 7)).workspace;
 	const [first = 0, second = 0] = noticesOf(twice).map((each) => each.id);
@@ -4103,7 +4115,7 @@ test("a waiting move is said beside an Undo and leaves it there, and Undo of a m
 	const deleted = run(inHydrology, { kind: "remove", target: elsewhere }).workspace;
 	const both = { ...deleted, importing: adding.importing };
 	const moving = run(both, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }).workspace;
-	assert.deepEqual(moving.toast, { ...deleted.toast, name: deleted.toast?.text, text: `${deleted.toast?.text ?? ""}. This chat moves as soon as Fathom finishes what it is doing.` });
+	assert.deepEqual(moving.toast, { ...deleted.toast, holds: 2, name: deleted.toast?.text, text: `${deleted.toast?.text ?? ""}. This chat moves as soon as Fathom finishes what it is doing.` });
 	assert.deepEqual(run(moving, { kind: "undo" }).workspace.pending, []);
 
 	const done = run(inHydrology, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } }).workspace;
