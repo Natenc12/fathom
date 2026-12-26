@@ -2002,7 +2002,7 @@ function searchPalette(now: Workspace): Node | false {
 	const selected = paletteSelected(now);
 	const blocked = whyNotAsked(now);
 	const field = withBehaviour(
-		h("input", { name: "query", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(blocked === undefined ? {} : { "aria-describedby": "palette-blocked" }), ...(results[selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(selected)}` }) }),
+		h("input", { name: "query", dir: "auto", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(blocked === undefined ? {} : { "aria-describedby": "palette-blocked" }), ...(results[selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(selected)}` }) }),
 		{
 			input: (query) => ({ kind: "typed", query }),
 			keys: {
@@ -2033,8 +2033,8 @@ function searchPalette(now: Workspace): Node | false {
 									"li",
 									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === selected) },
 									icon(paletteIcon(result.message), 14),
-									h("span", { class: "label" }, result.label),
-									h("small", {}, result.hint),
+									h("span", { class: "label", dir: direction(result.label) }, result.label),
+									h("small", { dir: direction(result.hint) }, result.hint),
 									at === selected && h("kbd", { "aria-hidden": "true" }, "↵"),
 								),
 								{ click: { kind: "choose", at } },

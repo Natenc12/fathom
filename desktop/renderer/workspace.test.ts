@@ -6314,3 +6314,14 @@ test("a Hebrew or Arabic name inside one of Fathom's sentences is kept apart, so
 		assert.doesNotMatch(texts(screen), /[\u2066-\u2069]/, "what a person can copy holds no invisible marks");
 	}
 });
+
+test("Search lays out what is typed and each name it finds by its own direction", () => {
+	const name = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd";
+	const now = view(searching(pick(classesPaired([[name, 0]]), name).workspace, "\u05ea\u05d5\u05e8\u05ea"));
+	assert.equal(only(nodes(now, (each) => each.attrs["name"] === "query")).attrs["dir"], "auto");
+	const row = nodes(now, (each) => each.attrs["role"] === "option").find((each) => texts(each).startsWith(name));
+	assert.ok(row);
+	assert.equal(only(withClass(row, "label")).attrs["dir"], "rtl");
+	const newChat = nodes(now, (each) => each.attrs["role"] === "option").find((each) => texts(each).startsWith("New chat"));
+	assert.equal(newChat === undefined ? undefined : only(nodes(newChat, (each) => each.tag === "small")).attrs["dir"], "rtl");
+});
