@@ -32,6 +32,7 @@ from pypdf.generic import (
 )
 
 import gct.ingest.parse as parse_mod
+from gct.ingest import apart
 from gct.ingest.parse import ParsedUnit, ParseError, _slide_notes, parse_file
 
 
@@ -778,6 +779,50 @@ class TestPptxGraphicFrames:
             "Categories: Africa, Asia",
             "Myths collected: 12, 30.5",
         ]
+
+    @pytest.mark.parametrize("kind", ["line", "scatter"])
+    def test_a_chart_of_ten_thousand_points_is_read_well_within_a_pages_time(self, tmp_path, kind):
+        from pptx import Presentation as PresentationBuilder
+        from pptx.chart.data import CategoryChartData, XyChartData
+        from pptx.enum.chart import XL_CHART_TYPE
+
+        readings = [at % 7 + 0.5 for at in range(10_000)]
+        data = CategoryChartData() if kind == "line" else XyChartData()
+        gauge = data.add_series("Gauge")
+        for at, reading in enumerate(readings):
+            if kind == "line":
+                data.add_category(f"h{at}")
+                gauge.add_data_point(reading)
+            else:
+                gauge.add_data_point(at, reading)
+        kinds = {"line": XL_CHART_TYPE.LINE, "scatter": XL_CHART_TYPE.XY_SCATTER}
+        deck = PresentationBuilder()
+        _blank_slide(deck).shapes.add_chart(kinds[kind], 0, 0, 100, 100, data)
+        path = tmp_path / "gauge.pptx"
+        deck.save(str(path))
+
+        began = time.process_time()
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines()[-1] == "Gauge: " + ", ".join(map(str, readings))
+        assert time.process_time() - began < apart.READ_PAGE_SECONDS / 4
+
+    def test_a_point_a_chart_leaves_out_keeps_its_place(self, tmp_path):
+        from pptx import Presentation as PresentationBuilder
+        from pptx.chart.data import CategoryChartData
+        from pptx.enum.chart import XL_CHART_TYPE
+
+        data = CategoryChartData()
+        data.categories = ["Mon", "Tue", "Wed"]
+        data.add_series("Rain", (3, None, 5))
+        deck = PresentationBuilder()
+        _blank_slide(deck).shapes.add_chart(XL_CHART_TYPE.LINE, 0, 0, 100, 100, data)
+        path = tmp_path / "rain.pptx"
+        deck.save(str(path))
+
+        [unit] = parse_file(path)
+
+        assert unit.text.splitlines() == ["Categories: Mon, Tue, Wed", "Rain: 3, , 5"]
 
     def test_chart_inside_a_group_is_extracted(self, tmp_path):
         from pptx import Presentation as PresentationBuilder
