@@ -166,6 +166,8 @@ it needs and draws what comes back.
   Files picked for words not sent yet come back with the words after a quit: on the new chat the class
   opens on, and in the chat they were picked in. Once that chat is opened they are off the new one.
   Other picks are not kept, but a guide keeps the files it is on.
+  A question limited to picked files says so in a small line under it, "Asked only about" and their
+  names, also in a chat opened again: the library keeps the names with the answer.
   (`desktop/renderer/workspace.ts`)
 - **The list of files to pick can be searched.** "Ask about specific files" has a "Find a file" field on
   top once the class has more than six files, and the cursor starts in it. With fewer, the field comes

@@ -1337,6 +1337,20 @@ kbd {
 	cursor: text;
 }
 
+.question:has(+ .limited) {
+	margin-bottom: 6px;
+}
+
+.limited {
+	max-width: 75%;
+	margin: 0 0 40px auto;
+	color: var(--t2);
+	font-size: 12.5px;
+	line-height: 18px;
+	text-align: right;
+	overflow-wrap: anywhere;
+}
+
 .question .line {
 	display: block;
 }

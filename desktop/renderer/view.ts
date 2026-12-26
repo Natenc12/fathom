@@ -143,6 +143,12 @@ function asked(question: string): Node {
 		: h("p", { class: "question", ...headingAt(2), dir: "auto" }, question);
 }
 
+function limitedTo(files: string[] = []): Node | false {
+	const names = files.length > 3 ? [...files.slice(0, 2).map(apart), `${String(files.length - 2)} more files`] : files.map(apart);
+	const words = names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+	return files.length > 0 && h("p", { class: "limited", title: files.join("\n") }, `Asked only about ${words}`);
+}
+
 function listed(heading: string, items: string[]): Child {
 	return items.length > 0 && h("div", { class: "listed" }, h("p", {}, heading), pointed(items));
 }
@@ -895,6 +901,7 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 		"li",
 		{ class: "reply", "data-reply": String(index) },
 		reply.example?.kind !== "practice" && asked(reply.question),
+		reply.example?.kind !== "practice" && limitedTo(reply.pickedFiles),
 		h(
 			"article",
 			{ class: `answer state-${reply.state.toLowerCase()}`, ...(fresh ? { "data-enter": `answer-${className}-${String(index)}-${reply.question}` } : {}) },
@@ -1323,6 +1330,7 @@ function conversation(now: Workspace, className: string): Node {
 							"li",
 							{ class: "reply pending", "data-coming": "" },
 							asked(asking.question),
+							limitedTo(asking.picked),
 							h("p", { class: "waiting", role: "status", "data-enter": `waiting-${className}-${asking.question}`, "data-enter-delay": String(lineAppearsAfter) }, h("span", {}, waitingLine(now, className))),
 						),
 					left &&

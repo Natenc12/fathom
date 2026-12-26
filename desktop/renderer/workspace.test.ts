@@ -8475,6 +8475,16 @@ test("not answered on picked files (issue 966): Ask all asks the same question o
 	assert.deepEqual(run(partly, clicked(button(only(withClass(view(partly), "partly-box")), "Ask all 2 files"))).requests.map((each) => each.call === "ask" && [each.question, each.files]), [[given.partial.understoodAs, undefined]]);
 });
 
+test("a question limited to picked files (issue 966) names them under it while it is answered, once answered and in a chat opened again, and one on the whole class names none", () => {
+	const line = (now: Workspace): string[] => withClass(view(now), "limited").map((each) => texts(each).replace(/[\u2066-\u2069]/g, ""));
+	const asking = ask(run(inHydrology, picksNotes, picksSlides).workspace, "Why?").workspace;
+	const both = ["Asked only about watershed-notes.pdf and groundwater-week-5.pptx"];
+	assert.deepEqual([line(asking), line(run(asking, { kind: "asked", view: given.answered(given.grounded) }).workspace)], [both, both]);
+	const opening = reopen(listedHydrology, 1);
+	const reopened = (pickedFiles?: string[]): string[] => line(run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [{ ...given.grounded, ...(pickedFiles === undefined ? {} : { pickedFiles }) }] } }).workspace);
+	assert.deepEqual([reopened(["a.pdf"]), reopened(["a.pdf", "b.pdf", "c.pdf", "d.pdf"]), reopened()], [["Asked only about a.pdf"], ["Asked only about a.pdf, b.pdf and 2 more files"], []]);
+});
+
 test("Guide me not covered by picked files (issue 966): Ask all starts the guide again on the whole class, without the picks", () => {
 	const refused = run(inGuideMode, picksNotes, { kind: "guideStart", question: "volcanoes" }, notCoveredGuide).workspace;
 	const all = run(refused, clicked(button(guideCard(refused), "Ask all 2 files")));
