@@ -250,3 +250,167 @@ def test_a_large_photo_is_made_small_before_it_is_turned(
     assert turned_sizes
     assert all(max(size) <= 1300 for size in turned_sizes)
     assert colour(image, 500 + 200, 500 - 100) == (RED if rot == 5_400_000 else GREEN)
+
+
+def label(tmp_path: Path, width: float = 4, height: float = 2, turn=(0, ""), body=(), text=None):
+    def draw(shapes):
+        size = Inches(width), Inches(height)
+        box = shapes.add_textbox(Inches(5) - size[0] // 2, Inches(3) - size[1] // 2, *size)
+        box.text = text or "Left ventricle"
+        box.text_frame.word_wrap = True
+        for name, value in dict(body).items():
+            box.text_frame._txBody.bodyPr.set(name, value)
+        turned(box, *turn)
+
+    return slide_drawn(tmp_path, draw)
+
+
+def ink(image: Image.Image) -> tuple[int, int]:
+    """How wide and how high the dark part of the slide is."""
+    dark = image.convert("L").point(lambda light: 255 * (light < 128))
+    left, top, right, bottom = dark.getbbox() or (0, 0, 0, 0)
+    return right - left, bottom - top
+
+
+@pytest.mark.parametrize(
+    ("turn", "body"),
+    [
+        ((10_800_000, ""), {"rot": "10800000"}),
+        ((0, "V"), {"rot": "10800000"}),
+        ((10_800_000, ""), {"upright": "1"}),
+        ((0, "V"), {"upright": "1"}),
+        ((1_800_000, ""), {"rot": "-1800000"}),
+        ((1_800_000, ""), {"upright": "1"}),
+    ],
+)
+def test_text_that_is_turned_back_reads_as_on_an_unturned_shape(tmp_path: Path, turn, body):
+    assert label(tmp_path, turn=turn, body=body).tobytes() == label(tmp_path).tobytes()
+
+
+@pytest.mark.parametrize(
+    ("turn", "body"),
+    [
+        (5_400_000, {"vert": "vert270"}),
+        (16_200_000, {"vert": "vert"}),
+        (5_400_000, {"upright": "1"}),
+        (3_600_000, {"upright": "1"}),
+    ],
+)
+def test_text_turned_back_on_a_shape_on_its_side_uses_the_shapes_new_sides(
+    tmp_path: Path, turn: int, body
+):
+    text = "The left ventricle pumps blood"
+    shown = label(tmp_path, turn=(turn, ""), body=body, text=text)
+    assert shown.tobytes() == label(tmp_path, 2, 4, text=text).tobytes()
+
+
+@pytest.mark.parametrize("size", [(0, 2), (0.02, 2), (0.1, 2), (2, 0), (2, 0.02), (2, 0.1)])
+@pytest.mark.parametrize("rot", [5_400_000, 10_800_000])
+def test_text_larger_than_its_turned_box_is_drawn_in_full(
+    tmp_path: Path, size: tuple[float, float], rot: int
+):
+    upright = ink(label(tmp_path, *size))
+    found = ink(label(tmp_path, *size, turn=(rot, "")))
+    wanted = upright if rot == 10_800_000 else upright[::-1]
+    assert min(wanted) > 1
+    assert all(abs(a - b) <= 2 for a, b in zip(found, wanted, strict=True))
+
+
+@pytest.mark.parametrize("rot", ["5400000.0", "abc", "", "9" * 400])
+def test_a_turn_that_cannot_be_read_counts_as_none(tmp_path: Path, rot: str):
+    assert label(tmp_path, turn=(rot, "")).tobytes() == label(tmp_path).tobytes()
+    odd = label(tmp_path, turn=(10_800_000, ""), body={"rot": rot})
+    assert odd.tobytes() == label(tmp_path, turn=(10_800_000, "")).tobytes()
+
+
+def test_a_table_stays_upright(tmp_path: Path):
+    def table(rot: str):
+        def draw(shapes):
+            shown = shapes.add_table(1, 2, Inches(3), Inches(2), Inches(4), Inches(1))
+            shown.table.cell(0, 0).text = "Left"
+            shown._element.xfrm.set("rot", rot)
+
+        return slide_drawn(tmp_path, draw)
+
+    assert table("5400000").tobytes() == table("0").tobytes()
+
+
+def test_only_so_much_of_a_slide_is_turned_and_the_rest_is_drawn_unturned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pictures, "MOST_PIXELS_TURNED", 100_000)
+
+    def draw(shapes):
+        for top in (1, 4):
+            turned(
+                shapes.add_picture(photo(), Inches(3), Inches(top), Inches(4), Inches(2)),
+                10_800_000,
+            )
+        for top, colour_of in ((1, RED), (4, GREEN)):
+            block = shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, Inches(top), Inches(2), Inches(1))
+            block.fill.solid()
+            block.fill.fore_color.rgb = RGBColor(*colour_of)
+            turned(block, 5_400_000)
+
+    image = slide_drawn(tmp_path, draw)
+    assert quarters(image, (500, 200), 400, 200) == (BLACK, BLUE, RED, GREEN)
+    assert quarters(image, (500, 500), 400, 200) == (BLACK, BLUE, RED, GREEN)
+    assert quarters(image, (100, 150), 200, 100) == (RED,) * 4
+    assert quarters(image, (100, 450), 200, 100) == (GREEN,) * 4
+
+
+@pytest.mark.parametrize(("degrees", "swapped"), [(44, False), (46, True), (134, True)])
+def test_a_picture_swaps_its_stretch_from_45_degrees_on(
+    tmp_path: Path, degrees: int, swapped: bool
+):
+    def draw(shapes):
+        group = shapes.add_group_shape()
+        turned(
+            group.shapes.add_picture(photo(), Inches(3), Inches(3), Inches(1), Inches(1)),
+            degrees * 60_000,
+        )
+        group.left, group.width = Inches(3), Inches(4)
+
+    image = slide_drawn(tmp_path, draw)
+    along = math.radians(degrees)
+    x, y = 150 * math.cos(along), 150 * math.sin(along)
+    assert (colour(image, 500 + x, 350 + y) == WHITE) is swapped
+    assert (colour(image, 500 - y, 350 + x) == WHITE) is not swapped
+
+
+def test_a_picture_that_cannot_be_opened_leaves_a_box_in_its_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pictures, "PICTURE_FORMATS", ("BMP",))
+    boxes: list[tuple[float, ...]] = []
+    placeholder = pictures._paint_placeholder
+
+    def noting(draw, box, label):
+        boxes.append(box)
+        placeholder(draw, box, label)
+
+    monkeypatch.setattr(pictures, "_paint_placeholder", noting)
+    for rot in (0, 5_400_000):
+        slide_drawn(
+            tmp_path,
+            lambda shapes, rot=rot: turned(
+                shapes.add_picture(photo(), Inches(3.004), Inches(2.004), Inches(4), Inches(2)),
+                rot,
+            ),
+        )
+    upright, on_its_side = boxes
+    assert upright == pytest.approx((300.4, 200.4, 700.4, 400.4), abs=0.01)
+    assert on_its_side == (400, 100, 601, 501)
+
+
+@pytest.mark.parametrize("rot", [5_400_000, 10_800_000, 16_200_000])
+def test_a_picture_turned_a_quarter_has_no_dark_edge(tmp_path: Path, rot: int):
+    pale = io.BytesIO()
+    Image.new("RGB", (400, 200), (230, 230, 230)).save(pale, "PNG")
+    image = slide_drawn(
+        tmp_path,
+        lambda shapes: turned(
+            shapes.add_picture(pale, Inches(3), Inches(2), Inches(4.01), Inches(2)), rot
+        ),
+    )
+    assert image.convert("L").getextrema()[0] > 200

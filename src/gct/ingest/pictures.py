@@ -6,13 +6,13 @@ import io
 import os
 import unicodedata
 from collections import deque
-from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
-from math import ceil, cos, floor, radians, sin
+from math import atan2, ceil, cos, degrees, floor, radians, sin
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -39,6 +39,7 @@ WEBP_QUALITY = 80
 MOST_PACKED_AT_ONCE = 4
 MOST_PIXELS = 100_000_000
 PIXELS_READ_FOR_EACH_DRAWN = 2
+MOST_PIXELS_TURNED = 50_000_000
 PICTURE_FORMATS = ("BMP", "GIF", "JPEG", "PNG", "TIFF", "WEBP")
 _LARGEST_SHAPE = 20
 
@@ -88,6 +89,7 @@ _LINE_GAP_MAX_FRACTION = 0.5
 _COLUMN_GAP_HEIGHTS = 3.0
 _PLACED = "./p:spPr/a:xfrm | ./p:grpSpPr/a:xfrm | ./p:xfrm"
 _ANGLE_STEPS_PER_DEGREE = 60_000
+_TEXT_DIRECTIONS = {"vert": 90, "eaVert": 90, "mongolianVert": 90, "vert270": 270}
 _CLEAR = (255, 255, 255, 0)
 _PICTURE_SHAPES = ".//p:pic | .//a:blipFill | .//p:contentPart | .//p:graphicFrame[not(.//a:tbl)]"
 
@@ -434,6 +436,10 @@ class _Turn:
     def mirrored(self) -> bool:
         return self.xx * self.yy < self.xy * self.yx
 
+    @property
+    def degrees(self) -> float:
+        return round(degrees(atan2(self.yx, self.xx)), 2) % 360
+
     def point(self, x: float, y: float) -> tuple[float, float]:
         return self.xx * x + self.xy * y + self.dx, self.yx * x + self.yy * y + self.dy
 
@@ -447,7 +453,7 @@ class _Turn:
         across, down = -1 if mirror_x else 1, -1 if mirror_y else 1
         cosine, sine = round(cos(radians(degrees)), 12), round(sin(radians(degrees)), 12)
         xx, xy, yx, yy = cosine * across, -sine * down, sine * across, cosine * down
-        middle = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        middle = _middle(box)
         turned = _Turn(
             self.xx * xx + self.xy * yx,
             self.xx * xy + self.xy * yy,
@@ -479,6 +485,19 @@ def _corners(box: _Rectangle) -> list[tuple[float, float]]:
     return [(box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3])]
 
 
+def _on_its_side(degrees: float) -> bool:
+    return (degrees + 45) // 90 % 2 == 1
+
+
+def _centred(middle: tuple[float, float], width: float, height: float) -> _Rectangle:
+    x, y = middle
+    return x - width / 2, y - height / 2, x + width / 2, y + height / 2
+
+
+def _middle(box: _Rectangle) -> tuple[float, float]:
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
 def _overlap(one: _Rectangle, other: _Rectangle) -> _Rectangle | None:
     left, top = max(one[0], other[0]), max(one[1], other[1])
     right, bottom = min(one[2], other[2]), min(one[3], other[3])
@@ -492,6 +511,11 @@ def _on_slide(image: Image.Image, turn: _Turn) -> tuple[int, int, int, int]:
     return left - spare, top - spare, right + spare, bottom + spare
 
 
+@dataclass
+class _Turning:
+    pixels_left: int = field(default_factory=lambda: MOST_PIXELS_TURNED)
+
+
 @dataclass(frozen=True)
 class _Frame:
     dx: float
@@ -500,6 +524,7 @@ class _Frame:
     sy: float
     palette: Mapping[str, tuple[int, int, int]] = field(default_factory=dict)
     turn: _Turn = _UPRIGHT
+    turning: _Turning = field(default_factory=_Turning)
 
     def box(
         self, left: int, top: int, width: int, height: int
@@ -511,21 +536,25 @@ class _Frame:
     def place(self, shape) -> tuple[_Rectangle, _Turn]:
         box = self.box(shape.left, shape.top, shape.width, shape.height)
         degrees, mirror_x, mirror_y = _set_turn(shape)
-        if self.sx != self.sy and (degrees + 45) // 90 % 2:
-            across, down = shape.width * self.sy / 2, shape.height * self.sx / 2
-            x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-            box = x - across, y - down, x + across, y + down
+        if self.sx != self.sy and _on_its_side(degrees):
+            box = _centred(_middle(box), shape.width * self.sy, shape.height * self.sx)
         if not (degrees or mirror_x or mirror_y):
             return box, self.turn
         return box, self.turn.around(box, degrees, mirror_x, mirror_y)
 
 
+def _angle(steps: str | None) -> float:
+    try:
+        return round(int(steps or 0) / _ANGLE_STEPS_PER_DEGREE % 360, 2) % 360
+    except OverflowError, ValueError:
+        return 0
+
+
 def _set_turn(shape) -> tuple[float, bool, bool]:
     for each in _lineage(shape):
         for placed in each._element.xpath(_PLACED):
-            degrees = int(placed.get("rot", 0)) / _ANGLE_STEPS_PER_DEGREE
             mirrors = [placed.get(name) in ("1", "true") for name in ("flipH", "flipV")]
-            return round(degrees % 360, 2) % 360, mirrors[0], mirrors[1]
+            return _angle(placed.get("rot")), mirrors[0], mirrors[1]
     return 0, False, False
 
 
@@ -653,36 +682,93 @@ def _paint_shape(image: Image.Image, draw: ImageDraw.ImageDraw, shape, frame: _F
     box, turn = frame.place(shape)
     if max(box[2] - box[0], box[3] - box[1]) > _LARGEST_SHAPE * max(image.size):
         return
-    if isinstance(shape, Picture):
-        _paste_picture(image, shape, box, turn)
-    elif isinstance(shape, GroupShape):
+    if isinstance(shape, GroupShape):
         _paint_group(image, draw, shape, box, replace(frame, turn=turn))
-    elif isinstance(shape, Connector):
+        return
+    if isinstance(shape, Connector):
         _paint_connector(draw, shape, box, frame, turn)
+        return
+    if frame.turning.pixels_left <= 0:
+        turn = _UPRIGHT
+    if isinstance(shape, Picture):
+        _paste_picture(image, shape, box, turn, frame.turning)
     elif turn == _UPRIGHT:
         _paint_upright(draw, shape, box, frame)
+    elif isinstance(shape, GraphicFrame):
+        moved = _centred(turn.point(*_middle(box)), box[2] - box[0], box[3] - box[1])
+        _paint_upright(draw, shape, moved, frame)
     else:
-        _paint_turned(image, shape, box, frame, turn)
+        _paint_turned(image, draw, shape, box, frame, turn)
 
 
-def _paint_turned(image: Image.Image, shape, box: _Rectangle, frame: _Frame, turn: _Turn) -> None:
+def _paint_turned(
+    image: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    shape,
+    box: _Rectangle,
+    frame: _Frame,
+    turn: _Turn,
+) -> None:
     if turn.mirrored:
         turn = turn.around(box, 0, mirror_x=True)
+    if _is_known(shape):
+        edge = _line_width(shape, frame) + 1
+        around = box[0] - edge, box[1] - edge, box[2] + edge, box[3] + edge
+        _paint_layer(
+            image,
+            around,
+            turn,
+            frame.turning,
+            lambda layer, left, top: _paint_geometry(
+                layer, shape, (box[0] - left, box[1] - top, box[2] - left, box[3] - top), frame
+            ),
+        )
+    if not shape.has_text_frame:
+        return
+    own = _angle(_inherited(shape, "./p:txBody/a:bodyPr/@rot"))
+    own += _TEXT_DIRECTIONS.get(_inherited(shape, "./p:txBody/a:bodyPr/@vert") or "", 0)
+    if _inherited(shape, "./p:txBody/a:bodyPr/@upright") in ("1", "true"):
+        own -= turn.degrees
+    width, height = box[2] - box[0], box[3] - box[1]
+    if _on_its_side(own):
+        width, height = height, width
+    text_box = _centred(turn.point(*_middle(box)), width, height)
+    pieces = _shape_text(draw, shape, text_box, frame)
+    text_turn = _UPRIGHT.around(text_box, round((turn.degrees + own) % 360, 2) % 360)
+    if text_turn == _UPRIGHT:
+        _write(draw, pieces)
+    elif pieces:
+        extents = [draw.textbbox(each.at, each.text, font=each.font) for each in pieces]
+        written = (
+            min(each[0] for each in extents) - 1,
+            min(each[1] for each in extents) - 1,
+            max(each[2] for each in extents) + 1,
+            max(each[3] for each in extents) + 1,
+        )
+        _paint_layer(
+            image,
+            written,
+            text_turn,
+            frame.turning,
+            lambda layer, left, top: _write(layer, pieces, left, top),
+        )
+
+
+def _paint_layer(
+    image: Image.Image,
+    area: _Rectangle,
+    turn: _Turn,
+    turning: _Turning,
+    paint: Callable[[ImageDraw.ImageDraw, int, int], None],
+) -> None:
     turn = turn.on_whole_pixels()
-    room = max(box[2] - box[0], box[3] - box[1])
-    around = box[0] - room, box[1] - room, box[2] + room, box[3] + room
-    seen = _overlap(around, _on_slide(image, turn))
+    seen = _overlap(area, _on_slide(image, turn))
     if seen is None:
         return
     left, top, right, bottom = _bounds(_corners(seen))
     layer = Image.new("RGBA", (right - left, bottom - top), _CLEAR)
-    moved = replace(frame, dx=frame.dx - left, dy=frame.dy - top, turn=_UPRIGHT)
-    _paint_upright(
-        ImageDraw.Draw(layer),
-        shape,
-        (box[0] - left, box[1] - top, box[2] - left, box[3] - top),
-        moved,
-    )
+    turning.pixels_left -= layer.width * layer.height
+    paint(ImageDraw.Draw(layer), left, top)
     painted = layer.getbbox()
     if painted is not None:
         _paste_turned(image, layer.crop(painted), (left + painted[0], top + painted[1]), turn)
@@ -715,12 +801,14 @@ def _paste_turned(
     image.paste(piece, (left, top), piece if piece.mode == "RGBA" else None)
 
 
-def _paint_upright(draw: ImageDraw.ImageDraw, shape, box: _Rectangle, frame: _Frame) -> None:
+def _is_known(shape) -> bool:
     try:
-        _ = shape.shape_type
+        return shape.shape_type is not None
     except NotImplementedError:
-        _paint_frame_text(draw, shape.text_frame, box, frame, 18, inset=7, shape=shape)
-        return
+        return False
+
+
+def _paint_upright(draw: ImageDraw.ImageDraw, shape, box: _Rectangle, frame: _Frame) -> None:
     if getattr(shape, "has_table", False):
         _paint_table(draw, shape, box, frame)
         return
@@ -730,9 +818,10 @@ def _paint_upright(draw: ImageDraw.ImageDraw, shape, box: _Rectangle, frame: _Fr
     if isinstance(shape, GraphicFrame):
         _paint_placeholder(draw, box, "Diagram")
         return
-    _paint_geometry(draw, shape, box, frame)
+    if _is_known(shape):
+        _paint_geometry(draw, shape, box, frame)
     if shape.has_text_frame:
-        _paint_text(draw, shape, box, frame)
+        _write(draw, _shape_text(draw, shape, box, frame))
 
 
 def _geometry(shape) -> str | None:
@@ -818,7 +907,9 @@ def _paint_group(
     _paint_shapes(image, draw, group.shapes, inner)
 
 
-def _paste_picture(image: Image.Image, shape, box: _Rectangle, turn: _Turn) -> None:
+def _paste_picture(
+    image: Image.Image, shape, box: _Rectangle, turn: _Turn, turning: _Turning
+) -> None:
     width, height = max(1, round(box[2] - box[0])), max(1, round(box[3] - box[1]))
     left, top = round(box[0]), round(box[1])
     turn = turn.on_whole_pixels()
@@ -863,6 +954,8 @@ def _paste_picture(image: Image.Image, shape, box: _Rectangle, turn: _Turn) -> N
         covered = box if turn == _UPRIGHT else _bounds(turn.point(*each) for each in _corners(box))
         _paint_placeholder(ImageDraw.Draw(image), covered, "Picture")
         return
+    if turn != _UPRIGHT:
+        turning.pixels_left -= fitted.width * fitted.height
     _paste_turned(image, fitted, (x0, y0), turn)
 
 
@@ -900,7 +993,7 @@ def _paint_table(draw: ImageDraw.ImageDraw, shape, box: _Rectangle, frame: _Fram
             draw.rectangle(
                 cell_box, fill=_fill_colour(cell.fill, frame.palette), outline=_LINE_COLOUR
             )
-            _paint_frame_text(draw, cell.text_frame, cell_box, frame, 12, inset=4)
+            _write(draw, _text_pieces(draw, cell.text_frame, cell_box, frame, 12, inset=4))
 
 
 def _lineage(shape) -> Iterator:
@@ -917,11 +1010,13 @@ def _inherited(shape, path: str) -> str | None:
     return None
 
 
-def _paint_text(draw: ImageDraw.ImageDraw, shape, box: _Rectangle, frame: _Frame) -> None:
+def _shape_text(draw: ImageDraw.ImageDraw, shape, box: _Rectangle, frame: _Frame) -> list[_Written]:
+    if not _is_known(shape):
+        return _text_pieces(draw, shape.text_frame, box, frame, 18, inset=7, shape=shape)
     placeholder = shape.placeholder_format.type if shape.is_placeholder else None
     title = placeholder in (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
     drawn_shape = placeholder is None and shape.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE
-    _paint_frame_text(
+    return _text_pieces(
         draw,
         shape.text_frame,
         box,
@@ -949,7 +1044,23 @@ class _Line:
     bullet: str | None
 
 
-def _paint_frame_text(
+@dataclass(frozen=True)
+class _Written:
+    at: tuple[float, float]
+    text: str
+    colour: tuple[int, int, int]
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont
+
+
+def _write(
+    draw: ImageDraw.ImageDraw, pieces: Iterable[_Written], left: int = 0, top: int = 0
+) -> None:
+    for each in pieces:
+        at = each.at[0] - left, each.at[1] - top
+        draw.text(at, each.text, fill=each.colour, font=each.font)
+
+
+def _text_pieces(
     draw: ImageDraw.ImageDraw,
     text_frame,
     box: _Rectangle,
@@ -961,10 +1072,10 @@ def _paint_frame_text(
     bulleted: bool = False,
     centred: bool = False,
     middle: bool = False,
-) -> None:
+) -> list[_Written]:
     paragraphs = [(each, paragraph_text(each)) for each in text_frame.paragraphs]
     if not any(text for _, text in paragraphs):
-        return
+        return []
     width = max(10.0, box[2] - box[0] - 2 * inset)
     available = box[3] - box[1] - 2 * inset
     shrink = 1.0
@@ -987,6 +1098,7 @@ def _paint_frame_text(
     drop = {"ctr": (available - used) / 2, "b": available - used}.get(
         anchor or ("ctr" if middle else "t"), 0.0
     )
+    pieces: list[_Written] = []
     for line in laid:
         font = _font(line.size, line.bold)
         left = box[0] + inset + line.indent
@@ -997,14 +1109,11 @@ def _paint_frame_text(
         elif line.alignment == PP_ALIGN.RIGHT:
             left += room - line_width
         top = box[1] + inset + max(0.0, drop) + line.top
-        draw.text((left, top), line.text, fill=line.colour, font=font)
+        pieces.append(_Written((left, top), line.text, line.colour, font))
         if line.bullet is not None:
-            draw.text(
-                (box[0] + inset + line.indent - line.size * _BULLET_GAP, top),
-                line.bullet,
-                fill=line.colour,
-                font=font,
-            )
+            bullet_left = box[0] + inset + line.indent - line.size * _BULLET_GAP
+            pieces.append(_Written((bullet_left, top), line.bullet, line.colour, font))
+    return pieces
 
 
 def _alignment(paragraph, shape, level: int, centred: bool):
