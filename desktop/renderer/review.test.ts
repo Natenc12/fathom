@@ -370,7 +370,7 @@ test("Stop checking asks once, and puts the card back as it was with the typed a
 
 	const stopped = run(stopping.workspace, { kind: "review", message: { kind: "graded", ticket, view: { shown: "cancelled" } } });
 	assert.deepEqual(stopped.requests.map((each) => each.call), ["hold"], "only the notice's own timer");
-	assert.deepEqual(withClass(view(stopped.workspace), "q-card"), withClass(view(asking), "q-card"));
+	assert.equal(JSON.stringify(withClass(view(stopped.workspace), "q-card")), JSON.stringify(withClass(view(asking), "q-card")));
 	assert.deepEqual(withClass(view(stopped.workspace), "toast-text").map(texts), ["Stopped. Your answer was not checked."]);
 	const again = run(stopped.workspace, { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
 	button(view(again), "Stop checking");
