@@ -1219,6 +1219,22 @@ test("quit while Claude answered: a question on its own card stays saved while o
 	}
 });
 
+test("quit while Claude answered: a question that came back is saved once more when it is first edited, typed or dictated, not at each letter", () => {
+	const kept = { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer" as const, files: [] };
+	const typed = started();
+	const spokenTo = started();
+	for (const open of [typed, spokenTo]) {
+		open.dispatch({ kind: "home" });
+		open.dispatch({ kind: "kept", question: kept });
+	}
+	typeQuestion(typed.root, "What is base flow i");
+	typeQuestion(typed.root, "What is base flow in");
+	[...micOn, spoken(false), spoken(true)].forEach(spokenTo.dispatch);
+	for (const { sent } of [typed, spokenTo]) {
+		assert.deepEqual(sent.flatMap((each) => (each.call === "keepQuestion" ? [each.question] : [])), [kept, { ...kept, edited: true }]);
+	}
+});
+
 test("practice recovery clears the saved question only after its chat opens and leaves a newer question alone", () => {
 	const question = { className: given.hydrology, conversation: 1, question: "Sediment", mode: "practice" as const, files: [] };
 	for (const newer of [false, true]) {

@@ -2402,6 +2402,23 @@ test("on the real page, the line about a question Fathom was closed on goes when
 	});
 });
 
+test("on the real page, a question Fathom was closed on that was then edited in the box is only there after the next restart, as edited", { skip }, async (t: TestContext) => {
+	const box = q("textarea[name=question]");
+	const kept = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] };
+	const last = (call: string): string => `__harness.calls.findLast((each) => each.call === ${JSON.stringify(call)}).args[0]`;
+	const start = (question: unknown, drafts: unknown): string => `set=small&kept=${encodeURIComponent(JSON.stringify(question))}&drafts=${encodeURIComponent(JSON.stringify(drafts))}`;
+	const left = await withWindow(t, start(kept, {}), async (page) => {
+		await page.waitFor(`${q(".replies .note")} !== null`);
+		await page.evaluate(`(() => { ${box}.focus(); ${box}.setSelectionRange(17, 17); })()`);
+		await page.type(" in winter");
+		return page.evaluate<{ question: unknown; drafts: unknown }>(`({ question: ${last("keepQuestion")}, drafts: ${last("keepDrafts")} })`);
+	});
+	await withWindow(t, start(left.question, left.drafts), async (page) => {
+		await page.waitFor(`${q(".replies .note")} !== null`);
+		assert.deepEqual(await page.evaluate(`[${box}.value, ${q(".failed-acts")} === null]`), ["What is base flow in winter?", true]);
+	});
+});
+
 test("on the real page, a question Fathom was closed on in a class with no files left shows its line and an Add files button inside the small window", { skip }, (t: TestContext) => {
 	const kept = { className: "Medieval Trade", conversation: null, question: "Why did the Hanseatic League decline?", mode: "answer", files: [] };
 	return withWindow(
@@ -2593,6 +2610,28 @@ test("sign-in to Claude: with the keyboard, a chat question ends on Ask again, a
 		await page.waitFor(signedIn);
 		assert.equal(await cursorWords(page), "nowhere", "a student who pressed elsewhere meanwhile is not moved");
 	});
+});
+
+test("sign-in to Claude: with two failed questions, the cursor ends on Ask again of the one whose Sign in to Claude was pressed", { skip }, async (t: TestContext) => {
+	for (const pressed of ["What is base flow?", "What is recharge?"]) {
+		await withWindow(t, "set=small&replies=1&claude=ready&askSignedOut=1&askDelay=20", async (page) => {
+			await openHydrology(page);
+			for (const [failed, question] of ["What is base flow?", "What is recharge?"].entries()) {
+				await page.evaluate(`${questionBox}.focus()`);
+				await page.evaluate(`${questionBox}.select()`);
+				await page.type(question);
+				await pressEnter(page);
+				await page.waitFor(`document.querySelectorAll("[data-sign-in]").length === ${String(failed + 1)}`);
+			}
+			await page.evaluate(`[...document.querySelectorAll(".reply")].find((each) => each.textContent.startsWith(${JSON.stringify(pressed)})).querySelector("[data-sign-in]").focus()`);
+			await pressEnter(page);
+			await page.waitFor(signInRuns);
+			await signInTo(page, "signed-in");
+			await page.waitFor(signedIn);
+			assert.equal(await cursorWords(page), "Ask again");
+			assert.equal(await page.evaluate(`document.activeElement.closest(".reply").querySelector(".question").textContent`), pressed);
+		});
+	}
 });
 
 test("sign-in to Claude: with the source page open and slow replies, a signed-out check ends on Sign in to Claude and Try again ends on Next question", { skip }, (t: TestContext) =>

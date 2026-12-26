@@ -372,6 +372,7 @@ export interface KeptQuestion {
 	files: string[];
 	stopped?: true;
 	chatGone?: true;
+	edited?: true;
 }
 
 export interface TutorBridge {
