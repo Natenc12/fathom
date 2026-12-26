@@ -101,12 +101,12 @@ closed on.
   leaves out such a file, and says the rest once, also when other files were dropped before that.
   (`desktop/kept-import.ts`)
 - **Words typed but not sent are kept the same way, in `drafts.json`.** Each library has its own entry,
-  with the words for each of its classes and the files picked for them. The page hands them over as they change; Fathom writes them
+  with the words for each of its classes, the files picked for them and the number of the chat they were picked in. The page hands them over as they change; Fathom writes them
   once typing pauses for half a second, and at once when it closes. A save that failed is tried again
   when Fathom closes. The page asks for them before it
   first draws. Words of a class the library no longer lists are dropped. Files are kept by their id, so
   a renamed one stays picked and a deleted one is left out. Words kept by an earlier version, without
-  files, still open. An answer being typed under a
+  files or without the chat, still open. An answer being typed under a
   worked example, a practice problem or a review question is a line in the same entry, named by its
   class with its chat and reply, or its question and file. The next start drops those whose chat or
   file is gone. A Guide me with a step on screen is a line there too, named by its class and chat, or by its

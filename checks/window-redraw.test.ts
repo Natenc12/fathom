@@ -2699,10 +2699,60 @@ test("the mode menu and the + menu close with Esc and with a press outside them,
 		await page.click(byText(".plus .menu-item", "cell-biology-week-01.pdf"));
 		assert.equal(await page.evaluate(`${q(".plus .menu-item[aria-checked=true]")} !== null && ${q(".aim")} !== null`), true, "a picked file is ticked in the list, which stays open");
 		await pressEsc(page);
-		assert.equal(await page.evaluate(`${plusMenu} === null`), true, "Esc closed the file list");
+		assert.equal(await page.evaluate(`${q(".plus .menu")} === null`), true, "Esc closed the file list");
 		assert.equal(await page.evaluate(cursorOn(q(".plus-button"))), true);
 	}),
 );
+
+test("the list of files to pick (issue 967): letters and spaces typed on a file search for one and tick nothing, Space ticks the file the arrows are on, Escape clears and then closes, and the field stays put", { skip }, async (t: TestContext) => {
+	const field = q(".find input");
+	const rows = "[...document.querySelectorAll('.file-rows .name')].map((each) => each.textContent)";
+	const ticked = "[...document.querySelectorAll('.file-rows [aria-checked=true] .name')].map((each) => each.textContent)";
+	const openFiles = async (page: WindowPage): Promise<void> => {
+		await page.click(q(".plus-button"));
+		await page.click(byText(".plus .menu-item", "Ask about specific files"));
+		await page.waitFor(q(".file-rows .menu-item"));
+	};
+	await withWindow(t, "set=small&replies=3", async (page) => {
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await openFiles(page);
+		assert.deepEqual(await page.evaluate(`[${field}, ${cursorOn(q(".file-rows .menu-item"))}]`), [null, true], "few files have no field");
+		for (const key of ["w", "e", "e", "k"]) await press(page, key, `Key${key.toUpperCase()}`, key);
+		await press(page, " ", "Space", " ");
+		await press(page, "1", "Digit1", "1");
+		assert.deepEqual(await page.evaluate(`[${field}.value, ${cursorOn(field)}, ${ticked}]`), ["week 1", true, []]);
+	});
+	await withWindow(t, "set=big&replies=2", async (page) => {
+		await openHydrology(page);
+		await openChat(page, 2);
+		await openFiles(page);
+		assert.equal(await page.evaluate(cursorOn(field)), true);
+		const top = `${field}.getBoundingClientRect().top`;
+		const stood = await page.evaluate<number>(top);
+		const last = await page.evaluate<string>(`${rows}.at(-1)`);
+		await page.type(last);
+		await page.waitFor(`${rows}[0] === ${JSON.stringify(last)}`);
+		assert.equal(await page.evaluate<number>(top), stood, "a shorter list leaves the field where it is");
+		await page.key("ArrowDown", "ArrowDown", 40);
+		assert.equal(await page.evaluate(cursorOn(q(".file-rows .menu-item"))), true);
+		await press(page, " ", "Space", " ");
+		await page.waitFor(`${ticked}.length === 1`);
+		await page.key("ArrowUp", "ArrowUp", 38);
+		assert.equal(await page.evaluate(cursorOn(field)), true);
+		await page.evaluate(`${field}.select()`);
+		await page.type("zzz");
+		await page.waitFor(q(".file-rows .none"));
+		assert.deepEqual(await page.evaluate(`[${rows}, ${ticked}]`), [[last], [last]], "what is picked stays in sight");
+		await page.evaluate(`${q(".also .menu-item")}.focus()`);
+		await press(page, " ", "Space", " ");
+		await page.waitFor(`${rows}.length === 0`);
+		assert.equal(await page.evaluate(cursorOn(field)), true, "the row that went leaves the cursor in the field");
+		await pressEsc(page);
+		assert.deepEqual(await page.evaluate(`[${field}.value, ${rows}.length > 6]`), ["", true]);
+		await pressEsc(page);
+		assert.deepEqual(await page.evaluate(`[${q(".plus .menu")} === null, ${cursorOn(q(".plus-button"))}, ${questionBox}.value]`), [true, true, ""]);
+	});
+});
 
 test("the mode menu, the + menu and a More menu work from the keyboard: opening one puts the cursor in it, the arrows, Home and End move it past what is off, and Tab closes the menu", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=3", async (page) => {

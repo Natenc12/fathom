@@ -50,7 +50,11 @@ it needs and draws what comes back.
   shows, unless that leaves out every file added since. Then a question that searched the whole class
   searches the whole class again, and the picked files are taken off; one limited to picked files
   takes the added files along, if the box still has the ones the refusal names that are left in the
-  class. Red marks that nothing was answered; the words and the button keep it calm and
+  class. When the question was limited to picked files, "Ask all 36 files" stands there too, with the
+  class's own number. It asks the same question of the whole class, in the mode it was asked in, and
+  takes the picked files off that chat. The box of a partly answered reply and a guide that the picked
+  files did not cover have it as well. In a chat opened again it stands instead of "Ask again", unless
+  a file was added since. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
   "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
@@ -153,13 +157,25 @@ it needs and draws what comes back.
 - **Clicking the chat already open keeps what is only in the window.** An answer that could not be
   saved and the steps of Guide me are not in the library, so a chat that holds one is shown as it is,
   also when it is clicked from Home, another class or another page. Any other chat is loaded again. (`desktop/renderer/workspace.ts`)
-- **A new chat searches all files.** Files picked in the message box limit the questions of that class
-  until their × is pressed or a new chat takes the place of the open one: with New chat, or because the
-  open chat is deleted or moved away. A new chat that has no question yet keeps the files picked for it.
-  A first question that failed counts as a question. Undoing the move or the delete does not bring the
-  picks back.
-  Files picked for words not sent yet come back with the words after a quit.
+- **Picked files stay with the chat they were picked in.** They limit that chat's questions until their
+  × is pressed, and no other chat of the class. The chat that is not made yet has its own too: they are
+  still there after another chat or class was opened, go with the chat once its first question is
+  answered or failed, and the next new chat searches all files. They follow a renamed class. A chat
+  moved to another class loses them, because the files stay behind, and the notice says so. Undoing the
+  move or the delete of a chat brings them back.
+  Files picked for words not sent yet come back with the words after a quit: on the new chat the class
+  opens on, and in the chat they were picked in. Once that chat is opened they are off the new one.
+  Other picks are not kept, but a guide keeps the files it is on.
   (`desktop/renderer/workspace.ts`)
+- **The list of files to pick can be searched.** "Ask about specific files" has a "Find a file" field on
+  top once the class has more than six files, and the cursor starts in it. With fewer, the field comes
+  when a letter is typed. It matches as Search does (`rank` in `desktop/renderer/palette.ts`), the best
+  match first, and Return ticks that one and selects the words, so the next name can be typed at once.
+  The arrows go from the field to the files and back, and Space ticks the file the cursor is on. A
+  letter typed there starts a new search instead. Ticked files that do not match stand under the
+  matches as "Picked". Escape clears the words first and then closes the list. A long list keeps its
+  height, so the field stays put. How many files match is said once the typing pauses.
+  (`desktop/renderer/view.ts`, `desktop/renderer/mount.ts`)
 - **Only a citation becomes a source button.** The helper numbers an answer's citations, so `[S1]`
   reaches the window as `[1]`, which looks the same as an index the answer wrote, such as
   `scores[1]`. So the helper also sends `plain_brackets`: the places, counted from 0 among the
