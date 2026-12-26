@@ -132,8 +132,8 @@ function pointed(items: string[]): Node {
 function asked(question: string): Node {
 	const lines = question.split("\n");
 	return lines.length > 1 && hasRightToLeft(question)
-		? h("p", { class: "question" }, ...lines.map((line) => h("span", { class: "line", dir: direction(line) }, line === "" ? "\n" : line)))
-		: h("p", { class: "question", dir: direction(question) }, question);
+		? h("p", { class: "question" }, ...lines.map((line) => h("span", { class: "line", dir: "auto" }, line === "" ? "\n" : line)))
+		: h("p", { class: "question", dir: "auto" }, question);
 }
 
 function listed(heading: string, items: string[]): Child {
@@ -980,7 +980,7 @@ function earlierStep(past: Guided["shown"][number], at: number): TrackStep {
 	return {
 		mark: "done",
 		label: String(at + 1),
-		body: h("div", { class: "guide-past" }, h("p", { class: "guide-step" }, `Step ${String(at + 1)} · ${apart(past.step.question)}`), h("p", { class: "guide-said", dir: direction(past.said ?? "Asked for a hint") }, past.said ?? "Asked for a hint")),
+		body: h("div", { class: "guide-past" }, h("p", { class: "guide-step" }, `Step ${String(at + 1)} · ${apart(past.step.question)}`), h("p", { class: "guide-said", dir: "auto" }, past.said ?? "Asked for a hint")),
 	};
 }
 

@@ -165,12 +165,24 @@ test("every recorded reply from Claude keeps all its words and marks in order", 
 	assert.ok(read > 0);
 });
 
-test("the script with more letters gives a text its direction, whatever it opens with, and a name's ending or a name kept apart does not count", () => {
+test("the script with more words gives a text its direction, however long the words of the other are, a tie goes to its first letter, and a single letter, a name's ending or a name kept apart does not count", () => {
 	const directions: Record<string, string> = {
 		"كتاب (kitab) means \"book\" in English, and its plural is kutub.": "ltr",
 		"pH הוא מדד לחומציות של תמיסה.": "rtl",
 		"מים.pptx": "rtl",
-		"שלום abcd": "auto",
+		"ההבדל: evapotranspiration כולל גם transpiration וגם evaporation.": "rtl",
+		"לפי Darcy, המהירות תלויה ב-hydraulic conductivity": "rtl",
+		"מה ההבדל בין evapotranspiration ל-transpiration?": "rtl",
+		"מה זה evapotranspiration?": "rtl",
+		"איך מחשבים את ה-standard deviation?": "rtl",
+		"הסבר לי על photosynthesis": "rtl",
+		"ما هو photosynthesis؟": "rtl",
+		"ما الفرق بين mitosis و meiosis؟": "rtl",
+		"המהירות היא v = k * i / n": "rtl",
+		"דו\"ח על base flow": "rtl",
+		"שלום abcd": "rtl",
+		"abcd שלום": "ltr",
+		"x = ש": "ltr",
 		"What is base flow?": "auto",
 		"12.5": "auto",
 		[`Open ${apart("הרצאה על מי תהום.pdf")}, page 2`]: "ltr",

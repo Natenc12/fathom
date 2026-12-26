@@ -1823,6 +1823,33 @@ test("an English text that opens with an Arabic word stays left to right, a Hebr
 	}),
 );
 
+test("a question keeps the side the message box gave it, however long its English terms are, and a Hebrew answer full of them runs from right to left", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await page.evaluate(`__harness.answer = ${JSON.stringify("ההבדל: evapotranspiration כולל גם transpiration וגם evaporation. [1]\n\nלפי Darcy, המהירות תלויה ב-hydraulic conductivity [2]")}`);
+		await openChat(page, 2);
+		const questions: [string, string][] = [
+			["מה ההבדל בין evapotranspiration ל-transpiration?", "rtl"],
+			["מה זה evapotranspiration?", "rtl"],
+			["מהי infiltration capacity?", "rtl"],
+			["איך מחשבים את ה-standard deviation?", "rtl"],
+			["הסבר לי על photosynthesis", "rtl"],
+			["ما هو photosynthesis؟", "rtl"],
+			["ما الفرق بين mitosis و meiosis؟", "rtl"],
+			["pH הוא מדד לחומציות?", "ltr"],
+		];
+		for (const [at, [question, side]] of questions.entries()) {
+			await page.click(questionBox);
+			await page.type(question);
+			assert.equal(await page.evaluate(`getComputedStyle(${questionBox}).direction`), side, question);
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(`document.querySelectorAll(".replies > li .answer").length === ${String(at + 3)}`);
+			const [bubble, ...answer] = await page.evaluate<string[]>(`[...document.querySelectorAll(".replies > li:last-child :is(.question, .answer > .text)")].map((e) => getComputedStyle(e).direction)`);
+			assert.equal(bubble, side, question);
+			assert.deepEqual(answer, ["rtl", "rtl"]);
+		}
+	}),
+);
+
 test("a long name in Hebrew starts where an English one does, shows its beginning and is cut off at its end", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
 		await openHydrology(page);

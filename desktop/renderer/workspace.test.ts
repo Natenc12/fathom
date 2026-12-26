@@ -6325,3 +6325,37 @@ test("Search lays out what is typed and each name it finds by its own direction"
 	const newChat = nodes(now, (each) => each.attrs["role"] === "option").find((each) => texts(each).startsWith("New chat"));
 	assert.equal(newChat === undefined ? undefined : only(nodes(newChat, (each) => each.tag === "small")).attrs["dir"], "rtl");
 });
+
+test("a class with a Hebrew name is kept apart in the notice of a question that failed there, and in why Search cannot ask it", () => {
+	const name = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd";
+	const apart = `\u2067${name}\u2069`;
+	const files = [{ ...notesNow }];
+	const now = run(opening, { kind: "classes", view: { shown: "classes", classes: [{ name, pair: 0, pagesCited: 0, files }] } }, { kind: "pick", className: name }).workspace;
+	const failed = run(ask(now, "What is base flow?").workspace, { kind: "home" }, askFailed).workspace;
+	assert.equal(failed.toast?.text, `Your question in ${apart} was not answered. Go back to it to try again.`);
+
+	const empty = view(searching(pick(classesPaired([[name, 0]]), name).workspace, "Zzzzqq?"));
+	const said = only(nodes(only(withClass(empty, "palette")), (each) => each.attrs["role"] === "status"));
+	assert.deepEqual(said.children, [{ tag: "bdi", attrs: { dir: "rtl" }, children: [name] }, " has no files to ask about yet."]);
+});
+
+test("a question that failed, one left by a quit and what was typed in Guide me are laid out as the message box showed them: each line by its own first letter, with a blank line kept", () => {
+	const [hebrew, english] = ["\u05de\u05d4\u05d9 infiltration capacity?", "What is it, in English?"];
+	const words = `${hebrew}\n\n${english}`;
+	const line = (text: string): Node => ({ tag: "span", attrs: { class: "line", dir: "auto" }, children: [text] });
+	const failed = run(ask(inHydrology, words).workspace, askFailed).workspace;
+	const left = broughtBack({ ...leftByQuit, question: words }).workspace;
+	for (const now of [failed, left]) {
+		const bubble = only(withClass(only(withClass(view(now), "replies")), "question"));
+		assert.deepEqual(bubble.children, [line(hebrew), line("\n"), line(english)]);
+	}
+	const short = run(ask(inHydrology, hebrew).workspace, askFailed).workspace;
+	const bubble = only(withClass(only(withClass(view(short), "replies")), "question"));
+	assert.deepEqual([bubble.attrs["dir"], bubble.children], ["auto", [hebrew]]);
+
+	const guided = started().workspace;
+	const running = guided.guides[given.hydrology];
+	assert.ok(running);
+	const said = only(withClass(view({ ...guided, guides: { [given.hydrology]: { ...running, shown: [{ step: baseFlowStep, said: hebrew }] } } }), "guide-said"));
+	assert.deepEqual([said.attrs["dir"], said.children], ["auto", [hebrew]]);
+});

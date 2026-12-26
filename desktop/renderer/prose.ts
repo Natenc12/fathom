@@ -207,6 +207,8 @@ export function hasRightToLeft(text: string): boolean {
 	return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(text);
 }
 
+const wordOfLetters = /\p{L}[\p{L}\p{M}]+(?:['’"״׳][\p{L}\p{M}]+)*/gu;
+
 export type Direction = "ltr" | "rtl" | "auto";
 
 const isolated = /[\u2066-\u2068]([^\u2066-\u2069]*)\u2069/;
@@ -217,9 +219,13 @@ export function direction(text: string): Direction {
 		return "auto";
 	}
 	const own = text.replace(allIsolated, "").replace(/\.\w{1,5}$/, "");
-	const letters = own.match(/\p{L}/gu)?.length ?? 0;
-	const rightToLeft = own.match(/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/g)?.filter((each) => /\p{L}/u.test(each)).length ?? 0;
-	return rightToLeft * 2 === letters ? "auto" : rightToLeft * 2 > letters ? "rtl" : "ltr";
+	const words = own.match(wordOfLetters) ?? [];
+	const rightToLeft = words.filter((each) => hasRightToLeft(each.charAt(0))).length;
+	const first = /\p{L}/u.exec(own)?.[0];
+	if (first === undefined) {
+		return "auto";
+	}
+	return rightToLeft * 2 === words.length ? (hasRightToLeft(first) ? "rtl" : "ltr") : rightToLeft * 2 > words.length ? "rtl" : "ltr";
 }
 
 const marks: Readonly<Record<Direction, string>> = { ltr: "\u2066", rtl: "\u2067", auto: "\u2068" };
