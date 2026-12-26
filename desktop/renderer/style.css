@@ -1311,6 +1311,11 @@ kbd {
 	cursor: default;
 }
 
+.failed-acts {
+	display: flex;
+	gap: 8px;
+}
+
 .state-error {
 	padding: 8px 12px;
 	border-radius: 8px;
@@ -2071,6 +2076,10 @@ kbd {
 	background: var(--s2);
 	color: var(--t2);
 	font-size: 12.5px;
+}
+
+.aim:focus-visible {
+	outline-offset: -2px;
 }
 
 .aim-name {

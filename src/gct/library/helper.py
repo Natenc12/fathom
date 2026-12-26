@@ -5,6 +5,7 @@ import base64
 import functools
 import io
 import json
+import queue
 import re
 import shutil
 import subprocess
@@ -52,6 +53,7 @@ from gct.providers.claude import (
     ClaudeNotSignedInError,
     SignInState,
     claude_program,
+    sdk_installed,
     signed_in_state,
 )
 from gct.review import session
@@ -61,6 +63,7 @@ from gct.search import meaning, model
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
+QUIET_SECONDS = 3.0
 UNFINISHED = (
     "Something went wrong in the tutor and this request was not finished. "
     "Try again, and if it keeps happening, quit and open the app again."
@@ -239,13 +242,20 @@ def _next_label(day: date, today: date) -> str:
     return f"in {ahead} days"
 
 
-def checked_claude_state() -> SignInState | None:
+def _claude_answers() -> bool:
     try:
-        if cli.provider() != CLAUDE:
-            return None
+        return cli.provider() == CLAUDE
     except cli._Stop:
-        return None
-    return signed_in_state(claude_program())
+        return False
+
+
+def checked_claude_state() -> SignInState | None:
+    return signed_in_state(claude_program()) if _claude_answers() else None
+
+
+def _load_claude() -> None:
+    if _claude_answers():
+        sdk_installed()
 
 
 def _failed_answer(model: cli._Watched, error: str) -> _Reply:
@@ -292,9 +302,14 @@ class Helper:
             ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as reader,
         ):
             checker.submit(previews.clear_old)
+            asked: queue.SimpleQueue[bool] = queue.SimpleQueue()
+            threading.Thread(
+                target=self._load_claude_when_quiet, args=(asked,), daemon=True
+            ).start()
             reads_wait_for: Future[None] | None = None
             changes: list[tuple[Future[None], bytes]] = []
             for line in lines:
+                asked.put(True)
                 if not line.strip():
                     continue
                 try:
@@ -331,8 +346,20 @@ class Helper:
                     worker.submit(self._clean_up, worker)
                 if op not in READS + READS_GO_AHEAD_OF or reads_wait_for is None:
                     reads_wait_for = sent
+            asked.put(False)
             with self._stopping:
                 self._ending = True
+
+    def _load_claude_when_quiet(self, asked: queue.SimpleQueue[bool]) -> None:
+        quiet = False
+        while not quiet or self._someone_waits():
+            try:
+                quiet = False
+                if not asked.get(timeout=QUIET_SECONDS):
+                    return
+            except queue.Empty:
+                quiet = True
+        _load_claude()
 
     def _stop_import(self, request: _Request) -> None:
         reply = _Reply()
