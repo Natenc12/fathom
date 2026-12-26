@@ -17,6 +17,7 @@ from gct.library import Library, importer, pictures
 NEVER_ENDS = "while True: pass"
 TAKES_MUCH_MEMORY = "kept = [bytearray(b'.') * 20_000_000 for _ in range(50)]; time.sleep(20)"
 CRASHES = "os.abort()"
+WAITS_FOR_NOTHING = "time.sleep(60)"
 
 SLIDES = 5
 
@@ -29,6 +30,7 @@ def drawer(
     idle: float = 20,
     seconds: float = 1,
     step: float = 3,
+    stuck: float = 60,
 ) -> Drawer:
     """The real drawing process, with low limits and slides that go wrong once drawing begins."""
     return Drawer(
@@ -52,6 +54,7 @@ def draw_each(original, suffix, pages, passages):
 
 pictures.draw_each = draw_each
 apart.PAGE_SECONDS = {seconds}
+apart.STUCK_SECONDS = {stuck}
 apart.MOST_MEMORY = 500_000_000
 apart.IDLE_SECONDS = {idle}
 apart.STEP_SECONDS = {step}
@@ -292,6 +295,57 @@ def test_a_file_that_keeps_stopping_the_drawing_is_left_without_the_rest_of_its_
     assert drawn(library, document_id) == [1]
     assert library.picture_state(document_id) == "unavailable"
     assert pictures.fill_some(library) == 0
+
+
+def test_a_slide_that_hangs_without_working_is_stopped_too(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The limit on working time never comes for it, so there is one on the time itself."""
+    used = drawer(stops_at=(3,), how=WAITS_FOR_NOTHING, stuck=1)
+    monkeypatch.setattr(pictures, "_drawer", used)
+
+    document_id = add_deck(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == [1, 2, 4, 5]
+    used.stop()
+
+
+SAYS_ONCE = """
+import json, os, struct, sys
+from gct.ingest.apart import _LONGEST_NOTE, _MOST_DATA, _SIZES
+note = json.dumps({"page": 1}).encode()
+os.write(1, _SIZES.pack(len(note), 0) + note)
+"""
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "_SIZES.pack(_LONGEST_NOTE + 1, 0)",
+        "_SIZES.pack(2, _MOST_DATA + 1) + b'{}'",
+        "_SIZES.pack(3, 0) + b'{]}'",
+        "_SIZES.pack(2, 0) + b'{}'",
+        "_SIZES.pack(15, 0) + b'{\"finished\": 7}'",
+        "_SIZES.pack(15, 1) + b'{\"finished\": 1}' + b'x'",
+    ],
+    ids=[
+        "a note too long",
+        "a picture too big",
+        "no JSON",
+        "nothing known",
+        "a page not begun",
+        "a picture without its size",
+    ],
+)
+def test_a_drawing_process_that_says_something_wrong_is_ended_and_costs_one_page(said: str):
+    used = Drawer(
+        [sys.executable, "-c", f"{SAYS_ONCE}\nos.write(1, {said})\nimport time; time.sleep(60)"]
+    )
+
+    attempt = used.draw("deck", lambda: b"", ".pptx", [1, 2])
+
+    assert (attempt.drawn.pictures, attempt.tried, attempt.stopped_at) == ([], [1], 1)
+    assert used._process is None
 
 
 def test_a_process_that_ends_between_two_slides_costs_no_slide_its_picture(

@@ -298,13 +298,13 @@ class Drawer(_Apart):
                 at = int(told["finished"])
                 if at not in begun:
                     raise _Ended
-                begun.remove(at)
                 if picture:
                     width, height = int(told["width"]), int(told["height"])
                     attempt.drawn.pictures.append(PagePicture(at, width, height, picture))
                     attempt.drawn.marks.update(
                         {int(key): [Box(*box) for box in each] for key, each in told["marks"]}
                     )
+                begun.remove(at)
                 attempt.tried.append(at)
             raise _Ended
         except _Ended, ValueError, KeyError:
