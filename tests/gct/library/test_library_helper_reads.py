@@ -203,7 +203,7 @@ def serve(course: Course) -> Iterator[Callable[..., Served]]:
 
     def begin(generator: Callable[[], Generation] = StandInGeneration) -> Served:
         served = Served(course.path, generator)
-        served.send("pictures")
+        served.send("list")
         assert served.next()["ok"] is True
         return served
 
@@ -751,6 +751,113 @@ def test_quitting_ends_the_making_ready_of_files_and_sends_no_reply_to_the_quest
         hydrology = next(each for each in library.list_classes() if each.name == "Hydrology")
         left = library.unprepared_passages(hydrology.id, NAME, DIMENSIONS)
     assert len(left) == 2 * PASSAGES_PER_STEP
+
+
+def pictures_until_none_remain(served: Served) -> int:
+    """What the window does after it starts; the number of requests it took."""
+    for asked in range(1, 100):
+        served.send("pictures")
+        reply = served.next()
+        assert (reply["id"], reply["ok"]) == ("pictures", True)
+        if reply["result"] == {"remaining": 0}:
+            return asked
+    raise AssertionError("the quiet work never ended")
+
+
+@pytest.mark.parametrize("already", [0, 11], ids=["none ready", "some ready"])
+def test_files_a_kill_left_unready_are_made_ready_after_the_start_and_no_question_waits(
+    already: int, course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    passages = left_to_make_ready(course)
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        done = library.unprepared_passages(hydrology.id, NAME, DIMENSIONS)[:already]
+        library.save_vectors(NAME, [(at, text, b"\0" * 4 * DIMENSIONS) for at, text in done])
+        words = library.page_passages(hydrology.id)
+    unready.second_step.release.set()
+    served = serve()
+
+    assert pictures_until_none_remain(served) <= 6
+    assert [text for step in unready.steps for text in step] == passages[already:]
+    assert left_to_make_ready(course) == []
+
+    unready.steps.clear()
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    [answered] = served.rest()
+    assert answered["ok"] is True
+    assert unready.steps == [["What feeds base flow?"]]
+    with Library(course.path) as library:
+        assert library.page_passages(hydrology.id) == words
+
+
+def test_the_first_look_at_the_library_does_not_wait_for_files_being_made_ready(
+    unready: SlowReader, serve: Callable[..., Served]
+):
+    """The window asks for its classes right after the first of these, and waits for both."""
+    served = serve()
+    served.send("pictures")
+
+    assert served.next()["result"] == {"remaining": 1}
+    assert unready.steps == []
+
+
+def test_making_files_ready_after_the_start_gives_way_to_a_question(
+    course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    served = serve()
+    served.send("add-class", name="Geology")
+    assert served.next()["ok"] is True
+    served.send("pictures")
+    assert served.next()["result"] == {"remaining": 1}
+    served.send("pictures")
+    assert unready.second_step.started.wait(WAIT)
+
+    served.send("ask", **{"class": "Geology", "question": "What is basalt?"})
+    while not served.helper._someone_waits():
+        time.sleep(0.01)
+    unready.second_step.release.set()
+
+    quiet, answered = served.next(), served.next()
+    assert (quiet["id"], quiet["result"]) == ("pictures", {"remaining": 1})
+    assert answered["id"] == "ask"
+    assert len(unready.steps) == 2
+    pictures_until_none_remain(served)
+    assert served.rest() == []
+
+
+def test_quitting_stops_making_files_ready_after_the_start(
+    course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    served = serve()
+    before = len(left_to_make_ready(course))
+    served.send("pictures")
+    assert served.next()["result"] == {"remaining": 1}
+    served.send("pictures")
+    assert unready.second_step.started.wait(WAIT)
+
+    served.send("quit")
+    while not served.helper._quitting:
+        time.sleep(0.01)
+    unready.second_step.release.set()
+
+    assert [each["id"] for each in served.rest()] == ["pictures"]
+    assert len(unready.steps) == 2
+    assert len(left_to_make_ready(course)) == before - sum(map(len, unready.steps))
+
+
+def test_words_an_earlier_reading_left_behind_are_not_made_ready(
+    course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    unready.second_step.release.set()
+    with sqlite3.connect(course.path) as connection:
+        connection.execute(
+            "INSERT INTO earlier_passages SELECT id FROM passages WHERE text LIKE '%gauge 3.'"
+        )
+    pictures_until_none_remain(serve())
+
+    read = [text for step in unready.steps for text in step]
+    assert "Base flow at gauge 4." in read
+    assert "Base flow at gauge 3." not in read
 
 
 def test_a_read_sent_after_a_change_waits_for_it_even_while_claude_is_answering(

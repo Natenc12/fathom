@@ -322,6 +322,7 @@ class Helper:
         self._search_problem = functools.cache(model.problem)
         self._declined: set[str] = set()
         self._quitting = False
+        self._started_quiet_work = False
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
         self._pending: set[str | int] = set()
@@ -552,6 +553,9 @@ class Helper:
     def _someone_waits(self) -> bool:
         with self._stopping:
             return self._ending or bool(self._pending)
+
+    def _gives_way(self) -> bool:
+        return self._quitting or self._someone_waits()
 
     def _stop_requested(self, request: str | int) -> bool:
         with self._stopping:
@@ -1468,11 +1472,16 @@ class Helper:
     def _pictures(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             remaining = pictures.fill_some(library)
-            if not remaining:
+            if not remaining and not self._started_quiet_work:
+                remaining = 1
+            elif not remaining:
                 try:
-                    remaining = meaning.read_some_further(library)
+                    remaining = meaning.prepare_some(
+                        library, self._gives_way
+                    ) or meaning.read_some_further(library)
                 except model.ModelError:
                     pass
+        self._started_quiet_work = True
         return _Reply(result={"remaining": remaining})
 
     def _pack(self, request: _Request, notices: io.StringIO) -> _Reply:
