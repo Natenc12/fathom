@@ -774,6 +774,11 @@ function classAddedTo(now: Workspace, batch: number | undefined): string | undef
 	return [...importsOf(now), ...now.queue].find((each) => each.batch === batch)?.className;
 }
 
+export function addedStillComing(now: Workspace): boolean {
+	const batch = now.addedFrom?.batch;
+	return batch !== undefined && (now.queue.some((each) => each.batch === batch) || (unfinished(now) && now.importing?.batch === batch));
+}
+
 export function addedFromHere(now: Workspace, className: string, reply: number, question?: string): boolean {
 	return classAddedTo(now, now.addedFrom?.batch) === className && underHere(now, className, now.addedFrom, reply, question);
 }
@@ -3580,7 +3585,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (started === undefined) {
 				return again;
 			}
-			const adding = addedFrom?.reply === -guide.id && (now.queue.some((each) => each.batch === addedFrom.batch) || (unfinished(now) && now.importing?.batch === addedFrom.batch));
+			const adding = addedFrom?.reply === -guide.id && addedStillComing(now);
 			const under = choosing?.under;
 			return { ...again, workspace: { ...again.workspace, addedFrom: adding ? { ...addedFrom, reply: -started.id } : addedFrom, choosing: choosing !== undefined && under?.reply === -guide.id ? { ...choosing, under: { ...under, reply: -started.id } } : choosing } };
 		}

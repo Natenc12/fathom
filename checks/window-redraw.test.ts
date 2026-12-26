@@ -786,7 +786,7 @@ test("keyboard focus returns to the button that was pressed also when a Guide me
 		await page.evaluate(`(() => {
 			const { status } = tutor;
 			__harness.chosen = ["/fictional/new-a.pdf"];
-			tutor.importFiles = (className) => new Promise((done) => { window.__answer = () => done({ shown: "done", className, files: [], stopped: false }); });
+			tutor.chooseFiles = () => new Promise((done) => { window.__answer = () => done([]); });
 			tutor.status = () => new Promise((done) => { window.__answer = () => done(status()); });
 			tutor.guide = (className) => new Promise((done) => { window.__step = () => done({ shown: "hint", className, notice: null, hint: "Reread the page.", citations: [], question: "Which one?", choices: ["Groundwater", "Rain"] }); });
 		})()`);
@@ -2828,7 +2828,7 @@ test("File > Add files leaves the cursor where it was when the chooser closes wi
 			await page.wait(100);
 			assert.equal(await page.evaluate(cursorOn(from)), true);
 		}
-		const added = (name: string): Promise<void> => page.waitFor(`${byText(".file-card .file-name", name)} !== undefined && ${q(".add-tile")}.disabled === false`);
+		const added = (name: string): Promise<void> => page.waitFor(`${byText(".file-card .file-name", name)} !== undefined && ${byText(".files-head .quiet-button", "Add files")} !== undefined && ${q(".file-card.loading")} === null`);
 		await page.evaluate(`${questionBox}.focus()`);
 		await chooses(["/fictional/new-a.pdf"], questionBox);
 		await page.waitFor(heading("Files"));
