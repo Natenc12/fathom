@@ -281,6 +281,7 @@ class Helper:
         self._claude_state = claude_state
         self._search_problem = functools.cache(model.problem)
         self._declined: set[str] = set()
+        self._unusable: list[str] = []
         self._quitting = False
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
@@ -555,6 +556,7 @@ class Helper:
                     model.answered_by,
                     self._today(),
                     self._declined,
+                    unusable=self._unusable,
                     scope=scope,
                 )
             except Exception as exc:
@@ -565,6 +567,7 @@ class Helper:
                 "questions": [_card(each) for each in started.questions],
                 "total": started.total,
                 "trouble": started.trouble,
+                "again": started.again,
             }
         )
 
@@ -582,6 +585,7 @@ class Helper:
                     model.answered_by,
                     self._today(),
                     self._declined,
+                    unusable=self._unusable,
                     scope=scope,
                 )
             except Exception as exc:
@@ -591,6 +595,7 @@ class Helper:
                 "class": target.name,
                 "question": None if found.question is None else _card(found.question),
                 "trouble": found.trouble,
+                "again": found.again,
             }
         )
 

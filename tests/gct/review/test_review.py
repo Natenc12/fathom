@@ -472,10 +472,61 @@ def test_numbered_files_are_shown_and_first_asked_about_by_number(
     assert [
         (each.filename, each.page_or_slide) for each in library.passages_to_ask_about(geology, 6)
     ] == [(name, page) for page in (1, 2) for name in in_order]
+class Unusable(Recording):
+    def generate(self, messages: list[Message]) -> str:
+        super().generate(messages)
+        return "Sorry, here is a thought."
+
+
+def test_a_page_with_an_unusable_reply_is_tried_again_after_the_pages_not_tried_yet(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    pages = len(library.passages_to_ask_about(class_id, 100))
+    declined: set[str] = set()
+    unusable: list[str] = []
+    model = Unusable()
+    rounds = []
+    for _ in range(4):
+        before = len(model.seen)
+        found = session.more(library, class_id, model, "scripted", TODAY, declined, unusable)
+        assert (found.question, found.again) == (None, True)
+        rounds.append(list(dict.fromkeys(model.seen[before:])))
+
+    tried = [page for each in rounds for page in each]
+    assert len(set(tried[:pages])) == pages
+    assert tried[pages : 2 * pages] == tried[:pages][: len(tried) - pages]
+    assert declined == set()
+    assert session.size(library, class_id, 0, declined) == min(pages, 6)
+
+
+def test_a_class_with_nothing_worth_asking_is_not_offered_again(hydrology: tuple[Library, str]):
+    library, class_id = hydrology
+    declined: set[str] = set()
+    pages = len(library.passages_to_ask_about(class_id, 100))
+    seen = []
+    while len(declined) < pages:
+        found = session.more(library, class_id, Recording(), "recording", TODAY, declined)
+        seen.append(found.again)
+    assert seen == [True] * (len(seen) - 1) + [False]
+    finished = session.start(library, class_id, Recording(), "recording", TODAY, declined)
+    assert (finished.questions, finished.trouble, finished.again) == ([], None, False)
 
 
 GROUNDWATER = "Lecture 07 Groundwater.pdf"
 RECHARGE_AND_WELLS = ReviewScope(GROUNDWATER, 2, 3)
+
+
+def test_a_topic_with_nothing_worth_asking_is_not_offered_again_though_the_class_has_more_pages(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    declined: set[str] = set()
+    topic = session.start(
+        library, class_id, Recording(), "recording", TODAY, declined, scope=RECHARGE_AND_WELLS
+    )
+    assert (topic.questions, topic.again) == ([], False)
+    assert library.passages_left_to_ask_about(class_id, 1, declined) == 1
 
 
 def test_quiz_me_on_a_map_topic_asks_only_from_the_topics_pages(

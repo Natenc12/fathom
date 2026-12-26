@@ -471,7 +471,7 @@ def test_the_next_review_names_a_weekday_only_within_the_week():
 def test_a_library_problem_after_a_model_hiccup_is_shown_as_the_library_problem(
     start_helper, monkeypatch
 ):
-    def start(library, class_id, model, written_by, today, declined, scope=None):
+    def start(library, class_id, model, written_by, today, declined, unusable=None, scope=None):
         with pytest.raises(ClaudeNotSignedInError):
             model.generate([])
         raise LibraryError("The library is locked by another program.")
@@ -481,6 +481,26 @@ def test_a_library_problem_after_a_model_hiccup_is_shown_as_the_library_problem(
     failed = start_helper(SignedOut)("review-start", **HYDROLOGY)
 
     assert (failed["ok"], failed["error"]) == (False, "The library is locked by another program.")
+
+
+def test_a_class_whose_replies_were_unusable_can_be_reviewed_once_claude_answers_well(start_helper):
+    class Recovering(StandInGeneration):
+        broken = True
+
+        def generate(self, messages):
+            return "" if self.broken else super().generate(messages)
+
+    model = Recovering()
+    request = start_helper(lambda: model)
+    for _ in range(3):
+        nothing = result(request("review-start", **HYDROLOGY))
+        assert (nothing["questions"], nothing["again"]) == ([], True)
+
+    model.broken = False
+    started = result(request("review-start", **HYDROLOGY))
+
+    assert len(started["questions"]) == 1  # type: ignore[arg-type]
+    assert (started["trouble"], started["again"]) == (None, False)
 
 
 RECHARGE_AND_WELLS = {"file": "Lecture 07 Groundwater.pdf", "first_page": 2, "last_page": 3}
