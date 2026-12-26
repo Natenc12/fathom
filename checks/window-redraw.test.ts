@@ -1532,25 +1532,31 @@ const chooseByKey = async (page: WindowPage, more: string, item: string): Promis
 const chatMore = q(".class[data-chosen] .chat-item .more");
 const undoButton = q(".toast-undo");
 const cursorAt = (selector: string, words: string): string => `(document.activeElement.matches(${JSON.stringify(selector)}) && document.activeElement.textContent.includes(${JSON.stringify(words)}))`;
-const noticeTime = 600;
-const shortNotices = (page: WindowPage): Promise<void> =>
+const holdNoticeClock = (page: WindowPage): Promise<void> =>
 	page.evaluate(`(() => {
 		const wait = window.setTimeout;
-		window.setTimeout = (run, ms, ...more) => wait(run, ms === 7000 ? ${String(noticeTime)} : ms, ...more);
+		window.__noticesDue = [];
+		window.setTimeout = (run, ms, ...more) => (ms === 7000 ? window.__noticesDue.push(run) : wait(run, ms, ...more));
 		window.__deleted = [];
 		for (const call of ["deleteConversation", "deleteClass", "deleteFile"]) {
 			const send = tutor[call];
 			tutor[call] = (...given) => { window.__deleted.push(call); return send(...given); };
 		}
 	})()`);
+const noticeTimePasses = async (page: WindowPage, times = 1): Promise<void> => {
+	for (let round = 0; round < times; round += 1) {
+		await page.evaluate("window.__noticesDue.splice(0).forEach((run) => run())");
+		await page.wait(50);
+	}
+};
 const deletesSent = (page: WindowPage): Promise<string[]> => page.evaluate("window.__deleted");
 
 test("the Undo notice stays while the cursor or the pointer is on it, Undo still works then, and it goes and the delete is sent a moment after both have left", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
-		await shortNotices(page);
+		await holdNoticeClock(page);
 		const stays = async (why: string): Promise<void> => {
-			await page.wait(3 * noticeTime);
+			await noticeTimePasses(page, 3);
 			assert.equal(await page.evaluate(`${undoButton} !== null`), true, why);
 			assert.deepEqual(await deletesSent(page), [], why);
 		};
@@ -1562,7 +1568,7 @@ test("the Undo notice stays while the cursor or the pointer is on it, Undo still
 		assert.equal(await page.evaluate(cursorOn(undoButton)), true);
 		await enter(page);
 		await page.waitFor(cursorAt(".chat-item", name));
-		await page.wait(2 * noticeTime);
+		await noticeTimePasses(page, 2);
 		assert.deepEqual(await deletesSent(page), [], "Undo pressed late still brings the chat back");
 
 		await chooseByKey(page, chatMore, "Delete");
@@ -1577,6 +1583,7 @@ test("the Undo notice stays while the cursor or the pointer is on it, Undo still
 		await stays("the cursor is on Undo after the pointer left it");
 		await page.evaluate(`${questionBox}.focus()`);
 		assert.equal(await page.evaluate(`${undoButton} !== null`), true, "it does not go the moment it is left");
+		await noticeTimePasses(page);
 		await page.waitFor(`${undoButton} === null`);
 		assert.deepEqual(await deletesSent(page), ["deleteConversation"]);
 		assert.equal(await page.evaluate(cursorOn(questionBox)), true);
@@ -1584,6 +1591,7 @@ test("the Undo notice stays while the cursor or the pointer is on it, Undo still
 		await chooseByKey(page, chatMore, "Delete");
 		await pointTo(x, y);
 		await page.evaluate(`document.querySelector(".toast").dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: null }))`);
+		await noticeTimePasses(page);
 		await page.waitFor(`${undoButton} === null`);
 		assert.equal((await deletesSent(page)).length, 2, "the pointer left the window");
 	}),
@@ -1592,11 +1600,12 @@ test("the Undo notice stays while the cursor or the pointer is on it, Undo still
 test("the Undo notice goes once the cursor on it goes nowhere, as after a click on the blank page", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
-		await shortNotices(page);
+		await holdNoticeClock(page);
 		await chooseByKey(page, chatMore, "Delete");
 		await page.evaluate(`${undoButton}.focus()`);
-		await page.wait(2 * noticeTime);
+		await noticeTimePasses(page, 2);
 		await page.evaluate(`${undoButton}.blur()`);
+		await noticeTimePasses(page);
 		await page.waitFor(`${undoButton} === null`);
 		assert.deepEqual(await deletesSent(page), ["deleteConversation"]);
 	}),
@@ -1605,7 +1614,7 @@ test("the Undo notice goes once the cursor on it goes nowhere, as after a click 
 test("a notice that goes from under the cursor leaves it on what Undo brought back, or in the message box or on the page's heading when that is out of sight, also with the class list hidden", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
-		await shortNotices(page);
+		await holdNoticeClock(page);
 		const chat = await page.evaluate<string>(`${q(".class[data-chosen] .chat-item")}.textContent`);
 		const hideList = async (): Promise<void> => {
 			await page.click(q(".sidebar-button"));
