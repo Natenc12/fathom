@@ -13,7 +13,10 @@ import { scratchFolder } from "../scratch.ts";
 const onMac = process.platform === "darwin";
 export const chromePath = onMac ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome";
 export const browserMissing = !existsSync(chromePath);
-export const browserRequired = process.env["FATHOM_REQUIRE_BROWSER"] === "1";
+
+if (browserMissing && process.env["FATHOM_REQUIRE_BROWSER"] === "1") {
+	throw new Error(`Google Chrome is missing at ${chromePath}; the window checks cannot run, and this job requires them.`);
+}
 
 const rendererFolder = path.resolve(import.meta.dirname, "../../desktop/renderer");
 const bridgeFile = path.join(import.meta.dirname, "bridge.ts");
