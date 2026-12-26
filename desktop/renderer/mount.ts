@@ -1151,7 +1151,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		sourcesWaitToBeDrawn = true;
 		later(clock, sourcesGatherFor, () => {
 			sourcesWaitToBeDrawn = false;
-			if (now !== drawn) {
+			if (now.peeks !== drawn.peeks) {
 				redraw(dispatch, arrived);
 			}
 		});
