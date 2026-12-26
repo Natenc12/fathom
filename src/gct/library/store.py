@@ -20,8 +20,8 @@ from pathlib import Path
 from gct.contracts import SLIDE_TEXT, SPEAKER_NOTES, Part
 from gct.grounder.answer import GrounderState
 from gct.ingest.chunk import chunk_units, cut_slide
+from gct.ingest.drawn import Box, PagePicture, WantedPassage
 from gct.ingest.parse import ParsedUnit, is_slide_deck
-from gct.ingest.pictures import Box, PagePicture, WantedPassage
 from gct.library import schema
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal

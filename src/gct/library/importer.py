@@ -10,8 +10,8 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from gct.ingest.apart import DrawingInterrupted
 from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read, parse_file
-from gct.ingest.pictures import count_with_pictures
 from gct.library import pictures
 from gct.library.store import (
     Document,
@@ -216,8 +216,11 @@ def _draw_pictures(library: Library, document: Document, stop: Callable[[], None
         if stop is not None:
             stop()
         try:
-            if not pictures.draw_step(library, document.id, document.filename):
-                return
+            with pictures.stopped_by(stop):
+                if not pictures.draw_step(library, document.id, document.filename):
+                    return
+        except DrawingInterrupted:
+            continue
         except Exception:
             return
 
@@ -228,6 +231,8 @@ def _unsearchable(original: bytes, name: str, count: int, units: list[ParsedUnit
     if len(without_text) < enough:
         return 0
     try:
+        from gct.ingest.pictures import count_with_pictures
+
         found = count_with_pictures(original, Path(name).suffix, without_text)
     except Exception:
         return 0

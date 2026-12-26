@@ -1882,7 +1882,8 @@ requests = io.BytesIO(b'{"id": 1, "op": "list"}')
 helper.main(
     sys.argv[1:], generator=cli.selected_generator, requests=requests, replies=sys.stderr
 )
-print(*sorted({"numpy", "onnxruntime", "pypdf", "tokenizers"} & sys.modules.keys()))
+heavy = {"PIL", "lxml", "numpy", "onnxruntime", "pptx", "pypdf", "pypdfium2", "tokenizers"}
+print(*sorted(heavy & sys.modules.keys()))
 """
     done = subprocess.run(
         [sys.executable, "-c", opened, "--library", str(library_path)],
