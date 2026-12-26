@@ -49,7 +49,7 @@ export type DoneView = { shown: "done" } | Trouble;
 export type MovedView = { shown: "moved"; className: string; conversation: number } | Trouble;
 
 export type PageView =
-	| { shown: "page"; className: string; id: string; file: string; unit: Unit; pageOrSlide: number; pageCount: number; text: string }
+	| { shown: "page"; className: string; id: string; file: string; unit: Unit; pageOrSlide: number; pageCount: number; text: string; picture?: SourcePicture }
 	| Trouble;
 
 export interface ConversationSummary {

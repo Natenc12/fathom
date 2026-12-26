@@ -8,6 +8,7 @@ import { scratchFolder } from "../../checks/scratch.ts";
 import { appFolder, appNames, bundledModels, editionOf, isInside, packagedSetup, type Setup, worktreeOf } from "../install.ts";
 import { Helper, LibraryCalls, type HelperCommand } from "../main-helper.ts";
 import { listenerFile, speechFolder } from "../main-listen.ts";
+import { checkSignature, developerSwitchesOn, electronFramework, trialStart } from "./harden.ts";
 import { bundleProblems } from "./inspect.ts";
 import { usageKeys } from "./speech-build.ts";
 import { appConfig, builtApp, bundleIds, repositoryRoot, trackedFiles, windowCode } from "./layout.ts";
@@ -111,6 +112,14 @@ test(`${name} asks for the microphone and speech recognition in words, and carri
 	}
 	const helper = path.join(resources, speechFolder, listenerFile);
 	assert.ok((statSync(helper).mode & 0o111) !== 0);
+});
+
+test("the app is signed as built, starts, and has Electron's developer switches off", slow, (t) => {
+	checkSignature(app);
+	assert.deepEqual(developerSwitchesOn(readFileSync(electronFramework(app))), []);
+	const folder = realpathSync(scratchFolder(t, "prove-app-start-"));
+	assert.equal(trialStart(app, name, folder), "ready");
+	assert.equal(trialStart(app, name, folder, { ELECTRON_RUN_AS_NODE: "1" }), "ready");
 });
 
 test("the app's window code is exactly what git tracks in desktop/, without tests, fixtures or the build", () => {
