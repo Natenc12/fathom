@@ -270,10 +270,6 @@ function joined(): Node {
 	return h("div", { class: "joined", "aria-hidden": "true" });
 }
 
-function notOpened(now: Workspace): boolean {
-	return now.classes !== undefined && now.classes.shown !== "classes";
-}
-
 function sidebar(now: Workspace): Node {
 	const { classes, chosen } = now;
 	const names = classNamed(now);
@@ -282,7 +278,7 @@ function sidebar(now: Workspace): Node {
 		{ class: "sidebar", id: "side", "aria-label": "Sidebar", ...(sidebarShown(now) ? {} : { inert: "" }) },
 		press("Search", { kind: "search", open: true }, { class: "search" }, icon("search"), h("span", { class: "label" }, "Search")),
 		h("div", { class: "home-place" }, chosen === undefined && joined(), press("Home", { kind: "home" }, { class: "nav-row", ...(chosen === undefined ? { "aria-current": "page" } : {}) }, icon("home"), h("span", { class: "label" }, "Home"))),
-		h("div", { class: "section-head" }, h("span", {}, "Classes"), iconButton("plus", "New class", { kind: "making", open: true }, notOpened(now) ? { disabled: "" } : {})),
+		h("div", { class: "section-head" }, h("span", {}, "Classes"), iconButton("plus", "New class", { kind: "making", open: true })),
 		now.making && makeForm(now),
 		classes === undefined && status("working", "Opening your library…"),
 		h("div", { class: "tree-place" }, chosen !== undefined && joined(), h("nav", { class: "tree", "aria-label": "Classes" }, h("ul", {}, ...names.map((name) => classTree(now, name))))),
@@ -1812,7 +1808,7 @@ function homeScreen(now: Workspace): Node {
 				none && h("p", { class: "muted" }, "A class holds the course files you study from, like Hydrology."),
 				resume,
 				homeDue(now),
-				h("ul", { class: "cards" }, ...names.map((name) => classCard(now, name)), h("li", { class: "class-card new" }, press("New class", { kind: "making", open: true }, { class: "card-open new-open", ...(notOpened(now) ? { disabled: "" } : {}) }, icon("plus", 18), h("span", { class: "card-name" }, "New class")))),
+				h("ul", { class: "cards" }, ...names.map((name) => classCard(now, name)), h("li", { class: "class-card new" }, press("New class", { kind: "making", open: true }, { class: "card-open new-open" }, icon("plus", 18), h("span", { class: "card-name" }, "New class")))),
 			),
 		),
 	);

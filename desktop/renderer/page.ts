@@ -50,7 +50,7 @@ const clockNow = (): Message => ({ kind: "clock", clock: { at: Date.now(), hour:
 const perform: Send = (requests, reply) => {
 	const launching = (message: Message): void => {
 		reply(message);
-		if (message.kind === "classes") {
+		if (message.kind === "classes" || message.kind === "made") {
 			reply({ kind: "launch" });
 		}
 	};

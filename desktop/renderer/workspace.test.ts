@@ -505,10 +505,6 @@ test("a library that is busy when Fathom opens: what was left from last time is 
 	assert.deepEqual(again.requests, [{ call: "listClasses", ticket: again.workspace.classTicket }]);
 	assert.equal(texts(only(withClass(view(again.workspace), "home"))), texts(only(withClass(view(busy.workspace), "home"))), "the page keeps still while it tries");
 	assert.equal(button(view(again.workspace), "Try again").attrs["disabled"], "");
-	assert.equal(button(view(again.workspace), "New class").attrs["disabled"], "", "a class cannot be made in a library that is not open");
-	assert.equal(run(busy.workspace, { kind: "making", open: true }).workspace.making, false);
-	assert.deepEqual(run(busy.workspace, { kind: "making", open: true }).requests, again.requests);
-	assert.equal(run(opening, { kind: "making", open: true }).workspace.making, false);
 	const stillBusy = run(again.workspace, { kind: "classes", ticket: again.workspace.classTicket, view: { shown: "problem", message: "It is still busy." } }).workspace;
 	assert.deepEqual(withClass(view(stillBusy), "trouble").map(texts), ["It is still busy."]);
 	assert.equal(button(view(stillBusy), "Try again").attrs["disabled"], undefined);
@@ -516,12 +512,39 @@ test("a library that is busy when Fathom opens: what was left from last time is 
 	assert.deepEqual(run(again.workspace, { kind: "focused" }).requests, [], "it is already trying");
 
 	const open = run(again.workspace, { kind: "classes", ticket: again.workspace.classTicket, view: given.library });
+	assert.ok(open.requests.some((each) => each.call === "reviewOverview"), "the reviews that are due stay unknown");
 	const begun = run(open.workspace, { kind: "launch" });
 	assert.deepEqual(begun.requests[0], { call: "keptQuestion" });
 	assert.deepEqual(run(begun.workspace, { kind: "launch" }).requests, []);
 	assert.deepEqual(run(open.workspace, { kind: "focused" }).requests, []);
 	const stopped = run(opening, { kind: "classes", view: { shown: "stopped", message: "Fathom stopped working." } }).workspace;
 	assert.equal(texts(view(stopped)).includes("Try again"), false, "trying again cannot help once the helper has stopped");
+});
+
+test("a class made before the library could be shown: what was left from last time still comes back, once, and a library that is not there yet can be started", () => {
+	const missing: Message = { kind: "classes", ticket: opening.classTicket, view: { shown: "problem", message: "There is no library here. Make a class to start a new one." } };
+	const making = run(opening, missing, { kind: "making", open: true });
+	assert.equal(making.workspace.making, true);
+	assert.deepEqual(making.requests, [{ call: "listClasses", ticket: making.workspace.classTicket }]);
+	assert.ok(only(withClass(view(making.workspace), "make")));
+
+	const made = run(making.workspace, { kind: "made", view: { shown: "made", name: "Medieval Trade", pair: 1, classes: given.library } }).workspace;
+	assert.equal(made.chosen, "Medieval Trade");
+	const begun = run(made, { kind: "launch" });
+	assert.deepEqual(begun.requests[0], { call: "keptQuestion" });
+	assert.deepEqual(run(begun.workspace, { kind: "launch" }).requests, []);
+	assert.equal(run(begun.workspace, { kind: "kept", question: null }).workspace.chosen, "Medieval Trade");
+	const back = broughtBack(leftByQuit, begun.workspace).workspace;
+	assert.equal(back.chosen, given.hydrology);
+	assert.equal(back.draft, "What is base flow?");
+	const typing = run(begun.workspace, { kind: "draft", question: "What is" }).workspace;
+	assert.equal(broughtBack(leftByQuit, typing).workspace, typing);
+
+	const unlisted = run(making.workspace, { kind: "made", view: { shown: "made", name: "Medieval Trade", pair: 1, classes: { shown: "problem", message: "Busy" } } }, { kind: "launch" });
+	assert.equal(unlisted.requests.some((each) => each.call === "keptQuestion"), false);
+	const listedLater = run(unlisted.workspace, { kind: "focused" }).workspace;
+	const later = run(listedLater, { kind: "classes", ticket: listedLater.classTicket, view: given.library }, { kind: "launch" }).workspace;
+	assert.equal(broughtBack(leftByQuit, later).workspace.chosen, given.hydrology);
 });
 
 test("class list refresh: when a later list fails, the classes and files stay on show, and a passing notice says why, or the banner when the tutor stopped", () => {

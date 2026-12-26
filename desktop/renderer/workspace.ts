@@ -718,7 +718,7 @@ function recoveryNotice(now: Workspace, kept: KeptQuestion): Workspace["failedAs
 }
 
 function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
-	if (kept === null || now.chosen !== undefined || now.classes?.shown !== "classes" || (kept.mode === "practice" && unanswered(now) !== null)) {
+	if (kept === null || (now.chosen !== undefined && (!noFiles(now, now.chosen) || now.draft.trim() !== "")) || now.classes?.shown !== "classes" || (kept.mode === "practice" && unanswered(now) !== null)) {
 		return { workspace: now };
 	}
 	const { className, conversation, question, mode } = kept;
@@ -730,6 +730,7 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	const picked = filesOf(now, className).filter((file) => kept.files.includes(file.filename));
 	const back: Workspace = {
 		...opened.workspace,
+		making: now.making,
 		failedAsk: recoveryNotice(now, kept),
 		aimed: { ...now.aimed, [className]: picked.map((file) => file.id) },
 	};
@@ -2100,11 +2101,9 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "resized":
 			return { workspace: now, requests: [{ call: "setFrame", frame: now.frame }] };
 		case "making": {
-			if (message.open && now.classes?.shown !== "classes") {
-				return openedAgain({ ...now, palette: undefined });
-			}
 			const named = { ...now, making: message.open, palette: undefined, menu: undefined, refusedName: undefined };
-			return message.open ? withSidebarHidden(named, false) : { workspace: named };
+			const step = message.open ? withSidebarHidden(named, false) : { workspace: named };
+			return message.open ? joined(step, openedAgain(step.workspace)) : step;
 		}
 		case "make": {
 			const name = message.name.trim();
@@ -2472,7 +2471,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return listFailed({ ...listed, homeProgress: "stale" }, message.view);
 			}
 			const workspace: Workspace = { ...listed, classes: message.view, homeProgress: now.homeProgress === "refreshing" ? "current" : now.homeProgress };
-			return now.classes === undefined ? { workspace, requests: [{ call: "reviewOverview" }] } : { workspace };
+			return now.classes?.shown !== "classes" ? { workspace, requests: [{ call: "reviewOverview" }] } : { workspace };
 		}
 		case "launch": {
 			if (now.begun || now.classes?.shown !== "classes") {
