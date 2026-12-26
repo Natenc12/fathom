@@ -1231,6 +1231,45 @@ def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_
         assert [each.title for each in library.list_conversations(left.id)] == ["Rivers"]
 
 
+@pytest.mark.parametrize("renamed", [False, True])
+def test_a_class_is_not_deleted_at_the_quit_while_a_chat_could_not_move_out_of_it(
+    renamed: bool,
+    course: Course,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    with Library(course.path) as library:
+        library.create_class("Geology")
+        library.create_class("Physics")
+    served = serve()
+    held = hold(monkeypatch, "ask")
+    served.send("ask")
+    assert held.started.wait(WAIT)
+
+    def move_conversation(*_given):
+        raise LibraryError("The library is busy.")
+
+    monkeypatch.setattr(Library, "move_conversation", move_conversation)
+    served.send("move-conversation", **HYDROLOGY, number=1, to="Geology")
+    if renamed:
+        served.send("rename-class", **HYDROLOGY, name="Rivers")
+    left_behind = "Rivers" if renamed else "Hydrology"
+    served.send("delete-class", **{"class": left_behind})
+    served.send("delete-class", **{"class": "Geology"})
+    served.send("quit")
+    try:
+        early = [served.replies.get(timeout=10) for _ in range(4 if renamed else 3)]
+    finally:
+        held.release.set()
+
+    assert [each["ok"] for each in early if each["id"] == "delete-class"] == [False, True]
+    assert [each["id"] for each in served.rest()] == ["ask"]
+    with Library(course.path) as library:
+        kept = {each.name: each.id for each in library.list_classes()}
+        assert set(kept) == {left_behind, "Physics"}
+        assert len(library.list_conversations(kept[left_behind])) == 1
+
+
 def _quit_with_a_refused_rename_and_a_delete(served: Served) -> None:
     served.send("rename-class", **HYDROLOGY, name="Geology")
     served.send("delete-conversation", **HYDROLOGY, number=1)
