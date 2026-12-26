@@ -980,6 +980,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
 			return;
 		case "review": {
+			if (message.message.kind === "stopCheck") {
+				root.querySelector('.q-card [name="answer"]')?.focus({ preventScroll: true });
+			}
 			if (message.message.kind === "next" || message.message.kind === "begin" || (message.message.kind === "end" && now.review.session?.phase === "asking")) {
 				autofocused()?.focus({ preventScroll: true });
 			}
