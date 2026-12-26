@@ -1867,7 +1867,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 			"div",
 			{ class: "review-session" },
 			h("p", { class: "waiting", "data-enter": `starting-${String(session.ticket)}`, "data-enter-delay": "200" }, h("span", {}, reviewLine(now, "Writing questions from your pages…"))),
-			h("div", { class: "q-actions", "data-enter": `cancel-${String(session.ticket)}`, "data-enter-delay": "200" }, press("Cancel", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
+			keyed("cancel-start", h("div", { class: "q-actions", "data-enter": `cancel-${String(session.ticket)}`, "data-enter-delay": "200" }, press("Cancel", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" }))),
 		);
 	}
 	if (session.phase === "failed") {
