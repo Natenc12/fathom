@@ -1,7 +1,7 @@
 import type { Edge } from "./frame.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, heldByAttention, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding } from "./workspace.ts";
+import { hearing, heldByAttention, listeningNow, noticesOf, offeredLast, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -66,7 +66,7 @@ interface PageElement {
 	setAttribute: (name: string, value: string) => void;
 	getAttribute: (name: string) => string | null;
 	addEventListener: (
-		type: "click" | "submit" | "keydown" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "pointerout" | "focusin" | "focusout" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
+		type: "click" | "submit" | "keydown" | "beforeinput" | "input" | "mousedown" | "pointerdown" | "pointermove" | "lostpointercapture" | "pointerover" | "pointerout" | "focusin" | "focusout" | "contextmenu" | "dragstart" | "dragend" | "dragover" | "dragleave" | "drop" | "dragenter",
 		listener: (event: PageEvent) => void,
 		capture?: boolean,
 	) => void;
@@ -84,6 +84,7 @@ interface PageElement {
 	readonly isConnected?: boolean;
 	matches?: (selector: string) => boolean;
 	focus: (options: { preventScroll: boolean }) => void;
+	blur?: () => void;
 	scrollIntoView: (options: { block: "nearest" | "center" | "end" }) => void;
 	requestSubmit?: () => void;
 	animate?: (frames: { translate: string }[], timing: { duration: number; easing: string }) => unknown;
@@ -102,6 +103,7 @@ interface PageDocument {
 	createElementNS?: (space: string, tag: string) => PageElement;
 	createTextNode: (text: string) => PageText;
 	addEventListener?: (type: "keydown", listener: (event: PageEvent) => void) => void;
+	execCommand?: (command: "undo") => boolean;
 	getSelection?: () => { readonly isCollapsed: boolean } | null;
 }
 
@@ -1049,6 +1051,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let spokenOver = "";
 	let owed: PageElement | undefined;
 	let places: (() => PageElement[]) | undefined;
+	let landedOn: PageElement | null = null;
+	const typedOver = new WeakMap<object, Map<number, string>>();
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
@@ -1093,6 +1097,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 					rest(place);
 					if (cursor() !== null) {
 						places = undefined;
+						landedOn = cursor();
 						return;
 					}
 				}
@@ -1159,7 +1164,33 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepQuestion", question }], dispatch);
 		}
 	};
+	const undoLast = (): void => {
+		const page = root.ownerDocument;
+		const at = page.activeElement;
+		const notice = offeredLast(now);
+		const words = at?.value;
+		const before = notice === undefined || at === null ? undefined : typedOver.get(at)?.get(notice.id);
+		if (notice === undefined || (before !== undefined && before !== words)) {
+			page.execCommand?.("undo");
+			if (notice === undefined || at?.value !== words) {
+				return;
+			}
+		}
+		dispatch({ kind: "menu-close" });
+		const goesBack = notice.undo?.kind === "restore" && at !== null && at === landedOn;
+		if (goesBack) {
+			at.blur?.();
+		}
+		dispatch({ kind: "undo", id: notice.id });
+		if (goesBack && page.activeElement === page.body) {
+			at.focus({ preventScroll: true });
+		}
+	};
 	const dispatch: Dispatch = (message) => {
+		if (message.kind === "command" && message.command === "undo") {
+			undoLast();
+			return;
+		}
 		if (message.kind === "listen" && !listeningNow(now)) {
 			spokenOver = spacedForSpeech(questionField()?.value ?? "");
 		}
@@ -1272,6 +1303,17 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			event.preventDefault();
 			dispatch({ kind: "drop", paths: drops?.pathsOf(Array.from(event.dataTransfer?.files ?? [])) ?? [] });
 		}
+	});
+	root.addEventListener("beforeinput", (event) => {
+		const field = event.target as PageElement | null;
+		if (field?.value === undefined) {
+			return;
+		}
+		const over = typedOver.get(field) ?? new Map<number, string>();
+		for (const { id } of noticesOf(now)) {
+			over.set(id, over.get(id) ?? field.value);
+		}
+		typedOver.set(field, over);
 	});
 	root.addEventListener("pointerdown", (event) => {
 		places = undefined;

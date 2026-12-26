@@ -1260,6 +1260,109 @@ test("several Undo notices stand one above the other, the newest lowest, each wi
 	}),
 );
 
+const commandZ = (page: WindowPage): Promise<void> => page.evaluate("for (const listener of __harness.listeners.command) listener('undo')");
+const undosShown = (page: WindowPage): Promise<number> => page.evaluate<number>("document.querySelectorAll('.toast-undo').length");
+const typedIn = (field: string): string => `${field}.value`;
+
+test("Cmd-Z presses the newest Undo on screen and takes the cursor to what came back, and with none on screen it does nothing", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		const names = await page.evaluate<string[]>("[...document.querySelectorAll('.class[data-chosen] .chat-row')].map((each) => each.textContent)");
+		const [first = "", second = ""] = names;
+		await commandZ(page);
+		await chooseByKey(page, chatMore, "Delete");
+		await chooseByKey(page, chatMore, "Delete");
+		assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.toast-undo')].map((each) => [each.getAttribute('data-tip'), each.getAttribute('aria-keyshortcuts')])"), [["Undo  ⌘Z", "Meta+Z"], [null, null]], "only the newest answers the key");
+		await commandZ(page);
+		await page.waitFor(cursorAt(".chat-item", second));
+		assert.equal(await undosShown(page), 1);
+		assert.equal(await page.evaluate(`${undoButton}.getAttribute("aria-keyshortcuts")`), "Meta+Z");
+		await commandZ(page);
+		await page.waitFor(cursorAt(".chat-item", first));
+		assert.equal(await undosShown(page), 0);
+		await commandZ(page);
+		assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.class[data-chosen] .chat-row')].map((each) => each.textContent)"), names);
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${q(".search")}.focus()`);
+		await commandZ(page);
+		assert.equal(await undosShown(page), 0);
+		assert.equal(await page.evaluate(cursorOn(q(".search"))), true, "a cursor that was moved since the delete stays");
+
+		await chooseByKey(page, chatMore, "Delete");
+		await pressByKey(page, chatMore);
+		await page.waitFor(q(".popup"));
+		await commandZ(page);
+		assert.equal(await undosShown(page), 0);
+		assert.equal(await page.evaluate(`${q(".popup")} === null`), true, "an open menu closes, as for the other commands");
+	}),
+);
+
+test("Cmd-Z takes back what came last: words typed after a delete before the delete, and the delete before words typed earlier", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		const box = typedIn(questionBox);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("What is");
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await commandZ(page);
+		assert.deepEqual([await undosShown(page), await page.evaluate(box)], [0, "What is"], "the delete came later");
+		assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+		await commandZ(page);
+		assert.equal(await page.evaluate(box), "", "then the words");
+		await page.evaluate("document.execCommand('redo')");
+		assert.equal(await page.evaluate(box), "What is", "and redo brings them again");
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type(" base flow?");
+		await commandZ(page);
+		assert.deepEqual([await undosShown(page), await page.evaluate(box)], [1, "What is"], "the words came later");
+		await commandZ(page);
+		assert.deepEqual([await undosShown(page), await page.evaluate(box)], [0, "What is"], "then the delete");
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type(" runoff?");
+		await openSearch(page);
+		await page.waitFor(cursorOn(q("input[name=query]")));
+		await page.type("map");
+		await commandZ(page);
+		assert.deepEqual([await undosShown(page), await page.evaluate(typedIn(q("input[name=query]")))], [1, ""], "the words in Search came last");
+		await commandZ(page);
+		assert.equal(await undosShown(page), 0, "Search has none left");
+		assert.equal(await page.evaluate(`${q("input[name=query]")} !== null && ${cursorOn(q("input[name=query]"))}`), true, "Search stays open with the cursor in it");
+		assert.equal(await page.evaluate(box), "What is runoff?", "the message box is left alone");
+	}),
+);
+
+test("Cmd-Z after a question was sent brings back the class deleted before, not the words that were sent, and moves a chat back", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("What is");
+		await chooseByKey(page, q("[aria-label='More for Cell Biology']"), "Delete");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type(" base flow?");
+		await enter(page);
+		await page.waitFor(`${typedIn(questionBox)} === ""`);
+		assert.equal(await undosShown(page), 1);
+		await commandZ(page);
+		assert.deepEqual([await undosShown(page), await page.evaluate(typedIn(questionBox))], [0, ""]);
+		await page.waitFor(q(".replies .answer"));
+
+		await page.evaluate("(() => { const move = tutor.moveConversation; window.__moves = []; tutor.moveConversation = (...given) => { window.__moves.push(given.slice(0, 3)); return move(...given); }; })()");
+		await chooseByKey(page, chatMore, "Move to another class");
+		await page.waitFor(cursorOn(byText(".popup .menu-item", "Cell Biology")));
+		await enter(page);
+		await page.waitFor(undoButton);
+		await commandZ(page);
+		await page.waitFor("window.__moves.length === 2");
+		assert.deepEqual(await page.evaluate("[window.__moves[1][0], window.__moves[1][2]]"), ["Cell Biology", "Hydrology"]);
+	}),
+);
+
 test("the cursor goes with a chat moved to another class and back with Undo, and to a class that was renamed", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);

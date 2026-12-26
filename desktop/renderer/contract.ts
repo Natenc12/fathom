@@ -354,7 +354,8 @@ export type Command =
 	| "tab-map"
 	| "focus-question"
 	| "toggle-sidebar"
-	| "back";
+	| "back"
+	| "undo";
 
 export interface KeptQuestion {
 	className: string;

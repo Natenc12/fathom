@@ -1294,7 +1294,7 @@ function withoutNotices(now: Workspace, gone: Toast[]): Workspace {
 	return withoutNotices(left, noticesOf(left).filter((each) => gone.some(({ id }) => id === each.next)));
 }
 
-function offeredLast(now: Workspace): Toast | undefined {
+export function offeredLast(now: Workspace): Toast | undefined {
 	return noticesOf(now).findLast((each) => canUndo(now, each));
 }
 
@@ -1875,6 +1875,7 @@ const commandMessages: Record<Command, Message | undefined> = {
 	"focus-question": { kind: "tab", tab: "ask" },
 	"toggle-sidebar": { kind: "sidebar" },
 	back: { kind: "back" },
+	undo: undefined,
 };
 
 function commandMessage(command: string): Message | undefined {

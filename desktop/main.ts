@@ -121,6 +121,11 @@ function openWindow(preload: string, setup: Setup, showLibrary: () => void): Bro
 						window.webContents.send(channels.command, command);
 					}
 				},
+				undoElsewhere: () => {
+					if (process.platform === "darwin") {
+						Menu.sendActionToFirstResponder("undo:");
+					}
+				},
 				showLibrary,
 			}),
 		),

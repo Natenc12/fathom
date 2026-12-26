@@ -190,6 +190,13 @@ it needs and draws what comes back.
   and a chat scrolled to its end stays there while the box grows. The top of the box counts as the
   bottom of the chat for all that is scrolled into view, for a button reached with Tab, and for the
   room a source preview has. (`desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **Cmd-Z takes back what came last.** Cmd-Z and Edit > Undo press the newest Undo on screen, also
+  behind Search, and the tooltip of that button names the key. If words were typed since then in the
+  field the cursor is in, those go first, as in any app; words typed before it go after it. With no Undo
+  on screen it only undoes typing. Redo is the system's and only brings words back. If the cursor is
+  still where the delete left it, it goes to what came back. While a panel of the system has the
+  keyboard, such as the file chooser, Cmd-Z goes to that panel.
+  (`desktop/menu.ts`, `desktop/renderer/mount.ts`)
 - **The top bar has four icons and the chat's title.** The icons are Ask, Review, Map and Files, in
   that order, which is also the order of Cmd-1 to Cmd-4, the View menu and search. They show no words:
   the name and the shortcut are in the tooltip, and Review's name says how many questions are due, as
