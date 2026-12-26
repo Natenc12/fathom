@@ -3916,6 +3916,14 @@ mark {
 	user-select: text;
 }
 
+.cited-quote p {
+	margin: 0;
+}
+
+.cited-quote p + p {
+	margin-block-start: 6px;
+}
+
 .quote-actions {
 	display: flex;
 	margin: 8px 0 0 -6px;

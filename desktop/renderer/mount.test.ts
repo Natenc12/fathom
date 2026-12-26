@@ -622,6 +622,32 @@ test("page box: Enter leaves the page opened in the box with its number selected
 	assert.equal(asked().at(-1), 12);
 });
 
+test("page box: pressing a source's number again puts its page back in the box, and a page that arrives takes the place of an untouched number, never of a half-typed one", () => {
+	const open = readingSource();
+	const box = (): FakeElement => open.root.querySelector('[name="page"]') ?? assert.fail("there is no page box");
+	open.dispatch({ kind: "source", view: given.page3Pictured });
+	open.dispatch({ kind: "stepPage", by: 1 });
+	open.dispatch({ kind: "stepPage", by: 1 });
+	assert.equal(box().value, "5");
+	open.dispatch({ kind: "open", reply: 0, citation: given.notesPage3 });
+	assert.equal(box().value, "3");
+	open.dispatch({ kind: "stepPage", by: 1 });
+	box().value = "1";
+	open.dispatch({ kind: "open", reply: 0, citation: given.notesPage3 });
+	assert.equal(box().value, "1");
+
+	const reader = readingFile();
+	reader.press("ArrowRight");
+	reader.answer();
+	assert.equal(reader.box().value, "2");
+	reader.press("ArrowRight");
+	reader.box().value = "7";
+	reader.answer();
+	assert.equal(reader.box().value, "7");
+	reader.open.root.fire("focusout", { target: { closest: () => reader.box() } });
+	assert.equal(reader.box().value, "3");
+});
+
 test("citation preview (approved preview): the preview opens centred under its chip, slides inside the conversation at its edge, and opens above a chip near its bottom", () => {
 	const wholeChat = rect(212, 1000, 52, 526);
 	const besideSource = rect(212, 660, 52, 526);

@@ -77,6 +77,10 @@ it needs and draws what comes back.
   the source again when it is next opened, so the new picture shows once it is drawn. If that asking
   meets trouble, the slide on screen stays. Once its deck is finished no slide is marked, so one that
   could not be drawn again is not asked for any more.
+- **The cited words keep their lines.** Beside an answer a slide's title and points each have a line
+  of their own. On a page a short title, a new paragraph and a list item with its mark do too, where
+  they can be told from the lines that were only wrapped, which are joined.
+  Copy quote still gives one line. (`quoteParts` in `desktop/renderer/prose.ts`)
 - **A file can be read by page number.** The file and source readers share one page box, "Page 60 of
   80": a number past either end opens the nearest page, and anything else gives way to the page on
   show. While the cursor is in the panel and not in a text field, the left and right arrows and Page
@@ -90,7 +94,8 @@ it needs and draws what comes back.
   The page box and the arrows stand in the header of both readers, so they stay under the pointer
   while pages turn, and the header names the page that is shown. A turned page starts at its top,
   with its words under its picture. In the source reader the cited quote goes with the cited page.
-  Pressing a source's number again, or Show the page in Review, goes back to both.
+  Pressing a source's number again, or Show the page in Review, goes back to both, and the page box
+  follows. A number being typed stays until the cursor leaves the box.
   A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
   the picture above the text. The helper sends the picture along only when it is already drawn, so
   the text never waits for a drawing. A page opened before that shows its text alone, and its picture
@@ -98,7 +103,8 @@ it needs and draws what comes back.
 - **A control says what it is by name alone.** The mode button is "Mode: Guide me", the message box
   is "Your try" while a guide's step waits for one, a topic on the Map says whether it was asked
   about, and Where this sits says that it goes to the Map. Opening a source or a file puts the
-  cursor on its close button, which a screen reader describes with the file's name and page. A page's
+  cursor on its close button, which a screen reader describes with the file's name and page. It stays
+  there when the page comes. A page's
   picture is called by its page and file. (`desktop/renderer/view.ts`)
 - **Pacing is the window's job.** Timed pauses between streamed stages, so a fast answer does not
   flash past. (`desktop/renderer/pacing.ts`)
