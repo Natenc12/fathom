@@ -1493,7 +1493,7 @@ function notingWaiting(before: Workspace, step: Step): Step {
 	if (queue === before.queue || (queue.length === 0 && before.queue.length === 0)) {
 		return step;
 	}
-	const beginning = before.queue.filter((each) => each.batch === importing?.batch);
+	const beginning = importing !== undefined && before.queue.some((each) => each.batch === importing.batch) ? [importing] : [];
 	const waiting = [...beginning, ...queue].map(({ className, paths }) => ({ className, paths }));
 	return { ...step, requests: [{ call: "noteWaiting", waiting }, ...(step.requests ?? [])] };
 }

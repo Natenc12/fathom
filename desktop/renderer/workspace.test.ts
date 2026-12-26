@@ -10432,6 +10432,16 @@ test("waiting files and a quit: Fathom is told what waits as it changes, before 
 	assert.deepEqual(notedWaiting(run(third.workspace, endOf(given.hydrology, ["/a/one.pdf"])).requests), [{ call: "noteWaiting", waiting: [towns, two] }], "files whose turn comes were off the note before they were being added");
 });
 
+test("files dropped while their class is being renamed are noted and added under the new name, so nothing stays noted under the old one", () => {
+	const renaming = run(inHydrology, { kind: "rename-start", target: classTarget(given.hydrology) }, { kind: "rename", name: "Rivers" });
+	assert.ok(renaming.requests.some((each) => each.call === "renameClass"));
+	const waits = run(renaming.workspace, { kind: "drop", paths: ["/a/one.pdf"] });
+	assert.deepEqual(waits.requests, [{ call: "noteWaiting", waiting: [{ className: given.hydrology, paths: ["/a/one.pdf"] }] }]);
+	const landed = run(waits.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).requests;
+	assert.deepEqual(notedWaiting(landed), [{ call: "noteWaiting", waiting: [{ className: "Rivers", paths: ["/a/one.pdf"] }] }]);
+	assert.deepEqual(landed.flatMap((each) => (each.call === "importFiles" ? [each.className] : [])), ["Rivers"]);
+});
+
 test("quit while files waited: the next start names them all once, and each class lists its own and says why", () => {
 	const left = { className: given.hydrology, files: ["week-6.pdf"], waiting: [{ className: medieval, files: ["towns.pdf", "ports.pdf"] }] };
 	const back = run(loaded, { kind: "leftImport", left }).workspace;
