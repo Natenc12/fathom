@@ -7,16 +7,17 @@ from __future__ import annotations
 
 import io
 import random
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 from PIL import Image
-from pypdf import PdfReader
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 
 from gct.ingest.parse import parse_file
+from gct.ingest.pdf_text import with_raised_numbers
 
 Drawn = tuple[str, float, float, float]
 
@@ -48,8 +49,7 @@ def draw(
 
 def read(path: Path) -> tuple[str, str]:
     [unit] = parse_file(path)
-    [page] = PdfReader(path).pages
-    return unit.text, page.extract_text()
+    return with_raised_numbers(path.read_bytes(), {1: unit.text})[1], unit.text
 
 
 def drawn(path: Path, pieces: list[Drawn], **how: int) -> tuple[str, str]:
@@ -100,6 +100,11 @@ def test_a_small_number_set_against_its_base_reads_as_raised_or_lowered(tmp_path
         [plain("10"), small("2", 5), small("3", 8, size=6), plain(" up")],
         [plain("10"), small("n", 5), small("3", 8, size=6), plain(" up")],
         [plain("10"), small("2", 5), small("3", 5, 2), plain(" up")],
+        [plain("10"), small("n", 5, 3), small("3", 8, size=6), plain(" up")],
+        [plain("5"), THREE, plain("√8"), plain(" up")],
+        [plain("Room"), small("12", 4, move=3), plain(" now")],
+        [plain("Room."), small("12", 4, move=2.7), plain(" now")],
+        [plain("mean W"), small("2", 5, move=-3.5), plain(" up", 3)],
         [plain("1", size=30), small("998", 9, size=13), plain(" was wet")],
         [plain("1"), small("998", 1, size=10), plain(" was wet")],
     ],
@@ -121,12 +126,60 @@ def test_a_small_number_set_against_its_base_reads_as_raised_or_lowered(tmp_path
         "a power in the exponent",
         "a power of a letter in the exponent",
         "two numbers in the exponent",
+        "a power of a letter set apart",
+        "a root sign",
+        "a small gap",
+        "a small gap after a stop",
+        "a number over the letter",
         "a large first digit",
         "uneven sizes",
     ],
 )
 def test_a_number_that_may_be_something_else_keeps_todays_text(tmp_path, pieces):
     text, today = drawn(tmp_path / "a.pdf", pieces)
+
+    assert text == today
+
+
+@pytest.mark.parametrize(
+    "sign",
+    [[(208, 703), (210, 699), (212, 711), (219, 711)], [(212, 710), (219, 710)]],
+    ids=["whole", "only the line over it"],
+)
+def test_the_number_of_a_drawn_root_keeps_todays_text(tmp_path, sign):
+    page = Canvas(str(tmp_path / "a.pdf"), pagesize=(612, 792))
+    draw(page, 200, 700, [plain("5"), THREE, plain("8", 3)])
+    line = page.beginPath()
+    line.moveTo(*sign[0])
+    for x, y in sign[1:]:
+        line.lineTo(x, y)
+    page.drawPath(line)
+    page.save()
+
+    text, today = read(tmp_path / "a.pdf")
+
+    assert text == today
+
+
+def test_a_script_on_a_tightly_set_next_line_does_not_count_against_one(tmp_path):
+    page = Canvas(str(tmp_path / "a.pdf"), pagesize=(612, 792))
+    for line in range(4):
+        draw(page, 72, 700 - 12 * line, [plain("holds 10"), small("23", 4.5), plain(" items")])
+    page.save()
+
+    text, _ = read(tmp_path / "a.pdf")
+
+    assert text.count("holds 10²³ items") == 4
+
+
+def test_a_page_of_very_many_pieces_keeps_todays_text(tmp_path):
+    page = Canvas(str(tmp_path / "a.pdf"), pagesize=(612, 792))
+    for at in range(10_001):
+        page.drawString(at % 600, 20 + at // 100, "a")
+    draw(page, 72, 700, [plain("holds 10"), small("23", 4.5), plain(" items")])
+    page.save()
+
+    text, today = read(tmp_path / "a.pdf")
 
     assert text == today
 
@@ -156,22 +209,27 @@ def test_the_same_words_drawn_two_ways_keep_todays_text(tmp_path):
     assert text == today
 
 
-def random_line(chance: random.Random, font: str) -> tuple[list[Drawn], str | None]:
-    size = chance.choice([9, 10, 11, 12, 18])
+def random_line(
+    chance: random.Random, font: str, sizes: Sequence[float] = (9, 10, 11, 12, 18)
+) -> tuple[list[Drawn], str | None]:
+    size = chance.choice(sizes)
     tiny = size * chance.uniform(0.5, 0.8)
     up, down = size * chance.uniform(0.25, 0.5), -size * chance.uniform(0.13, 0.4)
     base = chance.choice(["x", "10", "CO", "flow", "m", "k)", "2", "1998"])
-    number, other = str(chance.randint(0, 99)), chance.choice(["n", "7", "x+1", "31"])
+    number = chance.choice(["", "", "-", "\u2212"]) + str(chance.randint(0, 99))
+    other = chance.choice(["n", "7", "x+1", "31", "*", "√"])
     way = chance.choice([up, down])
     first: Drawn = (number, tiny, way, 0)
     against: Drawn = (other, tiny, down if way == up else up, 0)
     return_by = -stringWidth(number, font, tiny)
     start, end = plain(base, size=size), plain(" end", size=size)
     nested: Drawn = (other, tiny * 0.75, way * 1.5, 0)
-    levels = dict(zip("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹" if way > 0 else "₀₁₂₃₄₅₆₇₈₉", strict=True))
+    levels = dict(
+        zip("0123456789-\u2212", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁻" if way > 0 else "₀₁₂₃₄₅₆₇₈₉₋₋", strict=True)
+    )
     raised = "".join(levels[each] for each in number)
     both: str | None = None
-    if other.isdigit() and len(number + other) < 4:
+    if other.isdigit() and len(number.strip("-\u2212") + other) < 4:
         both = f"{base}{raised}{''.join(levels[each] for each in other)} end"
     return chance.choice(
         [
@@ -185,9 +243,33 @@ def random_line(chance: random.Random, font: str) -> tuple[list[Drawn], str | No
             ([start, (number, tiny, 0, 0), end], None),
             ([start, (number, size, way, 0), end], None),
             ([start, (number, size * 0.3, way, 0), end], None),
+            ([start, first, plain("√", size=size), end], None),
+            ([start, ("*", tiny, way, 0), end], None),
             ([start, end], None),
         ]
     )
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_tightly_set_random_lines_state_what_is_drawn_or_todays_text(tmp_path, seed):
+    chance = random.Random(seed)
+    path = tmp_path / "tight.pdf"
+    page = Canvas(str(path), pagesize=(612, 792))
+    lines = [random_line(chance, FONT, sizes=[10]) for _ in range(20)]
+    pitch = chance.uniform(11, 14)
+    for at, (pieces, _) in enumerate(lines):
+        draw(
+            page, 72, 700 - pitch * at, [plain(f"L{at}: ", size=10), *pieces, plain(" ~", size=10)]
+        )
+    page.save()
+
+    text, today = read(path)
+
+    written, plainly = "".join(text.split()), "".join(today.split())
+    assert len(written) == len(plainly)
+    for (_, known), now, before in zip(lines, written.split("~"), plainly.split("~"), strict=False):
+        if now != before:
+            assert known is not None and now.split(":")[1] == "".join(known.split())
 
 
 @pytest.mark.parametrize("seed", range(40))

@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 
-from gct.ingest.scripts import Piece, joined, written
+from gct.ingest.scripts import IN_AN_EQUATION, Piece, joined, written
 
 UNREAD = "[equation]"
 EQUATION = "{http://schemas.microsoft.com/office/drawing/2010/main}m"
@@ -17,6 +17,10 @@ _ONE_TERM = re.compile(r"[^\W_]+")
 _CLEAR_UNDER_A_LINE = re.compile(r"\d+|d?[^\W\d_]|[a-z]{4,}")
 _VISIBLE = {*"()[]{}|‖⌈⌉⌊⌋⟨⟩〈〉"}
 _CARRIES_ON = tuple("=≈≠≤≥<>≡∝+-\u2212±")
+_CLOSES = {"(": ")", "[": "]", "{": "}", "|": "|", "‖": "‖", "⟨": "⟩", "〈": "〉"}
+_OPENS = {closing: opening for opening, closing in _CLOSES.items()}
+_ROWS = ("eqArr", "m")
+_GET_BRACKETS = ("f", *_ROWS)
 _ROOTS = {"": "√", "2": "√", "3": "∛", "4": "∜"}
 _NEEDS_NO_BRACKETS = {"r", "acc", "bar"}
 _STRUCK_OUT = ("strikeH", "strikeV", "strikeBLTR", "strikeTLBR")
@@ -45,7 +49,7 @@ def _inside(element, *, alone: bool = False) -> list[Piece]:
     read = []
     for child in children:
         name = _name(child)
-        if name in ("oMathPara", "oMath", "box"):
+        if name in ("oMathPara", "oMath", "box", "e"):
             pieces = _inside(child, alone=alone and len(children) == 1)
         else:
             reader = _READERS.get(name)
@@ -59,7 +63,7 @@ def _inside(element, *, alone: bool = False) -> list[Piece]:
     together: list[Piece] = []
     for number, (name, pieces) in enumerate(read):
         together += [("; ", 0)] if number and name == "oMath" else []
-        together += _bracketed(pieces) if name == "f" else pieces
+        together += _bracketed(pieces) if name in _GET_BRACKETS else pieces
     return together
 
 
@@ -91,7 +95,7 @@ def _is_on(element, name: str) -> bool:
 
 def _script(element, name: str, level: int) -> list[Piece]:
     text = written(_part(element, name, alone=True)).strip()
-    return [(text, level)] if text else []
+    return [(text, level * IN_AN_EQUATION)] if text else []
 
 
 def _bracketed(pieces: list[Piece]) -> list[Piece]:
@@ -99,23 +103,36 @@ def _bracketed(pieces: list[Piece]) -> list[Piece]:
 
 
 def _enclosed(element, name: str) -> list[Piece]:
-    if _is_enclosed(element, name):
-        return _needed(element, name)
-    return _bracketed(_needed(element, name, alone=True))
+    return _once_bracketed(element, name, _needed(element, name))
 
 
-def _is_enclosed(element, name: str) -> bool:
-    parts = _children(element.find(f"{_M}{name}"))
-    if [_name(each) for each in parts] != ["d"]:
-        return False
-    ends = (_setting(parts[0], "begChr", "("), _setting(parts[0], "endChr", ")"))
-    return _VISIBLE.issuperset(ends)
+def _once_bracketed(element, name: str, pieces: list[Piece]) -> list[Piece]:
+    only = _only(element.find(f"{_M}{name}"))
+    if only is None or not (_name(only) in _GET_BRACKETS or _is_in_brackets(only)):
+        return _bracketed(pieces)
+    return pieces
+
+
+def _is_in_brackets(element) -> bool:
+    ends = (_setting(element, "begChr", "("), _setting(element, "endChr", ")"))
+    return _name(element) == "d" and _VISIBLE.issuperset(ends)
+
+
+def _only(element):
+    parts = [
+        each
+        for each in _children(element)
+        if _name(each) != "r" or "".join(each.itertext()).strip()
+    ]
+    if len(parts) != 1:
+        return None
+    return _only(parts[0]) if _name(parts[0]) in ("box", "e") else parts[0]
 
 
 def _term(element, name: str, clear: re.Pattern[str]) -> list[Piece]:
     pieces = _needed(element, name)
     on_the_line = "".join(text for text, level in pieces if level == 0)
-    return pieces if clear.fullmatch(on_the_line) else _enclosed(element, name)
+    return pieces if clear.fullmatch(on_the_line) else _once_bracketed(element, name, pieces)
 
 
 def _base(element) -> list[Piece]:
@@ -166,7 +183,7 @@ def _root(element) -> list[Piece]:
     under = _enclosed(element, "e")
     if degree in _ROOTS:
         return [(_ROOTS[degree], 0), *under]
-    return [*under, (f"1/{degree}" if len(degree) == 1 else f"1/({degree})", 1)]
+    return [*under, (f"1/{degree}" if len(degree) == 1 else f"1/({degree})", IN_AN_EQUATION)]
 
 
 def _sum(element) -> list[Piece]:
@@ -180,11 +197,21 @@ def _sum(element) -> list[Piece]:
 
 def _brackets(element) -> list[Piece]:
     between = _setting(element, "sepChr", "|")
-    pieces = [(_setting(element, "begChr", "("), 0)]
-    for number, part in enumerate(element.iterchildren(f"{_M}e")):
+    opening, closing = _setting(element, "begChr", "("), _setting(element, "endChr", ")")
+    parts = list(element.iterchildren(f"{_M}e"))
+    only = _only(parts[0]) if len(parts) == 1 else None
+    inside = [_inside(part) for part in parts]
+    if only is not None and _name(only) in _ROWS:
+        inside = [_READERS[_name(only)](only)]
+        opening = opening or _OPENS.get(closing, "(")
+        closing = closing or _CLOSES.get(opening, "")
+        if not _VISIBLE.issuperset((opening, closing)):
+            raise _Strange("brackets")
+    pieces = [(opening, 0)]
+    for number, part in enumerate(inside):
         pieces += [(between, 0)] if number else []
-        pieces += _inside(part)
-    return [*pieces, (_setting(element, "endChr", ")"), 0)]
+        pieces += part
+    return [*pieces, (closing, 0)]
 
 
 def _function(element) -> list[Piece]:

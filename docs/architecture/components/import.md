@@ -14,7 +14,9 @@ pictures of pages and slides for the window.
 - The helper's import operation calls the importer with the class and the file.
 - The importer checks the file, parses it, splits it into passages, and saves them through the
   library's store. It then prepares the passages for meaning search.
-- The window receives progress events while a file is read.
+- The window receives progress events while a file is read, and then how much of it is ready: the
+  first half is its pictures, the second half its passages prepared for meaning search, with
+  any that an earlier file still had waiting.
 - A file that cannot be read is refused with a plain reason, and nothing from it is saved.
 
 ## Key decisions and why
@@ -51,8 +53,10 @@ pictures of pages and slides for the window.
   words appear once. A newer chart opens but cannot be read, so it is drawn as the grey "Diagram" box,
   even when PowerPoint kept a picture of it. Ink itself is left out, because python-pptx fails on it.
   An equation is read as one line, `Q = −KA(dh/dl)`, and drawn as that line. Brackets are added wherever
-  the line could be read another way: a fraction goes without them only when it is alone on its line. An equation with a part Fathom does not know becomes
-  `[equation]`, whole, in both the text and the picture, so a formula is never half read. A drawn
+  the line could be read another way: a fraction, a stack of lines and a matrix go without them only
+  when alone on their line, and cases that open with a brace get one that closes them, `{1; 2}+1`. An
+  equation with a part Fathom does not know becomes `[equation]`, whole, in both the text and the
+  picture, so a formula is never half read. A drawn
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
@@ -63,6 +67,11 @@ pictures of pages and slides for the window.
   looks at where the words are drawn, and changes a number of up to three digits, with or without a
   sign, only where the page leaves no doubt: it is clearly smaller, starts where its base ends, sits
   clearly above or below the line, and nothing stands over it, under it or after it at its height.
+  A number beside a root sign, or beside a line drawn over what follows, stays plain. This is a step
+  of its own after the file is read, in the same separate process, with small limits (5 seconds of
+  work and 0.02 for each page, four times that in all, and 512 MB). When it runs over them or fails,
+  the file is added with the text as it was read. A page of over 10,000 separately placed pieces of
+  text is not looked at.
   Fractions, longer exponents, letters, and the unseen text layer of a scan keep the text as it was. A
   form drawn inside the page is not looked at, unless it is the whole page. Search folds these forms, so
   `CO2` finds `CO₂`, `10^23` finds `10²³`, and a word is found with a note mark behind it. Files added

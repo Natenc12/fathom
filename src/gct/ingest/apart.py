@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import resource
@@ -12,19 +13,24 @@ import threading
 import time
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import takewhile
 from pathlib import Path
 from typing import TypedDict
 
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
 from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
+from gct.ingest.pdf_text import may_hold_one
 
 PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
 READ_PAGE_SECONDS = 60.0
 READ_STUCK_SECONDS = 240.0
+MARK_SECONDS = 5.0
+MARK_PAGE_SECONDS = 0.02
+MARK_STUCK_TIMES = 4
 MOST_MEMORY = 3 * 1024**3
+MOST_MARK_MEMORY = 512 * 1024**2
 MOST_KEPT_MEMORY = 512 * 1024**2
 IDLE_SECONDS = 20.0
 STEP_SECONDS = 3.0
@@ -32,6 +38,7 @@ LOOK_SECONDS = 0.2
 _LONGEST_NOTE = 16 * 1024 * 1024
 _MOST_DATA = 64 * 1024 * 1024
 _SIZES = struct.Struct(">II")
+_TASK_INFO = 4
 
 
 class _Asked(TypedDict):
@@ -44,6 +51,10 @@ class _Asked(TypedDict):
 class _AskedToRead(TypedDict):
     read: str
     count_pictures_on: list[int] | None
+
+
+class _AskedToMark(TypedDict):
+    mark: list[int]
 
 
 class _Read(TypedDict, total=False):
@@ -177,12 +188,44 @@ class Reader(_Apart):
     def read(
         self, snapshot: FileSnapshot, read: Read, stop: Callable[[], None] | None = None
     ) -> list[ParsedUnit]:
-        return self._ask(snapshot, None, read, stop)[0]
+        units, _ = self._ask(snapshot, None, read, stop)
+        if Path(snapshot.name).suffix.lower() == ".pdf":
+            return self._with_raised_numbers(snapshot, units, stop)
+        return units
 
     def count_with_pictures(
         self, snapshot: FileSnapshot, pages: Collection[int], stop: Callable[[], None] | None = None
     ) -> int:
         return self._ask(snapshot, sorted(pages), None, stop)[1]
+
+    def _with_raised_numbers(
+        self, snapshot: FileSnapshot, units: list[ParsedUnit], stop: Callable[[], None] | None
+    ) -> list[ParsedUnit]:
+        pages = {each.page_or_slide: each.text for each in units if may_hold_one(each.text)}
+        if not pages:
+            return units
+        texts = json.dumps(list(pages.values())).encode()
+        note: _AskedToMark = {"mark": [len(texts), *pages]}
+        with self._alone:
+            for reused in (self._process is not None, False):
+                begun = finished = False
+                try:
+                    replies = self._replies(note, texts + snapshot.data, stop)
+                    next(replies)
+                    begun = True
+                    marked = dict(zip(pages, json.loads(next(replies)[1]), strict=True))
+                    finished = True
+                    break
+                except _Ended, ValueError, NotStartedError:
+                    if begun or not reused:
+                        return units
+                except Interrupted as interrupted:
+                    assert interrupted.__cause__ is not None
+                    raise interrupted.__cause__ from None
+                finally:
+                    if not finished:
+                        self.stop()
+        return [replace(each, text=marked.get(each.page_or_slide, each.text)) for each in units]
 
     def _ask(
         self,
@@ -296,16 +339,16 @@ class Drawer(_Apart):
                 at = int(told["finished"])
                 if at not in begun:
                     raise _Ended
-                begun.remove(at)
                 if picture:
                     width, height = int(told["width"]), int(told["height"])
                     attempt.drawn.pictures.append(PagePicture(at, width, height, picture))
                     attempt.drawn.marks.update(
                         {int(key): [Box(*box) for box in each] for key, each in told["marks"]}
                     )
+                begun.remove(at)
                 attempt.tried.append(at)
             raise _Ended
-        except _Ended, ValueError, KeyError:
+        except _Ended, ValueError, KeyError, TypeError:
             self.stop()
             if len(begun) == 1:
                 attempt.stopped_at = begun[0]
@@ -319,10 +362,19 @@ class Drawer(_Apart):
         self._holds = None
 
 
-def _memory() -> int:
+def _memory_now() -> int:
     if sys.platform == "linux":
         with open("/proc/self/statm") as sizes:
             return int(sizes.read().split()[1]) * resource.getpagesize()
+    figures = (ctypes.c_uint64 * 12)()
+    size = ctypes.sizeof(figures)
+    asked = os.getpid(), _TASK_INFO, ctypes.c_uint64(0), figures, size
+    return figures[1] if ctypes.CDLL(None).proc_pidinfo(*asked) == size else _memory()
+
+
+def _memory() -> int:
+    if sys.platform == "linux":
+        return _memory_now()
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
 
@@ -330,6 +382,32 @@ def _keep_within(memory: int, parent: int) -> None:
     while _memory() <= memory and os.getppid() == parent:
         time.sleep(0.05)
     os._exit(1)
+
+
+def _keep_marking_within(memory: int, marked: threading.Event) -> None:
+    while not marked.wait(0.02):
+        if _memory_now() > memory:
+            os._exit(1)
+
+
+def _mark(replies: int, asked: _AskedToMark, data: bytes) -> None:
+    from gct.ingest.pdf_text import with_raised_numbers
+
+    _send(replies, {})
+    size, *numbers = asked["mark"]
+    pages = dict(zip(numbers, json.loads(data[:size]), strict=True))
+    seconds = MARK_SECONDS + MARK_PAGE_SECONDS * len(pages)
+    marked = threading.Event()
+    limit = _memory_now() + MOST_MARK_MEMORY
+    threading.Thread(target=_keep_marking_within, args=(limit, marked), daemon=True).start()
+    _allow(seconds, MARK_STUCK_TIMES * seconds)
+    try:
+        pages = with_raised_numbers(data[size:], pages)
+    except Exception:
+        pages = dict(pages)
+    marked.set()
+    _allow(0)
+    _send(replies, {}, json.dumps(list(pages.values())).encode())
 
 
 def _allow(seconds: float, stuck_seconds: float = 0) -> None:
@@ -400,10 +478,11 @@ def main() -> None:
 
     while select.select([requests], [], [], IDLE_SECONDS)[0]:
         text, data = _receive(requests, sys.maxsize)
-        if "read" in json.loads(text):
-            _read_file(replies, json.loads(text), data)
+        if "read" in json.loads(text) or "mark" in json.loads(text):
+            step = _read_file if "read" in json.loads(text) else _mark
+            step(replies, json.loads(text), data)
             del data
-            if _memory() > MOST_KEPT_MEMORY:
+            if _memory_now() > MOST_KEPT_MEMORY:
                 return
             continue
         asked: _Asked = json.loads(text)
@@ -435,7 +514,7 @@ def main() -> None:
         else:
             _send(replies, {"done": done})
         _allow(0)
-        if _memory() > MOST_KEPT_MEMORY:
+        if _memory_now() > MOST_KEPT_MEMORY:
             original.close()
 
 

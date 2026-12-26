@@ -17,6 +17,8 @@ _LOWERED = dict(
     zip(f"{_MARKED}aehijklmnoprstuvx", "₀₁₂₃₄₅₆₇₈₉₊₋₋₋₌₍₎ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ", strict=True)
 )
 _READS_THE_SAME = frozenset(" *†‡§¶°º™®©℠′″'\"’”,.;:")
+_CLEAR_IN_AN_EQUATION = frozenset(" †‡°′″'")
+IN_AN_EQUATION = 2
 _ORDINALS = ("st", "nd", "rd", "th")
 _AFTER_A_WORD = re.compile(r"([^\W\d_]{2}|[0-9]|\s|^)$")
 _AFTER_ONE_LETTER = re.compile(r"(?<![^\W_])[^\W\d_]$")
@@ -36,6 +38,8 @@ def scripted(text: str, level: int, before: str = "") -> str:
 
 
 def _reads_plainly(words: str, level: int, before: str) -> bool:
+    if abs(level) == IN_AN_EQUATION:
+        return _CLEAR_IN_AN_EQUATION.issuperset(words)
     if _READS_THE_SAME.issuperset(words):
         return "*" not in words or _AFTER_A_WORD.search(before) is not None
     if level < 0 or words.casefold() not in _ORDINALS:
