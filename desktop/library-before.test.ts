@@ -89,3 +89,8 @@ test("a library that goes while Fathom is open is said to be gone too", async (t
 	assert.deepEqual(await calls.listClasses(), asNew);
 	assert.deepEqual(await calls.listClasses(), gone(library));
 });
+
+test("the window's own start tells its library calls whether there was a library before, for the library it opens", () => {
+	const main = readFileSync(new URL("main.ts", import.meta.url), "utf8");
+	assert.match(main, /const library = setup\.helper\.env\["GCT_LIBRARY"\]\?\.trim\(\) \?\? "";\s+const libraryCalls = new LibraryCalls\(helper, setup\.isNewUser, usedBeforeIn\(app\.getPath\("userData"\), library\)\);/);
+});
