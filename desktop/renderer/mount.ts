@@ -77,6 +77,7 @@ interface PageElement {
 	) => void;
 	closest?: (selector: string) => PageElement | null;
 	getBoundingClientRect?: () => Rect;
+	computedStyleMap?: () => { get: (property: string) => { toString: () => string } | undefined };
 	setPointerCapture?: (pointerId: number) => void;
 	getAnimations?: (options?: { subtree: boolean }) => { readonly finished: Promise<unknown> }[];
 	append: (...children: (PageElement | PageText)[]) => void;
@@ -864,18 +865,75 @@ function rest(place: PageElement): void {
 	}
 }
 
-function restInReview(root: PageRoot, place: PageElement): void {
+function reviewArea(root: PageRoot): { page: PageElement | null; top: number; bottom: number } {
 	const page = root.querySelector(".review-screen .scroll");
+	const area = page?.getBoundingClientRect?.();
+	const padding = Number.parseFloat(page?.computedStyleMap?.().get("scroll-padding-bottom")?.toString() ?? "");
+	return { page, top: area?.top ?? 0, bottom: (area?.bottom ?? 0) - (Number.isNaN(padding) ? 0 : padding) };
+}
+
+function restInReview(root: PageRoot, place: PageElement): void {
+	const { top, bottom } = reviewArea(root);
 	const result = root.querySelector(".feedback");
 	const starts = result ?? root.querySelector(".q-card .trouble") ?? root.querySelector("#review-question");
 	place.focus({ preventScroll: true });
 	place.scrollIntoView({ block: "nearest" });
 	starts?.scrollIntoView({ block: "nearest" });
-	const bottom = page?.getBoundingClientRect?.().bottom ?? 0;
-	if (result !== null && (place.getBoundingClientRect?.().bottom ?? 0) > bottom) {
+	const [from, to] = [result?.getBoundingClientRect?.().top, place.getBoundingClientRect?.().bottom];
+	if (result !== null && from !== undefined && to !== undefined && (from < top - 1 || to > bottom + 1)) {
 		rest(result);
 		result.scrollIntoView({ block: "start" });
 	}
+}
+
+function resultShown(now: Workspace): string | undefined {
+	const { session } = now.review;
+	const covered = openOver(now).length > 0 || (now.tight && openBeside(now) !== undefined);
+	return now.tab === "review" && session?.className === now.chosen && session?.phase === "graded" && !covered ? `${String(session.ticket)}-${String(session.at)}` : undefined;
+}
+
+function keepResult(root: PageRoot): (before: Workspace) => (now: Workspace, held: PageElement | null) => void {
+	let seen: { result: string; cursor: number; top: number } | undefined;
+	const places = (): PageElement[] => [...root.querySelectorAll(".review-session :is(button, textarea, .feedback)")];
+	const see = (result: string, cursor: PageElement | null): void => {
+		const at = places().findIndex((each) => each === cursor);
+		seen = { result, cursor: at === -1 && seen?.result === result ? seen.cursor : at, top: reviewArea(root).page?.scrollTop ?? 0 };
+	};
+	return (before) => {
+		const was = resultShown(before);
+		const { top, bottom } = reviewArea(root);
+		const starts = root.querySelector(".feedback")?.getBoundingClientRect?.().top;
+		if (was !== undefined && (seen?.result === was || (inside(root.ownerDocument.activeElement, ".review-session") && starts !== undefined && starts >= top - 1 && starts < bottom))) {
+			see(was, root.ownerDocument.activeElement);
+		}
+		return (now, held) => {
+			const lands = root.ownerDocument.activeElement;
+			const is = resultShown(now);
+			if (lands === null || lands === held || !inside(lands, ".review-session")) {
+				return;
+			}
+			if (is !== undefined && seen?.result === is) {
+				const { page } = reviewArea(root);
+				const { cursor, top: left } = seen;
+				const place = places()[cursor] ?? lands;
+				if (place.matches?.(".feedback") === true) {
+					place.setAttribute("tabindex", "-1");
+				}
+				place.focus({ preventScroll: true });
+				if (page !== null) {
+					page.scrollTop = left;
+				}
+				return;
+			}
+			const next = is === undefined ? lands : root.querySelector(".review-session [data-autofocus]");
+			if (next !== null && inside(next, "[data-autofocus], [data-sign-in]")) {
+				restInReview(root, next);
+			}
+			if (is !== undefined) {
+				see(is, root.ownerDocument.activeElement);
+			}
+		};
+	};
 }
 
 function restOnTopicTitle(root: PageRoot): void {
@@ -1554,6 +1612,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let pressedByKey = false;
 	const leavePlace = keepPlaces(root);
 	const leaveAnswer = keepAnswerFields(root);
+	const leaveResult = keepResult(root);
 	const reader = followReader(root);
 	let wasReading = false;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
@@ -1597,6 +1656,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			const returnToPlace = leavePlace(before, now, message);
 			const returnToAnswer = leaveAnswer(before, now, message);
+			const returnToResult = leaveResult(before);
 			wasReading = reader.reading();
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
 			forgetReplacedWords();
@@ -1719,14 +1779,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
 			}
-			const lands = cursor();
-			if (lands !== null && lands !== held && inside(lands, ".review-session [data-autofocus], .review-session [data-sign-in]")) {
-				restInReview(root, lands);
-			}
 			returnToAnswer();
 			followQuestion(root, before, now, wasReading);
 			reader.drawn(before, now, message, wasReading);
 			followNotices(root, now);
+			returnToResult(now, held);
 			keepPickedInSight(root, before, now);
 			startAtPageTop(root, before, now, message);
 		};

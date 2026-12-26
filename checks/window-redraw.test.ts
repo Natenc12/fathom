@@ -1644,6 +1644,94 @@ test("a Review result that came while a source, Search or Ask was open is in sig
 	}
 });
 
+const longResult = async (page: WindowPage, sentences: number, [width, height]: readonly [number, number]): Promise<void> => {
+	await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+	await openQuestion(page);
+	const quote = "Base flow is the part of a river that is fed by groundwater all year. ".repeat(sentences);
+	await page.evaluate(`tutor.checkReview = (className) => new Promise((done) => { window.__grade = () => done({ shown: "result", className, question: 1, outcome: "missed", quote: ${JSON.stringify(quote)}, file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-hydrology-week-01.pdf-3", days: 1 }); })`);
+	await pressByKey(page, byText(".q-card .big-button", "Check"));
+};
+const reviewPage = q(".review-screen .scroll");
+
+test("a Review result that comes while a notice stands is in sight above it (issue 887): Return goes on only when the whole result and Next question are", { skip }, async (t: TestContext) => {
+	const [small, large] = [[600, 400], [1200, 800]] as const;
+	for (const [size, sentences] of [[small, 1], [small, 2], [small, 3], [small, 4], [small, 5], [small, 14], [large, 3], [large, 60]] as const) {
+		await t.test(`${String(sentences)} sentences at ${size.join(" x ")}`, (each) =>
+			withWindow(each, "set=small", async (page) => {
+				await longResult(page, sentences, size);
+				await page.evaluate(`${q("[aria-label='More for Medieval Trade']")}.click()`);
+				await page.waitFor(q(".popup"));
+				await page.click(byText(".popup .menu-item", "Delete"));
+				await page.waitFor(q(".toast-undo"));
+				await page.evaluate(`${answerBox}.focus({ preventScroll: true })`);
+				await page.evaluate("__grade()");
+				await page.waitFor(q(".feedback"));
+				await page.wait(400);
+				const [top, bottom, start, button] = await page.evaluate<[number, number, number, number]>(`[${reviewPage}.getBoundingClientRect().top, ${q(".toast")}.getBoundingClientRect().top, ${q(".feedback")}.getBoundingClientRect().top, ${q(".q-card .big-button")}.getBoundingClientRect().bottom]`);
+				assert.ok(start >= top && start < bottom, `the result starts at ${String(start)}, between ${String(top)} and the notice at ${String(bottom)}`);
+				const whole = button <= bottom;
+				assert.equal(await page.evaluate(cursorOn(whole ? q(".q-card .big-button") : q(".feedback"))), true, await page.evaluate("document.activeElement.outerHTML"));
+				assert.equal(whole, size === small ? sentences <= 2 : sentences < 60);
+				await enter(page);
+				assert.equal(await page.evaluate(`${q(".done")} !== null`), whole);
+			}),
+		);
+	}
+});
+
+test("a long Review result that comes beside an open source with the cursor in it takes the cursor when the source closes, not Next question below the window (issue 887)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await longResult(page, 60, [1200, 800]);
+		await pressByKey(page, byText(".q-card .quiet-button", "Show the page"));
+		await page.waitFor(cursorOn(q(".source-panel .back")));
+		await page.wait(400);
+		await page.evaluate("__grade()");
+		await page.waitFor(q(".feedback"));
+		await page.evaluate(`${q(".source-panel .back")}.focus()`);
+		await sendCommand(page, "toggle-sidebar");
+		await page.wait(400);
+		await pressByKey(page, q(".source-panel .back"));
+		await page.wait(400);
+		assert.equal(await page.evaluate(cursorOn(q(".feedback"))), true, await page.evaluate("document.activeElement.outerHTML"));
+	}),
+);
+
+test("a Review result that was seen is where it was, with the cursor where it was, after its source, Search or Ask (issue 887)", { skip }, async (t: TestContext) => {
+	const esc = (page: WindowPage): Promise<void> => page.key("Escape", "Escape", 27);
+	const onButton = q(".q-card .big-button");
+	const onSource = q(".feedback .source-card");
+	const ways: [string, string, (page: WindowPage) => Promise<void>, string, (page: WindowPage) => Promise<void>][] = [
+		["Search", onButton, (page) => sendCommand(page, "search"), q("input[name=query]"), esc],
+		["Search", q(".feedback"), (page) => sendCommand(page, "search"), q("input[name=query]"), esc],
+		["its source", onSource, enter, q(".source-panel .back"), esc],
+		["Ask", onButton, (page) => sendCommand(page, "focus-question"), questionBox, (page) => sendCommand(page, "tab-review")],
+		["Ask", q(".feedback"), (page) => sendCommand(page, "focus-question"), questionBox, (page) => sendCommand(page, "tab-review")],
+	];
+	for (const [size, places] of [[[600, 400], [420, 640]], [[1200, 800], [300]]] as const) {
+		for (const [name, cursor, leave, there, back] of ways) {
+			await t.test(`${name}, from ${cursor}, at ${size.join(" x ")}`, (each) =>
+				withWindow(each, "set=small", async (page) => {
+					await longResult(page, size[0] === 600 ? 14 : 60, size);
+					await page.evaluate("__grade()");
+					await page.waitFor(cursorOn(q(".feedback")));
+					for (const place of places) {
+						await page.evaluate(`(${cursor}.focus({ preventScroll: true }), ${reviewPage}.scrollTop = ${String(place)})`);
+						const was = await page.evaluate<number>(`${reviewPage}.scrollTop`);
+						await leave(page);
+						await page.waitFor(there);
+						await page.wait(400);
+						await back(page);
+						await page.waitFor(`${there} === null && ${q(".feedback")} !== null`);
+						await page.wait(500);
+						assert.equal(await page.evaluate(`${reviewPage}.scrollTop`), was, `left at ${String(place)}`);
+						assert.equal(await page.evaluate(cursorOn(cursor)), true, await page.evaluate("document.activeElement.outerHTML"));
+					}
+				}),
+			);
+		}
+	}
+});
+
 test("back in Review from the Map, another class or Home, what is typed goes on after the half-typed answer, not in front of it, and so does a try in a Guide me step", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openQuestion(page);
