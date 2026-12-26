@@ -1182,6 +1182,53 @@ test("message box: the words typed in a class follow it to a new name, and follo
 	assert.deepEqual(run(both, { kind: "home" }, move).workspace.drafts, both.drafts);
 });
 
+test("message box: Undo of a chat move brings back the words that went with the chat, from wherever it is pressed, and never the other class's own", () => {
+	const move: Message = { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } };
+	const back: Message = { kind: "moved", from: given.cellBiology, number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } };
+	const sent = (now: Workspace): Workspace => run(now, { kind: "move-chat", className: given.hydrology, conversation: 1, to: given.cellBiology }, move).workspace;
+	const undone = (now: Workspace): Workspace => run(now, { kind: "undo" }, back).workspace;
+	const draft = (question: string): Message => ({ kind: "draft", question });
+
+	const waiting = { ...inConversation1(), drafts: { [given.cellBiology]: "What is a cell wall?" } };
+	assert.equal(inBox(sent(waiting)), "What is a cell wall?");
+	const kept = undone(sent(waiting));
+	assert.equal(kept.chosen, given.hydrology);
+	assert.equal(inBox(kept), "");
+	assert.deepEqual(kept.drafts, waiting.drafts, "the other class keeps its own words");
+	assert.deepEqual(undone(run(sent(waiting), draft("What is a cell?")).workspace).drafts, { [given.cellBiology]: "What is a cell?" }, "also once they are changed");
+	assert.deepEqual(undone(run(sent(waiting), draft(""), draft("And in spring?")).workspace).drafts, { [given.hydrology]: "And in spring?" }, "words typed in the moved chat once those are erased");
+
+	const typed = sent(run(inConversation1(), draft("And in winter?")).workspace);
+	assert.deepEqual(undone(typed).drafts, { [given.hydrology]: "And in winter?" });
+	assert.deepEqual(undone(run(typed, { kind: "home" }).workspace).drafts, { [given.hydrology]: "And in winter?" }, "also from Home");
+	assert.deepEqual(undone(run(typed, { kind: "fresh" }).workspace).drafts, { [given.hydrology]: "And in winter?" }, "also once its chat is closed");
+	assert.deepEqual(undone(run(sent(inConversation1()), draft("And in spring?")).workspace).drafts, { [given.hydrology]: "And in spring?" }, "words typed in the chat after the move");
+	assert.deepEqual(undone(run(typed, { kind: "fresh" }, draft("What is a cell?")).workspace).drafts, { [given.cellBiology]: "What is a cell?" }, "words typed for another chat stay");
+	const further: Message = { kind: "moved", from: given.cellBiology, number: 7, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 3 } };
+	const backOnce: Message = { kind: "moved", from: "Medieval Trade", number: 3, undoing: true, view: { shown: "moved", className: given.cellBiology, conversation: 7 } };
+	const twice = run(typed, { kind: "move-chat", className: given.cellBiology, conversation: 7, to: "Medieval Trade" }, further, draft("And in spring?"), { kind: "home" }).workspace;
+	assert.deepEqual(twice.drafts, { "Medieval Trade": "And in spring?" });
+	assert.deepEqual(undone(run(twice, { kind: "undo" }, backOnce).workspace).drafts, { [given.hydrology]: "And in spring?" }, "two moves undone from Home");
+	const onward = (now: Workspace): Workspace => run(now, { kind: "move-chat", className: given.cellBiology, conversation: 7, to: "Medieval Trade" }, further).workspace;
+	const own = onward(sent(waiting));
+	assert.deepEqual(own.drafts, waiting.drafts, "a class's own words do not go on with a chat that was only moved in");
+	for (const from of [own, run(own, { kind: "home" }).workspace]) {
+		assert.deepEqual(undone(run(from, { kind: "undo" }, backOnce).workspace).drafts, waiting.drafts, "nor go back with it");
+	}
+	const between = run(onward(typed), { kind: "pick", className: given.cellBiology }, draft("What is a cell?"), { kind: "pick", className: "Medieval Trade" }).workspace;
+	assert.deepEqual(undone(run(between, { kind: "undo" }, backOnce).workspace).drafts, between.drafts, "words typed in the class between are its own");
+	const full = { ...typed, drafts: { ...typed.drafts, "Medieval Trade": "What was the Hanse?" } };
+	assert.deepEqual(undone(run(onward(full), { kind: "undo" }, backOnce).workspace).drafts, { [given.hydrology]: "And in winter?", "Medieval Trade": "What was the Hanse?" }, "words that could not go on are still the chat's");
+	const movedIn = sent(waiting);
+	const beside = { ...movedIn, talks: { ...movedIn.talks, [given.cellBiology]: { replies: [], conversation: 2, opening: undefined, failed: undefined } } };
+	const goesOn: Message = { kind: "moved", from: given.cellBiology, number: 2, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 4 } };
+	assert.deepEqual(run(beside, goesOn).workspace.drafts, { "Medieval Trade": "What is a cell wall?" }, "another chat still takes the words in the box along");
+	const another = { ...sent(waiting), drafts: { ...waiting.drafts, "Medieval Trade": "What was the Hanse?" } };
+	assert.deepEqual(undone(run(another, { kind: "pick", className: "Medieval Trade" }, draft(""), { kind: "pick", className: given.cellBiology }).workspace).drafts, waiting.drafts, "erasing words in another class changes nothing");
+	const taken = { ...typed, drafts: { ...typed.drafts, [given.hydrology]: "What is recharge?" } };
+	assert.deepEqual(undone(taken).drafts, taken.drafts, "words waiting in the class are not written over");
+});
+
 test("failed ask: a question that failed stays in its place in its chat when other questions are answered, fail or are sent, and goes once it is sent again", () => {
 	const first = run(ask(inHydrology, "What is base flow?").workspace, askFailed).workspace;
 	const second = run(ask(first, "What is recharge?").workspace, askFailed).workspace;
@@ -6847,6 +6894,12 @@ test("quit while Claude answered: an edited question that is moved with its chat
 		assert.equal(inBox(back), words === "" ? "What is base flow in winter?" : words);
 		assert.equal(back.failedAsks.length, cards, words);
 	}
+
+	const undone = run(edited, { kind: "move-chat", className: given.hydrology, conversation: 1, to: given.cellBiology }, move, { kind: "home" }, { kind: "undo" }, { kind: "moved", from: given.cellBiology, number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } }).workspace;
+	const question = unanswered(undone);
+	assert.ok(question);
+	const back = broughtBack(question, { ...loaded, drafts: undone.drafts }).workspace;
+	assert.deepEqual([inBox(back), back.failedAsks.length], ["What is base flow in winter?", 0], "also after an Undo pressed from Home");
 });
 
 test("unsent words that cannot be saved: the notice asks to send or copy them only while there are some, in any class", () => {
