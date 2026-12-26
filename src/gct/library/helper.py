@@ -28,6 +28,7 @@ from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.parse import NOTES_HEADING, split_slide
+from gct.ingest.pictures import PagePicture
 from gct.library import cli, course_map, pictures, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
@@ -64,7 +65,7 @@ Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 STOPPED = "stopped"
 STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved."
-ASKS = ("ask", "guide")
+ASKS = ("ask", "guide", "review-check")
 UNFINISHED = (
     "Something went wrong in the tutor and this request was not finished. "
     "Try again, and if it keeps happening, quit and open the app again."
@@ -417,10 +418,13 @@ class Helper:
         return model
 
     def _failed_asking(self, request: _Request, model: cli._Watched, error: str) -> _Reply:
+        return self._unless_stopped(request, _failed_answer(model, error))
+
+    def _unless_stopped(self, request: _Request, failed: _Reply) -> _Reply:
         with self._stopping:
             asked = self._asks.get(request.id)
             stopped = asked is not None and asked.stopped
-        return _stopped_asking() if stopped else _failed_answer(model, error)
+        return _stopped_asking() if stopped else failed
 
     def _clean_up(self, worker: ThreadPoolExecutor) -> None:
         if not usual.clean_up(self._clock(), self._someone_waits):
@@ -675,19 +679,20 @@ class Helper:
         given = request.fields.get("answer")
         if given is not None and not isinstance(given, str):
             raise _BadRequest("This request needs 'answer' as text, or nothing.")
-        model = self._watched()
+        model = self._model_for(request)
         now = self._clock()
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 result = session.answer(library, target.id, number, given or "", model, now)
             except Exception as exc:
-                return _failed_review(model, exc)
+                return self._unless_stopped(request, _failed_review(model, exc))
             asked = library.review_question(target.id, number)
         if isinstance(result, Unchecked):
-            return _Reply(
-                ok=False,
-                error=f"Your answer could not be checked ({result.reason}). Nothing was saved; "
+            return self._failed_asking(
+                request,
+                model,
+                f"Your answer could not be checked ({result.reason}). Nothing was saved; "
                 "try Check again.",
             )
         return _Reply(
@@ -1126,6 +1131,7 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             read = library.read_page(target.id, file, number)
+            picture = library.page_picture(read.document.id, number)
         document = read.document
         unit = cli._unit(document.filename)
         if read.page is None:
@@ -1143,6 +1149,7 @@ class Helper:
                 "page_or_slide": number,
                 "page_count": document.page_count,
                 "text": read.page.text,
+                **({} if picture is None else {"picture": _picture(picture)}),
             }
         )
 
@@ -1208,10 +1215,7 @@ class Helper:
                 "picture": None
                 if picture is None
                 else {
-                    "mime": "image/webp",
-                    "width": picture.width,
-                    "height": picture.height,
-                    "data": base64.b64encode(picture.image).decode("ascii"),
+                    **_picture(picture),
                     "marks": [[box.x0, box.y0, box.x1, box.y1] for box in marks],
                     "earlier": earlier,
                 },
@@ -1321,13 +1325,7 @@ class Helper:
                 "class": target.name,
                 "file": cited.filename,
                 "page_or_slide": page,
-                "picture": {
-                    "mime": "image/webp",
-                    "width": picture.width,
-                    "height": picture.height,
-                    "data": base64.b64encode(picture.image).decode("ascii"),
-                    "marks": [],
-                },
+                "picture": _picture(picture),
             }
         )
 
@@ -1423,6 +1421,16 @@ def _claude(found: SignInState | None) -> Message | None:
     if found.state == "ready":
         return {"state": "ready", "email": found.email, "plan": found.plan}
     return {"state": found.state}
+
+
+def _picture(picture: PagePicture) -> Message:
+    return {
+        "mime": "image/webp",
+        "width": picture.width,
+        "height": picture.height,
+        "data": base64.b64encode(picture.image).decode("ascii"),
+        "marks": [],
+    }
 
 
 def _thumbnail(image: bytes) -> Message:

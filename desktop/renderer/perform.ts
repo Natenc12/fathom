@@ -180,6 +180,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "review", message: { kind: "more", ticket: request.ticket, view } });
 			});
 			return;
+		case "stopCheck":
+			void tutor.stopCheck(request.className);
+			return;
 		case "addReview":
 			void orUnfinished(tutor.addReview(request.className, request.passageId)).then((view) => {
 				reply({ kind: "review", message: { kind: "added", passageId: request.passageId, view } });

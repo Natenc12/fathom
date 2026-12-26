@@ -395,8 +395,9 @@ function pageView(outcome: Outcome): PageView {
 		return failed(outcome);
 	}
 	const { class: className, id, file, unit, page_or_slide: pageOrSlide, page_count: pageCount, text } = result;
+	const picture = sourcePicture(result["picture"]);
 	return isText(className) && isText(id) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isWholeNumber(pageCount) && isText(text)
-		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text }
+		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text, ...(picture === null ? {} : { picture }) }
 		: failed(outcome);
 }
 
@@ -714,6 +715,9 @@ function reviewMoreView(outcome: Outcome): ReviewMoreView {
 }
 
 function reviewResultView(outcome: Outcome): ReviewResultView {
+	if (wasCancelled(outcome)) {
+		return { shown: "cancelled" };
+	}
 	const result = answered(outcome);
 	if (result === undefined) {
 		return failed(outcome);
@@ -816,6 +820,7 @@ export class LibraryCalls {
 	#lastImport: Promise<unknown> = Promise.resolve();
 	#running: number | undefined;
 	#asking: number | undefined;
+	readonly #checking = new Map<string, number>();
 
 	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary) {
 		this.#helper = helper;
@@ -1030,7 +1035,22 @@ export class LibraryCalls {
 	}
 
 	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {
-		return reviewResultView(await this.#helper.request({ op: "review-check", class: className, question, answer }));
+		let sent: number | undefined;
+		const outcome = await this.#helper.request({ op: "review-check", class: className, question, answer }, undefined, (id) => {
+			sent = id;
+			this.#checking.set(className, id);
+		});
+		if (this.#checking.get(className) === sent) {
+			this.#checking.delete(className);
+		}
+		return reviewResultView(outcome);
+	}
+
+	async stopCheck(className: string): Promise<void> {
+		const target = this.#checking.get(className);
+		if (target !== undefined) {
+			await this.#helper.request({ op: "stop-ask", target });
+		}
 	}
 
 	async addReview(className: string, passageId: string): Promise<ReviewAddView> {

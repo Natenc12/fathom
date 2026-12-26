@@ -46,6 +46,23 @@ test("a question kept while Claude answers comes back at the next start with its
 	assert.equal(await keeping(folder).unanswered(chats({})), null);
 });
 
+test("a question edited in the message box comes back at the next start with the edited words, its mode and picked files, unless its answer was saved after it was asked", async (t) => {
+	const folder = appFolder(t);
+	const words = { Hydrology: "What is base flow in winter?" };
+	const edited: KeptQuestion = { ...inChat4, mode: "example", edited: true };
+	const before = keeping(folder);
+	before.keep({ ...inChat4, mode: "example" });
+	const later = keepingIn(folder, "", () => new Date("2026-12-22T09:20:00.000Z"));
+	later.keep(edited);
+	void later.keepDrafts(words);
+	later.saveDrafts();
+	const next = keeping(folder);
+	assert.deepEqual(await next.unanswered(chats({})), edited);
+	assert.deepEqual(next.drafts(), words);
+	assert.equal(await next.unanswered(chats(repliedWith("What is base flow?", "2026-12-22T09:15:32.000Z"))), null);
+	assert.deepEqual(next.drafts(), words);
+});
+
 test("the file with the question can be read by this user only, and is gone once no question waits", (t) => {
 	const folder = appFolder(t);
 	keeping(folder).keep(inNewChat);

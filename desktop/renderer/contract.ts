@@ -53,7 +53,7 @@ export type DoneView = { shown: "done" } | Trouble;
 export type MovedView = { shown: "moved"; className: string; conversation: number } | Trouble;
 
 export type PageView =
-	| { shown: "page"; className: string; id: string; file: string; unit: Unit; pageOrSlide: number; pageCount: number; text: string }
+	| { shown: "page"; className: string; id: string; file: string; unit: Unit; pageOrSlide: number; pageCount: number; text: string; picture?: SourcePicture }
 	| Trouble;
 
 export interface ConversationSummary {
@@ -312,6 +312,7 @@ export type ReviewResultView =
 			part?: Part;
 			days: number;
 	  }
+	| Cancelled
 	| Trouble;
 
 export type ReviewAddView = { shown: "added"; className: string; added: boolean } | Trouble;
@@ -372,6 +373,7 @@ export interface KeptQuestion {
 	files: string[];
 	stopped?: true;
 	chatGone?: true;
+	edited?: true;
 }
 
 export interface TutorBridge {
@@ -426,6 +428,7 @@ export interface TutorBridge {
 	startReview: (className: string, scope: ReviewScope | null) => Promise<ReviewStartView>;
 	moreReview: (className: string, scope: ReviewScope | null) => Promise<ReviewMoreView>;
 	checkReview: (className: string, question: number, answer: string | null) => Promise<ReviewResultView>;
+	stopCheck: (className: string) => Promise<void>;
 	addReview: (className: string, passageId: string) => Promise<ReviewAddView>;
 	onHelperStopped: (listener: (message: string) => void) => void;
 	startListening: () => Promise<void>;

@@ -33,6 +33,7 @@ export const channels = {
 	startReview: "tutor:start-review",
 	moreReview: "tutor:more-review",
 	checkReview: "tutor:check-review",
+	stopCheck: "tutor:stop-check",
 	addReview: "tutor:add-review",
 	helperStopped: "tutor:helper-stopped",
 	status: "tutor:status",

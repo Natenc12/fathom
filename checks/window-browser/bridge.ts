@@ -432,6 +432,10 @@ const tutor = {
 	startReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	moreReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	checkReview: () => ready({ shown: "problem", message: "Not in this harness." }),
+	stopCheck: () => {
+		log("stopCheck");
+		return ready(undefined);
+	},
 	addReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	onHelperStopped: (listener: Listener<string>) => {
 		harness.listeners.stopped.push(listener);
