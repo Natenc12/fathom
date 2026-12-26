@@ -984,6 +984,16 @@ test("answer paragraphs: an answer the helper sends in two paragraphs shows as t
 	]);
 });
 
+test("an answer with a wide gap in it is drawn at once, with every word and source", () => {
+	const gap = " ".repeat(100_000);
+	const now = afterAnswers({ ...given.grounded, answer: `Base flow${gap}is groundwater${gap}[1].` });
+	const began = performance.now();
+	const [paragraph] = withClass(view(now), "text");
+	assert.ok(performance.now() - began < 2000);
+	assert.ok(paragraph);
+	assert.equal(readable(paragraph), `Base flow${gap}is groundwater1.`);
+});
+
 test("code and lists in an answer (goal): they are drawn as a named code block and real lists, a citation in an item, in code or on the closing ``` line is still a source button, scores[1] in code is not, and Copy gives the answer as written", () => {
 	const answer = "The loop [1]:\n\n```python\ntotal = scores[1]\nfor x in scores:\n    total += x [2]\n``` [1]\n\n2. Skip bad readings [2].\n   - broken gauge\n   - frozen gauge [1]\n3. Add the rest.";
 	const reply: SavedReply = { ...given.grounded, answer, plainBrackets: [1] };
@@ -7922,6 +7932,23 @@ test("quit while Claude answered: a question edited in the box comes back once a
 	assert.equal(askAgainButtons(typedMeanwhile).length, 1, "other words that share a word with the question are not an edit of it");
 });
 
+test("quit while Claude answered: an edited question comes back once also when a class was opened before it arrived", () => {
+	const edit = "What is base flow in winter?";
+	const kept: KeptQuestion = { ...leftByQuit, conversation: 1, files: ["watershed-notes.pdf"], edited: true };
+	for (const className of [given.hydrology, given.cellBiology]) {
+		const back = broughtBack(kept, pick({ ...loaded, drafts: { [given.hydrology]: edit } }, className).workspace).workspace;
+		assert.deepEqual(back.failedAsks, [], className);
+		assert.deepEqual(unanswered(back), kept, className);
+		const there = pick(back, given.hydrology).workspace;
+		assert.equal(inBox(there), edit);
+		assert.deepEqual(ask(there, edit).requests.map((each) => each.call === "ask" && each.files), [[notesId]]);
+		assert.equal(unanswered(run(there, { kind: "draft", question: "" }).workspace), null);
+	}
+	assert.equal(broughtBack({ ...kept, mode: "example" }, pick({ ...loaded, drafts: { [given.hydrology]: edit } }, given.hydrology).workspace).workspace.mode, "example");
+	const emptied = broughtBack(kept, pick(loaded, given.cellBiology).workspace).workspace;
+	assert.equal(emptied.failedAsks.length, 1, "without its edit the question is on its card");
+});
+
 test("quit while Claude answered: an edited question that is moved with its chat stays one with its words, and has its own card where other words are waiting", () => {
 	const edited = run(broughtBack({ ...leftByQuit, conversation: 1 }).workspace, { kind: "draft", question: "What is base flow in winter?" }).workspace;
 	const move: Message = { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } };
@@ -7934,6 +7961,12 @@ test("quit while Claude answered: an edited question that is moved with its chat
 		assert.equal(inBox(back), words === "" ? "What is base flow in winter?" : words);
 		assert.equal(back.failedAsks.length, cards, words);
 	}
+
+	const undone = run(edited, { kind: "move-chat", className: given.hydrology, conversation: 1, to: given.cellBiology }, move, { kind: "home" }, { kind: "undo" }, { kind: "moved", from: given.cellBiology, number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } }).workspace;
+	const question = unanswered(undone);
+	assert.ok(question);
+	const back = broughtBack(question, { ...loaded, drafts: undone.drafts }).workspace;
+	assert.deepEqual([inBox(back), back.failedAsks.length], ["What is base flow in winter?", 0], "also after an Undo pressed from Home");
 });
 
 test("quit while Claude answered: an edited question goes back with its words when the move of its chat is undone, from that class or from elsewhere", () => {
@@ -8961,4 +8994,70 @@ test("search: two rows that open the same chat, its guide's and its own, are pic
 		now = run(now, { kind: "move", step: 1 }).workspace;
 		assert.equal(activeRow(now), label);
 	}
+});
+
+test("a kept question goes with its chat, also when that chat is deleted from another class", () => {
+	const deleteIt: Target = { kind: "chat", className: given.hydrology, conversation: 1 };
+	const asking = ask(inConversation1(), "And in winter?").workspace;
+	const away = run(asking, { kind: "pick", className: given.cellBiology }).workspace;
+	const guided = ask(run(inConversation1(), { kind: "mode", mode: "guide" }).workspace, "Why?").workspace;
+	const starts: Record<string, Workspace> = {
+		"failed out of sight": run(away, askFailed).workspace,
+		"the helper stopped": run(away, { kind: "asked", view: { shown: "stopped", message: "Fathom stopped working." } }).workspace,
+		"back in the message box": run(broughtBack({ ...leftByQuit, conversation: 1 }).workspace, { kind: "pick", className: given.cellBiology }).workspace,
+		"back and still open": broughtBack({ ...leftByQuit, conversation: 1 }).workspace,
+		"back on its card": broughtBack({ ...leftByQuit, conversation: 1 }, { ...loaded, drafts: { [given.hydrology]: "Other words?" } }).workspace,
+		"a guide": run(guided, { kind: "pick", className: given.cellBiology }, { kind: "guided", view: { shown: "problem", message: "Busy." } }).workspace,
+	};
+	for (const [what, start] of Object.entries(starts)) {
+		assert.equal(unanswered(start)?.conversation, 1, what);
+		const removed: Workspace = run(start, { kind: "remove", target: deleteIt }).workspace;
+		const { workspace: gone } = run(removed, { kind: "expired", id: removed.ticket }, { kind: "removed", id: removed.ticket, view: { shown: "done" } });
+		assert.equal(unanswered(gone), null, what);
+		assert.deepEqual(gone.drafts, start.drafts, "the words in the message box stay with their class");
+		assert.equal(unanswered(run(removed, { kind: "closing" }).workspace), null, `${what}, and Fathom closed during Undo`);
+		assert.deepEqual(unanswered(run(removed, { kind: "undo" }).workspace), unanswered(start), `${what}, and undone`);
+	}
+});
+
+test("a chat's menu or rename box left open goes on with that chat when it lands in another class, and with its class when that is renamed", () => {
+	const chat: Target = { kind: "chat", className: given.hydrology, conversation: 1 };
+	const other: Target = { kind: "chat", className: given.hydrology, conversation: 2 };
+	const landed: Message = { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } };
+	const there: Target = { kind: "chat", className: given.cellBiology, conversation: 7 };
+	const sent = run(inHydrology, { kind: "move-chat", className: given.hydrology, conversation: 1, to: given.cellBiology }).workspace;
+	const menu = (target: Target): Message => ({ kind: "menu", target, x: 10, y: 10 });
+
+	const after = run(sent, menu(chat), landed).workspace;
+	assert.deepEqual(after.menu?.target, there);
+	const removed = run(after, { kind: "remove", target: there }).workspace;
+	assert.deepEqual(run(removed, { kind: "expired", id: removed.ticket }).requests, [{ call: "deleteConversation", className: given.cellBiology, conversation: 7, id: removed.ticket }]);
+	assert.deepEqual(run(sent, menu(other), landed).workspace.menu?.target, other);
+	assert.deepEqual(run(inHydrology, { kind: "rename-start", target: chat }, { kind: "move-chat", className: given.hydrology, conversation: 1, to: given.cellBiology }, landed).workspace.renaming?.target, there);
+
+	const renamed = run(inHydrology, menu(chat), { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.deepEqual(renamed.menu?.target, { ...chat, className: "Rivers" });
+});
+
+test("the note on what Fathom closed on goes with its chat to another class and back, unless its words had to stay behind", () => {
+	const move: Message = { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } };
+	const back: Message = { kind: "moved", from: given.cellBiology, number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } };
+	const sent: Message = { kind: "move-chat", className: given.hydrology, conversation: 1, to: given.cellBiology };
+	const shown = ({ workspace, requests }: ReturnType<typeof run>, className: string, conversation: number): Workspace => {
+		return run(workspace, { kind: "shown", className, ticket: lastTicket(requests), view: { shown: "conversation", className, conversation, replies: [given.solvedExample] } }).workspace;
+	};
+	for (const kept of [{ ...leftByQuit, conversation: 1 }, interruptedPractice]) {
+		const opened = shown(broughtBack(kept), given.hydrology, 1);
+		const words = leftWords(opened);
+		assert.match(words, /^Fathom closed before this/);
+		const there = shown(run(opened, sent, move), given.cellBiology, 7);
+		assert.equal(leftWords(there), words);
+		assert.equal(leftWords(shown(run(there, { kind: "undo" }, back), given.hydrology, 1)), words);
+	}
+	const opened = shown(broughtBack({ ...leftByQuit, conversation: 1 }), given.hydrology, 1);
+	const other = shown(run({ ...opened, drafts: { ...opened.drafts, [given.cellBiology]: "What is a cell?" } }, sent, move), given.cellBiology, 7);
+	assert.equal(other.leftByQuit, undefined);
+	const practice = shown(broughtBack(interruptedPractice), given.hydrology, 1);
+	const elsewhere = run(practice, { kind: "pick", className: given.cellBiology }, sent, move).workspace;
+	assert.equal(elsewhere.leftByQuit, undefined, "a chat that is not on screen does not leave its note in another");
 });

@@ -450,7 +450,7 @@ function linker(now: Workspace, className: string, said: Pick<SavedReply, "plain
 	let bracket = -1;
 	return (text) =>
 		sideBySide(
-			text.split(/( *\[\d+\])/).map((piece, at) => {
+			text.split(/((?<! ) *\[\d+\])/).map((piece, at) => {
 				if (at % 2 === 0) {
 					return piece;
 				}

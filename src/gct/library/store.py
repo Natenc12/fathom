@@ -27,6 +27,7 @@ from gct.ingest.chunk import chunk_units, cut_slide
 from gct.ingest.parse import ParsedUnit, is_slide_deck
 from gct.ingest.pictures import Box, PagePicture, WantedPassage
 from gct.library import schema
+from gct.library.course_map import natural_key
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal
 from gct.text_forms import comparable
@@ -658,7 +659,13 @@ def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
     )
 
 
-_FILE_ORDER = "documents.filename COLLATE NOCASE, documents.filename, documents.sha256"
+_FILE_ORDER = "documents.filename COLLATE NUMBERED, documents.filename, documents.sha256"
+
+
+def _natural_order(one: str, other: str) -> int:
+    first, second = natural_key(one), natural_key(other)
+    return (first > second) - (first < second)
+
 
 _ASKABLE = (
     "FROM passages JOIN documents ON documents.id = passages.document_id "
@@ -729,6 +736,7 @@ class Library:
             raise LibraryError(f"Could not open {self.path}; check the folder exists.") from exc
         try:
             self._enforce_foreign_keys()
+            self._connection.create_collation("NUMBERED", _natural_order)
             self._connection.execute("PRAGMA secure_delete = ON")
             self._prepare()
         except BaseException:
@@ -1898,7 +1906,8 @@ class Library:
                 f"{schema.IS_NOTES} AS notes, "
                 "row_number() OVER (PARTITION BY documents.id ORDER BY "
                 f"passages.page_or_slide, {schema.IS_NOTES}, passages.ordinal) AS place "
-                f"{_ASKABLE}{where}) WHERE {_NOT_ASKED} ORDER BY place, filename LIMIT ?",
+                f"{_ASKABLE}{where}) WHERE {_NOT_ASKED} "
+                "ORDER BY place, filename COLLATE NUMBERED, filename LIMIT ?",
                 (class_id, *values, class_id, limit),
             ).fetchall()
         return [_passage((*row, 0)) for row in rows]
@@ -1979,7 +1988,7 @@ class Library:
                         "LEFT JOIN review_questions ON review_questions.passage_id = passages.id "
                         "AND review_questions.class_id = documents.class_id "
                         "WHERE documents.class_id = ? GROUP BY documents.id "
-                        "ORDER BY documents.filename",
+                        f"ORDER BY {_FILE_ORDER}",
                         (found.id,),
                     )
                 )
