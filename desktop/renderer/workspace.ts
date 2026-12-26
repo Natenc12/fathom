@@ -282,6 +282,7 @@ export type Message =
 	| { kind: "stopAsk" }
 	| { kind: "addHere"; reply: number; question: string }
 	| { kind: "reask"; question: string; understoodAs: string | null }
+	| { kind: "reaskRefused"; reply: number }
 	| { kind: "answerInstead"; reply: number };
 
 export type Voice =
@@ -860,7 +861,8 @@ function guided(now: Workspace, view: GuideView): Step {
 		const closed: Workspace = { ...ended, guides: ended.guides.filter((each) => each !== current) };
 		const failed = { question, message: view.message, mode: "guide" as const, files, fromAnswer, followUp };
 		if (here) {
-			return saidIfAway(withFailed(fromAnswer ? closed : backInBox(closed, className, question), className, failed), className, "question");
+			const boxed = fromAnswer ? closed : backInBox(closed, className, question);
+			return saidIfAway(withFailed(boxed === closed ? closed : { ...boxed, mode: "guide" }, className, failed), className, "question");
 		}
 		return saidIfAway(withFailed(closed, className, failed, current), className, "question", false);
 	}
@@ -1154,14 +1156,41 @@ export function refusalReason(reply: SavedReply): string | undefined {
 	return reply.state === "REFUSAL" && picked > 0 ? `${picked === 1 ? "The file you picked does" : "The files you picked do"} not cover this.` : undefined;
 }
 
+function filesAsked(now: Workspace, className: string, { reply, pickedIds }: Said): ShownFile[] {
+	return filesOf(now, className).filter((file) => (pickedIds === undefined ? reply.pickedFiles?.includes(file.filename) === true : pickedIds.includes(file.id)));
+}
+
+function addedSince(now: Workspace, className: string, { askedAt }: SavedReply): ShownFile[] {
+	return filesOf(now, className).filter(({ addedAt }) => addedAt !== null && Date.parse(addedAt) > Date.parse(askedAt));
+}
+
+export function mayFindMore(now: Workspace, className: string, { reply, mode }: Said): boolean {
+	return mode === undefined || addedSince(now, className, reply).length > 0;
+}
+
+function aimedAsAsked(now: Workspace, className: string, said: Said): Workspace {
+	const aimed = aimedFiles(now, className);
+	const added = addedSince(now, className, said.reply);
+	if (aimed.length === 0 || added.length === 0 || aimed.some((file) => added.includes(file))) {
+		return now;
+	}
+	const wholeClass = (said.reply.pickedFiles ?? []).length === 0;
+	const asked = filesAsked(now, className, said).filter((file) => !added.includes(file));
+	if (!wholeClass && (asked.length !== aimed.length || !asked.every((file) => aimed.includes(file)))) {
+		return now;
+	}
+	const searched = wholeClass ? [] : [...aimed, ...added];
+	return { ...now, aimed: { ...now.aimed, [className]: searched.map((file) => file.id) } };
+}
+
 function pickedNow(now: Workspace): string[] {
 	const { className, picked = [] } = now.asking ?? { className: "" };
 	return filesOf(now, className).filter((file) => picked.includes(file.filename)).map((file) => file.id);
 }
 
-export function filesToAnswerFrom(now: Workspace, className: string, { reply, pickedIds = [] }: Said): ShownFile[] | undefined {
-	const files = filesOf(now, className).filter((file) => pickedIds.includes(file.id));
-	return files.length === 0 && (reply.pickedFiles?.length ?? 0) > 0 ? undefined : files;
+export function filesToAnswerFrom(now: Workspace, className: string, said: Said): ShownFile[] | undefined {
+	const files = filesAsked(now, className, said);
+	return files.length === 0 && (said.reply.pickedFiles?.length ?? 0) > 0 ? undefined : files;
 }
 
 function answered(now: Workspace, asked: AskView): Step {
@@ -2045,6 +2074,9 @@ function renamedFile(now: Workspace, className: string, id: string, to: string):
 	const failedAsks = now.failedAsks.map((each) => (each.className === className ? { ...each, picked: picksRenamed(each.picked) } : each));
 	const shared = duplicate || listed.some((each) => each.name !== className && each.files.some((file) => file.filename === from));
 	const cited = shared ? now : renamedCitations(now, className, from, to);
+	const talk = cited.talks[className];
+	const picked = ({ pickedFiles, ...reply }: SavedReply): SavedReply => (pickedFiles === undefined ? reply : { ...reply, pickedFiles: picksRenamed(pickedFiles) });
+	const talks = talk === undefined || duplicate ? cited.talks : { ...cited.talks, [className]: { ...talk, replies: talk.replies.map((said) => ({ ...said, reply: picked(said.reply) })) } };
 	const map = now.maps[className];
 	const renamed = (file: MapFile): MapFile => {
 		const matches = file.documentId === undefined ? !duplicate && file.filename === from : file.documentId === id;
@@ -2052,6 +2084,7 @@ function renamedFile(now: Workspace, className: string, id: string, to: string):
 	};
 	return {
 		...withoutPages(cited, className, from, id),
+		talks,
 		waiting,
 		failedAsks,
 		review,
@@ -2412,7 +2445,7 @@ function startsGuide(now: Workspace, className: string, question: string, files:
 	};
 }
 
-function guiding(now: Workspace, className: string): boolean {
+export function guiding(now: Workspace, className: string): boolean {
 	const here = guideHere(now, className);
 	return here !== undefined && here.ended === undefined;
 }
@@ -2714,6 +2747,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined) {
 				return { workspace: now };
 			}
+			if (guiding(now, chosen)) {
+				return guidedAlready({ ...now, modes: false });
+			}
 			const closed = { ...now, mode: message.mode, modes: false, adding: undefined, tab: "ask" as const };
 			return { workspace: closed };
 		}
@@ -2880,10 +2916,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			const files = filesOf(now, chosen).filter((file) => current.files?.includes(file.id) === true);
 			const closed: Workspace = { ...withoutGuide(now, chosen), aimed: { ...now.aimed, [chosen]: files.map((file) => file.id) } };
 			const answerShown = talkOf(now, chosen).replies.some(({ reply }) => (reply.understoodAs ?? reply.question) === current.question);
-			return current.fromAnswer && answerShown ? { workspace: closed } : plainAsk(closed, chosen, current.question);
+			return current.fromAnswer && answerShown ? { workspace: closed } : asks({ ...closed, mode: now.mode === "guide" ? "answer" : now.mode }, chosen, current.question, undefined);
 		}
 		case "stopGuide":
-			return chosen === undefined || guideHere(now, chosen) === undefined || guideLoading(now, chosen) ? { workspace: now } : { workspace: withoutGuide(now, chosen) };
+			return chosen === undefined || guideHere(now, chosen) === undefined || guideLoading(now, chosen) ? { workspace: now } : { workspace: { ...withoutGuide(now, chosen), modes: false } };
 		case "guided":
 			return guided(now, message.view);
 		case "ask": {
@@ -2905,6 +2941,19 @@ function stepFor(now: Workspace, message: Message): Step {
 				return guidedAlready(now);
 			}
 			return now.mode === "guide" ? apply(now, { kind: "guideStart", question: message.understoodAs ?? message.question }) : plainAsk(withoutGuide(now, chosen), chosen, message.question);
+		}
+		case "reaskRefused": {
+			const said = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply];
+			if (chosen === undefined || said === undefined || cannotAsk(now, chosen)) {
+				return { workspace: now };
+			}
+			if (guiding(now, chosen)) {
+				return guidedAlready(now);
+			}
+			const { understoodAs } = said.reply;
+			const question = understoodAs ?? said.reply.question;
+			const aimed = aimedAsAsked(now, chosen, said);
+			return said.mode === "practice" ? asks(withoutGuide(aimed, chosen), chosen, question, "practice") : apply(aimed, { kind: "reask", question, understoodAs });
 		}
 		case "answerInstead": {
 			const refused = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply];
@@ -3079,7 +3128,8 @@ function stepFor(now: Workspace, message: Message): Step {
 				return className === chosen ? update(now, { kind: "tab", tab: "ask" }) : picked(now, className);
 			}
 			const into = className === chosen ? { workspace: { ...now, tab: "ask" as const, modes: false, adding: undefined } } : picked(now, className);
-			const asked = update(into.workspace, { kind: "ask", question });
+			const modeHidden = chosen === undefined ? now.guides.some((each) => each.ended === undefined) : guiding(now, chosen);
+			const asked = update(modeHidden && !cannotAsk(into.workspace, className) ? { ...into.workspace, mode: "answer" } : into.workspace, { kind: "ask", question });
 			return { workspace: asked.workspace, requests: [...(into.requests ?? []), ...(asked.requests ?? [])] };
 		}
 		case "fromTopic": {
@@ -3090,14 +3140,14 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (message.mode === "guide") {
 				const held = guidingOn(now, chosen, placed);
 				if (held !== undefined) {
-					const onAsk: Workspace = { ...now, mode: "guide", modes: false, adding: undefined, tab: "ask" };
+					const onAsk: Workspace = { ...now, modes: false, adding: undefined, tab: "ask" };
 					return held.id === guideHere(now, chosen)?.id ? { workspace: onAsk } : apply(onAsk, toGuide(held));
 				}
 				if (cannotAsk(now, chosen)) {
 					return { workspace: now };
 				}
 				const opened: Step = guiding(now, chosen) ? fresh(now, chosen) : { workspace: now };
-				return joined(opened, apply({ ...opened.workspace, mode: "guide" }, { kind: "guideStart", question: topicQuestion(placed) }));
+				return joined(opened, apply(opened.workspace, { kind: "guideStart", question: topicQuestion(placed) }));
 			}
 			if (busy(now.review.session)) {
 				return { workspace: now };

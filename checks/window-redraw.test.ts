@@ -1508,6 +1508,41 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 	});
 });
 
+test("while a guide runs the mode menu says by keyboard why it is locked, and Stop guiding there ends the guide with the cursor in the message box and the mode free again", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		const button = q(".mode-button");
+		const menu = q(".mode-menu");
+		const enter = (): Promise<void> => press(page, "Enter", "Enter", "\r");
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 2);
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(onStep(1));
+		assert.deepEqual(await page.evaluate(`[${button}.textContent, ${button}.getAttribute("aria-label")]`), ["Guide me", "Guide me, locked while you are being guided"]);
+
+		await page.click(button);
+		await page.waitFor(menu);
+		await page.click(byText(".mode-menu .menu-item", "Answer now"));
+		assert.deepEqual(
+			await page.evaluate(`({ menu: ${menu} !== null, mode: ${button}.textContent, says: ${q(".toast-text")}.textContent, cursor: ${cursorOn(questionBox)} })`),
+			{ menu: false, mode: "Guide me", says: "You are being guided in this chat. Press Stop guiding first, or start a new chat.", cursor: true },
+			"a press on another mode only says why",
+		);
+
+		await page.evaluate(`${button}.focus()`);
+		await enter();
+		await page.waitFor(menu);
+		const cursorAt = "document.activeElement.querySelector('.name')?.textContent";
+		assert.equal(await page.evaluate(cursorAt), "Guide me", "the menu opens on the mode in use");
+		await page.key("ArrowDown", "ArrowDown", 40);
+		assert.equal(await page.evaluate(cursorAt), "Worked example", "a mode that is off can still be read by keyboard");
+		await page.key("ArrowDown", "ArrowDown", 40);
+		assert.equal(await page.evaluate<string>("document.activeElement.textContent"), "Stop guidingThe mode is locked while you are being guided");
+		await enter();
+		await page.waitFor(`${q(".guide-card")} === null`);
+		assert.deepEqual(await page.evaluate(`({ menu: ${menu} !== null, mode: ${button}.textContent, locked: ${button}.hasAttribute("aria-label"), cursor: ${cursorOn(questionBox)} })`), { menu: false, mode: "Answer now", locked: false, cursor: true });
+	}),
+);
+
 test("the mode menu and the + menu close with Esc and with a press outside them, and picking files keeps the + menu open", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
@@ -2458,6 +2493,105 @@ test("after a double click on Ask, a chat or New chat, what is typed lands in th
 	),
 );
 
+async function pressStamped(page: WindowPage, x: number, y: number, seconds: number, clickCount = 1): Promise<void> {
+	for (const type of ["mousePressed", "mouseReleased"]) {
+		await page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount, timestamp: seconds });
+	}
+}
+
+test("a double click on Send sends once and stops nothing, also when the hand is unsteady or the answer is already in, and what is typed next lands in the message box", { skip }, async (t: TestContext) => {
+	const send = q(".composer .send");
+	const calls = (page: WindowPage): Promise<{ asks: number; stops: number }> =>
+		page.evaluate("Object.fromEntries([['asks', 'ask'], ['stops', 'stopAsk']].map(([name, call]) => [name, __harness.calls.filter((each) => each.call === call).length]))");
+	const sentOnce = { asks: 1, stops: 0 };
+	for (const [askDelay, inNewChat] of [[60_000, false], [60_000, true], [0, false], [0, true]] as const) {
+		for (const secondCounts of [2, 1]) {
+			await withWindow(t, `set=small&replies=2&askDelay=${String(askDelay)}`, async (page) => {
+				const what = `${inNewChat ? "a new chat" : "an open chat"}, ${askDelay === 0 ? "answered at once" : "still answering"}, the second press counts as ${String(secondCounts)}`;
+				await (inNewChat ? openHydrology(page) : openChat(page, 2));
+				await page.click(questionBox);
+				await page.type("What is base flow?");
+				const { x, y } = await page.centreOf(send);
+				const began = Date.now() / 1000;
+				await pressStamped(page, x, y, began);
+				await page.waitFor(askDelay === 0 ? `${send} !== null && document.querySelectorAll(".replies > li").length === ${inNewChat ? "1" : "3"}` : `${q(".composer .stop-answer")} !== null`);
+				await pressStamped(page, x + 2, y + 1, began + 0.2, secondCounts);
+				await page.type("How is it measured?");
+				assert.deepEqual(await calls(page), sentOnce, what);
+				assert.equal(await page.evaluate<string>(`${questionBox}.value`), "How is it measured?", what);
+			});
+		}
+	}
+});
+
+test("Stop counts a press right after Return, right after a click on another part of Send, and on the same spot once a double click is over; pressed twice it stops once, does not send again and keeps the cursor in the message box", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=60000", async (page) => {
+		const [send, stop] = [q(".composer .send"), q(".composer .stop-answer")];
+		const stops = (): Promise<number> => page.evaluate("__harness.calls.filter((each) => each.call === 'stopAsk').length");
+		const asks = (): Promise<number> => page.evaluate("__harness.calls.filter((each) => each.call === 'ask').length");
+		const isBack = `${send} !== null && ${questionBox}.value === "What is base flow?"`;
+		await openChat(page, 2);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		const { x, y } = await page.centreOf(send);
+
+		const isAsking = `${stop} !== null`;
+		let at = Date.now() / 1000;
+		const pressAfter = async (seconds: number, left = x, clickCount = 1): Promise<void> => {
+			at += seconds;
+			await pressStamped(page, left, y, at, clickCount);
+		};
+
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(isAsking);
+		await pressAfter(0);
+		await page.waitFor(isBack);
+		assert.equal(await stops(), 1, "after Return");
+
+		await pressAfter(0.8);
+		await page.waitFor(isAsking);
+		await pressAfter(0.15, x - 11);
+		await page.waitFor(isBack);
+		assert.equal(await stops(), 2, "a press elsewhere on the button is a press of its own");
+
+		await pressAfter(0.8);
+		await page.waitFor(isAsking);
+		await pressAfter(0.8);
+		await page.waitFor(isBack);
+		await pressAfter(0.15);
+		assert.deepEqual([await stops(), await asks()], [3, 3], "a second press on Stop does not send the question again");
+		assert.equal(await page.evaluate(isBack), true);
+
+		await page.evaluate("void (tutor.stopAsk = () => Promise.resolve())");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(isAsking);
+		await pressAfter(0.8);
+		assert.equal(await page.evaluate<boolean>(`${stop}.disabled`), true, "stopping takes a while");
+		await pressAfter(0.15, x, 2);
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true, "a double click on Stop leaves the cursor in the message box");
+	}),
+);
+
+test("presses on Stop that follow each other fast stop the answer once 0.7 seconds have gone by since Send, although the browser counts them all as one run, and do not send the question again", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=60000", async (page) => {
+		const calls = (call: string): Promise<number> => page.evaluate(`__harness.calls.filter((each) => each.call === ${JSON.stringify(call)}).length`);
+		await openChat(page, 2);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		const { x, y } = await page.centreOf(q(".composer .send"));
+		const began = Date.now() / 1000;
+		const stops: number[] = [];
+		for (const [after, clickCount] of [[0, 1], [580, 1], [950, 2], [1320, 3], [1690, 4]] as const) {
+			await pressStamped(page, x, y, began + after / 1000, clickCount);
+			stops.push(await calls("stopAsk"));
+			await page.waitFor(`${q(stops.at(-1) === 0 ? ".composer .stop-answer" : ".composer .send")} !== null`);
+		}
+		assert.deepEqual(stops, [0, 0, 1, 1, 1]);
+		assert.equal(await calls("ask"), 1);
+		assert.deepEqual(await page.evaluate(`[${questionBox}.value, ${cursorOn(questionBox)}]`), ["What is base flow?", true]);
+	}),
+);
+
 test("each of several quick presses on the × of a picked file removes one file, also when the next file's × has slid under the pointer", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const picked = (): Promise<number> => page.evaluate<number>("document.querySelectorAll('.composer .aim').length");
@@ -2742,7 +2876,27 @@ const edgeChip = "window.__edgeChip";
 const pickEdgeChip = `${edgeChip} = [...document.querySelectorAll('#conversation .cite-wrap')].sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0]`;
 const conversationArea = `(() => { const s = ${q("#conversation .scroll")}; const r = s.getBoundingClientRect(); return { left: r.left, visibleRight: r.left + s.clientLeft + s.clientWidth, scrollLeft: s.scrollLeft, scrollTop: s.scrollTop, roomBelow: s.scrollHeight - s.clientHeight - s.scrollTop }; })()`;
 
-const untilChromeTakesTheNextSwipeAsItsOwn = 1_000;
+const pauseBetweenSwipes = 1_000;
+const mostUprightSwipes = 8;
+
+async function swipeSidewaysThenUpright(t: TestContext, page: WindowPage, from: { x: number; y: number }, area: { scrollTop: number; roomBelow: number }): Promise<void> {
+	const seen = "JSON.stringify(__wheels.map(({ deltaX, deltaY, target, defaultPrevented }) => ({ deltaX, deltaY, on: target.className, defaultPrevented })))";
+	await page.evaluate("window.__wheels = []; addEventListener('wheel', (event) => { __wheels.push(event); }, { capture: true, passive: true })");
+	await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...from, deltaX: 200, deltaY: 0 });
+	await page.waitFor("__wheels.some(({ deltaX }) => deltaX > 0)");
+	for (let swipe = 1; swipe <= mostUprightSwipes; swipe += 1) {
+		await page.wait(pauseBetweenSwipes);
+		const elsewhere = { x: from.x + (swipe % 2 === 1 ? 30 : -30), y: from.y };
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...elsewhere });
+		await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...elsewhere, deltaX: 0, deltaY: area.roomBelow > 0 ? 200 : -200 });
+		if (await page.waitUntil(`${q("#conversation .scroll")}.scrollTop !== ${String(area.scrollTop)}`, 2_000)) {
+			assert.equal(await page.evaluate<boolean>("__wheels.some(({ defaultPrevented }) => defaultPrevented)"), false, `the window itself stopped a turn of the wheel: ${await page.evaluate<string>(seen)}`);
+			if (swipe > 1) t.diagnostic(`Chrome lost ${String(swipe - 1)} upright turns of the wheel before one moved the conversation`);
+			return;
+		}
+	}
+	assert.fail(`${String(mostUprightSwipes)} upright swipes left the conversation at ${String(area.scrollTop)}, with ${String(area.roomBelow)} below; the page saw ${await page.evaluate<string>(seen)}`);
+}
 
 test("hidden source previews (goal): in a narrow window and beside an open source, a sideways swipe leaves the Ask conversation in place, and a preview shown at its right edge appears whole", { skip }, async (t: TestContext) => {
 	const layouts = [
@@ -2762,12 +2916,7 @@ test("hidden source previews (goal): in a narrow window and beside an open sourc
 				assert.ok(reach > area.visibleRight, `${layout.name}: a preview in the middle under its source button would reach past the conversation's right edge (${String(reach)} past ${String(area.visibleRight)}), the case this check covers`);
 
 				const middle = { x: (area.left + area.visibleRight) / 2, y: layout.size.height / 2 };
-				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX: 200, deltaY: 0 });
-				await page.wait(untilChromeTakesTheNextSwipeAsItsOwn);
-				const elsewhere = { x: middle.x + 30, y: middle.y };
-				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...elsewhere });
-				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...elsewhere, deltaX: 0, deltaY: area.roomBelow > 0 ? 200 : -200 });
-				await page.waitFor(`${q("#conversation .scroll")}.scrollTop !== ${String(area.scrollTop)}`);
+				await swipeSidewaysThenUpright(t, page, middle, area);
 				assert.equal(await page.evaluate<number>(`${q("#conversation .scroll")}.scrollLeft`), 0, `${layout.name}: the sideways swipe left the conversation in place, and the swipe after it scrolled it up or down`);
 
 				await page.evaluate(`${edgeChip}.scrollIntoView({ block: "center" })`);

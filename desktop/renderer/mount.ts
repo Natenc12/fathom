@@ -970,6 +970,8 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "chat":
 		case "unsaved-chat":
 		case "askAgain":
+		case "reask":
+		case "reaskRefused":
 		case "answerInstead":
 		case "stopAsk":
 		case "mode":
@@ -1170,6 +1172,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 }
 
 const longestDoubleClick = 2000;
+const unsteadyDoubleClick = { ms: 700, px: 5 };
 export const gatherFor = 250;
 
 function sameButton(first: PageElement, button: PageElement | null): boolean {
@@ -1177,8 +1180,13 @@ function sameButton(first: PageElement, button: PageElement | null): boolean {
 	return first === button || (repeats !== null && repeats === button?.getAttribute("data-repeats"));
 }
 
+function sendsOrStops(button: PageElement | null): boolean {
+	return ["send", "stop-answer"].includes(button?.getAttribute("class") ?? "");
+}
+
 function pressOnce(root: PageRoot): void {
 	let first: PageElement | null = null;
+	let began = { time: 0, x: 0, y: 0 };
 	let last = 0;
 	let ignored = false;
 	root.addEventListener("keydown", (event) => {
@@ -1189,10 +1197,14 @@ function pressOnce(root: PageRoot): void {
 	root.addEventListener("mousedown", (event) => {
 		const button = (event.target as PageElement | null)?.closest?.("button") ?? null;
 		const time = event.timeStamp ?? 0;
-		const again = (event.detail ?? 0) > 1 && time - last <= longestDoubleClick;
+		const { clientX: x = 0, clientY: y = 0 } = event;
+		const unsteady = sendsOrStops(first) && time - began.time <= unsteadyDoubleClick.ms && Math.max(Math.abs(x - began.x), Math.abs(y - began.y)) <= unsteadyDoubleClick.px;
+		const over = ignored && first?.getAttribute("class") === "send" && time - began.time > unsteadyDoubleClick.ms;
+		const again = !over && (unsteady || ((event.detail ?? 0) > 1 && time - last <= longestDoubleClick));
 		last = time;
 		if (!again) {
 			first = button;
+			began = { time, x, y };
 			if (button !== null) {
 				pressedAfresh.add(button);
 			}
@@ -1203,7 +1215,7 @@ function pressOnce(root: PageRoot): void {
 		}
 	});
 	root.addEventListener("click", (event) => {
-		if (ignored && (event.detail ?? 0) > 1) {
+		if (ignored && (event.detail ?? 0) > 0) {
 			event.preventDefault();
 			event.stopPropagation?.();
 		}

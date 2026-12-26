@@ -39,9 +39,18 @@ it needs and draws what comes back.
   button asks the same question as a plain one, on the same files. It does not say
   there is none, because a request reads only the best matching pages. The library does not save
   which mode a question was asked in, so in a chat opened again such a refusal, a plain question's
-  too, says only that Fathom did not find what was asked for. The
-  button opens the Files screen's file picker and shows the import under that refusal, so the person
-  stays in their chat. Red marks that nothing was answered; the words and the button keep it calm and
+  too, says only that Fathom did not find what was asked for in the files it searched. Once a file
+  was added after the question the sentence names the files it searched too, not the class's.
+  "Add files that cover it" opens the Files screen's file picker and shows the import under that refusal, so the person
+  stays in their chat. "Ask again" stands before it, and after "Answer now", where the files searched may not be the files of
+  the class now: once a file was added after the question, and in a chat opened again, because the
+  library does not save that a chat was moved from another class. Right after a refusal it is not
+  there, since the same files would be searched. It asks the question as it was understood, at the
+  end of the chat, in the mode the message box shows. It searches what the message box
+  shows, unless that leaves out every file added since. Then a question that searched the whole class
+  searches the whole class again, and the picked files are taken off; one limited to picked files
+  takes the added files along, if the box still has the ones the refusal names that are left in the
+  class. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
   "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
@@ -109,7 +118,11 @@ it needs and draws what comes back.
   Search lists every guide put aside, so the way back is there with the sidebar hidden too. A guide
   that ended because the files do not cover it goes when its chat is left. Each chat has at most one
   guide. While it is under way, Ask again, Answer now under a refusal and Guide me through this
-  in that chat only say to stop it first. A question from search, Ask about it on the Map and Guide me on another topic open a new
+  in that chat only say to stop it first. In that chat the mode in the message box shows Guide me and is locked, because what is typed
+  is a try at the step. Its menu says so and has Stop guiding. After the guide the mode is the one
+  chosen before it, or since then in another chat, except that Explain it to me turns Guide me into
+  Answer now. The locked button hides that mode, so it is not used: Explain it to me, and a question
+  from search or the Map, get a plain answer. A question from search, Ask about it on the Map and Guide me on another topic open a new
   chat instead, and Guide me on the same topic goes back to its guide. Explain it to me
   searches the files the guide was on, less any deleted since. A guide follows a moved chat
   and a renamed class. It goes with a deleted one, once Undo can no longer bring it back.
@@ -435,6 +448,10 @@ it needs and draws what comes back.
   at each step. The browser says which presses belong together, by time and place, so quick clicks on
   two buttons both count. A press more than two seconds after the last one the page saw always counts
   as a first one, because a click that only brings the window to the front does not reach the page.
+  On Send and Stop, which take each other's place, a press within 0.7 seconds of the first and 5 px of
+  it also counts as the second one, even when the browser says it is a new click. So a double click on
+  Send sends once and stops nothing, and the cursor stays in the message box. A press on Stop after
+  that, or after Return, stops the answer, also when it belongs to a fast run of presses.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
   files of every class, each file with its class beside it; the class's name also narrows files. A
