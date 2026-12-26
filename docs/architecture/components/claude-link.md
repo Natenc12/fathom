@@ -47,6 +47,13 @@ Claude answers for the eval.
   page or a question cannot pull a file off the Mac into the request. It also stops lines Claude Code
   adds for some words, such as "ultrathink". The option is left out of the request that recorded
   replies are matched on, because every recorded prompt is sent the same either way.
+- **A question leaves nothing behind outside the library.** By itself, the Claude program saves each
+  conversation in its own history in the home folder and sends the question a second time to name that
+  conversation. The link turns both off for every call: `--no-session-persistence` stops the saved
+  copy, and `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` stops the request for a name. Both are added after
+  the request that recorded replies are matched on, because the answering request is the same either
+  way. A test runs the real program against a pretend server on the same machine, so an update that
+  brings either back fails there.
 - **Time limit and failure kinds.** A request has a two-minute limit. Rate limits, server errors and
   overload are transient and retried by the Grounder; a sign-in failure is an error at once, never a
   refusal, and the helper marks it with its own kind so the window can offer to sign in. The Claude
