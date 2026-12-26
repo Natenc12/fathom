@@ -5,7 +5,7 @@ import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, Gu
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, cannotAsk, copyText, draftOf, filesOf, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf } from "./workspace.ts";
+import { aimedFiles, cannotAsk, copyText, draftOf, filesOf, guideHere, noFiles, opening, paletteResults, paletteSelected, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -571,7 +571,8 @@ test("menu commands (brief): each command the Mac menu sends does its page actio
 	const command = (now: Workspace, name: string): Workspace => run(now, { kind: "command", command: name }).workspace;
 	assert.equal(command(inHydrology, "tab-files").tab, "files");
 	assert.equal(command(command(inHydrology, "tab-files"), "tab-ask").tab, "ask");
-	assert.deepEqual(command(inHydrology, "search").palette, { query: "", selected: 0 });
+	const searchOpen = command(inHydrology, "search");
+	assert.deepEqual([searchOpen.palette?.query, paletteSelected(searchOpen)], ["", 0]);
 	assert.equal(command(inHydrology, "home").chosen, undefined);
 	assert.equal(view(command(inHydrology, "toggle-sidebar")).attrs["data-sidebar"], "closed");
 	assert.equal(command(inHydrology, "new-class").making, true);
@@ -587,9 +588,10 @@ test("menu commands: Search chosen again while it is open keeps the list and the
 	const search = { kind: "command", command: "search" } satisfies Message;
 	const typed = run(inHydrology, search, { kind: "typed", query: "class" }, { kind: "move", step: 1 }).workspace;
 	const again = run(typed, search).workspace;
-	assert.deepEqual(again.palette, { query: "class", selected: 1 });
+	assert.deepEqual([again.palette?.query, paletteSelected(again)], ["class", 1]);
 	assert.deepEqual(paletteResults(again), paletteResults(typed));
-	assert.deepEqual(run(again, { kind: "search", open: false }, search).workspace.palette, { query: "", selected: 0 });
+	const reopened = run(again, { kind: "search", open: false }, search).workspace;
+	assert.deepEqual([reopened.palette?.query, paletteSelected(reopened)], ["", 0]);
 });
 
 test("menu commands: every command closes an open row menu, and one with nothing to do leaves the window as it was", () => {
@@ -641,7 +643,7 @@ test("search (review): drawing, moving and choosing share one list of twelve, so
 	const open = run(listedHydrology, { kind: "search", open: true }).workspace;
 	assert.equal(paletteResults(open).length, 12);
 	const up = run(open, { kind: "move", step: -1 }).workspace;
-	assert.equal(up.palette?.selected, 11);
+	assert.equal(paletteSelected(up), 11);
 	const rows = withClass(view(up), "palette").flatMap((each) => nodes(each, (item) => item.attrs["role"] === "option"));
 	assert.equal(rows.length, 12);
 	assert.equal(rows[11]?.attrs["aria-selected"], "true");
@@ -8440,4 +8442,63 @@ test("search: words that end in the Arabic question mark are a question too: ask
 	const waiting = searching(ask(inHydrology, "What is base flow?").workspace, `${name}\u061f`);
 	assert.equal(texts(only(withClass(view(waiting), "none"))), "You can ask this once the current answer is in.");
 	assert.equal(run(waiting, { kind: "choose" }).workspace, waiting);
+});
+
+const activeRow = (now: Workspace): string | undefined => {
+	const palette = only(withClass(view(now), "palette"));
+	const active = only(nodes(palette, (each) => each.attrs["name"] === "query")).attrs["aria-activedescendant"];
+	const chosen = nodes(palette, (each) => each.attrs["aria-selected"] === "true");
+	assert.deepEqual(chosen.map((each) => each.attrs["id"]), active === undefined ? [] : [active], "the screen reader's row is the one that looks selected");
+	return chosen[0] === undefined ? undefined : texts(only(withClass(chosen[0], "label")));
+};
+
+test("search: a row picked with the arrows stays picked when an answer arrives and the Ask rows come in above it, and Enter opens it and asks nothing", () => {
+	const waiting = searching(run(ask(inHydrology, "What is base flow?").workspace, { kind: "home" }).workspace, "pdf?");
+	const onFile = run(waiting, { kind: "move", step: 1 }).workspace;
+	const file = activeRow(onFile);
+	assert.match(file ?? "", /\.pdf$/);
+	const arrived = run(onFile, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	assert.equal(paletteResults(arrived)[0]?.message.kind, "askIn");
+	assert.equal(activeRow(arrived), file);
+	const entered = run(arrived, { kind: "choose" });
+	assert.equal(entered.requests.some((each) => each.call === "ask"), false);
+	assert.deepEqual([entered.workspace.tab, entered.workspace.viewing?.file], ["files", file]);
+});
+
+test("search: a row picked with the arrows stays picked when a class's chats load above or below it, and the arrows go on from there", () => {
+	const typed = run(searching(inHydrology, "flow"), { kind: "move", step: 1 }).workspace;
+	const picked = activeRow(typed);
+	assert.ok(picked !== undefined);
+	const loadedChats = listed(typed, given.hydrology, 1, given.hydrologyConversations);
+	const labels = paletteResults(loadedChats).map((each) => each.label);
+	assert.ok(labels.length > paletteResults(typed).length);
+	assert.equal(activeRow(loadedChats), picked);
+	assert.equal(activeRow(run(loadedChats, { kind: "move", step: -1 }).workspace), labels.at(labels.indexOf(picked) - 1));
+});
+
+test("search: when the picked row is gone nothing is selected and Enter waits, until an arrow picks another", () => {
+	const typed = run(searching(loaded, "pdf"), { kind: "move", step: 1 }).workspace;
+	const picked = activeRow(typed);
+	assert.ok(picked !== undefined);
+	const listedNow = given.library.shown === "classes" ? given.library.classes : [];
+	const without = run(typed, { kind: "classes", view: { shown: "classes", classes: listedNow.map((each) => ({ ...each, files: each.files.filter((file) => file.filename !== picked) })) } }).workspace;
+	assert.ok(paletteResults(without).length > 0);
+	assert.equal(activeRow(without), undefined);
+	assert.equal(run(without, { kind: "choose" }).workspace, without);
+	assert.equal(activeRow(run(without, { kind: "move", step: 1 }).workspace), paletteResults(without)[0]?.label);
+});
+
+test("search: two rows that open the same chat, its guide's and its own, are picked one after the other", () => {
+	const question = given.hydrologyConversations.shown === "conversations" ? (given.hydrologyConversations.conversations[0]?.firstQuestion ?? "") : "";
+	const inChat = run(inConversation1(), { kind: "mode", mode: "guide" }).workspace;
+	const guided = run(twoSteps(ask(inChat, question).workspace), { kind: "home" }).workspace;
+	const typed = searching(guided, question.replace("?", ""));
+	const labels = paletteResults(typed).map((each) => each.label);
+	const both = paletteResults(typed).filter((each) => each.message.kind === "chat" && each.message.conversation === 1);
+	assert.equal(both.length, 2);
+	let now = typed;
+	for (const label of labels.slice(1)) {
+		now = run(now, { kind: "move", step: 1 }).workspace;
+		assert.equal(activeRow(now), label);
+	}
 });

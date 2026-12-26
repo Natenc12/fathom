@@ -480,7 +480,10 @@ it needs and draws what comes back.
   with files, so with more than one Enter waits until a class is picked, and a line above the rows says
   so. However many classes there are, the best three other matches keep a place under them. The one row
   above it is a chat of the open class (of any class, from Home) that has that very question. While
-  they cannot be asked, no other row is selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
+  they cannot be asked, no other row is selected, so Enter opens nothing until an arrow key picks a row,
+  and a line above the rows says why. A row picked with the arrows stays picked when others come in above
+  it, and if it goes, nothing is selected and Enter waits. A press of the mouse on a row that moves away
+  before it is let go opens nothing.
   Search stays open with the typed words. Among equal matches the open
   class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
   `desktop/renderer/workspace.ts`)

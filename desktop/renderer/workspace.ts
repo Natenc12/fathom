@@ -399,7 +399,7 @@ export interface Mapping {
 
 export interface Palette {
 	query: string;
-	selected: number | undefined;
+	picked: string | undefined;
 }
 
 export interface Copied {
@@ -1736,10 +1736,19 @@ export function whyNotAsked(now: Workspace): string | undefined {
 	return talkOf(now, now.chosen).opening === undefined ? "This chat did not open. Start a new chat to ask this." : "You can ask this once the chat is open.";
 }
 
+export function rowKey({ label, message }: Pick): string {
+	return JSON.stringify([label, message]);
+}
+
 export function paletteSelected(now: Workspace): number {
-	const [first] = paletteResults(now);
-	if (now.palette?.selected !== undefined || first === undefined) {
-		return now.palette?.selected ?? 0;
+	const results = paletteResults(now);
+	const picked = now.palette?.picked;
+	if (picked !== undefined) {
+		return results.findIndex((each) => rowKey(each) === picked);
+	}
+	const [first] = results;
+	if (first === undefined) {
+		return 0;
 	}
 	const question = now.palette?.query.trim() ?? "";
 	if (asksSeveral(now)) {
@@ -3220,19 +3229,20 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "search":
 			if (message.open) {
-				return listMissing({ ...now, palette: now.palette ?? { query: "", selected: 0 }, menu: undefined, modes: false, adding: undefined, making: false });
+				return listMissing({ ...now, palette: now.palette ?? { query: "", picked: undefined }, menu: undefined, modes: false, adding: undefined, making: false });
 			}
 			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: undefined } };
 		case "typed":
-			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, selected: undefined } } };
+			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, picked: undefined } } };
 		case "move": {
 			if (now.palette === undefined) {
 				return { workspace: now };
 			}
-			const count = paletteResults(now).length;
+			const results = paletteResults(now);
+			const count = results.length;
 			const from = paletteSelected(now);
-			const selected = count === 0 ? 0 : from === -1 ? (message.step > 0 ? 0 : count - 1) : (from + message.step + count) % count;
-			return { workspace: { ...now, palette: { ...now.palette, selected } } };
+			const row = results[from === -1 ? (message.step > 0 ? 0 : count - 1) : (from + message.step + count) % count];
+			return { workspace: { ...now, palette: { ...now.palette, picked: row && rowKey(row) } } };
 		}
 		case "choose": {
 			if (now.palette === undefined) {
