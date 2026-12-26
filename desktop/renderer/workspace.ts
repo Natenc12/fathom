@@ -402,7 +402,7 @@ export interface Mapping {
 
 export interface Palette {
 	query: string;
-	selected: number | undefined;
+	picked: string | undefined;
 }
 
 export interface Copied {
@@ -663,7 +663,7 @@ export function copyText(reply: SavedReply): string {
 	const sources = reply.citations.map((citation) => `[${String(citation.number)}] ${citation.file}, ${where(citation)}`);
 	return [
 		exampleText(reply),
-		reply.gaps.length > 0 ? `Not covered by your files:\n${reply.gaps.map((gap) => `- ${gap}`).join("\n")}` : "",
+		reply.gaps.length > 0 ? `${notCovered(reply)}:\n${reply.gaps.map((gap) => `- ${gap}`).join("\n")}` : "",
 		sources.length > 0 ? `Sources:\n${sources.join("\n")}` : "",
 	]
 		.filter((part) => part !== "")
@@ -1192,6 +1192,10 @@ export function pickedFilesWords(picked: number): string {
 	return picked === 1 ? "the file you picked" : "the files you picked";
 }
 
+export function notCovered({ pickedFiles = [] }: SavedReply): string {
+	return `Not covered by ${pickedFiles.length === 0 ? "your files" : pickedFilesWords(pickedFiles.length)}`;
+}
+
 export function refusalReason(reply: SavedReply): string | undefined {
 	const picked = reply.pickedFiles?.length ?? 0;
 	return reply.state === "REFUSAL" && picked > 0 ? `${picked === 1 ? "The file you picked does" : "The files you picked do"} not cover this.` : undefined;
@@ -1712,13 +1716,17 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 
 const shownResults = 12;
 const shownAsks = 4;
+const matchesUnderAsks = 3;
+
+function isQuestion(words: string): boolean {
+	return /[?\u061f]$/.test(words);
+}
 
 function askRows(now: Workspace, query: string): Pick[] {
 	const question = query.trim();
 	const classes = question === "" ? (now.chosen === undefined ? [] : [now.chosen]) : now.chosen === undefined ? classNamed(now) : [now.chosen];
 	return classes
 		.filter((name) => !cannotAsk(now, name))
-		.slice(0, shownAsks)
 		.map((name): Pick => ({
 			label: question === "" ? `Ask ${apart(name)}` : `Ask ${apart(name)}${guiding(now, name) ? " in a new chat" : ""}: \u201c${apart(question)}\u201d`,
 			hint: "Question",
@@ -1739,21 +1747,33 @@ export function paletteResults(now: Workspace): Pick[] {
 		return [];
 	}
 	const query = now.palette.query.trim();
-	const asks = askRows(now, query);
 	const ranked = rank(paletteItems(now, query !== ""), query);
-	const room = shownResults - asks.length;
-	if (query.endsWith("?")) {
+	const all = askRows(now, query);
+	const asks = isQuestion(query) || ranked.length === 0 ? all : all.slice(0, shownAsks);
+	if (isQuestion(query)) {
 		const same = ranked.filter((each) => isAsked(now, each, query)).slice(0, 1);
-		return [...same, ...asks, ...ranked.filter((each) => !same.includes(each)).slice(0, room - same.length)];
+		const others = ranked.filter((each) => !same.includes(each));
+		return [...same, ...asks, ...others.slice(0, Math.max(matchesUnderAsks, shownResults - asks.length - same.length))];
 	}
-	const found = ranked.slice(0, room);
+	const found = ranked.slice(0, Math.max(0, shownResults - asks.length));
 	return query === "" ? [...asks, ...found] : [...found, ...asks];
 }
 
+function classesWithFiles(now: Workspace): string[] {
+	return classNamed(now).filter((name) => !noFiles(now, name));
+}
+
+function asksSeveral(now: Workspace): boolean {
+	return now.chosen === undefined && paletteResults(now)[0]?.message.kind === "askIn" && classesWithFiles(now).length > 1;
+}
+
 export function whyNotAsked(now: Workspace): string | undefined {
+	if (asksSeveral(now)) {
+		return "Choose which class to ask.";
+	}
 	const question = now.palette?.query.trim() ?? "";
 	const [first] = paletteResults(now);
-	if (!question.endsWith("?") || now.classes?.shown !== "classes" || first?.message.kind === "askIn" || (first !== undefined && isAsked(now, first, question))) {
+	if (!isQuestion(question) || now.classes?.shown !== "classes" || first?.message.kind === "askIn" || (first !== undefined && isAsked(now, first, question))) {
 		return undefined;
 	}
 	if (now.chosen !== undefined && noFiles(now, now.chosen)) {
@@ -1762,21 +1782,34 @@ export function whyNotAsked(now: Workspace): string | undefined {
 	if (now.asking !== undefined) {
 		return "You can ask this once the current answer is in.";
 	}
-	if (now.chosen === undefined ? now.changing.length > 0 : changing(now, now.chosen)) {
+	if (now.chosen === undefined ? now.changing.length > 0 && classesWithFiles(now).length > 0 : changing(now, now.chosen)) {
 		return "You can ask this once the change to this class is saved.";
 	}
 	if (now.chosen === undefined) {
-		return "Add files to a class first, then ask about them.";
+		return classesWithFiles(now).length > 0 ? "Open the class first, then ask there." : "Add files to a class first, then ask about them.";
 	}
 	return talkOf(now, now.chosen).opening === undefined ? "This chat did not open. Start a new chat to ask this." : "You can ask this once the chat is open.";
 }
 
+export function rowKey({ label, message }: Pick): string {
+	return JSON.stringify([label, message]);
+}
+
 export function paletteSelected(now: Workspace): number {
-	const [first] = paletteResults(now);
-	if (now.palette?.selected !== undefined || first === undefined) {
-		return now.palette?.selected ?? 0;
+	const results = paletteResults(now);
+	const picked = now.palette?.picked;
+	if (picked !== undefined) {
+		return results.findIndex((each) => rowKey(each) === picked);
 	}
-	return first.message.kind === "askIn" || isAsked(now, first, now.palette?.query.trim() ?? "") ? 0 : -1;
+	const [first] = results;
+	if (first === undefined) {
+		return 0;
+	}
+	const question = now.palette?.query.trim() ?? "";
+	if (asksSeveral(now)) {
+		return -1;
+	}
+	return !isQuestion(question) || first.message.kind === "askIn" || isAsked(now, first, question) ? 0 : -1;
 }
 
 const undoWindow = 7000;
@@ -3280,19 +3313,20 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "search":
 			if (message.open) {
-				return listMissing({ ...now, palette: now.palette ?? { query: "", selected: 0 }, menu: undefined, modes: false, adding: undefined, making: false });
+				return listMissing({ ...now, palette: now.palette ?? { query: "", picked: undefined }, menu: undefined, modes: false, adding: undefined, making: false });
 			}
 			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: undefined } };
 		case "typed":
-			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, selected: message.query.trim().endsWith("?") ? undefined : 0 } } };
+			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, picked: undefined } } };
 		case "move": {
 			if (now.palette === undefined) {
 				return { workspace: now };
 			}
-			const count = paletteResults(now).length;
+			const results = paletteResults(now);
+			const count = results.length;
 			const from = paletteSelected(now);
-			const selected = count === 0 ? 0 : from === -1 ? (message.step > 0 ? 0 : count - 1) : (from + message.step + count) % count;
-			return { workspace: { ...now, palette: { ...now.palette, selected } } };
+			const row = results[from === -1 ? (message.step > 0 ? 0 : count - 1) : (from + message.step + count) % count];
+			return { workspace: { ...now, palette: { ...now.palette, picked: row && rowKey(row) } } };
 		}
 		case "choose": {
 			if (now.palette === undefined) {

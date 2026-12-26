@@ -2138,6 +2138,28 @@ test("Cmd-Z takes back only what was typed in the box since Fathom last changed 
 	});
 });
 
+test("Cmd-Z still takes back what was typed in the message box after the open class was renamed", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(`tutor.renameClass = async (from, to) => {
+			const list = tutor.listClasses;
+			tutor.listClasses = async () => { const view = await list(); return { ...view, classes: view.classes.map((each) => (each.name === from ? { ...each, name: to } : each)) }; };
+			return { shown: "renamed", name: to };
+		}`);
+		await openHydrology(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("How do rivers");
+		await chooseByKey(page, q("[aria-label='More for Hydrology']"), "Rename");
+		await page.waitFor(cursorOn(q('[name=rename]')));
+		await page.evaluate(`${q('[name=rename]')}.select()`);
+		await page.type("Rivers");
+		await enter(page);
+		await page.waitFor(`${byText(".class-toggle", "Rivers")} && ${q('[name=rename]')} === null`);
+		await page.evaluate(`${questionBox}.focus()`);
+		assert.equal(await page.evaluate(typedIn(questionBox)), "How do rivers");
+		await commandZ(page);
+		assert.equal(await page.evaluate(typedIn(questionBox)), "");
+	}));
+
 test("Cmd-Z in a guide's half-typed try takes back its last words, then the delete, and leaves the try when its chat was left and opened again", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2", async (page) => {
 		const answer = q(".guide-free [name=answer]");
@@ -3609,3 +3631,42 @@ test("Check pressed with the source page open, and Next while a question is stil
 		}
 	}),
 );
+
+test("in Search a file picked with the arrows, or held under the mouse, is never swapped for a class to ask when an answer arrives and rows come in above it", { skip }, async (t: TestContext) => {
+	const picked = `${q("#palette-results [aria-selected=true] .label")}?.textContent`;
+	const asks = byText("#palette-results li", "Ask Hydrology: ");
+	const file = byText("#palette-results li", "hydrology-week-01.pdf");
+	const waitingInSearch = async (page: WindowPage): Promise<void> => {
+		await openHydrology(page);
+		await holdReplies(page);
+		await page.evaluate("void (window.__asked = [], tutor.ask = ((ask) => (...given) => { window.__asked.push(given[1]); return ask(...given); })(tutor.ask))");
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor("window.__release !== undefined");
+		await page.click(byText(".nav-row", "Home"));
+		await openSearch(page);
+		await page.type("week 01 pdf?");
+		await page.waitFor(file);
+	};
+	await withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await waitingInSearch(page);
+		await page.key("ArrowDown", "ArrowDown", 40);
+		const before = await page.evaluate<string>(picked);
+		assert.match(before, /pdf$/);
+		await releaseReply(page);
+		await page.waitFor(asks);
+		assert.equal(await page.evaluate(picked), before);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".source-head .page-box"));
+		assert.deepEqual(await page.evaluate("window.__asked"), ["What is base flow?"]);
+	});
+	await withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await waitingInSearch(page);
+		await pressWhileUpdating(page, file, async () => {
+			await releaseReply(page);
+			await page.waitFor(asks);
+		});
+		assert.deepEqual(await page.evaluate("window.__asked"), ["What is base flow?"]);
+	});
+});

@@ -315,7 +315,8 @@ it needs and draws what comes back.
 - **Cmd-Z takes back what came last.** Cmd-Z and Edit > Undo press the newest Undo on screen, also
   behind Search, and the tooltip of that button names the key. If words were typed since then in the
   field the cursor is in, those go first, as in any app; words typed before it go after it. With no Undo
-  on screen it only undoes typing in that field. Words that Fathom put in a box or took out of it stay so, as when
+  on screen it only undoes typing: once words were typed in that field it takes back the newest typing on the
+  page, which can be in another field, and it goes back at most about 300 edits. Words that Fathom put in a box or took out of it stay so, as when
   another class shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
   still where the delete left it, it goes to what came back. While a panel of the system has the
   keyboard, such as the file chooser, Cmd-Z goes to that panel.
@@ -508,10 +509,15 @@ it needs and draws what comes back.
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
   files of every class, each file with its class beside it; the class's name also narrows files. A
   word matches at the start of a word or inside one, and letters scattered through a name do not
-  count: only the first letters of its words do, last of all. Typed words that end in "?" are a
-  question, so asking them is the row Enter takes. The one row above it is a chat of the open class
-  (of any class, from Home) that has that very question. While they cannot be asked, no other row is
-  selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
+  count: only the first letters of its words do, last of all. Typed words that end in "?" or the
+  Arabic "؟" are a question, so asking them is the row Enter takes. From Home they can go to any class
+  with files, so with more than one Enter waits until a class is picked, and a line above the rows says
+  so. However many classes there are, the best three other matches keep a place under them. The one row
+  above it is a chat of the open class (of any class, from Home) that has that very question. While
+  they cannot be asked, no other row is selected, so Enter opens nothing until an arrow key picks a row,
+  and a line above the rows says why. A row picked with the arrows stays picked when others come in above
+  it, and if it goes, nothing is selected and Enter waits. A press of the mouse on a row that moves away
+  before it is let go opens nothing.
   Search stays open with the typed words. Among equal matches the open
   class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
   `desktop/renderer/workspace.ts`)
