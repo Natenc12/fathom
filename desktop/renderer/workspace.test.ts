@@ -9106,6 +9106,32 @@ test("next start: a guide keeps the notice of its step and that a try was made, 
 	assert.equal(new Set(second.guides.map((each) => each.id)).size, 2);
 });
 
+test("next start: a question that was not answered, and a guide's try put under it in the box by Stop guiding, come back once, in the box and not on a card too", () => {
+	const guiding = newChatFrom(twoSteps(started().workspace));
+	const asking = run(guiding, { kind: "mode", mode: "answer" }, { kind: "ask", question: "What is runoff?" }).workspace;
+	const helperStopped = run(asking, { kind: "asked", view: { shown: "stopped", message: "Fathom stopped working." } }).workspace;
+	const quit = broughtBack(unanswered(asking) ?? leftByQuit, startedAgain(asking).workspace).workspace;
+	for (const now of [helperStopped, quit]) {
+		assert.equal(draftOf(now, given.hydrology), "What is runoff?");
+		const ended = run(now, clicked(guidedRow(now)), { kind: "draft", question: "It seeps" }, { kind: "stopGuide" }).workspace;
+		assert.equal(inBox(ended), "What is runoff?\nIt seeps");
+		const question = unanswered(ended);
+		const next = startedAgain(ended).workspace;
+		const back = question === null ? pick(next, given.hydrology).workspace : broughtBack(question, next).workspace;
+		assert.equal(inBox(back), "What is runoff?\nIt seeps");
+		assert.deepEqual(askAgainButtons(back), []);
+	}
+});
+
+test("a guide's next step whose helper stopped, with a failed question not seen yet, does not keep that question once it was seen", () => {
+	const guiding = twoSteps(started().workspace);
+	const failed = run(newChatFrom(guiding), { kind: "mode", mode: "answer" }, { kind: "ask", question: "What is runoff?" }, { kind: "home" }, askFailed).workspace;
+	const trying = run(failed, clicked(guidedRow(failed)), { kind: "say", text: "Groundwater" }, { kind: "guided", view: { shown: "stopped", message: "Fathom stopped working." } }).workspace;
+	assert.equal(unanswered(trying)?.question, "What is runoff?");
+	const seen = run(trying, clicked(unsavedChat(trying, "What is runoff?"))).workspace;
+	assert.equal(unanswered(seen), null);
+});
+
 test("a guide's next step whose helper stopped leaves the question kept from last time as it was", () => {
 	const guiding = { ...twoSteps(started().workspace), waiting: leftByQuit };
 	const trying = run(guiding, clicked(choiceAt(guiding, 0))).workspace;
