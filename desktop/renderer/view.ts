@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dueIn, gradeLine, needsSignIn, halfTyped } from "./review.ts";
 import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, waitsForAnswer, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, failedWords, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, changesWait, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, waitsForAnswer, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, failedWords, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows } from "./prose.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
@@ -282,7 +282,6 @@ function makeForm(now: Workspace): Node {
 				input: (name) => ({ kind: "naming", name }),
 				keys: { Escape: { message: { kind: "making", open: false } } },
 			}),
-			unfinished(now) && h("p", { class: "quiet", role: "status" }, "The new class is made once your files are in."),
 			now.refusedName !== undefined && h("p", { class: "refused", role: "alert" }, now.refusedName),
 		),
 		{ submit: (fields) => ({ kind: "make", name: fields["name"] ?? "" }) },
@@ -290,9 +289,8 @@ function makeForm(now: Workspace): Node {
 }
 
 function comingClasses(now: Workspace): Node | false {
-	const names = [...(unfinished(now) ? now.namesSent : []), ...now.namesWaiting];
-	const until = unfinished(now) ? "Classes made once your files are in" : "Classes made once Fathom has finished what it is doing";
-	return names.length > 0 && h("ul", { class: "coming", "aria-label": until }, ...names.map((name) => h("li", {}, h("span", { class: "coming-shape", "aria-hidden": "true" }), nameLabel(name), h("small", {}, "Waiting"))));
+	const names = [...(changesWait(now) ? now.namesSent : []), ...now.namesWaiting];
+	return names.length > 0 && h("ul", { class: "coming", "aria-label": "Classes made once Fathom has finished what it is doing" }, ...names.map((name) => h("li", {}, h("span", { class: "coming-shape", "aria-hidden": "true" }), nameLabel(name), h("small", {}, "Waiting"))));
 }
 
 function stopWords(now: Workspace): string {
