@@ -272,8 +272,8 @@ test("real helper: a citation opens its page with the cited words, the marked pi
 	assert.notEqual(pageTwo, picture.src);
 	assert.deepEqual(as(await calls.openSource("Hydrology", "gone"), "missing").passageId, "gone");
 	assert.match(as(await calls.openInPreview("Hydrology", "gone", 1), "problem").message, /not in this class/);
-	const { picture: drawn, ...page } = as(await calls.readPage("Hydrology", documentId, 1), "page");
-	assert.match(drawn?.src ?? "", fromAPicture);
+	const { picture: read, ...page } = as(await calls.readPage("Hydrology", documentId, 1), "page");
+	assert.deepEqual([read?.src, read?.marks], [picture.src, []]);
 	assert.deepEqual(page, { shown: "page", className: "Hydrology", id: documentId, file: "notes.pdf", unit: "page", pageOrSlide: 1, pageCount: 4, text: baseFlow });
 	const { thumbnails } = as(await calls.thumbnails("Hydrology", "notes.pdf", [1, 2], documentId), "thumbnails");
 	assert.deepEqual(thumbnails.map((each) => [each.page, fromAPicture.test(each.src)]), [[1, true], [2, true]]);

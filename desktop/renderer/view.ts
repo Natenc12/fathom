@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapLink, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, halfTyped, remembered } from "./review.ts";
+import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, halfTyped, needsSignIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { addedFromReply, aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, cannotAsk, canUndo, chatName, chatsOf, checkedWords, chosenTopic, citedWords, classNamed, copyable, draftOf, failedHere, fileProgress, filesOf, filesToAnswerFrom, filesToAskAgain, finishedWithNothingAdded, firstAsked, guideHere, guideLoading, guidingOn, hintsFor, importCounts, importsOf, latestChat, listeningNow, madeUp, mapOf, noFiles, noSolvedProblem, notCovered, nothingSaid, nothingToGuide, noticesOf, openChat, outcomesOf, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, queuedPaths, refusalText, saysSignedOut, shownThumbnails, signingIn, sitsAt, speakerNotes, stepsShown, talkOf, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, uncheckedAnswer, uncheckedStep, unfinished, unsavedElsewhere, waitingLine, where, whyNotAsked, workedOf } from "./workspace.ts";
+import { addedFromReply, aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, cannotAsk, canUndo, chatName, chatsOf, checkedWords, chosenTopic, citedWords, classNamed, copyable, draftOf, failedHere, fileProgress, filesOf, filesToAnswerFrom, filesToAskAgain, finishedWithNothingAdded, firstAsked, guideHere, guideLoading, guidingOn, hintsFor, importCounts, importsOf, latestChat, listeningNow, madeUp, mapOf, noFiles, noSolvedProblem, notCovered, nothingSaid, nothingToGuide, noticesOf, openChat, outcomesOf, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, queuedPaths, refusalText, saysSignedOut, shownThumbnails, signedOutHere, signingIn, sitsAt, speakerNotes, stepsShown, talkOf, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, uncheckedAnswer, uncheckedStep, unfinished, unsavedElsewhere, waitingLine, where, whyNotAsked, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -389,7 +389,7 @@ function claudeBanner(now: Workspace): Node | false {
 		);
 	}
 	if (now.signIn === "failed") {
-		return h("div", { class: "banner sign-in" }, icon("warning", 16), h("p", { role: "alert" }, signInUnfinished), press("Try again", { kind: "signIn" }, { class: "primary-small" }));
+		return h("div", { class: "banner sign-in" }, icon("warning", 16), h("p", { role: "alert" }, signInUnfinished), !signedOutHere(now) && press("Try again", { kind: "signIn" }, { class: "primary-small" }));
 	}
 	if (saysSignedOut(now)) {
 		return h("div", { class: "banner sign-in" }, icon("warning", 16), h("p", { role: "alert" }, signedOutBanner), press("Sign in to Claude", { kind: "signIn" }, { class: "primary-small" }));
@@ -397,11 +397,12 @@ function claudeBanner(now: Workspace): Node | false {
 	return false;
 }
 
-function signInAction(now: Workspace, { id, className }: FailedAsk): Node {
+function signInFirst(now: Workspace, again: Node): Node {
+	const look = { class: again.attrs["class"] ?? "", "data-sign-in": "" };
 	if (signingIn(now)) {
-		return h("button", { type: "button", class: "primary-small", disabled: "" }, "Signing in\u2026");
+		return h("button", { type: "button", ...look, disabled: "" }, "Signing in\u2026");
 	}
-	return now.claude?.state === "ready" ? press("Ask again", { kind: "askAgain", id }, { class: "primary-small", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }) : press("Sign in to Claude", { kind: "signIn" }, { class: "primary-small" });
+	return now.claude?.state === "ready" ? { ...again, attrs: { ...again.attrs, ...look } } : press("Sign in to Claude", { kind: "signIn" }, look);
 }
 
 const tabs: { tab: Tab; label: string; shortcut: string; glyph: keyof typeof actGlyphs }[] = [
@@ -1148,7 +1149,7 @@ function failedCard(now: Workspace, failed: FailedAsk): Node {
 	const card = failed.stopped === true
 		? h("p", { class: "note", ...entering }, message)
 		: failed.signedOut === true
-			? h("article", { class: "answer claude-needed", ...entering }, h("p", {}, message), h("div", { class: "row" }, signInAction(now, failed)))
+			? h("article", { class: "answer claude-needed", ...entering }, h("p", {}, message), h("div", { class: "row" }, signInFirst(now, press("Ask again", { kind: "askAgain", id }, { class: "primary-small", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }))))
 			: mode === "guide"
 				? h("article", { class: "answer guide-card", "aria-label": "Guide me", ...entering }, h("p", { class: "trouble failed" }, message))
 				: h("article", { class: "answer state-error", ...entering }, ...paragraphsOf(message).map((paragraph) => h("p", { class: "text" }, paragraph)));
@@ -1464,6 +1465,12 @@ function beginButton(className: string, label: string, disabled: boolean, topic?
 	return press(label, { kind: "review", message: { kind: "begin", className, ...(topic === undefined ? {} : { topic }) } }, { class: "big-button", ...(disabled ? { disabled: "" } : {}) });
 }
 
+function againButton(now: Workspace, session: ReviewSession): Node {
+	const again = beginButton(session.className, "Try again", false, session.topic);
+	const button = needsSignIn(session) ? signInFirst(now, again) : again;
+	return { ...button, attrs: { ...button.attrs, "data-autofocus": "true" } };
+}
+
 function weekBars(info: ReviewClass): Node {
 	const most = Math.max(1, ...info.week.map((day) => day.count));
 	return h(
@@ -1707,7 +1714,7 @@ function pips(session: ReviewSession): Node {
 	);
 }
 
-function questionCard(session: ReviewSession): Node | false {
+function questionCard(now: Workspace, session: ReviewSession): Node | false {
 	const card = cardOf(session);
 	if (card === undefined) {
 		return false;
@@ -1760,7 +1767,12 @@ function questionCard(session: ReviewSession): Node | false {
 		: h(
 				"div",
 				{ class: "q-actions" },
-				h("button", { type: "submit", class: "big-button", ...(phase === "checking" ? { disabled: "" } : {}) }, phase === "checking" ? "Checking…" : "Check", phase === "checking" ? false : h("kbd", {}, "⌘↵")),
+				keyed(
+					"check",
+					needsSignIn(session)
+						? signInFirst(now, h("button", { type: "submit", class: "big-button" }, "Try again", h("kbd", {}, "⌘↵")))
+						: h("button", { type: "submit", class: "big-button", ...(phase === "checking" ? { disabled: "" } : {}) }, phase === "checking" ? "Checking…" : "Check", phase === "checking" ? false : h("kbd", {}, "⌘↵")),
+				),
 				phase === "checking" && press("Stop checking", { kind: "review", message: { kind: "stopCheck" } }, { class: "quiet-button stop-check", ...(session.stopping ? { disabled: "" } : {}) }, icon("stop", 14), session.stopping ? "Stopping…" : "Stop checking"),
 				phase === "checking" && h("span", { class: "sr-only", role: "status" }, session.stopping ? "Stopping…" : ""),
 				press("Show the page", { kind: "showPage", citation }, { class: "quiet-button", "aria-label": `Show the page, ${label}` }),
@@ -1802,7 +1814,8 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 	const buttons = h(
 		"div",
 		{ class: "q-actions center" },
-		press("Back to Ask", { kind: "tab", tab: "ask" }, { class: "big-button", "data-autofocus": "true" }),
+		needsSignIn(session) && againButton(now, session),
+		press("Back to Ask", { kind: "tab", tab: "ask" }, needsSignIn(session) ? { class: "quiet-button" } : { class: "big-button", "data-autofocus": "true" }),
 		press("Back to Review", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" }),
 	);
 	if (info !== undefined && info.due > 0) {
@@ -1827,7 +1840,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 			"div",
 			{ class: "review-session" },
 			status("trouble", session.message ?? "The questions could not be made."),
-			h("div", { class: "q-actions" }, beginButton(session.className, "Try again", false, session.topic), press("Close", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
+			h("div", { class: "q-actions" }, againButton(now, session), press("Close", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
 		);
 	}
 	if (session.phase === "done") {
@@ -1846,7 +1859,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 				h("span", { class: "r-count" }, `${String(session.at + 1)} of ${String(session.total)}`),
 				iconButton("close", escEnds ? "End review  Esc" : "End review", end, { "aria-label": "End review", "data-one-click": "true" }),
 			),
-			questionCard(session),
+			questionCard(now, session),
 		),
 		{ keys: { Escape: escEnds ? { message: end } : now.reading === undefined ? { leave: true } : { message: { kind: "back" } } } },
 	);

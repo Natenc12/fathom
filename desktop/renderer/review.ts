@@ -43,6 +43,7 @@ export interface ReviewSession {
 	stopping: boolean;
 	message: string | undefined;
 	again?: true;
+	signedOut?: true | undefined;
 	typed: string;
 	outdated: ReviewClass | undefined;
 }
@@ -128,6 +129,14 @@ export function takenUpIn(now: ReviewState, className: string): ReviewState {
 
 export function changeSessions(now: ReviewState, change: (session: ReviewSession) => ReviewSession | undefined): ReviewState {
 	return { ...now, session: now.session === undefined ? undefined : change(now.session), aside: now.aside.flatMap((each) => change(each) ?? []) };
+}
+
+export function needsSignIn(session: ReviewSession | undefined): boolean {
+	return session?.signedOut === true && session.message !== undefined;
+}
+
+export function hidesSignInBanner(session: ReviewSession | undefined): boolean {
+	return needsSignIn(session) || (session?.signedOut === true && session.phase === "checking");
 }
 
 export function cardOf(session: ReviewSession): ReviewCard | undefined {
@@ -395,7 +404,7 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 			}
 			const { view } = message;
 			if (view.shown !== "result") {
-				const asking: ReviewSession = { ...session, phase: "asking", currentFileDeleted: false, changesWhileWaiting: [], message: view.shown === "cancelled" ? undefined : view.message };
+				const asking: ReviewSession = { ...session, signedOut: undefined, phase: "asking", currentFileDeleted: false, changesWhileWaiting: [], message: view.shown === "cancelled" ? undefined : view.message };
 				const next = session.currentFileDeleted ? withRemainingCards(asking, session.cards.filter((_, at) => at !== session.at)) : asking;
 				return { review: { ...now, session: next }, requests: [] };
 			}
@@ -406,6 +415,7 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 					...now,
 					session: {
 						...checked,
+						signedOut: undefined,
 						phase: "graded",
 						results: [...session.results, view.outcome],
 						outdated: now.overviews[session.className],

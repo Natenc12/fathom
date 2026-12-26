@@ -238,7 +238,10 @@ it needs and draws what comes back.
 - **Each class keeps the words typed in its message box.** They are there after another tab, chat, class
   or Home, and after Fathom is quit, until they are sent or erased, so a question never sits in another
   class's box ready to be sent there. The mode is not kept with them. They follow a renamed class. They
-  also follow the open chat to another class when it is moved, unless words are waiting there. Deleting
+  also follow the open chat to another class when it is moved, unless words are waiting there. Undo
+  brings them back with the chat, also from another class or Home, and never takes the words that were
+  waiting there. They stay where they are if other words now wait in the class the chat came from, or if
+  they were changed and the chat then closed. Deleting
   the class drops them once Undo can no longer bring it back. Dictated words are kept as they are
   heard, in the class they were spoken in, so leaving or quitting before a dictation ends keeps what
   the box showed. How they are saved is on the [bridge](bridge.md) page.
@@ -276,7 +279,9 @@ it needs and draws what comes back.
   waiting opens its class and chat, or a new chat if that one is gone, and is put in the message box
   with its mode and picked files and a plain line saying why. Nothing is sent by itself. It comes back
   at each start until a question is answered or, in its own class, none of its words are left in the
-  box, whether they were erased or typed over. Its line leaves the page with them. A picked file that
+  box, whether they were erased or typed over. Its line leaves the page with them. If the person edits
+  the question in the box and closes Fathom before sending it, it comes back once, as edited, with its
+  mode and picked files. A picked file that
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. One question
@@ -351,6 +356,10 @@ it needs and draws what comes back.
   signed out shows that block in the chat instead of the banner, and offers Ask again once Claude
   is ready. The banner's buttons go under its words when the chat is too narrow for both, and an email
   too long for the list ends in "…" and shows whole on hover.
+  Review does the same when questions could not be made or an answer could not be checked for that
+  reason, and offers Try again. When the cursor was on a sign-in button it goes to Open the page again
+  while the sign-in runs, and then to Ask again, Try again or the message box, unless the student has
+  gone elsewhere meanwhile.
   The window checks again when it regains focus, and after a sign-in ends well. It shows
   "Signed in to Claude. Fathom is ready to answer." only once that check says ready. Nothing shows
   when Claude is not the one answering, as in a development run with the stand-in.
@@ -377,7 +386,7 @@ it needs and draws what comes back.
   chooses.
   (`desktop/renderer/mount.ts`)
 - **The cursor stays near what was just done.** When the control under it goes, it moves to the renamed
-  row, the neighbour of a deleted one, what Undo brought back, the other page arrow, the answer shown or
+  row, the neighbour of a deleted one, what Undo brought back, the answer shown or
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
