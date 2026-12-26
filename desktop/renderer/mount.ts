@@ -1275,6 +1275,7 @@ function moveByKey(root: PageRoot, dispatch: Dispatch): void {
 }
 
 const sinceFathomWrote = 0;
+const editsKept = 300;
 const signInButtons = "[data-sign-in], .banner.sign-in button, .claude-foot button";
 
 export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops, start: Workspace = opening): Dispatch {
@@ -1541,7 +1542,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			redraw(dispatch, message);
 			const field = questionField();
 			const before = draftOf(previous, previous.chosen);
-			const sameClass = now.chosen === previous.chosen;
+			const sameClass = now.chosen === previous.chosen || message.kind === "renamed-class";
 			const draft = draftOf(now, now.chosen);
 			if (field !== null && !sameClass) {
 				typedSince.delete(field);
@@ -1632,6 +1633,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				typed.splice(Math.max(typed.lastIndexOf(value, -2), 0));
 			}
 			typed.push(value);
+			typed.splice(0, typed.length - editsKept);
 		}
 	}, true);
 	root.addEventListener("pointerdown", (event) => {
