@@ -76,6 +76,7 @@ export interface Toast {
 	next?: number | undefined;
 	attended?: boolean;
 	holds?: number;
+	fromDrop?: string | undefined;
 }
 
 export type Change = { renamed: string } | { moved: number; from: string; to: string; undone?: number; words?: string | undefined };
@@ -809,10 +810,14 @@ function withFailed(now: Workspace, className: string, failed: Omit<FailedAsk, "
 	};
 }
 
-function toldIn(now: Workspace, told: string): Step {
-	const { workspace, requests = [] } = toasted(now, told);
+function saidWith(now: Workspace, words: string, marks: Partial<Toast>): Step {
+	const { workspace, requests = [] } = toasted(now, words);
 	const before = noticesOf(now);
-	return { workspace: withNotices(workspace, noticesOf(workspace).map((each) => (before.includes(each) ? each : { ...each, told }))), requests };
+	return { workspace: withNotices(workspace, noticesOf(workspace).map((each) => (before.includes(each) ? each : { ...each, ...marks }))), requests };
+}
+
+function toldIn(now: Workspace, told: string): Step {
+	return saidWith(now, told, { told });
 }
 
 function saidIfAway(now: Workspace, className: string, what: "question" | "practice problem", chatOpen = true): Step {
@@ -1956,9 +1961,13 @@ function refusedStops(now: Workspace): string[] {
 	return [now.asking, unfinished(now) ? now : undefined, ...checks].flatMap((work) => (work?.stopping === undefined ? (work?.stopRefused ?? []) : []));
 }
 
+function saidByDrops(now: Workspace): string[] {
+	return noticesOf(now).flatMap(({ fromDrop }) => fromDrop ?? []);
+}
+
 function takenBack(before: Workspace, now: Workspace): string[] {
-	const still = refusedStops(now);
-	return refusedStops(before).filter((words) => !still.includes(words));
+	const still = [...refusedStops(now), ...saidByDrops(now)];
+	return [...refusedStops(before), ...saidByDrops(before)].filter((words) => !still.includes(words));
 }
 
 function withoutOldRefusals(before: Workspace, now: Workspace): Workspace {
@@ -2477,19 +2486,28 @@ export function dropTarget(now: Workspace): string | undefined {
 	return now.chosen ?? (names.length === 1 ? names[0] : undefined);
 }
 
+function dropMessageGone(now: Workspace): Workspace {
+	const said = saidByDrops(now);
+	return said.length === 0 ? now : withNotices(now, withoutWords(noticesOf(now).map((each) => (each.fromDrop === undefined ? each : { ...each, fromDrop: undefined })), said));
+}
+
+function dropSays(now: Workspace, message: string): Step {
+	return saidWith(now, message, { fromDrop: message });
+}
+
 function dropped(now: Workspace, paths: string[]): Step {
 	const supported = paths.filter(isSupported);
 	const skipped = paths.length - supported.length;
 	const target = dropTarget(now);
-	const base: Workspace = { ...now, dropping: false };
+	const base: Workspace = { ...dropMessageGone(now), dropping: false };
 	if (target === undefined) {
-		return toasted(base, "Open a class first, then drop files on the window to add them to it.");
+		return dropSays(base, "Open a class first, then drop files on the window to add them to it.");
 	}
 	if (supported.length === 0) {
-		return toasted(base, "Only PDF and PowerPoint files can be added.");
+		return dropSays(base, "Only PDF and PowerPoint files can be added.");
 	}
 	if (unfinished(now)) {
-		return toasted(base, "Files are still being added. Stop them or wait before dropping more.");
+		return dropSays(base, "Files are still being added. Stop them or wait before dropping more.");
 	}
 	if (changing(now, target)) {
 		return waitForClass(base);
@@ -2511,7 +2529,7 @@ function dropped(now: Workspace, paths: string[]): Step {
 		expanded: { ...base.expanded, [target]: true },
 	};
 	const step: Step = { workspace: started, requests: [...(flushed.requests ?? []), { call: "importFiles", className: target, paths: supported, batch }] };
-	return skipped === 0 ? step : joined(step, toasted(step.workspace, `Skipped ${String(skipped)} ${skipped === 1 ? "file" : "files"} that ${skipped === 1 ? "is" : "are"} not PDF or PowerPoint.`));
+	return skipped === 0 ? step : joined(step, dropSays(step.workspace, `Skipped ${String(skipped)} ${skipped === 1 ? "file" : "files"} that ${skipped === 1 ? "is" : "are"} not PDF or PowerPoint.`));
 }
 
 const commandMessages: Record<Command, Message | undefined> = {
@@ -3090,7 +3108,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const { className, batch } = importing;
 			const fromRefusal = now.addedFrom?.batch === batch ? now.addedFrom : undefined;
 			const stays = fromRefusal !== undefined || now.chosen !== className || asksForFiles(now, className);
-			const flushed = commitFileDeletes(now, className);
+			const flushed = commitFileDeletes(dropMessageGone(now), className);
 			return message.paths.length === 0
 				? { workspace: { ...now, importing: undefined } }
 				: { workspace: { ...flushed.workspace, tab: stays ? now.tab : "files", addedFrom: fromRefusal === undefined ? now.addedFrom : { ...fromRefusal, files: message.paths.length } }, requests: [...(flushed.requests ?? []), { call: "importFiles", className, paths: message.paths, batch }] };
