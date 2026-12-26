@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import io
 import posixpath
+import re
 import tempfile
 import zipfile
-from collections.abc import Callable, Iterable, Iterator
+import zlib
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
 if TYPE_CHECKING:
-    from pypdf import PdfReader
+    from pypdf import PageObject, PdfReader
+    from pypdf.generic import DictionaryObject, PdfObject, StreamObject
 
 from gct.ingest.scripts import scripted
 
@@ -28,6 +31,29 @@ _PDF_STREAM_LIMITS = (
     "lzw_maximum_output_length",
     "run_length_maximum_output_length",
     "zlib_maximum_output_length",
+)
+
+_MOST_FIELD_PARENTS = 32
+_PASSWORD_FIELD = 1 << 13
+_NOT_SHOWN = 1 << 1 | 1 << 5
+MOST_BOXES_PLACED = 500
+_MOST_WORDS_PLACED = 5_000
+_AFTER_ALL = 1 << 62
+_SAME_EDGE = 20.0
+_JUST_ABOVE = 15.0
+_ABOVE = 25.0
+_TOUCHING = 12.0
+_ON_THE_ROW = 150.0
+
+_MOST_FORMS_CHECKED = 200
+_TEXT_MARK = re.compile(rb"(?<![^\s\])>])(?:BT|ET)(?![^\s\[(</%])")
+_DRAWS = re.compile(rb"(/[^\s/()<>\[\]{}%]+)\s+Do\b")
+
+_FLUSHED = b"\x00\x00\xff\xff"
+_OPERATORS = frozenset(
+    b"b B b* B* BDC BI BMC BT BX c cm CS cs d d0 d1 Do DP EI EMC ET EX f F f* G g gs h i ID j J K "
+    b"k l m M MP n q Q re RG rg ri s S SC sc SCN scn sh T* Tc Td TD Tf Tj TJ TL Tm Tr Ts Tw Tz v w "
+    b"W W* y ' \"".split()
 )
 
 _PPTX_MAX_PARTS = 10_000
@@ -57,6 +83,16 @@ class ParsedUnit:
     text: str
     file: str
     page_or_slide: int
+
+    @property
+    def unreadable(self) -> bool:
+        return not self.text
+
+
+@dataclass(frozen=True)
+class FormUnit(ParsedUnit):
+    printed: str
+    typed_lines: tuple[int, ...] = ()
 
 
 def is_slide_deck(filename: str) -> bool:
@@ -92,7 +128,7 @@ def parse_file(path: str | _Source, *, read: Read | None = None) -> list[ParsedU
 
     units = _storable(units)
 
-    if not units:
+    if all(unit.unreadable for unit in units):
         raise ParseError("empty", f"no extractable text in {path.name}")
 
     return units
@@ -101,14 +137,13 @@ def parse_file(path: str | _Source, *, read: Read | None = None) -> list[ParsedU
 def _storable(units: list[ParsedUnit]) -> list[ParsedUnit]:
     cleaned: list[ParsedUnit] = []
     for unit in units:
+        if unit.unreadable:
+            cleaned.append(unit)
+            continue
         halves = unit.text.replace("\x00", "").encode("utf-16-le", "surrogatepass")
         if halves.decode("utf-16-le", "ignore").strip():
             text = halves.decode("utf-16-le", "replace")
-            cleaned.append(
-                ParsedUnit(text=text, file=unit.file, page_or_slide=unit.page_or_slide)
-                if text != unit.text
-                else unit
-            )
+            cleaned.append(replace(unit, text=text) if text != unit.text else unit)
     return cleaned
 
 
@@ -165,6 +200,264 @@ def _page_numbers(reader: PdfReader) -> list[int]:
     return found if len(found) == given else list(range(1, given + 1))
 
 
+@dataclass(frozen=True)
+class _Typed:
+    text: str
+    left: float
+    bottom: float
+    right: float
+    top: float
+
+
+def _inherited(field, key: str):
+    for _ in range(_MOST_FIELD_PARENTS):
+        if key in field:
+            return field[key]
+        if "/Parent" not in field:
+            return None
+        field = field["/Parent"]
+    return None
+
+
+def _typed_text(field) -> str:
+    kind, value = _inherited(field, "/FT"), _inherited(field, "/V")
+    if kind == "/Ch":
+        chosen = value if isinstance(value, list) else [value]
+        pairs = [each for each in _inherited(field, "/Opt") or [] if isinstance(each, list)]
+        shown = {str(pair[0]): str(pair[1]) for pair in pairs}
+        words = [shown.get(str(each), str(each)) for each in chosen if isinstance(each, str)]
+        return " ".join(", ".join(words).split())
+    if kind == "/Tx" and isinstance(value, str) and not _flags(field, "/Ff") & _PASSWORD_FIELD:
+        return " ".join(value.split())
+    return ""
+
+
+def _flags(field, key: str) -> int:
+    return int(_inherited(field, key) or 0)
+
+
+def _typed_in(listed) -> _Typed | None:
+    try:
+        field = listed.get_object()
+        if field["/Subtype"] != "/Widget" or _flags(field, "/F") & _NOT_SHOWN:
+            return None
+        text = _typed_text(field)
+        x0, y0, x1, y1 = (float(edge) for edge in field["/Rect"])
+    except MemoryError:
+        raise
+    except Exception:
+        return None
+    return _Typed(text, min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)) if text else None
+
+
+def _typed_on(page: PageObject) -> list[_Typed]:
+    try:
+        listed = page["/Annots"] if "/Annots" in page else None
+    except MemoryError:
+        raise
+    except Exception:
+        return []
+    if not isinstance(listed, list):
+        return []
+    found = [typed for each in listed if (typed := _typed_in(each)) is not None]
+    return sorted(found, key=lambda typed: (-typed.top, typed.left))
+
+
+@dataclass(frozen=True)
+class Words:
+    at: int
+    left: float
+    right: float
+    y: float
+
+
+Edges = tuple[float, float, float, float]
+
+
+def place_after(box: Edges, boxes: Sequence[Edges], words: list[Words]) -> int:
+    left, bottom, right, top = box
+    row = [each for each in words if bottom <= each.y <= top]
+    before = max(
+        (each for each in row if each.left <= left), key=lambda each: each.left, default=None
+    )
+    after = min(
+        (each for each in row if each.left > left), key=lambda each: each.left, default=None
+    )
+    higher = [each for each in words if each.y > top]
+    above = [each for each in higher if each.left <= right and each.right >= left]
+    boxes_above = [each[3] for each in boxes if abs(each[0] - left) <= _SAME_EDGE and each[3] > top]
+    reach = min([top + _ABOVE, *boxes_above])
+    heading = [
+        each
+        for each in above
+        if abs(each.left - left) <= _SAME_EDGE and each.y <= max(top + _JUST_ABOVE, reach)
+    ]
+    if before is not None and left - before.right <= _TOUCHING:
+        return before.at
+    if heading:
+        return _end_of_line(min(heading, key=lambda each: each.y), words)
+    if before is not None and left - before.right <= _ON_THE_ROW:
+        return before.at
+    if after is not None and after.left - right <= _TOUCHING:
+        return after.at - 1
+    if above or before is None:
+        nearest = min(above or higher, key=lambda each: (each.y, each.left), default=None)
+        return _end_of_line(nearest, words) if nearest else _AFTER_ALL
+    return before.at
+
+
+def _end_of_line(start: Words, words: list[Words]) -> int:
+    last = start
+    line = [each for each in words if abs(each.y - start.y) < 2 and each.left > start.left]
+    for each in sorted(line, key=lambda each: each.left):
+        if each.left - last.right > _TOUCHING:
+            break
+        last = each
+    return last.at
+
+
+def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str, tuple[int, ...]]:
+    parts: list[str] = []
+    words: list[Words] = []
+
+    def seen(text: str, outer: list[float], inner: list[float], _font: object, size: float) -> None:
+        if text.strip():
+            x = inner[4] * outer[0] + inner[5] * outer[2] + outer[4]
+            y = inner[4] * outer[1] + inner[5] * outer[3] + outer[5]
+            letter = abs(size * inner[0] * outer[0]) / 2
+            words.append(Words(len(parts), x, x + letter * len(text.strip()), y))
+        parts.append(text)
+
+    text = page.extract_text(visitor_text=seen) or ""
+    if (
+        "".join(parts) != text
+        or page.get("/Rotate", 0) != 0
+        or len(typed) > MOST_BOXES_PLACED
+        or len(words) > _MOST_WORDS_PLACED
+    ):
+        first = text.count("\n") + 1
+        added = tuple(range(first, first + len(typed)))
+        return "\n".join([text, *(each.text for each in typed)]), text, added
+    boxes = [(each.left, each.bottom, each.right, each.top) for each in typed]
+    after: dict[int, list[str]] = {}
+    for each, box in zip(typed, boxes, strict=True):
+        place = place_after(box, boxes, words)
+        after.setdefault(min(place, len(parts) - 1), []).append(each.text)
+    lines = [("", False)]
+    for at, part in enumerate(["", *parts], start=-1):
+        lines[-1] = lines[-1][0] + part, False
+        if at in after:
+            lines += [*((each, True) for each in after[at]), ("", False)]
+    whole: list[str] = []
+    typed_lines: list[int] = []
+    for line, is_typed in lines:
+        if line.strip():
+            if is_typed:
+                typed_lines.append(len(whole))
+            whole += line.strip("\n").split("\n")
+    return "\n".join(whole), text, tuple(typed_lines)
+
+
+def _is_flate_closed(stream: StreamObject, packed: bytes) -> bool:
+    if not packed.strip():
+        return True
+    if len(packed) < 2 or packed[0] & 15 != 8 or int.from_bytes(packed[:2]) % 31:
+        if stream.get_data():
+            return True
+        raise ValueError("this is not Flate data")
+    unpacking = zlib.decompressobj(-zlib.MAX_WBITS)
+    body = packed[2:]
+    found = unpacking.decompress(body, _PDF_STREAM_MAX_BYTES + 1)
+    if body and not found and not unpacking.eof and not body.endswith(_FLUSHED):
+        raise ValueError("this Flate data is cut off before its first byte")
+    return unpacking.eof
+
+
+def _is_closed(stream: StreamObject) -> bool:
+    from pypdf.filters import ASCII85Decode, ASCIIHexDecode
+    from pypdf.generic import ArrayObject
+
+    filters = stream.get("/Filter", ArrayObject()).get_object()
+    packed = stream._data
+    for each in filters if isinstance(filters, list) else [filters]:
+        match each.get_object():
+            case "/ASCII85Decode" | "/A85":
+                packed = ASCII85Decode.decode(packed)
+            case "/ASCIIHexDecode" | "/AHx":
+                packed = ASCIIHexDecode.decode(packed)
+            case "/FlateDecode" | "/Fl":
+                return _is_flate_closed(stream, packed)
+            case _:
+                return True
+    return True
+
+
+def _breaks_off(content: bytes) -> bool:
+    from pypdf.generic import ContentStream
+
+    ended = ContentStream(None, None)
+    ended.set_data(content + b"\nendofpage")
+    *earlier, (left_over, _) = ended.operations
+    if left_over or not earlier:
+        return bool(left_over)
+    last = earlier[-1][1]
+    return last not in _OPERATORS and any(each.startswith(last) for each in _OPERATORS)
+
+
+def _is_whole(drawn: DictionaryObject, streams: list[PdfObject], seen: set[int]) -> bool:
+    from pypdf.generic import DictionaryObject, NullObject, StreamObject
+
+    parts: list[bytes] = []
+    for each in streams:
+        stream = each.get_object()
+        if isinstance(stream, NullObject):
+            continue
+        if not isinstance(stream, StreamObject):
+            return False
+        closed = _is_closed(stream)
+        parts.append(stream.get_data())
+        if not closed and _breaks_off(b"\n".join(parts)):
+            return False
+    content = b"\n".join(parts)
+    marks = _TEXT_MARK.findall(content)
+    if marks and marks[-1] == b"BT" and _breaks_off(content):
+        return False
+    resources = drawn["/Resources"] if "/Resources" in drawn else None
+    if not isinstance(resources, DictionaryObject) or "/XObject" not in resources:
+        return True
+    forms = resources["/XObject"]
+    if not isinstance(forms, DictionaryObject):
+        return True
+    for name in {each.decode("latin-1") for each in _DRAWS.findall(content)} & forms.keys():
+        form = forms[name]
+        if (
+            isinstance(form, StreamObject)
+            and form.get("/Subtype") == "/Form"
+            and id(form) not in seen
+            and len(seen) < _MOST_FORMS_CHECKED
+        ):
+            seen.add(id(form))
+            if not _is_whole(form, [form], seen):
+                return False
+    return True
+
+
+def _is_damaged(page: PageObject) -> bool:
+    from pypdf.generic import ArrayObject
+
+    try:
+        if "/Contents" not in page:
+            return False
+        contents = page.raw_get("/Contents")
+        listed = contents.get_object()
+        streams = list(listed) if isinstance(listed, ArrayObject) else [contents]
+        return not _is_whole(page, streams, set())
+    except MemoryError:
+        raise
+    except Exception:
+        return True
+
+
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     from pypdf import PdfReader, apply_configuration, get_configuration
     from pypdf.errors import DependencyError, LimitReachedError
@@ -178,6 +471,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             if reader.is_encrypted and not _opens_without_password(reader):
                 raise ParseError("protected", f"{path.name} is password-protected")
             numbers = _page_numbers(reader)
+            has_form = "/AcroForm" in reader.root_object
     except (
         ParseError,
         LimitReachedError,
@@ -191,18 +485,38 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
 
     total = max(numbers, default=0)
     units: list[ParsedUnit] = []
-    for i, page in zip(numbers, reader.pages, strict=True):
+    failures: list[Exception] = []
+    for at, i in enumerate(numbers):
         try:
-            text = page.extract_text() or ""
-        except LimitReachedError:
+            page = reader.pages[at]
+            typed = _typed_on(page) if has_form else []
+            if typed:
+                text, printed, typed_lines = _text_with_typed(page, typed)
+            else:
+                text = printed = page.extract_text() or ""
+                typed_lines = ()
+            damaged = _is_damaged(page)
+            if damaged and not text.strip():
+                raise ValueError(f"page {i} is damaged")
+        except LimitReachedError, DependencyError, MemoryError:
             raise
         except Exception as exc:
-            raise ParseError(
-                "unparseable", f"could not extract text from {path.name} page {i}: {exc}"
-            ) from exc
+            failures.append(exc)
+            units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
+            text, damaged = "", False
         read(i, total)
+        if damaged:
+            units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
         if text.strip():
-            units.append(ParsedUnit(text=text, file=path.name, page_or_slide=i))
+            units.append(
+                FormUnit(text, path.name, i, printed, typed_lines)
+                if typed
+                else ParsedUnit(text=text, file=path.name, page_or_slide=i)
+            )
+    if failures and len(failures) == len(numbers):
+        raise ParseError(
+            "unparseable", f"could not extract text from any page of {path.name}: {failures[0]}"
+        ) from failures[0]
     return units
 
 

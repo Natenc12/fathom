@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
-from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
+from gct.ingest.parse import FileSnapshot, FormUnit, ParsedUnit, ParseError, Read
 from gct.ingest.pdf_text import may_hold_one
 
 PAGE_SECONDS = 20.0
@@ -37,6 +37,7 @@ STEP_SECONDS = 3.0
 LOOK_SECONDS = 0.2
 _LONGEST_NOTE = 16 * 1024 * 1024
 _MOST_DATA = 64 * 1024 * 1024
+_MOST_PRINTED = 1_000
 _SIZES = struct.Struct(">II")
 _TASK_INFO = 4
 
@@ -51,16 +52,20 @@ class _Asked(TypedDict):
 class _AskedToRead(TypedDict):
     read: str
     count_pictures_on: list[int] | None
+    covering: bool
 
 
 class _AskedToMark(TypedDict):
     mark: list[int]
+    typed: list[tuple[int, ...]]
 
 
 class _Read(TypedDict, total=False):
     page: int
     of: int
     text_of: int
+    printed: str
+    typed: tuple[int, ...]
     found: int
     refused: str
     why: str
@@ -188,24 +193,35 @@ class Reader(_Apart):
     def read(
         self, snapshot: FileSnapshot, read: Read, stop: Callable[[], None] | None = None
     ) -> list[ParsedUnit]:
-        units, _ = self._ask(snapshot, None, read, stop)
+        units, _ = self._ask(snapshot, None, False, read, stop)
         if Path(snapshot.name).suffix.lower() == ".pdf":
             return self._with_raised_numbers(snapshot, units, stop)
         return units
 
     def count_with_pictures(
-        self, snapshot: FileSnapshot, pages: Collection[int], stop: Callable[[], None] | None = None
+        self,
+        snapshot: FileSnapshot,
+        pages: Collection[int],
+        stop: Callable[[], None] | None = None,
+        *,
+        covering: bool = False,
     ) -> int:
-        return self._ask(snapshot, sorted(pages), None, stop)[1]
+        return self._ask(snapshot, sorted(pages), covering, None, stop)[1]
 
     def _with_raised_numbers(
         self, snapshot: FileSnapshot, units: list[ParsedUnit], stop: Callable[[], None] | None
     ) -> list[ParsedUnit]:
-        pages = {each.page_or_slide: each.text for each in units if may_hold_one(each.text)}
+        asked = {each.page_or_slide: each for each in units if may_hold_one(each.text)}
+        pages = {number: each.text for number, each in asked.items()}
         if not pages:
             return units
         texts = json.dumps(list(pages.values())).encode()
-        note: _AskedToMark = {"mark": [len(texts), *pages]}
+        note: _AskedToMark = {
+            "mark": [len(texts), *pages],
+            "typed": [
+                each.typed_lines if isinstance(each, FormUnit) else () for each in asked.values()
+            ],
+        }
         with self._alone:
             for reused in (self._process is not None, False):
                 begun = finished = False
@@ -225,16 +241,24 @@ class Reader(_Apart):
                 finally:
                     if not finished:
                         self.stop()
-        return [replace(each, text=marked.get(each.page_or_slide, each.text)) for each in units]
+        return [
+            replace(each, text=marked.get(each.page_or_slide, each.text)) if each.text else each
+            for each in units
+        ]
 
     def _ask(
         self,
         snapshot: FileSnapshot,
         count_pictures_on: list[int] | None,
+        covering: bool,
         read: Read | None,
         stop: Callable[[], None] | None,
     ) -> tuple[list[ParsedUnit], int]:
-        note: _AskedToRead = {"read": snapshot.name, "count_pictures_on": count_pictures_on}
+        note: _AskedToRead = {
+            "read": snapshot.name,
+            "count_pictures_on": count_pictures_on,
+            "covering": covering,
+        }
         with self._alone:
             for reused in (self._process is not None, False):
                 units: list[ParsedUnit] = []
@@ -244,8 +268,12 @@ class Reader(_Apart):
                         told: _Read = json.loads(text)
                         heard = True
                         if "text_of" in told:
-                            unit = ParsedUnit(page_text.decode(), snapshot.name, told["text_of"])
-                            units.append(unit)
+                            given = page_text.decode(), snapshot.name, told["text_of"]
+                            units.append(
+                                FormUnit(*given, told["printed"], tuple(told["typed"]))
+                                if "printed" in told
+                                else ParsedUnit(*given)
+                            )
                         elif "page" in told:
                             if read is not None:
                                 read(told["page"], told["of"])
@@ -402,7 +430,8 @@ def _mark(replies: int, asked: _AskedToMark, data: bytes) -> None:
     threading.Thread(target=_keep_marking_within, args=(limit, marked), daemon=True).start()
     _allow(seconds, MARK_STUCK_TIMES * seconds)
     try:
-        pages = with_raised_numbers(data[size:], pages)
+        typed = dict(zip(numbers, asked["typed"], strict=True))
+        pages = with_raised_numbers(data[size:], pages, typed)
     except Exception:
         pages = dict(pages)
     marked.set()
@@ -432,9 +461,14 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
     try:
         if pages is None:
             for unit in parse_file(FileSnapshot(name, original), read=read):
-                _send(replies, {"text_of": unit.page_or_slide}, unit.text.encode())
+                note: _Read = {"text_of": unit.page_or_slide}
+                if isinstance(unit, FormUnit):
+                    note["printed"] = unit.printed[:_MOST_PRINTED]
+                    note["typed"] = unit.typed_lines
+                _send(replies, note, unit.text.encode())
         else:
-            found = count_with_pictures(original, Path(name).suffix, pages)
+            suffix, covering = Path(name).suffix, asked["covering"]
+            found = count_with_pictures(original, suffix, pages, covering)
     except ParseError as exc:
         _send(replies, {"refused": exc.reason, "why": str(exc)})
     except DependencyError as exc:
