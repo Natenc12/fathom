@@ -5,7 +5,7 @@ import type { ClassesView, ConversationSummary, ConversationsView, GuideHint, Im
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, cannotAsk, draftOf, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords } from "./workspace.ts";
+import { aimedFiles, cannotAsk, chosenTopic, draftOf, mapOf, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -4241,6 +4241,41 @@ test("map (goal): an answer offers Where this sits once the map is known, and it
 	assert.equal(there.workspace.topics[given.hydrology], "0-0");
 	assert.equal(texts(only(withClass(view(there.workspace), "topic-head"))), "Asked about in 2 answers · 1 of 4 pages citedWatershed basicswatershed-notes.pdf · pages 1–4");
 	assert.equal(withClass(view(there.workspace), "topic-row").filter((each) => each.attrs["aria-current"] === "true").length, 1);
+});
+
+test("Map leaves out a file while it is being deleted, with its topics and links, and Undo brings them back", () => {
+	assert.ok(given.hydrologyMap.shown === "map");
+	const files = given.hydrologyMap.files.map((file) => (file.filename === "watershed-notes.pdf" ? { ...file, documentId: "d-1c0a" } : { ...file, documentId: "d-9f42" }));
+	const target = { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" } as const;
+	const other = files.find((file) => file.documentId !== target.id);
+	const topic = files.find((file) => file.documentId === target.id)?.topics[0];
+	assert.ok(topic !== undefined && other !== undefined);
+	const full = run(chosenOnMap(topic.title), { kind: "tab", tab: "map" });
+	const drawn = run(full.workspace, { kind: "mapped", className: given.hydrology, ticket: full.workspace.maps[given.hydrology]?.newest ?? 0, view: { ...given.hydrologyMap, files } }).workspace;
+	const onMap = (now: Workspace): string[] => withClass(view(now), "outline-file").flatMap((file) => withClass(file, "name").map(texts));
+	assert.equal(onMap(drawn).length, 2);
+
+	const deleting = run(drawn, { kind: "remove", target }).workspace;
+	assert.deepEqual(onMap(deleting), [other.filename]);
+	assert.deepEqual(mapOf(deleting, given.hydrology)?.links, []);
+	assert.equal(mapOf(deleting, given.hydrology), mapOf(deleting, given.hydrology));
+	const quizzed = run(deleting, { kind: "fromTopic", mode: "quiz" }).requests.find((each) => each.call === "startReview");
+	assert.equal(quizzed?.scope?.documentId, other.documentId);
+	assert.equal(chosenTopic(deleting, given.hydrology)?.file.documentId, other.documentId);
+
+	const undoing = run({ ...deleting, thumbs: {} }, { kind: "undo" });
+	const undone = undoing.workspace;
+	assert.equal(undoing.requests.find((each) => each.call === "thumbnails")?.file, target.filename);
+	assert.deepEqual(onMap(undone), onMap(drawn));
+	assert.equal(chosenTopic(undone, given.hydrology)?.topic.id, topic.id);
+
+	const [held] = deleting.pending;
+	assert.ok(held !== undefined);
+	const failed = run({ ...deleting, thumbs: {} }, { kind: "expired", id: held.id }, { kind: "removed", id: held.id, view: { shown: "problem", message: "The file was not deleted." } });
+	assert.deepEqual(onMap(failed.workspace), onMap(drawn));
+	assert.ok(failed.requests.some((each) => each.call === "thumbnails" && each.file === target.filename));
+	const removed = run(deleting, { kind: "expired", id: held.id }, { kind: "removed", id: held.id, view: { shown: "done" } }).workspace;
+	assert.deepEqual(onMap(removed), [other.filename]);
 });
 
 test("map (review): a map that arrives for an older request is ignored, and a library that cannot draw it shows the helper's words", () => {
