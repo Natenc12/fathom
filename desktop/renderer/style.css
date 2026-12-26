@@ -2644,7 +2644,7 @@ kbd {
 	transition: filter var(--fast) ease;
 }
 
-.resume:hover .resume-go {
+.resume:hover:not(:disabled) .resume-go {
 	filter: brightness(1.08);
 }
 
@@ -3490,6 +3490,21 @@ mark {
 	color: var(--t2);
 }
 
+.palette li .asked {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	padding: 6px 0;
+}
+
+.palette li .in-chat {
+	overflow: hidden;
+	color: var(--t3);
+	font-size: 11.5px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .palette li small {
 	margin-left: auto;
 	flex: none;
@@ -3514,7 +3529,7 @@ mark {
 	background: var(--ac-tint);
 }
 
-.palette li[aria-selected="true"] :is(small, kbd) {
+.palette li[aria-selected="true"] :is(small, kbd, .in-chat) {
 	color: var(--t2);
 }
 

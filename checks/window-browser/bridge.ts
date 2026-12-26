@@ -372,6 +372,13 @@ const tutor = {
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),
 	checkAnswer: () => ready({ shown: "checked", verdict: "correct", feedback: "Yes." }),
 	guide: () => ready({ shown: "problem", message: "Not in this harness." }),
+	askedQuestions: () => {
+		log("askedQuestions");
+		const questions = Object.entries(chats).flatMap(([className, held]) =>
+			held.flatMap(({ number, firstQuestion }) => Array.from({ length: replyCount }, (_, i) => ({ className, conversation: number, reply: i + 1, question: i === 0 ? firstQuestion : reply(className, i).question }))),
+		);
+		return later(5, { shown: "questions", questions });
+	},
 	showConversation: (className: string, conversation: number) => {
 		log("showConversation", className, conversation);
 		return later(5, { shown: "conversation", className, conversation, replies: Array.from({ length: replyCount }, (_, i) => reply(className, i)) });

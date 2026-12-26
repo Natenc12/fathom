@@ -353,7 +353,7 @@ test("closing a source leaves both edges where they are in the page, because mov
 	open.dispatch({ kind: "back" });
 	assert.deepEqual(moved, []);
 	const parts = app.children.map((each) => (each instanceof FakeElement ? (each.getAttribute("data-edge") ?? each.getAttribute("class")) : ""));
-	assert.deepEqual(parts, ["titlebar", "icon-button sidebar-button", "sidebar", "main", "sidebar", "source-panel reader", "panel"]);
+	assert.deepEqual(parts, ["titlebar", "icon-button sidebar-button", "sidebar", "main", "sidebar", "source-panel reader", "panel", "sr-only"]);
 });
 
 function dragging(start = opening, side: "sidebar" | "panel" = "sidebar"): { open: ReturnType<typeof started>; edge: FakeElement; shown: () => string | undefined; room: { most: number } } {
@@ -1376,6 +1376,17 @@ test("question box (review): a question that could not start Guide me is back in
 	}
 });
 
+test("screen reader: the line that says how a question ended is the same element before and after, so its new words are read out", () => {
+	const { dispatch, root } = started();
+	const region = (): FakeElement => root.querySelectorAll(".sr-only").at(-1) ?? assert.fail("nothing says how a question ended");
+	const before = region();
+	dispatch({ kind: "send", question: "What is base flow?" });
+	assert.equal(before.textContent, "");
+	dispatch({ kind: "asked", view: { shown: "problem", message: "Claude is busy." } });
+	assert.equal(region(), before);
+	assert.equal(before.textContent, "Claude is busy.");
+});
+
 test("question box: a Guide me try typed there is back in the box when the step fails, grown to fit it, and Enter sends it as the try again", () => {
 	const hint: Message = { kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } };
 	const open = started();
@@ -1624,6 +1635,21 @@ test("question box: dictated words are saved in the class they were spoken in, a
 	assert.deepEqual(drafts(left.sent).at(-1), { [given.cellBiology]: "What is a cell wall?", [given.hydrology]: "Explain In rivers" });
 	left.dispatch({ kind: "pick", className: given.hydrology });
 	assert.equal(questionField(left.root)?.value, "Explain In rivers");
+});
+
+test("question box: a dictation of a Guide me try left by opening another chat stops, keeps the words heard so far with the guide, and puts none in the other chat's box", () => {
+	const { dispatch, root, sent } = started();
+	typeQuestion(root, "What is runoff?");
+	dispatch({ kind: "guideStart", question: "What is base flow?" });
+	assert.equal(questionField(root)?.value, "");
+	dispatch({ kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes.", citations: [], question: "Where does it come from?", choices: ["Groundwater", "Rain"] } });
+	typeQuestion(root, "Maybe");
+	[...micOn, spoken(false), { kind: "fresh" } as const].forEach(dispatch);
+	assert.equal(questionField(root)?.value, "What is runoff?");
+	assert.equal(sent.filter((each) => each.call === "stopListening").length, 1);
+	dispatch(spoken(true));
+	assert.equal(questionField(root)?.value, "What is runoff?");
+	assert.deepEqual(drafts(sent).at(-1), { [given.hydrology]: "What is runoff?\nMaybe In rivers" });
 });
 
 test("question box: words heard so far are saved while the dictation still runs, so quitting then keeps them", () => {
@@ -1962,7 +1988,7 @@ test("quiz answer box (goal): an answer typed in a Review question is still in i
 	leaveAndReturn(open);
 	assert.equal(answerBox(open.root)?.value, "groundwater", "after Check");
 	assert.equal(answerBox(open.root)?.getAttribute("readonly"), "", "after Check");
-	assert.ok(open.root.querySelectorAll('[role="status"]').some((each) => each.getAttribute("class") === "feedback ok"), "after Check");
+	assert.ok(open.root.querySelectorAll(".feedback").some((each) => each.getAttribute("class") === "feedback ok"), "after Check");
 });
 
 test("quiz answer box (goal): the next question, one still being written when Next is pressed, and a topic quiz started while a Review question holds a typed answer each open with an empty box", () => {
@@ -2214,6 +2240,58 @@ test("the second click of a double click does nothing on the four icons, New cha
 	assert.equal(seen()["menus"], 1);
 });
 
+test("a question found in Search is still gone to when another tab was opened before its chat had loaded, or the chat loaded only at the second try, and only once", () => {
+	const { root, dispatch, sent } = started(false, opening);
+	const loads = (view: typeof given.hydrologyConversation1): void => {
+		const loading = sent.findLast((each) => each.call === "showConversation");
+		assert.ok(loading);
+		dispatch({ kind: "shown", className: given.hydrology, ticket: loading.ticket, view });
+	};
+	const wentTo = (): (string | null)[] => {
+		const went = root.ownerDocument.scrolledTo.map((each) => each.getAttribute("data-reply")).filter((each) => each !== null);
+		root.ownerDocument.scrolledTo = [];
+		return went;
+	};
+	dispatch({ kind: "question", className: given.hydrology, conversation: 1, reply: 2 });
+	dispatch({ kind: "tab", tab: "files" });
+	loads(given.hydrologyConversation1);
+	assert.deepEqual(wentTo(), []);
+	dispatch({ kind: "tab", tab: "ask" });
+	assert.deepEqual(wentTo(), ["1"]);
+	dispatch({ kind: "tab", tab: "files" });
+	dispatch({ kind: "tab", tab: "ask" });
+	assert.deepEqual(wentTo(), []);
+
+	dispatch({ kind: "question", className: given.hydrology, conversation: 1, reply: 3 });
+	loads({ shown: "problem", message: "It could not be read." });
+	assert.deepEqual(wentTo(), []);
+	dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	loads(given.hydrologyConversation1);
+	assert.deepEqual(wentTo(), ["2"]);
+	dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	loads(given.hydrologyConversation1);
+	assert.deepEqual(wentTo(), []);
+});
+
+test("a question found in Search in a chat with a guide under way is scrolled to, not the guide's step, and the guide stays", () => {
+	const { root, dispatch, sent } = started(false, opening);
+	const opens = sent.length;
+	dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	const loading = sent.slice(opens).find((each) => each.call === "showConversation");
+	assert.ok(loading);
+	dispatch({ kind: "shown", className: given.hydrology, ticket: loading.ticket, view: given.hydrologyConversation1 });
+	dispatch({ kind: "guideStart", question: "What is base flow?" });
+	dispatch({ kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } });
+	for (const away of [{ kind: "tab", tab: "ask" }, { kind: "home" }] satisfies Message[]) {
+		dispatch(away);
+		root.ownerDocument.scrolledTo = [];
+		dispatch({ kind: "question", className: given.hydrology, conversation: 1, reply: 2 });
+		const inChat = root.ownerDocument.scrolledTo.filter((each) => each.getAttribute("data-reply") !== null || each.getAttribute("class") === "guide-panel");
+		assert.deepEqual(inChat.map((each) => each.getAttribute("data-reply")), ["1"], away.kind);
+		assert.equal(root.querySelectorAll(".guide-panel").length, 1);
+	}
+});
+
 test("a double click on another class's name brings back what was open there, also when its second click lands on a chat, and one click more on the name goes to its new chat page", () => {
 	const { dispatch, root, sent } = started();
 	const listing = sent.findLast((each) => each.call === "listConversations");
@@ -2299,8 +2377,8 @@ test("Cmd-Z whose undo of typing changes no text, though the browser says it und
 	assert.equal(box.value, "What is");
 });
 
-test("Cmd-Z goes back a few hundred edits of a box and then does nothing, also when the browser's step reaches further back than that", () => {
-	for (const stride of [1, 250]) {
+test("Cmd-Z goes back through every edit of a box, one at a time or many in one step of the browser, and does nothing past the oldest text kept of very long ones", () => {
+	const undoneAfter = (edits: number, stride: number, letters: number): { undone: number; left: number } => {
 		const { dispatch, root } = started();
 		const box = root.querySelector('[name="question"]') ?? assert.fail("there is no message box");
 		box.focus();
@@ -2308,21 +2386,24 @@ test("Cmd-Z goes back a few hundred edits of a box and then does nothing, also w
 			undone: 0,
 			execCommand: () => {
 				page.undone += 1;
-				box.value = "a".repeat(Math.max(box.value.length - stride, 0));
+				box.value = "a".repeat(Math.max(box.value.length - stride * letters, 0));
 				root.fire("input", { target: box, inputType: "historyUndo" });
 				return true;
 			},
 		});
-		for (let length = 1; length <= 1000; length += 1) {
+		for (let edit = 1; edit <= edits; edit += 1) {
 			root.fire("beforeinput", { target: box });
-			box.value = "a".repeat(length);
+			box.value = "a".repeat(edit * letters);
 			root.fire("input", { target: box, inputType: "insertText" });
 		}
-		for (let press = 0; press < 1000; press += 1) {
+		for (let press = 0; press <= edits; press += 1) {
 			dispatch({ kind: "command", command: "undo" });
 		}
-		assert.deepEqual({ undone: page.undone, left: box.value.length }, stride === 1 ? { undone: 299, left: 701 } : { undone: 2, left: 500 });
-	}
+		return { undone: page.undone, left: box.value.length / letters };
+	};
+	assert.deepEqual(undoneAfter(1000, 1, 1), { undone: 1000, left: 0 });
+	assert.deepEqual(undoneAfter(1000, 250, 1), { undone: 4, left: 0 });
+	assert.deepEqual(undoneAfter(9, 1, 1_000_000), { undone: 1, left: 8 }, "9 and 8 million characters are kept, 7 more are not");
 });
 
 test("Esc right after typing the first words of a review answer leaves the box, keeps the words and does not end the review", () => {
