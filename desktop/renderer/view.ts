@@ -1713,7 +1713,7 @@ function reviewStart(now: Workspace, className: string): Node {
 	const info = now.review.overviews[className];
 	const files = filesOf(now, className).length;
 	const addFiles = "Add files to this class to start reviewing.";
-	if (info === undefined && now.review.overviewProblem === undefined && noFiles(now, className)) {
+	if (info === undefined && now.review.overviewProblem === undefined && noFiles(now, className) && !addingFirst(now, className)) {
 		return h("div", { class: "column wide" }, h("div", { class: "rv-text" }, h("h2", {}, "Review"), h("p", { class: "muted" }, addFiles), beginButton(className, "Start review", true)));
 	}
 	if (info === undefined) {

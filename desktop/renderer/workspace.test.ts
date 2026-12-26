@@ -6541,6 +6541,14 @@ test("a new class, and a rename, move or delete in other classes, are sent at on
 	}
 });
 
+test("a new name sends a pending delete at once only when the library takes both names for the same", () => {
+	for (const [deleted, name, sent] of [["Maße", "Masse", 1], ["Sınıf", "Sinif", 0]] as const) {
+		const named = run(inHydrology, { kind: "renamed-class", name: "Medieval Trade", view: { shown: "renamed", name: deleted } }).workspace;
+		const made = run(named, { kind: "remove", target: { kind: "class", name: deleted } }, { kind: "making", open: true }, { kind: "make", name });
+		assert.equal(made.requests.filter((each) => each.call === "deleteClass").length, sent, `${deleted} deleted, then ${name} made`);
+	}
+});
+
 test("a change that names the class in which Claude is at work holds the later ones up, which say so until Claude is done there", () => {
 	const naming: Message = { kind: "making", open: true };
 	const geology: Message = { kind: "make", name: "Geology" };

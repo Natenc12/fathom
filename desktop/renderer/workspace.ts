@@ -2604,7 +2604,7 @@ function commitRequest(held: Pending): Request {
 }
 
 function folded(className: string): string {
-	return className.toLowerCase().toUpperCase();
+	return className.split("ı").map((each) => each.toLowerCase().toUpperCase()).join("ı");
 }
 
 function asRead(filename: string): string {

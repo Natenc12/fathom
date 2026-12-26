@@ -486,8 +486,13 @@ test("first class made on a first launch: the review counts are asked for again,
 	const made = run(firstLaunch, { kind: "made", view: { shown: "made", name: given.hydrology, pair: 0, classes: { shown: "classes", classes: [{ name: given.hydrology, pair: 0, pagesCited: 0, files: [] }] } } });
 	assert.ok(made.requests.some((each) => each.call === "reviewOverview"), "making the class left the old refusal in place");
 
-	const uncounted = view(run({ ...made.workspace, review: { ...made.workspace.review, overviewProblem: undefined } }, { kind: "tab", tab: "review" }).workspace);
-	assert.equal(texts(only(withClass(uncounted, "review-screen"))), "ReviewAdd files to this class to start reviewing.Start review", "a class without files does not wait for the counts, which wait for Claude's answer elsewhere");
+	const uncountedReview = run({ ...made.workspace, review: { ...made.workspace.review, overviewProblem: undefined } }, { kind: "tab", tab: "review" }).workspace;
+	assert.equal(texts(only(withClass(view(uncountedReview), "review-screen"))), "ReviewAdd files to this class to start reviewing.Start review", "a class without files does not wait for the counts, which wait for Claude's answer elsewhere");
+
+	const comingIn: Workspace = { ...uncountedReview, queue: [{ batch: 1, className: given.hydrology, paths: ["/Users/someone/notes.pdf"] }] };
+	assert.equal(texts(only(withClass(view(comingIn), "review-screen"))), "Opening Review…", "a class whose files are on their way is told to add files");
+	const withFiles: Workspace = { ...withOverview, review: { ...withOverview.review, overviews: {} } };
+	assert.equal(texts(only(withClass(view(run(withFiles, { kind: "reviewTab", className: given.hydrology }).workspace), "review-screen"))), "Opening Review…", "a class with files is told to add some");
 
 	const counted: Message = { kind: "review", message: { kind: "overview", view: { shown: "overview", classes: [{ ...hydrology, due: 0, topics: [], week: [], next: null }] } } };
 	const screen = view(run(made.workspace, counted, { kind: "tab", tab: "review" }).workspace);
