@@ -272,6 +272,7 @@ export type Message =
 	| { kind: "rename-start"; target: Target }
 	| { kind: "rename"; name: string }
 	| { kind: "rename-cancel" }
+	| { kind: "to-answer" }
 	| { kind: "renamed-class"; name: string; view: RenamedView }
 	| { kind: "renamed-chat"; className: string; view: RenamedView }
 	| { kind: "renamed-file"; className: string; id: string; view: RenamedView }
@@ -3791,6 +3792,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			const named: Workspace = { ...now, menu: undefined, renaming: { target, refused: undefined, sendable: true }, expanded: target.kind === "chat" ? { ...now.expanded, [target.className]: true } : now.expanded };
 			return namingInSidebar(named) ? withSidebarHidden(named, false) : { workspace: named };
 		}
+		case "to-answer":
+			return { workspace: now };
 		case "rename-cancel":
 			return now.renaming === undefined ? { workspace: now } : { workspace: { ...now, renaming: undefined } };
 		case "rename": {
@@ -4045,6 +4048,15 @@ function guideWords(guided: Guided): string {
 		case undefined:
 			return guided.failed ?? (guided.step === undefined ? "Hint ready." : `Hint ready. ${guided.step.question}`);
 	}
+}
+
+export function lastAnswerIs(now: Workspace, className: string): string | undefined {
+	const { replies } = talkOf(now, className);
+	const guide = guideHere(now, className);
+	const failed = failedHere(now, className).some((each) => each.after >= replies.length);
+	const last = replies.at(-1);
+	const words = guide === undefined ? !failed && last !== undefined && answerWords(now, className, last) : guide.failed === undefined && guideWords(guide);
+	return words === false ? (guide ?? failed) ? "Not answered" : undefined : words.split(/[,.]/)[0];
 }
 
 function importWords(importing: NonNullable<Workspace["importing"]>): string | undefined {

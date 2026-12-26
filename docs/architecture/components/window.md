@@ -182,6 +182,12 @@ it needs and draws what comes back.
   class through a rename and its chat to another class, and goes when either is deleted. Scrolling
   while a side panel still slides wins over the place left. Places are kept in memory only: a chat opened for the first time since Fathom started shows its last message.
   (`desktop/renderer/mount.ts`)
+- **An answer does not take a student from what they read.** Someone within 40px of the chat's end when an answer,
+  a failure or a Guide me step arrives is shown it. Someone who scrolled up, or went to an earlier question
+  through Search, since sending keeps their place, and a small button over the message box says "Answer ready",
+  "Hint ready" or "Not answered". It goes there, with the cursor on the answer when pressed from the
+  keyboard, and goes away once the answer is in sight or the next question is sent. A page that only grew or
+  got narrower does not count as scrolled. (`desktop/renderer/mount.ts`)
 - **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
   asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
   for seven seconds after both have left. Every delete and chat move has a notice of its own, with its

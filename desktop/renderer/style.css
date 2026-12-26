@@ -1993,6 +1993,44 @@ kbd {
 	bottom: 62px;
 }
 
+/* Shown while an answer that arrived below what is being read has not been seen (mount.ts). It stands above a notice too. */
+.to-answer {
+	position: absolute;
+	bottom: calc(var(--box-height, 32px) + var(--end-gap) - 14px);
+	left: 50%;
+	z-index: 1;
+	display: none;
+	align-items: center;
+	gap: 6px;
+	height: 28px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 14px;
+	background: var(--box);
+	box-shadow: var(--float);
+	color: var(--t2);
+	font-size: 13px;
+	font-weight: 500;
+	white-space: nowrap;
+	translate: -50%;
+}
+
+.chat[data-unread] > .to-answer {
+	display: flex;
+}
+
+.app:has(> .toasts) .to-answer {
+	margin-bottom: 10px;
+}
+
+.to-answer:hover {
+	color: var(--t1);
+}
+
+.to-answer .icon {
+	rotate: 90deg;
+}
+
 .begin .box {
 	anchor-name: --box-in-the-middle;
 }
