@@ -422,9 +422,15 @@ def _refuse_the_place_it_left(place: _Place) -> None:
 
 
 @contextmanager
-def _opened(place: _Place, out: TextIO, *, new: bool = False) -> Iterator[Library]:
+def _opened(
+    place: _Place, out: TextIO, *, new: bool = False, timeout: float = 5.0
+) -> Iterator[Library]:
     _refuse_the_place_it_left(place)
-    with usual.opened(new=new) if place.chosen is None else Library(place.chosen) as library:
+    with (
+        usual.opened(new=new, timeout=timeout)
+        if place.chosen is None
+        else Library(place.chosen, timeout=timeout)
+    ) as library:
         if library.upgraded is not None:
             print(library.upgraded.message, file=out, flush=True)
             if place.chosen is None:
@@ -446,7 +452,7 @@ def _no_library(place: _Place) -> str:
 
 
 @contextmanager
-def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
+def _existing(place: _Place, out: TextIO, *, timeout: float = 5.0) -> Iterator[Library]:
     if not place.path.exists():
         _refuse_the_place_it_left(place)
         raise _Stop(
@@ -454,7 +460,7 @@ def _existing(place: _Place, out: TextIO) -> Iterator[Library]:
             f"  {_command('add-class', place, 'CLASS')}",
             window=_no_library(place),
         )
-    with _opened(place, out) as library:
+    with _opened(place, out, timeout=timeout) as library:
         yield library
 
 

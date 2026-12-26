@@ -15,9 +15,24 @@ Two front doors to the same library code.
 
 ## How it connects
 
-- The bridge starts the helper and sends it operations. Everything that changes the library, draws
-  a page or asks Claude runs on one worker, one at a time, in the order it was sent. PDFium crashes
-  when two threads draw, so only that worker ever draws.
+- The bridge starts the helper and sends it operations. Everything that changes the library or draws
+  a page runs on one worker, one at a time, in the order it was sent.
+- What asks Claude (a question, an example, Guide me, an answer check, a review question) has a worker
+  of its own, so it starts while files are being added. The review overview runs there too, after the
+  review question whose result it counts. A question waits there for the last change sent before it, and
+  for packing or a clean-up that is under way, but never for an import. It also keeps its place in the
+  first worker's queue: a change, an import or a pack sent after it waits for the answer.
+- A file that is still being added is left out of answers and new review questions until it is
+  completely in, because Stop can still take it out again. If a class, or the picked files, hold
+  nothing else, the question is refused with those words and nothing is saved.
+  (`src/gct/library/adding.py`)
+- While files are being added to the class, "not found" is never saved, because the answer may be in a
+  file that is not in yet: the student is told to ask again once they are in. Any other answer carries a
+  notice that it may not use all the files, and what it says the files do not cover is saved with
+  the words that some files were still being added. A picked file that is still being added isn't listed with
+  the saved answer. From the moment an import is sent, its class counts as having files being added.
+- Saving a very large file can keep the library locked for a while, so what asks Claude waits up to a
+  minute for it. Everything else waits five seconds.
 - Requests that only look something up, such as a chat, a source or the list of files, have a
   second worker, so they are answered while an import or an answer is still running. A lookup sent
   after a change, such as a new class or a rename, waits for it. Each lookup also keeps its place in
@@ -28,17 +43,14 @@ Two front doors to the same library code.
   work. The first request always goes to the first worker, because opening an older library upgrades
   it.
 - Quitting is the one time a change does not wait its turn. The bridge's last line is `quit`. The
-  helper then drops the questions, imports and lookups still waiting for the first worker, and does
+  helper then drops the questions, imports and lookups still waiting for their turn, and does
   the waiting changes on the second, in order, after any lookups already there, while the first
   finishes what it is doing. An import finishes the file it is adding and starts none after it. A
-  change refused on the second, as when the library is locked, is tried once more when the first
-  worker is done. From `quit` on, Python's threads also take turns far more often than usual:
+  change refused on the second, as when the library is locked, is tried once more when the import
+  and the question under way are done. From `quit` on, Python's threads also take turns far more often than usual:
   reading a PDF keeps Python busy, and one change beside it could otherwise take all of the three
   seconds there are. Input that closes without that line is not a quit: everything sent is still
   done, in order.
-- The review overview takes its turn on the first worker instead, without holding up later lookups.
-  Closing a review asks for it once, perhaps while Claude is still writing the next question. That
-  question is due today, so the counts have to come after it.
 - Packing the library file after a large delete takes its turn on the first worker too, so it never
   runs while Claude answers or files are being added. It is put off if anything the person asked for
   is waiting when its turn comes, or arrives while SQLite gathers what is kept. Writing that back
@@ -47,10 +59,8 @@ Two front doors to the same library code.
   off as well. Quitting is treated like something the person asked for. The Terminal command deletes
   nothing, so it never packs.
 - Four operations never wait: stopping an import, stopping a question, saying which library file is in use, and the
-  status, which has its own worker because its Claude sign-in check can take up to 20 seconds. The
-  status and the lookups on the second worker leave out the quieting of the PDF reader's log that the
-  first worker runs inside: that log level is shared, and two threads saving and restoring it out of
-  order would leave it silenced.
+  status, which has its own worker because its Claude sign-in check can take up to 20 seconds. Reading a PDF happens in a separate process, so no worker here touches the PDF
+  reader's log.
 - After its first request, the helper deletes upgrade copies the usual library no longer needs. This
   runs on the first worker, so never during an answer or an import. It stops as soon as the person
   asks for something or the app quits, and starts again behind that request. The Terminal command
@@ -78,7 +88,7 @@ Two front doors to the same library code.
   also holds `second_library`: the sentence the window shows about it.
 - **A question can be stopped, and so can Review's check of an answer.** `stop-ask` names the ask,
   guide or `review-check` request to end. One that has not
-  begun, because files are being added, is answered as stopped at once and never begins. One that is
+  begun, because a change before it is still waiting its turn, is answered as stopped at once and never begins. One that is
   running has its request to Claude ended, and nothing asks Claude again for it, neither a second
   try nor a retry. Its own reply then comes back with `"error_kind": "stopped"`, and nothing is
   saved. If the answer was finished before the stop took hold, it is saved and sent as usual.

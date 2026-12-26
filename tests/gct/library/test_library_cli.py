@@ -8,7 +8,6 @@ stack trace.
 from __future__ import annotations
 
 import contextlib
-import functools
 import io
 import logging
 import re
@@ -229,7 +228,7 @@ def test_a_damaged_list_of_classes_is_a_plain_message(run, library: Path, damage
 
 def test_a_library_open_in_another_window_is_a_plain_message(run, library: Path, monkeypatch):
     run("add-class", "Hydrology")
-    monkeypatch.setattr(cli, "Library", functools.partial(Library, timeout=0.05))
+    monkeypatch.setattr(cli, "Library", lambda path, **_: Library(path, timeout=0.05))
     other = sqlite3.connect(library, isolation_level=None)
     other.execute("BEGIN EXCLUSIVE")
     try:
