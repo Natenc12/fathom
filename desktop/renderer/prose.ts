@@ -221,6 +221,11 @@ const englishSentence = /(?<!\p{L})(?:is|are|was|were|be|means?|called|has|have|
 const smallEnglish = /(?<!\p{L})(?:a|an|the|of|in|on|to|for|from|with|by|at|as|and|or|not|is|are|was|were|be|means?|called|has|have|does|do|did|can|its|it|this|that|which|they|we|you)(?!\p{L})/iu;
 const smallRightToLeft = /(?<!\p{L})(?:و|في|من|على|إلى|الى|عن|هو|هي|ثم|أو|او|مع|بين|هذا|هذه|الذي|التي|ال|לפי|של|על|את|זה|זו|זאת|הוא|היא|הם|הן|עם|גם|או|אל|בין|כי|לא)ـ*(?![\u05d0-\u06ff])|(?<!\p{L})[\u05d0-\u05ea]{1,3}-?(?=\p{Script=Latin})/u;
 
+function moreRightToLeft(text: string): number {
+	const words = text.match(wordOfLetters) ?? [];
+	return words.filter((each) => hasRightToLeft(each.charAt(0))).length * 2 - words.length;
+}
+
 export function direction(text: string): Direction {
 	if (!hasRightToLeft(text)) {
 		return "auto";
@@ -232,13 +237,10 @@ export function direction(text: string): Direction {
 	if (first === undefined) {
 		return "auto";
 	}
-	const words = said.match(wordOfLetters) ?? [];
-	const rightToLeft = words.filter((each) => hasRightToLeft(each.charAt(0))).length;
-	const leftToRight = words.length - rightToLeft;
 	if (hasRightToLeft(first)) {
-		return leftToRight > rightToLeft && englishSentence.test(said) && !asks.test(said) ? "ltr" : "rtl";
+		return moreRightToLeft(said) < 0 && englishSentence.test(said) && !asks.test(said) ? "ltr" : "rtl";
 	}
-	return !asks.test(said) && (rightToLeft > leftToRight || (smallRightToLeft.test(said) && !smallEnglish.test(said))) ? "rtl" : "ltr";
+	return !asks.test(said) && ((moreRightToLeft(said) > 0 && moreRightToLeft(own) > 0) || (smallRightToLeft.test(said) && !smallEnglish.test(said))) ? "rtl" : "ltr";
 }
 
 const marks: Readonly<Record<Direction, string>> = { ltr: "\u2066", rtl: "\u2067", auto: "\u2068" };

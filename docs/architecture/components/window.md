@@ -565,9 +565,10 @@ it needs and draws what comes back.
   an answer, a quote or a name, when its own sentence is Hebrew or Arabic (`direction` in
   `desktop/renderer/prose.ts`). A text that starts in Hebrew or Arabic runs that way however many English terms
   it holds, unless most of its words are English and make a sentence. A text that starts with an English
-  word runs from right to left when most of its words are Hebrew or Arabic, or when only the small words
+  word runs from right to left when most of its words are Hebrew or Arabic, with and without what stands in
+  quotation marks or brackets, or when only the small words
   between its terms are ("ATP و NADH في mitochondria"). A text that opens by asking or telling ("What does", "ما معنى")
-  goes by that word, and what stands in quotation marks or brackets does not count. In a field, and in
+  goes by that word. In a field, and in
   each line of a question once it is sent, the first letter decides, so sending never moves it to the other
   side. A list keeps its bullets on one side. A name keeps its place in the layout, which stays as it is,
   and inside one of Fathom's sentences it is kept apart, so that it cannot reorder the words around it.

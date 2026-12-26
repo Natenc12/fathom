@@ -236,7 +236,7 @@ test("a text runs the way its own sentence does, whatever terms, names or quoted
 		"glycolysis\nدورة كريبس\nالفسفرة التأكسدية": "rtl",
 		"glycolysis\nKrebs cycle\nالفسفرة": "ltr",
 		"דו\"ח על base flow ו-runoff": "rtl",
-		"Lecture 3 - التنفس الخلوي (Respiration) v2.pptx": "rtl",
+		"Lecture 3 - التنفس الخلوي (Respiration) v2.pptx": "ltr",
 		"Overview نظرة عامة": "rtl",
 		"BIO 101 / الأحياء 101": "ltr",
 		"الـ ATP molecule": "rtl",
