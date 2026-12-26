@@ -402,7 +402,7 @@ export interface KeptGuide {
 	triedUnchecked?: true;
 }
 
-export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] } | { words: string; guide: KeptGuide }>>;
+export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[]; conversation?: number } | { words: string; guide: KeptGuide }>>;
 
 export interface KeptQuestion {
 	className: string;

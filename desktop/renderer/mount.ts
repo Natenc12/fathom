@@ -126,6 +126,7 @@ export interface Clock {
 }
 
 const copiedFor = 1600;
+const typingPause = 700;
 
 function later(clock: Clock, ms: number, run: () => void): void {
 	if (clock.later === undefined) {
@@ -1081,8 +1082,24 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector('.mode-menu [aria-checked="true"]')?.focus({ preventScroll: true });
 			return;
 		case "adding":
-			root.querySelector(".plus .menu-item:not([disabled])")?.focus({ preventScroll: true });
+			(fileFilter(root) ?? root.querySelector(".plus .menu-item:not([disabled])"))?.focus({ preventScroll: true });
 			return;
+		case "aim": {
+			const field = message.fromFilter === true ? fileFilter(root) : null;
+			field?.setSelectionRange?.(0, field.value?.length ?? 0, "none");
+			if (now.adding === "files" && root.ownerDocument.activeElement === root.ownerDocument.body) {
+				(fileFilter(root) ?? root.querySelector(".file-rows .menu-item"))?.focus({ preventScroll: true });
+			}
+			return;
+		}
+		case "filter": {
+			const field = fileFilter(root);
+			if (field !== null && field.value !== message.words) {
+				field.value = message.words;
+			}
+			root.querySelector(".file-rows .menu-item")?.scrollIntoView({ block: "nearest" });
+			return;
+		}
 		case "rename-start": {
 			const field = root.querySelector('[name="rename"]');
 			field?.focus({ preventScroll: true });
@@ -1582,6 +1599,38 @@ function pressOnce(root: PageRoot): void {
 	}, true);
 }
 
+function fileFilter(root: PageRoot): PageElement | null {
+	return root.querySelector('[name="filter"]');
+}
+
+function typeToFindFile(root: PageRoot, dispatch: Dispatch): void {
+	root.addEventListener("keydown", (event) => {
+		const at = event.target as PageElement | null;
+		if (event.key === undefined || event.metaKey === true || event.ctrlKey === true || event.altKey === true || !inside(at, ".menu.files")) {
+			return;
+		}
+		const rows = [...root.querySelectorAll(".file-rows .menu-item")];
+		const inField = at === fileFilter(root);
+		if (inField && event.key === "Enter") {
+			event.preventDefault();
+		} else if (inField && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+			event.preventDefault();
+			const to = rows.at(event.key === "ArrowDown" ? 0 : -1);
+			to?.focus({ preventScroll: true });
+			to?.scrollIntoView({ block: "nearest" });
+		} else if (!inField && event.key === "ArrowUp" && at === rows[0] && fileFilter(root) !== null) {
+			event.preventDefault();
+			event.stopPropagation?.();
+			fileFilter(root)?.focus({ preventScroll: true });
+		} else if (!inField && (event.key === "Backspace" ? fileFilter(root) !== null : event.key.length === 1 && event.key !== " ")) {
+			if (fileFilter(root) === null) {
+				dispatch({ kind: "filter", words: "" });
+			}
+			fileFilter(root)?.focus({ preventScroll: true });
+		}
+	}, true);
+}
+
 const groups = '[role="menu"], [role="tablist"], [role="radiogroup"]';
 const groupItems = '[role^="menuitem"], [role="tab"], [role="radio"]';
 
@@ -1640,6 +1689,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let inSight: string | undefined;
 	let renamed: string | undefined;
 	let pressedByKey = false;
+	let filterTyped = 0;
 	const leavePlace = keepPlaces(root);
 	const leaveAnswer = keepAnswerFields(root);
 	const leaveResult = keepResult(root);
@@ -1936,6 +1986,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			root.querySelector(`[data-edge="${message.edge}"]`)?.setAttribute("aria-valuenow", String(now.frame[message.edge]));
 			return;
 		}
+		const filterWas = now.filter;
 		const step = update(now, message);
 		if (lastWordsDue(now) && listeningNow(step.workspace) && !lastWordsDue(step.workspace)) {
 			spokenOver = spacedForSpeech(questionField()?.value ?? "");
@@ -1985,6 +2036,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			} else if (message.kind === "made" && now.namesSent.length === 0 && nameBox?.selectionStart === 0 && nameBox.selectionEnd === end) {
 				nameBox.setSelectionRange?.(end, end, "none");
 			}
+		}
+		if (message.kind === "filter" && step.workspace.filter !== filterWas) {
+			const typed = (filterTyped += 1);
+			later(clock, typingPause, () => {
+				if (typed === filterTyped) {
+					dispatch({ kind: "filtered" });
+				}
+			});
 		}
 		if (message.kind === "copied" && message.ok) {
 			later(clock, copiedFor, () => {
@@ -2122,6 +2181,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			field.value = field.getAttribute("value") ?? "";
 		}
 	});
+	typeToFindFile(root, dispatch);
 	moveByKey(root, dispatch);
 	let pointed = false;
 	const attend = (): void => {
