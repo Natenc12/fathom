@@ -1749,7 +1749,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			};
 			if (cursor() === null) {
 				const owedGone = now.tab === "files" && owed?.isConnected === false;
-				const arrives = (goes || now.chosen !== undefined || before.chosen !== undefined) && owed?.isConnected !== true && (before.tab !== now.tab || now.chosen === undefined || message?.kind === "command" || owedGone);
+				const arrives = goes || (now.chosen !== undefined && owed?.isConnected !== true && (before.tab !== now.tab || message?.kind === "command" || owedGone));
 				places = afterRemoving ?? placesAfter(root, before, now, message, cards, cameFrom) ?? (arrives ? () => placesOn(root, now) : places);
 				if (held?.isConnected === true) {
 					held.focus({ preventScroll: true });
