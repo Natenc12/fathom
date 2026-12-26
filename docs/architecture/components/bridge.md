@@ -113,7 +113,7 @@ closed on.
   saved by another copy of Fathom. (`desktop/left-over.ts`)
 - **All three files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
   renames that class's question, typed words, guides and waiting files itself, whatever the page remembers, so a
-  new class with an old name never gets them. The question, typed answers and guides also follow a moved chat and go with a deleted
+  new class with an old name does not normally get them. The question, typed answers and guides also follow a moved chat and go with a deleted
   chat, and typed answers with a deleted file and a graded review question, also when the reply comes after the window has closed.
   (`desktop/main-page.ts`, `desktop/kept-question.ts`, `desktop/kept-import.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a

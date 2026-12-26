@@ -71,6 +71,7 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 	let closing = false;
 	let lost = false;
 	let before = savedIn(file)[library];
+	const lastTime = (): Saved | undefined => before;
 	let current: (Saved & { stopped: boolean }) | null = null;
 	let waiting: { className: string; files: string[] }[] = [];
 	const save = (): void => {
@@ -177,14 +178,14 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			closing = true;
 		},
 		left: async (calls) => {
-			if (before === undefined) {
+			if (lastTime() === undefined) {
 				return null;
 			}
 			const listed = await calls.listClasses();
-			if (listed.shown !== "classes") {
+			const saved = lastTime();
+			if (listed.shown !== "classes" || saved === undefined) {
 				return null;
 			}
-			const saved = before;
 			before = undefined;
 			save();
 			const files = listed.classes.some((each) => each.name === saved.className) ? saved.files.slice(Math.max(0, newSince(saved.held, filesOf(listed, saved.className) ?? []) - saved.added)) : [];

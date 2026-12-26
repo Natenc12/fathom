@@ -469,3 +469,13 @@ test("files still to be added: the first class of a library", async (t) => {
 	imports.libraryStarted();
 	assert.deepEqual(await leftIn(folder, classes("Hydrology")), [{ className: "Hydrology", files: ["two.pdf"] }]);
 });
+
+test("files still to be added: the first class of a library, made while the classes are being listed", async (t) => {
+	const folder = appFolder(t);
+	keepingImportsIn(folder, "").waiting([lot("Hydrology", "/a/one.pdf")]);
+	const imports = keepingImportsIn(folder, "");
+	const left = imports.left(classes("Hydrology"));
+	imports.libraryStarted();
+	assert.equal(await left, null);
+	assert.equal(existsSync(importFile(folder)), false);
+});
