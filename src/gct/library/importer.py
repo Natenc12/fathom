@@ -10,8 +10,6 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pypdf.errors import DependencyError
-
 from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read, parse_file
 from gct.ingest.pictures import count_with_pictures
 from gct.library import pictures
@@ -287,6 +285,8 @@ def _working_copy(name: str) -> Iterator[None]:
 
 @contextmanager
 def _installed(name: str) -> Iterator[None]:
+    from pypdf.errors import DependencyError
+
     try:
         yield
     except DependencyError as exc:

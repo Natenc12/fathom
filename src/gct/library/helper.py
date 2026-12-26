@@ -20,8 +20,6 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import BinaryIO, TextIO, assert_never
 
-from PIL import Image
-
 from gct.contracts import SLIDE_TEXT, SPEAKER_NOTES
 from gct.grounder.answer import Failed, Grounded, IntegrityFlagged, Partial, Refusal
 from gct.grounder.example import MADE_UP, check_answer
@@ -1346,6 +1344,8 @@ def _claude(found: SignInState | None) -> Message | None:
 
 
 def _thumbnail(image: bytes) -> Message:
+    from PIL import Image
+
     with Image.open(io.BytesIO(image)) as full:
         width = min(full.width, THUMBNAIL_WIDTH)
         height = max(1, round(full.height * width / full.width))

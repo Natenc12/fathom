@@ -1869,3 +1869,26 @@ def test_a_guide_request_with_an_unknown_move_or_unfinished_step_is_refused(star
 
     assert reply["ok"] is False
     assert reply["error"] == UNFINISHED
+
+
+def test_opening_the_app_loads_nothing_that_only_adding_or_asking_needs(library_path: Path):
+    with Library(library_path) as library:
+        library.create_class("Hydrology")
+    opened = """
+import io, sys
+from gct.library import cli, helper
+
+requests = io.BytesIO(b'{"id": 1, "op": "list"}')
+helper.main(
+    sys.argv[1:], generator=cli.selected_generator, requests=requests, replies=sys.stderr
+)
+print(*sorted({"numpy", "onnxruntime", "pypdf", "tokenizers"} & sys.modules.keys()))
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", opened, "--library", str(library_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert '"name": "Hydrology"' in done.stderr
+    assert (done.returncode, done.stdout) == (0, "\n"), "these were loaded before they were needed"
