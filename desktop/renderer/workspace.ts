@@ -2832,16 +2832,32 @@ function changeSent(now: Workspace, change: Change, words: string): Step {
 	return toasted(sent, words);
 }
 
-function newClassWaits(now: Workspace): Step {
-	return busyAnywhere(now) && !unfinished(now) ? toasted(now, newClassWaiting) : { workspace: now };
+function deletedWith(name: string): (held: Pending) => boolean {
+	return ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase();
 }
 
-function newClassSent(step: Step, closing: boolean): Step {
-	const { nameWaiting: name, ...rest } = step.workspace;
-	if (name === undefined || (busyAnywhere(step.workspace) && !closing)) {
+function deleteWaits(now: Workspace, name: string): boolean {
+	return now.pending.filter(deletedWith(name)).some((held) => movingOut(now, owner(held.target)));
+}
+
+function newClassWaits(now: Workspace): Step {
+	const waits = (busyAnywhere(now) && !unfinished(now)) || (now.nameWaiting !== undefined && deleteWaits(now, now.nameWaiting));
+	return waits ? toasted(now, newClassWaiting) : { workspace: now };
+}
+
+function newClassSent(before: Workspace, step: Step, message: Message): Step {
+	const now = step.workspace;
+	const name = now.nameWaiting;
+	if (name === undefined || (busyAnywhere(now) && message.kind !== "closing") || deleteWaits(now, name)) {
 		return step;
 	}
-	const flushed = commitPending({ ...rest, nameWaiting: undefined, namesSent: [...rest.namesSent, name] }, ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase());
+	const still = message.kind === "moved" && message.view.shown !== "moved" && deleteWaits(before, name) ? now.pending.find(deletedWith(name)) : undefined;
+	if (still !== undefined) {
+		const told = `The \u201c${apart(owner(still.target))}\u201d you deleted is still there. The new class can be made once its Undo is gone.`;
+		const free = { ...now, nameWaiting: undefined };
+		return joined(step, now.making ? { workspace: { ...free, refusedName: told } } : toasted(free, told));
+	}
+	const flushed = commitPending({ ...now, nameWaiting: undefined, namesSent: [...now.namesSent, name] }, deletedWith(name));
 	return joined(step, { workspace: flushed.workspace, requests: [...(flushed.requests ?? []), { call: "addClass", name }] });
 }
 
@@ -4769,7 +4785,7 @@ export function update(now: Workspace, message: Message): Step {
 	const review = answered.chosen === undefined ? answered.review : takenUpIn(answered.review, answered.chosen);
 	const settled = { ...applied, workspace: withoutTakenBack(now, message, review === answered.review ? answered : { ...answered, review }) };
 	const signed = signedOutIn(message) ? { ...settled, workspace: withClaudeSignedOut(settled.workspace, message) } : settled;
-	const moved = notingWaiting(now, nextImport(newClassSent(signed, message.kind === "closing")));
+	const moved = notingWaiting(now, nextImport(newClassSent(now, signed, message)));
 	const step = { ...moved, workspace: announced(now, message, moved.workspace) };
 	const left =
 		hearing(step.workspace) &&

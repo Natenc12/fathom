@@ -6084,6 +6084,25 @@ test("a class's delete waits until a chat being moved out of it by Undo is out, 
 	assert.equal(classNamed(run(refused.workspace, { kind: "undo", id: whole }).workspace).includes(given.cellBiology), true);
 });
 
+test("a new class named like a deleted one that a chat is still being moved out of waits for that move (issue 894), and if the move is refused the deleted class stays with its Undo and the student is told", () => {
+	const both = run(listedHydrology, ...chatMoved(given.hydrology, 1, given.cellBiology, 5), { kind: "remove", target: classTarget(given.cellBiology) }).workspace;
+	const [move = 0, whole = 0] = noticesOf(both).map((each) => each.id);
+	const again = run(both, { kind: "undo", id: move }, { kind: "making", open: true });
+	const made = run(again.workspace, { kind: "make", name: given.cellBiology });
+	assert.deepEqual(made.requests.filter((each) => each.call !== "hold"), [], "the library still has the deleted class");
+	assert.match(spoken(made.workspace), /The new class is made as soon as Fathom finishes what it is doing\.$/);
+	const out = run(made.workspace, ...chatMoved(given.cellBiology, 5, given.hydrology, 1, true));
+	assert.deepEqual(out.requests.filter((each) => each.call === "deleteClass" || each.call === "addClass"), [
+		{ call: "deleteClass", name: given.cellBiology, id: whole },
+		{ call: "addClass", name: given.cellBiology },
+	]);
+
+	const refused = run(made.workspace, { kind: "moved", from: given.cellBiology, number: 5, undoing: true, view: { shown: "problem", message: "The library is busy." } });
+	assert.deepEqual(refused.requests.filter((each) => each.call === "deleteClass" || each.call === "addClass"), []);
+	assert.equal(texts(only(withClass(view(refused.workspace), "refused"))), `The \u201c${given.cellBiology}\u201d you deleted is still there. The new class can be made once its Undo is gone.`);
+	assert.equal(noticesOf(refused.workspace).some((each) => each.id === whole && each.undo !== undefined), true);
+});
+
 test("a class renamed to the name of one waiting to be deleted, in the same or other capitals, is renamed after that delete, and another name leaves it its Undo", () => {
 	const removed = run(inHydrology, { kind: "remove", target: classTarget(given.cellBiology) }).workspace;
 	const renamedTo = (name: string): ReturnType<typeof run> => run(removed, { kind: "rename-start", target: classTarget(given.hydrology) }, { kind: "rename", name });
