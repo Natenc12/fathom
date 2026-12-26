@@ -105,7 +105,7 @@ it needs and draws what comes back.
   for them, so nothing moves.
   (`desktop/renderer/style.css`)
 - **Increase contrast makes the edges plain.** With that Mac setting on, the edges of fields, sources,
-  files and buttons with an edge, and of what is selected, stand out at least 3 to 1 from the page. The
+  file cards and small buttons, and of what is selected, stand out at least 3 to 1 from the page. The
   tracks behind progress stay pale, so the progress on them can still be told apart.
   (`desktop/renderer/style.css`)
 - **A mark that may mean something else stays as written.** This holds for backticks that are never
