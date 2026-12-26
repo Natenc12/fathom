@@ -66,7 +66,7 @@ Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 STOPPED = "stopped"
 STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved."
-ASKS = ("ask", "guide")
+ASKS = ("ask", "guide", "review-check")
 QUIET_SECONDS = 3.0
 UNFINISHED = (
     "Something went wrong and this was not finished. "
@@ -382,6 +382,8 @@ class Helper:
                     worker.submit(self._finish_read, reader.submit(self._read, parsed), line)
                     continue
                 sent = worker.submit(self.handle, line)
+                if is_change:
+                    changes.append((sent, line))
                 if reads_wait_for is None and self._place.chosen is None:
                     worker.submit(self._clean_up, worker)
                 if op not in READS + READS_GO_AHEAD_OF or reads_wait_for is None:
@@ -458,10 +460,13 @@ class Helper:
         return model
 
     def _failed_asking(self, request: _Request, model: cli._Watched, error: str) -> _Reply:
+        return self._unless_stopped(request, _failed_answer(model, error))
+
+    def _unless_stopped(self, request: _Request, failed: _Reply) -> _Reply:
         with self._stopping:
             asked = self._asks.get(request.id)
             stopped = asked is not None and asked.stopped
-        return _stopped_asking() if stopped else _failed_answer(model, error)
+        return _stopped_asking() if stopped else failed
 
     def _clean_up(self, worker: ThreadPoolExecutor) -> None:
         if not usual.clean_up(self._clock(), self._someone_waits):
@@ -731,19 +736,20 @@ class Helper:
         given = request.fields.get("answer")
         if given is not None and not isinstance(given, str):
             raise _BadRequest("This request needs 'answer' as text, or nothing.")
-        model = self._watched()
+        model = self._model_for(request)
         now = self._clock()
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 result = session.answer(library, target.id, number, given or "", model, now)
             except Exception as exc:
-                return _failed_review(model, exc)
+                return self._unless_stopped(request, _failed_review(model, exc))
             asked = library.review_question(target.id, number)
         if isinstance(result, Unchecked):
-            return _Reply(
-                ok=False,
-                error=f"Your answer could not be checked ({result.reason}). Nothing was saved; "
+            return self._failed_asking(
+                request,
+                model,
+                f"Your answer could not be checked ({result.reason}). Nothing was saved; "
                 "try Check again.",
             )
         return _Reply(

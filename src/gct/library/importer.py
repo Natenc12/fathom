@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import math
 import os
 import re
+import stat
+import threading
 from collections import Counter
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -37,6 +41,7 @@ LONGEST_REPEATED = 60
 
 _PAGE_NUMBER = re.compile(r"\W*(?:(?:page|pg|p)\W*)?(\d{1,6}|[ivxlc]+)(?:\W+\d+|\W*of\W*\d+)?\W*")
 _SCANNER_NAME = re.compile(r"scanned (with|by|using)( \S+){1,4}", re.IGNORECASE)
+STOP_CHECK_SECONDS = 0.05
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
 
@@ -194,13 +199,23 @@ def _import(
         )
     if kind is None:
         raise _Refusal(RefusalReason.UNSUPPORTED, _not_a_pdf_or_pptx(name))
-    original = _read(path)
+    try:
+        in_class = {each.sha256: each for each in library.list_documents(class_id)}
+    except UnknownClassError as exc:
+        raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
+    except LibraryError as exc:
+        raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
+    original = _read(path, stop)
+    already = in_class.get(hashlib.sha256(original).hexdigest())
+    if already is not None:
+        return Imported(already, already_in_class=True)
     with _working_copy(name), _installed(name):
         snapshot = FileSnapshot(name, original)
         count, units = _parse(snapshot, kind, read, stop)
     try:
-        free = _free_name(library, class_id, name)
-        saved = library.save_document(class_id, free, original, count, units)
+        saved = library.save_document(
+            class_id, name, original, count, units, number_a_taken_name=True
+        )
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
     except DocumentContentError as exc:
@@ -220,15 +235,6 @@ def _import(
             _drop(library, class_id, imported)
             raise
     return imported
-
-
-def _free_name(library: Library, class_id: str, name: str) -> str:
-    taken = {each.filename.lower() for each in library.list_documents(class_id)}
-    path, free, number = Path(name), name, 2
-    while free.lower() in taken:
-        free = f"{path.stem} ({number}){path.suffix}"
-        number += 1
-    return free
 
 
 def _drop(library: Library, class_id: str, imported: Imported) -> None:
@@ -350,15 +356,37 @@ def _unsearchable(
     return found if found >= enough else 0
 
 
-def _read(path: Path) -> bytes:
+def _contents(path: Path) -> tuple[bytes, int]:
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise OSError(f"{path.name} is not an ordinary file")
+    with path.open("rb") as source:
+        size = os.fstat(source.fileno()).st_size
+        if size > MAX_FILE_BYTES:
+            return b"", size
+        original = source.read(MAX_FILE_BYTES + 1)
+        return original, len(original)
+
+
+def unless_stopped[Found](find: Callable[[], Found], stop: Callable[[], None] | None) -> Found:
+    finding: Future[Found] = Future()
+
+    def run() -> None:
+        try:
+            finding.set_result(find())
+        except BaseException as exc:
+            finding.set_exception(exc)
+
+    threading.Thread(target=run, name="look at a chosen file", daemon=True).start()
+    while not wait([finding], timeout=STOP_CHECK_SECONDS).done:
+        if stop is not None:
+            stop()
+    return finding.result()
+
+
+def _read(path: Path, stop: Callable[[], None] | None) -> bytes:
     name = path.name
-    original = b""
     try:
-        with path.open("rb") as source:
-            size = os.fstat(source.fileno()).st_size
-            if size <= MAX_FILE_BYTES:
-                original = source.read(MAX_FILE_BYTES + 1)
-                size = len(original)
+        original, size = unless_stopped(lambda: _contents(path), stop)
     except FileNotFoundError as exc:
         raise _Refusal(
             RefusalReason.MISSING,
@@ -410,7 +438,7 @@ def _installed(name: str) -> Iterator[None]:
     )
     try:
         from pypdf.errors import DependencyError
-    except ImportError as exc:
+    except Exception as exc:
         raise incomplete from exc
     try:
         yield
