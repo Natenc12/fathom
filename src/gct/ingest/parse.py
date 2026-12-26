@@ -318,6 +318,8 @@ def _check_pptx_parts(path: _Source, parts: list[zipfile.ZipInfo]) -> None:
 
 
 def _xml_parts(archive: zipfile.ZipFile, parts: list[zipfile.ZipInfo]) -> frozenset[str]:
+    from pptx.oxml import parse_xml
+
     listed = next((part for part in parts if part.filename == "[Content_Types].xml"), None)
     if listed is None:
         return frozenset()
