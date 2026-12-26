@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { blocksOf } from "./prose.ts";
+import { apart, blocksOf, direction, inPieces } from "./prose.ts";
 import type { Block } from "./prose.ts";
 
 type Drawn = string | { code: string } | { bullets: Drawn[][] } | { numbered: [number, ...Drawn[]][] };
@@ -163,4 +163,24 @@ test("every recorded reply from Claude keeps all its words and marks in order", 
 		}
 	}
 	assert.ok(read > 0);
+});
+
+test("the script with more letters gives a text its direction, whatever it opens with, and a name's ending or a name kept apart does not count", () => {
+	const directions: Record<string, string> = {
+		"كتاب (kitab) means \"book\" in English, and its plural is kutub.": "ltr",
+		"pH הוא מדד לחומציות של תמיסה.": "rtl",
+		"מים.pptx": "rtl",
+		"שלום abcd": "auto",
+		"What is base flow?": "auto",
+		"12.5": "auto",
+		[`Open ${apart("הרצאה על מי תהום.pdf")}, page 2`]: "ltr",
+	};
+	for (const [text, expected] of Object.entries(directions)) {
+		assert.equal(direction(text), expected, text);
+	}
+});
+
+test("a name kept apart comes back as a piece of its own, with its direction and without the marks", () => {
+	assert.deepEqual(inPieces(`Ask ${apart("מים")}: “${apart("pH הוא מדד")}”`), ["Ask ", { name: "מים", dir: "rtl" }, ": “", { name: "pH הוא מדד", dir: "rtl" }, "”"]);
+	assert.deepEqual(inPieces("Ask Hydrology"), ["Ask Hydrology"]);
 });

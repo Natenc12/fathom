@@ -169,11 +169,12 @@ kbd {
 }
 
 /* A name in Hebrew or Arabic runs from right to left and is cut off at its own end, but keeps its place in the layout. */
-:is(b, h2, small, span)[dir="auto"] {
+:is(b, h2, small, span)[dir]:not(.preview),
+.answer .points :is(p, .points) {
 	text-align: -webkit-match-parent;
 }
 
-:is(.t, .choice > span)[dir="auto"] {
+:is(.t, .line, .choice > span)[dir] {
 	text-align: start;
 }
 
@@ -1171,11 +1172,14 @@ kbd {
 	font-size: 15px;
 	line-height: 24px;
 	white-space: pre-wrap;
-	unicode-bidi: plaintext;
 	overflow-wrap: anywhere;
 	user-select: text;
 	-webkit-user-select: text;
 	cursor: text;
+}
+
+.question .line {
+	display: block;
 }
 
 .replies > :first-child > .question {

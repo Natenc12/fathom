@@ -1757,7 +1757,7 @@ test("sending the first question slides the message box to the bottom, the same 
 test("a question and an answer in Hebrew run from right to left with their marks and numbers in place, and English beside them and the layout stay as they are", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
 		const asked = "מהי זרימת בסיס (base flow)? הסבר בקצרה, ומה קורה לה בשנה יבשה במיוחד לעומת שנה רגילה.";
-		await page.evaluate(`__harness.answer = ${JSON.stringify("זרימת בסיס (base flow) מגיעה ממי תהום. [1]\n\nBase flow comes from groundwater. [2]\n\n- מי תהום [1]\n- base flow\n\n```\nq = k * i [1]\n```")}`);
+		await page.evaluate(`__harness.answer = ${JSON.stringify("זרימת בסיס (base flow) מגיעה ממי תהום. [1]\n\nBase flow comes from groundwater. [2]\n\n- מי תהום בנחל [1]\n- base flow\n\n```\nq = k * i [1]\n```")}`);
 		const direction = (of: string): Promise<string> => page.evaluate(`getComputedStyle(${of}).direction`);
 		const inPlace = (of: string): string => `(() => {
 			const e = ${of};
@@ -1795,8 +1795,31 @@ test("a question and an answer in Hebrew run from right to left with their marks
 		assert.equal(await direction(q(`${answer} > .text .preview`)), "ltr");
 		assert.equal(await direction(q(`${answer} > .text ~ .text`)), "ltr");
 		assert.equal(await direction(q(`${answer} .code`)), "ltr");
-		assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("${answer} .points, ${answer} .points p")].map((e) => getComputedStyle(e).direction)`), ["rtl", "rtl", "rtl"], "a list has its bullets on one side");
+		assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("${answer} .points, ${answer} .points p")].map((e) => getComputedStyle(e).direction)`), ["rtl", "rtl", "ltr"], "each item has its own direction");
 		assert.deepEqual(await page.evaluate(`(({ paddingLeft, paddingRight }) => [paddingLeft, paddingRight])(getComputedStyle(${q(`${answer} .points`)}))`), ["0px", "28px"]);
+	}),
+);
+
+test("an English text that opens with an Arabic word stays left to right, a Hebrew one that opens with an English word does not, a list has its bullets on one side, and each line of a question goes its own way", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await page.evaluate(`__harness.answer = ${JSON.stringify('كتاب (kitab) means "book" in English. [1]\n\npH הוא מדד לחומציות של תמיסה. [2]\n\n- كتاب means book\n- The plural of it is kutub\n- קטן\n\nEnd.\n\n- הוא מדד לחומציות של תמיסה\n- Base flow')}`);
+		await openChat(page, 2);
+		await page.click(questionBox);
+		await page.evaluate(`(() => { ${questionBox}.value = "מהי זרימת בסיס?\\nWhat is base flow, in English?"; ${questionBox}.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`document.querySelectorAll(".replies > li .answer").length === 3`);
+		const last = ".replies > li:last-child";
+		const all = (selector: string): Promise<string[]> => page.evaluate(`[...document.querySelectorAll("${last} ${selector}")].map((e) => getComputedStyle(e).direction)`);
+		assert.deepEqual(await all(".answer > .text"), ["ltr", "rtl", "ltr"]);
+		assert.deepEqual(await all(".points"), ["ltr", "rtl"]);
+		assert.deepEqual(await all(".points p"), ["ltr", "ltr", "rtl", "rtl", "ltr"]);
+		const besideTheirBullets = await page.evaluate<boolean[]>(`[...document.querySelectorAll("${last} .points p")].map((e) => { const range = document.createRange(); range.selectNodeContents(e); const [text, box] = [range.getBoundingClientRect(), e.closest("ul").getBoundingClientRect()]; return Math.abs(getComputedStyle(e.closest("ul")).direction === "ltr" ? text.left - box.left - 28 : box.right - 28 - text.right) <= 1; })`);
+		assert.deepEqual(besideTheirBullets, [true, true, true, true, true], "each item stands beside its bullet");
+		assert.deepEqual(await all(".question .line"), ["rtl", "ltr"]);
+		const [hebrew, english, bubble] = await page.evaluate<{ left: number; right: number }[]>(`(() => { const e = ${q(`${last} .question`)}; return [...e.querySelectorAll(".line"), e].map((each) => { const range = document.createRange(); range.selectNodeContents(each); const { left, right } = each === e ? e.getBoundingClientRect() : range.getBoundingClientRect(); return { left, right }; }); })()`);
+		assert.ok(hebrew !== undefined && english !== undefined && bubble !== undefined);
+		assert.ok(bubble.right - hebrew.right <= 17 && english.left - bubble.left <= 17, "each line starts at its own side");
+		assert.equal(await page.evaluate(`(() => { getSelection().selectAllChildren(${q(`${last} .question`)}); const copied = getSelection().toString(); getSelection().removeAllRanges(); return copied; })()`), "מהי זרימת בסיס?\nWhat is base flow, in English?");
 	}),
 );
 

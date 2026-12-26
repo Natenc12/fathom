@@ -4,7 +4,7 @@ interface Entry {
 }
 
 function score(text: string, query: string): number {
-	const lower = text.replace(/[\u2068\u2069]/g, "").toLowerCase();
+	const lower = text.replace(/[\u2066-\u2069]/g, "").toLowerCase();
 	if (lower.startsWith(query)) {
 		return 4;
 	}

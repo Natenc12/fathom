@@ -207,6 +207,37 @@ export function hasRightToLeft(text: string): boolean {
 	return /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/.test(text);
 }
 
+export type Direction = "ltr" | "rtl" | "auto";
+
+const isolated = /[\u2066-\u2068]([^\u2066-\u2069]*)\u2069/;
+const allIsolated = new RegExp(isolated, "g");
+
+export function direction(text: string): Direction {
+	if (!hasRightToLeft(text)) {
+		return "auto";
+	}
+	const own = text.replace(allIsolated, "").replace(/\.\w{1,5}$/, "");
+	const letters = own.match(/\p{L}/gu)?.length ?? 0;
+	const rightToLeft = own.match(/[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/g)?.filter((each) => /\p{L}/u.test(each)).length ?? 0;
+	return rightToLeft * 2 === letters ? "auto" : rightToLeft * 2 > letters ? "rtl" : "ltr";
+}
+
+const marks: Readonly<Record<Direction, string>> = { ltr: "\u2066", rtl: "\u2067", auto: "\u2068" };
+
 export function apart(name: string): string {
-	return hasRightToLeft(name) ? `\u2068${name}\u2069` : name;
+	return hasRightToLeft(name) ? `${marks[direction(name)]}${name}\u2069` : name;
+}
+
+export function inPieces(text: string): (string | { name: string; dir: Direction })[] {
+	if (!isolated.test(text)) {
+		return [text];
+	}
+	const starts: Readonly<Record<string, Direction>> = { "\u2066": "ltr", "\u2067": "rtl" };
+	const pieces: (string | { name: string; dir: Direction })[] = [];
+	let from = 0;
+	for (const found of text.matchAll(allIsolated)) {
+		pieces.push(text.slice(from, found.index), { name: found[1] ?? "", dir: starts[found[0].charAt(0)] ?? "auto" });
+		from = found.index + found[0].length;
+	}
+	return [...pieces, text.slice(from)].filter((piece) => piece !== "");
 }

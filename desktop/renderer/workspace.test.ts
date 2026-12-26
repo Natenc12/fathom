@@ -6011,13 +6011,24 @@ test("quit while Claude answered: a picked file that is renamed while its questi
 
 test("a Hebrew or Arabic name inside one of Fathom's sentences is kept apart, so that it cannot reorder the words around it, and an English one is left as it is", () => {
 	const name = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd 101";
-	const apart = `\u2068${name}\u2069`;
+	const apart = `\u2067${name}\u2069`;
 	const now = pick(classesPaired([[name, 0], ["Hydrology", 1]]), name).workspace;
-	assert.ok(texts(view(now)).includes(`${apart} has no files yet`));
+	const heading = only(nodes(view(now), (each) => each.tag === "h2"));
+	assert.deepEqual(heading.children, [{ tag: "bdi", attrs: { dir: "rtl" }, children: [name] }, " has no files yet"]);
 	assert.equal(run(now, { kind: "remove", target: { kind: "class", name } }).workspace.toast?.text, `Deleted ${apart}`);
 	assert.equal(run(now, { kind: "remove", target: { kind: "class", name: "Hydrology" } }).workspace.toast?.text, "Deleted Hydrology");
 
 	const file = { ...notesNow, filename: "\u062f\u0631\u0633 2.pdf" };
 	const held = holding(inHydrology, { [given.hydrology]: [file] });
-	assert.equal(run(held, { kind: "remove", target: { kind: "file", className: given.hydrology, id: file.id, filename: file.filename } }).workspace.toast?.text, `Deleted \u2068${file.filename}\u2069`);
+	assert.equal(run(held, { kind: "remove", target: { kind: "file", className: given.hydrology, id: file.id, filename: file.filename } }).workspace.toast?.text, `Deleted \u2067${file.filename}\u2069`);
+
+	const past = { step: { ...baseFlowStep, question: name }, said: "1" };
+	const guided = started().workspace;
+	const running = guided.guides[given.hydrology];
+	assert.ok(running);
+	const back = broughtBack({ ...leftByQuit, files: [file.filename] }).workspace;
+	assert.ok(texts(view(back)).includes(`${file.filename}, which you had picked`));
+	for (const screen of [view({ ...guided, guides: { [given.hydrology]: { ...running, shown: [past] } } }), view(back), view(now)]) {
+		assert.doesNotMatch(texts(screen), /[\u2066-\u2069]/, "what a person can copy holds no invisible marks");
+	}
 });
