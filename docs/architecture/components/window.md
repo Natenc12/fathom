@@ -115,7 +115,9 @@ it needs and draws what comes back.
   list whose items move, needs a key in `view.ts`, or it takes over the sibling's element and
   its scroll position. (`desktop/renderer/mount.ts`)
 - **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
-  asked to delete it seven seconds later. Adding files to a class first sends a file delete waiting
+  asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
+  for seven seconds after both have left. A notice without a button is said beside an Undo, not in its
+  place. Whenever an Undo goes unpressed, its delete is sent then, also when the window closes. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
   renaming a file that of a file with the new name in the same class, whatever the capitals,
   because the library refuses names that differ only in capitals. Anything that has Claude write
@@ -247,7 +249,9 @@ it needs and draws what comes back.
   (`desktop/renderer/mount.ts`)
 - **The cursor stays near what was just done.** When the control under it goes, it moves to the renamed
   row, the neighbour of a deleted one, what Undo brought back, the other page arrow, the answer shown or
-  the topic. A row or a heading takes it, not the button inside, so a second Return does nothing there.
+  the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
+  goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
+  a heading takes it, not the button inside, so a second Return does nothing there.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
