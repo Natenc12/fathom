@@ -4428,7 +4428,7 @@ test("Guide me kept (issue 690): a step that is still being written can be left,
 	const elsewhere = run(inSaved, { kind: "chat", className: given.hydrology, conversation: 2 }).workspace;
 	assert.equal(unanswered(elsewhere)?.conversation, 1);
 	const refused = run(elsewhere, { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["recharge"] } }).workspace;
-	assert.match(past(view(refused), 1).attrs["aria-label"] ?? "", /, Guide me$/);
+	assert.doesNotMatch(past(view(refused), 1).attrs["aria-label"] ?? "", /Guide me/, "it is no longer under way");
 	const seen = shownAgain(reopen(refused, 1), 1);
 	assert.match(texts(guideCard(seen)), /nothing to guide you through/);
 	assert.deepEqual(withClass(view(run(seen, { kind: "fresh" }).workspace), "guiding"), [], "a guide that ended and was seen goes when its chat is left");
@@ -5898,6 +5898,80 @@ test("a rename says that it waits while a worked example in another class is bei
 	const checking = run(afterAnswers(given.solvedExample), { kind: "check", reply: 0, answer: "0.2 million" }).workspace;
 	const renamed = run(checking, { kind: "rename-start", target: { kind: "class", name: given.cellBiology } }, { kind: "rename", name: "Cells" });
 	assert.equal(renamed.workspace.toast?.text, "The new name is saved as soon as Fathom finishes what it is doing.");
+});
+
+test("a new class named while an answer is written says that it waits (issue 873), also beside an Undo; Return again asks for it once, and the words go when it is made or refused", () => {
+	const waits = "The new class is made as soon as Fathom finishes what it is doing.";
+	const named: Message = { kind: "make", name: "Geology" };
+	const adds = (requests: Request[]): Request[] => requests.filter((each) => each.call === "addClass");
+	const waiting = run(askingInConversation1(), { kind: "making", open: true }, named);
+	assert.deepEqual([waiting.workspace.toast?.text, waiting.workspace.announcement, adds(waiting.requests).length], [waits, waits, 1]);
+	const again = run(waiting.workspace, { kind: "make", name: " Geology " });
+	assert.deepEqual([again.workspace.toast?.text, noticesOf(again.workspace).length, adds(again.requests)], [waits, 1, []]);
+	assert.notEqual(again.workspace.announcement, waits, "said again");
+	const made: Message = { kind: "made", view: { shown: "made", name: "Geology", pair: 3, classes: given.library } };
+	const refused: Message = { kind: "made", view: { shown: "problem", message: "No." } };
+	for (const ends of [made, refused]) {
+		assert.equal(run(waiting.workspace, ends).workspace.toast, undefined, ends.kind);
+	}
+	assert.equal(adds(run(waiting.workspace, refused, named).requests).length, 1, "after a refusal the same name is asked for again");
+	const deleted = run(askingInConversation1(), { kind: "remove", target: { kind: "chat", className: given.cellBiology, conversation: 1 } }).workspace;
+	const beside = run(deleted, { kind: "making", open: true }, named).workspace;
+	assert.equal(beside.toast?.text, `${deleted.toast?.text ?? ""}. ${waits}`);
+	const gone = run(beside, made).workspace;
+	assert.deepEqual([gone.toast?.text, gone.toast?.undo === undefined], [deleted.toast?.text, false]);
+	assert.equal(run(listedHydrology, { kind: "making", open: true }, named).workspace.toast, undefined, "nothing to wait for");
+	const importing = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }, { kind: "making", open: true }, named).workspace;
+	assert.equal(importing.toast, undefined, "the field says it");
+	assert.match(texts(only(withClass(view(importing), "make"))), /The new class is made once your files are in\./);
+});
+
+test("that a chat or a new chat waits for the answer is no longer said once the answer is in, failed or was stopped (issue 873), also beside an Undo", () => {
+	const ends: Record<string, Message> = {
+		answered: { kind: "asked", view: given.answered({ ...given.grounded, citations: [] }, 1) },
+		failed: { kind: "asked", view: { shown: "problem", message: "Claude is busy." } },
+		stopped: { kind: "asked", view: { shown: "cancelled" } },
+	};
+	const deleted = run(askingInConversation1(), { kind: "remove", target: { kind: "chat", className: given.cellBiology, conversation: 1 } }).workspace;
+	const choosesChat = (from: Workspace): Workspace => {
+		const now = searching(from, "flow");
+		return run(now, { kind: "choose", at: paletteResults(now).findIndex(({ message }) => message.kind === "chat" && message.conversation === 2) }).workspace;
+	};
+	const freshChat = (from: Workspace): Workspace => run(from, { kind: "command", command: "new-chat" }).workspace;
+	for (const [press, words] of [[choosesChat, chatWaits], [freshChat, newChatWaits]] as const) {
+		for (const [how, end] of Object.entries(ends)) {
+			const alone = press(askingInConversation1());
+			assert.equal(alone.toast?.text, words);
+			assert.ok(noticesOf(run(alone, end).workspace).every((each) => !each.text.includes(words)), `${how}: ${words}`);
+			const beside = press(deleted);
+			assert.equal(beside.toast?.text, `${deleted.toast?.text ?? ""}. ${words}`);
+			const over = run(beside, end).workspace;
+			assert.ok(noticesOf(over).some((each) => each.undo !== undefined && !each.text.includes(words)), `${how} beside an Undo: ${words}`);
+			assert.ok(!over.announcement.includes("Deleted"), `${how}: the delete is not said again`);
+			if (how === "answered") {
+				assert.deepEqual([over.toast?.text, over.announcement], [deleted.toast?.text, "Answer ready."]);
+			}
+		}
+	}
+	const elsewhere = run(freshChat(askingInConversation1()), { kind: "checked", className: given.cellBiology, conversation: 1, reply: 0, view: { shown: "cancelled" } }).workspace;
+	assert.equal(elsewhere.toast?.text, newChatWaits, "another piece of work ends");
+});
+
+test("a guide the files do not cover has no Guide me mark in the class list from another class or Home (issue 873), and its card with its ways on is still there on the way back", () => {
+	const refusal: Message = { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["recharge"] } };
+	const inNewChat = run(inHydrology, { kind: "guideStart", question: "What is recharge?" }).workspace;
+	const inSaved = run(inConversation1(), { kind: "guideStart", question: "What is recharge?" }).workspace;
+	const aways: Message[] = [{ kind: "pick", className: given.cellBiology }, { kind: "home" }];
+	for (const guiding of [inNewChat, inSaved]) {
+		for (const leave of aways) {
+			assert.equal(withClass(view(run(guiding, leave).workspace), "guiding").length, 1, "while it is under way");
+			const ended: Workspace = run(guiding, refusal).workspace;
+			const away: Workspace = run(ended, leave).workspace;
+			assert.deepEqual(withClass(view(away), "guiding"), [], leave.kind);
+			assert.deepEqual(nodes(view(away), (each) => (each.attrs["aria-label"] ?? "").includes(", Guide me")), [], leave.kind);
+			assert.equal(texts(guideCard(run(away, { kind: "pick", className: given.hydrology }).workspace)), texts(guideCard(ended)));
+		}
+	}
 });
 
 test("a chat name the library refuses says why, and the old name comes back", () => {

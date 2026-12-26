@@ -121,10 +121,12 @@ it needs and draws what comes back.
   until Stop guiding or Explain it to me, or until Fathom is quit. Another chat, a new chat, another
   class or Home puts it aside, also while its next step is being written. That step goes to its own
   guide with anything said about it, and one that fails or cannot be checked is told in the usual
-  notice. A guide that comes back on screen shows its last step. The chat's row in the class list then says
-  "Guide me", and a guide started in a new chat has a row with its question above the saved chats.
+  notice. A guide that comes back on screen shows its last step. While the guide is under way, the chat's
+  row in the class list then says "Guide me", and a guide started in a new chat has a row with its question above the saved chats.
   Search lists every guide put aside, so the way back is there with the sidebar hidden too. A guide
-  that ended because the files do not cover it goes when its chat is left. Each chat has at most one
+  that ended because the files do not cover it has no "Guide me" on its row and is not in Search. Its
+  card, with its ways on, is still there after a look at another class or Home, and goes when another
+  chat or a new chat is opened in its class. Each chat has at most one
   guide. While it is under way, Ask again, Answer now under a refusal and Guide me through this
   in that chat only say to stop it first. In that chat the mode in the message box shows Guide me and is locked, because what is typed
   is a try at the step. Its menu says so and has Stop guiding. After the guide the mode is the one
@@ -507,6 +509,8 @@ it needs and draws what comes back.
   said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. A copied
   quote is said there too. Search has a hidden line of its own, which says once that it is
   looking through the questions, and once that nothing matches.
+  The same goes for the words that a chat or a new chat waits for the answer, once it is in, and that a
+  new class waits, once it is made or refused.
   When a guide starts over unsent words, the line says that they are kept.
   How many files were added is said only once the class lists them, when the cursor goes to the message box, because moving it cuts speech off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)

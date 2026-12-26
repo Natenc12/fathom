@@ -233,8 +233,9 @@ function classTree(now: Workspace, name: string): Node {
 	const chatOpen = here && now.tab === "ask";
 	const item = (key: string, current: boolean, attrs: Readonly<Record<string, string>>, ...children: Child[]): Node => keyed(key, h("li", { class: "chat-item", ...attrs, ...(open || current ? {} : { inert: "" }) }, ...children));
 	const marked = (current: boolean): Readonly<Record<string, string>> => (current ? { "aria-current": "page" } : {});
-	const rowName = (label: string, guided: Guided | undefined): Readonly<Record<string, string>> => ({ "aria-label": `Chat: ${label}${guided === undefined ? "" : guided.ended === undefined ? ", Guide me, not finished" : ", Guide me"}` });
-	const guideTag = (guided: Guided | undefined): Child => guided !== undefined && h("small", { class: "guiding", "aria-hidden": "true" }, "Guide me");
+	const underWay = (guided: Guided | undefined): boolean => guided !== undefined && guided.ended === undefined;
+	const rowName = (label: string, guided: Guided | undefined): Readonly<Record<string, string>> => ({ "aria-label": `Chat: ${label}${underWay(guided) ? ", Guide me, not finished" : ""}` });
+	const guideTag = (guided: Guided | undefined): Child => underWay(guided) && h("small", { class: "guiding", "aria-hidden": "true" }, "Guide me");
 	const guideOpen = chatOpen ? undefined : guideHere(now, name);
 	const chatRow = (chat: { number: number; firstQuestion: string; title: string | null }): Node => {
 		const label = chatName(chat);
