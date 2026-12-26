@@ -27,6 +27,7 @@ from pptx.oxml import parse_xml
 from pptx.shapes.graphfrm import GraphicFrame
 from pptx.shapes.picture import Picture
 
+from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
 from gct.ingest.parse import paragraph_text, slide_shapes
 
 PICTURE_WIDTH = 1000
@@ -82,36 +83,6 @@ _BULLET_GAP = 0.9
 _LINE_GAP_MAX_FRACTION = 0.5
 _COLUMN_GAP_HEIGHTS = 3.0
 _PICTURE_SHAPES = ".//p:pic | .//a:blipFill | .//p:contentPart | .//p:graphicFrame[not(.//a:tbl)]"
-
-
-@dataclass(frozen=True)
-class Box:
-    x0: float
-    y0: float
-    x1: float
-    y1: float
-
-
-@dataclass(frozen=True)
-class PagePicture:
-    page_or_slide: int
-    width: int
-    height: int
-    image: bytes
-
-
-@dataclass(frozen=True)
-class WantedPassage:
-    id: int
-    page_or_slide: int
-    ordinal: int
-    text: str
-
-
-@dataclass(frozen=True)
-class Drawn:
-    pictures: list[PagePicture]
-    marks: dict[int, list[Box]]
 
 
 class Original:
