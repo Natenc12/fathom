@@ -645,6 +645,10 @@ test("Stop checking puts the cursor back in the answer with its words, and Stop 
 		await page.evaluate("tutor.startReview = () => new Promise(() => undefined)");
 		await page.click(q('[aria-label="End review"]'));
 		await page.click(byText(".review-screen .big-button", "Start review"));
+		await page.waitFor(q(".stop-writing"));
+		const comesIn = (selector: string): Promise<unknown> => page.evaluate(`(({ animationName, animationDelay }) => [animationName, parseFloat(animationDelay) > 0])(getComputedStyle(${q(selector)}))`);
+		assert.deepEqual(await comesIn(".q-actions"), await comesIn(".waiting"), "Stop writing comes in with its words");
+		assert.deepEqual(await comesIn(".q-actions"), ["fade", true]);
 		await page.click(q(".stop-writing"));
 		await page.waitFor(cursorOn(byText(".review-screen .big-button", "Start review")));
 	}),
