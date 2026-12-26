@@ -757,6 +757,7 @@ kbd {
 .head-actions [data-tip]::after,
 .link-list [data-tip]::after,
 .r-top [data-tip]::after,
+.off-list[data-tip]::after,
 .back[data-tip]::after {
 	left: auto;
 	right: 0;

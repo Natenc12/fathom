@@ -2672,6 +2672,7 @@ test("taking a file that was not added off the list by keyboard (issue 894) puts
 		await page.click(q(".files-head .quiet-button"));
 		const off = (name: string): string => q(`[aria-label='Take ${name}.pdf off the list']`);
 		await page.waitFor(`${off("three")} !== null`);
+		assert.equal(await page.evaluate(`[...document.querySelectorAll("*")].filter((each) => each.contains(${off("three")}) && ["auto", "scroll"].includes(getComputedStyle(each).overflowX) && each.scrollWidth > each.clientWidth).length`), 0, "the hint of the button leaves nothing to scroll sideways");
 		await pressByKey(page, off("two"));
 		assert.equal(await page.evaluate(cursorOn(off("three"))), true, "the next one");
 		await enter(page);
