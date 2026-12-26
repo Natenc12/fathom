@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { type TestContext } from "node:test";
 import { smallest } from "../desktop/window-state.ts";
-import { browserMissing, browserRequired, chromePath, withWindow, type WindowPage } from "./window-browser/browser.ts";
+import { withWindow, type WindowPage } from "./window-browser/browser.ts";
 import {
 	byText,
 	classListShows,
@@ -31,12 +31,7 @@ import {
 	skip,
 	type Box,
 } from "./window-browser/actions.ts";
-
-if (browserMissing && browserRequired) {
-	test("Google Chrome is installed where the window checks must run", () => {
-		assert.fail(`Google Chrome is missing at ${chromePath}; the window checks cannot run, and this job requires them.`);
-	});
-}
+import { test } from "./window-browser/share.ts";
 
 const cellBiologyRows = "[...document.querySelectorAll('.chat-row')].filter((e) => e.textContent.includes('Cell Biology')).length";
 
@@ -1770,6 +1765,8 @@ const edgeChip = "window.__edgeChip";
 const pickEdgeChip = `${edgeChip} = [...document.querySelectorAll('#conversation .cite-wrap')].sort((a, b) => b.querySelector('.preview').getBoundingClientRect().right - a.querySelector('.preview').getBoundingClientRect().right)[0]`;
 const conversationArea = `(() => { const s = ${q("#conversation .scroll")}; const r = s.getBoundingClientRect(); return { left: r.left, visibleRight: r.left + s.clientLeft + s.clientWidth, scrollLeft: s.scrollLeft, scrollTop: s.scrollTop, roomBelow: s.scrollHeight - s.clientHeight - s.scrollTop }; })()`;
 
+const untilChromeTakesTheNextSwipeAsItsOwn = 1_000;
+
 test("hidden source previews (goal): in a narrow window and beside an open source, a sideways swipe leaves the Ask conversation in place, and a preview shown at its right edge appears whole", { skip }, async (t: TestContext) => {
 	const layouts = [
 		{ name: "800x700 window", size: { width: 800, height: 700 }, arrange: (page: WindowPage) => openChat(page) },
@@ -1789,7 +1786,10 @@ test("hidden source previews (goal): in a narrow window and beside an open sourc
 
 				const middle = { x: (area.left + area.visibleRight) / 2, y: layout.size.height / 2 };
 				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX: 200, deltaY: 0 });
-				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX: 0, deltaY: area.roomBelow > 0 ? 200 : -200 });
+				await page.wait(untilChromeTakesTheNextSwipeAsItsOwn);
+				const elsewhere = { x: middle.x + 30, y: middle.y };
+				await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...elsewhere });
+				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...elsewhere, deltaX: 0, deltaY: area.roomBelow > 0 ? 200 : -200 });
 				await page.waitFor(`${q("#conversation .scroll")}.scrollTop !== ${String(area.scrollTop)}`);
 				assert.equal(await page.evaluate<number>(`${q("#conversation .scroll")}.scrollLeft`), 0, `${layout.name}: the sideways swipe left the conversation in place, and the swipe after it scrolled it up or down`);
 

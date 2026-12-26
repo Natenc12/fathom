@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { type TestContext } from "node:test";
 import { smallest } from "../desktop/window-state.ts";
-import { withWindow, type WindowPage } from "./window-browser/browser.ts";
+import { hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved, withWindow, type WindowPage } from "./window-browser/browser.ts";
 import {
 	byText,
 	classListShows,
@@ -31,6 +31,7 @@ import {
 	skip,
 	type Box,
 } from "./window-browser/actions.ts";
+import { test } from "./window-browser/share.ts";
 
 const onlyWeekOneAskedAndHalfwayDownTheMap = `void (tutor.courseMap = ((drawn) => async (className) => {
 	const map = await drawn(className);
@@ -1481,7 +1482,6 @@ const nextFrame = (page: WindowPage): Promise<void> => page.evaluate("new Promis
 const boardWindow = { width: 1040, height: 1024 };
 const chatWiderThanItsCappedColumnByLessThanTwoScrollBars = 932;
 const sizes = [chatWiderThanItsCappedColumnByLessThanTwoScrollBars, smallest.width];
-const hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved = `(() => { const style = document.createElement("style"); style.id = "no-scroll-bars"; style.textContent = "* { scrollbar-width: none; }"; document.head.append(style); })()`;
 
 for (const scrollBars of ["always", "when-scrolling"] as const) {
 	const shown = scrollBars === "always" ? "always, as with a mouse attached" : "only while scrolling";
