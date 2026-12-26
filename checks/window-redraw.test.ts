@@ -34,6 +34,7 @@ import {
 } from "./window-browser/actions.ts";
 import { test } from "./window-browser/share.ts";
 
+const newChat = q('[aria-label="New chat in Hydrology"]');
 const cellBiologyRows = "[...document.querySelectorAll('.chat-row')].filter((e) => e.textContent.includes('Cell Biology')).length";
 
 const openCellBiology = async (page: WindowPage): Promise<void> => {
@@ -132,6 +133,226 @@ test("a reply that arrives for another class leaves the chat being read where it
 			await page.evaluate(`${guideMeThrough}.click()`);
 		});
 		assert.deepEqual(moved, [], "the chat being read keeps its place");
+	}),
+);
+
+test("Guide me kept: a step that arrives after New chat and another chat of the class leaves the chat being read where it is, and Enter on the guide's row shows its last step, with the cursor in the message box", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const row = `[...document.querySelectorAll('.draft-row')].find((e) => e.getAttribute('aria-label').endsWith(', Guide me, not finished'))`;
+		await page.evaluate(guideReplies(hintStep));
+		await openHydrology(page);
+		await page.click(newChat);
+		await page.waitFor(q(".begin"));
+		await page.click(q(".mode-button"));
+		await page.click(byText(".mode-menu .menu-item", "Guide me"));
+		await page.click(questionBox);
+		await page.type("Why does the river keep flowing");
+		await page.key("Enter", "Enter", 13);
+		for (const step of [1, 2, 3]) {
+			await page.waitFor(onStep(step));
+			await page.evaluate(`${q(".choice")}.click()`);
+		}
+		await page.waitFor(onStep(4));
+		await holdReplies(page);
+		await page.evaluate(`${q(".choice")}.click()`);
+		await page.click(newChat);
+		await page.waitFor(`${q(".begin")} !== null && ${q(".guide-card")} === null`);
+		await page.evaluate("window.__step = window.__release");
+		await page.waitFor(settledUnderPointer(byText(".chat-row", "What is base flow")));
+		await page.click(byText(".chat-row", "What is base flow"));
+		await releaseReply(page);
+		await page.waitFor("document.querySelectorAll('.replies > li').length >= 12");
+		assert.equal(await scrollChatTo(page, 100), 100);
+		await page.evaluate("window.__step()");
+		await page.waitFor(`!${q(".composer .send")}.disabled`);
+		assert.equal(await scrollOf(page, "#scroll"), 100, "the chat being read keeps its place");
+		assert.equal(await page.evaluate<boolean>(`${q(".guide-card")} === null`), true);
+		await page.evaluate(`${row}.focus()`);
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(onStep(5));
+		assert.equal(await page.evaluate<number>("document.querySelectorAll('.guide-past').length"), 4);
+		assert.equal(await page.evaluate<boolean>(inChat(q(".guide-question"))), true, "the last step is in view");
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
+	}),
+);
+
+test("Guide me kept: a long guide in a saved chat opens on its last step when the chat is opened again", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 3);
+		await page.evaluate(`${guideMeThrough}.click()`);
+		for (const step of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+			await page.waitFor(onStep(step));
+			await page.evaluate(`${q(".choice")}.click()`);
+		}
+		await page.waitFor(onStep(11));
+		await page.click(newChat);
+		await page.waitFor(q(".begin"));
+		const comesBack = async (way: string): Promise<void> => {
+			await page.waitFor(onStep(11));
+			assert.equal(await page.evaluate<boolean>(inChat(q(".guide-question"))), true, `${way}: the last step is in view`);
+		};
+		const bySearch = async (): Promise<void> => {
+			await openSearch(page);
+			await page.type("go back to guide");
+			await press(page, "Enter", "Enter", "\r");
+		};
+		const home = async (): Promise<void> => {
+			await page.click(byText(".nav-row", "Home"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		};
+		await openChat(page, 3);
+		await comesBack("the chat's row");
+		await page.click(newChat);
+		await page.waitFor(q(".begin"));
+		await bySearch();
+		await comesBack("Search, from a new chat");
+		await home();
+		await bySearch();
+		await comesBack("Search, from Home");
+		await home();
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await comesBack("the class, from Home");
+		await home();
+		await page.click(byText(".chat-row", "What is base flow"));
+		await comesBack("the chat's row, from Home");
+	}),
+);
+
+test("Guide me kept: a long guide in a new chat opens on its last step from Search and Home", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await page.evaluate(guideReplies(hintStep));
+		await openHydrology(page);
+		await page.click(newChat);
+		await page.waitFor(q(".begin"));
+		await page.click(q(".mode-button"));
+		await page.click(byText(".mode-menu .menu-item", "Guide me"));
+		await page.click(questionBox);
+		await page.type("Why does the river keep flowing");
+		await page.key("Enter", "Enter", 13);
+		for (const step of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) {
+			await page.waitFor(onStep(step));
+			await page.evaluate(`${q(".choice")}.click()`);
+		}
+		await page.waitFor(onStep(11));
+		const ways: Record<string, () => Promise<void>> = {
+			"its row": () => page.click(byText(".draft-row", "Why does the river")),
+			"the class": () => page.click(byText(".class-toggle", "Hydrology")),
+			Search: async () => {
+				await openSearch(page);
+				await page.type("go back to guide");
+				await press(page, "Enter", "Enter", "\r");
+			},
+		};
+		for (const [way, back] of Object.entries(ways)) {
+			await page.click(byText(".nav-row", "Home"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+			await back();
+			await page.waitFor(onStep(11));
+			assert.equal(await page.evaluate<boolean>(inChat(q(".guide-question"))), true, `${way}: the last step is in view`);
+		}
+		await page.click(newChat);
+		await page.waitFor(q(".begin"));
+		await ways["Search"]?.();
+		await page.waitFor(onStep(11));
+		assert.equal(await page.evaluate<boolean>(inChat(q(".guide-question"))), true, "Search from a new chat: the last step is in view");
+	}),
+);
+
+test("Guide me kept: a guided chat opens on its step, not at the place it was left, also while a side panel slides away", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 12);
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(onStep(1));
+		await page.evaluate("document.documentElement.style.setProperty('--open', '0.5s')");
+		const ways: Record<string, [() => Promise<void>, () => Promise<void>]> = {
+			Files: [() => page.click(q("[role=tab][aria-label=Files]")), () => page.click(q("[role=tab][aria-label=Ask]"))],
+			Home: [() => page.click(byText(".nav-row", "Home")), () => page.click(byText(".class-toggle", "Hydrology"))],
+			"New chat": [() => page.click(newChat), () => page.click(byText(".chat-row", "What is base flow"))],
+			"Home, with a source open": [
+				async () => {
+					await page.evaluate(`${q(".replies > li:nth-child(2) .cite")}.click()`);
+					await page.waitFor(`${q(".source-scroll .row.marked")} !== null && ${sidebarsRest}`);
+					await scrollChatTo(page, 100);
+					await page.click(byText(".nav-row", "Home"));
+				},
+				() => page.click(byText(".class-toggle", "Hydrology")),
+			],
+		};
+		for (const [way, [leave, back]] of Object.entries(ways)) {
+			assert.equal(await scrollChatTo(page, 100), 100);
+			await leave();
+			await page.waitFor(`${q(".guide-card")} === null`);
+			await back();
+			await page.waitFor(`${onStep(1)} && ${sidebarsRest}`);
+			await page.wait(50);
+			assert.equal(await page.evaluate<boolean>(inChat(q(".guide-question"))), true, `${way}: the step is in view`);
+		}
+	}),
+);
+
+test("Guide me kept: a guided chat with no step to show opens on the guide's card: a first step still being written, and one refused or not checked while Home was open", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const home = async (): Promise<void> => {
+			await page.click(byText(".nav-row", "Home"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		};
+		const comesBack = async (shows: string): Promise<void> => {
+			await page.click(byText(".class-toggle", "Hydrology"));
+			await page.waitFor(`${q(".guide-card")}?.textContent.includes(${JSON.stringify(shows)}) && ${sidebarsRest}`);
+			await page.wait(50);
+			assert.equal(await page.evaluate<boolean>(inChat(q(".guide-card"))), true, shows);
+		};
+		const endings = {
+			"so there is nothing to guide you through": `{ shown: "refusal", gaps: ["volcanoes"] }`,
+			"This step could not be checked": `{ shown: "unchecked", reasons: ["No page says so."] }`,
+		};
+		await openChat(page, 12);
+		for (const [shows, view] of Object.entries(endings)) {
+			await page.evaluate(guideReplies(view));
+			await holdReplies(page);
+			await page.evaluate(`${guideMeThrough}.click()`);
+			await page.waitFor(q(".guide-card .waiting"));
+			assert.equal(await scrollChatTo(page, 100), 100);
+			await home();
+			await comesBack("Stop guiding");
+			assert.equal(await scrollChatTo(page, 100), 100);
+			await home();
+			await releaseReply(page);
+			await page.waitFor("__harness.calls.findLast((each) => each.call === 'keepQuestion').args[0] === null");
+			await comesBack(shows);
+			await page.click(byText(".guide-card button", "Stop guiding"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		}
+	}),
+);
+
+test("Guide me kept: a step that arrives while Files is open leaves the class's other chat, the open one, at the place it was left", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		await page.evaluate(guideReplies(hintStep));
+		await openHydrology(page);
+		await page.click(newChat);
+		await page.waitFor(q(".begin"));
+		await page.click(q(".mode-button"));
+		await page.click(byText(".mode-menu .menu-item", "Guide me"));
+		await page.click(questionBox);
+		await page.type("Why does the river keep flowing");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(onStep(1));
+		await holdReplies(page);
+		await page.evaluate(`${q(".choice")}.click()`);
+		await page.evaluate("window.__step = window.__release");
+		await page.click(byText(".chat-row", "What is base flow"));
+		await releaseReply(page);
+		await page.waitFor("document.querySelectorAll('.replies > li').length >= 12");
+		assert.equal(await scrollChatTo(page, 100), 100);
+		await page.click(q("[role=tab][aria-label=Files]"));
+		await page.evaluate("window.__step()");
+		await page.waitFor("__harness.calls.findLast((each) => each.call === 'keepQuestion').args[0] === null");
+		await page.click(q("[role=tab][aria-label=Ask]"));
+		await page.waitFor("document.querySelectorAll('.replies > li').length >= 12");
+		assert.equal(await scrollOf(page, "#scroll"), 100);
 	}),
 );
 
@@ -418,6 +639,25 @@ test("scrolling a chat while a side panel still slides is not undone", { skip },
 	}),
 );
 
+test("the previews of a chat's sources take no layout until one is pointed at or reached with the keyboard, and then show their words", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=6", async (page) => {
+		await openChat(page, 6);
+		await page.waitFor(q(".preview-text"));
+		const laidOut = "[...document.querySelectorAll('.preview')].filter((each) => each.getClientRects().length > 0)";
+		assert.equal(await page.evaluate<number>(`${laidOut}.length`), 0);
+		const shown = `${laidOut}.map((each) => [getComputedStyle(each).opacity, each.textContent.length > 20].join())`;
+		await page.evaluate(`${q(".replies > li:last-child .cite")}.scrollIntoView({ block: "center" })`);
+		const chip = await page.centreOf(q(".replies > li:last-child .cite"));
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...chip });
+		await page.waitFor(`${shown}.join() === "1,true"`);
+		await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 5, y: 5 });
+		await page.waitFor(`${laidOut}.length === 0`);
+		await page.key("Tab", "Tab", 9);
+		await page.evaluate(`${q(".replies > li:last-child .cite")}.focus({ focusVisible: true })`);
+		await page.waitFor(`${shown}.join() === "1,true"`);
+	}),
+);
+
 test("selected text stays selected across an unrelated update", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=6", async (page) => {
 		await startImport(page);
@@ -526,7 +766,7 @@ test("keyboard focus returns to the button that was pressed also when a Guide me
 	withWindow(t, "set=small&replies=2&claude=unknown", async (page) => {
 		const addFiles = q(".add-tile");
 		const tryAgain = q(".claude-foot.unknown .act");
-		const stepPending = q(".chat-row:disabled");
+		const stepPending = "__harness.calls.findLast((each) => each.call === 'keepQuestion').args[0]";
 		const stepArrivesFirst = async (startStep: string, leaveAsk: () => Promise<void>, button: string, name: string): Promise<void> => {
 			await page.click(q("[role=tab][aria-label=Ask]"));
 			await page.click(startStep);
@@ -928,6 +1168,25 @@ test("Search and a row menu opened during a Review question take the typing and 
 		await page.evaluate("__grade()");
 		await page.waitFor(q(".feedback"));
 		assert.equal(await page.evaluate(cursorOn(q("input[name=query]"))), true, "a result that arrives while Search is open leaves the cursor in Search");
+	}),
+);
+
+test("Stop checking puts the cursor back in the answer with its words", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openQuestion(page);
+		await page.evaluate("tutor.checkReview = () => new Promise((done) => { tutor.stopCheck = () => { window.__stopped = () => done({ shown: 'cancelled' }); return Promise.resolve(); }; })");
+		await page.click(byText(".q-card .big-button", "Check"));
+		await page.waitFor(byText(".q-card .quiet-button", "Stop checking"));
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(cursorOn(byText(".q-card .quiet-button", "Stop checking"))), true, "Tab from the answer goes to Stop checking");
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+		await page.waitFor(byText(".q-card .quiet-button", "Stopping"));
+		assert.equal(await page.evaluate(cursorOn(answerBox)), true, "the cursor is back in the answer while the check is being stopped");
+		await page.evaluate("__stopped()");
+		await page.waitFor(`${byText(".q-card .big-button", "Check")}?.disabled === false`);
+		await page.type(" and more");
+		assert.equal(await page.evaluate(`${answerBox}.value`), "my answer and more");
 	}),
 );
 
@@ -2480,7 +2739,7 @@ test("sign-in to Claude (issue #418's plan): on the real page, a question that f
 );
 
 const edgeChip = "window.__edgeChip";
-const pickEdgeChip = `${edgeChip} = [...document.querySelectorAll('#conversation .cite-wrap')].sort((a, b) => b.querySelector('.preview').getBoundingClientRect().right - a.querySelector('.preview').getBoundingClientRect().right)[0]`;
+const pickEdgeChip = `${edgeChip} = [...document.querySelectorAll('#conversation .cite-wrap')].sort((a, b) => b.getBoundingClientRect().right - a.getBoundingClientRect().right)[0]`;
 const conversationArea = `(() => { const s = ${q("#conversation .scroll")}; const r = s.getBoundingClientRect(); return { left: r.left, visibleRight: r.left + s.clientLeft + s.clientWidth, scrollLeft: s.scrollLeft, scrollTop: s.scrollTop, roomBelow: s.scrollHeight - s.clientHeight - s.scrollTop }; })()`;
 
 const untilChromeTakesTheNextSwipeAsItsOwn = 1_000;
@@ -2499,8 +2758,8 @@ test("hidden source previews (goal): in a narrow window and beside an open sourc
 				await page.waitFor(sidebarsRest);
 				await page.evaluate(`${pickEdgeChip}; ${edgeChip}.scrollIntoView({ block: "center" })`);
 				const area = await page.evaluate<{ left: number; visibleRight: number; scrollLeft: number; scrollTop: number; roomBelow: number }>(conversationArea);
-				const reach = await page.evaluate<number>(`${edgeChip}.querySelector('.preview').getBoundingClientRect().right`);
-				assert.ok(reach > area.visibleRight, `${layout.name}: a hidden preview reaches past the conversation's right edge (${String(reach)} past ${String(area.visibleRight)}), the case this check covers`);
+				const reach = await page.evaluate<number>(`(() => { const chip = ${edgeChip}.getBoundingClientRect(); return (chip.left + chip.right + parseFloat(getComputedStyle(${edgeChip}.querySelector('.preview')).width)) / 2; })()`);
+				assert.ok(reach > area.visibleRight, `${layout.name}: a preview in the middle under its source button would reach past the conversation's right edge (${String(reach)} past ${String(area.visibleRight)}), the case this check covers`);
 
 				const middle = { x: (area.left + area.visibleRight) / 2, y: layout.size.height / 2 };
 				await page.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...middle, deltaX: 200, deltaY: 0 });
