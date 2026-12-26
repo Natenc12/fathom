@@ -149,7 +149,15 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			}
 		},
 		classGone: (className, newName) => {
-			if (waiting.some((each) => each.className === className)) {
+			const mine = current?.className === className;
+			if (current !== null && mine) {
+				if (newName === undefined) {
+					current = null;
+				} else {
+					current.className = newName;
+				}
+			}
+			if (mine || waiting.some((each) => each.className === className)) {
 				waiting = waiting.flatMap((each) => (each.className !== className ? [each] : newName === undefined ? [] : [{ ...each, className: newName }]));
 				save();
 			}
