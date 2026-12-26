@@ -45,6 +45,7 @@ import type {
 	ReviewScope,
 	ReviewStartView,
 	ReviewTopic,
+	ReviewWork,
 	MovedView,
 	PageView,
 	Part,
@@ -831,7 +832,7 @@ export class LibraryCalls {
 	#lastImport: Promise<unknown> = Promise.resolve();
 	#running: number | undefined;
 	#asking: number | undefined;
-	readonly #checking = new Map<string, number>();
+	readonly #reviewing = new Map<string, number>();
 
 	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary) {
 		this.#helper = helper;
@@ -1040,31 +1041,36 @@ export class LibraryCalls {
 		return reviewOverviewView(await this.#helper.request({ op: "review" }));
 	}
 
-	async startReview(className: string, scope: ReviewScope | null): Promise<ReviewStartView> {
-		return reviewStartView(await this.#helper.request({ op: "review-start", class: className, ...scopeFields(scope) }));
-	}
-
-	async moreReview(className: string, scope: ReviewScope | null): Promise<ReviewMoreView> {
-		return reviewMoreView(await this.#helper.request({ op: "review-more", class: className, ...scopeFields(scope) }));
-	}
-
-	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {
+	async #reviewed(work: ReviewWork, fields: { class: string } & Record<string, unknown>): Promise<Outcome> {
+		const key = `${work}\u0000${fields.class}`;
 		let sent: number | undefined;
-		const outcome = await this.#helper.request({ op: "review-check", class: className, question, answer }, undefined, (id) => {
+		const outcome = await this.#helper.request({ op: `review-${work}`, ...fields }, undefined, (id) => {
 			sent = id;
-			this.#checking.set(className, id);
+			this.#reviewing.set(key, id);
 		});
-		if (this.#checking.get(className) === sent) {
-			this.#checking.delete(className);
+		if (this.#reviewing.get(key) === sent) {
+			this.#reviewing.delete(key);
 		}
-		return reviewResultView(outcome);
+		return outcome;
 	}
 
-	async stopCheck(className: string): Promise<void> {
-		const target = this.#checking.get(className);
+	async stopReview(className: string, work: ReviewWork): Promise<void> {
+		const target = this.#reviewing.get(`${work}\u0000${className}`);
 		if (target !== undefined) {
 			await this.#helper.request({ op: "stop-ask", target });
 		}
+	}
+
+	async startReview(className: string, scope: ReviewScope | null): Promise<ReviewStartView> {
+		return reviewStartView(await this.#reviewed("start", { class: className, ...scopeFields(scope) }));
+	}
+
+	async moreReview(className: string, scope: ReviewScope | null): Promise<ReviewMoreView> {
+		return reviewMoreView(await this.#reviewed("more", { class: className, ...scopeFields(scope) }));
+	}
+
+	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {
+		return reviewResultView(await this.#reviewed("check", { class: className, question, answer }));
 	}
 
 	async addReview(className: string, passageId: string): Promise<ReviewAddView> {

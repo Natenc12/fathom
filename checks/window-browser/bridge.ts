@@ -433,8 +433,8 @@ const tutor = {
 	startReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	moreReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	checkReview: () => ready({ shown: "problem", message: "Not in this harness." }),
-	stopCheck: () => {
-		log("stopCheck");
+	stopReview: () => {
+		log("stopReview");
 		return ready(undefined);
 	},
 	addReview: () => ready({ shown: "problem", message: "Not in this harness." }),

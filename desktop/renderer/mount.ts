@@ -1347,8 +1347,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
 			}
-			if (cursor() === null && inside(held, ".stop-answer")) {
-				questionField()?.focus({ preventScroll: true });
+			if (cursor() === null && inside(held, ".stop-answer, .stop-writing")) {
+				(questionField() ?? root.querySelector("[data-autofocus], .rv-text .big-button"))?.focus({ preventScroll: true });
 			}
 			const guide = guideOnScreen(now);
 			if (guide !== undefined && guide !== guideOnScreen(before)) {

@@ -144,7 +144,7 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage"
 	startReview: { arguments: [className, scope] },
 	moreReview: { arguments: [className, scope] },
 	checkReview: { arguments: [className, wholeNumber, { good: ["Groundwater", "", null], bad: [7, undefined] }] },
-	stopCheck: { arguments: [className] },
+	stopReview: { arguments: [className, { good: ["start", "more", "check"], bad: ["add", "", null, undefined] }] },
 	addReview: { arguments: [className, text("p-1")] },
 	status: { arguments: [] },
 	signIn: { arguments: [], reaches: "signIn.start" },
