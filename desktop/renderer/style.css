@@ -5018,6 +5018,7 @@ button.page-tile:hover {
 	align-items: flex-start;
 	gap: 8px;
 	margin-top: 12px;
+	container-type: inline-size;
 }
 
 .try-form {
@@ -5040,8 +5041,32 @@ button.page-tile:hover {
 	font: 15px/24px var(--font);
 }
 
-.try .check-button {
+.try .check-button,
+.try .stop-check {
 	height: 36px;
+	min-height: 0;
+	white-space: nowrap;
+}
+
+.try .stop-check::after {
+	display: none;
+}
+
+@container (width < 400px) {
+	.try .stop-check {
+		flex: none;
+		justify-content: center;
+		width: 36px;
+		padding: 0;
+	}
+
+	.try .stop-check::after {
+		display: block;
+	}
+
+	.try .stop-words {
+		display: none;
+	}
 }
 
 .try-result {
@@ -5090,7 +5115,7 @@ button.page-tile:hover {
 .reply:hover .answer-acts,
 .reply:not(:has(~ .reply .answer-acts)) .answer-acts,
 .answer-acts:focus-within,
-.answer-acts:has([data-state="failed"]) {
+.answer-acts:has(.stop-check, [data-state="failed"]) {
 	opacity: 1;
 }
 

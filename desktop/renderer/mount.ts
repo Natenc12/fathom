@@ -977,6 +977,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			(root.querySelector('[name="question"]') ?? root.querySelector(".empty h2"))?.focus({ preventScroll: true });
 			return;
 		case "workOut":
+		case "stopTry":
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
 			return;
 		case "typed":
@@ -1016,6 +1017,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
 			return;
 		case "review": {
+			if (message.message.kind === "stopAdd") {
+				root.querySelector(`[data-adds="${String(message.message.reply)}"]`)?.focus({ preventScroll: true });
+			}
 			if (message.message.kind === "stopCheck") {
 				root.querySelector('.q-card [name="answer"]')?.focus({ preventScroll: true });
 			}
@@ -1365,6 +1369,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				waitsInReview = inside(held, ".review-screen");
 			}
 			const reply = held?.closest?.(".reply") ?? null;
+			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
 			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : undefined;
 			const leavesBox = inside(held, ".toast, .aims");
@@ -1442,6 +1447,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				if (cursor() === null && place !== null) {
 					rest(place);
 				}
+			}
+			if (cursor() === null && stopsIn !== null) {
+				stopsIn.querySelector(".tryi, [data-adds]")?.focus({ preventScroll: true });
+				owed = cursor() === null ? owed : undefined;
 			}
 			const answer = reply?.querySelector(".worked-answer") ?? null;
 			if (cursor() === null && answer !== null) {
