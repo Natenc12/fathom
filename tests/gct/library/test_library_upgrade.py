@@ -31,6 +31,7 @@ from gct.library import (
     UpgradeError,
     schema,
 )
+from gct.library import store
 from gct.search.keyword import search
 
 TODAY = schema.VERSION
@@ -160,8 +161,30 @@ def test_an_older_library_is_upgraded_with_its_class_file_and_passages_kept(
         assert library.upgraded is None
 
 
+def test_an_upgrade_starts_only_once_the_library_is_its_owners_and_clears_what_it_drops(
+    old_library: Path, future, monkeypatch
+):
+    old_library.chmod(0o644)
+    seen = []
+
+    def step(connection: sqlite3.Connection) -> None:
+        clearing = connection.execute("PRAGMA secure_delete").fetchone()[0]
+        seen.append((old_library.stat().st_mode & 0o777, clearing))
+
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    monkeypatch.setitem(store._PYTHON_STEPS, TODAY, step)
+    with Library(old_library):
+        pass
+
+    assert seen == [(0o600, 1)]
+
+
 def test_the_copy_beside_the_library_is_the_file_from_before_the_upgrade(old_library: Path, future):
     before = old_library.read_bytes()
+    left_by_a_crash = old_library.with_name(
+        f"course.before-upgrade-to-v{TODAY + 1}.sqlite3.partial"
+    )
+    left_by_a_crash.touch(0o644)
 
     future(TODAY + 1, {TODAY: STEP_TO_V3})
     with Library(old_library) as library:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -94,3 +95,31 @@ def test_deleted_course_text_and_questions_are_gone_from_the_file(
         assert library.check() == []
 
     assert [each for each in secrets if each in library_path.read_bytes()] == []
+
+
+def test_deleting_still_works_when_there_is_no_room_to_clear_the_text(library: Library):
+    ids = _filled(library)
+    connection = library._connection
+    refused: list[int] = []
+
+    class NoRoomToClear:
+        in_transaction = property(lambda self: connection.in_transaction)
+
+        def execute(self, sql: str, *values: object):
+            clearing = connection.execute("PRAGMA secure_delete").fetchone() == (1,)
+            if sql.startswith("DELETE") and clearing:
+                refused.append(1)
+                full = sqlite3.OperationalError("database or disk is full")
+                full.sqlite_errorcode = sqlite3.SQLITE_FULL
+                raise full
+            return connection.execute(sql, *values)
+
+    library._connection = NoRoomToClear()  # type: ignore[assignment]
+    try:
+        library.delete_class(ids[0])
+    finally:
+        library._connection = connection
+
+    assert refused == [1]
+    assert library.list_classes() == []
+    assert connection.execute("PRAGMA secure_delete").fetchone() == (1,)

@@ -423,7 +423,9 @@ def _unused_copy_path(library: Path, version: int) -> Path:
 
 
 def _only_for_me(path: str, flags: int) -> int:
-    return os.open(path, flags, 0o600)
+    file = os.open(path, flags, 0o600)
+    os.fchmod(file, 0o600)
+    return file
 
 
 def _keep_private(library: Path) -> None:
@@ -691,9 +693,8 @@ class Library:
             raise LibraryError(f"Could not open {self.path}; check the folder exists.") from exc
         try:
             self._enforce_foreign_keys()
-            self._prepare()
-            _keep_private(self.path)
             self._connection.execute("PRAGMA secure_delete = ON")
+            self._prepare()
         except BaseException:
             self._connection.close()
             raise
@@ -744,6 +745,7 @@ class Library:
                 f"{self.path} was made by a newer version of the tutor; "
                 "update the tutor to open it."
             )
+        _keep_private(self.path)
         if version < schema.VERSION and all(
             step in schema.UPGRADES for step in range(version, schema.VERSION)
         ):
@@ -816,6 +818,20 @@ class Library:
         with _transaction(self._connection, failure):
             yield
 
+    def _delete(self, work: Callable[[], None], failure: str = "The change was not saved") -> None:
+        try:
+            with self._transaction(failure):
+                work()
+        except LibraryUnavailableError as exc:
+            if getattr(exc.__cause__, "sqlite_errorcode", 0) & 0xFF != sqlite3.SQLITE_FULL:
+                raise
+            self._connection.execute("PRAGMA secure_delete = OFF")
+            try:
+                with self._transaction(failure):
+                    work()
+            finally:
+                self._connection.execute("PRAGMA secure_delete = ON")
+
     def _refuse_taken_name(self, name: str, *, except_id: str | None = None) -> None:
         taken = self._connection.execute(
             "SELECT 1 FROM classes WHERE name = ? AND id IS NOT ?", (name, except_id)
@@ -855,10 +871,12 @@ class Library:
         return LibraryClass(class_id, name, row[0])
 
     def delete_class(self, class_id: str) -> None:
-        with self._transaction():
+        def work() -> None:
             cursor = self._connection.execute("DELETE FROM classes WHERE id = ?", (class_id,))
             if cursor.rowcount == 0:
                 raise UnknownClassError("That class is not in this library; refresh the list.")
+
+        self._delete(work)
 
     @contextmanager
     def _reading(self, failure: str) -> Iterator[None]:
@@ -1178,12 +1196,14 @@ class Library:
         return found
 
     def delete_document(self, class_id: str, document_id: str) -> None:
-        with self._transaction("The document was not deleted"):
+        def work() -> None:
             cursor = self._connection.execute(
                 "DELETE FROM documents WHERE id = ? AND class_id = ?", (document_id, class_id)
             )
             if cursor.rowcount == 0:
                 raise UnknownDocumentError("That document is not in this class; refresh the list.")
+
+        self._delete(work, "The document was not deleted")
 
     def pack(self, stop: Callable[[], bool]) -> bool:
         failure = "The library file was not packed"
@@ -1544,10 +1564,12 @@ class Library:
         return int(row[0])
 
     def delete_conversation(self, class_id: str, number: int) -> None:
-        with self._transaction("The conversation was not deleted"):
+        def work() -> None:
             self._refuse_unknown_class(class_id)
             conversation_id = self._conversation_id(class_id, number)
             self._connection.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
+
+        self._delete(work, "The conversation was not deleted")
 
     def rename_conversation(self, class_id: str, number: int, title: str) -> str:
         wanted = title.strip() if isinstance(title, str) else ""

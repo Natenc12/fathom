@@ -83,6 +83,13 @@ shape.
 - **The file name is stored once, on the document.** Stored passages carry no file name; search reads it from the document. The name travels with each search result and with each saved citation, so a citation shown on screen needs no extra lookup.
 - **A document is either fully there or not there.** Its record, pages and passages are written in one
   transaction, so a partial import never shows up in search.
+- **The library is its owner's alone, and deleted text is cleared.** Opening a library, or keeping a
+  copy before an upgrade, makes the file readable only by the account that owns it. SQLite marks
+  deleted pages as free but leaves their text in the file; every connection here turns on
+  `secure_delete`, which writes over them. Two things stay possible: a small piece SQLite left behind
+  when it moved rows between pages stays until that page is used again or the library is packed, and
+  a copy from before an upgrade keeps what it held until it is deleted. Clearing needs some free
+  space, so a delete on a full disk is done again without it: making room comes first.
 - **A large delete gives its space back.** SQLite keeps the pages a delete empties inside the file
   and fills them again later, so the file never shrinks by itself. After a class or file is deleted
   in the window, the library is packed (`VACUUM`) if its empty pages come to at least 50 MB and a
