@@ -712,7 +712,7 @@ function saidIfAway(now: Workspace, className: string, what: "question" | "pract
 		return { workspace: now };
 	}
 	const told = `Your ${what} in ${className} was not answered. Go back to it to try again.`;
-	const { workspace, requests = [] } = besideUndo(now, told);
+	const { workspace, requests = [] } = toasted(now, told);
 	return { workspace: { ...workspace, toast: workspace.toast === undefined ? undefined : { ...workspace.toast, told } }, requests };
 }
 
@@ -1473,7 +1473,7 @@ function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo ==
 }
 
 function troubled(now: Workspace, view: Trouble): Step {
-	return view.shown === "stopped" ? { workspace: { ...now, trouble: view.message } } : besideUndo(now, view.message);
+	return view.shown === "stopped" ? { workspace: { ...now, trouble: view.message } } : toasted(now, view.message);
 }
 
 function listFailed(now: Workspace, view: Trouble): Step {
@@ -2558,7 +2558,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: { ...now, chosen: className, reading: undefined, returnTo } };
 		}
 		case "chooserFailed":
-			return besideUndo({ ...now, importing: undefined }, "Fathom couldn’t open the file picker. Try again, or drag your files into the window.");
+			return toasted({ ...now, importing: undefined }, "Fathom couldn’t open the file picker. Try again, or drag your files into the window.");
 		case "stepPage": {
 			const { reading } = now;
 			if (reading?.source?.shown !== "source") {

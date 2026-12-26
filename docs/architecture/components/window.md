@@ -383,14 +383,17 @@ it needs and draws what comes back.
   `desktop/renderer/suggest.test.ts`, `desktop/renderer/workspace.test.ts`.
 - `checks/window-redraw.test.ts` checks interactions and updates. `checks/window-layout.test.ts`
   checks layout and appearance. Node can run the two files in parallel. Both use the actions
-  and stand-in bridge in `checks/window-browser/`. Each window starts a separate hidden Chrome
-  with its own temporary profile. Each Chrome is tied to the test process that
-  started it and quits when that process ends, even when it is killed. A small helper started
-  beside each window (`checks/window-browser/profile-remover.ts`) removes that Chrome's profile
-  folder from the temp folder once the test process is gone and Chrome has quit, so a run killed
-  partway leaves no profile behind; it never stops Chrome's main process itself.
+  and stand-in bridge in `checks/window-browser/`. The windows of one file share one hidden Chrome
+  with a temporary profile, and each window has a browser context of its own, so nothing one check
+  leaves behind reaches the next. After a failed check that Chrome is stopped, and the next check
+  starts another. Each Chrome is tied to the test process that started it and quits when that
+  process ends, even when it is killed. A small helper started beside each Chrome
+  (`checks/window-browser/profile-remover.ts`) removes that Chrome's profile folder from the temp
+  folder once the test process is gone and Chrome has quit, so a run killed partway leaves no
+  profile behind; it never stops Chrome's main process itself.
   `checks/window-browser.test.ts` checks both. Chrome starts with
   `--disable-backgrounding-occluded-windows`, so its page stays visible, and keeps answering, when
-  the Mac's display turns off mid-run. A check can start its Chrome with scroll bars always shown or
+  the Mac's display turns off mid-run. A check can ask for scroll bars always shown or
   shown only while scrolling, as on a Mac with or without a mouse, whatever the Mac running it is
-  set to. The browser checks skip without Chrome; CI fails instead.
+  set to; those windows share a Chrome started that way. The browser checks skip without Chrome; CI
+  fails instead.
