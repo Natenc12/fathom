@@ -157,7 +157,7 @@ test("sidebar (brief, approved design): the arrow after a class's name shows and
 	const before = view(loaded);
 	assert.deepEqual(withClass(before, "class-toggle").map(texts), ["Hydrology", "Medieval Trade", "Cell Biology"]);
 	assert.deepEqual(withClass(before, "class-fold"), []);
-	assert.deepEqual(nodes(before, (each) => each.attrs["role"] === "status" || each.attrs["role"] === "alert"), []);
+	assert.deepEqual(nodes(before, (each) => (each.attrs["role"] === "status" || each.attrs["role"] === "alert") && texts(each) !== ""), []);
 
 	const shown = view(listedHydrology);
 	assert.deepEqual(withClass(shown, "class-fold").map((each) => [each.attrs["aria-label"], each.attrs["aria-expanded"]]), [["Hide chats in Hydrology", "true"]]);
@@ -1422,6 +1422,178 @@ test("failed ask: failed questions follow their class to a new name and their ch
 test("late ask failure: a failed answer that arrives with no question waiting leaves no alert behind", () => {
 	const late = run(inHydrology, { kind: "asked", view: given.askProblem }).workspace;
 	assert.deepEqual(nodes(view(late), (each) => each.attrs["role"] === "alert"), []);
+});
+
+function spoken(now: Workspace): string {
+	return texts(only(nodes(view(now), (each) => each.key === "announcement")));
+}
+
+function spokenElsewhere(now: Workspace, words: string): Node[] {
+	return nodes(view(now), (each) => each.key !== "announcement" && ["status", "alert"].includes(each.attrs["role"] ?? "") && texts(each).includes(words));
+}
+
+const guideOver = (view: Extract<Message, { kind: "guided" }>["view"]): Workspace => run(inHydrology, { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view }).workspace;
+
+test("screen reader: each way a question can end is said once, in a line that is always in the window", () => {
+	const region = only(nodes(view(opening), (each) => each.key === "announcement"));
+	assert.deepEqual([region.attrs["role"], region.attrs["aria-live"], region.attrs["class"], texts(region)], ["status", "polite", "sr-only", ""]);
+
+	const asked = (view: Extract<Message, { kind: "asked" }>["view"]): Workspace => run(ask(inHydrology, "What is base flow?").workspace, { kind: "asked", view }).workspace;
+	const problem = { shown: "problem", message: "Claude is busy." } as const;
+	const ends: [string, Workspace, string][] = [
+		["an answer", asked(given.answered({ ...given.grounded, citations: [given.notesPage3] })), "Answer ready, 1 source."],
+		["a partial answer", asked(given.answered({ ...given.partial, citations: [given.notesPage3, given.slide7] })), "Partly answered, 2 sources."],
+		["a refusal", asked(given.answered({ ...given.refusal, nothingMatched: false })), "Not answered. Your files for this class do not cover this."],
+		["an unchecked answer", asked(given.answered(given.flagged)), "Not checked. This answer could not be checked against your files, so it is not shown."],
+		["a worked example", asked(given.answered({ ...given.solvedExample, citations: [given.notesPage3] })), "Worked example ready, 1 source."],
+		["a practice problem", asked(given.answered(given.practiceProblem)), "Practice problem ready, made up by Claude."],
+		["an unsaved answer", asked({ shown: "unsaved", className: given.hydrology, notice: null, reply: { ...given.grounded, citations: [] }, message: "Not saved." }), "Answer ready. Not saved."],
+		["a notice", asked({ shown: "answered", className: given.hydrology, conversation: 4, notice: "Searched by words only.", reply: { ...given.grounded, citations: [] } }), "Answer ready. Searched by words only."],
+		["a failure", asked(problem), "Claude is busy."],
+		["a hint", guideOver(baseFlowStep), "Hint ready."],
+		["a guide the files do not cover", guideOver({ shown: "refusal", className: given.hydrology, notice: null, gaps: [] }), "Not answered. Nothing in your files for this class covers this question, so there is nothing to guide you through."],
+		["an unchecked step", guideOver({ shown: "unchecked", className: given.hydrology, notice: null, reasons: [] }), "Not checked. This step could not be checked against your pages, so it is not shown."],
+		["a failed step", guideOver(problem), "Claude is busy."],
+	];
+	for (const [name, now, words] of ends) {
+		assert.equal(spoken(now), words, name);
+		for (const part of ["Claude is busy", "Searched by words only", "Not saved"].filter((each) => words.includes(each))) {
+			assert.deepEqual(spokenElsewhere(now, part), [], `${name} is said twice`);
+		}
+	}
+});
+
+test("screen reader: an outcome in a class that is not on screen names the class, and what was said goes once the student moves on", () => {
+	const away = run(ask(inHydrology, "What is base flow?").workspace, { kind: "pick", className: given.cellBiology }).workspace;
+	const answered = run(away, { kind: "asked", view: given.answered({ ...given.grounded, citations: [] }) }).workspace;
+	assert.equal(spoken(answered), "Hydrology: Answer ready.");
+	assert.equal(spoken(pick(answered, given.hydrology).workspace), "");
+	assert.equal(spoken(ask(afterAnswers(given.grounded), "And quick flow?").workspace), "");
+});
+
+test("screen reader: a question that failed off screen is said once, in the words of its notice, and other notices are still a status of their own", () => {
+	const words = "Your question in Hydrology was not answered. Go back to it to try again.";
+	const problem = { shown: "problem", message: "Claude is busy." } as const;
+	const asking = ask(inHydrology, "What is base flow?").workspace;
+	const guiding = run(inHydrology, { kind: "guideStart", question: "What is base flow?" }).workspace;
+	for (const [begun, end] of [[asking, { kind: "asked", view: problem }], [guiding, { kind: "guided", view: problem }]] satisfies [Workspace, Message][]) {
+		for (const leave of [{ kind: "home" }, { kind: "pick", className: given.cellBiology }, { kind: "tab", tab: "files" }] satisfies Message[]) {
+			const away = run(begun, leave, end).workspace;
+			assert.equal(spoken(away), words);
+			assert.equal(texts(only(withClass(view(away), "toast-text"))), words);
+			assert.deepEqual(spokenElsewhere(away, "not answered"), []);
+			const back = run(away, { kind: "pick", className: given.hydrology }).workspace;
+			assert.equal(spoken(back), "");
+			assert.deepEqual(spokenElsewhere(back, "Claude is busy"), []);
+			assert.ok(button(view(back), "Ask again"));
+			const later = run(away, { kind: "questionProblem", action: "clear" }).workspace;
+			assert.equal(only(withClass(view(later), "toast")).attrs["role"], "status");
+		}
+	}
+	const deleted = run(run(asking, { kind: "pick", className: given.cellBiology }).workspace, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }, { kind: "asked", view: problem }).workspace;
+	assert.equal(texts(only(withClass(view(deleted), "toast-text"))), `Deleted Medieval Trade ${words}`);
+	assert.equal(spoken(deleted), words);
+	assert.deepEqual(spokenElsewhere(deleted, words), []);
+	for (const next of [{ kind: "questionProblem", action: "clear" }, { kind: "classes", view: problem }] satisfies Message[]) {
+		assert.equal(only(withClass(view(run(deleted, next).workspace), "toast")).attrs["role"], "status", `a notice added after it is not said: ${next.kind}`);
+	}
+});
+
+test("screen reader: removing a failed question takes back what was said about it", () => {
+	const failed = run(ask(inHydrology, "What is base flow?").workspace, { kind: "asked", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	assert.equal(spoken(failed), "Claude is busy.");
+	assert.equal(spoken(run(failed, clicked(button(view(failed), "Remove"))).workspace), "");
+});
+
+test("screen reader: a banner that says why a question failed is not repeated", () => {
+	const words = "The tutor stopped working.";
+	const asking = ask(inHydrology, "What is base flow?").workspace;
+	const stopped = run(asking, { kind: "stopped", message: words }, { kind: "asked", view: { shown: "stopped", message: words } }).workspace;
+	assert.equal(spoken(stopped), "Not answered.");
+	assert.equal(spokenElsewhere(stopped, words).length, 1);
+
+	const signedOut = { shown: "problem", message: "Claude is signed out.", signedOut: true } as const;
+	const inChat = run(asking, { kind: "asked", view: signedOut }).workspace;
+	assert.equal(spoken(inChat), "Claude is signed out.");
+	assert.deepEqual(nodes(view(inChat), (each) => each.attrs["role"] === "alert"), []);
+	const guide = guideOver(signedOut);
+	assert.equal(spoken(guide), "Not answered.");
+	assert.equal(nodes(view(guide), (each) => each.attrs["role"] === "alert").length, 1);
+});
+
+test("screen reader: shown steps and a checked try are said, and the same words twice in a row are a change both times", () => {
+	const example = afterAnswers(given.solvedExample);
+	const one = run(example, { kind: "reveal", reply: 0 }).workspace;
+	assert.equal(spoken(one), "Step 2 is shown.");
+	assert.equal(spoken(run(one, { kind: "reveal", reply: 0, all: true }).workspace), "The answer is shown.");
+	assert.equal(spoken(run(afterAnswers(given.practiceProblem), { kind: "reveal", reply: 0 }).workspace), "Step 1 is shown.");
+
+	const tried = (now: Workspace, verdict: "correct" | "not yet"): Workspace =>
+		run(now, { kind: "check", reply: 0, answer: "3" }, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "checked", verdict, feedback: "" } }).workspace;
+	const first = tried(example, "not yet");
+	const second = tried(first, "not yet");
+	assert.equal(spoken(first), "Not yet.");
+	assert.equal(spoken(second), "Not yet.\u00a0");
+	assert.equal(spoken(tried(second, "not yet")), "Not yet.");
+	assert.equal(spoken(tried(second, "correct")), "That is right.");
+	assert.deepEqual(spokenElsewhere(second, "Not yet"), []);
+	const failedTry = run(example, { kind: "check", reply: 0, answer: "3" }, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	assert.equal(spoken(failedTry), "Claude is busy.");
+	assert.deepEqual(spokenElsewhere(failedTry, "Claude is busy"), []);
+
+	const checking = run(example, { kind: "check", reply: 0, answer: "3" }, { kind: "fresh" }).workspace;
+	assert.equal(spoken(run(checking, { kind: "checked", className: given.hydrology, conversation: 4, reply: 0, view: { shown: "checked", verdict: "correct", feedback: "" } }).workspace), "", "a try in a chat that is not open");
+});
+
+test("screen reader: when files are in, how many were added is said once, with where to read about the others", () => {
+	const importing = run(addingToHydrology(inHydrology), ...given.mixedImportEnds.map((progress): Message => ({ kind: "progress", progress }))).workspace;
+	const files = [1, 2, 3].map((at) => ({ file: `${String(at)}.pdf`, imported: at < 3, message: "" }));
+	const inTheList: Message = { kind: "classes", view: given.library };
+	const ended = (imported: number, stopped = false): Workspace =>
+		run(importing, { kind: "imported", view: { shown: "done", className: given.hydrology, stopped, files: files.map((file, at) => ({ ...file, imported: at < imported })) } }, inTheList).workspace;
+	const unlisted = run(importing, { kind: "imported", view: given.mixedImportDone }).workspace;
+	assert.equal(spoken(unlisted), "", "said before the cursor goes to the message box, which would cut it off");
+	const mixed = run(unlisted, inTheList).workspace;
+	assert.equal(spoken(mixed), "1 of 2 files added. The Files screen says why the other was not.");
+	assert.deepEqual(spokenElsewhere(mixed, "files added"), []);
+	assert.equal(spoken(ended(3)), "3 of 3 files added.");
+	assert.equal(spoken(ended(1)), "1 of 3 files added. The Files screen says why the others were not.");
+	assert.equal(spoken(ended(0)), "0 of 3 files added. The Files screen says why.");
+	assert.equal(spoken(ended(1, true)), "Stopped. 1 of 3 files added.");
+
+	const failed = run(importing, { kind: "imported", view: { shown: "problem", message: "The disk is full." } }, inTheList).workspace;
+	assert.equal(spoken(failed), "The disk is full.");
+	assert.deepEqual(spokenElsewhere(failed, "The disk is full."), []);
+	assert.equal(spoken(run(importing, { kind: "pick", className: given.cellBiology }, { kind: "imported", view: given.mixedImportDone }, inTheList).workspace), "Hydrology: 1 of 2 files added. The Files screen says why the other was not.");
+
+	const partly: Message = { kind: "progress", progress: { batch: 1, step: "finished", file: "scan.pdf", imported: true, message: "Page 2 has no text.", length: "3 pages", partlyRead: "f-1" } };
+	const allIn = { shown: "done", className: given.hydrology, stopped: false, files: [{ file: "scan.pdf", imported: true, message: "" }] } as const;
+	assert.equal(spoken(run(addFiles(inHydrology).workspace, partly, { kind: "imported", view: { ...allIn, files: [...allIn.files] } }, inTheList).workspace), "1 of 1 file added. Some pages cannot be searched: the Files screen says which.");
+
+	const empty = run(opening, { kind: "classes", view: { shown: "classes", classes: [{ name: given.hydrology, pair: 0, files: [], pagesCited: 0 }] } }, { kind: "pick", className: given.hydrology }, { kind: "add" }, { kind: "chose", paths: ["scan.pdf"] }).workspace;
+	const whole: Message = { kind: "progress", progress: { batch: 1, step: "finished", file: "scan.pdf", imported: true, message: "", length: "3 pages" } };
+	const unread = run(empty, whole, { kind: "imported", view: { ...allIn, files: [...allIn.files] } }, { kind: "classes", view: { shown: "problem", message: "The list could not be read." } }).workspace;
+	assert.equal(unread.tab, "files");
+	assert.equal(spoken(unread), "1 of 1 file added.", "opening Files when the list cannot be read wipes the count");
+});
+
+test("screen reader: the page is the window's main part, and each question, a practice problem, an open source or file and each file on the Map is a heading", () => {
+	const headings = (now: Workspace): string[] => nodes(view(now), (each) => each.attrs["role"] === "heading").map(texts);
+	const chat = afterAnswers(given.grounded, given.practiceProblem, given.refusal);
+	const asked = [given.grounded.question, "Try one more · 1 step", given.refusal.question];
+	assert.equal(only(nodes(view(chat), (each) => each.tag === "main")).attrs["class"], "main");
+	assert.deepEqual(headings(chat), asked);
+	const asking = ask(chat, "And quick flow?").workspace;
+	assert.deepEqual(headings(asking), [...asked, "And quick flow?"]);
+	assert.deepEqual(headings(run(asking, { kind: "asked", view: given.askProblem }).workspace), [...asked, "And quick flow?"]);
+	assert.deepEqual(headings(guideOver(baseFlowStep)), ["What is base flow?"]);
+	assert.deepEqual(headings(run(chat, { kind: "open", reply: 0, citation: given.notesPage3 }).workspace), [...asked, given.notesPage3.file]);
+	const files = given.hydrologyMap.shown === "map" ? given.hydrologyMap.files.map((file) => file.filename) : [];
+	const map = run(inHydrology, { kind: "tab", tab: "map" }, { kind: "mapped", className: given.hydrology, ticket: 1, view: given.hydrologyMap }).workspace;
+	assert.deepEqual(headings(map), files);
+	const [file] = view(run(inHydrology, { kind: "tab", tab: "files" }).workspace).children.flatMap((child) => (typeof child === "string" ? [] : withClass(child, "file-open")));
+	assert.ok(file);
+	assert.deepEqual(headings(run(inHydrology, { kind: "tab", tab: "files" }, clicked(file)).workspace), [file.attrs["aria-label"]?.replace("Open ", "")]);
 });
 
 test("source panel (brief): a citation opens its page beside the answer, by class and passage id, with line numbers, line breaks kept and the passage marked, and the chat stays in the window", () => {
@@ -3288,8 +3460,8 @@ test("Guide me: a try typed in the message box is back in that box when the step
 	const writing = run(shown, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "It seeps up" }).workspace;
 	const typed = ask(shown, "Water from underground").workspace;
 	for (const view of [{ shown: "problem", message: "Claude is busy." }, { shown: "stopped", message: "Fathom stopped working." }] as const) {
-		const left = (from: Workspace): string => run(from, { kind: "guided", view }).workspace.draft;
-		assert.equal(typed.draft, "");
+		const left = (from: Workspace): string => inBox(run(from, { kind: "guided", view }).workspace);
+		assert.equal(inBox(typed), "");
 		assert.equal(left(typed), "Water from underground", view.shown);
 		assert.equal(left(run(typed, { kind: "draft", question: "Or rain" }).workspace), "Or rain", view.shown);
 		assert.equal(left(run(typed, { kind: "pick", className: given.cellBiology }).workspace), "", view.shown);
@@ -3298,10 +3470,10 @@ test("Guide me: a try typed in the message box is back in that box when the step
 		assert.equal(left(run(shown, { kind: "anotherHint" }).workspace), "", view.shown);
 	}
 	const failed = run(typed, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
-	const again = ask(failed, failed.draft);
+	const again = ask(failed, inBox(failed));
 	assert.deepEqual(again.requests.flatMap((each) => (each.call === "guide" ? each.turns.map((turn) => turn.said) : [])), ["Water from underground"]);
-	assert.equal(run(again.workspace, { kind: "guided", view: nextStep }).workspace.draft, "");
-	assert.equal(run(failed, clicked(choiceAt(failed, 0)), { kind: "draft", question: "" }, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace.draft, "", "a choice clicked after a typed try");
+	assert.equal(inBox(run(again.workspace, { kind: "guided", view: nextStep }).workspace), "");
+	assert.equal(inBox(run(failed, clicked(choiceAt(failed, 0)), { kind: "draft", question: "" }, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace), "", "a choice clicked after a typed try");
 });
 
 test("Guide me: a try typed in the message box that cannot go back there, because another class is open or new words are typed, is in the card's own field", () => {
@@ -3311,9 +3483,9 @@ test("Guide me: a try typed in the message box that cannot go back there, becaus
 	const unchecked: Message = { kind: "guided", view: { shown: "unchecked", className: given.hydrology, notice: null, reasons: [] } };
 	for (const failure of [{ kind: "guided", view: { shown: "problem", message: "Claude is busy." } }, unchecked] satisfies Message[]) {
 		const back = run(typed, { kind: "pick", className: given.cellBiology }, failure, { kind: "pick", className: given.hydrology }).workspace;
-		assert.deepEqual([back.draft, onCard(back)], ["", "Water from underground"]);
+		assert.deepEqual([inBox(back), onCard(back)], ["", "Water from underground"]);
 		const both = run(typed, { kind: "draft", question: "Or rain" }, failure).workspace;
-		assert.deepEqual([both.draft, onCard(both)], ["Or rain", "Water from underground"]);
+		assert.deepEqual([inBox(both), onCard(both)], ["Or rain", "Water from underground"]);
 		assert.equal(run(typed, failure).workspace.guides[given.hydrology]?.typed, "");
 	}
 	const written = run(shown, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "It seeps up" }).workspace;
@@ -3331,7 +3503,7 @@ test("Guide me: when the next step could not be checked, the card says so and ke
 	assert.equal(texts(only(withClass(guideCard(kept), "guide-question"))), baseFlowStep.question);
 	assert.deepEqual(withClass(guideCard(kept), "guide-past"), []);
 	assert.deepEqual(guideButtons(kept), ["AGroundwater seeping in", "BLast night's rain", "Give me a hint", "Explain it to me", "Stop guiding"]);
-	assert.equal(kept.draft, "");
+	assert.equal(inBox(kept), "");
 
 	const again = run(kept, clicked(choiceAt(kept, 0)));
 	assert.deepEqual(again.requests.flatMap((each) => (each.call === "guide" ? each.turns.map((turn) => turn.said) : [])), ["Groundwater seeping in"]);
@@ -3347,7 +3519,7 @@ test("Guide me: when the next step could not be checked, the card says so and ke
 	assert.deepEqual(guideButtons(hinted), ["AGroundwater seeping in", "BLast night's rain", "Give me a hint", "Stop guiding"]);
 
 	const typed = run(ask(first, "Water from underground").workspace, unchecked).workspace;
-	assert.equal(typed.draft, "Water from underground");
+	assert.equal(inBox(typed), "Water from underground");
 	const writing = run(first, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "It seeps up" }, { kind: "say", text: "It seeps up" }, unchecked).workspace;
 	assert.equal(texts(only(nodes(guideCard(writing), (each) => each.tag === "textarea"))), "It seeps up");
 });
@@ -4499,9 +4671,15 @@ test("a waiting move is said beside an Undo and leaves it there, and Undo of a m
 	const moving = run(both, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }).workspace;
 	assert.deepEqual(moving.toast, { ...deleted.toast, text: `${deleted.toast?.text ?? ""}. This chat moves as soon as Fathom finishes what it is doing.` });
 	assert.deepEqual(run(moving, { kind: "undo" }).workspace.pending, []);
+	const status = (now: Workspace): unknown => only(withClass(view(now), "toast")).attrs["role"];
+	const alreadySaid = { ...both, toast: deleted.toast && { ...deleted.toast, told: "Your question was not answered." } };
+	assert.equal(status(alreadySaid), undefined);
+	assert.equal(status(run(alreadySaid, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }).workspace), "status", "the added words are read aloud");
 
 	const done = run(inHydrology, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } }).workspace;
 	assert.equal(run({ ...done, importing: adding.importing }, { kind: "undo" }).workspace.toast?.text, "This chat moves back as soon as Fathom finishes what it is doing.");
+	const failedSaid = { ...done, toast: done.toast && { ...done.toast, told: "Your question was not answered." }, changing: [{ renamed: given.hydrology }] };
+	assert.equal(status(run(failedSaid, { kind: "undo" }).workspace), "status", "why Undo waits is read aloud");
 
 	const checking = run(reviewing(1), answerCard).workspace;
 	const renamed = run(checking, { kind: "rename-start", target: { kind: "class", name: given.cellBiology } }, { kind: "rename", name: "Cells" });
