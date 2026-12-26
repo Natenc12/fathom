@@ -6,6 +6,8 @@ hands over, or to the model makes the replay miss, and the miss names the questi
 
 To re-record after an intended change: `uv run scripts/record_replies.py --stand-in --again`
 (free), and for Claude the owner runs `uv run scripts/record_replies.py --again` on his Mac.
+That records the practice exam only. Guide me's replies need the same command with `--guide` too,
+and Claude's worked examples need `--suite examples`.
 """
 
 from __future__ import annotations
@@ -43,7 +45,9 @@ pytestmark = pytest.mark.usefixtures("search_model")
 
 RE_RECORD = (
     "If this change was intended, re-record: `uv run scripts/record_replies.py --stand-in "
-    "--again` for the stand-in, and the owner re-records Claude with --again on his Mac."
+    "--again` for the stand-in, and the owner re-records Claude with --again on his Mac. "
+    "Do the same with --guide for Guide me, and the owner with --suite examples for Claude's "
+    "worked examples, if those replays miss too."
 )
 
 

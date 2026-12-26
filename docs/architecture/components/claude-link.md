@@ -11,7 +11,7 @@ Claude answers for the eval.
 
 ## How it connects
 
-- The Grounder, the study guide, the worked examples and the review code all call `generate`. None
+- The Grounder, Guide me, the worked examples and the review code all call `generate`. None
   of them knows which implementation answered.
 - The Terminal command and the helper choose the implementation from the provider setting, and an
   unset setting means Claude, except in a git worktree.
