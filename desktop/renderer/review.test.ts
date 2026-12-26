@@ -636,6 +636,12 @@ test("when the call to stop the writing of a review is refused, Stop writing com
 	assert.deepEqual([away.review.session?.className, away.review.aside.map((each) => each.className)], [given.cellBiology, [given.hydrology]]);
 	const renamed = run(pressed.workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }, pressed.refused).workspace;
 	assert.equal(renamed.review.session?.className, "Rivers");
+
+	const both = press(run(toCellBiology(pressed.workspace), begin(given.cellBiology)).workspace);
+	const oneBack = run(both.workspace, pressed.refused).workspace;
+	assert.deepEqual([oneBack.review.session?.className, toastWords(oneBack)], [given.hydrology, ["Fathom could not stop writing questions in Hydrology. Press Stop writing to try again."]], "the stop of one class was forgotten when another's was stopped");
+	const second = run(oneBack, both.refused).workspace;
+	assert.deepEqual([second.review.session?.className, second.review.aside.map((each) => each.className), second.review.stopped], [given.cellBiology, [given.hydrology], []]);
 });
 
 test("Stop checking asks once, and puts the card back as it was with the typed answer and no grade", () => {

@@ -2436,7 +2436,7 @@ function stopRefused(now: Workspace, request: StopRequest): Step {
 		return toldIn({ ...now, review: { ...now.review, adding: { ...now.review.adding, [request.passageId]: { ...under, stopping: undefined, stopRefused: words } } } }, words);
 	}
 	if (request.call === "stopReview" && request.work === "start") {
-		const className = now.review.stopped?.className;
+		const className = now.review.stopped.find((each) => each.stopping === request)?.className;
 		const place = className === undefined || (now.chosen === className && now.tab === "review") ? "" : ` in ${apart(className)}`;
 		const words = `Fathom could not stop writing questions${place}. Press Stop writing to try again.`;
 		const review = writingAgain(now.review, request, words);
@@ -2661,7 +2661,7 @@ function forgotten(now: Workspace, className: string): Workspace {
 			overviews: named(review.overviews),
 			session: review.session?.className === className ? undefined : review.session,
 			aside: review.aside.filter((each) => each.className !== className),
-			stopped: review.stopped?.className === className ? undefined : review.stopped,
+			stopped: review.stopped.filter((each) => each.className !== className),
 		},
 		importing: now.importing?.className === className ? undefined : now.importing,
 		queue: now.queue.filter((each) => each.className !== className),
