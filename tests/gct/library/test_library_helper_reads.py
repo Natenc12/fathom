@@ -2378,3 +2378,26 @@ def test_a_file_deleted_during_one_import_and_added_again_by_a_later_one_is_adde
         ("again", True),
     ]
     assert files_of(course) == ["notes.pdf", "rocks.pdf"]
+
+
+def test_a_file_is_listed_only_once_it_can_be_asked_about(
+    course: Course, serve: Serve, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The window opens a new class for questions as soon as its first file is listed."""
+
+    def listed() -> list[str]:
+        served.send("list")
+        result: Any = served.next()["result"]
+        return [each["filename"] for each in result["classes"][0]["files"]]
+
+    served = serve()
+    held = held_import(monkeypatch)
+    rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])
+    served.send("import", **HYDROLOGY, files=[str(rocks)])
+    assert held.started.wait(WAIT)
+    assert files_of(course) == ["notes.pdf", "rocks.pdf"]
+    assert listed() == ["notes.pdf"]
+    held.release.set()
+
+    assert served.next()["id"] == "import"
+    assert listed() == ["notes.pdf", "rocks.pdf"]

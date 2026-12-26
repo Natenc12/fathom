@@ -334,6 +334,45 @@ function balticEnds(step: Partial<Extract<ImportStep, { step: "finished" }>> = {
 	return [{ kind: "progress", progress: { batch: 1, ...finished } }, { kind: "imported", view: { shown: "done", className: "Medieval Trade", files: [finished], stopped } }];
 }
 
+test("several files added to a class with no files: the first one in is listed at once, so a question can be asked while the rest are read, and no file has two cards", () => {
+	const paths = ["/Users/student/watershed-notes.pdf", "/Users/student/tides.pdf", "/Users/student/rocks.pdf"] as const;
+	const medieval = pick(loaded, "Medieval Trade").workspace;
+	const adding = run(medieval, clicked(button(only(withClass(view(medieval), "empty")), "Add files")), { kind: "chose", paths: [...paths] }).workspace;
+	const isIn = (file: string, length: string | null = "12 pages"): Message => ({ kind: "progress", progress: { batch: 1, step: "finished", file, imported: true, message: "", length } });
+	const listing = (files: ShownFile[]): ClassesView => ({ shown: "classes", classes: (given.library.shown === "classes" ? given.library.classes : []).map((each) => (each.name === "Medieval Trade" ? { ...each, files } : each)) });
+	const asksForList = (step: { requests: Request[] }): boolean => step.requests.some((each) => each.call === "listClasses");
+	const cards = (now: Workspace): string[] => withClass(view(run(now, { kind: "tab", tab: "files" }).workspace), "file-name").map(texts);
+	assert.equal(texts(only(withClass(view(adding), "empty"))), "Adding files…Once the first file is in, you can ask while the rest are added. The Files tab shows how far it is.");
+	assert.equal(asksForList(run(adding, isIn(paths[0], null))), false, "a file that added nothing");
+
+	const first = run(adding, isIn(paths[0]));
+	assert.equal(asksForList(first), true);
+	assert.deepEqual(cards(first.workspace), ["watershed-notes.pdf", "tides.pdf", "rocks.pdf"]);
+	const ready = run(first.workspace, { kind: "classes", ticket: classTicket(first.requests), view: listing([notesNow]) }).workspace;
+	assert.equal(texts(only(withClass(view(ready), "empty"))), "Ask about Medieval Trade1 file · 12 pages");
+	assert.equal(questionBox(ready).attrs["disabled"], undefined);
+	assert.deepEqual(cards(ready), ["watershed-notes.pdf", "tides.pdf", "rocks.pdf"]);
+
+	const early = run(ready, { kind: "classes", view: listing([notesNow, { ...notesNow, id: "d-tides", filename: "tides.pdf" }]) }, isIn(paths[1])).workspace;
+	assert.deepEqual(cards(early), ["watershed-notes.pdf", "tides.pdf", "rocks.pdf"], "the list can come just before the word that a file is in");
+
+	const second = run(ready, isIn(paths[1]));
+	assert.equal(asksForList(second), false);
+	assert.deepEqual(cards(second.workspace), ["watershed-notes.pdf", "tides.pdf", "rocks.pdf"]);
+	const deleted = run(second.workspace, { kind: "classes", view: listing([]) }).workspace;
+	assert.deepEqual(cards(deleted), ["tides.pdf", "rocks.pdf"], "a file deleted meanwhile does not come back as added");
+
+	const renamed = { ...notesNow, id: "d-second", filename: "tides (2).pdf" };
+	const taken = run(ready, { kind: "progress", progress: { batch: 1, step: "finished", file: paths[1], imported: true, message: "Added tides (2).pdf (3 pages).", length: "3 pages" } }).workspace;
+	const made = run(taken, { kind: "made", view: { shown: "made", name: "Botany", pair: 3, classes: listing([notesNow, renamed]) } }, { kind: "pick", className: "Medieval Trade" }).workspace;
+	assert.deepEqual(cards(made), ["watershed-notes.pdf", "tides (2).pdf", "rocks.pdf"], "the list that comes with a new class counts too");
+
+	const partly = { step: "finished", file: paths[2], imported: true, message: "Added rocks.pdf (4 pages). Answers cannot use 2 of its pages.", length: "4 pages", partlyRead: "d-third" } as const;
+	const ended = run(second.workspace, { kind: "progress", progress: { batch: 1, ...partly } }, { kind: "imported", view: { shown: "done", className: "Medieval Trade", files: [partly], stopped: false } }).workspace;
+	assert.equal(ended.tab, "ask");
+	assert.deepEqual(toastWords(ended), ["\u201crocks.pdf\u201d has pages Fathom cannot search. See Files in Medieval Trade."]);
+});
+
 test("first files on Ask: added from the page of a class with no files, by its button or by a drop, they leave the person there; it says Adding files until the class lists them, then asks about the class or holds the question that came back, and from any other page adding goes to Files", () => {
 	const medieval = pick(loaded, "Medieval Trade").workspace;
 	const page = (now: Workspace): string => `${now.tab}: ${withClass(view(now), "empty").map(texts).join("")}`;
