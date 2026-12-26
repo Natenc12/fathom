@@ -283,6 +283,10 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.listConversations(className)
 				: refused("Listing chats needs a class name."),
 		[channels.askedQuestions]: () => library.askedQuestions(),
+		[channels.findPages]: (_event, query, className, without) =>
+			isText(query) && (className === null || isText(className)) && Array.isArray(without) && without.every(isText)
+				? library.findPages(query, className ?? undefined, without)
+				: refused("Finding pages needs the words typed, the open class or null, and the files to leave out."),
 		[channels.ask]: (event, className, question, conversation, mode, files) =>
 			isText(className) &&
 			isText(question) &&

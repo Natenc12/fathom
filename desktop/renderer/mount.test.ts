@@ -187,6 +187,28 @@ test("search: choosing a file puts the cursor on the opened file's Close button,
 	assert.equal(focused(root)?.getAttribute("aria-label"), "Open watershed-notes.pdf", "closing it leaves the cursor on its card");
 });
 
+test("search: how many pages came waits until words are four seconds old, counted from when they were said", (t) => {
+	t.mock.timers.enable({ apis: ["Date"], now: 100_000 });
+	const { dispatch, sent, root } = started();
+	const file = given.library.shown === "classes" ? given.library.classes.find((each) => each.name === given.hydrology)?.files[0] : undefined;
+	assert.ok(file);
+	const said = (): string | undefined => root.querySelectorAll(".sr-only").at(-1)?.textContent;
+	dispatch({ kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } });
+	const deleted = said();
+	assert.match(deleted ?? "", /^Deleted/);
+	t.mock.timers.tick(1500);
+	dispatch({ kind: "search", open: true });
+	dispatch({ kind: "typed", query: "krebs" });
+	dispatch({ kind: "pagesFound", query: "krebs", look: 0, view: { shown: "pages", pages: [{ fileId: file.id, page: 1, title: [], snippet: ["Krebs"] }] } });
+	t.mock.timers.tick(1000);
+	dispatch({ kind: "typingRested", typed: 1, at: Date.now() });
+	assert.equal(said(), deleted);
+	assert.deepEqual(sent.at(-1), { call: "restAfterTyping", typed: 1, wait: 1500 });
+	t.mock.timers.tick(1500);
+	dispatch({ kind: "typingRested", typed: 1, at: Date.now() });
+	assert.equal(said(), "1 page in your files");
+});
+
 test("menu commands (review): Search puts the cursor in the search field, not the question box behind it, so typing searches instead of asking", () => {
 	const { dispatch, root } = started();
 	assert.equal(focused(root)?.getAttribute("name"), "question");

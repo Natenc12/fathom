@@ -62,7 +62,7 @@ from gct.providers.claude import (
 from gct.review import session
 from gct.review.check import Unchecked
 from gct.review.schedule import DAILY_QUESTIONS, estimated_minutes
-from gct.search import meaning, model
+from gct.search import meaning, model, pages
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
@@ -86,6 +86,7 @@ READS = (
     "list",
     "conversations",
     "questions",
+    "find-pages",
     "show",
     "source",
     "map",
@@ -405,6 +406,7 @@ class Helper:
         self._clock = clock
         self._claude_state = claude_state
         self._search_problem = functools.cache(model.problem)
+        self._pages = pages.PageFinder()
         self._declined: set[str] = set()
         self._unusable: list[str] = []
         self._quitting = False
@@ -827,6 +829,7 @@ class Helper:
             "guide": self._guide,
             "conversations": self._conversations,
             "questions": self._questions,
+            "find-pages": self._find_pages,
             "show": self._show,
             "source": self._source,
             "check": self._check,
@@ -1428,6 +1431,26 @@ class Helper:
                         "question": each.question,
                     }
                     for each in asked
+                ]
+            }
+        )
+
+    def _find_pages(self, request: _Request, notices: io.StringIO) -> _Reply:
+        query = request.text("query")
+        here = request.text("class") if "class" in request.fields else None
+        without = request.optional_texts("without") or []
+        with self._existing(notices) as library:
+            found = self._pages.find(library, query, here, without)
+        return _Reply(
+            result={
+                "pages": [
+                    {
+                        "file": each.document_id,
+                        "page_or_slide": each.page,
+                        "title": each.title,
+                        "snippet": each.snippet,
+                    }
+                    for each in found
                 ]
             }
         )

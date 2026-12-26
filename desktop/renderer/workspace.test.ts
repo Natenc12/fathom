@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
-import type { CheckView, ClassesView, ConversationSummary, ConversationsView, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, KeptQuestions, MapFile, MapLink, PageView, RefusedFiles, ReviewCard, SavedReply, ShownFile, SourcePicture } from "./contract.ts";
+import type { CheckView, ClassesView, ConversationSummary, ConversationsView, FoundPage, GuideHint, GuideView, ImportProgress, ImportStep, KeptQuestion, MapFile, MapLink, PageView, ReviewCard, SavedReply, ShownFile, SourcePicture, KeptQuestions, RefusedFiles } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
@@ -779,12 +779,15 @@ test("search (brief): Cmd-K lists actions, classes and chats, typing narrows the
 		{ call: "listConversations", className: "Medieval Trade", ticket: 2 },
 		{ call: "listConversations", className: given.cellBiology, ticket: 3 },
 		{ call: "askedQuestions" },
+		{ call: "findPages", query: "", className: given.hydrology, without: [], look: 0 },
+		{ call: "pauseInTyping", query: "losing" },
+		{ call: "restAfterTyping", typed: 1 },
 		{ call: "showConversation", className: given.hydrology, conversation: 3, ticket: 4 },
 	]);
 	const searched = run(loaded, { kind: "search", open: true });
 	assert.deepEqual(
 		searched.requests.map((request) => request.call === "listConversations" && request.className),
-		[given.hydrology, "Medieval Trade", given.cellBiology, false],
+		[given.hydrology, "Medieval Trade", given.cellBiology, false, false],
 	);
 
 	assert.equal(run(open, { kind: "search", open: false }).workspace.palette, undefined);
@@ -872,6 +875,220 @@ test("search: questions that come after the first words were typed never change 
 	assert.ok(chosen(last) !== undefined);
 	assert.equal(chosen(after), chosen(last));
 	assert.ok(kindsFound(run(after, { kind: "typed", query: "week hydrolog" }).workspace).some((each) => each.startsWith("question")));
+});
+
+const pageOf = (fileId: string, page: number, title: string[], ...snippet: string[]): FoundPage => ({ fileId, page, title, snippet });
+const pagesFor = (query: string, ...pages: FoundPage[]): Message => ({ kind: "pagesFound", query, look: 0, view: { shown: "pages", pages } });
+const typedIn = (from: Workspace, query: string): Workspace => run(from, { kind: "search", open: true }, saved(), { kind: "typed", query }).workspace;
+const firstFile = (now: Workspace, className: string): ShownFile => {
+	const [file] = filesOf(now, className);
+	assert.ok(file);
+	return file;
+};
+const pagesShown = (now: Workspace): Message[] => paletteResults(now).flatMap(({ page, message }) => (page === undefined ? [] : [message]));
+const liveIn = (now: Workspace): string => texts(only(nodes(only(withClass(view(now), "palette")), (each) => each.attrs["aria-live"] === "polite")));
+
+test("search: pages of the files are asked for once typing pauses, from the second letter on, and never for a class of no files", () => {
+	const open = run(listedHydrology, { kind: "search", open: true }).workspace;
+	assert.deepEqual(run(open, { kind: "typed", query: "k" }).requests, []);
+	const typed = run(open, { kind: "typed", query: "kre" });
+	assert.deepEqual(typed.requests, [{ call: "pauseInTyping", query: "kre" }, { call: "restAfterTyping", typed: 1 }]);
+	assert.deepEqual(run(open, { kind: "typed", query: "\u9176" }).requests.map((each) => each.call), ["pauseInTyping", "restAfterTyping"], "one character can be a word in Chinese");
+	const on = run(typed.workspace, { kind: "typed", query: "krebs" }).workspace;
+	assert.deepEqual(run(on, { kind: "typingPaused", query: "kre" }).requests, [], "it waits for the last letter");
+	assert.deepEqual(run(on, { kind: "typingPaused", query: "krebs" }).requests, [{ call: "findPages", query: "krebs", className: given.hydrology, without: [], look: 0 }]);
+	assert.deepEqual(run(run(on, { kind: "search", open: false }).workspace, { kind: "typingPaused", query: "krebs" }).requests, []);
+	const home = run(listedHydrology, { kind: "home" }, { kind: "search", open: true }, { kind: "typed", query: "krebs" }, { kind: "typingPaused", query: "krebs" });
+	assert.deepEqual(home.requests.at(-1), { call: "findPages", query: "krebs", without: [], look: 0 });
+	assert.ok(given.library.shown === "classes");
+	const bare = run(listedHydrology, { kind: "classes", view: { ...given.library, classes: given.library.classes.map((each) => ({ ...each, files: [] })) } }).workspace;
+	const asks = run(bare, { kind: "search", open: true }, { kind: "typed", query: "krebs" });
+	assert.ok(asks.requests.every((each) => each.call !== "findPages" && each.call !== "pauseInTyping"));
+});
+
+test("search: pages stand below every other row under their own heading, with the words found marked and a name a screen reader can say", () => {
+	const now = typedIn(listedHydrology, "krebs");
+	const here = firstFile(now, given.hydrology);
+	const there = firstFile(now, given.cellBiology);
+	const before = paletteResults(now);
+	const after = run(now, pagesFor("krebs", pageOf(here.id, 4, ["", "Krebs", " cycle"], "The ", "Krebs", " cycle <b>takes</b> place\u2026"), pageOf(there.id, 2, [], "\u2026before the ", "Krebs", " cycle"))).workspace;
+	assert.deepEqual(paletteResults(after).slice(0, before.length), before);
+	assert.equal(paletteSelected(after), paletteSelected(now));
+	const list = only(nodes(view(after), (each) => each.attrs["id"] === "palette-results"));
+	const items = nodes(list, (each) => each.tag === "li");
+	assert.deepEqual(items.map((each) => each.attrs["role"]), [...before.map(() => "option"), "presentation", "option", "option"]);
+	assert.equal(texts(items[before.length] ?? list), "In your files");
+	const [first, second] = items.slice(-2);
+	assert.ok(first && second);
+	assert.equal(first.attrs["aria-label"], `Krebs cycle, ${here.filename}, ${here.unit} 4, The Krebs cycle <b>takes</b> place\u2026`);
+	assert.equal(second.attrs["aria-label"], `\u2026before the Krebs cycle, ${there.filename}, ${there.unit} 2, ${given.cellBiology}`);
+	assert.deepEqual(nodes(first, (each) => each.tag === "mark").map(texts), ["Krebs", "Krebs"]);
+	assert.match(texts(first), /cycle <b>takes<\/b> place/, "the page's words are text, whatever they hold");
+	assert.deepEqual(nodes(first, (each) => each.tag === "b"), []);
+	assert.deepEqual([first, second].map((each) => nodes(each, (one) => one.tag === "small").map(texts)), [[], [given.cellBiology]]);
+});
+
+test("search: a page chosen with Return or a click opens its file there, from the class, from Home, from another class and from another tab", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	const from = [listedHydrology, run(listedHydrology, { kind: "home" }).workspace, run(listedHydrology, { kind: "pick", className: given.cellBiology }).workspace, run(listedHydrology, { kind: "tab", tab: "map" }).workspace];
+	for (const start of from) {
+		const now = run(typedIn(start, "krebs"), pagesFor("krebs", pageOf(file.id, 2, ["", "Krebs", " cycle"]))).workspace;
+		const at = paletteResults(now).findIndex(({ page }) => page !== undefined);
+		const byKey = run(now, { kind: "move", step: -1 }, { kind: "choose" });
+		const byClick = run(now, { kind: "choose", at });
+		for (const { workspace, requests } of [byKey, byClick]) {
+			assert.deepEqual([workspace.palette, workspace.chosen, workspace.tab, workspace.viewing?.id, workspace.viewing?.page, workspace.lastPages[file.id]], [undefined, given.hydrology, "files", file.id, 2, 2]);
+			assert.deepEqual(requests.filter((each) => each.call === "readPage").map(({ page }) => page), [2]);
+		}
+	}
+});
+
+test("search: the pages of the last reply stay as they are until the next one, a reply for older words changes nothing, and a picked page stays picked", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	const krebs = pageOf(file.id, 2, ["", "Kre", "bs cycle"], "One turn releases carbon dioxide");
+	const other = pageOf(file.id, 1, ["Overview"], "Then the ", "Kre", "bs cycle");
+	const now = run(typedIn(listedHydrology, "kre"), pagesFor("kre", krebs, other)).workspace;
+	let grown = now;
+	for (const query of ["kre ", "kre is", "what is the kre", "osmosis"]) {
+		grown = run(grown, { kind: "typed", query }).workspace;
+		assert.deepEqual(pagesShown(grown), pagesShown(now), query);
+	}
+	assert.deepEqual(pagesShown(run(grown, pagesFor("osmosis")).workspace), []);
+	for (const query of ["k", ""]) {
+		assert.deepEqual(pagesShown(run(now, { kind: "typed", query }, { kind: "typed", query: "osmosis" }).workspace), [], "an emptied box starts anew");
+	}
+	const top = run(typedIn(askingInConversation1(), "zzk"), pagesFor("zzk", krebs), { kind: "typed", query: "zzkx" }).workspace;
+	assert.deepEqual([paletteSelected(top), run(top, { kind: "choose" }).workspace], [-1, top], "Return waits for the pages of the newer words");
+	const opened = run(top, { kind: "move", step: 1 }, { kind: "choose" }).workspace;
+	assert.deepEqual([opened.viewing?.id, opened.viewing?.page], [file.id, 2], "a page the student moved to opens at once");
+	assert.equal(run(grown, pagesFor("kre", other)).workspace, grown);
+	const picked = run(now, { kind: "move", step: -1 }).workspace;
+	const row = (each: Workspace): Message | undefined => paletteResults(each)[paletteSelected(each)]?.message;
+	assert.deepEqual(row(picked), { kind: "open-file", className: given.hydrology, id: file.id, page: 1 });
+	assert.deepEqual(row(run(picked, pagesFor("kre", other, krebs)).workspace), row(picked));
+});
+
+test("search: pages of a file or class whose delete waits for its Undo are not shown, and are back with the Undo", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	const now = run(typedIn(listedHydrology, "krebs"), pagesFor("krebs", pageOf(file.id, 2, ["", "Krebs"]), pageOf("no such file", 1, ["", "Krebs"]))).workspace;
+	assert.equal(pagesShown(now).length, 1);
+	for (const target of [{ kind: "file", className: given.hydrology, id: file.id, filename: file.filename }, { kind: "class", name: given.hydrology }] as const) {
+		const gone = run(now, { kind: "remove", target }).workspace;
+		assert.deepEqual(pagesShown(gone), []);
+	}
+	const renamed = run(now, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.deepEqual(pagesShown(renamed), [{ kind: "open-file", className: "Rivers", id: file.id, page: 2 }]);
+});
+
+test("search: that nothing was found is said once, and not before the files were looked through", () => {
+	const waits = askingInConversation1();
+	const now = typedIn(waits, "zzzzqq");
+	assert.deepEqual(paletteResults(now), []);
+	assert.match(texts(view(now)), /Looking through your files\u2026/);
+	assert.equal(liveIn(now), "");
+	assert.equal(run(now, { kind: "choose" }).workspace, now, "Return waits for the files");
+	const none = run(now, pagesFor("zzzzqq")).workspace;
+	assert.match(texts(view(none)), /Nothing matches/);
+	assert.equal(liveIn(none), "Nothing matches");
+	const more = run(none, { kind: "typed", query: "zzzzqqq" }).workspace;
+	assert.equal(liveIn(more), "Nothing matches", "it stays as it was, so it is not said again");
+	assert.doesNotMatch(texts(only(nodes(view(more), (each) => each.attrs["id"] === "palette-results"))), /Nothing matches/);
+	assert.equal(liveIn(run(more, pagesFor("zzzzqqq")).workspace), "Nothing matches");
+	const found = run(more, pagesFor("zzzzqqq", pageOf(firstFile(waits, given.hydrology).id, 1, [], "zzzzqqq"))).workspace;
+	assert.equal(liveIn(found), "");
+	const failed = run(now, { kind: "pagesFound", query: "zzzzqq", look: 0, view: { shown: "problem", message: "The class could not be searched." } }).workspace;
+	assert.deepEqual([liveIn(failed), failed.toast], ["Nothing matches", undefined]);
+});
+
+test("search: files whose delete waits for its Undo are left out of what is asked for, and an open Search looks again when files come or go", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	const target = { kind: "file", className: given.hydrology, id: file.id, filename: file.filename } as const;
+	const looks = ({ requests }: { requests: Request[] }): Request[] => requests.filter((each) => each.call === "findPages");
+	const deleted = run(listedHydrology, { kind: "remove", target }).workspace;
+	const asked = run(typedIn(deleted, "atp"), { kind: "typingPaused", query: "atp" });
+	assert.deepEqual(looks(asked), [{ call: "findPages", query: "atp", className: given.hydrology, without: [file.id], look: 0 }]);
+	const none = run(asked.workspace, pagesFor("atp")).workspace;
+	const undone = run(none, { kind: "undo" });
+	assert.deepEqual(looks(undone), [{ call: "findPages", query: "atp", className: given.hydrology, without: [], look: 1 }]);
+	const found = pageOf(file.id, 2, ["", "ATP"]);
+	assert.equal(run(undone.workspace, pagesFor("atp", found)).workspace, undone.workspace, "a reply from before the files changed");
+	assert.equal(pagesShown(run(undone.workspace, { ...pagesFor("atp", found), look: 1 } as Message).workspace).length, 1);
+	assert.ok(given.library.shown === "classes");
+	const more = { ...given.library, classes: given.library.classes.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, { ...file, id: "new file", filename: "Rocks.pdf" }] } : each)) };
+	const searching = run(typedIn(listedHydrology, "obsidian"), pagesFor("obsidian")).workspace;
+	const added = run(searching, { kind: "classes", view: more });
+	assert.deepEqual(looks(added), [{ call: "findPages", query: "obsidian", className: given.hydrology, without: [], look: 1 }]);
+	assert.deepEqual(looks(run(added.workspace, { kind: "classes", view: { ...more } })), [], "the same files are not looked through again");
+	assert.deepEqual(looks(run(typedIn(listedHydrology, "o"), { kind: "classes", view: more })), []);
+});
+
+test("search: a reply for newer words highlights its first page, and never moves the highlight from a page the student moved to", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	const [first, second] = [1, 2].map((page) => pageOf(file.id, page, ["", "Zzkrebs", ` ${String(page)}`]));
+	assert.ok(first && second);
+	const now = run(typedIn(askingInConversation1(), "zzk"), pagesFor("zzk", first)).workspace;
+	assert.equal(paletteSelected(now), 0);
+	const more = run(now, { kind: "typed", query: "zzkr" }).workspace;
+	assert.equal(paletteSelected(run(more, pagesFor("zzkr", second)).workspace), 0);
+	const moved = run(more, { kind: "move", step: 1 }).workspace;
+	assert.equal(paletteSelected(run(moved, pagesFor("zzkr", second, first)).workspace), 1);
+	const gone = run(moved, pagesFor("zzkr", second)).workspace;
+	assert.equal(paletteSelected(gone), -1);
+	assert.equal(run(gone, { kind: "choose" }).workspace, gone);
+	assert.equal(paletteSelected(run(gone, { kind: "move", step: 1 }).workspace), 0);
+});
+
+test("search: how many pages came is said once, when typing has rested, and never over words said a moment ago", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	const pages = [1, 2].map((page) => pageOf(file.id, page, ["", "Krebs"]));
+	const quiet = typedIn({ ...listedHydrology, announcement: "" }, "krebs");
+	const now = run(quiet, pagesFor("krebs", ...pages)).workspace;
+	assert.equal(now.announcement, "", "not while the next letter may come");
+	const told = run(now, { kind: "typingRested", typed: 1, at: 0 }).workspace;
+	assert.equal(told.announcement, "2 pages in your files");
+	assert.equal(run(told, { kind: "typingRested", typed: 1, at: 0 }).workspace.announcement, told.announcement);
+	const more = run(told, { kind: "typed", query: "krebs " }).workspace;
+	assert.equal(more.announcement, "");
+	assert.equal(run(more, pagesFor("krebs ", ...pages), { kind: "typingRested", typed: 1, at: 0 }).workspace.announcement, "", "a rest before the last letter");
+	assert.deepEqual(run(quiet, { kind: "typingRested", typed: 1, at: 0 }).requests, [{ call: "restAfterTyping", typed: 1 }], "the pages are not in yet");
+	assert.equal(run(quiet, pagesFor("krebs"), { kind: "typingRested", typed: 1, at: 0 }).workspace.announcement, "");
+	assert.equal(run(told, { kind: "search", open: false }).workspace.announcement, "");
+
+	const answered = { ...now, announcement: "Answer ready, 3 sources.", announcedAt: 10_000 };
+	const rested = (at: number): Message => ({ kind: "typingRested", typed: 1, at });
+	const waits = run(answered, rested(11_500));
+	assert.equal(waits.workspace.announcement, answered.announcement);
+	assert.deepEqual(waits.requests, [{ call: "restAfterTyping", typed: 1, wait: 2500 }], "four seconds from when they were said");
+	assert.equal(run(answered, rested(14_000)).workspace.announcement, "2 pages in your files");
+
+	const again = run(now, { kind: "search", open: false }, { kind: "search", open: true }, { kind: "typed", query: "krebs" }, pagesFor("krebs", ...pages)).workspace;
+	assert.equal(run(again, rested(0)).workspace, again, "a rest from the Search that was closed");
+	assert.equal(run(again, { ...rested(0), typed: 2 } as Message).workspace.announcement, "2 pages in your files");
+});
+
+test("search: which files to leave out is worked out in one pass over them", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	let reads = 0;
+	const files = Array.from({ length: 1000 }, (_, at) => ({
+		...file,
+		get id() {
+			reads += 1;
+			return `file ${String(at)}`;
+		},
+	}));
+	assert.ok(given.library.shown === "classes");
+	const many: Workspace = { ...listedHydrology, classes: { ...given.library, classes: given.library.classes.map((each) => ({ ...each, files: each.name === given.hydrology ? files : [] })) } };
+	const typed = typedIn(many, "krebs");
+	reads = 0;
+	assert.deepEqual(run(typed, { kind: "typingPaused", query: "krebs" }).requests, [{ call: "findPages", query: "krebs", className: given.hydrology, without: [], look: 0 }]);
+	assert.ok(reads < 20 * files.length, `${String(reads)} reads`);
+});
+
+test("search: a question keeps Ask first, with the pages below", () => {
+	const file = firstFile(listedHydrology, given.hydrology);
+	const now = run(typedIn(listedHydrology, "What is the Krebs cycle?"), pagesFor("What is the Krebs cycle?", pageOf(file.id, 2, ["", "Krebs", " ", "cycle"]))).workspace;
+	assert.deepEqual(paletteResults(now).map(({ message }) => message.kind).filter((each, at, all) => all.indexOf(each) === at), ["askIn", "open-file"]);
+	assert.equal(paletteSelected(now), 0);
 });
 
 test("search from Home with fifteen classes: questions asked in chats take the three places under the Ask rows, and Enter opens a chat only when the very question typed was asked there", () => {
@@ -3698,7 +3915,7 @@ test("search (goal): typing a question and pressing Enter on the Ask row asks it
 	const onFiles = run(empty, { kind: "tab", tab: "files" }).workspace;
 	const toBox = run(onFiles, { kind: "search", open: true }, { kind: "choose" });
 	assert.equal(toBox.workspace.tab, "ask");
-	assert.deepEqual(toBox.requests, [{ call: "askedQuestions" }], "it asks nothing: opening Search only reads the saved questions");
+	assert.deepEqual(toBox.requests, [{ call: "askedQuestions" }, { call: "findPages", query: "", className: given.hydrology, without: [], look: 0 }], "it asks nothing: opening Search only reads the saved questions and gets the files' words ready");
 
 	const typed = searching(listedHydrology, "how does recharge reach the aquifer");
 	assert.deepEqual(rows(typed), ["Ask Hydrology: \u201chow does recharge reach the aquifer\u201d"]);

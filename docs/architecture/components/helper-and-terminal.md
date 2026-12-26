@@ -41,7 +41,7 @@ Two front doors to the same library code.
 - Saving a very large file can keep the library locked for a while, so whatever is asked for
   while files are being added waits up to a minute for it. At other times only what asks Claude does,
   and everything else waits five seconds.
-- Requests that only look something up, such as a chat, a source or the list of files, have a
+- Requests that only look something up, such as a chat, a source, the list of files or the pages for Search, have a
   second worker, so they are answered while an import or an answer is still running. A lookup sent
   after a change, such as a new class or a rename, waits for it. Each lookup also keeps its place in
   the order of changes, so a change never overtakes a lookup sent before it. When that place is

@@ -96,6 +96,15 @@ export interface AskedQuestion {
 
 export type QuestionsView = { shown: "questions"; questions: AskedQuestion[] } | Trouble;
 
+export interface FoundPage {
+	fileId: string;
+	page: number;
+	title: string[];
+	snippet: string[];
+}
+
+export type PagesView = { shown: "pages"; pages: FoundPage[] } | Trouble;
+
 export type AskStage =
 	| { stage: "reading" }
 	| { stage: "searching" }
@@ -467,6 +476,7 @@ export interface TutorBridge {
 	moveConversation: (className: string, conversation: number, to: string, want?: number) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	askedQuestions: () => Promise<QuestionsView>;
+	findPages: (query: string, className: string | undefined, without: string[]) => Promise<PagesView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	stopAsk: () => Promise<void>;
 	keepQuestion: (question: KeptQuestions | null) => Promise<void>;

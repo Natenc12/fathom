@@ -42,6 +42,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		onAskStage: () => undefined,
 		listConversations: answer("listConversations"),
 		askedQuestions: answer("askedQuestions"),
+		findPages: answer("findPages"),
 		ask: answer("ask"),
 		stopAsk: answer("stopAsk"),
 		stopReview: answer("stopReview"),
@@ -232,6 +233,9 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	stopListening: { call: "stopListening" },
 	listConversations: { call: "listConversations", className: "Hydrology", ticket: 3 },
 	askedQuestions: { call: "askedQuestions" },
+	pauseInTyping: { call: "pauseInTyping", query: "krebs" },
+	restAfterTyping: { call: "restAfterTyping", typed: 2, wait: 3000 },
+	findPages: { call: "findPages", query: "krebs", className: "Hydrology", without: ["f2"], look: 1 },
 	showConversation: { call: "showConversation", className: "Hydrology", conversation: 4, ticket: 5 },
 	renameConversation: { call: "renameConversation", className: "Hydrology", conversation: 4, name: "Base flow" },
 	deleteConversation: { call: "deleteConversation", className: "Hydrology", conversation: 4, id: 13 },
@@ -290,6 +294,9 @@ test("map (review): every request the window can make is answered by exactly one
 		stopListening: "listeningEnded",
 		listConversations: "listed",
 		askedQuestions: "questionsRead",
+		pauseInTyping: "typingPaused",
+		restAfterTyping: "typingRested",
+		findPages: "pagesFound",
 		showConversation: "shown",
 		renameConversation: "renamed-chat",
 		deleteConversation: "removed",
@@ -330,6 +337,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		thumbnails: { kind: "thumbed", view: refused },
 		listConversations: { kind: "listed", className: "Hydrology", ticket: 3, view: refused },
 		askedQuestions: { kind: "questionsRead", view: refused },
+		findPages: { kind: "pagesFound", query: "krebs", look: 1, view: refused },
 		showConversation: { kind: "shown", className: "Hydrology", ticket: 5, view: refused },
 		renameConversation: { kind: "renamed-chat", className: "Hydrology", view: refused },
 		deleteConversation: { kind: "removed", id: 13, view: refused },
@@ -349,7 +357,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
 	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening", "stopListening"];
 	const neverAnswered = ["signInAgain", "leftImport", "noteWaiting", "noteRefused", "cancelSignIn", "look", "setLook", "setFrame"];
-	const withoutBridge = ["readClock", "hold"];
+	const withoutBridge = ["readClock", "hold", "pauseInTyping", "restAfterTyping"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {
 		const messages: Message[] = [];
