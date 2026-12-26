@@ -580,6 +580,41 @@ def test_a_change_that_needs_the_one_still_running_as_the_app_quits_is_done_afte
         assert library.list_classes() == []
 
 
+def test_every_change_held_back_as_the_app_quits_is_saved_when_the_app_is_already_gone(
+    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+):
+    served = serve()
+    held = hold(monkeypatch, "ask")
+    served.send("ask", **HYDROLOGY)
+    assert held.started.wait(WAIT)
+    served.send("rename-class", **HYDROLOGY, name="Water")
+    served.send("rename-conversation", **{"class": "Water"}, number=1, name="Rivers")
+    served.send("delete-file", **{"class": "Water"}, file=course.file_id)
+
+    def gone(message: dict[str, object]) -> None:
+        raise BrokenPipeError
+
+    monkeypatch.setattr(served.helper, "_send", gone)
+    refusals = iter([LibraryError("The library is busy.")])
+    rename = Library.rename_class
+
+    def rename_class(*given):
+        for refusal in refusals:
+            raise refusal
+        return rename(*given)
+
+    monkeypatch.setattr(Library, "rename_class", rename_class)
+    served.send("quit")
+    held.release.set()
+
+    assert served.rest() == []
+    with Library(course.path) as library:
+        [water] = library.list_classes()
+        assert water.name == "Water"
+        assert [each.title for each in library.list_conversations(water.id)] == ["Rivers"]
+        assert library.list_documents(water.id) == []
+
+
 def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_its_classes(
     course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
 ):

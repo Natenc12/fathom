@@ -14,7 +14,7 @@ import threading
 import traceback
 from collections.abc import Callable, Collection, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import AbstractContextManager, ExitStack
+from contextlib import AbstractContextManager, ExitStack, suppress
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -435,7 +435,8 @@ class Helper:
 
     def _save_held(self, held: Sequence[bytes]) -> None:
         for line in held:
-            self.handle(line)
+            with suppress(OSError):
+                self.handle(line)
 
     def _read(self, request: _Request) -> bool:
         notices = io.StringIO()
