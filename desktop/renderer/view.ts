@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, filesToAskAgain, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, filesToAskAgain, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, whyNotAsked, workedOf, mayFindMore } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -697,10 +697,14 @@ function importHere(now: Workspace, className: string): Child {
 	return h("div", { class: "import-here" }, h("p", { class: "working", role: "status" }, h("span", {}, "Adding files: ", count, ` of ${String(chosen)} read\u2026`)), press("Stop", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, "Stop adding"));
 }
 
-function refusalText({ reply, mode }: Said): string {
+function refusalText({ reply, mode }: Said, filesMayDiffer: boolean): string {
 	const picked = reply.pickedFiles?.length ?? 0;
+	const searchedOthers = filesMayDiffer && picked === 0;
+	if (searchedOthers && (reply.nothingMatched || mode === "answer")) {
+		return reply.nothingMatched ? "Nothing in the files Fathom searched matched this question." : "Fathom did not find what you asked for in the files it searched.";
+	}
 	if (!reply.nothingMatched && mode !== "answer") {
-		const files = picked > 0 ? pickedFilesWords(picked) : "your files for this class";
+		const files = picked > 0 ? pickedFilesWords(picked) : searchedOthers ? "the files it searched" : "your files for this class";
 		return mode === undefined ? `Fathom did not find what you asked for in ${files}.` : `Fathom found no solved problem on this in ${files}. Answer now may still answer it.`;
 	}
 	const reason = refusalReason(reply) ?? "Your files for this class do not cover this.";
@@ -723,19 +727,24 @@ function partlyAnswered(said: Said, index: number): { line: Child[]; box: Child[
 	return { line: [line], box: [box] };
 }
 
+function askAgain(now: Workspace, className: string, message: Message): Node {
+	return press("Ask again", message, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again");
+}
+
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
 	const partly = reply.state === "PARTIAL" && reply.example === null ? partlyAnswered(said, index) : undefined;
 	const found: Child[] = reply.state === "REFUSAL"
 		? [
-				h("p", { class: "text" }, refusalText(said)),
+				h("p", { class: "text" }, refusalText(said, mayFindMore(now, className, said))),
 				press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
+				mayFindMore(now, className, said) && askAgain(now, className, { kind: "reaskRefused", reply: index }),
 				...(now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === index && now.addedFrom.question === reply.question ? [importHere(now, className), partlyRead(now, className)] : []),
 			]
 		: reply.state === "INTEGRITY_FLAGGED"
 			? [
 					h("p", { class: "text" }, "This answer could not be checked against your files, so it is not shown. Your files may still cover it. Try asking again."),
-					press("Ask again", { kind: "reask", question: reply.question, understoodAs: reply.understoodAs }, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again"),
+					askAgain(now, className, { kind: "reask", question: reply.question, understoodAs: reply.understoodAs }),
 				]
 		: reply.example !== null
 			? [
@@ -1189,7 +1198,7 @@ function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 			press(
 				file.filename,
 				{ kind: "open-file", id: file.id, page: 1 },
-				{ class: "file-open", "aria-label": `Open ${file.filename}`, "aria-pressed": String(now.viewing?.id === file.id) },
+				{ class: "file-open", "aria-label": `Open ${file.filename}`, "aria-pressed": String(now.viewing?.id === file.id), "data-file": file.id },
 				coverPicture(file.unit, file.firstPage),
 				h("span", { class: "file-meta" }, h("b", { class: "file-name", title: file.filename }, file.filename), h("small", {}, [typeOf(file.filename), file.length, added].filter((part) => part !== undefined).join(" \u00b7 "))),
 			),
@@ -1967,6 +1976,7 @@ function paletteIcon(message: Message): IconName {
 		case "askIn":
 			return "ask";
 		case "open":
+		case "open-file":
 			return "page";
 		default:
 			return "go";
@@ -1979,8 +1989,10 @@ function searchPalette(now: Workspace): Node | false {
 		return false;
 	}
 	const results = paletteResults(now);
+	const selected = paletteSelected(now);
+	const blocked = whyNotAsked(now);
 	const field = withBehaviour(
-		h("input", { name: "query", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(results[palette.selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(palette.selected)}` }) }),
+		h("input", { name: "query", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(blocked === undefined ? {} : { "aria-describedby": "palette-blocked" }), ...(results[selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(selected)}` }) }),
 		{
 			input: (query) => ({ kind: "typed", query }),
 			keys: {
@@ -2004,20 +2016,21 @@ function searchPalette(now: Workspace): Node | false {
 				h(
 					"ul",
 					{ id: "palette-results", role: "listbox" },
+					blocked !== undefined && h("li", { class: "none", role: "presentation" }, h("span", { id: "palette-blocked", role: "status" }, blocked)),
 					...results.map((result, at) =>
 						withBehaviour(
 								h(
 									"li",
-									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === palette.selected) },
+									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === selected) },
 									icon(paletteIcon(result.message), 14),
 									h("span", { class: "label" }, result.label),
 									h("small", {}, result.hint),
-									at === palette.selected && h("kbd", { "aria-hidden": "true" }, "↵"),
+									at === selected && h("kbd", { "aria-hidden": "true" }, "↵"),
 								),
 								{ click: { kind: "choose", at } },
 							),
 					),
-					results.length === 0 && h("li", { class: "none" }, "Nothing matches"),
+					results.length === 0 && blocked === undefined && h("li", { class: "none" }, "Nothing matches"),
 				),
 			),
 		),

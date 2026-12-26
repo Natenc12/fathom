@@ -38,9 +38,18 @@ it needs and draws what comes back.
   search did find pages, the sentence says Fathom found no solved problem on it. It does not say
   there is none, because a request reads only the best matching pages. The library does not save
   which mode a question was asked in, so in a chat opened again such a refusal, a plain question's
-  too, says only that Fathom did not find what was asked for. The
+  too, says only that Fathom did not find what was asked for in the files it searched. Once a file
+  was added after the question the sentence names the files it searched too, not the class's. The
   button opens the Files screen's file picker and shows the import under that refusal, so the person
-  stays in their chat. Red marks that nothing was answered; the words and the button keep it calm and
+  stays in their chat. "Ask again" stands beside it where the files searched may not be the files of
+  the class now: once a file was added after the question, and in a chat opened again, because the
+  library does not save that a chat was moved from another class. Right after a refusal it is not
+  there, since the same files would be searched. It asks the question as it was understood, at the
+  end of the chat, in the mode the message box shows. It searches what the message box
+  shows, unless that leaves out every file added since. Then a question that searched the whole class
+  searches the whole class again, and the picked files are taken off; one limited to picked files
+  takes the added files along, if the box still has the ones the refusal names that are left in the
+  class. Red marks that nothing was answered; the words and the button keep it calm and
   unlike the Failed state.
   The owner chose how a partly answered reply looks: no amber heading or bar, and a short dark-yellow
   "Partly answered" line after the sources line. It opens a pale-yellow box listing what the files do
@@ -321,6 +330,16 @@ it needs and draws what comes back.
   two buttons both count. A press more than two seconds after the last one the page saw always counts
   as a first one, because a click that only brings the window to the front does not reach the page.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
+- **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
+  files of every class, each file with its class beside it; the class's name also narrows files. A
+  word matches at the start of a word or inside one, and letters scattered through a name do not
+  count: only the first letters of its words do, last of all. Typed words that end in "?" are a
+  question, so asking them is the row Enter takes. The one row above it is a chat of the open class
+  (of any class, from Home) that has that very question. While they cannot be asked, no other row is
+  selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
+  Search stays open with the typed words. Among equal matches the open
+  class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
+  `desktop/renderer/workspace.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
   the name field, and a class that its new name has moved. A hidden list that comes back shows the
