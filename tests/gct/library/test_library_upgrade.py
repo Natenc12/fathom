@@ -30,8 +30,8 @@ from gct.library import (
     OutsideSandboxError,
     UpgradeError,
     schema,
+    store,
 )
-from gct.library import store
 from gct.search.keyword import search
 
 TODAY = schema.VERSION
