@@ -2133,6 +2133,8 @@ test("the pages of files being added are drawn together, so typing does not wait
 	root.querySelector(".app")?.setAttribute("data-slides", "not drawn since");
 	timers.at(-1)?.run();
 	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "not drawn since", "pages that another redraw already drew are not drawn again");
+	dispatch({ kind: "progress", progress: { step: "finished", file: "/files/big.pdf", imported: false, message: "big.pdf could not be read.", length: null, batch: 1 } });
+	assert.match(root.textContent, /big\.pdf could not be read/);
 });
 
 test("a source that came but is not drawn yet opens without being asked for again", () => {
