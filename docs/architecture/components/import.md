@@ -58,7 +58,7 @@ pictures of pages and slides for the window.
   equation with a part Fathom does not know becomes `[equation]`, whole, in both the text and the
   picture, so a formula is never half read. So does one nested over 100 elements deep, and every
   equation after the first 50,000 elements of equations on a slide. The line that says a deck was
-  added names the slides where that happened. A drawn
+  added names the slides where that happened, or says how many when there are more than five. A drawn
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
