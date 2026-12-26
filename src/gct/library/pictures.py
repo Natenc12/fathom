@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
-from gct.ingest.apart import Attempt, Drawer, DrawingNotStartedError
+from gct.ingest.apart import Attempt, Drawer, NotStartedError
 from gct.ingest.pictures import PagePicture
 from gct.library.store import Library, LibraryError, LibraryUnavailableError
 
@@ -59,7 +59,7 @@ def _step(
             attempt = _draw(library, document_id, filename, pages)
         except LibraryError:
             raise
-        except DrawingNotStartedError as exc:
+        except NotStartedError as exc:
             raise LibraryUnavailableError(str(exc)) from exc
         except Exception:
             library.save_pictures(document_id, [], {}, state="unavailable")

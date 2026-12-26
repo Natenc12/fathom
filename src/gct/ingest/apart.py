@@ -10,23 +10,29 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
 from itertools import takewhile
+from pathlib import Path
 from typing import TypedDict
 
+from pypdf.errors import DependencyError
+
+from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
 from gct.ingest.pictures import Box, Drawn, PagePicture, WantedPassage
 
 PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
+READ_PAGE_SECONDS = 60.0
+READ_STUCK_SECONDS = 240.0
 MOST_MEMORY = 3 * 1024**3
-REOPEN_ABOVE = 512 * 1024**2
+MOST_KEPT_MEMORY = 512 * 1024**2
 IDLE_SECONDS = 20.0
 STEP_SECONDS = 3.0
 LOOK_SECONDS = 0.2
 _LONGEST_NOTE = 16 * 1024 * 1024
-_LARGEST_PICTURE = 64 * 1024 * 1024
+_MOST_DATA = 64 * 1024 * 1024
 _SIZES = struct.Struct(">II")
 
 
@@ -35,6 +41,22 @@ class _Asked(TypedDict):
     suffix: str
     pages: list[int]
     passages: list[tuple[int, int, int, str]]
+
+
+class _AskedToRead(TypedDict):
+    read: str
+    count_pictures_on: list[int] | None
+
+
+class _Read(TypedDict, total=False):
+    page: int
+    of: int
+    text_of: int
+    found: int
+    refused: str
+    why: str
+    missing: str
+    errno: int
 
 
 class _Told(TypedDict, total=False):
@@ -51,11 +73,15 @@ class DrawingStoppedError(Exception):
     pass
 
 
-class DrawingNotStartedError(Exception):
+class ReadingStoppedError(Exception):
     pass
 
 
-class DrawingInterrupted(BaseException):
+class NotStartedError(Exception):
+    pass
+
+
+class Interrupted(BaseException):
     pass
 
 
@@ -82,9 +108,11 @@ def _read_exactly(file: int, count: int) -> bytes:
     return b"".join(parts)
 
 
-def _receive(file: int) -> tuple[_Asked, bytes]:
+def _receive(file: int, most_data: int) -> tuple[bytes, bytes]:
     note, data = _SIZES.unpack(_read_exactly(file, _SIZES.size))
-    return json.loads(_read_exactly(file, note)), _read_exactly(file, data)
+    if note > _LONGEST_NOTE or data > most_data:
+        raise _Ended
+    return _read_exactly(file, note), _read_exactly(file, data)
 
 
 def _send(file: int, note: Mapping[str, object], data: bytes = b"") -> None:
@@ -98,11 +126,116 @@ def _send(file: int, note: Mapping[str, object], data: bytes = b"") -> None:
 _COMMAND = (sys.executable, "-I", "-B", "-m", "gct.ingest.apart")
 
 
-class Drawer:
+class _Apart:
     def __init__(self, command: Sequence[str] = _COMMAND) -> None:
         self._command = command
         self._alone = threading.Lock()
         self._process: subprocess.Popen[bytes] | None = None
+
+    def _replies(
+        self, note: Mapping[str, object], data: bytes, stop: Callable[[], None] | None
+    ) -> Generator[tuple[bytes, bytes]]:
+        process = self._process or self._start()
+        assert process.stdin is not None and process.stdout is not None
+        try:
+            _send(process.stdin.fileno(), note, data)
+            while True:
+                if stop is not None:
+                    self._wait(process.stdout.fileno(), stop)
+                yield _receive(process.stdout.fileno(), _MOST_DATA)
+        except OSError as exc:
+            raise _Ended from exc
+
+    def _wait(self, replies: int, stop: Callable[[], None]) -> None:
+        while not select.select([replies], [], [], LOOK_SECONDS)[0]:
+            try:
+                stop()
+            except BaseException as exc:
+                self.stop()
+                raise Interrupted from exc
+
+    def _start(self) -> subprocess.Popen[bytes]:
+        try:
+            self._process = subprocess.Popen(
+                self._command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env={},
+                bufsize=0,
+            )
+        except OSError as exc:
+            raise NotStartedError("The separate process could not be started.") from exc
+        return self._process
+
+    def stop(self) -> None:
+        process, self._process = self._process, None
+        if process is not None:
+            process.kill()
+            process.communicate()
+
+
+class Reader(_Apart):
+    def read(
+        self, snapshot: FileSnapshot, read: Read, stop: Callable[[], None] | None = None
+    ) -> list[ParsedUnit]:
+        return self._ask(snapshot, None, read, stop)[0]
+
+    def count_with_pictures(
+        self, snapshot: FileSnapshot, pages: Collection[int], stop: Callable[[], None] | None = None
+    ) -> int:
+        return self._ask(snapshot, sorted(pages), None, stop)[1]
+
+    def _ask(
+        self,
+        snapshot: FileSnapshot,
+        count_pictures_on: list[int] | None,
+        read: Read | None,
+        stop: Callable[[], None] | None,
+    ) -> tuple[list[ParsedUnit], int]:
+        note: _AskedToRead = {"read": snapshot.name, "count_pictures_on": count_pictures_on}
+        with self._alone:
+            for reused in (self._process is not None, False):
+                units: list[ParsedUnit] = []
+                heard = finished = False
+                try:
+                    for text, page_text in self._replies(note, snapshot.data, stop):
+                        told: _Read = json.loads(text)
+                        heard = True
+                        if "text_of" in told:
+                            unit = ParsedUnit(page_text.decode(), snapshot.name, told["text_of"])
+                            units.append(unit)
+                        elif "page" in told:
+                            if read is not None:
+                                read(told["page"], told["of"])
+                        else:
+                            finished = True
+                            if "found" not in told:
+                                raise _theirs(told)
+                            return units, told["found"]
+                except _Ended:
+                    if heard or not reused:
+                        break
+                except Interrupted as interrupted:
+                    assert interrupted.__cause__ is not None
+                    raise interrupted.__cause__ from None
+                finally:
+                    if not finished:
+                        self.stop()
+            raise ReadingStoppedError("Reading this file was stopped.")
+
+
+def _theirs(told: _Read) -> Exception:
+    if "refused" in told:
+        return ParseError(told["refused"], told["why"])
+    if "missing" in told:
+        return DependencyError(told["missing"])
+    return OSError(told["errno"], told["why"])
+
+
+class Drawer(_Apart):
+    def __init__(self, command: Sequence[str] = _COMMAND) -> None:
+        super().__init__(command)
         self._holds: str | None = None
         self._alone_in: tuple[str, set[int]] = ("", set())
 
@@ -145,30 +278,12 @@ class Drawer:
         among = self._alone_in[1] if self._alone_in[0] == document_id else set()
         return [*takewhile(lambda page: page not in among, pages)] or [*pages[:1]]
 
-    def _wait(self, replies: int, stop: Callable[[], None]) -> None:
-        while not select.select([replies], [], [], LOOK_SECONDS)[0]:
-            try:
-                stop()
-            except BaseException as exc:
-                self.stop()
-                raise DrawingInterrupted from exc
-
     def _ask(self, note: _Asked, data: bytes, stop: Callable[[], None] | None) -> Attempt:
         attempt = Attempt()
         begun: list[int] = []
-        process = self._process or self._start()
-        assert process.stdin is not None and process.stdout is not None
         try:
-            _send(process.stdin.fileno(), note, data)
-            while True:
-                if stop is not None:
-                    self._wait(process.stdout.fileno(), stop)
-                sizes = _read_exactly(process.stdout.fileno(), _SIZES.size)
-                note_size, picture_size = _SIZES.unpack(sizes)
-                if note_size > _LONGEST_NOTE or picture_size > _LARGEST_PICTURE:
-                    raise _Ended
-                told: _Told = json.loads(_read_exactly(process.stdout.fileno(), note_size))
-                picture = _read_exactly(process.stdout.fileno(), picture_size)
+            for text, picture in self._replies(note, data, stop):
+                told: _Told = json.loads(text)
                 if "failed" in told:
                     raise DrawingStoppedError(told["failed"])
                 if "done" in told:
@@ -189,7 +304,8 @@ class Drawer:
                         {int(key): [Box(*box) for box in each] for key, each in told["marks"]}
                     )
                 attempt.tried.append(at)
-        except _Ended, OSError, ValueError, KeyError:
+            raise _Ended
+        except _Ended, ValueError, KeyError:
             self.stop()
             if len(begun) == 1:
                 attempt.stopped_at = begun[0]
@@ -198,25 +314,9 @@ class Drawer:
                 attempt.stopped_among = begun
             return attempt
 
-    def _start(self) -> subprocess.Popen[bytes]:
-        try:
-            self._process = subprocess.Popen(
-                self._command,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                env={},
-                bufsize=0,
-            )
-        except OSError as exc:
-            raise DrawingNotStartedError("The drawing process could not be started.") from exc
-        return self._process
-
     def stop(self) -> None:
-        process, self._process, self._holds = self._process, None, None
-        if process is not None:
-            process.kill()
-            process.communicate()
+        super().stop()
+        self._holds = None
 
 
 def _memory() -> int:
@@ -232,9 +332,43 @@ def _keep_within(memory: int, parent: int) -> None:
     os._exit(1)
 
 
-def _allow(seconds: float) -> None:
+def _allow(seconds: float, stuck_seconds: float = 0) -> None:
     signal.setitimer(signal.ITIMER_PROF, seconds)
-    signal.setitimer(signal.ITIMER_REAL, seconds and STUCK_SECONDS)
+    signal.setitimer(signal.ITIMER_REAL, stuck_seconds)
+
+
+def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
+    from gct.ingest.parse import parse_file
+    from gct.ingest.pictures import count_with_pictures
+
+    name, pages = asked["read"], asked["count_pictures_on"]
+
+    def read(number: int, total: int) -> None:
+        _allow(READ_PAGE_SECONDS, READ_STUCK_SECONDS)
+        _send(replies, {"page": number, "of": total})
+
+    _allow(READ_PAGE_SECONDS, READ_STUCK_SECONDS)
+    found = 0
+    try:
+        if pages is None:
+            for unit in parse_file(FileSnapshot(name, original), read=read):
+                _send(replies, {"text_of": unit.page_or_slide}, unit.text.encode())
+        else:
+            found = count_with_pictures(original, Path(name).suffix, pages)
+    except ParseError as exc:
+        _send(replies, {"refused": exc.reason, "why": str(exc)})
+    except DependencyError as exc:
+        _send(replies, {"missing": str(exc)})
+    except _Ended, MemoryError, BrokenPipeError:
+        raise
+    except OSError as exc:
+        _send(replies, {"errno": exc.errno or 0, "why": exc.strerror or str(exc)})
+    except Exception as exc:
+        why = f"{type(exc).__name__} while reading the file"
+        _send(replies, {"refused": "unparseable", "why": why})
+    else:
+        _send(replies, {"found": found})
+    _allow(0)
 
 
 def main() -> None:
@@ -258,18 +392,25 @@ def main() -> None:
                 done = False
                 return
             ends_at = ends_at or time.monotonic() + STEP_SECONDS
-            _allow(PAGE_SECONDS)
+            _allow(PAGE_SECONDS, STUCK_SECONDS)
             _send(replies, {"page": page})
             yield page
 
     while select.select([requests], [], [], IDLE_SECONDS)[0]:
-        asked, data = _receive(requests)
+        text, data = _receive(requests, sys.maxsize)
+        if "read" in json.loads(text):
+            _read_file(replies, json.loads(text), data)
+            del data
+            if _memory() > MOST_KEPT_MEMORY:
+                return
+            continue
+        asked: _Asked = json.loads(text)
         if not asked["same"]:
             original.close()
             original = Original(data)
         del data
         passages = [WantedPassage(*each) for each in asked["passages"]]
-        _allow(PAGE_SECONDS)
+        _allow(PAGE_SECONDS, STUCK_SECONDS)
         done = True
         try:
             pages = begun_in_time(asked["pages"])
@@ -292,7 +433,7 @@ def main() -> None:
         else:
             _send(replies, {"done": done})
         _allow(0)
-        if _memory() > REOPEN_ABOVE:
+        if _memory() > MOST_KEPT_MEMORY:
             original.close()
 
 
