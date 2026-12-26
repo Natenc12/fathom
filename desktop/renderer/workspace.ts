@@ -1406,15 +1406,24 @@ function notingWaiting(before: Workspace, step: Step): Step {
 }
 
 function withListsTold(now: Workspace): Workspace {
-	const told = (each: Importing): Importing => (each.listing === true ? { ...each, told: true } : each);
+	const told = (each: Importing): Importing => (each.listing === true && each.result?.shown === "done" ? { ...each, told: true } : each);
 	return { ...now, importing: now.importing && told(now.importing), imported: now.imported.map(told) };
+}
+
+function addedCardHere(now: Workspace, className: string): boolean {
+	const { addedFrom } = now;
+	if (addedFrom === undefined || !inSameChat(addedFrom, talkOf(now, className))) {
+		return false;
+	}
+	const guide = guideHere(now, className);
+	return addedFrom.reply >= 0 || (guide?.id === -addedFrom.reply && guide.ended?.shown !== "unchecked");
 }
 
 function stopSays(now: Workspace): Step {
 	const all = outcomesOf(now).filter((each) => each.earlier !== true);
 	const last = all.at(-1);
 	const counts = importCounts(all);
-	const saidHere = now.chosen === last?.className && (now.tab === "files" || (now.tab === "ask" && now.addedFrom !== undefined && now.addedFrom.batch === last?.batch && inSameChat(now.addedFrom, talkOf(now, last.className))));
+	const saidHere = last !== undefined && now.chosen === last.className && (now.tab === "files" || (now.tab === "ask" && now.addedFrom?.batch === last.batch && addedCardHere(now, last.className)));
 	const others = all.some((each) => each.className !== last?.className && each.result?.shown === "done" && each.result.stopped);
 	if (counts?.stopped !== true || (saidHere && !others)) {
 		return { workspace: now };

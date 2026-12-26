@@ -4462,6 +4462,24 @@ test("Guide me: files that wait behind others, or are still being chosen, stay o
 	assert.match(texts(guideCard(run(chooses, picked).workspace)), /Waiting for other files to be added first/);
 });
 
+test("Guide me: a Stop of files added on a guide's card says how it ended in a notice once that card is gone, and on the card while it is there", () => {
+	const refused = run(started().workspace, notCoveredGuide).workspace;
+	const paths = ["/a/lakes.pdf"];
+	const adding = run(refused, clicked(button(guideCard(refused), "Add files that cover it")), { kind: "chose", paths }).workspace;
+	const stop = [{ kind: "stop" }, endOf(given.hydrology, paths, true)] satisfies Message[];
+	const onCard = run(adding, ...stop).workspace;
+	assert.deepEqual(toastWords(onCard), []);
+	assert.match(texts(guideCard(onCard)), /Stopped\. 0 of 1 file added\./);
+	const gone = run(adding, clicked(button(guideCard(adding), "Stop guiding"))).workspace;
+	assert.equal(withClass(view(gone), "guide-card").length, 0);
+	assert.deepEqual(toastWords(run(gone, ...stop).workspace), ["Stopped. No files were added."]);
+
+	const more = withNewFile(adding);
+	const unchecked = run(more, clicked(button(guideCard(more), "Ask again")), { kind: "guided", view: { shown: "unchecked", className: given.hydrology, notice: null, reasons: [] } }).workspace;
+	assert.doesNotMatch(texts(guideCard(unchecked)), /Adding files/);
+	assert.deepEqual(toastWords(run(unchecked, ...stop).workspace), ["Stopped. No files were added."], "the card of a step that could not be checked does not show the files");
+});
+
 test("Guide me (issue 846): Ask again once the files are added leaves the line that they were added with the guide that ended", () => {
 	const refused = run(started().workspace, notCoveredGuide).workspace;
 	const file = "/Users/student/field-notes.pdf";
@@ -10089,6 +10107,10 @@ test("screen reader: stopping files is said once and how it ended once, in the n
 	const stoppedElsewhere = run(pick(firstIn, given.cellBiology).workspace, { kind: "stop" }, endOf(medieval, ["/a/towns.pdf"], true)).workspace;
 	assert.match(spoken(stoppedElsewhere), /^Stopped\. The file already added stays/);
 	assert.equal(run(stoppedElsewhere, libraryListed).workspace.announcement, stoppedElsewhere.announcement, "the list that comes late takes the place of how Stop ended");
+	const full: Message = { kind: "imported", view: { shown: "problem", message: "The disk is full." } };
+	const reasonLater = run(pick(run(dropping(adding, medieval, "/a/ports.pdf").workspace, full).workspace, given.cellBiology).workspace, { kind: "stop" }, endOf(medieval, ["/a/towns.pdf"], true)).workspace;
+	assert.match(spoken(reasonLater), /^Stopped\./);
+	assert.match(spoken(run(reasonLater, libraryListed).workspace), /The disk is full\./, "why a set failed is never said");
 
 	const onFiles = run(dropping(loaded, given.hydrology, "/a/one.pdf").workspace, { kind: "drop", paths: ["/a/two.pdf"] }, { kind: "stop" }, endOf(given.hydrology, ["/a/one.pdf"], true)).workspace;
 	assert.deepEqual([spoken(onFiles), toastWords(onFiles)], ["", []]);
