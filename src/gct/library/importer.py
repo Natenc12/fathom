@@ -191,9 +191,12 @@ def import_file(
     read: Read | None = None,
     stop: Callable[[], None] | None = None,
     ready: Callable[[float], None] | None = None,
+    deleted: Callable[[str], Document | None] | None = None,
 ) -> Imported | Refused:
     with adding.new_document() as document_id:
-        return _import_as(document_id, library, class_id, Path(path), load_model, read, stop, ready)
+        return _import_as(
+            document_id, library, class_id, Path(path), load_model, read, stop, ready, deleted
+        )
 
 
 def _import_as(
@@ -205,9 +208,10 @@ def _import_as(
     read: Read | None,
     stop: Callable[[], None] | None,
     ready: Callable[[float], None] | None,
+    deleted: Callable[[str], Document | None] | None,
 ) -> Imported | Refused:
     try:
-        imported = _import(document_id, library, class_id, path, read, stop, ready)
+        imported = _import(document_id, library, class_id, path, read, stop, ready, deleted)
     except _Refusal as refusal:
         return refusal.refused
 
@@ -257,6 +261,7 @@ def _import(
     read: Read | None,
     stop: Callable[[], None] | None,
     ready: Callable[[float], None] | None,
+    deleted: Callable[[str], Document | None] | None,
 ) -> Imported:
     name = path.name
     kind = _KINDS.get(path.suffix.lower())
@@ -275,7 +280,8 @@ def _import(
     except LibraryError as exc:
         raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
     original = _read(path, stop)
-    already = in_class.get(hashlib.sha256(original).hexdigest())
+    sha256 = hashlib.sha256(original).hexdigest()
+    already = in_class.get(sha256) or (None if deleted is None else deleted(sha256))
     if already is not None:
         differs = _reads_differently_now(library, already, FileSnapshot(name, original), read, stop)
         return Imported(already, already_in_class=True, reads_differently_now=differs)

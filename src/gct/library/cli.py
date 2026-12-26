@@ -36,6 +36,7 @@ from gct.library.importer import (
     unless_stopped,
 )
 from gct.library.store import (
+    Document,
     Exchange,
     Library,
     LibraryClass,
@@ -577,6 +578,7 @@ def _import_one(
     incomplete: Callable[[str], str] | None = None,
     partly_read: Callable[[str], None] | None = None,
     ready: Callable[[float], None] | None = None,
+    deleted: Callable[[str], Document | None] | None = None,
 ) -> tuple[bool, str, str | None]:
     if unless_stopped(file.is_dir, stop):
         return (
@@ -586,7 +588,9 @@ def _import_one(
         )
     if not unless_stopped(file.exists, stop):
         return False, missing(file), None
-    outcome = import_file(library, target.id, file, read=read, stop=stop, ready=ready)
+    outcome = import_file(
+        library, target.id, file, read=read, stop=stop, ready=ready, deleted=deleted
+    )
     if (
         incomplete is not None
         and isinstance(outcome, Refused)
