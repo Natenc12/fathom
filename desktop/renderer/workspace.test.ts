@@ -4262,6 +4262,9 @@ test("a file renamed to the name of one just deleted, in the same or other capit
 		assert.equal(step.workspace.toast, undefined, "the Undo of a delete that is already being saved is still on screen");
 	}
 
+	const accented = run(inHydrology, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "Re\u0301sume\u0301.pdf" } }, { kind: "rename-start", target: copy }, { kind: "rename", name: "R\u00e9sum\u00e9" });
+	assert.deepEqual(accented.requests.slice(-2).map(({ call }) => call), ["deleteFile", "renameFile"], "accents stored another way read the same");
+
 	for (const [className, name] of [[given.hydrology, "week1.pdf"], [given.cellBiology, "watershed-notes.pdf"]] as const) {
 		const { step } = renamedAfter(className, name);
 		assert.deepEqual(step.requests, [{ call: "renameFile", className: given.hydrology, fileId: "d-copy", name }]);

@@ -119,8 +119,8 @@ it needs and draws what comes back.
   for seven seconds after both have left. A notice without a button is said beside an Undo, not in its
   place. Whenever an Undo goes unpressed, its delete is sent then, also when the window closes. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
-  renaming a file that of a file with the new name in the same class, whatever the capitals,
-  because the library refuses names that differ only in capitals. Anything that has Claude write
+  renaming a file that of a file with the new name in the same class, whatever the capitals or the
+  way accents are stored, because the library refuses names that read the same. Anything that has Claude write
   from a class's files (an answer, an example, a practice problem, a hint or a review question)
   first sends a file delete waiting in that class, so what it writes uses only the files on screen.
   Add to Review writes from one page, the first the answer cites, so it sends no delete while that

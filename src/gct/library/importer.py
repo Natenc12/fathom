@@ -23,6 +23,7 @@ from gct.library.store import (
     LibraryError,
     UnknownClassError,
 )
+from gct.text_forms import as_read
 
 if TYPE_CHECKING:
     from gct.search.meaning import ModelLoader
@@ -199,9 +200,9 @@ def _import(
 
 
 def _free_name(library: Library, class_id: str, name: str) -> str:
-    taken = {each.filename.lower() for each in library.list_documents(class_id)}
+    taken = {as_read(each.filename) for each in library.list_documents(class_id)}
     path, free, number = Path(name), name, 2
-    while free.lower() in taken:
+    while as_read(free) in taken:
         free = f"{path.stem} ({number}){path.suffix}"
         number += 1
     return free
