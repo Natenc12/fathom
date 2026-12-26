@@ -2593,7 +2593,7 @@ test("source reader: a turned page has its words under its picture and not the c
 	assert.deepEqual([labels(back.workspace), quoted(back.workspace), withClass(body(back.workspace), "t")], [["Where it sits on page 3"], 2, []]);
 	assert.deepEqual(run(back.workspace, { kind: "stepPage", by: 1 }).requests, []);
 
-	assert.match(texts(body(run(next.workspace, loaded(4, " ")).workspace)), /Fathom found no text on this page\. It may be a scan or a picture\./);
+	assert.match(texts(body(run(next.workspace, loaded(4, " ")).workspace)), /Fathom found no text on this page\. It may be a scan, a picture or damaged\./);
 	const refused = { shown: "problem", message: "Fathom stopped before it finished." } as const;
 	const both = run(next.workspace, words(4, refused), { kind: "drew", ...at, page: 4, view: refused }).workspace;
 	assert.equal(texts(body(both)).split(refused.message).length, 2, "one reason for both is said once");
@@ -7866,10 +7866,10 @@ test("a page or slide with no text says so in the open file in place of a lone l
 	};
 	for (const text of ["", " \n\t\n"]) {
 		const panel = paged(text);
-		assert.equal(texts(only(withClass(panel, "source-body"))), "Fathom found no text on this page. It may be a scan or a picture.");
+		assert.equal(texts(only(withClass(panel, "source-body"))), "Fathom found no text on this page. It may be a scan, a picture or damaged.");
 		assert.deepEqual(["Previous page", "Next page"].map((label) => labelled(panel, label).attrs["disabled"]), [undefined, undefined]);
 	}
-	assert.equal(texts(only(withClass(paged("", "slide"), "source-body"))), "Fathom found no text on this slide. It may be a scan or a picture.");
+	assert.equal(texts(only(withClass(paged("", "slide"), "source-body"))), "Fathom found no text on this slide. It may be a scan, a picture or damaged.");
 
 	const read = paged("Base flow\nkeeps rivers running.");
 	assert.deepEqual(withClass(read, "row").map(texts), ["1Base flow", "2keeps rivers running."]);

@@ -2044,7 +2044,7 @@ function textPage(source: PageText): Node {
 
 function pageWords(unit: Unit, text: string, pictured: boolean): Child[] {
 	return text.trim() === ""
-		? [h("p", { class: "muted" }, `Fathom found no text on this ${unit}. It may be a scan or a picture.`)]
+		? [h("p", { class: "muted" }, `Fathom found no text on this ${unit}. It may be a scan, a picture or damaged.`)]
 		: [pictured && h("p", { class: "reader-label" }, `Text on this ${unit}`), textPage({ before: text, marked: "", after: "" })];
 }
 
