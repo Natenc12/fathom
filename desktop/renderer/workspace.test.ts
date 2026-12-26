@@ -1013,11 +1013,11 @@ test("a file that was refused while its class was not open is named in a notice,
 	const words = (now: Workspace): string | undefined => now.toast?.text;
 
 	const elsewhere = pick(adding, given.cellBiology).workspace;
-	assert.equal(words(run(elsewhere, ...ends("broken.pdf")).workspace), `\u201cbroken.pdf\u201d was not added to ${given.hydrology}. See Files in that class.`);
-	assert.equal(words(run(elsewhere, ...ends("broken.pdf", "torn.pdf")).workspace), `2 files were not added to ${given.hydrology}. See Files in that class.`);
+	assert.equal(words(run(elsewhere, ...ends("/a/broken.pdf")).workspace), `\u201cbroken.pdf\u201d was not added to ${given.hydrology}. See Files in that class.`);
+	assert.equal(words(run(elsewhere, ...ends("/a/broken.pdf", "/a/torn.pdf")).workspace), `2 files were not added to ${given.hydrology}. See Files in that class.`);
 	assert.equal(words(run(elsewhere, { kind: "imported", view: { shown: "problem", message: "The library is busy." } }).workspace), `Not every file was added to ${given.hydrology}. See Files in that class.`);
-	assert.equal(words(run(run(adding, { kind: "tab", tab: "ask" }).workspace, ...ends("broken.pdf")).workspace), `\u201cbroken.pdf\u201d was not added to ${given.hydrology}. See Files in that class.`);
-	const seen = run(adding, ...ends("broken.pdf")).workspace;
+	assert.equal(words(run(run(adding, { kind: "tab", tab: "ask" }).workspace, ...ends("/a/broken.pdf")).workspace), `\u201cbroken.pdf\u201d was not added to ${given.hydrology}. See Files in that class.`);
+	const seen = run(adding, ...ends("/a/broken.pdf")).workspace;
 	assert.equal(words(seen), undefined, "the list of files already names it");
 
 	const again = addFiles(seen).workspace;

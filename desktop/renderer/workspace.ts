@@ -1770,7 +1770,7 @@ function withoutChoosing(now: Workspace): Workspace {
 
 function sayRefused(now: Workspace, { className, batch, steps }: NonNullable<Workspace["importing"]>, view: ImportView): Step {
 	const onScreen = now.chosen === className && (now.tab === "files" || (now.tab === "ask" && now.addedFrom?.batch === batch));
-	const refused = steps.flatMap((step) => (step.step === "finished" && !step.imported ? [step.file] : []));
+	const refused = steps.flatMap((step) => (step.step === "finished" && !step.imported ? [step.file.split("/").pop() ?? step.file] : []));
 	const [only] = refused;
 	if (onScreen || view.shown === "stopped" || (view.shown === "done" && only === undefined)) {
 		return { workspace: now };
