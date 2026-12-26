@@ -1247,6 +1247,8 @@ test("a review that could write no question yet offers to try again, and a short
 	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
 	const graded = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(first, "remembered", 3) } }, { kind: "review", message: { kind: "next" } }, more).workspace;
 	assert.match(doneWords(graded), /1 remembered\..* No other question could be written from the pages Fathom tried this time\./);
+	const signedOut = run({ ...checking.workspace, claude: { state: "signed-out" } }, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(first, "remembered", 3) } }, { kind: "review", message: { kind: "next" } }, more).workspace;
+	assert.match(spoken(signedOut), /1 remembered\..* No other question could be written from the pages Fathom tried this time\./);
 });
 
 test("a review that found nothing to ask closes once a question in its class is due, so Review offers it; a topic's result, an answered review and one just starting stay", () => {
