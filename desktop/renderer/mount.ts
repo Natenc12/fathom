@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { draftOf, hearing, heldByAttention, listeningNow, nothingSaid, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withDraft, withoutEnding } from "./workspace.ts";
+import { draftOf, guideHere, hearing, heldByAttention, listeningNow, nothingSaid, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withDraft, withoutEnding } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -968,7 +968,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "pick":
 		case "send":
 		case "chat":
-		case "failed-chat":
+		case "unsaved-chat":
 		case "askAgain":
 		case "answerInstead":
 		case "stopAsk":
@@ -1010,17 +1010,25 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	}
 }
 
+function guideOnScreen(now: Workspace): number | undefined {
+	return now.chosen === undefined || now.tab !== "ask" ? undefined : guideHere(now, now.chosen)?.id;
+}
+
 function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void {
 	const question = now.asking ?? before.asking;
 	const sentOrAnswered = (now.asking === undefined) !== (before.asking === undefined);
 	if (!sentOrAnswered || question === undefined || question.className !== now.chosen) {
 		return;
 	}
+	if (question.guide !== undefined && ![now, before].some((each) => guideHere(each, question.className)?.id === question.guide)) {
+		return;
+	}
 	showLatest(root, now, question, now.asking === undefined);
 }
 
 function showLatest(root: PageRoot, now: Workspace, question: NonNullable<Workspace["asking"]>, answered: boolean): void {
-	const guiding = question.guide === true;
+	const guiding = question.guide !== undefined;
+	const guide = guideHere(now, question.className);
 	const last = root.querySelector(".replies > li:last-child");
 	last?.scrollIntoView({ block: answered && !guiding ? "nearest" : "end" });
 	const questionStarts = last?.getBoundingClientRect?.().top ?? 0;
@@ -1031,7 +1039,7 @@ function showLatest(root: PageRoot, now: Workspace, question: NonNullable<Worksp
 	if (answered) {
 		last?.querySelector(".answer ~ .failed-acts")?.scrollIntoView({ block: "nearest" });
 	}
-	if (answered && guiding && now.guides[question.className]?.failed === undefined) {
+	if (answered && guiding && guide?.failed === undefined) {
 		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 	}
 }
@@ -1341,6 +1349,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			if (cursor() === null && inside(held, ".stop-answer")) {
 				questionField()?.focus({ preventScroll: true });
+			}
+			const guide = guideOnScreen(now);
+			if (guide !== undefined && guide !== guideOnScreen(before)) {
+				root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 			}
 			followQuestion(root, before, now);
 		};

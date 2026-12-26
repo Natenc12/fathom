@@ -133,7 +133,7 @@ test("while one class waits for its answer, no way of asking in another class se
 	}
 	const answered = run(guided, { kind: "asked", view: given.answered(given.grounded) }).workspace;
 	assert.deepEqual(answered.talks[given.hydrology]?.replies.map((said) => said.reply.question), [given.grounded.question]);
-	assert.equal(answered.talks[given.cellBiology], undefined);
+	assert.deepEqual(answered.talks[given.cellBiology]?.replies ?? [], []);
 });
 
 test("the microphone cannot be pressed, and starts nothing, while a question waits in any class", () => {

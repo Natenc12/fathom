@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GuideHint, GuideView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
-import { opening, talkOf, update, type Message, type Request, type Target, type Workspace } from "./workspace.ts";
+import { guideHere, opening, talkOf, update, type Message, type Request, type Target, type Workspace } from "./workspace.ts";
 
 function run(start: Workspace, ...messages: Message[]): { workspace: Workspace; requests: Request[] } {
 	let workspace = start;
@@ -84,7 +84,7 @@ const guiding = run(inHydrology, { kind: "guideStart", question: "What is base f
 const keywordOnly = "This used keyword search only.";
 
 function guideNow(now: Workspace): { step: unknown; ended: unknown; pending: unknown; failed: unknown } {
-	const found = now.guides[hydrology];
+	const found = guideHere(now, hydrology);
 	assert.ok(found);
 	const { step, ended, pending, failed } = found;
 	return { step, ended, pending, failed };
@@ -106,8 +106,8 @@ test("Guide me: a hint after a failed try takes the failure's place, and the las
 
 test("a notice that comes with a hint or a saved answer is shown for its class, and goes with the next one that has none", () => {
 	const hinted = run(guiding, { kind: "guided", view: { ...hint, notice: keywordOnly } }).workspace;
-	assert.deepEqual(hinted.note, { className: hydrology, text: keywordOnly });
-	assert.equal(run(hinted, { kind: "say", text: "Rain" }, { kind: "guided", view: hint }).workspace.note, undefined);
+	assert.equal(guideHere(hinted, hydrology)?.notice, keywordOnly);
+	assert.equal(guideHere(run(hinted, { kind: "say", text: "Rain" }, { kind: "guided", view: hint }).workspace, hydrology)?.notice, undefined);
 
 	const answer = given.answered(given.grounded);
 	assert.ok(answer.shown === "answered");
