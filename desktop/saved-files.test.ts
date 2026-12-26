@@ -128,7 +128,9 @@ test("a copy left just before a restart is removed a little later, and the wait 
 
 	removeUnfinishedNowAndSoon(folder, ["drafts.json"]);
 	assert.deepEqual(readdirSync(folder), [path.basename(file)]);
-	t.mock.timers.tick(100_000);
+	for (let second = 0; second < 100; second += 1) {
+		t.mock.timers.tick(1000);
+	}
 
 	assert.deepEqual(readdirSync(folder), []);
 	t.mock.timers.reset();
