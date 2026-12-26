@@ -43,6 +43,8 @@ function standIn(seen: Seen[]): TutorBridge {
 		ask: answer("ask"),
 		keepQuestion: answer("keepQuestion"),
 		keptQuestion: answer("keptQuestion"),
+		keepDrafts: answer("keepDrafts"),
+		keptDrafts: answer("keptDrafts"),
 		checkAnswer: answer("checkAnswer"),
 		guide: answer("guide"),
 		showConversation: answer("showConversation"),
@@ -258,7 +260,7 @@ test("a question that has no answer yet reaches the bridge with nothing coming b
 
 test("failures when saving, clearing or restoring a pending question reach the window without the file path", async () => {
 	const failed = () => Promise.reject(new Error("EIO: /private/folder/question.json"));
-	const tutor: TutorBridge = { ...standIn([]), keepQuestion: failed, keptQuestion: failed };
+	const tutor: TutorBridge = { ...standIn([]), keepQuestion: failed, keptQuestion: failed, keepDrafts: failed };
 	const messages: Message[] = [];
 	const send = (request: Request): void => {
 		performOne(request, (message) => messages.push(message), tutor, clipboard, immediate);
@@ -266,11 +268,13 @@ test("failures when saving, clearing or restoring a pending question reach the w
 	send({ call: "keepQuestion", question: { className: "Hydrology", conversation: null, question: "Why?", mode: "answer", files: [] } });
 	send({ call: "keepQuestion", question: null });
 	send({ call: "keptQuestion" });
+	send({ call: "keepDrafts", drafts: { Hydrology: "Why?" } });
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(messages, [
 		{ kind: "questionProblem", action: "save" },
 		{ kind: "questionProblem", action: "clear" },
 		{ kind: "questionProblem", action: "restore" },
+		{ kind: "questionProblem", action: "draft" },
 	]);
 });
 
