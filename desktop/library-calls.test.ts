@@ -145,8 +145,10 @@ test("a list the helper cannot give is an empty list for a new user, and the hel
 
 	const forNewUser = await new LibraryCalls(new StandInHelper(refused), () => true).listClasses();
 	const forExistingUser = await new LibraryCalls(new StandInHelper(refused), () => false).listClasses();
+	const afterFirstClass = await new LibraryCalls(new StandInHelper({ reply: { ok: true, result: listed, error: null } }), () => true).listClasses();
 
 	assert.deepEqual(forNewUser, { shown: "classes", classes: [] });
+	assert.deepEqual(afterFirstClass, shownClasses);
 	assert.deepEqual(forExistingUser, { shown: "problem", message: missing });
 });
 
@@ -803,16 +805,6 @@ test("a practice problem (#417) the helper saved under its own MADE_UP label com
 	assert.deepEqual(view.reply.example, practice);
 });
 
-test("a malformed example from the helper is dropped, never half shown", async () => {
-	const helper = new StandInHelper();
-
-	const asked = new LibraryCalls(helper).ask("Hydrology", "sediment", null, undefined, "example");
-	helper.answer(0, true, { conversation: 1, class: "Hydrology", notice: null, ...baseFlowExchange, example: { kind: "example", problem: { text: "P", citations: [1] }, steps: [{ text: 3, citations: [] }], answer: { text: "A", citations: [] } } });
-
-	const view = await asked;
-	assert.ok(view.shown !== "answered" || view.reply.example === null);
-});
-
 test("checking an answer names the class, chat, reply and answer, and returns the verdict with its nudge, or the helper's words when it fails", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
@@ -941,7 +933,7 @@ test("a shown conversation keeps the files each answer was limited to, and an ol
 	assert.deepEqual(view.replies.map((each) => each.pickedFiles), [["hydrology-notes.pdf", "groundwater-slides.pptx"], undefined]);
 });
 
-test("review calls ask the helper for the overview, a session, a check and an added question, and keep its words when it refuses or breaks the contract", async () => {
+test("review calls ask the helper for the overview, a session, a check and an added question, and keep its words when it refuses", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
 	const card = { id: 3, question: "Fill in the missing word: Base flow is the _____ part of streamflow.", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, passage_id: baseFlowPassage };
@@ -1034,9 +1026,6 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 	const refused = calls.startReview("Hydrology", null);
 	helper.answer(6, false, null, "The tutor could not write questions.");
 	assert.deepEqual(await refused, { shown: "problem", message: "The tutor could not write questions." });
-	const broken = calls.checkReview("Hydrology", 3, null);
-	helper.answer(7, true, { class: "Hydrology", question: 3, outcome: "maybe", quote: "Base flow is the slow part.", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, passage_id: baseFlowPassage, days: 1 });
-	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
 
 test("Review keeps the speaker notes label on the question and its result", async () => {
@@ -1069,7 +1058,7 @@ test("a page read from a file comes with its picture when the helper sends one, 
 	assert.deepEqual(await plain, shown);
 });
 
-test("an opened source comes back split around its passage; a missing one keeps the helper's words and a malformed one gets the unfinished wording", async () => {
+test("an opened source comes back split around its passage; a missing one keeps the helper's words", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
 	const missing = "That passage is not in this class; it may have been deleted.";
@@ -1087,10 +1076,8 @@ test("an opened source comes back split around its passage; a missing one keeps 
 
 	const opened = calls.openSource("Hydrology", baseFlowPassage);
 	const gone = calls.openSource("Rivers", baseFlowPassage);
-	const broken = calls.openSource("Hydrology", baseFlowPassage);
 	helper.answer(0, true, page);
 	helper.answer(1, false, { class: "Rivers", passage: baseFlowPassage, missing: true }, missing);
-	helper.answer(2, true, { ...page, page_count: "4" });
 
 	assert.deepEqual(helper.sent[0]?.fields, { op: "source", class: "Hydrology", passage: baseFlowPassage });
 	assert.deepEqual(await opened, {
@@ -1107,13 +1094,9 @@ test("an opened source comes back split around its passage; a missing one keeps 
 		picture: null,
 	});
 	const identified = calls.openSource("Hydrology", baseFlowPassage);
-	const invalid = calls.openSource("Hydrology", baseFlowPassage);
-	helper.answer(3, true, { ...page, document_id: "d-2" });
-	helper.answer(4, true, { ...page, document_id: "" });
+	helper.answer(2, true, { ...page, document_id: "d-2" });
 	assert.deepEqual(await identified, { ...await opened, documentId: "d-2" });
-	assert.deepEqual(await invalid, { shown: "problem", message: unfinished });
 	assert.deepEqual(await gone, { shown: "missing", className: "Rivers", passageId: baseFlowPassage, message: missing });
-	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
 
 test("speaker notes (ruling 5, vision line 4, #419): citations and an opened source keep the part the helper names, slide text or speaker notes, and a passage from before the library update, which the helper names no part, keeps none", async () => {
@@ -1155,7 +1138,7 @@ test("speaker notes (ruling 5, vision line 4, #419): citations and an opened sou
 	assert.deepEqual(await openedEarlier, { ...opened, passageId: earlierPassage, before: "", marked: `${aquifers}\n\nSpeaker notes:\n${notes}`, after: "" });
 });
 
-test("an opened source carries its page picture and the boxes marking the passage; a picture that breaks the contract is dropped and the text still opens", async () => {
+test("an opened source carries its page picture and the boxes marking the passage", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
 	const page = {
@@ -1172,15 +1155,9 @@ test("an opened source carries its page picture and the boxes marking the passag
 	const picture = { mime: "image/webp", width: 1000, height: 1294, data: "UklGRhoAAABXRUJQ", marks: [[0.1, 0.2, 0.8, 0.25]] };
 
 	const good = calls.openSource("Hydrology", baseFlowPassage);
-	const notWebp = calls.openSource("Hydrology", baseFlowPassage);
-	const notBase64 = calls.openSource("Hydrology", baseFlowPassage);
-	const markOutside = calls.openSource("Hydrology", baseFlowPassage);
 	const drawnEarlier = calls.openSource("Hydrology", baseFlowPassage);
 	helper.answer(0, true, { ...page, picture });
-	helper.answer(1, true, { ...page, picture: { ...picture, mime: "text/html" } });
-	helper.answer(2, true, { ...page, picture: { ...picture, data: 'x" onerror="alert(1)' } });
-	helper.answer(3, true, { ...page, picture: { ...picture, marks: [[0.1, 0.2, 1.4, 0.25]] } });
-	helper.answer(4, true, { ...page, picture: { ...picture, earlier: true } });
+	helper.answer(1, true, { ...page, picture: { ...picture, earlier: true } });
 
 	const shown = await good;
 	assert.equal(shown.shown, "source");
@@ -1192,10 +1169,6 @@ test("an opened source carries its page picture and the boxes marking the passag
 		height: 1294,
 		marks: [{ left: 0.1, top: 0.2, right: 0.8, bottom: 0.25 }],
 	});
-	for (const dropped of [await notWebp, await notBase64, await markOutside]) {
-		assert.equal(dropped.shown, "source");
-		assert.equal(dropped.picture, null);
-	}
 });
 
 test("stepping the reader asks the helper for one page's picture, with no marks, and Open in Preview asks it to open the file at a page; a failed answer is the helper's words", async () => {
@@ -1301,30 +1274,6 @@ test("a delete that was refused asks for no space back, and a refused try to giv
 	t.mock.timers.tick(5000);
 	await settled();
 	assert.deepEqual(full.ops(), ["delete-file", "pack"]);
-});
-
-test("any other reply that breaks the contract becomes a problem in the unfinished wording", async () => {
-	const helper = new StandInHelper();
-	const calls = new LibraryCalls(helper);
-	const withoutPassage = { number: 1, label: "S1", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2 };
-
-	const views = [
-		calls.ask("Hydrology", "What is base flow?", null),
-		calls.ask("Hydrology", "What is base flow?", null),
-		calls.listConversations("Hydrology"),
-		calls.showConversation("Hydrology", 1),
-		calls.importFiles("Hydrology", ["/a.pdf"], () => undefined),
-	];
-	helper.answer(0, true, { conversation: 1, class: "Hydrology", notice: null, ...baseFlowExchange, citations: [withoutPassage] });
-	helper.answer(1, true, { conversation: 1, class: "Hydrology", notice: null, ...baseFlowExchange, state: "ERROR" });
-	helper.answer(2, true, { class: "Hydrology", conversations: [{ number: "1", started_at: "2026-12-17T22:51:40+00:00", questions: 1, first_question: "What is base flow?" }] });
-	helper.answer(3, true, { class: "Hydrology", conversation: 1, exchanges: null });
-	await settled();
-	helper.answer(4, true, { class: "Hydrology", files: [{ file: "/a.pdf", imported: true }] });
-
-	for (const view of await Promise.all(views)) {
-		assert.deepEqual(view, { shown: "problem", message: unfinished });
-	}
 });
 
 for (const action of ["save", "clear", "restore"] as const) {
@@ -1644,7 +1593,7 @@ test("a guide step goes to the helper with its move and earlier steps, reports t
 	});
 });
 
-test("an answer and a hint bring the window which bracketed numbers are their own words, and a list that breaks the contract is refused", async () => {
+test("an answer and a hint bring the window which bracketed numbers are their own words", async () => {
 	const answering = (fields: Record<string, unknown>): LibraryCalls => new LibraryCalls(new StandInHelper({ reply: { ok: true, result: { conversation: 1, class: "Hydrology", notice: null, ...fields }, error: null } }));
 	const asked = await answering({ ...baseFlowExchange, answer: "flows[1] is base flow [1].", plain_brackets: [0] }).ask("Hydrology", "What is base flow?", null);
 	assert.deepEqual(asked, { shown: "answered", className: "Hydrology", conversation: 1, notice: null, reply: { ...baseFlowReply, answer: "flows[1] is base flow [1].", plainBrackets: [0] } });
@@ -1652,9 +1601,6 @@ test("an answer and a hint bring the window which bracketed numbers are their ow
 	const hint = await answering({ ...baseFlowHint, hint: "See flows[1] [1].", plain_brackets: [0] }).guide("Hydrology", "What is base flow?", "next", []);
 	assert.ok(hint.shown === "hint");
 	assert.deepEqual([hint.hint, hint.plainBrackets], ["See flows[1] [1].", [0]]);
-
-	assert.equal((await answering({ ...baseFlowExchange, plain_brackets: ["0"] }).ask("Hydrology", "What is base flow?", null)).shown, "problem");
-	assert.equal((await answering({ ...baseFlowHint, plain_brackets: null }).guide("Hydrology", "What is base flow?", "next", [])).shown, "problem");
 });
 
 test("a guide step the files do not cover comes back as a refusal with its gaps, an unchecked one with its reasons, and a failed one as the helper's words", async () => {
@@ -1668,7 +1614,7 @@ test("a guide step the files do not cover comes back as a refusal with its gaps,
 	assert.deepEqual(await failure.guide("Hydrology", "What is base flow?", "next", []), { shown: "problem", message: "Claude is busy." });
 });
 
-test("a guide step brings the full question it was understood as, whether it is a hint, a refusal or unchecked, and one that is not text is refused", async () => {
+test("a guide step brings the full question it was understood as, whether it is a hint, a refusal or unchecked", async () => {
 	const understoodAs = "How is base flow measured?";
 	const guided = (result: Record<string, unknown>): Promise<GuideView> =>
 		new LibraryCalls(new StandInHelper({ reply: { ok: true, result, error: null } })).guide("Hydrology", "How is it measured?", "next", [], undefined, undefined, 1);
@@ -1679,11 +1625,10 @@ test("a guide step brings the full question it was understood as, whether it is 
 		assert.deepEqual([full.shown, "understoodAs" in full && full.understoodAs], [shown, understoodAs]);
 		const asTyped = await guided({ ...shape, understood_as: null });
 		assert.deepEqual([asTyped.shown, "understoodAs" in asTyped], [shown, false]);
-		assert.equal((await guided({ ...shape, understood_as: 7 })).shown, "problem");
 	}
 });
 
-test("the course map turns the helper's topics and links into what the window shows, and refuses a map that breaks the contract", async () => {
+test("the course map turns the helper's topics and links into what the window shows, and keeps the helper's words when the class is gone", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
 	const topic = { id: "0-0", title: "Watershed basics", first_page: 1, last_page: 2, pages: [{ page: 1, passage: "p-a1" }, { page: 2, passage: null }], pages_cited: 1, questions: 2 };
@@ -1694,11 +1639,9 @@ test("the course map turns the helper's topics and links into what the window sh
 	};
 
 	const good = calls.courseMap("Hydrology");
-	const noPages = calls.courseMap("Hydrology");
 	const gone = calls.courseMap("Rivers");
 	helper.answer(0, true, map);
-	helper.answer(1, true, { ...map, files: [{ ...map.files[0], topics: [{ ...topic, pages_cited: "1" }] }] });
-	helper.answer(2, false, undefined, "The class Rivers no longer exists. It may have been renamed or deleted.");
+	helper.answer(1, false, undefined, "The class Rivers no longer exists. It may have been renamed or deleted.");
 
 	assert.deepEqual(helper.sent[0]?.fields, { op: "map", class: "Hydrology" });
 	assert.deepEqual(await good, {
@@ -1714,7 +1657,6 @@ test("the course map turns the helper's topics and links into what the window sh
 		],
 		links: [{ from: "0-0", to: "1-0", page: 2 }],
 	});
-	assert.deepEqual(await noPages, { shown: "problem", message: unfinished });
 	assert.deepEqual(await gone, { shown: "problem", message: "The class Rivers no longer exists. It may have been renamed or deleted." });
 });
 
@@ -1772,13 +1714,11 @@ test("an invalid document ID cannot turn a Map request or reply into a filename-
 	assert.deepEqual(helper.ops(), []);
 });
 
-test("page pictures for a topic come back as WebP data the window can draw, and a picture that is not base64 WebP data is refused", async () => {
+test("page pictures for a topic come back as WebP data the window can draw", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
 	const shown = calls.thumbnails("Hydrology", "hydrology-notes.pdf", [1, 2]);
-	const wrong = calls.thumbnails("Hydrology", "hydrology-notes.pdf", [1]);
 	helper.answer(0, true, { thumbnails: [{ page: 1, width: 160, height: 120, data: "AAAA" }] });
-	helper.answer(1, true, { thumbnails: [{ page: 1, width: 160, height: 120, data: "not base64!" }] });
 
 	assert.deepEqual(helper.sent[0]?.fields, { op: "thumbnails", class: "Hydrology", file: "hydrology-notes.pdf", pages: [1, 2] });
 	assert.deepEqual(await shown, {
@@ -1787,7 +1727,6 @@ test("page pictures for a topic come back as WebP data the window can draw, and 
 		file: "hydrology-notes.pdf",
 		thumbnails: [{ page: 1, width: 160, height: 120, src: "data:image/webp;base64,AAAA" }],
 	});
-	assert.deepEqual(await wrong, { shown: "problem", message: unfinished });
 });
 
 test("moving a chat back passes the original number as want only when asked, a whole number only is accepted, and a rename of a file answers with the new filename", async () => {
@@ -1859,4 +1798,477 @@ test("asking about picked files (AS-11): the file IDs go to the helper as files,
 	const inChat = { op: "guide", class: "Hydrology", question: "How is it measured?", move: "next", turns: [], conversation: 1 };
 	assert.deepEqual(helper.sent.slice(-2).map((each) => each.fields), [inChat, { ...inChat, files: ["d-1c0a"] }]);
 	await assert.rejects(guide(from("tutor://app/"), "Hydrology", "How is it measured?", "next", [], null, "1"), /needs/, "a text conversation number");
+});
+
+type WrongValues = Record<string, readonly unknown[]>;
+
+interface BrokenReplies {
+	what: string;
+	answer: (result: unknown) => Promise<unknown>;
+	good: Record<string, unknown>;
+	accepted: Record<string, unknown>;
+	problem?: unknown;
+	refused: WrongValues;
+	dropped?: Record<string, WrongValues>;
+}
+
+const missing = undefined;
+const notRecord = [null, 7, []];
+const notText = [missing, null, 7];
+const notTextOrNull = [missing, 7];
+const notWhole = [missing, null, "4", 1.5];
+const notUnit = [missing, null, "chapter"];
+const notList = [missing, null, "none"];
+const notFlag = [missing, null, "yes"];
+const notPart = [missing, null, "chapter"];
+const notDocumentId = [null, 7, "", "   "];
+const notBase64 = [missing, null, 7, "not base64!", 'x" onerror="alert(1)'];
+const notFraction = [null, "0.5", -0.1, 1.4];
+
+function within(at: string, wrong: WrongValues): WrongValues {
+	const nested = (path: string): string => (path === "" ? at : `${at}.${path}`);
+	return Object.fromEntries(Object.entries(wrong).map(([paths, values]) => [paths.split(" ").map(nested).join(" "), values]));
+}
+
+function changed(whole: unknown, path: string, wrong: unknown): unknown {
+	if (path === "") {
+		return wrong;
+	}
+	const [first = "", ...rest] = path.split(".");
+	assert.ok(typeof whole === "object" && whole !== null && first in whole, `the good reply has no ${path}`);
+	const fields = Object.entries(whole)
+		.map(([key, value]: [string, unknown]) => [key, key === first ? changed(value, rest.join("."), wrong) : value] as const)
+		.filter(([key, value]) => key !== first || value !== missing);
+	return Array.isArray(whole) ? fields.map(([, value]) => value) : Object.fromEntries(fields);
+}
+
+function replying(call: (calls: LibraryCalls) => Promise<unknown>, error: string | null = null): BrokenReplies["answer"] {
+	return (result) => call(new LibraryCalls(new StandInHelper({ reply: { ok: error === null, result, error } }), () => false));
+}
+
+const plainProblem = { shown: "problem", message: unfinished };
+const goneWords = "That passage is not in this class; it may have been deleted.";
+const place = { file: "groundwater.pptx", unit: "slide", page_or_slide: 4, passage_id: "p-notes", part: "notes" };
+const placeRefused = { "file passage_id": notText, unit: notUnit, page_or_slide: notWhole };
+const citationRefused = { "": notRecord, number: notWhole, ...placeRefused };
+const examplePartRefused = { "": notRecord, text: notText, citations: notList, "citations.0": [null, "1", 1.5] };
+const textsRefused = { "": notList, "0": [null, 7] };
+const plainBracketsRefused = { "": [null, "none"], "0": [null, "0", 1.5] };
+const picture = { mime: "image/webp", width: 1000, height: 1294, data: "UklGRhoAAABXRUJQ", marks: [[0.1, 0.2, 0.8, 0.25]], earlier: true };
+const pictureRefused = {
+	"": [missing, ...notRecord],
+	mime: [missing, "text/html"],
+	data: notBase64,
+	"width height": notWhole,
+	marks: notList,
+	"marks.0": [null, 7, [0.1, 0.2, 0.8], [0.1, 0.2, 0.8, 0.25, 0.9]],
+	"marks.0.0": [...notFraction, 0.8],
+	"marks.0.1": [...notFraction, 0.25],
+	"marks.0.2 marks.0.3": notFraction,
+};
+const exampleStep = { text: "Write 0.5 percent as 0.005.", citations: [1] };
+const fullExchange = {
+	...baseFlowExchange,
+	citations: [{ number: 1, ...place }],
+	gaps: ["volcanoes"],
+	unchecked_because: ["the answer carries no citation label"],
+	plain_brackets: [0],
+	picked_files: ["hydrology-notes.pdf"],
+	example: { kind: "example", problem: exampleStep, steps: [exampleStep], answer: exampleStep },
+};
+const exchangeRefused = {
+	"question asked_at heading answer": notText,
+	understood_as: notTextOrNull,
+	state: [missing, null, "ERROR"],
+	nothing_matched: notFlag,
+	citations: notList,
+	...within("citations.0", citationRefused),
+	...within("gaps", textsRefused),
+	...within("unchecked_because", textsRefused),
+	...within("plain_brackets", plainBracketsRefused),
+	picked_files: [null, "none"],
+	"picked_files.0": [null, 7],
+	example: [7, []],
+	"example.kind": [missing, null, "poem"],
+	"example.steps": notList,
+	"example.problem example.answer": [missing],
+	...within("example.problem", examplePartRefused),
+	...within("example.steps.0", examplePartRefused),
+	...within("example.answer", examplePartRefused),
+};
+const guideRefused = { class: notText, notice: notTextOrNull, understood_as: [7], shown: [missing, null, "poem"] };
+const guided = replying((calls) => calls.guide("Hydrology", "What is base flow?", "next", []));
+const reviewCard = { id: 3, question: "Which well?", document_id: "d-notes", ...place };
+const reviewCardRefused = { id: notWhole, question: notText, ...placeRefused };
+
+const brokenReplies: BrokenReplies[] = [
+	{
+		what: "list of classes",
+		answer: replying((calls) => calls.listClasses()),
+		good: listed,
+		accepted: { shown: "classes" },
+		problem: { shown: "problem", message: "Something went wrong in the tutor and your classes could not be listed. Quit the app and open it again." },
+		refused: {
+			classes: notList,
+			...within("classes.0", { "": notRecord, name: notText, "pair pages_cited": notWhole, files: notList }),
+			...within("classes.0.files.0", { "": notRecord, "id filename length first_page": notText, unit: notUnit, page_count: notWhole, added_at: notTextOrNull }),
+		},
+	},
+	{
+		what: "new class",
+		answer: replying((calls) => calls.addClass("Hydrology")),
+		good: { class: "Hydrology", pair: 6, ...listed },
+		accepted: { shown: "made" },
+		refused: { class: notText, pair: notWhole },
+	},
+	{
+		what: "finished import",
+		answer: replying((calls) => calls.importFiles("Hydrology", ["/a.pdf"], () => undefined)),
+		good: { class: "Hydrology", files: [{ file: "/a.pdf", imported: true, message: "Imported a.pdf (4 pages)." }], stopped: true },
+		accepted: { shown: "done", stopped: true },
+		refused: { class: notText, files: notList, ...within("files.0", { "": notRecord, "file message": notText, imported: notFlag }) },
+		dropped: { stopped: { stopped: notFlag } },
+	},
+	{
+		what: "renamed class",
+		answer: replying((calls) => calls.renameClass("Hydrology", "Rivers")),
+		good: { class: "Rivers" },
+		accepted: { shown: "renamed" },
+		refused: { class: notText },
+	},
+	{
+		what: "renamed file",
+		answer: replying((calls) => calls.renameFile("Hydrology", "d1", "week1.pdf")),
+		good: { name: "week1.pdf" },
+		accepted: { shown: "renamed" },
+		refused: { name: notText },
+	},
+	{
+		what: "renamed chat",
+		answer: replying((calls) => calls.renameConversation("Hydrology", 1, "Base flow")),
+		good: { name: "Base flow" },
+		accepted: { shown: "renamed" },
+		refused: { name: notText },
+	},
+	{
+		what: "file opened in Preview",
+		answer: replying((calls) => calls.openInPreview("Hydrology", baseFlowPassage, 3)),
+		good: {},
+		accepted: { shown: "done" },
+		refused: {},
+	},
+	{
+		what: "moved chat",
+		answer: replying((calls) => calls.moveConversation("Hydrology", 1, "Geology")),
+		good: { class: "Geology", conversation: 4 },
+		accepted: { shown: "moved" },
+		refused: { class: notText, conversation: notWhole },
+	},
+	{
+		what: "page of a file",
+		answer: replying((calls) => calls.readPage("Hydrology", "d1", 2)),
+		good: { class: "Hydrology", id: "d1", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, page_count: 4, text: "Base flow.", picture },
+		accepted: { shown: "page" },
+		refused: { "class id file text": notText, unit: notUnit, "page_or_slide page_count": notWhole },
+		dropped: { picture: within("picture", pictureRefused), "picture.earlier": { "picture.earlier": notFlag } },
+	},
+	{
+		what: "list of chats",
+		answer: replying((calls) => calls.listConversations("Hydrology")),
+		good: { class: "Hydrology", conversations: [{ number: 1, started_at: "2026-12-17T22:51:40+00:00", questions: 2, first_question: "What is base flow?", title: "Base flow", last_asked_at: "2026-12-17T23:10:00+00:00" }] },
+		accepted: { shown: "conversations" },
+		refused: {
+			class: notText,
+			conversations: notList,
+			...within("conversations.0", { "": notRecord, "number questions": notWhole, "started_at first_question last_asked_at": notText, title: notTextOrNull }),
+		},
+	},
+	{
+		what: "answered question",
+		answer: replying((calls) => calls.ask("Hydrology", "What is base flow?", null)),
+		good: { class: "Hydrology", conversation: 1, notice: null, ...fullExchange },
+		accepted: { shown: "answered" },
+		refused: { class: notText, conversation: notWhole, notice: notTextOrNull, ...exchangeRefused },
+		dropped: { example: { example: [null] } },
+	},
+	{
+		what: "shown chat",
+		answer: replying((calls) => calls.showConversation("Hydrology", 1)),
+		good: { class: "Hydrology", conversation: 1, exchanges: [fullExchange] },
+		accepted: { shown: "conversation" },
+		refused: { class: notText, conversation: notWhole, exchanges: notList, ...within("exchanges.0", { "": notRecord, ...exchangeRefused }) },
+		dropped: { "exchanges.0.citations.0.part": { "exchanges.0.citations.0.part": notPart } },
+	},
+	{
+		what: "checked answer",
+		answer: replying((calls) => calls.checkAnswer("Hydrology", 1, 2, "2 million")),
+		good: { verdict: "not yet", feedback: "Look at step 2 again." },
+		accepted: { shown: "checked" },
+		refused: { verdict: [missing, null, "maybe"], feedback: notText },
+	},
+	{
+		what: "guide's hint",
+		answer: guided,
+		good: { ...baseFlowHint, understood_as: "What is base flow?", plain_brackets: [0] },
+		accepted: { shown: "hint" },
+		refused: {
+			...guideRefused,
+			"hint question": notText,
+			citations: notList,
+			...within("citations.0", citationRefused),
+			...within("choices", textsRefused),
+			...within("plain_brackets", plainBracketsRefused),
+		},
+	},
+	{
+		what: "guide's refusal",
+		answer: guided,
+		good: { class: "Hydrology", notice: null, understood_as: "Why do volcanoes erupt?", shown: "refusal", gaps: ["volcanoes"] },
+		accepted: { shown: "refusal" },
+		refused: { ...guideRefused, ...within("gaps", textsRefused) },
+	},
+	{
+		what: "guide's unchecked step",
+		answer: guided,
+		good: { class: "Hydrology", notice: null, understood_as: "What is base flow?", shown: "unchecked", unchecked_because: ["the step has no hint"] },
+		accepted: { shown: "unchecked" },
+		refused: { ...guideRefused, ...within("unchecked_because", textsRefused) },
+	},
+	{
+		what: "opened source",
+		answer: replying((calls) => calls.openSource("Hydrology", baseFlowPassage)),
+		good: { class: "Hydrology", passage: baseFlowPassage, document_id: "d-2", file: "groundwater.pptx", unit: "slide", page_or_slide: 2, page_count: 4, part: "notes", before: "Rivers. ", marked: "Base flow.", after: " Rain.", picture },
+		accepted: { shown: "source" },
+		refused: { "class passage file before marked after": notText, document_id: notDocumentId, unit: notUnit, "page_or_slide page_count": notWhole },
+		dropped: { part: { part: notPart }, picture: within("picture", pictureRefused), "picture.earlier": { "picture.earlier": notFlag } },
+	},
+	{
+		what: "missing source",
+		answer: replying((calls) => calls.openSource("Hydrology", baseFlowPassage), goneWords),
+		good: { class: "Hydrology", passage: baseFlowPassage, missing: true },
+		accepted: { shown: "missing" },
+		problem: { shown: "problem", message: goneWords },
+		refused: { "class passage": notText, missing: notFlag },
+	},
+	{
+		what: "picture of a page",
+		answer: replying((calls) => calls.pagePicture("Hydrology", baseFlowPassage, 4)),
+		good: { picture },
+		accepted: { shown: "picture" },
+		refused: within("picture", pictureRefused),
+	},
+	{
+		what: "course map",
+		answer: replying((calls) => calls.courseMap("Hydrology")),
+		good: {
+			class: "Hydrology",
+			files: [
+				{
+					filename: "hydrology-notes.pdf",
+					document_id: "d1",
+					unit: "page",
+					page_count: 4,
+					topics: [{ id: "0-0", title: "Watershed basics", first_page: 1, last_page: 2, pages: [{ page: 1, passage: "p-a1" }], pages_cited: 1, questions: 2 }],
+				},
+			],
+			links: [{ from: "0-0", to: "1-0", page: 2 }],
+		},
+		accepted: { shown: "map" },
+		refused: {
+			class: notText,
+			"files links": notList,
+			...within("files.0", { "": notRecord, filename: notText, document_id: notDocumentId, unit: notUnit, page_count: notWhole, topics: notList }),
+			...within("files.0.topics.0", { "": notRecord, "id title": notText, "first_page last_page pages_cited questions": notWhole, pages: notList }),
+			...within("files.0.topics.0.pages.0", { "": notRecord, page: notWhole, passage: notTextOrNull }),
+			...within("links.0", { "": notRecord, "from to": notText, page: notWhole }),
+		},
+	},
+	{
+		what: "set of page thumbnails",
+		answer: replying((calls) => calls.thumbnails("Hydrology", "hydrology-notes.pdf", [1])),
+		good: { thumbnails: [{ page: 1, width: 160, height: 120, data: "AAAA" }] },
+		accepted: { shown: "thumbnails" },
+		refused: { thumbnails: notList, ...within("thumbnails.0", { "": notRecord, "page width height": notWhole, data: notBase64 }) },
+	},
+	{
+		what: "Review overview",
+		answer: replying((calls) => calls.reviewOverview()),
+		good: {
+			classes: [
+				{
+					name: "Hydrology",
+					due: 2,
+					minutes: 2,
+					total: 6,
+					total_minutes: 5,
+					daily: 6,
+					week: [{ date: "2026-12-18", label: "Fri", count: 2 }],
+					next: { label: "tomorrow", count: 1 },
+					topics: [{ file: "hydrology-notes.pdf", questions: 3, strength: 2 }],
+				},
+				{ name: "Rivers", due: 0, minutes: 0, total: 0, total_minutes: 0, daily: 6, week: [], next: null, topics: [] },
+			],
+		},
+		accepted: { shown: "overview" },
+		refused: {
+			classes: notList,
+			...within("classes.0", { "": notRecord, name: notText, "due minutes total total_minutes daily": notWhole, "week topics": notList, next: [missing, 7, []] }),
+			...within("classes.0.week.0", { "": notRecord, "date label": notText, count: notWhole }),
+			...within("classes.0.next", { label: notText, count: notWhole }),
+			...within("classes.0.topics.0", { "": notRecord, file: notText, "questions strength": notWhole }),
+		},
+	},
+	{
+		what: "started Review",
+		answer: replying((calls) => calls.startReview("Hydrology", null)),
+		good: { class: "Hydrology", questions: [reviewCard], total: 6, trouble: null },
+		accepted: { shown: "started" },
+		refused: { class: notText, questions: notList, total: notWhole, trouble: notTextOrNull, ...within("questions.0", { "": notRecord, ...reviewCardRefused }) },
+	},
+	{
+		what: "next Review question",
+		answer: replying((calls) => calls.moreReview("Hydrology", null)),
+		good: { class: "Hydrology", question: reviewCard, trouble: null },
+		accepted: { shown: "more" },
+		refused: { class: notText, question: [missing, 7, []], trouble: notTextOrNull, ...within("question", reviewCardRefused) },
+		dropped: { "question.part": { "question.part": notPart }, "question.document_id": { "question.document_id": notText } },
+	},
+	{
+		what: "Review result",
+		answer: replying((calls) => calls.checkReview("Hydrology", 3, "slow part")),
+		good: { class: "Hydrology", question: 3, outcome: "remembered", quote: "The Edrin well.", ...place, days: 1 },
+		accepted: { shown: "result" },
+		refused: { "class quote": notText, "question days": notWhole, outcome: [missing, null, "maybe"], ...placeRefused },
+		dropped: { part: { part: notPart } },
+	},
+	{
+		what: "question added to Review",
+		answer: replying((calls) => calls.addReview("Hydrology", baseFlowPassage)),
+		good: { class: "Hydrology", added: true },
+		accepted: { shown: "added" },
+		refused: { class: notText, added: notFlag },
+	},
+	{
+		what: "status",
+		answer: replying((calls) => calls.status()),
+		good: { search_problem: "No search.", second_library: "Two libraries.", claude: { state: "ready", email: "you@example.com", plan: "max" } },
+		accepted: { shown: "problem", message: "No search. Two libraries." },
+		problem: { shown: "ready", claude: { state: "unknown" } },
+		refused: {},
+		dropped: {
+			search_problem: { search_problem: notText },
+			second_library: { second_library: notText },
+			claude: { claude: [7, []], "claude.state": [missing, null, "logged-in"] },
+			"claude.email": { "claude.email": notText },
+			"claude.plan": { "claude.plan": notText },
+		},
+	},
+];
+
+async function stepPassedOn(progress: unknown): Promise<unknown> {
+	const helper = new StandInHelper();
+	const steps: ImportStep[] = [];
+	void new LibraryCalls(helper).importFiles("Hydrology", ["/a.pdf"], (step) => steps.push(step));
+	await settled();
+	assert.ok(typeof progress === "object");
+	helper.sent[0]?.progress({ ...progress });
+	return steps[0];
+}
+
+async function stagePassedOn(progress: unknown): Promise<unknown> {
+	const helper = new StandInHelper();
+	const stages: AskStage[] = [];
+	void new LibraryCalls(helper).ask("Hydrology", "What is base flow?", null, (stage) => stages.push(stage));
+	await settled();
+	assert.ok(typeof progress === "object");
+	helper.sent[0]?.progress({ ...progress });
+	return stages[0];
+}
+
+const notStep = [missing, null, "paused"];
+
+const brokenProgress: BrokenReplies[] = [
+	{
+		what: "started import step",
+		answer: stepPassedOn,
+		good: { step: "started", file: "/a.pdf" },
+		accepted: { step: "started" },
+		refused: { step: notStep, file: notText },
+	},
+	{
+		what: "reading import step",
+		answer: stepPassedOn,
+		good: { step: "read", file: "/a.pdf", unit: "page", number: 1, of: 4 },
+		accepted: { step: "read" },
+		refused: { step: notStep, file: notText, unit: notUnit, "number of": notWhole },
+	},
+	{
+		what: "finished import step",
+		answer: stepPassedOn,
+		good: { step: "finished", file: "/a.pdf", imported: true, message: "Imported a.pdf.", length: "4 pages", partly_read: "d-77e1" },
+		accepted: { step: "finished" },
+		refused: { step: notStep, "file message": notText, imported: notFlag, length: notTextOrNull },
+		dropped: { partly_read: { partly_read: [...notText, true] } },
+	},
+	{
+		what: "searching stage",
+		answer: stagePassedOn,
+		good: { step: "ask", stage: "searching", citations: null },
+		accepted: { stage: "searching" },
+		refused: { step: notStep, stage: [missing, null, "daydreaming"] },
+	},
+	{
+		what: "checking stage",
+		answer: stagePassedOn,
+		good: { step: "ask", stage: "checking", citations: 2 },
+		accepted: { stage: "checking", citations: 2 },
+		refused: { step: notStep, stage: [missing, null, "daydreaming"], citations: [missing, "two", 1.5] },
+	},
+	{
+		what: "checking stage before its citations are counted",
+		answer: stagePassedOn,
+		good: { step: "ask", stage: "checking", citations: null },
+		accepted: { stage: "checking", citations: null },
+		refused: { citations: [missing, "two", 1.5] },
+	},
+];
+
+function fieldTest({ what, answer, good, accepted, refused, dropped = {} }: BrokenReplies, problem: unknown): void {
+	test(`a broken reply, one field at a time: ${what}`, async () => {
+		const shown = await answer(good);
+		assert.partialDeepStrictEqual(shown, accepted, "the good reply is accepted");
+		const check = async (wrongValues: WrongValues, expected: unknown): Promise<void> => {
+			for (const [paths, values] of Object.entries(wrongValues)) {
+				for (const path of paths.split(" ")) {
+					for (const wrong of values) {
+						assert.deepEqual(await answer(changed(good, path, wrong)), expected, `${path || "the whole reply"} as ${wrong === missing ? "missing" : JSON.stringify(wrong)}`);
+					}
+				}
+			}
+		};
+		await check(refused, problem);
+		for (const [gone, wrongValues] of Object.entries(dropped)) {
+			const without = await answer(changed(good, gone, missing));
+			assert.partialDeepStrictEqual(without, "shown" in accepted ? { shown: accepted["shown"] } : accepted, `still accepted without ${gone}`);
+			assert.notDeepEqual(without, shown, `${gone} is shown when it is right`);
+			await check(wrongValues, without);
+		}
+	});
+}
+
+for (const each of brokenReplies) {
+	fieldTest({ ...each, refused: { "": notRecord, ...each.refused } }, each.problem ?? plainProblem);
+}
+
+for (const each of brokenProgress) {
+	fieldTest(each, undefined);
+}
+
+test("a complete reply the helper marks as failed, without saying why, is still a problem", async () => {
+	const calls = new LibraryCalls(new StandInHelper({ reply: { ok: false, result: { conversation: 1, class: "Hydrology", notice: null, ...fullExchange, exchanges: [], passage: baseFlowPassage, missing: true, ...listed }, error: null } }), () => false);
+
+	assert.deepEqual(await calls.ask("Hydrology", "What is base flow?", null), plainProblem);
+	assert.deepEqual(await calls.showConversation("Hydrology", 1), plainProblem);
+	assert.deepEqual(await calls.openSource("Hydrology", baseFlowPassage), plainProblem);
+	assert.equal((await calls.listClasses()).shown, "problem");
 });
