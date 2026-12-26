@@ -5,7 +5,7 @@ code on the owner's Mac, which keeps files between jobs, so each job names a sta
 runner instead, a fresh machine for each job. `check`, `desktop-lint` and a pull request's
 `desktop-windows` run on Linux, `ubuntu-26.04`, and `desktop-parts` on Intel Macs,
 `macos-26-intel`, because GitHub's Apple silicon Macs ran short: jobs waiting for one were cancelled
-after 15 minutes with no machine. A push to main runs `desktop-windows` on those Macs too.
+after 15 minutes with no machine. A run on main has `desktop-windows` on those Macs too.
 `desktop-parts` stays on Macs for the layout, which is measured with the Mac's own fonts, for the
 speech helper, and for the Python tests that only run on one: tests/gct/library/test_library_open.py
 checks two macOS ways of writing the owner's home folder, other capitals and the firmlink, and skips
@@ -36,7 +36,7 @@ HOSTED_RUNNERS = {
     "desktop": "ubuntu-26.04",
 }
 WINDOW_RUNNERS = (
-    """${{ fromJSON(github.event_name == 'push' && '["ubuntu-26.04", "macos-26-intel"]'"""
+    """${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-26.04", "macos-26-intel"]'"""
     """ || '["ubuntu-26.04"]') }}"""
 )
 REQUIRED_CHECKS = {"check", "desktop"}

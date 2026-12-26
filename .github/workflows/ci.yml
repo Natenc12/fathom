@@ -9,10 +9,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A full run on main's newest commit, started by hand, for a time when pushes to main come faster
+  # than its Mac jobs finish.
+  workflow_dispatch:
 
-# A newer push to the same PR/branch cancels the older, still-running job.
+# A newer push to the same PR/branch cancels the older, still-running job. A run started by hand is
+# in a group of its own, so a push does not cancel it.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -189,14 +193,14 @@ jobs:
 
       - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
 
-  # On a pull request these run on Linux only; a push to main runs them on Macs as well.
+  # On a pull request these run on Linux only; a run on main has them all on Macs as well.
   desktop-windows:
     name: desktop windows (${{ matrix.part }}, ${{ matrix.runner }})
     strategy:
       fail-fast: false
       matrix:
         part: [redraw-1, redraw-2]
-        runner: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-26.04", "macos-26-intel"]' || '["ubuntu-26.04"]') }}
+        runner: ${{ fromJSON(github.event_name != 'pull_request' && '["ubuntu-26.04", "macos-26-intel"]' || '["ubuntu-26.04"]') }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -223,16 +227,18 @@ jobs:
           FATHOM_REQUIRE_BROWSER: "1"
 
   # What runs on a Mac: the window checks that measure the layout, with the Mac's own fonts, and
-  # `rest`, which is every other node test in checks/ and desktop/ and the Python tests that only
-  # run on a Mac. Most of the node tests in `rest` would pass on Linux too; they stay with the few
-  # that need a Mac, such as the speech helper's build, because they add little time.
+  # those of what a Mac does its own way, such as ⌘ keys, scrolling and focus rings (the rule is in
+  # checks/window-browser/share.ts); and `rest`, which is every other node test in checks/ and
+  # desktop/ and the Python tests that only run on a Mac. Most of the node tests in `rest` would
+  # pass on Linux too; they stay with the few that need a Mac, such as the speech helper's build,
+  # because they add about two minutes, and the window checks beside them take longer.
   desktop-parts:
     name: desktop part (${{ matrix.part }})
     strategy:
       # A failure in one part leaves the others running, so one push shows every failure.
       fail-fast: false
       matrix:
-        part: [layout, rest]
+        part: [windows, rest]
     # A standard GitHub-hosted Mac with an Intel processor: a fresh machine for each job, no charge
     # for a public repository, and never the owner's Mac. Not GitHub's Apple silicon Mac,
     # macos-26: GitHub ran short of those, each waiting job carried GitHub's notice that "jobs

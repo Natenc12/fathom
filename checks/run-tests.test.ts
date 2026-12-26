@@ -4,9 +4,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
-import { partCalled, parts, partsOnAMac, partsOnLinux, windowChecks } from "./parts.ts";
+import { partCalled, parts, partsOnAMac, partsOnLinux, whatOnlyAMacShows, windowChecks } from "./parts.ts";
 import { scratchFolder } from "./scratch.ts";
-import { inShare } from "./window-browser/share.ts";
+import { inShare, needsAMac } from "./window-browser/share.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -239,15 +239,14 @@ test("every test file is in one of CI's parts, and a part that does not exist is
 	assert.throws(() => partCalled("windows-9", repositoryRoot), /no part "windows-9"/);
 });
 
-test("each window check runs in exactly one of CI's parts", () => {
-	const chosen = parts.map((part) => partCalled(part, repositoryRoot));
-	for (const file of windowChecks) {
-		const runs = chosen.filter(({ files }) => files.includes(file));
-		assert.ok(runs.length > 0, file);
-		for (let nth = 0; nth < 100; nth += 1) {
-			assert.equal(runs.filter(({ share }) => inShare(share ?? "1/1", nth)).length, 1, `check ${String(nth)} of ${file}`);
-		}
+test("each window check of what the window does runs in one of the parts on Linux, and the layout checks run on a Mac", () => {
+	const redraw = partsOnLinux.map((part) => partCalled(part, repositoryRoot));
+	for (let nth = 0; nth < 100; nth += 1) {
+		assert.equal(redraw.filter(({ share }) => inShare(share ?? "", nth)).length, 1, `check ${String(nth)}`);
 	}
+	assert.deepEqual(new Set(redraw.flatMap(({ files }) => files)), new Set(["checks/window-redraw.test.ts"]));
+	assert.deepEqual(partCalled("windows", repositoryRoot), { files: windowChecks, share: whatOnlyAMacShows });
+	assert.ok(needsAMac(path.join(repositoryRoot, "checks/window-layout.test.ts"), "async () => {}"));
 	for (const file of windowChecks) {
 		const code = readFileSync(path.join(repositoryRoot, file), "utf8");
 		assert.match(code, /^import \{ test \} from "\.\/window-browser\/share\.ts";$/m);
@@ -256,6 +255,23 @@ test("each window check runs in exactly one of CI's parts", () => {
 	for (const wrong of ["", "0/2", "3/2", "1", "a/b"]) {
 		assert.throws(() => inShare(wrong, 0), /not a share/);
 	}
+});
+
+test("a check of something that a Mac does its own way runs on a Mac for a pull request too", () => {
+	const redraw = path.join(repositoryRoot, "checks/window-redraw.test.ts");
+	for (const run of [
+		"await page.key('k', 'KeyK', 75, command)",
+		"await page.key('Enter', 'Enter', 13, 4)",
+		"await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel' })",
+		"list.scrollTop = 40",
+		"await swipe(page, 200)",
+		"button.matches(':focus-visible')",
+		"{ name: 'prefers-reduced-motion', value: 'reduce' }",
+		"box.offsetWidth === 360",
+	]) {
+		assert.ok(needsAMac(redraw, run), run);
+	}
+	assert.ok(!needsAMac(redraw, "await page.key('Tab', 'Tab', 9); await page.click('.back')"));
 });
 
 test("the window checks of one share run in that share only, all of them run without a part, and a share left in the environment changes nothing", (t) => {
@@ -280,6 +296,17 @@ for (const name of ${JSON.stringify(names)}) {
 	assert.equal(ranBy(["--test"], "1/2"), "ace");
 	assert.equal(ranBy(["--test"], "2/2"), "bd");
 	assert.equal(ranBy([runTests], "2/2"), "abcde");
+	const swipes = fixture(
+		where,
+		"swipes",
+		`const { test: shared } = await import(${JSON.stringify(shareModule)});
+const { appendFileSync } = await import("node:fs");
+shared("types", { skip: false }, () => appendFileSync(process.env.READY_FILE, "types"));
+shared("swipes", { skip: false }, () => appendFileSync(process.env.READY_FILE, "swipes"));`,
+	);
+	writeFileSync(where.ready, "");
+	assert.equal(spawnSync(process.execPath, ["--test", swipes], { env: { ...environment(where), FATHOM_WINDOW_SHARE: whatOnlyAMacShows }, stdio: "ignore" }).status, 0);
+	assert.equal(readFileSync(where.ready, "utf8"), "swipes");
 });
 
 test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {

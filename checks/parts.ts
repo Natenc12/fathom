@@ -9,7 +9,11 @@ const shares = 2;
 
 export const partsOnLinux: readonly string[] = Array.from({ length: shares }, (_, before) => `redraw-${String(before + 1)}`);
 
-export const partsOnAMac: readonly string[] = ["layout", "rest"];
+export const partsOnAMac: readonly string[] = ["windows", "rest"];
+
+export const whatOnlyAMacShows = "mac";
+
+export const alwaysOnAMac = (file: string): boolean => file.endsWith(layout);
 
 export const parts: readonly string[] = [...partsOnLinux, ...partsOnAMac];
 
@@ -25,8 +29,8 @@ export function partCalled(name: string, root: string): Part {
 	if (partsOnLinux.includes(name)) {
 		return { files: [redraw], share: `${String(partsOnLinux.indexOf(name) + 1)}/${String(shares)}` };
 	}
-	if (name === "layout") {
-		return { files: [layout] };
+	if (name === "windows") {
+		return { files: windowChecks, share: whatOnlyAMacShows };
 	}
 	return {
 		files: ["checks", "desktop"]

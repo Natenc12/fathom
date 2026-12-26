@@ -80,7 +80,8 @@ stay on the owner's Mac.
 CI (`.github/workflows/ci.yml`) reports two checks: `check`, the Python checks, on Linux, and
 `desktop`, the TypeScript checks and the Python tests that only run on a Mac. `desktop` passes when
 all the jobs behind it did: tsc, eslint and `checks/window-redraw.test.ts` on Linux, the rest on
-Macs (`checks/parts.ts`). A push to `main` runs `window-redraw` on Macs too.
+Macs (`checks/parts.ts`), with the checks in `window-redraw` of what a Mac does its own way
+(`checks/window-browser/share.ts`). A run on `main` has all of `window-redraw` on Macs too.
 Run both sets below first. None of them calls Claude. A ruleset on `main` can require these checks by
 their job names.
 Read the checks it requires from GitHub (Settings → Rules → Rulesets) rather than from any copy
