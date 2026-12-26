@@ -248,6 +248,60 @@ def test_answering_reschedules_and_the_overview_counts_what_is_due(
     assert second.id in [each.id for each in tomorrow]
 
 
+def test_every_checked_answer_is_kept_with_its_result_and_time(hydrology: tuple[Library, str]):
+    library, class_id = hydrology
+    [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
+    word = blanked_word(only)
+    session.answer(library, class_id, only.id, f"  {word} ", StandInGeneration(), NOON)
+    later = NOON + timedelta(days=3)
+    session.answer(library, class_id, only.id, "", StandInGeneration(), later)
+
+    kept = sqlite3.connect(library.path)
+    attempts = kept.execute(
+        "SELECT question_id, outcome, given, answered_at FROM review_attempts ORDER BY id"
+    ).fetchall()
+    kept.close()
+
+    assert attempts == [
+        (only.id, "remembered", word, "2026-12-18T12:00:00+00:00"),
+        (only.id, "missed", "", "2026-12-21T12:00:00+00:00"),
+    ]
+
+
+def test_a_result_for_a_question_of_another_class_is_refused_and_changes_nothing(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
+    [geology] = [each.id for each in library.list_classes() if each.name == "Geology"]
+
+    with pytest.raises(UnknownReviewQuestionError):
+        library.record_review(
+            geology,
+            only.id,
+            outcome="remembered",
+            given="85",
+            answered_at=NOON,
+            streak=1,
+            due_on=date(2026, 12, 21),
+        )
+
+    assert library.review_question(class_id, only.id) == only
+
+
+def test_a_review_starts_with_no_more_questions_than_the_days_share(
+    hydrology: tuple[Library, str],
+):
+    library, class_id = hydrology
+    for _ in range(3):
+        session.more(library, class_id, StandInGeneration(), "s", TODAY)
+    assert hydrology_overview(library).due == 3
+
+    started = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=2)
+
+    assert (len(started.questions), started.total) == (2, 2)
+
+
 def test_an_answer_that_could_not_be_checked_changes_nothing(hydrology: tuple[Library, str]):
     library, class_id = hydrology
     [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
