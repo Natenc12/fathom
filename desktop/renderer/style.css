@@ -1106,7 +1106,7 @@ kbd {
 	margin-bottom: var(--end-gap);
 }
 
-/* A hidden source preview keeps its box, so one near the conversation's right edge would let a sideways swipe shift the whole conversation. placePreview keeps a shown preview inside the conversation's visible width, so cutting the sideways overflow hides no part of one. A preview also rests above its chip until placePreview places it, so one in the last line adds no empty room under the last message. */
+/* A source preview opens in the middle under its chip, so near the conversation's right edge it could shift the whole conversation until placePreview has moved it inside the visible width. A placed preview is never wider than that, so cutting the sideways overflow hides no part of one. A preview also rests above its chip until placePreview places it, so one in the last line adds no empty room under the last message. */
 .chat > .scroll {
 	overflow-x: hidden;
 }
