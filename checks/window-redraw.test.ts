@@ -950,6 +950,25 @@ test("Search and a row menu opened during a Review question take the typing and 
 	}),
 );
 
+test("Stop checking puts the cursor back in the answer with its words", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openQuestion(page);
+		await page.evaluate("tutor.checkReview = () => new Promise((done) => { tutor.stopCheck = () => { window.__stopped = () => done({ shown: 'cancelled' }); return Promise.resolve(); }; })");
+		await page.click(byText(".q-card .big-button", "Check"));
+		await page.waitFor(byText(".q-card .quiet-button", "Stop checking"));
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(cursorOn(byText(".q-card .quiet-button", "Stop checking"))), true, "Tab from the answer goes to Stop checking");
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+		await page.waitFor(byText(".q-card .quiet-button", "Stopping"));
+		assert.equal(await page.evaluate(cursorOn(answerBox)), true, "the cursor is back in the answer while the check is being stopped");
+		await page.evaluate("__stopped()");
+		await page.waitFor(`${byText(".q-card .big-button", "Check")}?.disabled === false`);
+		await page.type(" and more");
+		assert.equal(await page.evaluate(`${answerBox}.value`), "my answer and more");
+	}),
+);
+
 test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or on the renamed row if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);

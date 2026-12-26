@@ -48,7 +48,7 @@ import type {
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
-import { busy, changeReviewFile, changeSessions, noReview, takenUp, takenUpIn, updateReview } from "./review.ts";
+import { busy, changeReviewFile, changeSessions, dayWords, noReview, sessionWith, takenUp, takenUpIn, updateReview } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
 
@@ -2344,7 +2344,22 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 	if (ahead !== undefined && (changing(now, ahead.className) || now.pending.some(({ target, committing }) => !committing && target.kind === "file" && target.className === ahead.className))) {
 		return { workspace: { ...now, review: changeSessions(step.review, (each) => (each === ahead ? { ...each, fetching: false } : each)) }, requests: step.requests.filter(({ call }) => call !== "moreReview") };
 	}
-	return { workspace: step.review === now.review ? now : { ...now, review: step.review }, requests: step.requests };
+	if (message.kind === "graded" && message.view.shown === "cancelled" && step.review !== now.review) {
+		const held = sessionWith(now.review, message.ticket);
+		if (held?.currentFileDeleted === true) {
+			return { workspace: { ...now, review: step.review }, requests: step.requests };
+		}
+		const className = held?.className;
+		const here = className === undefined || (now.chosen === className && now.tab === "review");
+		return toasted({ ...now, review: step.review }, `Stopped. Your answer${here ? "" : ` in ${className}`} was not checked.`);
+	}
+	const workspace = step.review === now.review ? now : { ...now, review: step.review };
+	if (message.kind === "graded" && message.view.shown === "result" && sessionWith(now.review, message.ticket) === undefined && classNamed(now).includes(message.view.className)) {
+		const { className, outcome, days } = message.view;
+		const told = toasted(workspace, `Your last answer in ${className} was already checked: ${outcome === "remembered" ? "remembered" : "not yet remembered"}, back ${dayWords(days)}.`);
+		return { ...told, requests: [...step.requests, ...(told.requests ?? [])] };
+	}
+	return { workspace, requests: step.requests };
 }
 
 function withSaid(now: Workspace, className: string, reply: number, change: (said: Said) => Said): Workspace {
