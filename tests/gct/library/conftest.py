@@ -9,15 +9,18 @@ rules under test live in the file's schema, so they hold for any writer, not onl
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
+import sys
 import uuid
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from gct.ingest import pictures as drawing
-from gct.ingest.apart import Attempt
+from gct.ingest.apart import Attempt, Drawer, Reader
 from gct.ingest.parse import FileSnapshot, parse_file
 from gct.library import Library, importer, pictures, usual
 
@@ -77,6 +80,66 @@ def reads_here(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
 @pytest.fixture
 def draws_here(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pictures, "_drawer", DrawsHere())
+
+
+_WATCHED = """
+import json, os, runpy, sys
+who, log = sys.argv[1], os.open(sys.argv[2], os.O_WRONLY | os.O_APPEND)
+writes = os.O_WRONLY | os.O_RDWR | os.O_CREAT
+makes = {"os.mkdir": 0, "os.rename": 1, "os.link": 1, "os.symlink": 1, "sqlite3.connect": 0}
+starts = ("subprocess.", "os.system", "os.posix_spawn", "os.fork", "os.exec")
+def watch(event, given):
+    if event == "open" and given[2] & writes or event in makes:
+        kind, what = "file", given[makes.get(event, 0)]
+        if isinstance(what, int):
+            return
+        what = os.path.abspath(os.fsdecode(what))
+    elif event.startswith("socket."):
+        kind, what = "network", event
+    elif event.startswith(starts):
+        kind, what = "program", event
+    else:
+        return
+    os.write(log, json.dumps([who, kind, what]).encode() + b"\\n")
+sys.addaudithook(watch)
+runpy.run_module("gct.ingest.apart", run_name="__main__")
+"""
+
+
+@dataclass(frozen=True)
+class Seen:
+    """The files, network use and programs that Python's audit events report in the processes that
+    read and draw files. Native code, such as PDFium, and `multiprocessing` are not seen."""
+
+    files: list[Path]
+    network: list[str]
+    programs: list[str]
+
+
+@pytest.fixture
+def seen_apart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[], Seen]]:
+    log = tmp_path / "seen-apart.jsonl"
+    log.touch()
+
+    def watched(who: str) -> tuple[str, ...]:
+        return (sys.executable, "-I", "-B", "-c", _WATCHED, who, str(log))
+
+    reader, drawer = Reader(watched("reader")), Drawer(watched("drawer"))
+    monkeypatch.setattr(importer, "_reader", reader)
+    monkeypatch.setattr(pictures, "_drawer", drawer)
+
+    def seen() -> Seen:
+        lines = [json.loads(line) for line in log.read_text().splitlines()]
+        assert {who for who, _, _ in lines} == {"reader", "drawer"}, "a process was not watched"
+        files, network, programs = (
+            [what for _, kind, what in lines if kind == wanted]
+            for wanted in ("file", "network", "program")
+        )
+        return Seen([Path(name) for name in files], network, programs)
+
+    yield seen
+    reader.stop()
+    drawer.stop()
 
 
 @pytest.fixture
