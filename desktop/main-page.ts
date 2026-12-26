@@ -340,10 +340,10 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isConversation(conversation)
 				? library.showConversation(className, conversation)
 				: refused("Showing a chat needs a class name and its number."),
-		[channels.openSource]: (_event, className, passageId) =>
-			isText(className) && isText(passageId)
-				? library.openSource(className, passageId)
-				: refused("Opening a source needs a class name and a passage ID."),
+		[channels.openSource]: (_event, className, passageId, wordsOnly) =>
+			isText(className) && isText(passageId) && (wordsOnly === undefined || wordsOnly === true)
+				? library.openSource(className, passageId, ...(wordsOnly === true ? [true] : []))
+				: refused("Opening a source needs a class name and a passage ID, and can ask for its words only."),
 		[channels.pagePicture]: (_event, className, passageId, page) =>
 			isText(className) && isText(passageId) && isPageNumber(page)
 				? library.pagePicture(className, passageId, page)

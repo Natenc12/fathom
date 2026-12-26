@@ -138,7 +138,7 @@ export type Request =
 	| { call: "stopCheckAnswer"; className: string; conversation: number; reply: number }
 	| { call: "guide"; className: string; question: string; move: GuideMove; turns: GuideTurn[]; files?: string[]; conversation?: number }
 	| { call: "openSource"; className: string; passageId: string }
-	| { call: "peekSource"; className: string; passageId: string }
+	| { call: "peekSource"; className: string; passageId: string; wordsOnly?: true }
 	| { call: "courseMap"; className: string; ticket: number }
 	| { call: "thumbnails"; className: string; file: string; pages: number[]; documentId?: string }
 	| { call: "copy"; text: string; reply: number }
@@ -1538,14 +1538,17 @@ function stopSays(now: Workspace): Step {
 	return toldIn({ ...now, stopSaid }, stopSaid);
 }
 
+const repliesWithPictures = 2;
+
 function peeksFor(now: Workspace, className: string, replies: ({ citations: Citation[] } | undefined)[]): Request[] {
-	const wanted = new Set(replies.flatMap((reply) => reply?.citations ?? []).map((citation) => citation.passageId));
-	return [...wanted]
-		.filter((passageId) => {
-			const picture = now.peeks[peekKey(className, passageId)]?.picture ?? null;
-			return picture === null || picture.earlier === true;
-		})
-		.map((passageId) => ({ call: "peekSource", className, passageId }));
+	const citedIn = (some: typeof replies): string[] => some.flatMap((reply) => reply?.citations ?? []).map((citation) => citation.passageId);
+	const pictured = new Set(citedIn(replies.slice(-repliesWithPictures)));
+	return [...new Set(citedIn(replies))].flatMap((passageId): Request[] => {
+		const known = now.peeks[peekKey(className, passageId)];
+		const picture = known?.picture ?? null;
+		const wordsOnly = !pictured.has(passageId);
+		return (picture !== null && picture.earlier !== true) || (wordsOnly && known?.wordsOnly === true) ? [] : [{ call: "peekSource", className, passageId, ...(wordsOnly ? { wordsOnly } : {}) }];
+	});
 }
 
 export function pickedFilesWords(picked: number): string {
@@ -1736,6 +1739,9 @@ function shown(now: Workspace, className: string, ticket: number, view: Conversa
 }
 
 function peeked(now: Workspace, view: SourceView): Workspace {
+	if (view.shown === "source" && view.wordsOnly === true && (now.peeks[peekKey(view.className, view.passageId)]?.picture ?? null) !== null) {
+		return now;
+	}
 	return view.shown === "source" ? { ...now, peeks: { ...now.peeks, [peekKey(view.className, view.passageId)]: view } } : now;
 }
 
@@ -3515,7 +3521,7 @@ function sidebarRenameClosed(now: Workspace): Workspace {
 function reader(before: Workspace, className: string, reply: number, citation: Citation, tab: Tab): Step {
 	const now = sidebarRenameClosed(before);
 	const kept = now.peeks[peekKey(className, citation.passageId)];
-	const source = reply === -1 && kept?.picture === null ? undefined : kept;
+	const source = kept?.wordsOnly === true || (reply === -1 && kept?.picture === null) ? undefined : kept;
 	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, drawing: [], texts: {}, opened: undefined };
 	return {
 		workspace: { ...now, reading, returnTo: undefined, making: false, tab },

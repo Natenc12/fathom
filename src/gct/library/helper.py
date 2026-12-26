@@ -1411,6 +1411,7 @@ class Helper:
     def _source(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         passage_id = request.text("passage")
+        words_only = request.fields.get("words_only") is True
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
@@ -1421,14 +1422,16 @@ class Helper:
                     result={"class": target.name, "passage": passage_id, "missing": True},
                     error=str(exc),
                 )
-            try:
-                earlier = library.is_earlier_picture(passage.document_id, passage.page_or_slide)
-                picture = pictures.ensure_page(
-                    library, passage.document_id, passage.filename, passage.page_or_slide
-                )
-                marks = library.marks_in_document(passage.document_id, passage_id)
-            except Exception:
-                picture, marks, earlier = None, [], False
+            picture, marks, earlier = None, [], False
+            if not words_only:
+                try:
+                    earlier = library.is_earlier_picture(passage.document_id, passage.page_or_slide)
+                    picture = pictures.ensure_page(
+                        library, passage.document_id, passage.filename, passage.page_or_slide
+                    )
+                    marks = library.marks_in_document(passage.document_id, passage_id)
+                except Exception:
+                    picture, marks, earlier = None, [], False
         start, end = _marked(page.text, passage)
         return _Reply(
             result={
@@ -1450,6 +1453,7 @@ class Helper:
                     "marks": [[box.x0, box.y0, box.x1, box.y1] for box in marks],
                     "earlier": earlier,
                 },
+                **({"words_only": True} if words_only else {}),
             }
         )
 

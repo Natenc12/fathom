@@ -184,7 +184,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "peekSource":
-			void orUnfinished(peeksInTurn(tutor).run(() => tutor.openSource(request.className, request.passageId))).then((view) => {
+			void orUnfinished(peeksInTurn(tutor).run(() => tutor.openSource(request.className, request.passageId, ...(request.wordsOnly === true ? [true] : [])))).then((view) => {
 				reply({ kind: "peeked", view });
 			});
 			return;
