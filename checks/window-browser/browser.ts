@@ -160,6 +160,40 @@ const standsStill = (selector: string): string =>
 		look();
 	})`;
 
+const readyForAPress = (selector: string): string =>
+	`new Promise((ready, never) => {
+		const until = performance.now() + ${String(updateCeilingMs)};
+		const moves = (animation, target) => {
+			const moved = animation.effect?.target;
+			return animation.playState === "running" && animation.effect.getComputedTiming().endTime !== Infinity && moved instanceof Element && (moved.contains(target) || target.contains(moved));
+		};
+		const look = () => {
+			try {
+				lookOnce();
+			} catch (error) {
+				never(error);
+			}
+		};
+		const lookOnce = () => {
+			const target = ${selector};
+			target?.scrollIntoView({ block: "nearest" });
+			const { left, top, width, height } = target?.getBoundingClientRect() ?? {};
+			const onTop = target && document.elementFromPoint(left + width / 2, top + height / 2);
+			if (onTop && target.contains(onTop) && !document.getAnimations().some((each) => moves(each, target))) return ready();
+			if (performance.now() > until) return never(new Error(target ? "it is moving, or covered by " + (onTop?.outerHTML.slice(0, 120) ?? "nothing: it is off screen") : "it is not in the window"));
+			requestAnimationFrame(look);
+		};
+		look();
+	})`;
+
+const noteWhereThePressLands = (selector: string): string =>
+	`(() => {
+		window.__pressLandedElsewhere = "nothing in the window";
+		addEventListener("pointerdown", ({ target }) => {
+			window.__pressLandedElsewhere = (${selector})?.contains(target) ? null : target.outerHTML.slice(0, 120);
+		}, { capture: true, once: true });
+	})()`;
+
 function driveWith(send: Send): WindowPage {
 	const evaluate = async <T>(expression: string): Promise<T> => {
 		const result = (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as { exceptionDetails?: { text: string; exception?: { description?: string } }; result: { value: T } };
@@ -196,8 +230,12 @@ function driveWith(send: Send): WindowPage {
 			await wait(150);
 		},
 		async click(selector) {
+			await evaluate(readyForAPress(selector));
 			const { x, y } = await page.centreOf(selector);
+			await evaluate(noteWhereThePressLands(selector));
 			await page.pressAt(x, y);
+			const landedElsewhere = await evaluate<string | null>("window.__pressLandedElsewhere");
+			if (landedElsewhere !== null) throw new Error(`the press on ${selector} landed on ${landedElsewhere}`);
 		},
 		async type(text) {
 			await send("Input.insertText", { text });
