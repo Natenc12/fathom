@@ -2084,7 +2084,7 @@ function searchPalette(now: Workspace): Node | false {
 								{ click: { kind: "choose", at } },
 							)),
 					),
-					none !== "" && h("li", { class: "none" }, none),
+					none !== "" && h("li", { class: "none", "aria-hidden": "true" }, none),
 				),
 				h("p", { class: "sr-only", "aria-live": "polite" }, none),
 			),

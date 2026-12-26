@@ -8750,6 +8750,7 @@ test("screen reader: a search that finds nothing is said once, not at each lette
 	const none = typed(open, "zz");
 	assert.equal(texts(line(none)), "Nothing matches");
 	assert.deepEqual(said(none).filter((words) => words.includes("Nothing matches")), [], "nor is it said in another line");
+	assert.equal(only(withClass(only(withClass(view(none), "palette")), "none")).attrs["aria-hidden"], "true", "nor read a second time in the list");
 	assert.deepEqual(line(typed(none, "zzz")), line(none), "one more letter changes nothing in the line");
 	const cleared = typed(none, "");
 	assert.equal(texts(line(cleared)), "");

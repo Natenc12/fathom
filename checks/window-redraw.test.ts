@@ -3772,6 +3772,30 @@ test("Check pressed with the source page open, and Next while a question is stil
 	}),
 );
 
+test("a check that fails after the student pressed the name of the open source leaves the cursor there, and one that fails with nothing pressed puts it back in the review", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openQuestion(page);
+		await page.evaluate("void (tutor.checkReview = () => new Promise((done) => { window.__reply = () => done({ shown: 'problem', message: 'Claude is busy.' }); }))");
+		await page.type("rain");
+		await page.click(byText(".q-card .quiet-button", "Show the page"));
+		await page.waitFor(`${q(".source-panel")} !== null && ${sidebarsRest}`);
+		const check = byText(".q-card .big-button", "Check");
+		for (const pressed of [true, false]) {
+			await page.click(check);
+			await page.waitFor(`${byText(".q-card .big-button", "Checking")}?.disabled === true`);
+			await page.wait(150);
+			if (pressed) {
+				await page.click(q(".source-title"));
+			}
+			await page.evaluate("void (window.__was = document.activeElement, window.__reply())");
+			await page.waitFor(`${check}?.disabled === false && ${q(".q-card .trouble")} !== null`);
+			await page.wait(60);
+			assert.equal(await page.evaluate("document.activeElement.closest('.q-card') === null"), pressed);
+			assert.equal(await page.evaluate("document.activeElement === window.__was"), pressed, "the cursor is where the student put it");
+		}
+	}),
+);
+
 test("in Search a file picked with the arrows, or held under the mouse, is never swapped for a class to ask when an answer arrives and rows come in above it", { skip }, async (t: TestContext) => {
 	const picked = `${q("#palette-results [aria-selected=true] .label")}?.textContent`;
 	const asks = byText("#palette-results li", "Ask Hydrology: ");
