@@ -919,8 +919,9 @@ test("search: the pages of the last reply stay as they are until the next one, a
 		assert.deepEqual(pagesShown(run(now, { kind: "typed", query }, { kind: "typed", query: "osmosis" }).workspace), [], "an emptied box starts anew");
 	}
 	const top = run(typedIn(askingInConversation1(), "zzk"), pagesFor("zzk", krebs), { kind: "typed", query: "zzkx" }).workspace;
-	const opened = run(top, { kind: "choose" }).workspace;
-	assert.deepEqual([paletteSelected(top), opened.viewing?.id, opened.viewing?.page], [0, file.id, 2], "Return opens the page it shows");
+	assert.deepEqual([paletteSelected(top), run(top, { kind: "choose" }).workspace], [-1, top], "Return waits for the pages of the newer words");
+	const opened = run(top, { kind: "move", step: 1 }, { kind: "choose" }).workspace;
+	assert.deepEqual([opened.viewing?.id, opened.viewing?.page], [file.id, 2], "a page the student moved to opens at once");
 	assert.equal(run(grown, pagesFor("kre", other)).workspace, grown);
 	const picked = run(now, { kind: "move", step: -1 }).workspace;
 	const row = (each: Workspace): Message | undefined => paletteResults(each)[paletteSelected(each)]?.message;
@@ -982,15 +983,17 @@ test("search: files whose delete waits for its Undo are left out of what is aske
 	assert.deepEqual(looks(run(typedIn(listedHydrology, "o"), { kind: "classes", view: more })), []);
 });
 
-test("search: a reply never moves the highlight to another page, so Return opens what was highlighted or nothing", () => {
+test("search: a reply for newer words highlights its first page, and never moves the highlight from a page the student moved to", () => {
 	const file = firstFile(listedHydrology, given.hydrology);
 	const [first, second] = [1, 2].map((page) => pageOf(file.id, page, ["", "Zzkrebs", ` ${String(page)}`]));
 	assert.ok(first && second);
 	const now = run(typedIn(askingInConversation1(), "zzk"), pagesFor("zzk", first)).workspace;
 	assert.equal(paletteSelected(now), 0);
 	const more = run(now, { kind: "typed", query: "zzkr" }).workspace;
-	assert.equal(paletteSelected(run(more, pagesFor("zzkr", second, first)).workspace), 1);
-	const gone = run(more, pagesFor("zzkr", second)).workspace;
+	assert.equal(paletteSelected(run(more, pagesFor("zzkr", second)).workspace), 0);
+	const moved = run(more, { kind: "move", step: 1 }).workspace;
+	assert.equal(paletteSelected(run(moved, pagesFor("zzkr", second, first)).workspace), 1);
+	const gone = run(moved, pagesFor("zzkr", second)).workspace;
 	assert.equal(paletteSelected(gone), -1);
 	assert.equal(run(gone, { kind: "choose" }).workspace, gone);
 	assert.equal(paletteSelected(run(gone, { kind: "move", step: 1 }).workspace), 0);

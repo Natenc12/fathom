@@ -698,9 +698,10 @@ it needs and draws what comes back.
   below all the other rows, under "In your files", so no row that is there moves and Enter does what it did. Each
   shows the page's title and a line of its own words with the found ones in bold, then its file and page, and its
   class when that is not the open one. While newer words are looked for, the pages of the last
-  reply stay as they are, so the rows do not blink, and Enter opens the one highlighted; they go when the box is emptied. Files whose delete waits for its Undo, or whose class's does, are named in the request, so
+  reply stay as they are, so the rows do not blink, but none is highlighted unless the student moves to it; they
+  go when the box is emptied. Files whose delete waits for its Undo, or whose class's does, are named in the request, so
   their places go to other files. When files come or go while Search is open, it looks again. A reply never moves
-  the highlight: the row Enter opens stays highlighted, and when it is gone no row is until the student moves.
+  the highlight from a row: the one Enter opens stays highlighted, and when it is gone no row is until the student moves.
   A screen reader hears how many pages came, once,
   a second after the last key and never over words said in the last four seconds, and a page's name ends with its line. Choosing one opens the
   Files tab of its class on that page; closing it puts the cursor on the file. Without any row, Search

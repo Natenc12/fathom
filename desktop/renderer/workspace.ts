@@ -2578,7 +2578,7 @@ export function paletteSelected(now: Workspace): number {
 		return 0;
 	}
 	const question = now.palette?.query.trim() ?? "";
-	if (asksSeveral(now)) {
+	if (asksSeveral(now) || (first.page !== undefined && lookingInFiles(now))) {
 		return -1;
 	}
 	return !isQuestion(question) || first.message.kind === "askIn" || isAsked(now, first, question) ? 0 : -1;
