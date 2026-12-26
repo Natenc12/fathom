@@ -18,7 +18,7 @@ def test_a_deck_exactly_at_the_unpacked_limits_is_read(pptx_factory, monkeypatch
     monkeypatch.setattr(parse, "_PPTX_MAX_PART_BYTES", max(sizes))
     monkeypatch.setattr(parse, "_PPTX_MAX_TOTAL_BYTES", sum(sizes))
     if not declared:
-        monkeypatch.setattr(parse, "_check_declared_sizes", lambda path, parts: None)
+        monkeypatch.setattr(parse, "_check_declared_sizes", lambda *_: None)
 
     [slide] = parse.parse_file(path)
 
