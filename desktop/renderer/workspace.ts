@@ -1465,6 +1465,10 @@ function commitRequest(held: Pending): Request {
 	}
 }
 
+export function withoutEnding(filename: string): string {
+	return filename.replace(/\.(?:pdf|pptx)$/i, "");
+}
+
 function commitPending(now: Workspace, wanted: (held: Pending) => boolean = () => true): Step {
 	const due = now.pending.filter((held) => !held.committing && wanted(held));
 	const pending = now.pending.map((held) => (due.includes(held) ? { ...held, committing: true } : held));
@@ -2801,7 +2805,8 @@ function stepFor(now: Workspace, message: Message): Step {
 				return joined(sent, { workspace: sent.workspace, requests: [...(flushed.requests ?? []), { call: "renameClass", name: target.name, to: next }] });
 			}
 			if (target.kind === "file") {
-				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && held.filename.toLowerCase() === next.toLowerCase());
+				const wanted = withoutEnding(next) === next ? next + target.filename.slice(withoutEnding(target.filename).length) : next;
+				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && held.filename.toLowerCase() === wanted.toLowerCase());
 				return { workspace: { ...flushed.workspace, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameFile", className: target.className, fileId: target.id, name: next }] };
 			}
 			return {

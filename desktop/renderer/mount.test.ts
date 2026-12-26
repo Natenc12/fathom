@@ -41,7 +41,7 @@ class FakeElement {
 	}
 
 	get value(): string {
-		return this.#value ?? (this.tagName === "TEXTAREA" ? this.textContent : "");
+		return this.#value ?? (this.tagName === "TEXTAREA" ? this.textContent : (this.getAttribute("value") ?? ""));
 	}
 
 	set value(text: string) {
@@ -673,6 +673,26 @@ test("class and file names (review): a name refused while the next is being type
 		dispatch({ kind: "made", view: { shown: "problem", message: "Choose another name." } });
 		assert.deepEqual([box.value, box.selectionStart, box.selectionEnd], [typed, at, at]);
 	}
+});
+
+test("class and file names (review): Rename selects a file's name without its ending, and the whole name of a class or a chat", () => {
+	const { dispatch, root, sent } = started();
+	const listing = sent.findLast((each) => each.call === "listConversations");
+	assert.ok(listing);
+	dispatch({ kind: "listed", className: given.hydrology, ticket: listing.ticket, view: given.hydrologyConversations });
+	const selected = (): string | undefined => {
+		const box = root.querySelector('[name="rename"]');
+		return box?.value.slice(box.selectionStart, box.selectionEnd);
+	};
+	dispatch(renameHydrology);
+	assert.equal(selected(), given.hydrology);
+	dispatch({ kind: "rename-start", target: { kind: "chat", className: given.hydrology, conversation: 1 } });
+	assert.equal(selected(), given.grounded.question);
+	dispatch({ kind: "tab", tab: "files" });
+	dispatch(renameNotes);
+	assert.equal(selected(), "watershed-notes");
+	dispatch({ kind: "rename-start", target: { kind: "file", className: given.hydrology, id: "d-9f42", filename: "groundwater-week-5.pptx" } });
+	assert.equal(selected(), "groundwater-week-5");
 });
 
 test("class and file names (review): choosing Rename on a second file opens a box of its own, not the one holding the name typed for the first", () => {
