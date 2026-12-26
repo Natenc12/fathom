@@ -1750,6 +1750,34 @@ test("worked example (AS-16): pressing Work it out yourself puts the cursor in t
 	assert.equal(focused(root)?.getAttribute("name"), "answer-1");
 });
 
+test("worked example: an answer being typed is still in its box after another tab, chat or class, until Fathom is quit", () => {
+	const { dispatch, root, sent } = started();
+	const chat = (): void => {
+		dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+		const ticket = sent.flatMap((each) => (each.call === "showConversation" ? [each.ticket] : [])).at(-1);
+		assert.ok(ticket !== undefined);
+		dispatch({ kind: "shown", className: given.hydrology, ticket, view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.solvedExample, given.solvedExample] } });
+	};
+	const box = (index: number): FakeElement | null => root.querySelector(`[name="answer-${String(index)}"]`);
+	chat();
+	dispatch({ kind: "workOut", reply: 0 });
+	dispatch({ kind: "workOut", reply: 1 });
+	const field = box(0);
+	assert.ok(field);
+	field.value = "20 minus 12";
+	field.fire("input");
+	assert.equal(box(0), field);
+	for (const away of [{ kind: "tab", tab: "files" }, { kind: "fresh" }, { kind: "pick", className: given.cellBiology }] satisfies Message[]) {
+		dispatch(away);
+		if (away.kind === "tab") {
+			dispatch({ kind: "tab", tab: "ask" });
+		} else {
+			chat();
+		}
+		assert.deepEqual([box(0)?.getAttribute("value"), box(1)?.getAttribute("value")], ["20 minus 12", ""], away.kind);
+	}
+});
+
 test("the second press of a double click leaves the cursor in the message box and presses nothing that came up where the first button was, while two clicks on two buttons both count", () => {
 	const { dispatch, root, sent } = started();
 	const listing = sent.findLast((each) => each.call === "listConversations");

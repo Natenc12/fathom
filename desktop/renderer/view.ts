@@ -1,5 +1,5 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
+import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, halfTyped, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
@@ -25,6 +25,7 @@ export interface Key {
 	fill?: string;
 	whenEmpty?: boolean;
 	submit?: boolean;
+	leave?: boolean;
 }
 
 export interface Node {
@@ -543,7 +544,7 @@ function worked(now: Workspace, className: string, part: ExamplePart, reply: Sav
 }
 
 function tryBox(now: Workspace, className: string, index: number, unsaved: boolean): Node | false {
-	const { attempt, trying } = workedOf(now, className, index);
+	const { attempt, trying, typed = "" } = workedOf(now, className, index);
 	if (!trying && attempt === undefined) {
 		return false;
 	}
@@ -566,7 +567,9 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 				h(
 					"form",
 					{ class: "try-form" },
-					h("input", { name: `answer-${String(index)}`, class: "tryi", placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(unsaved ? { disabled: "" } : {}) }),
+					withBehaviour(h("input", { name: `answer-${String(index)}`, class: "tryi", value: typed, placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(unsaved ? { disabled: "" } : {}) }), {
+						input: (answer) => ({ kind: "tried", reply: index, answer }),
+					}),
 					h("button", { type: "submit", class: "main-button check-button", ...(pending || unsaved ? { disabled: "" } : {}) }, pending ? "Checking…" : "Check"),
 				),
 				{ submit: (fields) => ({ kind: "check", reply: index, answer: fields[`answer-${String(index)}`] ?? "" }) },
@@ -1681,6 +1684,8 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 	if (session.phase === "done") {
 		return h("div", { class: "review-session" }, doneCard(now, session));
 	}
+	const escEnds = now.reading === undefined && !halfTyped(session);
+	const end: Message = { kind: "review", message: { kind: "end" } };
 	return withBehaviour(
 		h(
 			"div",
@@ -1690,11 +1695,11 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 				{ class: "r-top" },
 				pips(session),
 				h("span", { class: "r-count" }, `${String(session.at + 1)} of ${String(session.total)}`),
-				iconButton("close", now.reading === undefined ? "End review  Esc" : "End review", { kind: "review", message: { kind: "end" } }, { "aria-label": "End review", ...(busy(session) ? { disabled: "" } : {}) }),
+				iconButton("close", escEnds ? "End review  Esc" : "End review", end, { "aria-label": "End review", ...(busy(session) ? { disabled: "" } : {}) }),
 			),
 			questionCard(session),
 		),
-		{ keys: { Escape: { message: now.reading === undefined ? { kind: "review", message: { kind: "end" } } : { kind: "back" } } } },
+		{ keys: { Escape: escEnds ? { message: end } : now.reading === undefined ? { leave: true } : { message: { kind: "back" } } } },
 	);
 }
 

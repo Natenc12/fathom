@@ -1,4 +1,5 @@
 import type { Edge } from "./frame.ts";
+import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
 import { hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords } from "./workspace.ts";
@@ -82,6 +83,7 @@ interface PageElement {
 	querySelector: (selector: string) => PageElement | null;
 	querySelectorAll: (selector: string) => Iterable<PageElement>;
 	focus: (options: { preventScroll: boolean }) => void;
+	blur?: () => void;
 	scrollIntoView: (options: { block: "nearest" | "center" | "end" }) => void;
 	requestSubmit?: () => void;
 	animate?: (frames: { translate: string }[], timing: { duration: number; easing: string }) => unknown;
@@ -137,8 +139,12 @@ function clearedBy(message: Message): string | undefined {
 	return message.kind === "send" ? "question" : undefined;
 }
 
+function escEnds({ review: { session } }: Workspace): boolean {
+	return session === undefined || !halfTyped(session);
+}
+
 function pageShowsAlready(now: Workspace, message: Message, next: Workspace): boolean {
-	return (message.kind === "draft" && !hearing(now) && next.failedAsk === now.failedAsk) || (message.kind === "review" && message.message.kind === "typed");
+	return (message.kind === "draft" && !hearing(now) && next.failedAsk === now.failedAsk) || message.kind === "tried" || (message.kind === "review" && message.message.kind === "typed" && escEnds(now) === escEnds(next));
 }
 
 interface Around {
@@ -287,6 +293,11 @@ function pressed(made: PageElement, key: Key, event: PageEvent, dispatch: Dispat
 	if (key.submit === true) {
 		event.preventDefault();
 		submitForm();
+		return;
+	}
+	if (key.leave === true) {
+		event.preventDefault();
+		(event.target as PageElement | null)?.blur?.();
 		return;
 	}
 	if (key.message !== undefined) {
@@ -970,7 +981,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				questionField()?.focus({ preventScroll: true });
 			}
 			const phase = before.review.session?.phase;
-			const reviewReady = (phase === "starting" || phase === "checking" || phase === "writing") && phase !== now.review.session?.phase;
+			const reviewReady = (phase === "starting" || phase === "checking" || phase === "writing") && before.review.session?.ticket === now.review.session?.ticket && phase !== now.review.session?.phase;
 			if (reviewReady && openOver(now).length === 0 && page.getSelection?.()?.isCollapsed !== false) {
 				const current = cursor();
 				if (current === null ? now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {

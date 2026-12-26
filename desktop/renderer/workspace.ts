@@ -46,7 +46,7 @@ import type {
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
-import { busy, changeReviewFile, noReview, updateReview } from "./review.ts";
+import { busy, changeReviewFile, changeSessions, noReview, takenUp, takenUpIn, updateReview } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewState } from "./review.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
 
@@ -156,6 +156,7 @@ export type Message =
 	| { kind: "reveal"; reply: number; all?: true }
 	| { kind: "workOut"; reply: number }
 	| { kind: "check"; reply: number; answer: string }
+	| { kind: "tried"; reply: number; answer: string }
 	| { kind: "checked"; className: string; conversation: number; reply: number; view: CheckView }
 	| { kind: "practice"; reply: number }
 	| { kind: "guideStart"; question: string; fromAnswer?: true; followUp?: true }
@@ -275,6 +276,7 @@ export interface Attempt {
 }
 
 export interface Worked {
+	typed?: string;
 	revealed: number;
 	attempt: Attempt | undefined;
 	trying: boolean;
@@ -1372,6 +1374,7 @@ function forgotten(now: Workspace, className: string): Workspace {
 			...review,
 			overviews: named(review.overviews),
 			session: review.session?.className === className ? undefined : review.session,
+			aside: review.aside.filter((each) => each.className !== className),
 		},
 		importing: now.importing?.className === className ? undefined : now.importing,
 		failedAsk: now.failedAsk?.className === className ? undefined : now.failedAsk,
@@ -1458,9 +1461,8 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 		guides: rekey(now.guides),
 		worked: workedMoved(now.worked, `${from}\u0000`, `${to}\u0000`),
 		review: {
-			...now.review,
+			...changeSessions(now.review, (session) => (session.className === from ? { ...session, className: to } : session)),
 			overviews: rekey(now.review.overviews),
-			session: now.review.session?.className === from ? { ...now.review.session, className: to } : now.review.session,
 		},
 		importing: place(now.importing),
 		asking: place(now.asking),
@@ -1795,9 +1797,9 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 		return toasted(now, `Wait for your answer in ${session.className} to be checked, then try again.`);
 	}
 	const step = updateReview(now.review, message);
-	const ahead = message.kind === "graded" && step.requests.some(({ call }) => call === "moreReview") ? step.review.session : undefined;
+	const ahead = message.kind === "graded" && step.requests.some(({ call }) => call === "moreReview") ? [step.review.session, ...step.review.aside].find((each) => each?.ticket === message.ticket) : undefined;
 	if (ahead !== undefined && now.pending.some(({ target, committing }) => !committing && target.kind === "file" && target.className === ahead.className)) {
-		return { workspace: { ...now, review: { ...step.review, session: { ...ahead, fetching: false } } }, requests: step.requests.filter(({ call }) => call !== "moreReview") };
+		return { workspace: { ...now, review: changeSessions(step.review, (each) => (each === ahead ? { ...each, fetching: false } : each)) }, requests: step.requests.filter(({ call }) => call !== "moreReview") };
 	}
 	return { workspace: step.review === now.review ? now : { ...now, review: step.review }, requests: step.requests };
 }
@@ -1975,7 +1977,8 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "reviewTab": {
 			const into = picked(now, message.className);
-			const review = now.review.session?.phase === "done" ? { ...now.review, session: undefined } : now.review;
+			const held = takenUpIn(now.review, message.className);
+			const review = held.session?.phase === "done" ? { ...held, session: undefined } : held;
 			return { workspace: { ...into.workspace, review, tab: "review" }, requests: [...(into.requests ?? []), { call: "reviewOverview" }] };
 		}
 		case "review":
@@ -2003,6 +2006,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			return { workspace: withWorked(now, chosen, message.reply, { ...workedOf(now, chosen, message.reply), trying: true }) };
 		}
+		case "tried":
+			return { workspace: chosen === undefined ? now : withWorked(now, chosen, message.reply, { ...workedOf(now, chosen, message.reply), typed: message.answer }) };
 		case "check": {
 			const given = message.answer.trim();
 			const { conversation, replies } = chosen === undefined ? { conversation: null, replies: [] } : talkOf(now, chosen);
@@ -2015,7 +2020,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			return {
-				workspace: withWorked(now, chosen, message.reply, { ...here, attempt: { view: undefined } }),
+				workspace: withWorked(now, chosen, message.reply, { ...here, typed: message.answer, attempt: { view: undefined } }),
 				requests: [{ call: "checkAnswer", className: chosen, conversation, reply: said.savedIndex + 1, answer: given }],
 			};
 		}
@@ -2328,23 +2333,25 @@ function stepFor(now: Workspace, message: Message): Step {
 				}
 				return cannotAsk(now, chosen) ? { workspace: now } : apply({ ...now, mode: "guide" }, { kind: "guideStart", question: topicQuestion(placed) });
 			}
-			const held = now.review.session;
-			if (busy(held)) {
+			if (busy(now.review.session)) {
 				return { workspace: now };
 			}
 			const reviewing = apply({ ...now, topics: { ...now.topics, [chosen]: placed.topic.id } }, { kind: "tab", tab: "review" });
-			const scope = held?.topic?.scope;
-			const underway =
-				held?.className === chosen &&
-				!held.currentFileDeleted &&
-				held.phase !== "done" &&
-				held.phase !== "failed" &&
-				scope !== undefined &&
-				(scope.documentId === undefined ? scope.file === placed.file.filename : scope.documentId === placed.file.documentId) &&
-				scope.firstPage === placed.topic.firstPage &&
-				scope.lastPage === placed.topic.lastPage;
-			if (underway) {
-				return reviewing;
+			const underway = [now.review.session, ...now.review.aside].find((held) => {
+				const scope = held?.topic?.scope;
+				return (
+					held?.className === chosen &&
+					!held.currentFileDeleted &&
+					held.phase !== "done" &&
+					held.phase !== "failed" &&
+					scope !== undefined &&
+					(scope.documentId === undefined ? scope.file === placed.file.filename : scope.documentId === placed.file.documentId) &&
+					scope.firstPage === placed.topic.firstPage &&
+					scope.lastPage === placed.topic.lastPage
+				);
+			});
+			if (underway !== undefined) {
+				return { ...reviewing, workspace: { ...reviewing.workspace, review: takenUp(reviewing.workspace.review, underway) } };
 			}
 			const begun = withReview(reviewing.workspace, { kind: "begin", className: chosen, topic: quizTopic(placed) });
 			return { workspace: begun.workspace, requests: [...(reviewing.requests ?? []), ...(begun.requests ?? [])] };
@@ -2702,7 +2709,9 @@ function stepFor(now: Workspace, message: Message): Step {
 export function update(now: Workspace, message: Message): Step {
 	const next = fileDeletesFirst(apply(now, message));
 	const applied = next.workspace.tab === now.tab || message.kind === "imported" || message.kind === "classes" ? next : { ...next, workspace: { ...next.workspace, making: false } };
-	const settled = { ...applied, workspace: replied(now, message, applied.workspace) };
+	const answered = replied(now, message, applied.workspace);
+	const review = answered.chosen === undefined ? answered.review : takenUpIn(answered.review, answered.chosen);
+	const settled = { ...applied, workspace: review === answered.review ? answered : { ...answered, review } };
 	const step = signedOutIn(message) ? { ...settled, workspace: { ...settled.workspace, claude: { state: "signed-out" } as const } } : settled;
 	const left =
 		hearing(step.workspace) &&
