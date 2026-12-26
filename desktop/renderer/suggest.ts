@@ -27,7 +27,7 @@ function stem(filename: string): string {
 }
 
 const wordsForAnyFile = new Set(
-	`a all an and by for from in my no number of on or our the to with
+	`a all an and volume volumes vol edition by for from in my no number of on or our the to with
 	week wk lecture lectures lec lect lecturer session class classes course part day unit module chapter chapters chap ch section sec lesson topic topics seminar tutorial tut recitation page pages pg
 	slide slides slideshow deck note notes handout handouts reading readings reader text textbook book ebook article paper document doc docs file files pdf ppt pptx powerpoint presentation keynote scan scans scanned image img photo screenshot
 	material materials resource resources syllabus schedule outline summary overview introduction intro recap review revision guide study sheet cheatsheet cheat worksheet workbook notebook transcript appendix supplement supplementary extra misc
