@@ -2603,6 +2603,10 @@ function commitRequest(held: Pending): Request {
 	}
 }
 
+function folded(className: string): string {
+	return className.toLowerCase().toUpperCase();
+}
+
 function asRead(filename: string): string {
 	return filename.toLowerCase().normalize("NFC");
 }
@@ -2920,8 +2924,8 @@ function namedBySent(now: Workspace): string[] {
 }
 
 export function changesWait(now: Workspace, naming: readonly string[] = []): boolean {
-	const answering = answeringIn(now).map((each) => each.toLowerCase());
-	return [...naming, ...namedBySent(now)].some((each) => answering.includes(each.toLowerCase()));
+	const answering = answeringIn(now).map(folded);
+	return [...naming, ...namedBySent(now)].some((each) => answering.includes(folded(each)));
 }
 
 function changeSent(now: Workspace, change: Change, words: string): Step {
@@ -2933,7 +2937,7 @@ function changeSent(now: Workspace, change: Change, words: string): Step {
 }
 
 function deletedWith(name: string): (held: Pending) => boolean {
-	return ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase();
+	return ({ target }) => target.kind === "class" && folded(target.name) === folded(name);
 }
 
 function deleteWaits(now: Workspace, name: string): boolean {
@@ -4552,7 +4556,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return waitForClass(now, owner(target));
 			}
 			if (target.kind === "class") {
-				const taken = (held: Pending): boolean => held.target.kind === "class" && held.target.name.toLowerCase() === next.toLowerCase();
+				const taken = (held: Pending): boolean => held.target.kind === "class" && folded(held.target.name) === folded(next);
 				const flushed = commitPending(now, (held) => taken(held) || (changesWait(now, [target.name, next]) && owner(held.target) === target.name));
 				const sent = changeSent({ ...flushed.workspace, renaming: { target, refused: undefined } }, { renamed: target.name, to: next }, "The new name is saved as soon as Fathom finishes what it is doing.");
 				return joined(sent, { workspace: sent.workspace, requests: [...(flushed.requests ?? []), { call: "renameClass", name: target.name, to: next }] });

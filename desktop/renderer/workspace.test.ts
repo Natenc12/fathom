@@ -6551,7 +6551,15 @@ test("a change that names the class in which Claude is at work holds the later o
 	const asking = askingInConversation1();
 	const checking = run(reviewing(1), answerCard).workspace;
 	const adding = run(inHydrology, { kind: "review", message: { kind: "add", className: given.hydrology, passageId: "p-1" } }).workspace;
+	const begin = (className: string): Message => ({ kind: "review", message: { kind: "begin", className } });
+	const aside = run(inHydrology, begin(given.hydrology), { kind: "pick", className: trade }, begin(trade)).workspace;
+	const stopping = run(inHydrology, begin(given.hydrology), { kind: "review", message: { kind: "end" } }).workspace;
+	const fetching = run(reviewing(3), answerCard, gradedNow).workspace;
+	assert.deepEqual([aside.review.aside.map((each) => each.className), stopping.review.stopped.length, fetching.review.session?.phase], [[given.hydrology], 1, "graded"]);
 	const holds: [string, Workspace, Message[]][] = [
+		["a class rename behind a review set aside", aside, renameTo(given.hydrology, "Water")],
+		["a class rename behind a review being stopped", stopping, renameTo(given.hydrology, "Water")],
+		["a class rename behind the next review question", fetching, renameTo(given.hydrology, "Water")],
 		["a class rename behind Review", checking, renameTo(given.hydrology, "Water")],
 		["a class rename behind Add to Review", adding, renameTo(given.hydrology, "Water")],
 		["a move out behind Review", checking, [{ kind: "move-chat", className: given.hydrology, conversation: 1, to: trade }]],
@@ -6565,6 +6573,15 @@ test("a change that names the class in which Claude is at work holds the later o
 		assert.deepEqual(withClass(view(waiting.workspace), "coming").map(texts), ["GeologyWaiting"], what);
 	}
 	assert.equal(run(asking, naming, { kind: "make", name: "hydrology" }).workspace.toast?.text, waits, "a new class with the name of the class");
+	assert.equal(run({ ...asking, namesSent: ["hydrology"] }, naming, geology).workspace.toast?.text, waits, "a new class of that name sent already");
+	const sharp = run(asking, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Maße" } }).workspace;
+	assert.equal(run(sharp, naming, { kind: "make", name: "Masse" }).workspace.toast?.text, waits, "names the library takes for the same");
+
+	const flushing = run(asking, { kind: "remove", target: { kind: "chat", className: given.cellBiology, conversation: 1 } }, ...renameTo(given.cellBiology, "hydrology"));
+	assert.deepEqual(flushing.requests.map((each) => each.call).filter((call) => call !== "hold"), ["deleteConversation", "renameClass"], "a rename that waits for its new name lets the delete go first");
+	const undoable = run(inConversation1(), { kind: "remove", target: { ...chat, conversation: 2 } }, { kind: "ask", question: "And in winter?" }, naming, geology);
+	assert.equal(undoable.workspace.pending.length, 1);
+	assert.equal(undoable.requests.filter((each) => each.call === "addClass").length, 1, "a delete still offering Undo has not been sent and holds nothing up");
 
 	for (const [target, name, kind] of [[chat, "Winter", { kind: "renamed-chat", className: given.hydrology }], [file, "week 1", { kind: "renamed-file", className: given.hydrology, id: file.id }]] as const) {
 		const twice = run(checking, { kind: "rename-start", target }, { kind: "rename", name }, { kind: "rename-start", target }, { kind: "rename", name: `${name}b` });
