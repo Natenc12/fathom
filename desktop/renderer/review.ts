@@ -41,6 +41,7 @@ export interface ReviewSession {
 	graded: Graded | undefined;
 	stopping: boolean;
 	message: string | undefined;
+	again?: true;
 	typed: string;
 	outdated: ReviewClass | undefined;
 }
@@ -91,6 +92,8 @@ export interface ReviewStep {
 }
 
 export const noMoreLine = "No more questions could be written from your pages today.";
+export const tryAgainLine = "No question could be written from the pages Fathom tried. Try again.";
+export const tryMoreLine = "No other question could be written from the pages Fathom tried this time.";
 
 export const addingLine = "Adding to Review…";
 export const addedLine = "Added to Review";
@@ -215,7 +218,7 @@ function changeSessionFile(session: ReviewSession, change: FileChange): ReviewSe
 		};
 	}
 	if (active && topic !== undefined && session.phase !== "starting") {
-		const close = session.phase === "asking" || session.phase === "failed";
+		const close = session.phase === "asking" || session.phase === "failed" || session.again === true;
 		return close ? undefined : lastInTopic(changed);
 	}
 	const answered = session.phase === "asking" ? at : at + 1;
@@ -348,6 +351,9 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 			if (view.shown === "problem" || view.shown === "stopped") {
 				return { review: { ...now, session: { ...session, phase: "failed", message: view.message } }, requests: [] };
 			}
+			if (view.cards.length === 0 && view.again === true) {
+				return { review: { ...now, session: { ...session, phase: "done", again: true, message: tryAgainLine } }, requests: [refreshed] };
+			}
 			if (view.cards.length === 0) {
 				return {
 					review: { ...now, session: { ...session, phase: "done", message: view.trouble === null ? undefined : noMoreLine } },
@@ -420,7 +426,7 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 					requests: [refreshed],
 				};
 			}
-			const because = view.shown !== "more" ? view.message : view.card === null ? noMoreLine : undefined;
+			const because = view.shown !== "more" ? view.message : view.card !== null ? undefined : view.again === true ? tryMoreLine : noMoreLine;
 			const shorter = { ...session, total: session.cards.length, fetching: false, changesWhileWaiting: [], shortBecause: because };
 			return session.phase === "writing"
 				? { review: { ...now, session: { ...shorter, phase: "done", graded: undefined, message: because } }, requests: [refreshed] }

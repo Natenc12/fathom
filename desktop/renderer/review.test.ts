@@ -964,6 +964,29 @@ test("with nothing left due, a class whose pages gave no question, a topic and a
 	assert.match(doneWords(run(answeredAll(), overview(tomorrow)).workspace), /^Done for today1 remembered\. Next review tomorrow, 4 questions\.Back to Ask/);
 });
 
+test("a review that could write no question yet offers to try again, and a shorter one says it can be tried again", () => {
+	const begin: Message = { kind: "review", message: { kind: "begin", className: given.hydrology, topic: infiltration } };
+	const none: Message = { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [], total: 0, trouble: "the reply was not one QUESTION line and one ANSWER line", again: true } } };
+	const failed = run(onReview.workspace, overview(tomorrow), begin, none).workspace;
+	assert.match(texts(view(failed)), /No question could be written from the pages Fathom tried\. Try again\./);
+	assert.deepEqual(run(failed, clicked(button(view(failed), "Try again"))).requests, [{ call: "startReview", className: given.hydrology, ticket: 2, scope: infiltration.scope }]);
+
+	const target = { kind: "file", className: given.hydrology, id: "d-1c0a", filename: infiltration.scope.file } as const;
+	const deleting = run(failed, { kind: "remove", target }).workspace;
+	const [held] = deleting.pending;
+	assert.ok(held !== undefined);
+	assert.equal(run(deleting, { kind: "expired", id: held.id }, { kind: "removed", id: held.id, view: { shown: "done" } }).workspace.review.session, undefined);
+	const whole = run(onReview.workspace, overview(tomorrow), { kind: "review", message: { kind: "begin", className: given.hydrology } }, none).workspace;
+	const oneDue = run(whole, overview({ ...tomorrow, due: 1, minutes: 1, total: 1, totalMinutes: 1 })).workspace;
+	assert.equal(texts(only(withClass(view(oneDue), "rv-text"))), "Today’s review1 question · about 1 minuteStart review");
+
+	const more: Message = { kind: "review", message: { kind: "more", ticket: 1, view: { shown: "more", className: given.hydrology, card: null, trouble: "the question was empty or too long", again: true } } };
+	const asking = run(onReview.workspace, { kind: "review", message: { kind: "begin", className: given.hydrology } }, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [first], total: 2, trouble: null } } }).workspace;
+	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
+	const graded = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(first, "remembered", 3) } }, { kind: "review", message: { kind: "next" } }, more).workspace;
+	assert.match(doneWords(graded), /1 remembered\..* No other question could be written from the pages Fathom tried this time\./);
+});
+
 test("a review that found nothing to ask closes once a question in its class is due, so Review offers it; a topic's result, an answered review and one just starting stay", () => {
 	const oneDue: ReviewClass = { ...tomorrow, due: 1, minutes: 1, total: 1, totalMinutes: 1 };
 	const added = run(nothingAsked(tomorrow), overview(oneDue)).workspace;
