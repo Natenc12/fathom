@@ -20,7 +20,10 @@ export interface KeepingImports {
 	left: (library: Listing) => Promise<LeftImport | null>;
 }
 
-type WaitingLot = { className: string; files: string[] };
+interface WaitingLot {
+	className: string;
+	files: string[];
+}
 
 interface Saved extends LeftImport {
 	held?: string[];
@@ -164,7 +167,15 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			if (before !== undefined) {
 				before = followed(before, className, newName);
 			}
-			if (waiting.some((each) => each.className === className)) {
+			const mine = current?.className === className;
+			if (current !== null && mine) {
+				if (newName === undefined) {
+					current = null;
+				} else {
+					current.className = newName;
+				}
+			}
+			if (mine || waiting.some((each) => each.className === className)) {
 				waiting = lotsOf(waiting, className, newName);
 				save();
 			}
