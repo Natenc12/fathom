@@ -154,6 +154,8 @@ export type Message =
 	| { kind: "tab"; tab: Tab }
 	| { kind: "sidebar" }
 	| { kind: "narrow"; narrow: boolean }
+	| { kind: "tight"; tight: boolean; typing?: boolean }
+	| { kind: "list-away" }
 	| { kind: "resize"; edge: Edge; width: number }
 	| { kind: "resized" }
 	| { kind: "making"; open: boolean }
@@ -378,6 +380,8 @@ export interface Workspace {
 	tab: Tab;
 	frame: Frame;
 	narrow: boolean;
+	tight: boolean;
+	listOver: boolean;
 	expanded: Readonly<Record<string, boolean>>;
 	making: boolean;
 	palette: Palette | undefined;
@@ -446,6 +450,8 @@ export const opening: Workspace = {
 	tab: "ask",
 	frame: firstFrame,
 	narrow: false,
+	tight: false,
+	listOver: false,
 	expanded: {},
 	making: false,
 	palette: undefined,
@@ -1114,10 +1120,13 @@ export function openBeside(now: Workspace): Beside | undefined {
 	if (reading !== undefined) {
 		return "source";
 	}
-	return tab === "map" && now.topicShut[chosen] !== true && chosenTopic(now, chosen) !== undefined ? "topic" : undefined;
+	return tab === "map" && now.topicShut[chosen] !== true && !(now.tight && now.topics[chosen] === undefined) && chosenTopic(now, chosen) !== undefined ? "topic" : undefined;
 }
 
 export function sidebarShown(now: Workspace): boolean {
+	if (now.tight) {
+		return now.listOver || namingInSidebar(now);
+	}
 	return now.frame.sidebarHidden !== true && !(now.narrow && openBeside(now) !== undefined);
 }
 
@@ -2326,6 +2335,8 @@ function signedOutIn(message: Message): boolean {
 	return view?.shown === "problem" && view.signedOut === true;
 }
 
+const leavesList: ReadonlySet<Message["kind"]> = new Set(["pick", "home", "chat", "failed-chat", "fresh", "tab", "search", "choose", "made"]);
+
 function withClaudeSignedOut(now: Workspace, message: Message): Workspace {
 	const { session } = now.review;
 	const inReview = message.kind === "review" && "ticket" in message.message && message.message.ticket === session?.ticket;
@@ -2338,7 +2349,8 @@ function apply(now: Workspace, message: Message): Step {
 		return { workspace: { ...now, refusedName: undefined } };
 	}
 	const namesSent = message.kind === "made" ? now.namesSent.slice(1) : name === "" ? now.namesSent : [...now.namesSent, name];
-	const step = stepFor(namesSent === now.namesSent ? now : { ...now, namesSent }, message);
+	const listOver = now.listOver && !leavesList.has(message.kind);
+	const step = stepFor(namesSent === now.namesSent && listOver === now.listOver ? now : { ...now, namesSent, listOver }, message);
 	const { asking } = step.workspace;
 	const typed = step.workspace.draft.trim();
 	const asksNow = now.asking === undefined && asking !== undefined && asking.mode !== "practice";
@@ -2449,9 +2461,16 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "showPage":
 			return chosen === undefined ? { workspace: now } : reader(now, chosen, -1, message.citation, now.tab);
 		case "sidebar":
+			if (now.tight) {
+				return { workspace: { ...now, listOver: !sidebarShown(now), making: false, renaming: namingInSidebar(now) ? undefined : now.renaming } };
+			}
 			return now.narrow && openBeside(now) !== undefined ? withSidebarHidden(withNothingBeside(now), false) : withSidebarHidden(now, now.frame.sidebarHidden !== true);
 		case "narrow":
 			return { workspace: message.narrow === now.narrow ? now : { ...now, narrow: message.narrow } };
+		case "tight":
+			return { workspace: message.tight === now.tight ? now : { ...(message.typing === true ? withNothingBeside(now) : now), tight: message.tight, listOver: false } };
+		case "list-away":
+			return { workspace: now.listOver ? { ...now, listOver: false } : now };
 		case "resize":
 			return { workspace: { ...now, frame: { ...now.frame, [message.edge]: withinLimits(message.edge, message.width) } } };
 		case "resized":
