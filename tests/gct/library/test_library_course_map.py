@@ -776,7 +776,7 @@ def test_starting_clears_only_preview_copies_that_are_ones_own_and_over_a_day_ol
     hours = {
         "fathom-preview-old_copy": 25,
         "fathom-preview-new_copy": 23,
-        "fathom-preview-designs": 48,
+        "fathom-preview-designs2026": 48,
         "fathom-preview-shared00": 48,
         "elsewhere": 48,
     }
