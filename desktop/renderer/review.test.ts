@@ -1181,3 +1181,19 @@ test("sign-in to Claude: only the Review that failed hides the banner: it is the
 	assert.deepEqual(banners(unfinished), ["Fathom can’t answer yet: the sign-in to Claude didn’t finish."], "a second offer beside the one in Review");
 	assert.deepEqual(banners(run(unfinished, { kind: "home" }).workspace), ["Fathom can’t answer yet: the sign-in to Claude didn’t finish.Try again"]);
 });
+
+test("a Hebrew class is kept apart in what is said about an answer checked for it: stopped from elsewhere, a stop that was refused, and a grade that came late", () => {
+	const name = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd";
+	const apart = `\u2067${name}\u2069`;
+	const { checking, ticket } = checkingAnswer();
+	const renamed = run(checking, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name } }).workspace;
+	const away = run(renamed, { kind: "review", message: { kind: "stopCheck" } }, { kind: "tab", tab: "ask" });
+	const request = away.requests.find((each) => each.call === "stopCheck");
+	assert.ok(request !== undefined);
+	assert.equal(run(away.workspace, { kind: "stopRefused", request }).workspace.toast?.text, `Fathom could not stop checking your answer in ${apart}. Press Stop checking to try again.`);
+	assert.equal(gradedLate(away.workspace, ticket, { shown: "cancelled" }).workspace.toast?.text, `Stopped. Your answer in ${apart} was not checked.`);
+	const ended = run(renamed, { kind: "review", message: { kind: "end" } }).workspace;
+	const grade = result(first, "remembered", 3);
+	assert.ok(grade.shown === "result");
+	assert.equal(gradedLate(ended, ticket, { ...grade, className: name }).workspace.toast?.text, `Your last answer in ${apart} was already checked: remembered, back in 3 days.`);
+});

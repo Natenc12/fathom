@@ -5,7 +5,7 @@ interface Entry {
 }
 
 function plain(text: string): string {
-	return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+	return text.replace(/[\u2066-\u2069]/g, "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
 const nameCharacter = /[\p{L}\p{N}]/u;

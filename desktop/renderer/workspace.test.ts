@@ -7787,6 +7787,75 @@ test("quit while Claude answered: a picked file that is renamed while its questi
 	assert.deepEqual(unanswered(elsewhere)?.files, files, "a file with the same name was renamed in another class");
 });
 
+test("a Hebrew or Arabic name inside one of Fathom's sentences is kept apart, so that it cannot reorder the words around it, and an English one is left as it is", () => {
+	const name = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd 101";
+	const apart = `\u2067${name}\u2069`;
+	const now = pick(classesPaired([[name, 0], ["Hydrology", 1]]), name).workspace;
+	const heading = only(nodes(view(now), (each) => each.tag === "h2"));
+	assert.deepEqual(heading.children, [{ tag: "bdi", attrs: { dir: "rtl" }, children: [name] }, " has no files yet"]);
+	assert.equal(run(now, { kind: "remove", target: { kind: "class", name } }).workspace.toast?.text, `Deleted ${apart}`);
+	assert.equal(run(now, { kind: "remove", target: { kind: "class", name: "Hydrology" } }).workspace.toast?.text, "Deleted Hydrology");
+
+	const file = { ...notesNow, filename: "\u062f\u0631\u0633 2.pdf" };
+	const held = holding(inHydrology, { [given.hydrology]: [file] });
+	assert.equal(run(held, { kind: "remove", target: { kind: "file", className: given.hydrology, id: file.id, filename: file.filename } }).workspace.toast?.text, `Deleted \u2067${file.filename}\u2069`);
+
+	const past = { step: { ...baseFlowStep, question: name }, said: "1" };
+	const guided = started().workspace;
+	const [running] = guided.guides;
+	assert.ok(running);
+	const back = broughtBack({ ...leftByQuit, files: [file.filename] }).workspace;
+	assert.ok(texts(view(back)).includes(`${file.filename}, which you had picked`));
+	for (const screen of [view({ ...guided, guides: [{ ...running, shown: [past] }] }), view(back), view(now)]) {
+		assert.doesNotMatch(texts(screen), /[\u2066-\u2069]/, "what a person can copy holds no invisible marks");
+	}
+});
+
+test("Search lays out what is typed and each name it finds by its own direction", () => {
+	const name = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd";
+	const now = view(searching(pick(classesPaired([[name, 0]]), name).workspace, "\u05ea\u05d5\u05e8\u05ea"));
+	assert.equal(only(nodes(now, (each) => each.attrs["name"] === "query")).attrs["dir"], "auto");
+	const row = nodes(now, (each) => each.attrs["role"] === "option").find((each) => texts(each).startsWith(name));
+	assert.ok(row);
+	assert.equal(only(withClass(row, "label")).attrs["dir"], "rtl");
+	const newChat = nodes(now, (each) => each.attrs["role"] === "option").find((each) => texts(each).startsWith("New chat"));
+	assert.equal(newChat === undefined ? undefined : only(nodes(newChat, (each) => each.tag === "small")).attrs["dir"], "rtl");
+});
+
+test("a class with a Hebrew name is kept apart in the notice of a question that failed there, and in why Search cannot ask it", () => {
+	const name = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd";
+	const apart = `\u2067${name}\u2069`;
+	const files = [{ ...notesNow }];
+	const now = run(opening, { kind: "classes", view: { shown: "classes", classes: [{ name, pair: 0, pagesCited: 0, files }] } }, { kind: "pick", className: name }).workspace;
+	const failed = run(ask(now, "What is base flow?").workspace, { kind: "home" }, askFailed).workspace;
+	assert.equal(failed.toast?.text, `Your question in ${apart} was not answered. Go back to it to try again.`);
+
+	const empty = view(searching(pick(classesPaired([[name, 0]]), name).workspace, "Zzzzqq?"));
+	const said = only(nodes(only(withClass(empty, "palette")), (each) => each.attrs["role"] === "status"));
+	assert.deepEqual(said.children, [{ tag: "bdi", attrs: { dir: "rtl" }, children: [name] }, " has no files to ask about yet."]);
+});
+
+test("a question that failed, one left by a quit and what was typed in Guide me are laid out as the message box showed them: each line by its own first letter, with a blank line kept", () => {
+	const [hebrew, english] = ["\u05de\u05d4\u05d9 infiltration capacity?", "What is it, in English?"];
+	const words = `${hebrew}\n\n${english}`;
+	const line = (text: string): Node => ({ tag: "span", attrs: { class: "line", dir: "auto" }, children: [text] });
+	const failed = run(ask(inHydrology, words).workspace, askFailed).workspace;
+	const left = broughtBack({ ...leftByQuit, question: words }).workspace;
+	for (const now of [failed, left]) {
+		const bubble = only(withClass(only(withClass(view(now), "replies")), "question"));
+		assert.deepEqual(bubble.children, [line(hebrew), line("\n"), line(english)]);
+	}
+	const short = run(ask(inHydrology, hebrew).workspace, askFailed).workspace;
+	const bubble = only(withClass(only(withClass(view(short), "replies")), "question"));
+	assert.deepEqual([bubble.attrs["dir"], bubble.children], ["auto", [hebrew]]);
+
+	const guided = started().workspace;
+	const [running] = guided.guides;
+	assert.ok(running);
+	const said = only(withClass(view({ ...guided, guides: [{ ...running, shown: [{ step: baseFlowStep, said: hebrew }] }] }), "guide-said"));
+	assert.deepEqual([said.attrs["dir"], said.children], ["auto", [hebrew]]);
+});
+
 const cancelled: Message = { kind: "asked", view: { shown: "cancelled" } };
 const guideCancelled: Message = { kind: "guided", view: { shown: "cancelled" } };
 const toastWords = (now: Workspace): string[] => withClass(view(now), "toast-text").map(texts);
@@ -8255,4 +8324,80 @@ test("Guide me kept: search says when a question will go to a new chat", () => {
 	const guiding = twoSteps(started().workspace);
 	assert.deepEqual(row(guiding), ["Ask Hydrology in a new chat: \u201cWhat is runoff?\u201d"]);
 	assert.deepEqual(row(newChatFrom(guiding)), ["Ask Hydrology: \u201cWhat is runoff?\u201d"]);
+});
+
+const waterTheory = "\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd";
+const waterTheoryApart = `\u2067${waterTheory}\u2069`;
+const inWaterTheory = run(inHydrology, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: waterTheory } }).workspace;
+const toBiology: Message = { kind: "pick", className: given.cellBiology };
+
+test("a Hebrew class is kept apart in the words about work in another class: what is still being written, its Stop, and what Stop or its refusal says", () => {
+	const said = (now: Workspace): string | undefined => now.toast?.text;
+	const line = (now: Workspace): Node["children"] | undefined => withClass(view(now), "still-answering")[0]?.children.flatMap((each) => (typeof each === "object" && each.tag === "span" ? each.children : []));
+	const name: Node = { tag: "bdi", attrs: { dir: "rtl" }, children: [waterTheory] };
+	const question = "What is base flow?";
+	const guide = run(inWaterTheory, { kind: "mode", mode: "guide" }).workspace;
+	const [asking, firstStep] = [ask(inWaterTheory, question).workspace, ask(guide, question).workspace];
+	const nextOne = run(twoSteps(firstStep), { kind: "say", text: "Base flow" }).workspace;
+	const practising = run(afterAnswers(given.solvedExample), { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: waterTheory } }, { kind: "practice", reply: 0 }).workspace;
+
+	assert.deepEqual(line(run(asking, toBiology).workspace), ["Still answering your question in ", name, "."]);
+	assert.deepEqual(line(run(practising, toBiology).workspace), ["Still writing your practice problem in ", name, "."]);
+	assert.deepEqual(line(run(firstStep, toBiology).workspace), ["Still writing the next step of your guide in ", name, "."]);
+	assert.equal(stopButton(run(asking, toBiology).workspace).attrs["data-tip"], `Stop answering in ${waterTheoryApart}`);
+
+	const pressed = run(asking, toBiology, { kind: "stopAsk" });
+	const refused = run(pressed.workspace, stopRefused(pressed.requests)).workspace;
+	assert.equal(said(refused), `Fathom could not stop answering in ${waterTheoryApart}. Press Stop to try again.`);
+	assert.deepEqual(toastWords(run(refused, { kind: "stopAsk" }).workspace), [], "and those words still go when Stop is pressed again");
+	assert.equal(said(run(pressed.workspace, cancelled).workspace), `Stopped. Your question is back in the message box in ${waterTheoryApart}.`);
+	const guideFromBiology = run(firstStep, toBiology, { kind: "mode", mode: "answer" }, { kind: "stopAsk" }, guideCancelled).workspace;
+	assert.equal(said(guideFromBiology), `Stopped. Your question is kept in ${waterTheoryApart}.`);
+	for (const leave of [toBiology, { kind: "tab", tab: "files" }] satisfies Message[]) {
+		assert.equal(said(run(nextOne, leave, { kind: "stopAsk" }, guideCancelled).workspace), `Stopped. The guide in ${waterTheoryApart} is where it was.`);
+	}
+});
+
+test("a Hebrew question, class, chat or file is kept apart in the notices about a guide, a move, a quit and a delete undone, and in Search's way back to a guide", () => {
+	const said = (now: Workspace): string | undefined => now.toast?.text;
+	const question = "\u05de\u05d4\u05d9 \u05d6\u05e8\u05d9\u05de\u05ea \u05d1\u05e1\u05d9\u05e1?";
+	const questionApart = `\u2067${question}\u2069`;
+	const guiding = twoSteps(ask(run(inWaterTheory, { kind: "mode", mode: "guide" }).workspace, question).workspace);
+	const away = run(guiding, { kind: "say", text: "Base flow" }, { kind: "fresh", className: waterTheory }).workspace;
+	assert.equal(said(run(away, { kind: "stopAsk" }, guideCancelled).workspace), `Stopped. The guide on \u201c${questionApart}\u201d is where it was.`);
+	assert.equal(paletteResults(searching(run(guiding, { kind: "home" }).workspace, "guide me"))[0]?.label, `Go back to Guide me: \u201c${questionApart}\u201d`);
+	assert.equal(paletteResults(searching(guiding, question)).find((each) => each.message.kind === "askIn")?.label, `Ask ${waterTheoryApart} in a new chat: \u201c${questionApart}\u201d`);
+
+	const library = run(inWaterTheory, toBiology).workspace;
+	assert.equal(said(broughtBack({ ...leftByQuit, className: waterTheory }, library).workspace), `Fathom closed before your question in ${waterTheoryApart} was answered. Go back to it to try again.`);
+	const file = "\u05de\u05d9 \u05ea\u05d4\u05d5\u05dd.pdf";
+	const left = (files: string[]): string | undefined => said(run(library, { kind: "leftImport", left: { className: waterTheory, files } }).workspace);
+	assert.equal(left([file]), `Fathom closed before it added \u201c\u2067${file}\u2069\u201d to ${waterTheoryApart}. See Files in that class.`);
+	assert.equal(left([file, "week-6.pdf"]), `Fathom closed before it added 2 files to ${waterTheoryApart}. See Files in that class.`);
+
+	const moved = run(listedHydrology, { kind: "renamed-class", name: given.cellBiology, view: { shown: "renamed", name: waterTheory } }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: waterTheory, conversation: 7 } }).workspace;
+	assert.ok(said(moved)?.endsWith(` to ${waterTheoryApart}`), said(moved));
+
+	const held = holding(inHydrology, { [given.hydrology]: [{ ...notesNow, filename: file }] });
+	const both = run(held, { kind: "remove", target: { kind: "file", className: given.hydrology, id: notesNow.id, filename: file } }, { kind: "remove", target: classTarget(given.hydrology) }).workspace;
+	const [first] = noticesOf(both);
+	assert.ok(first);
+	assert.equal(said(run(both, { kind: "undo", id: first.id }).workspace), `Deleted Hydrology. \u2067${file}\u2069 comes back with it.`);
+});
+
+test("rows of a failed, a stopped and a guided chat in Hebrew, a typed answer to an example and the open file's header go their own way, with no invisible marks to copy", () => {
+	const question = "\u05de\u05d4\u05d9 infiltration?";
+	const failed = run(ask(inWaterTheory, question).workspace, askFailed, { kind: "fresh", className: waterTheory }).workspace;
+	const stopped = run(ask(inWaterTheory, question).workspace, { kind: "draft", question: "And recharge?" }, { kind: "stopAsk" }, cancelled).workspace;
+	const guided = run(twoSteps(ask(run(inWaterTheory, { kind: "mode", mode: "guide" }).workspace, question).workspace), { kind: "fresh", className: waterTheory }).workspace;
+	for (const now of [failed, stopped, guided]) {
+		const label = only(withClass(only(withClass(view(now), "draft-row")), "label"));
+		assert.deepEqual([label.attrs["dir"], label.children], ["rtl", [question]]);
+		assert.doesNotMatch(texts(view(now)), /[\u2066-\u2069]/);
+	}
+	assert.equal(only(withClass(view(stopped), "question")).attrs["dir"], "auto");
+
+	assert.equal(only(withClass(view(run(afterAnswers(given.solvedExample), { kind: "workOut", reply: 0 }).workspace), "tryi")).attrs["dir"], "auto");
+	const reading = run(inWaterTheory, { kind: "open-file", id: notesId }).workspace;
+	assert.deepEqual(only(withClass(view(reading), "of-class")).children, ["\u00b7 ", { tag: "bdi", attrs: { dir: "rtl" }, children: [waterTheory] }]);
 });

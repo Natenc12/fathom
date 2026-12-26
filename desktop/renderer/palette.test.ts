@@ -61,3 +61,8 @@ test("letters scattered through a name are not a match", () => {
 test("a shortcut hint is searchable but ranks below a label match", () => {
 	assert.deepEqual(labels(rank(items, "cmd")), ["New chat in Hydrology"]);
 });
+
+test("the marks that keep a Hebrew name apart in a label do not hide it from a search", () => {
+	const label = "Ask \u2068\u05ea\u05d5\u05e8\u05ea \u05d4\u05de\u05d9\u05dd\u2069";
+	assert.deepEqual(labels(rank([{ label: "Home" }, { label: "A \u05e9\u05ea\u05d5\u05e8\u05ea" }, { label }], "\u05ea\u05d5\u05e8\u05ea")), [label, "A \u05e9\u05ea\u05d5\u05e8\u05ea"]);
+});
