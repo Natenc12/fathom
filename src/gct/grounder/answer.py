@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import ClassVar, Literal
 
 from gct.contracts import RetrievedChunk
+from gct.grounder.quoting import quoted_name, quoted_passage
 from gct.providers.base import Generation, Message, TransientGenerationError
 
 MAX_GENERATION_ATTEMPTS = 2
@@ -155,7 +156,8 @@ def _build_labeled_context(
     sources: dict[int, RetrievedChunk] = {}
     for ordinal, chunk in enumerate(retrieved, start=1):
         sources[ordinal] = chunk
-        blocks.append(f"[S{ordinal}] ({chunk.file}, p.{chunk.page_or_slide})\n{chunk.text}")
+        name, text = quoted_name(chunk.file), quoted_passage(chunk.text)
+        blocks.append(f"[S{ordinal}] ({name}, p.{chunk.page_or_slide})\n{text}")
     return "\n\n".join(blocks), sources
 
 
