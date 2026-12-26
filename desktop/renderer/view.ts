@@ -860,7 +860,7 @@ function composer(now: Workspace, className: string): Node {
 				rows: "1",
 				...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
 				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${apart(className)}` : listening ? "" : unsentWordsKept(now, className) ? "Your unsent words are kept" : trying ? "Type your try, or pick above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${apart(className)}`),
-				"aria-label": "Your question",
+				"aria-label": trying ? "Your try" : "Your question",
 				"data-grow": "true",
 				...(empty ? { disabled: "" } : {}),
 			},
@@ -881,11 +881,11 @@ function composer(now: Workspace, className: string): Node {
 	const writing = guideLoading(now, className);
 	const shownMode = locked ? "guide" : now.mode;
 	const shownName = modes.find((each) => each.mode === shownMode)?.name ?? "Answer now";
-	const lockedMode = locked ? { "aria-label": `${shownName}, locked while you are being guided`, "data-tip": "Locked while you are being guided" } : {};
+	const modeName = { "aria-label": `Mode: ${shownName}${locked ? ", locked while you are being guided" : ""}`, ...(locked ? { "data-tip": "Locked while you are being guided" } : {}) };
 	const mode = h(
 		"div",
 		{ class: "mode" },
-		press(shownName, { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes), ...lockedMode }, h("span", {}, shownName), icon("down", 14)),
+		press(shownName, { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes), ...modeName }, h("span", {}, shownName), icon("down", 14)),
 		now.modes &&
 			h(
 				"div",

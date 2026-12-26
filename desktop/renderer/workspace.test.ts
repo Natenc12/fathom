@@ -7479,7 +7479,7 @@ function modeMenu(now: Workspace): { shows: string; says: string | undefined; me
 	};
 }
 
-const unlockedIn = (mode: string): { shows: string; says: undefined; items: string[] } => ({ shows: mode, says: undefined, items: ["Answer now", "Guide me", "Worked example"].map((each) => (each === mode ? `${each}, ticked` : each)) });
+const unlockedIn = (mode: string): { shows: string; says: string; items: string[] } => ({ shows: mode, says: `Mode: ${mode}`, items: ["Answer now", "Guide me", "Worked example"].map((each) => (each === mode ? `${each}, ticked` : each)) });
 
 const modeSeen = (now: Workspace): { shows: string; says: string | undefined; items: string[] } => {
 	const { shows, says, items } = modeMenu(now);
@@ -7488,7 +7488,7 @@ const modeSeen = (now: Workspace): { shows: string; says: string | undefined; it
 
 test("Guide me (issue 761): while a guide runs in the open chat the mode shows Guide me and is locked, with the reason and Stop guiding in its menu, and once it stops the mode is the one from before", () => {
 	const answered = run(inHydrology, { kind: "asked", view: given.answered(given.grounded) }).workspace;
-	const locked = { shows: "Guide me", says: "Guide me, locked while you are being guided", items: ["Answer now, off", "Guide me, ticked, off", "Worked example, off", "Stop guiding"] };
+	const locked = { shows: "Guide me", says: "Mode: Guide me, locked while you are being guided", items: ["Answer now, off", "Guide me, ticked, off", "Worked example, off", "Stop guiding"] };
 	for (const [mode, name] of [["answer", "Answer now"], ["guide", "Guide me"], ["example", "Worked example"]] as const) {
 		const before = run(answered, { kind: "mode", mode }).workspace;
 		assert.deepEqual(modeSeen(before), unlockedIn(name));
@@ -7524,7 +7524,7 @@ test("Guide me (issue 761): a guide in one chat leaves the mode free in a new ch
 		assert.deepEqual(modeSeen(chosen), unlockedIn("Worked example"), away.kind);
 		const back: Workspace = run(chosen, { kind: "unsaved-chat", className: given.hydrology, newChat: guide.newChat }).workspace;
 		assert.equal(guideHere(back, given.hydrology)?.id, guide.id);
-		assert.equal(modeMenu(back).says, "Guide me, locked while you are being guided", away.kind);
+		assert.equal(modeMenu(back).says, "Mode: Guide me, locked while you are being guided", away.kind);
 		assert.deepEqual(modeSeen(run(back, { kind: "stopGuide" }).workspace), unlockedIn("Worked example"), away.kind);
 	}
 });
@@ -7592,7 +7592,7 @@ test("Guide me (issue 761): stopping a step keeps the lock while the guide goes 
 	assert.deepEqual(modeSeen(back), unlockedIn("Guide me"));
 	const guiding = run(writing, { kind: "guided", view: baseFlowStep }).workspace;
 	const later = run(guiding, clicked(choiceAt(guiding, 0)), { kind: "stopAsk" }, guideCancelled).workspace;
-	assert.equal(modeMenu(later).says, "Guide me, locked while you are being guided");
+	assert.equal(modeMenu(later).says, "Mode: Guide me, locked while you are being guided");
 	assert.equal(later.mode, "example");
 });
 
