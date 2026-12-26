@@ -1,20 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { pageOrigin, servePage } from "./main-page.ts";
-import { limitWindow, type LimitedWindow } from "./window-limits.ts";
+import { openLimited, type LimitedWindow } from "./window-limits.ts";
 
 type Handler<Name extends keyof LimitedWindow["session"]> = Parameters<LimitedWindow["session"][Name]>[0];
 
-function limited() {
+async function limited(closed = false) {
 	const set: {
+		steps: string[];
 		open?: Parameters<LimitedWindow["setWindowOpenHandler"]>[0];
 		navigate?: (event: { preventDefault: () => void }) => void;
 		network?: string;
 		request?: Handler<"setPermissionRequestHandler">;
 		check?: Handler<"setPermissionCheckHandler">;
 		device?: Handler<"setDevicePermissionHandler">;
-	} = {};
-	limitWindow({
+	} = { steps: [] };
+	await openLimited({
 		setWindowOpenHandler: (handler) => {
 			set.open = handler;
 		},
@@ -24,7 +25,16 @@ function limited() {
 		on: (_event, listener) => {
 			set.navigate = listener;
 		},
+		isDestroyed: () => closed,
+		loadURL: (address) => {
+			set.steps.push(`open ${address}`);
+			return Promise.resolve();
+		},
 		session: {
+			setProxy: async (config) => {
+				await Promise.resolve();
+				set.steps.push(`send every connection to ${String(config.proxyRules)} except ${String(config.proxyBypassRules)}`);
+			},
 			setPermissionRequestHandler: (handler) => {
 				set.request = handler;
 			},
@@ -35,7 +45,7 @@ function limited() {
 				set.device = handler;
 			},
 		},
-	});
+	}, `${pageOrigin}/`);
 	return set;
 }
 
@@ -52,8 +62,8 @@ const permissions = [
 ] as const;
 
 for (const [permission, allowed] of permissions) {
-	test(`the page ${allowed ? "may copy text" : `is refused ${permission}`}`, () => {
-		const { request, check } = limited();
+	test(`the page ${allowed ? "may copy text" : `is refused ${permission}`}`, async () => {
+		const { request, check } = await limited();
 		const answers: boolean[] = [];
 		Reflect.apply(request ?? assert.fail(), undefined, [null, permission, (answer: boolean) => answers.push(answer), {}]);
 		assert.deepEqual(answers, [allowed]);
@@ -61,8 +71,8 @@ for (const [permission, allowed] of permissions) {
 	});
 }
 
-test("the page is refused devices, new windows and other pages, and has no network path of its own", () => {
-	const { open, navigate, network, device } = limited();
+test("the page is refused devices, new windows and other pages", async () => {
+	const { open, navigate, device } = await limited();
 	assert.equal(Reflect.apply(device ?? assert.fail(), undefined, [{}]), false);
 	assert.deepEqual(Reflect.apply(open ?? assert.fail(), undefined, [{}]), { action: "deny" });
 	let stopped = 0;
@@ -72,7 +82,13 @@ test("the page is refused devices, new windows and other pages, and has no netwo
 		},
 	});
 	assert.equal(stopped, 1);
+});
+
+test("the page opens only once its connections, its own machine's included, are sent nowhere", async () => {
+	const { steps, network } = await limited();
+	assert.deepEqual(steps, ["send every connection to http://127.0.0.1:9 except <-loopback>", `open ${pageOrigin}/`]);
 	assert.equal(network, "disable_non_proxied_udp");
+	assert.equal((await limited(true)).steps.length, 1);
 });
 
 test("the page's content policy allows only its own scripts and styles and pictures given as data", async () => {
