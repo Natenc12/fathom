@@ -27,6 +27,7 @@ export const channels = {
 	keptQuestion: "tutor:kept-question",
 	keepDrafts: "tutor:keep-drafts",
 	keptDrafts: "tutor:kept-drafts",
+	heldWords: "tutor:held-words",
 	checkAnswer: "tutor:check-answer",
 	guide: "tutor:guide",
 	showConversation: "tutor:show-conversation",

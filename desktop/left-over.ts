@@ -1,13 +1,13 @@
 import { lstatSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { importFile } from "./kept-import.ts";
-import { draftsFile, questionFile } from "./kept-question.ts";
+import { draftsFile, leavingFile, questionFile } from "./kept-question.ts";
 
 const halfWritten = /^(.+)\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp$/;
 const longestWrite = 60_000;
 
 export function removeLeftOver(folder: string, now = Date.now()): void {
-	const names = [questionFile, draftsFile, importFile].map((file) => path.basename(file(folder)));
+	const names = [questionFile, draftsFile, importFile, leavingFile].map((file) => path.basename(file(folder)));
 	let found: string[];
 	try {
 		found = readdirSync(folder);

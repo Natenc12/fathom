@@ -47,6 +47,7 @@ import type {
 	ReviewClass,
 	ReviewTopic,
 	SavedReply,
+	ShownClass,
 	ShownFile,
 	SignInEnd,
 	SourcePicture,
@@ -65,7 +66,7 @@ import { addingLine, busy, cardOf, changeReviewFile, changeSessions, dayWords, g
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { apart, unmarked } from "./prose.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
-import { chatWords, followed, guideChat, guideKey, isAbout, namedIn, questionWords, typedSince, withoutFile } from "./words.ts";
+import { boxClass, chatBox, chatWords, followed, guideChat, guideKey, isAbout, namedIn, questionWords, typedSince, withoutFile } from "./words.ts";
 
 export type Tab = "ask" | "files" | "review" | "map";
 
@@ -160,6 +161,7 @@ export type Request =
 	| { call: "keepQuestion"; question: KeptQuestions | null }
 	| { call: "keptQuestion" }
 	| { call: "leftImport" }
+	| { call: "heldWords" }
 	| { call: "noteWaiting"; waiting: WaitingFiles[] }
 	| { call: "noteRefused"; refused: RefusedFiles[] }
 	| { call: "keepDrafts"; drafts: KeptDrafts }
@@ -282,6 +284,7 @@ export type Message =
 	| { kind: "signInEnded"; end: SignInEnd }
 	| { kind: "askAgain"; id?: number }
 	| { kind: "leftImport"; left: LeftImport | null }
+	| { kind: "heldWords"; words: KeptDrafts }
 	| { kind: "removeFailed"; id: number }
 	| { kind: "unsaved-chat"; className: string; newChat: number }
 	| { kind: "kept"; question: KeptQuestions | null }
@@ -740,13 +743,29 @@ export function fromKept(kept: KeptDrafts): { drafts: Drafts; aimed: Workspace["
 		const chat = guideChat(key);
 		return chat === undefined || typeof draft === "string" || !("guide" in draft) ? [] : [putAside(at + 1, chat, draft.words, draft.guide)];
 	});
+	const words = typed.map(([key, draft]): [string, string] => [key, typeof draft === "string" ? draft : draft.words]);
 	return {
-		drafts: Object.fromEntries(typed.map(([className, draft]) => [className, typeof draft === "string" ? draft : draft.words])),
+		drafts: words.reduce<Drafts>((left, [key, text]) => {
+			const className = boxClass(key);
+			return className === undefined ? left : { ...left, [className]: together(namedIn(left, className) ?? "", text) };
+		}, Object.fromEntries(words.filter(([key]) => boxClass(key) === undefined))),
 		aimed: Object.fromEntries(typed.flatMap(([className, draft]) => (typeof draft === "string" || !("files" in draft) ? [] : [[className, draft.files]]))),
 		guides,
 		ticket: guides.at(-1)?.id ?? 0,
 		lastTime: { drafts: kept },
 	};
+}
+
+function withHeldWords(now: Workspace, words: KeptDrafts): Step {
+	const boxes = Object.entries(words).flatMap(([key, draft]) => {
+		const className = boxClass(key);
+		return className === undefined || typeof draft !== "string" ? [] : [{ className, draft }];
+	});
+	const { drafts, guides } = fromKept(Object.fromEntries(Object.entries(words).filter(([key]) => boxClass(key) === undefined)));
+	const back = guides.filter((each) => !now.guides.some((other) => other.className === each.className && other.conversation === each.conversation)).map((each) => ({ ...each, id: now.ticket + each.id }));
+	const typed: Workspace = { ...now, drafts: { ...drafts, ...now.drafts }, guides: [...now.guides, ...back], ticket: Math.max(now.ticket, ...back.map((each) => each.id)), lastTime: { ...now.lastTime, drafts: { ...now.lastTime.drafts, ...words } } };
+	const workspace = boxes.reduce((left, { className, draft }) => withDraft(left, className, together(draftOf(left, className), draft)), typed);
+	return Object.keys(words).length === 0 ? { workspace: now } : { workspace, requests: back.flatMap((each) => peeksFor(workspace, each.className, [each.step])) };
 }
 
 function putAside(id: number, chat: { className: string; conversation: number | null }, question: string, kept: KeptGuide): Guided {
@@ -813,10 +832,12 @@ export function unsentWords(now: Workspace): Drafts {
 	const held = [
 		...now.guides.filter((each) => each.step === undefined).map((each) => ({ ...each, words: [each.typed, each.pending?.fromBox === true ? (each.pending.said ?? "") : "", each.box] })),
 		...now.failedAsks.map((each) => ({ ...each, words: [each.box ?? ""] })),
-	].filter((each) => !chatLeaving(now, each));
-	return held.reduce((kept, { className, words }) => {
-		const all = together(namedIn(kept, className) ?? "", ...words);
-		return all === "" ? kept : { ...kept, [className]: all };
+	];
+	return held.reduce((kept, each) => {
+		const { className, conversation, words } = each;
+		const box = conversation === null ? className : chatBox(className, conversation);
+		const all = together(namedIn(kept, box) ?? "", ...words);
+		return all === "" ? kept : { ...kept, [box]: all };
 	}, now.drafts);
 }
 
@@ -835,7 +856,7 @@ function withoutLastTime(now: Workspace): Workspace {
 	const since = typedSince(kept, now.lastTime.drafts);
 	const isOld = (key: string): boolean => key in kept && !(key in since);
 	const stays = <Value,>(held: Readonly<Record<string, Value>>): Record<string, Value> => Object.fromEntries(Object.entries(held).filter(([key]) => !isOld(key)));
-	const left: Workspace = { ...now, drafts: stays(now.drafts), aimed: stays(now.aimed), guides: now.guides.filter((each) => !isOld(guideKey(each.className, each.conversation, each.newChat))), lastTime: { drafts: {} } };
+	const left: Workspace = { ...now, drafts: stays(now.drafts), aimed: stays(now.aimed), guides: now.guides.filter((each) => !isOld(guideKey(each.className, each.conversation, each.newChat))), lastTime: { drafts: {} }, importing: now.importing?.result === undefined ? now.importing : undefined, imported: [] };
 	if (question === undefined) {
 		return left;
 	}
@@ -1415,12 +1436,14 @@ function asKept({ className, conversation, question, mode, picked, stopped }: Fa
 }
 
 function cardsToKeep(now: Workspace): FailedAsk[] {
-	return now.failedAsks.filter((each) => (each.unseen || each.leftByQuit !== undefined) && !chatLeaving(now, each));
+	return now.failedAsks.filter((each) => each.unseen || each.leftByQuit !== undefined);
 }
 
 function neverSeen(now: Workspace): FailedAsk | undefined {
 	const cards = cardsToKeep(now);
-	return cards.findLast((each) => each.unseen) ?? cards.at(-1);
+	const stay = cards.filter((each) => !chatLeaving(now, each));
+	const first = stay.length === 0 ? cards : stay;
+	return first.findLast((each) => each.unseen) ?? first.at(-1);
 }
 
 function writesNextStep({ asking, guides }: Workspace): boolean {
@@ -1454,7 +1477,7 @@ export function questionsToKeep(now: Workspace): KeptQuestions | null {
 		? undefined
 		: waiting === undefined
 			? neverSeen(now)
-			: now.failedAsks.findLast((each) => each.className === className && each.conversation === conversation && each.question === question && (each.mode === "practice") === (mode === "practice"));
+			: now.failedAsks.findLast((each) => each.className === className && each.conversation === conversation && each.question === question && each.stopped === latest.stopped && (each.mode === "practice") === (mode === "practice"));
 	const place = asks ? (now.guides.find((each) => each.id === asking.guide) ?? asking.away ?? talkOf(now, className)) : (card ?? talkOf(now, className));
 	const cards = cardsToKeep(now).filter((each) => each !== card);
 	const chats = [...cards, { className, newChat: conversation === place.conversation ? place.newChat : undefined }];
@@ -1639,6 +1662,14 @@ function broughtBackFrom(now: Workspace, question: KeptQuestions | null): Step {
 	const { others = [], ...latest } = question;
 	const step = severalBroughtBack(now, latest, others);
 	return step.workspace === now ? step : { ...step, workspace: { ...step.workspace, lastTime: { ...now.lastTime, question } } };
+}
+
+function wordsOfListed(now: Workspace, classes: readonly ShownClass[]): Workspace {
+	if (now.classes?.shown === "classes") {
+		return now;
+	}
+	const gone = Object.keys(now.drafts).filter((key) => !classes.some(({ name, files }) => key.split("\u0000")[0] === name && (!key.startsWith(`${name}\u0000?`) || files.some((file) => isAbout(key, name, file.id)))));
+	return { ...gone.reduce((left, name) => withDraft(left, name, ""), now), guides: now.guides.filter((each) => classes.some(({ name }) => name === each.className)) };
 }
 
 function sharesWord(typed: string, question: string): boolean {
@@ -5054,6 +5085,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return askAgain(now, message.id);
 		case "removeFailed":
 			return { workspace: removedFailed(now, message.id) };
+		case "heldWords":
+			return withHeldWords(now, message.words);
 		case "kept":
 			return broughtBackFrom(now, message.question);
 		case "questionProblem": {
@@ -5079,9 +5112,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return listFailed({ ...listed, homeProgress: "stale" }, message.view);
 			}
 			const { classes } = message.view;
-			const gone = now.classes?.shown === "classes" ? [] : Object.keys(now.drafts).filter((key) => !classes.some(({ name, files }) => key.split("\u0000")[0] === name && (!key.startsWith(`${name}\u0000?`) || files.some((file) => isAbout(key, name, file.id)))));
-			const guides = now.classes?.shown === "classes" ? now.guides : now.guides.filter((each) => classes.some(({ name }) => name === each.className));
-			const workspace: Workspace = { ...gone.reduce((left, name) => withDraft(left, name, ""), listed), guides, classes: message.view, homeProgress: now.homeProgress === "refreshing" ? "current" : now.homeProgress };
+			const workspace: Workspace = { ...wordsOfListed(listed, classes), classes: message.view, homeProgress: now.homeProgress === "refreshing" ? "current" : now.homeProgress };
 			const withFiles = withFilesInListed(workspace);
 			return now.classes?.shown !== "classes" ? { workspace: withFiles, requests: [{ call: "reviewOverview" }] } : { workspace: withFiles };
 		}
@@ -5090,7 +5121,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const step = listMissing({ ...now, begun: true });
-			return { workspace: unfolded(step.workspace), requests: [{ call: "keptQuestion" }, { call: "leftImport" }, ...(step.requests ?? []), ...now.guides.flatMap((each) => peeksFor(now, each.className, [each.step]))] };
+			return { workspace: unfolded(step.workspace), requests: [{ call: "keptQuestion" }, { call: "leftImport" }, { call: "heldWords" }, ...(step.requests ?? []), ...now.guides.flatMap((each) => peeksFor(now, each.className, [each.step]))] };
 		}
 		case "made": {
 			const { view } = message;
@@ -5105,7 +5136,8 @@ function stepFor(now: Workspace, message: Message): Step {
 				return apply(withoutLastTime(now), { kind: "made", view: { ...view, newLibrary: false } });
 			}
 			const stays = namingAnother(now);
-			const made: Workspace = { ...listedAfterImport(now, view.classes), namesSent, classTicket: now.classTicket + 1, homeProgress: now.homeProgress === "refreshing" || view.classes.shown !== "classes" ? "stale" : now.homeProgress };
+			const start = now.classes?.shown === "classes" ? now : forgotten(view.classes.shown === "classes" ? wordsOfListed(now, view.classes.classes) : now, view.name);
+			const made: Workspace = { ...listedAfterImport(start, view.classes), namesSent, classTicket: now.classTicket + 1, homeProgress: now.homeProgress === "refreshing" || view.classes.shown !== "classes" ? "stale" : now.homeProgress };
 			if (view.classes.shown === "classes") {
 				const listed = withFilesInListed({ ...made, classes: view.classes });
 				const into: Step = stays || (chosen !== undefined && !now.making) ? { workspace: listed } : picked(listed, view.name);
@@ -5363,11 +5395,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return attended(now, message.on);
 		case "expired":
 			return expired(now, message.id);
-		case "closing": {
-			const { workspace, requests = [] } = commitPending({ ...now, next: undefined });
-			const deleted = workspace.pending.flatMap(({ target, committing }) => (committing ? [target] : []));
-			return { workspace: deleted.reduce((left, target) => (target.kind === "class" ? forgotten(left, target.name) : target.kind === "chat" ? questionForgotten(left, target) : left), workspace), requests };
-		}
+		case "closing":
+			return commitPending({ ...now, next: undefined });
 		case "removed": {
 			const held = now.pending.find((each) => each.id === message.id);
 			if (held === undefined) {
