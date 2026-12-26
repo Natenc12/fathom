@@ -19,7 +19,9 @@ if TYPE_CHECKING:
 from gct.ingest.equations import EQUATION, equation_pieces, keep_within_bounds
 from gct.ingest.scripts import Piece, joined, written
 
-TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
+TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long", "too_much_text")
+MOST_TEXT_ON_A_PAGE = 4_000_000
+MOST_TEXT = 30_000_000
 
 _OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
@@ -70,6 +72,17 @@ _PPTX_READ_CHUNK_BYTES = 1024 * 1024
 
 
 Read = Callable[[int, int], None]
+
+
+class _Room:
+    def __init__(self, name: str) -> None:
+        self._name = name
+        self._taken = 0
+
+    def take(self, text: str) -> None:
+        self._taken += len(text)
+        if len(text) > MOST_TEXT_ON_A_PAGE or self._taken > MOST_TEXT:
+            raise ParseError("too_much_text", f"{self._name} holds more text than can be added")
 
 
 def _unread(number: int, total: int) -> None:
@@ -540,6 +553,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     total = max(numbers, default=0)
     units: list[ParsedUnit] = []
     failures: list[Exception] = []
+    room = _Room(path.name)
     for at, i in enumerate(numbers):
         try:
             page = reader.pages[at]
@@ -558,6 +572,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             failures.append(exc)
             units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
             text, damaged = "", False
+        room.take(text)
         read(i, total)
         if damaged:
             units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
@@ -886,6 +901,7 @@ def _parse_pptx(path: _Source, read: Read) -> list[ParsedUnit]:
     slides = _load_slides(path)
 
     units: list[ParsedUnit] = []
+    room = _Room(path.name)
     for i, slide in enumerate(slides, start=1):
         try:
             lines = []
@@ -907,6 +923,7 @@ def _parse_pptx(path: _Source, read: Read) -> list[ParsedUnit]:
             notes = ""
 
         text = slide_text(text, notes)
+        room.take(text)
 
         read(i, len(slides))
         if text.strip():

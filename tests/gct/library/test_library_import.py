@@ -1722,6 +1722,35 @@ def test_too_long_names_the_parser_limits_and_never_mentions_words(
     assert library.list_documents(biology) == []
 
 
+@pytest.mark.parametrize("limit", ["MOST_TEXT_ON_A_PAGE", "MOST_TEXT"])
+def test_a_file_with_more_text_than_can_be_added_is_refused_in_plain_words(
+    library, biology, files, monkeypatch, reads_here, limit
+):
+    assert (parse.MOST_TEXT_ON_A_PAGE, parse.MOST_TEXT) == (4_000_000, 30_000_000)
+    pages = ["A page about the cell. " * 10] * 3
+    pdf, deck = write_pdf(files / "Notes.pdf", pages), write_pptx(files / "Notes.pptx", pages)
+    size = sum if limit == "MOST_TEXT" else max
+    longest = max(size(len(unit.text) for unit in parse.parse_file(path)) for path in (pdf, deck))
+    reads_here()
+
+    monkeypatch.setattr(parse, limit, 100)
+    refused = [import_file(library, biology, path) for path in (pdf, deck)]
+    listed = library.list_documents(biology)
+    monkeypatch.setattr(parse, limit, longest)
+    added = [import_file(library, biology, path) for path in (pdf, deck)]
+
+    assert refused == [
+        Refused(
+            RefusalReason.TOO_MUCH_TEXT,
+            f"{name} has more text than Fathom can add: the limits are 4 million characters on any "
+            f"one {unit} and 30 million in all. Split off the {unit}s you need and add those.",
+        )
+        for name, unit in (("Notes.pdf", "page"), ("Notes.pptx", "slide"))
+    ]
+    assert listed == []
+    assert all(isinstance(each, Imported) for each in added)
+
+
 def test_every_parser_reason_has_a_refusal():
     assert {reason.value for reason in RefusalReason} >= set(parse.TERMINAL_REASONS)
 
