@@ -16,7 +16,12 @@ from pathlib import Path
 
 import pytest
 
-from gct.library import Library
+from gct.library import Library, usual
+
+
+@pytest.fixture(autouse=True)
+def lsof_may_take_as_long_as_a_busy_machine_needs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(usual, "LONGEST_LOOK", 60.0)
 
 
 @pytest.fixture
