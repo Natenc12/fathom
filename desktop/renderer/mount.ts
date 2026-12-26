@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { draftOf, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, signingIn, withWords } from "./workspace.ts";
+import { boxOf, sameBox, unsentWords, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, signingIn, withWords } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -1439,11 +1439,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepQuestion", question }], dispatch);
 		}
 	};
-	let savedDrafts = now.drafts;
+	let savedDrafts = JSON.stringify(unsentWords(now));
 	const keepDrafts = (dispatch: Dispatch): void => {
-		if (now.drafts !== savedDrafts) {
-			savedDrafts = now.drafts;
-			send([{ call: "keepDrafts", drafts: now.drafts }], dispatch);
+		const drafts = unsentWords(now);
+		const words = JSON.stringify(drafts);
+		if (words !== savedDrafts) {
+			savedDrafts = words;
+			send([{ call: "keepDrafts", drafts }], dispatch);
 		}
 	};
 	let sourcesWaitToBeDrawn = false;
@@ -1540,13 +1542,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			now = step.workspace;
 			redraw(dispatch, message);
 			const field = questionField();
-			const before = draftOf(previous, previous.chosen);
-			const sameClass = now.chosen === previous.chosen;
-			const draft = draftOf(now, now.chosen);
-			if (field !== null && !sameClass) {
+			const before = boxOf(previous, previous.chosen);
+			const stays = sameBox(previous, now);
+			const draft = boxOf(now, now.chosen);
+			const wordsStay = previous.chosen === now.chosen && draft !== "" && field?.value === draft;
+			if (field !== null && !stays && !wordsStay) {
 				typedSince.delete(field);
 			}
-			if (field !== null && field.value !== draft && (!sameClass || field.value === before)) {
+			if (field !== null && field.value !== draft && (!stays || field.value === before)) {
 				field.value = draft;
 				spokenOver = spacedForSpeech(draft);
 				grow(field);

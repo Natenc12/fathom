@@ -2136,6 +2136,53 @@ test("Cmd-Z takes back only what was typed in the box since Fathom last changed 
 	});
 });
 
+test("Guide me's try (issue 817): the message box shows the words of the guide or of the class with the chat that opens, fits them, and Cmd-Z there never brings the other's", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		const box = `${questionBox}.value`;
+		const height = `${questionBox}.getBoundingClientRect().height`;
+		const guided = byText(".chat-row", "What is base flow");
+		await page.evaluate(guideReplies(hintStep));
+		await openChat(page, 2);
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(onStep(1));
+		await page.click(questionBox);
+		await page.type("It");
+		await page.key("Backspace", "Backspace", 8);
+		await page.key("Backspace", "Backspace", 8);
+		await page.click(newChat);
+		await page.waitFor(q(".begin"));
+		await page.evaluate(`${questionBox}.focus()`);
+		await commandZ(page);
+		assert.equal(await page.evaluate(box), "", "words erased in the guide's box do not come back in this one");
+		await page.type("What is runoff?");
+		const oneLine = await page.evaluate<number>(height);
+
+		await page.click(guided);
+		await page.waitFor(onStep(1));
+		assert.equal(await page.evaluate(box), "");
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("The water seeps slowly out of the ground. ".repeat(6));
+		const grown = await page.evaluate<number>(height);
+		assert.ok(grown > oneLine);
+		await page.click(newChat);
+		await page.waitFor(`${q(".guide-card")} === null`);
+		assert.deepEqual(await page.evaluate(`[${box}, ${height}]`), ["What is runoff?", oneLine]);
+		await page.evaluate(`${questionBox}.focus()`);
+		await commandZ(page);
+		assert.equal(await page.evaluate(box), "What is runoff?");
+		await page.click(guided);
+		await page.waitFor(onStep(1));
+		assert.deepEqual(await page.evaluate(`[${box}, ${height}]`), ["The water seeps slowly out of the ground. ".repeat(6), grown]);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(onStep(2));
+		assert.equal(await page.evaluate(box), "");
+		await page.click(byText(".guide-card button", "Stop guiding"));
+		await page.waitFor(`${q(".guide-card")} === null`);
+		assert.equal(await page.evaluate(box), "What is runoff?");
+	}),
+);
+
 test("Cmd-Z in a guide's half-typed try takes back its last words, then the delete, and leaves the try when its chat was left and opened again", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2", async (page) => {
 		const answer = q(".guide-free [name=answer]");
