@@ -290,9 +290,10 @@ it needs and draws what comes back.
   the chat last open there. The name of the class you are in goes to its new chat page, or to the
   question on its way there. Under it stands the chat used last first. A chat goes first when a
   question is sent in it, not when the answer comes: the cursor is at the message box then, and the
-  class's chats cannot be pressed until the answer is there, so no row moves under the pointer.
-  Opening, renaming or moving a chat does not change its place in the order. A double click on a class or a chat counts as one click, because the
-  first click changes what lies under the second. Only the arrow after the name folds: it never
+  class's chats cannot be pressed until the answer is there, so no row moves under the pointer. If the
+  question fails, the chat stays first until Fathom is quit; after that its last saved question
+  counts. Opening, renaming or moving a chat does not change its place in the order. A double click on
+  a class or a chat counts as one click, because the first click changes what lies under the second. Only the arrow after the name folds: it never
   changes the page, a class without chats has none, and in a folded class the open chat stays in the
   list. A row with an arrow always keeps room for its buttons, so the arrow does not move when the
   pointer comes to it. A new chat gets its row with its first question.
