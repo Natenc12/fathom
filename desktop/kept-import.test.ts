@@ -10,8 +10,8 @@ import type { ClassesView, ImportStep, ImportView, ShownFile } from "./preload-b
 const paths = ["/Users/someone/one.pdf", "/Users/someone/two.pdf", "/Users/someone/three.pptx"];
 const done: Extract<ImportView, { shown: "done" }> = { shown: "done", className: "Hydrology", files: [], stopped: false };
 
-function finished(file: string, imported: boolean): ImportStep {
-	return { step: "finished", file, imported, message: "", length: null };
+function finished(file: string, imported: boolean, length = imported ? "1 page" : null): ImportStep {
+	return { step: "finished", file, imported, message: "", length };
 }
 
 const longAgo = "2026-01-01T00:00:00+00:00";
@@ -95,11 +95,43 @@ test("files the student stopped are not named when Fathom quits before the impor
 	assert.equal(await keepingImportsIn(folder, "").left(holding()), null);
 });
 
+test("a file the class already held is not counted as new, so one that went in as Fathom crashed is not named", async (t) => {
+	const folder = appFolder(t);
+	const kept = keepingImportsIn(folder, "").begin("Hydrology", paths);
+	kept.step(finished("one.pdf", true, null));
+	const first = await holdingFrom(longAgo, "one.pdf").listClasses();
+	const second = await holding("two.pdf").listClasses();
+	assert.ok(first.shown === "classes" && second.shown === "classes");
+	const [before, after] = [first.classes[0], second.classes[0]];
+	assert.ok(before && after);
+	const both: ClassesView = { shown: "classes", classes: [{ ...before, files: [...before.files, ...after.files] }] };
+	assert.deepEqual((await keepingImportsIn(folder, "").left({ listClasses: () => Promise.resolve(both) }))?.files, ["three.pptx"]);
+});
+
+test("a page that loads again while files are being added is told nothing, and the names are still kept", async (t) => {
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	imports.begin("Hydrology", paths);
+	assert.equal(await imports.left(holding()), null);
+	assert.equal((await keepingImportsIn(folder, "").left(holding()))?.files.length, 3);
+});
+
+test("the end of an import that was stopped does not lose the names of the next one", async (t) => {
+	const folder = appFolder(t);
+	const imports = keepingImportsIn(folder, "");
+	const first = imports.begin("Hydrology", ["/a/first.pdf"]);
+	imports.stopping();
+	imports.begin("Hydrology", paths);
+	first.ended({ ...done, stopped: true });
+	assert.equal((await keepingImportsIn(folder, "").left(holding()))?.files.length, 3);
+});
+
 test("adding files again after the helper died does not lose the names of those it left", async (t) => {
 	const folder = appFolder(t);
 	const imports = keepingImportsIn(folder, "");
 	imports.begin("Hydrology", paths).ended({ shown: "stopped", message: stoppedWorking });
 	imports.begin("Geology", ["/b/rocks.pdf"]).ended({ shown: "stopped", message: stoppedWorking });
+	imports.stopping();
 	assert.deepEqual(await keepingImportsIn(folder, "").left(holding()), { className: "Hydrology", files: ["one.pdf", "two.pdf", "three.pptx"] });
 });
 

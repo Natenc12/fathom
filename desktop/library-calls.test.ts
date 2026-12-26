@@ -1339,6 +1339,31 @@ for (const action of ["save", "clear", "restore"] as const) {
 	});
 }
 
+test("the page's import calls tell the kept names what is added, each step, how it ended and that Stop was pressed", async () => {
+	const helper = new StandInHelper();
+	const told: unknown[] = [];
+	const imports: KeepingImports = {
+		begin: (className, files) => {
+			told.push(["begin", className, files]);
+			return { step: (step) => told.push(step.step), ended: (view) => told.push(["ended", view.shown]) };
+		},
+		stopping: () => {
+			told.push("stopping");
+		},
+		closing: () => undefined,
+		left: () => Promise.resolve(null),
+	};
+	const page = pageCalls(new LibraryCalls(helper), () => Promise.resolve([]), { look: () => ({ choice: "system", shown: "light" }), set: (choice) => ({ choice, shown: "light" }), ...noFrame }, { start: () => Promise.resolve(), stop: () => Promise.resolve() }, noSignIn, noQuestions, imports);
+	const event: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => true, send: () => undefined } };
+	const adding = page[channels.importFiles]?.(event, "Hydrology", ["/a.pdf"], 1);
+	await new Promise((resolve) => setImmediate(resolve));
+	helper.sent[0]?.progress({ step: "started", file: "a.pdf" });
+	void page[channels.stopImport]?.(event);
+	helper.answer(0, false, null, "No.");
+	await adding;
+	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "started", "stopping", ["ended", "problem"]]);
+});
+
 test("every page call is refused from any other page or with malformed arguments, and import progress goes back to the calling page with its batch", async () => {
 	const helper = new StandInHelper({ stopped: stoppedWorking });
 	const toPage: unknown[][] = [];

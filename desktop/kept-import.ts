@@ -91,9 +91,10 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 						return;
 					}
 					const [done, ...rest] = waiting;
-					if (step.imported) {
+					if (step.imported && step.length !== null) {
 						added += 1;
-					} else if (closing && done !== undefined) {
+					}
+					if (closing && !step.imported && done !== undefined) {
 						cutOff.push(done);
 					}
 					waiting = rest;
@@ -112,7 +113,7 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			};
 		},
 		stopping: () => {
-			if (!lost && !closing) {
+			if (!lost) {
 				noting += 1;
 				save(null);
 			}
@@ -122,7 +123,7 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 		},
 		left: async (calls) => {
 			const saved = savedIn(file)[library];
-			if (saved === undefined) {
+			if (saved === undefined || noting > 0) {
 				return null;
 			}
 			const listed = await calls.listClasses();
@@ -134,7 +135,7 @@ export function keepingImportsIn(folder: string, library: string): KeepingImport
 			if (held === undefined) {
 				return null;
 			}
-			const files = addedSince(saved.began, held.files) > saved.added ? saved.files.slice(1) : saved.files;
+			const files = saved.files.slice(Math.max(0, addedSince(saved.began, held.files) - saved.added));
 			return files.length === 0 ? null : { className: saved.className, files };
 		},
 	};
