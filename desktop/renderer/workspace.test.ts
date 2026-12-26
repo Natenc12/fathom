@@ -1752,7 +1752,7 @@ test("screen reader: a passing notice is said in the line and is no status itsel
 	assert.equal(spoken(run(refused, { kind: "drop", paths: ["/a/notes.txt"] }).workspace), "Only PDF and PowerPoint files can be added.\u00a0", "the same notice again");
 	assert.equal(spoken(run(refused, { kind: "expired", id: refused.toast?.id ?? -1 }).workspace), "", "the words stay after their notice has gone");
 	const waiting = run({ ...deleted, toast: deleted.toast && { ...deleted.toast, undo: { kind: "unmove", from: given.hydrology, to: given.cellBiology, number: 1, conversation: 7, words: undefined } }, changing: [{ renamed: given.hydrology }] }, { kind: "undo" }).workspace;
-	assert.equal(spoken(waiting), "Wait for this class to finish what it is doing, then press Undo again.");
+	assert.equal(spoken(waiting), "Wait for Hydrology to finish what it is doing, then press Undo again.");
 	const gone: Message = { kind: "expired", id: waiting.toast?.id ?? -1 };
 	assert.equal(run(waiting, gone).workspace.toast?.text, spoken(waiting), "the notice has seven seconds more for its new words");
 	assert.equal(spoken(run(waiting, gone, gone).workspace), "");
@@ -5788,7 +5788,7 @@ test("until a chat move or a class rename is answered, nothing that would find t
 		for (const message of waits) {
 			const tried = run(sent.workspace, message);
 			assert.deepEqual(tried.requests.filter((each) => each.call !== "hold"), [], `${message.kind} was sent while a ${change} was waiting`);
-			assert.equal(tried.workspace.toast?.text, "Wait for this class to finish what it is doing, then try again.");
+			assert.equal(tried.workspace.toast?.text, "Wait for Hydrology to finish what it is doing, then try again.");
 			assert.equal(draftOf(tried.workspace, given.hydrology), "What is base flow?");
 			assert.deepEqual(tried.workspace.pending, []);
 		}
@@ -5829,7 +5829,7 @@ test("a waiting move is said beside an Undo and leaves it there, and Undo of a m
 	const done = run(inHydrology, { kind: "move-chat", className: given.hydrology, conversation: 1, to: "Medieval Trade" }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 7 } }).workspace;
 	assert.equal(run({ ...done, importing: adding.importing }, { kind: "undo" }).workspace.toast?.text, "This chat moves back as soon as Fathom finishes what it is doing.");
 	const failedSaid = { ...done, toast: done.toast && { ...done.toast, told: "Your question was not answered." }, changing: [{ renamed: given.hydrology }] };
-	assert.equal(spoken(run(failedSaid, { kind: "undo" }).workspace), "Wait for this class to finish what it is doing, then press Undo again.", "why Undo waits is read aloud");
+	assert.equal(spoken(run(failedSaid, { kind: "undo" }).workspace), "Wait for Hydrology to finish what it is doing, then press Undo again.", "why Undo waits is read aloud");
 
 	const checking = run(reviewing(1), answerCard).workspace;
 	const renamed = run(checking, { kind: "rename-start", target: { kind: "class", name: given.cellBiology } }, { kind: "rename", name: "Cells" });
@@ -5840,7 +5840,7 @@ test("while a class rename waits, no file, review question or answer is sent und
 	const renamingIn = (start: Workspace): Workspace => ({ ...start, changing: [{ renamed: given.hydrology }] });
 	const done: Message = { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Water" } };
 	const oldName = (requests: Request[]): Request[] => requests.filter((each) => "className" in each && each.className === given.hydrology);
-	const waits = "Wait for this class to finish what it is doing, then try again.";
+	const waits = "Wait for Hydrology to finish what it is doing, then try again.";
 	const paths = ["/a/notes.pdf"];
 
 	for (const [start, message] of [[inHydrology, { kind: "drop", paths }], [inHydrology, { kind: "add" }], [reviewing(1), answerCard]] as const) {
@@ -5871,7 +5871,7 @@ test("Undo of a chat move waits for a rename of either class, and keeps its plac
 	const renaming = { ...done, changing: [{ renamed: "Medieval Trade" }] };
 	const early = run(renaming, { kind: "undo" }, { kind: "undo" });
 	assert.deepEqual(early.requests.filter((each) => each.call !== "hold"), []);
-	assert.equal(early.workspace.toast?.text, "Wait for this class to finish what it is doing, then press Undo again.");
+	assert.equal(early.workspace.toast?.text, "Wait for Medieval Trade to finish what it is doing, then press Undo again.");
 
 	const undone = run({ ...early.workspace, changing: [] }, { kind: "undo" });
 	assert.deepEqual(undone.requests, [{ call: "moveConversation", className: "Medieval Trade", conversation: 7, to: given.hydrology, undoing: true, want: 1 }]);
@@ -5887,7 +5887,7 @@ test("Undo of a chat move waits for a question that is being answered in either 
 		const early = run({ ...asked.workspace, toast: done.toast }, { kind: "undo" });
 		const id = early.workspace.toast?.id ?? 0;
 		assert.deepEqual(early.requests, [{ call: "hold", id, ms: 7000 }], `the chat was moved back while a question in ${className} was being answered`);
-		assert.equal(early.workspace.toast?.text, "Wait for this class to finish what it is doing, then press Undo again.");
+		assert.equal(early.workspace.toast?.text, `Wait for ${className} to finish what it is doing, then press Undo again.`);
 		const firstTimeUp = run(early.workspace, { kind: "expired", id: done.toast?.id ?? 0 }).workspace;
 		assert.ok(firstTimeUp.toast?.undo, "Undo went when the first notice ran out");
 		assert.equal(run(firstTimeUp, { kind: "expired", id }).workspace.toast, undefined, "Undo stays for ever");
@@ -7117,7 +7117,7 @@ test("a class cannot be renamed or deleted while an example's answer is being ch
 	assert.notEqual(idle.renaming, undefined);
 });
 
-const waitForClass = "Wait for this class to finish what it is doing, then try again.";
+const waitForClass = "Wait for Hydrology to finish what it is doing, then try again.";
 
 test("while files are being added to a class, Rename on it, its chats and its files closes the menu and says to wait, the words Delete uses", () => {
 	const adding = run(inHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }).workspace;
@@ -9757,4 +9757,84 @@ test("the note on what Fathom closed on goes with its chat to another class and 
 	const practice = shown(broughtBack(interruptedPractice), given.hydrology, 1);
 	const elsewhere = run(practice, { kind: "pick", className: given.cellBiology }, sent, move).workspace;
 	assert.equal(elsewhere.leftByQuit, undefined, "a chat that is not on screen does not leave its note in another");
+});
+
+test("a class that is busy is named in the notice, also when that is said beside a chat just deleted", () => {
+	const adding = run(listedHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }).workspace;
+	const deleted = run(adding, { kind: "pick", className: given.cellBiology }, { kind: "remove", target: { kind: "chat", className: "Medieval Trade", conversation: 1 } }).workspace;
+	const refused = run(deleted, { kind: "remove", target: { kind: "class", name: given.hydrology } }).workspace;
+	assert.match(refused.toast?.text ?? "", /^Deleted .+ Wait for Hydrology to finish what it is doing, then try again\.$/);
+	assert.equal(refused.toast?.undo?.kind, "restore");
+});
+
+test("the notice that sends a student back to a question goes once its chat is on screen, and an Undo it was said beside stays", () => {
+	const guiding = run(inHydrology, { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } }, { kind: "send", question: "Rain" }).workspace;
+	const back = `Your question in ${given.hydrology} was not answered. Go back to it to try again.`;
+	const failsAway = (first: Message[]): Workspace => run(guiding, { kind: "pick", className: given.cellBiology }, ...first, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	const failed = failsAway([]);
+	assert.equal(failed.toast?.text, back);
+	assert.equal(run(failed, { kind: "tab", tab: "files" }).workspace.toast?.text, back);
+	assert.equal(run(failed, { kind: "pick", className: given.hydrology }).workspace.toast, undefined);
+
+	const withUndo = failsAway([{ kind: "remove", target: { kind: "chat", className: given.cellBiology, conversation: 1 } }]);
+	assert.ok(withUndo.toast?.text.includes(back));
+	const seen = run(withUndo, { kind: "pick", className: given.hydrology }).workspace;
+	assert.ok(seen.toast?.undo);
+	assert.ok(!seen.toast.text.includes("Go back"));
+
+	const asked = run(run(inHydrology, { kind: "ask", question: "And in winter?" }).workspace, { kind: "home" }, { kind: "asked", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	assert.equal(asked.toast?.text, back);
+	assert.equal(run(asked, { kind: "pick", className: given.hydrology }).workspace.toast, undefined);
+});
+
+test("screen reader: the busy class is named, alone and beside an Undo, once, and again when it is pressed again", () => {
+	const wait = "Wait for Hydrology to finish what it is doing, then try again.";
+	const adding = run(listedHydrology, { kind: "drop", paths: ["/a/notes.pdf"] }).workspace;
+	const removeBusy: Message = { kind: "remove", target: { kind: "class", name: given.hydrology } };
+	const refused = run(adding, removeBusy).workspace;
+	assert.deepEqual(said(refused).filter((words) => words.includes("Wait for")), [wait]);
+	const again = run(refused, removeBusy).workspace;
+	assert.equal(spoken(again).trim(), wait);
+	assert.notEqual(spoken(again), spoken(refused), "the same words again are a change");
+	const deleted = run(adding, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }).workspace;
+	const beside = run(deleted, removeBusy).workspace;
+	assert.equal(texts(only(withClass(view(beside), "toast-text"))), `Deleted Medieval Trade. ${wait}`);
+	assert.deepEqual(said(beside).filter((words) => /Wait for|Deleted/.test(words)), [wait]);
+});
+
+test("screen reader: how many notices are folded under the newest is not said, and no folded notice is said again", () => {
+	const remove = (name: string): Message => ({ kind: "remove", target: { kind: "class", name } });
+	const two = run(inHydrology, remove(given.cellBiology), remove("Medieval Trade")).workspace;
+	const more = only(withClass(view(two), "toast-more"));
+	assert.deepEqual([texts(more), more.attrs["aria-hidden"]], ["1 more", "true"]);
+	assert.deepEqual(said(two), ["Deleted Medieval Trade. Undo is available."]);
+	assert.equal(run(two, { kind: "attend", on: true }).workspace.announcement, two.announcement);
+	assert.equal(run(two, { kind: "attend", on: true }, { kind: "attend", on: false }).workspace.announcement, two.announcement);
+});
+
+test("screen reader: a failure said while its chat is still opening is not cut off as the chat comes on screen and its notice goes, and is not said again", () => {
+	const words = "Your question in Hydrology was not answered. Go back to it to try again.";
+	const guiding = twoSteps(run(inConversation1(), { kind: "guideStart", question: "What is base flow?" }).workspace);
+	const sent = run(guiding, clicked(choiceAt(guiding, 0))).workspace;
+	const undo: Message = { kind: "remove", target: { kind: "class", name: "Medieval Trade" } };
+	for (const first of [[], [undo]] satisfies Message[][]) {
+		const away = run(sent, { kind: "pick", className: given.cellBiology }, ...first).workspace;
+		const opening = run({ ...away, talks: {} }, { kind: "chat", className: given.hydrology, conversation: 1 });
+		assert.notEqual(opening.workspace.talks[given.hydrology]?.opening, undefined);
+		const failed = run(opening.workspace, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+		assert.equal(spoken(failed), words);
+		const open = shownAgain({ ...opening, workspace: failed }, 1);
+		assert.ok(withClass(view(open), "toast-text").every((each) => !texts(each).includes(words)), "its notice is still up");
+		assert.equal(withClass(view(open), "toast-undo").length, first.length);
+		assert.equal(spoken(open), words, "what is being said is cut off");
+		assert.equal(spoken(run(open, { kind: "late" }).workspace), words, "it is cut off a moment later");
+		assert.equal(spoken(run(open, { kind: "tab", tab: "files" }).workspace), "");
+	}
+});
+
+test("the notice that sends a student back stays, and goes on being said, when its class is renamed before they go back", () => {
+	const failed = run(ask(inHydrology, "What is base flow?").workspace, { kind: "home" }, { kind: "asked", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	const renamed = run(failed, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.ok(renamed.toast?.text.includes("Go back to it"));
+	assert.equal(spoken(renamed), spoken(failed));
 });
