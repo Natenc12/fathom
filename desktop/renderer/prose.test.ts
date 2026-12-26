@@ -149,6 +149,14 @@ test("words that only look like a list or code stay as written", () => {
 	assert.deepEqual(drawn(blocksOf(lines("1. Read.", "2. Revise.", "3. Rest.", "", "The exam is on", "3. of May."))).slice(1), ["The exam is on\n3. of May."]);
 });
 
+test("a line with wide gaps above a list is read at once", () => {
+	const began = performance.now();
+	const above = `${" ".repeat(60_000)}x`;
+	assert.deepEqual(drawn(blocksOf(lines(above, "- clay", "- sand"))), [lines(above, "- clay", "- sand")]);
+	assert.deepEqual(drawn(blocksOf(lines("## 2. What feeds it", "- clay", "- sand"))), ["## 2. What feeds it", { bullets: [["clay"], ["sand"]] }]);
+	assert.ok(performance.now() - began < 2000);
+});
+
 test("every recorded reply from Claude keeps all its words and marks in order", () => {
 	const again = (blocks: Block[]): string => blocks.map((block) => (block.kind === "text" ? block.text : block.kind === "code" ? block.text : block.items.map((item) => `${item.number === undefined ? "" : `${String(item.number)}.`} ${again(item.blocks)}`).join("\n"))).join("\n");
 	const bare = (text: string): string => text.replace(/^\s*```.*$|^\s*[-*] /gm, "").replace(/\s+/g, "");

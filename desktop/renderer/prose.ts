@@ -26,7 +26,7 @@ const word = /\p{L}{3,}(?![\p{L}\d(])/u;
 const startsWithNumber = /^[^\p{L}]*\d/u;
 const endsWithColon = /:\**\s*(?:\[\d+\]\s*)*$/;
 const endsSentence = /(?:^|[.!?]["'”’)*]*)\s*(?:\[\d+\]\s*)*$/;
-const startsLikeATitle = /^\s*#*\s*(?:\d{1,3}\.[ \t]+)?[*"“]*\p{Lu}/u;
+const startsLikeATitle = /^\s*(?:#+\s*)?(?:\d{1,3}\.[ \t]+)?[*"“]*\p{Lu}/u;
 
 function indentOf(text: string): number {
 	return text.search(/\S|$/);

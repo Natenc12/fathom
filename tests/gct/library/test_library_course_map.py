@@ -11,6 +11,7 @@ import sqlite3
 import stat
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -139,6 +140,15 @@ def test_a_first_non_empty_line_is_the_heading_and_continued_marks_are_dropped()
     assert course_map.heading("Nine words are allowed in a heading here ok") == (
         "Nine words are allowed in a heading here ok"
     )
+
+
+def test_a_first_line_with_wide_gaps_is_read_at_once():
+    began = time.process_time()
+
+    assert course_map.heading(f"Flow{' ' * 60_000}(cont.)") == "Flow"
+    assert course_map.heading(f"Flow{' ' * 60_000}net") is None
+
+    assert time.process_time() - began < 2
 
 
 def test_a_page_without_a_passage_keeps_a_null_passage():
