@@ -382,6 +382,7 @@ export interface Listing {
 	newest: number;
 	view: ConversationsView | undefined;
 	askedLast?: number | undefined;
+	arrived?: Readonly<Record<number, string>> | undefined;
 }
 
 export interface Place {
@@ -706,7 +707,7 @@ function progressChanged(step: Step): Step {
 
 function listing(now: Workspace, className: string, askedLast = now.lists[className]?.askedLast): Step {
 	const ticket = now.ticket + 1;
-	const lists = { ...now.lists, [className]: { newest: ticket, view: now.lists[className]?.view, askedLast } };
+	const lists = { ...now.lists, [className]: { ...now.lists[className], newest: ticket, view: now.lists[className]?.view, askedLast } };
 	return { workspace: { ...now, ticket, lists }, requests: [{ call: "listConversations", className, ticket }] };
 }
 
@@ -1495,15 +1496,20 @@ function usedAt(chat: { lastAskedAt: string }): number {
 	return Date.parse(chat.lastAskedAt) || 0;
 }
 
+function knownTimes({ view, arrived = {} }: Listing): Map<number, string> {
+	const rows = view?.shown === "conversations" ? view.conversations : [];
+	return new Map([...rows.map((each) => [each.number, each.lastAskedAt] as const), ...Object.entries(arrived).map(([number, at]) => [Number(number), at] as const)]);
+}
+
 function lastUsedFirst(listed: Listing, view: ConversationsView): ConversationsView {
 	if (view.shown !== "conversations" || view.conversations.length === 0) {
 		return view;
 	}
-	const known = new Map((listed.view?.shown === "conversations" ? listed.view.conversations : []).map((each) => [each.number, each]));
+	const known = knownTimes(listed);
 	const timed = view.conversations.map((chat) => {
-		const was = known.get(chat.number) ?? chat;
-		const [at, wasAt] = [usedAt(chat), usedAt(was)];
-		return wasAt > at ? { at: wasAt, chat: { ...chat, lastAskedAt: was.lastAskedAt } } : { at, chat };
+		const lastAskedAt = known.get(chat.number) ?? chat.lastAskedAt;
+		const [at, wasAt] = [usedAt(chat), usedAt({ lastAskedAt })];
+		return wasAt > at ? { at: wasAt, chat: { ...chat, lastAskedAt } } : { at, chat };
 	});
 	const conversations = timed.sort((a, b) => b.at - a.at || b.chat.number - a.chat.number).map(({ chat }) => chat);
 	return { ...view, conversations: listed.askedLast === undefined ? conversations : putFirst(conversations, listed.askedLast, 0) };
@@ -1528,9 +1534,10 @@ function usedNow(now: Workspace, className: string, conversation: number | null)
 	return { ...now.lists, [className]: { ...listed, view, askedLast: conversation } };
 }
 
-function orderedByTime(now: Workspace, className: string, arrived: number): Workspace {
-	const listed = now.lists[className];
-	return listed === undefined || listed.askedLast === arrived ? now : { ...now, lists: { ...now.lists, [className]: { ...listed, askedLast: undefined } } };
+function orderedByTime(now: Workspace, className: string, arrived: number, lastAskedAt: string | undefined): Workspace {
+	const listed = now.lists[className] ?? { newest: 0, view: undefined };
+	const times = lastAskedAt === undefined ? listed.arrived : { ...listed.arrived, [arrived]: lastAskedAt };
+	return { ...now, lists: { ...now.lists, [className]: { ...listed, askedLast: undefined, arrived: times } } };
 }
 
 export function goesFirst(before: Workspace, now: Workspace): boolean {
@@ -2306,8 +2313,10 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 		return { workspace: { ...now, trouble: view.message } };
 	}
 	const to = view.className;
+	const left = now.lists[from];
+	const lastAskedAt = left === undefined ? undefined : knownTimes(left).get(number);
 	let step = listing(withoutRow(now, from, number), from);
-	step = joined(step, listing(orderedByTime(step.workspace, to, view.conversation), to));
+	step = joined(step, listing(orderedByTime(step.workspace, to, view.conversation, lastAskedAt), to));
 	const carried = workedMoved(
 		workedKept(step.workspace.worked, (key) => key.startsWith(`${to}\u0000${String(view.conversation)}\u0000`)),
 		`${from}\u0000${String(number)}\u0000`,
