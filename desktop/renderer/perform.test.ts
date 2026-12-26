@@ -265,6 +265,7 @@ test("map (review): every request the window can make is answered by exactly one
 		copy: "copied",
 		look: "looked",
 		setLook: "looked",
+		stopListening: "listeningEnded",
 		listConversations: "listed",
 		showConversation: "shown",
 		renameConversation: "renamed-chat",
@@ -278,7 +279,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "keepQuestion", "setFrame", "startListening", "stopListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "keepQuestion", "setFrame", "startListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -316,8 +317,8 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	};
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
-	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "copy", "startListening"];
-	const neverAnswered = ["signInAgain", "leftImport", "cancelSignIn", "stopImport", "look", "setLook", "setFrame", "stopListening"];
+	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "copy", "startListening", "stopListening"];
+	const neverAnswered = ["signInAgain", "leftImport", "cancelSignIn", "stopImport", "look", "setLook", "setFrame"];
 	const withoutBridge = ["readClock", "hold"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {
@@ -476,6 +477,15 @@ test("a question or Guide me step the app refuses (goal: one refused call must n
 		{ kind: "asked", view: trouble(unfinished) },
 		{ kind: "guided", view: trouble(unfinished) },
 	]);
+});
+
+test("a dictation is over for the page once the listener has ended, also when asking it to stop fails", async () => {
+	for (const stopListening of [() => Promise.resolve(), () => Promise.reject(new Error("refused"))]) {
+		const messages: Message[] = [];
+		performOne({ call: "stopListening" }, (message) => messages.push(message), { ...standIn([]), stopListening }, clipboard, immediate);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepEqual(messages, [{ kind: "listeningEnded" }]);
+	}
 });
 
 test("Quiz me on a map topic (goal): the topic's file and pages reach the bridge with Review's start and next-question calls, and a whole-class Review sends none", async () => {
