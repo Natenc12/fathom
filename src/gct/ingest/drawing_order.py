@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from functools import cache
 from itertools import groupby
 
@@ -15,17 +15,23 @@ _STRETCH = "\u0640"
 
 def holds_right_to_left(text: str) -> bool:
     return not text.isascii() and any(
-        unicodedata.bidirectional(letter) in ("R", "AL") for letter in text
+        unicodedata.bidirectional(letter) in ("R", "AL", "AN") for letter in text
     )
 
 
-def in_drawing_order(pieces: Sequence[Piece], from_the_right: bool) -> list[Piece]:
+def _every_form(_: str) -> bool:
+    return True
+
+
+def in_drawing_order(
+    pieces: Sequence[Piece], from_the_right: bool, has_form: Callable[[str], bool] = _every_form
+) -> list[Piece]:
     letters = [(letter, level) for text, level in pieces for letter in text]
     text = "".join(letter for letter, _ in letters)
     if not letters or not (from_the_right or holds_right_to_left(text)):
         return list(pieces)
     depths = _depths(text, from_the_right)
-    shaped = _joined_up(text)
+    shaped = _joined_up(text, has_form)
     clusters: list[tuple[int, list[Piece]]] = []
     for (letter, level), form, depth in zip(letters, shaped, depths, strict=True):
         if unicodedata.combining(letter) and clusters:
@@ -102,7 +108,7 @@ def _with_digits(classes: Sequence[str], base: str) -> list[str]:
     return kinds
 
 
-def _joined_up(text: str) -> list[str]:
+def _joined_up(text: str, has_form: Callable[[str], bool]) -> list[str]:
     forms = _forms()
     drawn = list(text)
     bases = [at for at, letter in enumerate(text) if not unicodedata.combining(letter)]
@@ -115,9 +121,10 @@ def _joined_up(text: str) -> list[str]:
         if before == _LAM and before + letter in forms:
             lam = bases[number - 1]
             is_final = number > 1 and _joins_on(text[bases[number - 2]])
-            drawn[lam] = forms[before + letter]["<final>" if is_final else "<isolated>"]
-            drawn[at] = ""
-            continue
+            ligature = forms[before + letter]["<final>" if is_final else "<isolated>"]
+            if has_form(ligature):
+                drawn[lam], drawn[at] = ligature, ""
+                continue
         is_final = _joins_on(before) and "<final>" in forms[letter]
         is_initial = _joins_on(letter) and (after == _STRETCH or "<final>" in forms.get(after, {}))
         name = {
@@ -126,7 +133,8 @@ def _joined_up(text: str) -> list[str]:
             (False, True): "<initial>",
             (False, False): "<isolated>",
         }[is_final, is_initial]
-        drawn[at] = forms[letter].get(name, letter)
+        form = forms[letter].get(name, letter)
+        drawn[at] = form if has_form(form) else letter
     return drawn
 
 

@@ -11,7 +11,7 @@ from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing, suppress
 from dataclasses import dataclass, field, replace
-from functools import cache
+from functools import cache, partial
 from itertools import pairwise
 from pathlib import Path
 
@@ -89,6 +89,7 @@ _GEOMETRIES = {
     MSO_SHAPE.DIAMOND: "diamond",
     MSO_SHAPE.FLOWCHART_DECISION: "diamond",
 }
+_JUSTIFIED = ("just", "justLow", "dist", "thaiDist")
 _TITLES = (PP_PLACEHOLDER.TITLE, PP_PLACEHOLDER.CENTER_TITLE)
 _ALIGNMENTS = {"ctr": PP_ALIGN.CENTER, "r": PP_ALIGN.RIGHT, "l": PP_ALIGN.LEFT}
 _ROUNDING = 0.17
@@ -98,6 +99,8 @@ _BULLET_GAP = 0.9
 _SCRIPT_SIZE = 0.65
 _RAISED_BY = 0.33
 _LOWERED_BY = 0.14
+_FORM_SIZE = 24
+_IN_NO_FONT = "\U0010ffff"
 _LINE_GAP_MAX_FRACTION = 0.5
 _COLUMN_GAP_HEIGHTS = 3.0
 _PICTURE_SHAPES = ".//p:pic | .//a:blipFill | .//p:contentPart | .//p:graphicFrame[not(.//a:tbl)]"
@@ -1095,9 +1098,13 @@ def _paint_frame_text(
             )
 
 
-def _master_style(shape, level: int, attribute: str) -> str | None:
-    if shape is None or not shape.is_placeholder:
+def _deck_style(shape, level: int, attribute: str) -> str | None:
+    if shape is None:
         return None
+    if not shape.is_placeholder:
+        deck = shape.part.package.presentation_part._element
+        found = deck.xpath(f"./p:defaultTextStyle/a:lvl{level + 1}pPr/@{attribute}")
+        return str(found[0]) if found else None
     kind = "title" if shape.placeholder_format.type in _TITLES else "body"
     return _inherited(
         shape, f"/p:sldMaster/p:txStyles/p:{kind}Style/a:lvl{level + 1}pPr/@{attribute}"
@@ -1109,19 +1116,20 @@ def _is_from_the_right(paragraph, shape, level: int) -> bool:
     mark = properties.get("rtl") if properties is not None else None
     if mark is None and shape is not None:
         mark = _inherited(shape, f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr/@rtl")
-    return (mark or _master_style(shape, level, "rtl")) in ("1", "true")
+    return (mark or _deck_style(shape, level, "rtl")) in ("1", "true")
 
 
 def _alignment(paragraph, shape, level: int, centred: bool, from_the_right: bool):
-    if paragraph.alignment is not None:
-        return paragraph.alignment
-    if shape is not None:
-        inherited = _inherited(shape, f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr/@algn")
-        if inherited is not None:
-            return _ALIGNMENTS.get(inherited)
-    if from_the_right and not centred:
-        return _ALIGNMENTS.get(_master_style(shape, level, "algn") or "l")
-    return PP_ALIGN.CENTER if centred else None
+    own = paragraph._p.pPr.get("algn") if paragraph._p.pPr is not None else None
+    if own is None and shape is not None:
+        own = _inherited(shape, f"./p:txBody/a:lstStyle/a:lvl{level + 1}pPr/@algn")
+    if own is None and centred:
+        return PP_ALIGN.CENTER
+    if own is None and from_the_right:
+        own = _deck_style(shape, level, "algn")
+    if from_the_right and own in _JUSTIFIED:
+        return PP_ALIGN.RIGHT
+    return _ALIGNMENTS.get(own or "l")
 
 
 def _bullet(paragraph, shape, level: int, bulleted: bool) -> str | None:
@@ -1197,6 +1205,13 @@ def _layout(
     return lines
 
 
+@cache
+def _has_form(bold: bool, form: str) -> bool:
+    font = _font(_FORM_SIZE, bold, True)
+    drawn, missing = font.getmask(form), font.getmask(_IN_NO_FONT)
+    return drawn.size != missing.size or bytes(drawn) != bytes(missing)
+
+
 def _font_for(
     text: str, level: int, size: int, bold: bool
 ) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -1223,12 +1238,13 @@ def _wrap(
 ) -> Iterator[list[Piece]]:
     line: list[Piece] = []
     drawn: list[Piece] = []
+    has_form = partial(_has_form, bold)
     for word in _words(pieces):
         candidate = joined([*line, (" ", 0), *word]) if line else word
-        ordered = in_drawing_order(candidate, from_the_right)
+        ordered = in_drawing_order(candidate, from_the_right, has_form)
         if line and _width(ordered, size, bold) > width:
             yield drawn
-            line, drawn = word, in_drawing_order(word, from_the_right)
+            line, drawn = word, in_drawing_order(word, from_the_right, has_form)
         else:
             line, drawn = candidate, ordered
     if line:

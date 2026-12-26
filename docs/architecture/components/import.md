@@ -63,9 +63,10 @@ pictures of pages and slides for the window.
   and a slide number adds nothing.
 - **Arabic and Hebrew on a slide are drawn from right to left.** Pillow cannot be counted on to do it on
   a Mac, so Fathom joins the Arabic letters and puts each line in drawing order itself. A paragraph runs
-  from the right when it, its shape or the slide master's title or body style says so (`rtl="1"`):
-  its full stop then stands on the left and its bullet on the right. As in LibreOffice, it still
-  stands at the left of its box unless its alignment says otherwise.
+  from the right when it, its shape, the slide master's title or body style or, for a text box, the
+  deck's default style says so (`rtl="1"`): its full stop then stands on the left and its bullet on the
+  right. As in LibreOffice, it still stands at the left of its box unless its alignment says otherwise,
+  and a justified one stands at the right. A joined letter that the font lacks is drawn plain.
 - **A raised or lowered character stays raised or lowered in the text.** Otherwise 10²³ reads as 1023.
   Where every character has a raised or lowered form in Unicode it is written with those (`10²³`,
   `CO₂`), and otherwise as `^(1,2)` or `_(d)`. `1st` and marks such as ® stay plain. On a slide
