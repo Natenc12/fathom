@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import resource
@@ -17,10 +18,8 @@ from itertools import takewhile
 from pathlib import Path
 from typing import TypedDict
 
-from pypdf.errors import DependencyError
-
-from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
-from gct.ingest.pictures import Box, Drawn, PagePicture, WantedPassage
+from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
+from gct.ingest.parse import FileSnapshot, FormUnit, ParsedUnit, ParseError, Read
 
 PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
@@ -33,7 +32,9 @@ STEP_SECONDS = 3.0
 LOOK_SECONDS = 0.2
 _LONGEST_NOTE = 16 * 1024 * 1024
 _MOST_DATA = 64 * 1024 * 1024
+_MOST_PRINTED = 1_000
 _SIZES = struct.Struct(">II")
+_TASK_INFO = 4
 
 
 class _Asked(TypedDict):
@@ -46,12 +47,14 @@ class _Asked(TypedDict):
 class _AskedToRead(TypedDict):
     read: str
     count_pictures_on: list[int] | None
+    covering: bool
 
 
 class _Read(TypedDict, total=False):
     page: int
     of: int
     text_of: int
+    printed: str
     found: int
     refused: str
     why: str
@@ -67,6 +70,7 @@ class _Told(TypedDict, total=False):
     marks: list[tuple[int, list[tuple[float, float, float, float]]]]
     done: bool
     failed: str
+    missing: str
 
 
 class DrawingStoppedError(Exception):
@@ -179,21 +183,31 @@ class Reader(_Apart):
     def read(
         self, snapshot: FileSnapshot, read: Read, stop: Callable[[], None] | None = None
     ) -> list[ParsedUnit]:
-        return self._ask(snapshot, None, read, stop)[0]
+        return self._ask(snapshot, None, False, read, stop)[0]
 
     def count_with_pictures(
-        self, snapshot: FileSnapshot, pages: Collection[int], stop: Callable[[], None] | None = None
+        self,
+        snapshot: FileSnapshot,
+        pages: Collection[int],
+        stop: Callable[[], None] | None = None,
+        *,
+        covering: bool = False,
     ) -> int:
-        return self._ask(snapshot, sorted(pages), None, stop)[1]
+        return self._ask(snapshot, sorted(pages), covering, None, stop)[1]
 
     def _ask(
         self,
         snapshot: FileSnapshot,
         count_pictures_on: list[int] | None,
+        covering: bool,
         read: Read | None,
         stop: Callable[[], None] | None,
     ) -> tuple[list[ParsedUnit], int]:
-        note: _AskedToRead = {"read": snapshot.name, "count_pictures_on": count_pictures_on}
+        note: _AskedToRead = {
+            "read": snapshot.name,
+            "count_pictures_on": count_pictures_on,
+            "covering": covering,
+        }
         with self._alone:
             for reused in (self._process is not None, False):
                 units: list[ParsedUnit] = []
@@ -203,8 +217,12 @@ class Reader(_Apart):
                         told: _Read = json.loads(text)
                         heard = True
                         if "text_of" in told:
-                            unit = ParsedUnit(page_text.decode(), snapshot.name, told["text_of"])
-                            units.append(unit)
+                            given = page_text.decode(), snapshot.name, told["text_of"]
+                            units.append(
+                                FormUnit(*given, told["printed"])
+                                if "printed" in told
+                                else ParsedUnit(*given)
+                            )
                         elif "page" in told:
                             if read is not None:
                                 read(told["page"], told["of"])
@@ -229,6 +247,8 @@ def _theirs(told: _Read) -> Exception:
     if "refused" in told:
         return ParseError(told["refused"], told["why"])
     if "missing" in told:
+        from pypdf.errors import DependencyError
+
         return DependencyError(told["missing"])
     return OSError(told["errno"], told["why"])
 
@@ -284,6 +304,8 @@ class Drawer(_Apart):
         try:
             for text, picture in self._replies(note, data, stop):
                 told: _Told = json.loads(text)
+                if "missing" in told:
+                    raise NotStartedError(told["missing"])
                 if "failed" in told:
                     raise DrawingStoppedError(told["failed"])
                 if "done" in told:
@@ -296,16 +318,16 @@ class Drawer(_Apart):
                 at = int(told["finished"])
                 if at not in begun:
                     raise _Ended
-                begun.remove(at)
                 if picture:
                     width, height = int(told["width"]), int(told["height"])
                     attempt.drawn.pictures.append(PagePicture(at, width, height, picture))
                     attempt.drawn.marks.update(
                         {int(key): [Box(*box) for box in each] for key, each in told["marks"]}
                     )
+                begun.remove(at)
                 attempt.tried.append(at)
             raise _Ended
-        except _Ended, ValueError, KeyError:
+        except _Ended, ValueError, KeyError, TypeError:
             self.stop()
             if len(begun) == 1:
                 attempt.stopped_at = begun[0]
@@ -319,10 +341,19 @@ class Drawer(_Apart):
         self._holds = None
 
 
-def _memory() -> int:
+def _memory_now() -> int:
     if sys.platform == "linux":
         with open("/proc/self/statm") as sizes:
             return int(sizes.read().split()[1]) * resource.getpagesize()
+    figures = (ctypes.c_uint64 * 12)()
+    size = ctypes.sizeof(figures)
+    asked = os.getpid(), _TASK_INFO, ctypes.c_uint64(0), figures, size
+    return figures[1] if ctypes.CDLL(None).proc_pidinfo(*asked) == size else _memory()
+
+
+def _memory() -> int:
+    if sys.platform == "linux":
+        return _memory_now()
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 
 
@@ -338,6 +369,12 @@ def _allow(seconds: float, stuck_seconds: float = 0) -> None:
 
 
 def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
+    try:
+        import pypdf.errors
+    except Exception as exc:
+        _send(replies, {"missing": str(exc)})
+        return
+
     from gct.ingest.parse import parse_file
     from gct.ingest.pictures import count_with_pictures
 
@@ -352,12 +389,16 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
     try:
         if pages is None:
             for unit in parse_file(FileSnapshot(name, original), read=read):
-                _send(replies, {"text_of": unit.page_or_slide}, unit.text.encode())
+                note: _Read = {"text_of": unit.page_or_slide}
+                if isinstance(unit, FormUnit):
+                    note["printed"] = unit.printed[:_MOST_PRINTED]
+                _send(replies, note, unit.text.encode())
         else:
-            found = count_with_pictures(original, Path(name).suffix, pages)
+            suffix, covering = Path(name).suffix, asked["covering"]
+            found = count_with_pictures(original, suffix, pages, covering)
     except ParseError as exc:
         _send(replies, {"refused": exc.reason, "why": str(exc)})
-    except DependencyError as exc:
+    except pypdf.errors.DependencyError as exc:
         _send(replies, {"missing": str(exc)})
     except _Ended, MemoryError, BrokenPipeError:
         raise
@@ -372,12 +413,16 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
 
 
 def main() -> None:
-    from gct.ingest.pictures import Original, draw_each
-
     requests, replies = os.dup(0), os.dup(1)
     with open(os.devnull, "r+b") as nothing:
         os.dup2(nothing.fileno(), 0)
         os.dup2(nothing.fileno(), 1)
+    try:
+        from gct.ingest.pictures import Original, draw_each
+    except Exception as exc:
+        _receive(requests, sys.maxsize)
+        _send(replies, {"missing": str(exc)})
+        return
     signal.signal(signal.SIGPROF, signal.SIG_DFL)
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     threading.Thread(target=_keep_within, args=(MOST_MEMORY, os.getppid()), daemon=True).start()
@@ -401,7 +446,7 @@ def main() -> None:
         if "read" in json.loads(text):
             _read_file(replies, json.loads(text), data)
             del data
-            if _memory() > MOST_KEPT_MEMORY:
+            if _memory_now() > MOST_KEPT_MEMORY:
                 return
             continue
         asked: _Asked = json.loads(text)
@@ -433,7 +478,7 @@ def main() -> None:
         else:
             _send(replies, {"done": done})
         _allow(0)
-        if _memory() > MOST_KEPT_MEMORY:
+        if _memory_now() > MOST_KEPT_MEMORY:
             original.close()
 
 
