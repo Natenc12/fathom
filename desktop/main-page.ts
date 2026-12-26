@@ -199,9 +199,23 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			return library.stopImport();
 		},
 		[channels.renameClass]: (_event, className, name) =>
-			isText(className) && isText(name) ? library.renameClass(className, name) : refused("Renaming a class needs its name and the new name."),
+			isText(className) && isText(name)
+				? library.renameClass(className, name).then((view) => {
+						if (view.shown === "renamed") {
+							questions.classGone(className, view.name);
+						}
+						return view;
+					})
+				: refused("Renaming a class needs its name and the new name."),
 		[channels.deleteClass]: (_event, className) =>
-			isText(className) ? library.deleteClass(className) : refused("Deleting a class needs its name."),
+			isText(className)
+				? library.deleteClass(className).then((view) => {
+						if (view.shown === "done") {
+							questions.classGone(className);
+						}
+						return view;
+					})
+				: refused("Deleting a class needs its name."),
 		[channels.deleteFile]: (_event, className, fileId) =>
 			isText(className) && isText(fileId) ? library.deleteFile(className, fileId) : refused("Deleting a file needs a class name and the file's ID."),
 		[channels.renameFile]: (_event, className, fileId, name) =>

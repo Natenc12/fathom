@@ -18,18 +18,18 @@ interface Channel {
 
 const page: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDestroyed: () => false, send: () => undefined } };
 
-function recorder<Kind extends object>(reached: unknown[][], empty: Kind, before = ""): Kind {
+function recorder<Kind extends object>(reached: unknown[][], empty: Kind, before = "", reply?: unknown): Kind {
 	return new Proxy(empty, {
-		get: (_empty, name) => (...args: unknown[]): Promise<void> => {
+		get: (_empty, name) => (...args: unknown[]): Promise<unknown> => {
 			reached.push([`${before}${String(name)}`, ...args]);
-			return Promise.resolve();
+			return Promise.resolve(reply);
 		},
 	});
 }
 
 function wired(): { calls: ReturnType<typeof pageCalls>; library: Collaborators[0]; reached: unknown[][] } {
 	const reached: unknown[][] = [];
-	const library = recorder(reached, {} as Collaborators[0]);
+	const library = recorder(reached, {} as Collaborators[0], "", { shown: "problem", message: "Fathom is busy." });
 	const chooseFiles = (): Promise<string[]> => {
 		reached.push(["chooseFiles"]);
 		return Promise.resolve([]);
