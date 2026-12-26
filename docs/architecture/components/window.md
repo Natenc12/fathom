@@ -177,7 +177,7 @@ it needs and draws what comes back.
 - **Coming back shows the place you left.** A chat, Files, the Map and Review each open where they were
   last scrolled to. For a chat that is a message and how far into it, so it holds when the page is
   wider than before. If an answer came in meanwhile, the chat opens on that answer, once. A chat
-  with a guide under way opens on the guide's step instead of the place left. Where this
+  with a guide under way opens on the guide's step, or its card when there is no step to show, instead of the place left. Where this
   sits still opens the Map on its topic, and adding files opens Files at its top. A place follows its
   class through a rename and its chat to another class, and goes when either is deleted. Scrolling
   while a side panel still slides wins over the place left. Places are kept in memory only: a chat opened for the first time since Fathom started shows its last message.
@@ -475,10 +475,15 @@ it needs and draws what comes back.
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
   files of every class, each file with its class beside it; the class's name also narrows files. A
   word matches at the start of a word or inside one, and letters scattered through a name do not
-  count: only the first letters of its words do, last of all. Typed words that end in "?" are a
-  question, so asking them is the row Enter takes. The one row above it is a chat of the open class
-  (of any class, from Home) in which that very question was asked. While they cannot be asked, no other row is
-  selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
+  count: only the first letters of its words do, last of all. Typed words that end in "?" or the
+  Arabic "؟" are a question, so asking them is the row Enter takes. From Home they can go to any class
+  with files, so with more than one Enter waits until a class is picked, and a line above the rows says
+  so. However many classes there are, the best three other matches keep a place under them. The one row
+  above it is a chat of the open class (of any class, from Home) in which that very question was asked. While
+  they cannot be asked, no other row is selected, so Enter opens nothing until an arrow key picks a row,
+  and a line above the rows says why. A row picked with the arrows stays picked when others come in above
+  it, and if it goes, nothing is selected and Enter waits. A press of the mouse on a row that moves away
+  before it is let go opens nothing.
   Search stays open with the typed words. Among equal matches the open
   class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
   `desktop/renderer/workspace.ts`)
@@ -486,8 +491,9 @@ it needs and draws what comes back.
   shows the question, its chat and its class, and stands below every name that has the words. One chat
   fills three rows at most, and a question in the same words as its chat's name has no row of its own.
   Answers and the practice problems Fathom made up are not searched. The questions are read when Search
-  opens, not at launch, and let go when it closes. If they arrive after typing began, Enter still opens
-  the row it would have opened. The question opened goes to the top of the page, over the place left
+  opens, not at launch, and let go when it closes. If they arrive after typing began, Enter still does
+  what it would have done, also when that is nothing, and the picked row scrolls back into sight unless
+  the mouse is held. The question opened goes to the top of the page, over the place left
   in that chat. (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,

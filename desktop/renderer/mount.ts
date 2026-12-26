@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { draftOf, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, nothingSaid, signingIn, withWords } from "./workspace.ts";
+import { draftOf, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -955,9 +955,12 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
 			return;
 		case "typed":
-		case "move":
-			root.querySelector('#palette-results [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+		case "move": {
+			const row = root.querySelector('#palette-results [aria-selected="true"]');
+			const first = root.querySelector("#palette-results > li");
+			(row === null || row === root.querySelector('#palette-results [role="option"]') ? first : row)?.scrollIntoView({ block: "nearest" });
 			return;
+		}
 		case "choose":
 			if (pageOpened) {
 				focusPanel();
@@ -1078,6 +1081,13 @@ function placeOf(now: Workspace): string | undefined {
 	return `${tab}\u0000${chosen}\u0000${card}`;
 }
 
+function keepPickedInSight(root: PageRoot, before: Workspace, now: Workspace): void {
+	const placeIn = (each: Workspace): number => paletteSelected(each) + (whyNotAsked(each) === undefined ? 0 : 1);
+	if (before.palette !== undefined && now.palette !== undefined && placeIn(before) !== placeIn(now) && root.querySelector(".palette:active") === null) {
+		root.querySelector('#palette-results [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+	}
+}
+
 function questionToShow(before: Workspace, now: Workspace): { reply: number } | undefined {
 	if (now.chosen === undefined || now.tab !== "ask") {
 		return undefined;
@@ -1171,7 +1181,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 					const at = talkOf(now, now.chosen ?? "").replies.findIndex((said) => said.unsaved === null && said.savedIndex === goTo.reply - 1);
 					root.querySelector(`[data-reply="${String(at)}"]`)?.scrollIntoView({ block: "start" });
 				} else if (showsGuide) {
-					root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
+					(root.querySelector(".guide-panel") ?? root.querySelector(".guide-card"))?.scrollIntoView({ block: "nearest" });
 				} else if (place !== undefined) {
 					page.scrollTop = (messageTops()[place.message] ?? 0) + place.past;
 				}
@@ -1406,6 +1416,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				pageArea(owed)?.focus({ preventScroll: true });
 			}
 			followQuestion(root, before, now);
+			keepPickedInSight(root, before, now);
 		};
 		paint();
 	};

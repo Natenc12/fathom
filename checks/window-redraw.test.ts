@@ -285,6 +285,42 @@ test("Guide me kept: a guided chat opens on its step, not at the place it was le
 	}),
 );
 
+test("Guide me kept: a guided chat with no step to show opens on the guide's card: a first step still being written, and one refused or not checked while Home was open", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const home = async (): Promise<void> => {
+			await page.click(byText(".nav-row", "Home"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		};
+		const comesBack = async (shows: string): Promise<void> => {
+			await page.click(byText(".class-toggle", "Hydrology"));
+			await page.waitFor(`${q(".guide-card")}?.textContent.includes(${JSON.stringify(shows)}) && ${sidebarsRest}`);
+			await page.wait(50);
+			assert.equal(await page.evaluate<boolean>(inChat(q(".guide-card"))), true, shows);
+		};
+		const endings = {
+			"so there is nothing to guide you through": `{ shown: "refusal", gaps: ["volcanoes"] }`,
+			"This step could not be checked": `{ shown: "unchecked", reasons: ["No page says so."] }`,
+		};
+		await openChat(page, 12);
+		for (const [shows, view] of Object.entries(endings)) {
+			await page.evaluate(guideReplies(view));
+			await holdReplies(page);
+			await page.evaluate(`${guideMeThrough}.click()`);
+			await page.waitFor(q(".guide-card .waiting"));
+			assert.equal(await scrollChatTo(page, 100), 100);
+			await home();
+			await comesBack("Stop guiding");
+			assert.equal(await scrollChatTo(page, 100), 100);
+			await home();
+			await releaseReply(page);
+			await page.waitFor("__harness.calls.findLast((each) => each.call === 'keepQuestion').args[0] === null");
+			await comesBack(shows);
+			await page.click(byText(".guide-card button", "Stop guiding"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		}
+	}),
+);
+
 test("Guide me kept: a step that arrives while Files is open leaves the class's other chat, the open one, at the place it was left", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
 		await page.evaluate(guideReplies(hintStep));
@@ -3082,4 +3118,77 @@ test("sign-in to Claude: signing in outside Fathom with the cursor on Sign in to
 			assert.equal(await page.evaluate(open ? cursorOn(questionBox) : cursorOn(q(".main h2"))), true, `${ends}: the cursor is on ${await cursorWords(page)}`);
 		});
 	}
+});
+
+test("in Search a file picked with the arrows, or held under the mouse, is never swapped for a class to ask when an answer arrives and rows come in above it", { skip }, async (t: TestContext) => {
+	const picked = `${q("#palette-results [aria-selected=true] .label")}?.textContent`;
+	const asks = byText("#palette-results li", "Ask Hydrology: ");
+	const file = byText("#palette-results li", "hydrology-week-01.pdf");
+	const waitingInSearch = async (page: WindowPage): Promise<void> => {
+		await openHydrology(page);
+		await holdReplies(page);
+		await page.evaluate("void (window.__asked = [], tutor.ask = ((ask) => (...given) => { window.__asked.push(given[1]); return ask(...given); })(tutor.ask))");
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor("window.__release !== undefined");
+		await page.click(byText(".nav-row", "Home"));
+		await openSearch(page);
+		await page.type("week 01 pdf?");
+		await page.waitFor(file);
+	};
+	await withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await waitingInSearch(page);
+		await page.key("ArrowDown", "ArrowDown", 40);
+		const before = await page.evaluate<string>(picked);
+		assert.match(before, /pdf$/);
+		await releaseReply(page);
+		await page.waitFor(asks);
+		assert.equal(await page.evaluate(picked), before);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".source-head .page-box"));
+		assert.deepEqual(await page.evaluate("window.__asked"), ["What is base flow?"]);
+	});
+	await withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await waitingInSearch(page);
+		await pressWhileUpdating(page, file, async () => {
+			await releaseReply(page);
+			await page.waitFor(asks);
+		});
+		assert.deepEqual(await page.evaluate("window.__asked"), ["What is base flow?"]);
+	});
+});
+
+test("in Search the picked row stays in sight when questions come in above it, and the list does not scroll while the mouse is held", { skip }, async (t: TestContext) => {
+	const list = q("#palette-results");
+	const picked = q("#palette-results [aria-selected=true]");
+	const inSight = `(() => { const row = ${picked}.getBoundingClientRect(), box = ${list}.getBoundingClientRect(); return row.top >= box.top - 1 && row.bottom <= box.bottom + 1; })()`;
+	const asksPicked = async (page: WindowPage): Promise<void> => {
+		await openHydrology(page);
+		await page.evaluate("void (tutor.askedQuestions = ((read) => async () => { await new Promise((go) => { window.__read = go; }); return read(); })(tutor.askedQuestions))");
+		await openSearch(page);
+		await page.type("question");
+		await page.key("ArrowUp", "ArrowUp", 38);
+		await page.waitFor(`${picked}?.textContent.includes("Ask Hydrology")`);
+	};
+	const comeIn = async (page: WindowPage): Promise<void> => {
+		await page.evaluate("window.__read()");
+		await page.waitFor(q("#palette-results .in-chat"));
+	};
+	const size = { width: 760, height: 320 };
+	await withWindow(t, "set=small&replies=12", async (page) => {
+		await asksPicked(page);
+		await comeIn(page);
+		await page.waitFor(`${picked}?.textContent.includes("Ask Hydrology")`);
+		assert.equal(await page.evaluate(`${list}.scrollHeight > ${list}.clientHeight`), true, "the list is longer than its box");
+		assert.equal(await page.evaluate(inSight), true);
+	}, size);
+	await withWindow(t, "set=small&replies=12", async (page) => {
+		await asksPicked(page);
+		await pressWhileUpdating(page, picked, async () => {
+			await comeIn(page);
+			assert.equal(await page.evaluate(`${list}.scrollTop`), 0);
+			assert.equal(await page.evaluate(inSight), false);
+		});
+	}, size);
 });
