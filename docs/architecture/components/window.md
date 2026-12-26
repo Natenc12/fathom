@@ -697,7 +697,10 @@ it needs and draws what comes back.
   below all the other rows, under "In your files", so no row that is there moves and Enter does what it did. Each
   shows the page's title and a line of its own words with the found ones in bold, then its file and page, and its
   class when that is not the open one. While newer words are looked for, old pages stay only if they hold
-  the typed words. Pages of a file or class whose delete waits for its Undo are left out. Choosing one opens the
+  the typed words. Files whose delete waits for its Undo, or whose class's does, are named in the request, so
+  their places go to other files. When files come or go while Search is open, it looks again. A reply never moves
+  the highlight: the row Enter opens stays highlighted, and when it is gone no row is until the student moves.
+  A screen reader hears once for each pause how many pages came, and a page's name ends with its line. Choosing one opens the
   Files tab of its class on that page; closing it puts the cursor on the file. Without any row, Search
   says that it looks through the files, and says that nothing matches only once that is done.
   How pages are chosen is on the [search](search.md) page. (`pageItems` in `desktop/renderer/workspace.ts`)

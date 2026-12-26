@@ -874,6 +874,7 @@ const pauseFor = (milliseconds: number): Promise<void> =>
 const pauseForOthers = (): Promise<void> => pauseFor(50);
 
 const waitBeforePacking = 5000;
+const mostLettersToFind = 300;
 const answeredBesideTheRest = "status";
 
 const reviewing = (work: ReviewWork, className: string): string => `review-${work}\u0000${className}`;
@@ -1048,8 +1049,8 @@ export class LibraryCalls {
 		return questionsView(await this.#helper.request({ op: "questions" }));
 	}
 
-	async findPages(query: string, className?: string): Promise<PagesView> {
-		return pagesView(await this.#helper.request({ op: "find-pages", query, ...(className === undefined ? {} : { class: className }) }));
+	async findPages(query: string, className: string | undefined, without: string[]): Promise<PagesView> {
+		return pagesView(await this.#helper.request({ op: "find-pages", query: query.slice(0, mostLettersToFind), ...(className === undefined ? {} : { class: className }), without }));
 	}
 
 	async #asked(fields: Record<string, unknown>, onStage: (stage: AskStage) => void): Promise<Outcome> {

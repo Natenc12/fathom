@@ -8,7 +8,6 @@ words alone still find pages.
 from __future__ import annotations
 
 import hashlib
-import threading
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -19,7 +18,13 @@ import pytest
 from gct.ingest.parse import NOTES_HEADING, ParsedUnit
 from gct.library import Library
 from gct.search import meaning, model
-from gct.search.pages import CLOSE_IN_MEANING, MOST_PAGES, NEAR_THE_CLOSEST, PageFinder
+from gct.search.pages import (
+    CLOSE_IN_MEANING,
+    MOST_PAGES,
+    MOST_WORDS,
+    NEAR_THE_CLOSEST,
+    PageFinder,
+)
 
 SLIDES = [
     "Respiration\n\nReleases energy from glucose.",
@@ -114,6 +119,69 @@ def test_a_finished_word_comes_before_a_longer_word_that_starts_with_it(library:
     assert words_only(library, "gene") == [("a.pdf", 2), ("a.pdf", 1)]
 
 
+def test_a_word_inside_a_run_without_spaces_is_marked_alone_and_the_line_starts_before_it(
+    library: Library,
+):
+    add(library, "历史", "a.pdf", [f"{'古' * 80}贸易路线{'城' * 80}"])
+
+    (found,) = PageFinder(missing).find(library, "贸易")
+    assert found.snippet == [f"…{'古' * 30}", "贸易", f"路线{'城' * 56}…"]
+
+
+@pytest.mark.parametrize("query", ["披萨", "بيتزا", "пицца", "披萨 pizza", "x", "42"])
+def test_words_the_model_cannot_read_are_not_looked_for_by_meaning(library: Library, query: str):
+    embedder = Turned({"": 1.0})
+    add(library, "Biology", "a.pdf", SLIDES)
+    meaning.prepare(library, library.list_classes()[0].id, embedder)
+    finder = PageFinder(lambda: embedder)
+
+    assert finder.find(library, query) == []
+    assert finder.find(library, "pizza") != []
+
+
+def test_one_file_takes_half_the_places_only_while_other_files_have_pages(library: Library):
+    add(library, "Biology", "book.pdf", ["Osmosis\n\nOsmosis moves water."] * 9)
+    assert words_only(library, "osmosis") == [("book.pdf", page) for page in range(1, 7)]
+
+    add(library, "Biology", "notes.pdf", ["Then osmosis.", "Osmosis too."])
+    found = words_only(library, "osmosis")
+    assert found[:3] == [("book.pdf", page) for page in range(1, 4)]
+    assert sorted(found[3:]) == [("book.pdf", 4), ("notes.pdf", 1), ("notes.pdf", 2)]
+
+    embedder = Turned({"Osmosis\n": 0.9, "Osmosis moves": 0.9, "Then": 0.85, "sugar": 1.0})
+    meaning.prepare(library, library.list_classes()[0].id, embedder)
+    names = {
+        each.id: each.filename for each in library.list_documents(library.list_classes()[0].id)
+    }
+    close = PageFinder(lambda: embedder).find(library, "sugar")
+    assert [names[each.document_id] for each in close].count("notes.pdf") == 1
+
+
+def test_files_left_out_give_their_places_to_others(library: Library):
+    book = add(library, "Biology", "book.pdf", ["ATP and more ATP."] * 9)
+    notes = add(library, "Chemistry", "notes.pdf", ["ATP."])
+    embedder = Turned({"ATP and": 0.9, "ATP.": 0.85, "sugar": 1.0})
+    for each in library.list_classes():
+        meaning.prepare(library, each.id, embedder)
+    finder = PageFinder(lambda: embedder)
+
+    for query in ("atp", "sugar"):
+        assert [each.document_id for each in finder.find(library, query, None, [book])] == [notes]
+        assert book in {each.document_id for each in finder.find(library, query)}
+
+
+def test_a_long_paste_is_looked_for_by_its_first_words(library: Library):
+    first = " ".join(f"word{number}" for number in range(MOST_WORDS))
+    add(library, "Biology", "a.pdf", [first])
+    page = " ".join(f"w{number}" for number in range(MOST_WORDS + 1))
+    add(library, "Biology", "b.pdf", [page])
+
+    assert words_only(library, f"{first} {'more words ' * 12_000}") == [("a.pdf", 1)]
+    assert words_only(library, f"{page.rpartition(' ')[0]} elsewhere") == [("b.pdf", 1)]
+    assert words_only(library, "e" * 100_000) == []
+    assert words_only(library, "\ud800") == []
+
+
 def test_six_pages_are_the_most(library: Library):
     add(library, "Biology", "a.pdf", [f"Page {number} on osmosis." for number in range(1, 10)])
 
@@ -130,6 +198,12 @@ def test_six_pages_are_the_most(library: Library):
         ("The \ufb01rst law", "first"),
         ("دورة كريبس في الخلية", "كريبس"),
         ("دورة كريبس في الخلية", "كري"),
+        ("كْرِيبْس", "كريبس"),
+        ("唐朝的贸易路线。", "贸易"),
+        ("細胞の呼吸はミトコンドリアで行われる", "ミトコンドリア"),
+        ("การสังเคราะห์ด้วยแสงของพืช", "ด้วยแสง"),
+        ("复制DNA需要酶", "dna 复制"),
+        ("कोशिका जीवन की इकाई है", "जीवन"),
     ],
 )
 def test_accents_joined_letters_and_other_scripts_are_found(
@@ -187,20 +261,31 @@ def test_finding_pages_leaves_the_library_as_it_was_and_sees_what_changes(librar
     assert [each.document_id for each in finder.find(library, "osmosis")] == [second]
 
 
-def test_pages_that_hold_the_words_do_not_wait_for_the_search_model(library: Library):
+def test_the_search_model_is_loaded_only_when_no_page_holds_the_words(library: Library):
     add(library, "Biology", "a.pdf", ["Osmosis moves water."])
-    loaded = threading.Event()
+    loads: list[str] = []
 
-    def slowly() -> meaning.Embeds:
-        assert loaded.wait(30)
+    def load() -> meaning.Embeds:
+        loads.append("loaded")
         return Turned({})
 
-    finder = PageFinder(slowly)
-    try:
-        assert len(finder.find(library, "osmosis")) == 1
-    finally:
-        loaded.set()
+    finder = PageFinder(load)
+    for query in ("", "o", "osmosis", "osmosis wat"):
+        finder.find(library, query)
+    assert loads == []
     assert finder.find(library, "asdf") == []
+    assert loads == ["loaded"]
+
+
+def test_a_search_model_that_did_not_load_is_tried_again(library: Library):
+    embedder = Turned({"": 1.0})
+    add(library, "Biology", "a.pdf", ["Osmosis moves water."])
+    meaning.prepare(library, library.list_classes()[0].id, embedder)
+    loads = iter([missing, lambda: embedder])
+    finder = PageFinder(lambda: next(loads)())
+
+    assert finder.find(library, "sugar") == []
+    assert len(finder.find(library, "sugar")) == 1
 
 
 def test_needs_the_model_a_phrase_in_other_words_finds_its_page_and_noise_finds_none(

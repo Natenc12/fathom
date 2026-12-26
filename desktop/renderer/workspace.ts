@@ -187,7 +187,7 @@ export type Request =
 	| { call: "listConversations"; className: string; ticket: number }
 	| { call: "askedQuestions" }
 	| { call: "pauseInTyping"; query: string }
-	| { call: "findPages"; query: string; className?: string }
+	| { call: "findPages"; query: string; className?: string; without: string[]; look: number }
 	| { call: "showConversation"; className: string; conversation: number; ticket: number }
 	| ReviewRequest;
 
@@ -290,7 +290,7 @@ export type Message =
 	| { kind: "listed"; className: string; ticket: number; view: ConversationsView }
 	| { kind: "questionsRead"; view: QuestionsView }
 	| { kind: "typingPaused"; query: string }
-	| { kind: "pagesFound"; query: string; view: PagesView }
+	| { kind: "pagesFound"; query: string; look: number; view: PagesView }
 	| { kind: "openReady"; id: number }
 	| { kind: "question"; className: string; conversation: number; reply: number }
 	| { kind: "shown"; className: string; ticket: number; view: ConversationView }
@@ -465,6 +465,7 @@ export interface Palette {
 	sought?: string | undefined;
 	pages?: { query: string; found: FoundPage[] };
 	nothing?: boolean;
+	look?: number;
 }
 
 export interface Copied {
@@ -2583,17 +2584,42 @@ function returnOpens(now: Workspace): string | undefined {
 }
 
 function findingPages(now: Workspace, query: string): Request[] {
-	return classesWithFiles(now).length === 0 ? [] : [{ call: "findPages", query, ...(now.chosen === undefined ? {} : { className: now.chosen }) }];
+	const without = everyFile(now).filter((id) => !shownFiles(now).includes(id));
+	return classesWithFiles(now).length === 0 ? [] : [{ call: "findPages", query, ...(now.chosen === undefined ? {} : { className: now.chosen }), without, look: now.palette?.look ?? 0 }];
+}
+
+function everyFile(now: Workspace): string[] {
+	return now.classes?.shown === "classes" ? now.classes.classes.flatMap(({ files }) => files.map(({ id }) => id)) : [];
+}
+
+function shownFiles(now: Workspace): string[] {
+	return classNamed(now).flatMap((name) => filesOf(now, name).map(({ id }) => id));
+}
+
+function lookingAgain(before: Workspace, step: Step): Step {
+	const { workspace } = step;
+	const { palette } = workspace;
+	const sameFiles = (before.classes === workspace.classes && before.pending === workspace.pending) || shownFiles(before).sort().join() === shownFiles(workspace).sort().join();
+	if (palette === undefined || palette.query !== before.palette?.query || sameFiles) {
+		return step;
+	}
+	const sought = soughtIn(workspace, palette.query);
+	const again = { ...workspace, palette: { ...palette, sought, look: (palette.look ?? 0) + 1, picked: returnOpens(before) ?? palette.picked } };
+	return joined(step, { workspace: again, requests: sought === undefined ? [] : findingPages(again, sought) });
+}
+
+function soughtIn(now: Workspace, query: string): string | undefined {
+	return query.trim().length >= fewestLettersToFind && classesWithFiles(now).length > 0 ? query : undefined;
 }
 
 function typedInSearch(now: Workspace, query: string): Step {
 	if (now.palette === undefined) {
 		return { workspace: now };
 	}
-	const seeks = query.trim().length >= fewestLettersToFind && classesWithFiles(now).length > 0;
+	const sought = soughtIn(now, query);
 	return {
-		workspace: { ...now, palette: { ...withLate(now.palette), query, picked: undefined, sought: seeks ? query : undefined, nothing: foundNothing(now) } },
-		requests: seeks ? [{ call: "pauseInTyping", query }] : [],
+		workspace: { ...now, palette: { ...withLate(now.palette), query, picked: undefined, sought, nothing: foundNothing(now) } },
+		requests: sought === undefined ? [] : [{ call: "pauseInTyping", query }],
 	};
 }
 
@@ -4542,15 +4568,12 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: now, requests: now.palette?.sought === message.query && lookingInFiles(now) ? findingPages(now, message.query) : [] };
 		case "pagesFound": {
 			const { palette } = now;
-			const { query, view } = message;
-			if (palette?.sought !== query) {
+			const { query, look, view } = message;
+			if (palette?.sought !== query || look !== (palette.look ?? 0)) {
 				return { workspace: now };
 			}
-			const row = returnOpens(now);
-			const known = { ...palette, pages: { query, found: view.shown === "pages" ? view.pages : [] } };
-			const found = { ...now, trouble: view.shown === "stopped" ? view.message : now.trouble, palette: known };
-			const stays = paletteResults(found).some((each) => rowKey(each) === row);
-			return { workspace: stays ? { ...found, palette: { ...known, picked: row } } : found };
+			const pages = { query, found: view.shown === "pages" ? view.pages : [] };
+			return { workspace: { ...now, trouble: view.shown === "stopped" ? view.message : now.trouble, palette: { ...palette, pages, picked: returnOpens(now) ?? palette.picked } } };
 		}
 		case "openReady": {
 			const ready = now.ready.find((each) => each.id === message.id);
@@ -5265,6 +5288,11 @@ function noticeWords(was: Toast | undefined, is: Toast, ends: boolean, old: stri
 }
 
 const readyWords = "Claude is ready.";
+const inYourFiles = "in your files";
+
+function pagesListed(now: Workspace): number {
+	return paletteResults(now).filter(({ page }) => page !== undefined).length;
+}
 
 function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome | undefined {
 	const { asking, chosen } = before;
@@ -5318,6 +5346,11 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): Outcome
 			const label = targetLabel(now, target);
 			return { className: now.chosen, words: `${label.charAt(0).toUpperCase()}${label.slice(1)} is back.` };
 		}
+		case "pagesFound": {
+			const count = pagesListed(now);
+			const newWords = now.palette?.pages !== before.palette?.pages && message.query !== before.palette?.pages?.query;
+			return count > 0 && (newWords || count !== pagesListed(before)) ? { className: now.chosen, words: `${plural(count, "page")} ${inYourFiles}` } : undefined;
+		}
 		case "copied":
 			return message.ok && message.reply === -1 && now.copied !== before.copied ? { className: now.chosen, words: "Copied" } : undefined;
 		case "reveal": {
@@ -5358,7 +5391,8 @@ function movedOn(before: Workspace, message: Message, now: Workspace): boolean {
 	const reviewGoesOn = message.kind === "review" && ["begin", "answer", "next", "end"].includes(message.message.kind);
 	const notReadyNow = message.kind === "status" && now.claude?.state !== "ready" && now.announcement.startsWith(readyWords);
 	const checkEnded = (message.kind === "checked" || (message.kind === "review" && message.message.kind === "graded")) && unmarked(now.announcement).startsWith(checkingWords);
-	return now.chosen !== before.chosen || now.tab !== before.tab || notReadyNow || checkEnded || otherChat || asks || reviewGoesOn || message.kind === "removeFailed" || message.kind === "imported";
+	const pagesGone = now.palette?.query !== before.palette?.query && now.announcement.split(" ").slice(2).join(" ").startsWith(inYourFiles);
+	return now.chosen !== before.chosen || now.tab !== before.tab || notReadyNow || pagesGone || checkEnded || otherChat || asks || reviewGoesOn || message.kind === "removeFailed" || message.kind === "imported";
 }
 
 function keptAtStart(before: Workspace, now: Workspace): { className: string; words: string } | undefined {
@@ -5404,7 +5438,7 @@ export function update(now: Workspace, message: Message): Step {
 	const review = answered.chosen === undefined ? answered.review : takenUpIn(answered.review, answered.chosen);
 	const settled = { ...applied, workspace: answersKept(now, message, withoutTakenBack(now, message, review === answered.review ? answered : { ...answered, review })) };
 	const signed = signedOutIn(message) ? { ...settled, workspace: withClaudeSignedOut(settled.workspace, message) } : settled;
-	const moved = notingWaiting(now, nextImport(newClassesSent(now, signed, message)));
+	const moved = lookingAgain(now, notingWaiting(now, nextImport(newClassesSent(now, signed, message))));
 	const step = { ...moved, workspace: goBackNamed(message, announced(now, message, moved.workspace)) };
 	const left =
 		hearing(step.workspace) &&

@@ -167,7 +167,7 @@ const bridge: TutorBridge = {
 	listConversations: (className) =>
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
 	askedQuestions: () => ipcRenderer.invoke(askedQuestions) as Promise<QuestionsView>,
-	findPages: (query, className) => ipcRenderer.invoke(findPages, query, className ?? null) as Promise<PagesView>,
+	findPages: (query, className, without) => ipcRenderer.invoke(findPages, query, className ?? null, without) as Promise<PagesView>,
 	ask: (className, question, conversation, mode, files) =>
 		ipcRenderer.invoke(ask, className, question, conversation, ...(files === undefined ? (mode === undefined ? [] : [mode]) : [mode ?? null, files])) as Promise<AskView>,
 	stopAsk: () => ipcRenderer.invoke(stopAsk) as Promise<void>,

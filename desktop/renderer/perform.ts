@@ -236,8 +236,8 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "findPages":
-			void orUnfinished(tutor.findPages(request.query, request.className)).then((view) => {
-				reply({ kind: "pagesFound", query: request.query, view });
+			void orUnfinished(tutor.findPages(request.query, request.className, request.without)).then((view) => {
+				reply({ kind: "pagesFound", query: request.query, look: request.look, view });
 			});
 			return;
 		case "showConversation":

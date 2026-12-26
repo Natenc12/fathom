@@ -1188,8 +1188,9 @@ class Helper:
     def _find_pages(self, request: _Request, notices: io.StringIO) -> _Reply:
         query = request.text("query")
         here = request.text("class") if "class" in request.fields else None
+        without = request.optional_texts("without") or []
         with self._existing(notices) as library:
-            found = self._pages.find(library, query, here)
+            found = self._pages.find(library, query, here, without)
         return _Reply(
             result={
                 "pages": [

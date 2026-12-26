@@ -2205,7 +2205,7 @@ function paletteIcon(message: Message): IconName {
 
 function rowName({ label, hint, chat, page }: Found): Record<string, string> {
 	if (page !== undefined) {
-		return { "aria-label": [apart(label), apart(page.file), page.place, ...(page.elsewhere ? [apart(hint)] : [])].join(", ") };
+		return { "aria-label": [apart(label), apart(page.file), page.place, ...(page.elsewhere ? [apart(hint)] : []), ...(page.title.length > 0 && page.snippet.length > 0 ? [apart(page.snippet.join(""))] : [])].join(", ") };
 	}
 	return chat === undefined ? {} : { "aria-label": `${apart(label)}, asked in the chat \u201c${apart(chat)}\u201d, ${apart(hint)}` };
 }

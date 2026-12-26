@@ -66,19 +66,25 @@ of pages to open, never an answer, and it is a way of its own through the same w
 - **Search lists a page only when it holds the words or is really close in meaning.** A page has to hold
   every word, small words aside; the last one may be unfinished, so "kreb" finds Krebs. Words match as
   in keyword search: by their stem, in one Unicode form, without accents ("resume" finds "Résumé" and
-  the other way round) and in any script. A word in another language finds only pages that hold it. Six pages
+  the other way round). In writing without spaces between words, as in Chinese, Japanese, Thai, Lao, Khmer and
+  Burmese, a word is found inside the run of letters it stands in, unless a line of the page breaks it in two.
+  In every other script a word has to start as the typed one does, so an Arabic word is not found behind its
+  article. A word in another language finds only pages that hold it. Six pages
   at most come back, one row for each page, where a slide's speaker notes count as the slide: finished words before longer words that start
   the same, then pages with the words in their title, then the open class, then the shortest title,
-  then how often the words are there. Room that is left goes to pages at least 0.36 alike in meaning, and
-  no more than 0.1 below the closest one. On the practice courses and a biology course, 73 words
+  then how often the words are there. One file has three of the six places at most while other files have
+  pages too. Only the first 300 characters and 12 words typed count, so a long paste does not hold the
+  library. When no page holds the words, pages at least 0.36 alike in meaning come instead, and
+  no more than 0.1 below the closest one. The model reads English, so words with a letter that is not
+  Latin are never looked for by meaning: whatever they say, it finds the same unrelated pages. On the practice courses and a biology course, 73 words
   and phrases that had nothing to do with them stayed below 0.36, and 13 of 20 questions in other words than their page's still
   found it, with one wrong page for every two questions.
 - **Finding pages writes nothing and keeps the words of the pages in memory.** Each file's words are read
   once and dropped when the file is gone; files added since are read at the next search. A plain look
   through them is quicker than building an index for each letter typed. Opening Search asks with no words, which
-  reads the files and starts loading the model, so the first letters do not wait. Pages that hold the
-  words never wait for the model; when none does, the first search waits until it is loaded. Without the
-  model the words alone are used, and nothing says so. Passages that are not prepared yet are left
+  reads the files, so the first letters do not wait. The model takes about 250 MB, so it is loaded only when
+  a search finds no page by its words, and that search waits for it. Without the
+  model the words alone are used, and nothing says so; the next such search tries to load it again. Passages that are not prepared yet are left
   out, not prepared.
 - **What a found page shows is the page's own words.** Its title, when its first line is one, and one
   line of about 90 characters around the match, cut between words. For a page found by meaning, the line is where the closest passage starts.

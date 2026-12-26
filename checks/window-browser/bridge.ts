@@ -392,14 +392,14 @@ const tutor = {
 		);
 		return later(5, { shown: "questions", questions });
 	},
-	findPages: (query: string, className?: string) => {
-		log("findPages", query, className ?? null);
+	findPages: (query: string, className: string | undefined, without: string[]) => {
+		log("findPages", query, className ?? null, without);
 		const word = query.trim().toLowerCase();
 		const pages = [...classes.filter((each) => each.name === className), ...classes.filter((each) => each.name !== className)].flatMap((each) =>
 			each.files.flatMap((file) => {
 				const line = sentence(1);
 				const at = word === "" ? -1 : line.toLowerCase().indexOf(word);
-				return at < 0 ? [] : [{ fileId: file.id, page: 2, title: [`${file.filename.replace(/\.\w+$/, "")} notes`], snippet: [line.slice(0, at), line.slice(at, at + word.length), line.slice(at + word.length)] }];
+				return at < 0 || without.includes(file.id) ? [] : [{ fileId: file.id, page: 2, title: [`${file.filename.replace(/\.\w+$/, "")} notes`], snippet: [line.slice(0, at), line.slice(at, at + word.length), line.slice(at + word.length)] }];
 			}),
 		);
 		return later(5, { shown: "pages", pages: pages.slice(0, 6) });

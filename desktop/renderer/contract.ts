@@ -452,7 +452,7 @@ export interface TutorBridge {
 	moveConversation: (className: string, conversation: number, to: string, want?: number) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	askedQuestions: () => Promise<QuestionsView>;
-	findPages: (query: string, className?: string) => Promise<PagesView>;
+	findPages: (query: string, className: string | undefined, without: string[]) => Promise<PagesView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	stopAsk: () => Promise<void>;
 	keepQuestion: (question: KeptQuestion | null) => Promise<void>;

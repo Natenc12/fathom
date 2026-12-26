@@ -5647,7 +5647,7 @@ test("in Search the pages of the files come in below the rows that are there, an
 		const rows = "[...document.querySelectorAll('#palette-results > li')]";
 		const pageRow = `${rows}.find((row) => row.querySelector(".found-place"))`;
 		const drawn = `JSON.stringify(${rows}.filter((row) => row.getAttribute("role") === "option" && !row.querySelector(".found-place")).map((row) => [row.id, row.textContent, Math.round(row.getBoundingClientRect().top)]))`;
-		await page.evaluate("void (tutor.findPages = ((find) => async (query, className) => { const view = await find(query, className); if (query !== '') await new Promise((go) => { window.__found = go; }); return view; })(tutor.findPages))");
+		await page.evaluate("void (tutor.findPages = ((find) => async (query, ...rest) => { const view = await find(query, ...rest); if (query !== '') await new Promise((go) => { window.__found = go; }); return view; })(tutor.findPages))");
 		await openSearch(page);
 		await page.type("discharge");
 		await page.waitFor("window.__found !== undefined");

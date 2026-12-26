@@ -728,8 +728,8 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 	assert.equal(await imported, "answered");
 	await bridge["listConversations"]?.("Hydrology");
 	await bridge["askedQuestions"]?.();
-	await bridge["findPages"]?.("krebs", "Hydrology");
-	await bridge["findPages"]?.("krebs");
+	await bridge["findPages"]?.("krebs", "Hydrology", ["f2"]);
+	await bridge["findPages"]?.("krebs", undefined, []);
 	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
 	await bridge["ask"]?.("Hydrology", "sediment loss", 1, "example");
 	await bridge["ask"]?.("Hydrology", "base flow", null, undefined, ["d1"]);
@@ -789,8 +789,8 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 		["tutor:import-files", "Hydrology", ["/a.pdf"], 7],
 		["tutor:list-conversations", "Hydrology"],
 		["tutor:asked-questions"],
-		["tutor:find-pages", "krebs", "Hydrology"],
-		["tutor:find-pages", "krebs", null],
+		["tutor:find-pages", "krebs", "Hydrology", ["f2"]],
+		["tutor:find-pages", "krebs", null, []],
 		["tutor:ask", "Hydrology", "What is base flow?", null],
 		["tutor:ask", "Hydrology", "sediment loss", 1, "example"],
 		["tutor:ask", "Hydrology", "base flow", null, null, ["d1"]],
@@ -1037,10 +1037,10 @@ test("the pages that hold the typed words come back with their file, their title
 	const calls = new LibraryCalls(helper);
 	const page = { file: "d1", page_or_slide: 4, title: ["", "Krebs", " cycle"], snippet: ["The ", "Krebs", " cycle takes place\u2026"] };
 
-	const finding = [calls.findPages("krebs", "Hydrology"), calls.findPages("krebs")];
+	const finding = [calls.findPages("krebs", "Hydrology", ["f2"]), calls.findPages("krebs ".repeat(12_000), undefined, [])];
 	helper.answer(0, true, { pages: [page] });
 	helper.answer(1, true, { pages: [] });
-	assert.deepEqual(helper.sent.map((each) => each.fields), [{ op: "find-pages", query: "krebs", class: "Hydrology" }, { op: "find-pages", query: "krebs" }]);
+	assert.deepEqual(helper.sent.map((each) => each.fields), [{ op: "find-pages", query: "krebs", class: "Hydrology", without: ["f2"] }, { op: "find-pages", query: "krebs ".repeat(50), without: [] }]);
 	assert.deepEqual(await Promise.all(finding), [
 		{ shown: "pages", pages: [{ fileId: "d1", page: 4, title: page.title, snippet: page.snippet }] },
 		{ shown: "pages", pages: [] },
@@ -1048,7 +1048,7 @@ test("the pages that hold the typed words come back with their file, their title
 
 	const wrong = [{ pages: [{ ...page, file: 7 }] }, { pages: [{ ...page, page_or_slide: "4" }] }, { pages: [{ ...page, title: "Krebs cycle" }] }, { pages: [{ ...page, snippet: [null] }] }, {}];
 	for (const [at, result] of wrong.entries()) {
-		const view = calls.findPages("krebs");
+		const view = calls.findPages("krebs", undefined, []);
 		helper.answer(at + 2, true, result);
 		assert.equal((await view).shown, "problem", JSON.stringify(result));
 	}
@@ -1747,7 +1747,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.importFiles]: ["Hydrology", ["/a.pdf"], 7],
 		[channels.listConversations]: ["Hydrology"],
 		[channels.askedQuestions]: [],
-		[channels.findPages]: ["krebs", null],
+		[channels.findPages]: ["krebs", null, ["f2"]],
 		[channels.ask]: ["Hydrology", "sediment loss", 1, "example"],
 		[channels.keepQuestion]: [waiting],
 		[channels.keptQuestion]: [],
@@ -1796,7 +1796,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.addClass]: [7],
 		[channels.importFiles]: ["Hydrology", "/a.pdf", 7],
 		[channels.listConversations]: [null],
-		[channels.findPages]: ["krebs", 7],
+		[channels.findPages]: ["krebs", null, [7]],
 		[channels.ask]: ["Hydrology", "sediment loss", 1, "quiz"],
 		[channels.keepQuestion]: [{ ...waiting, files: [7] }],
 		[channels.keepDrafts]: [{ Hydrology: 7 }],
@@ -1888,7 +1888,7 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "move-conversation", class: "Hydrology", number: 1, to: "Geology" },
 			{ op: "conversations", class: "Hydrology" },
 			{ op: "questions" },
-			{ op: "find-pages", query: "krebs" },
+			{ op: "find-pages", query: "krebs", without: ["f2"] },
 			{ op: "ask", class: "Hydrology", question: "sediment loss", conversation: 1, mode: "example" },
 			{ op: "stop-ask", target: 114 },
 			{ op: "check-answer", class: "Hydrology", conversation: 1, reply: 2, answer: "0.2 million" },
