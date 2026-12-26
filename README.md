@@ -19,7 +19,7 @@ npm ci
 npm run build-app      # writes dist/Fathom.app
 ```
 
-Building needs a Mac, Node 26 with npm, [uv](https://docs.astral.sh/uv/), and the Xcode Command Line Tools, which compile the speech helper. The first build needs a network connection: it fetches Electron, a Python 3.14 of its own, the locked Python packages and the free local search model. Later builds reuse the caches. The app is built for the Mac that builds it, and it is not signed or notarized.
+Building needs a Mac, Node 26 with npm, [uv](https://docs.astral.sh/uv/), and the Xcode Command Line Tools, which compile the speech helper. The first build needs a network connection: it fetches Electron, a Python 3.14 of its own, the locked Python packages and the free local search model. Later builds reuse the caches. The app is built for the Mac that builds it: it is signed for that Mac only, and not notarized. After a rebuild that changes the app, macOS may ask again whether Fathom may use the microphone and speech recognition. If voice stays silent though both are allowed, turn Fathom off and on again in System Settings, under Privacy & Security.
 
 In the app you can:
 
