@@ -4464,6 +4464,10 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): { class
 			const words = importing.result.shown === "done" ? importWords(importing) : failureWords(before, now, importing.result, "Adding files did not finish.");
 			return words === undefined ? undefined : { className: importing.className, words };
 		}
+		case "kept": {
+			const card = chosen === undefined || now.chosen !== chosen || now.tab !== "ask" ? undefined : failedHere(now, chosen).find((each) => !before.failedAsks.includes(each) && each.leftByQuit !== undefined);
+			return card === undefined ? undefined : { className: chosen, words: card.message };
+		}
 		case "status":
 			return (before.claude?.state === "unknown" || before.claude?.state === "signed-out") && now.claude?.state === "ready" && noticesOf(now).every((each) => noticesOf(before).includes(each)) ? { className: now.chosen, words: readyWords } : undefined;
 		case "review": {

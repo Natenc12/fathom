@@ -10032,11 +10032,16 @@ test("the notice that sends a student back names the class the question is in no
 	assert.equal(first(open), "Deleted Medieval Trade");
 });
 
-test("a question brought back into the chat on screen is not said to be somewhere to go back to", () => {
+test("a question brought back into the chat on screen is not said to be somewhere to go back to, and a screen reader hears its card's words", () => {
 	const kept = { ...leftByQuit, conversation: 1 };
 	const here = broughtBack(kept, inConversation1()).workspace;
 	assert.equal(here.failedAsks.length, 1);
 	assert.equal(here.toast, undefined);
+	assert.equal(spoken(here), "Fathom closed before this was answered. Press Ask again to send it.");
+	const beside = broughtBack({ ...kept, stopped: true }, run(inConversation1(), { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }).workspace).workspace;
+	assert.equal(spoken(beside), "You stopped this question. Press Ask again to send it.");
+	assert.equal(noticesOf(beside)[0]?.text, "Deleted Medieval Trade");
+	assert.equal(spoken(broughtBack(kept, run(inConversation1(), { kind: "pick", className: given.cellBiology }).workspace).workspace), "Fathom closed before your question in Hydrology was answered. Go back to it to try again.");
 	assert.match(broughtBack(kept, run(inConversation1(), { kind: "tab", tab: "files" }).workspace).workspace.toast?.text ?? "", /Go back to it/);
 });
 
