@@ -5,6 +5,7 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { everyTestFile, partCalled, sharesSideBySide, windowChecks } from "./parts.ts";
+import { killOutright, processesUnder, whereNodeIsStuck } from "./stuck-run.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -105,7 +106,9 @@ const more = files.length - asked.length;
 
 const atOnce = more === 0 ? [] : [`--test-concurrency=${String(availableParallelism() - 1 + more)}`];
 
-const tests = spawn(process.execPath, ["--test", ...atOnce, ...files], {
+const reporters = asked.some((each) => each.startsWith("--test-reporter")) ? [] : ["spec", pathToFileURL(path.join(import.meta.dirname, "unfinished-tests.ts")).href].flatMap((each) => [`--test-reporter=${each}`, "--test-reporter-destination=stdout"]);
+
+const tests = spawn(process.execPath, ["--test", ...reporters, ...atOnce, ...files], {
 	cwd: askedFrom,
 	stdio: "inherit",
 	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder, FATHOM_WINDOW_SHARE: part?.share ?? "1/1" },
@@ -117,13 +120,51 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
 	});
 }
 
+const limitSeconds = Number(process.env["FATHOM_TEST_LIMIT_SECONDS"] ?? 0);
+
+const endingMs = 10_000;
+
+let closed = false;
+
+let ranOut = false;
+
+async function endAStuckRun(): Promise<void> {
+	ranOut = true;
+	console.error(`\nThe tests had not ended after ${String(limitSeconds)} seconds, so they are ended here. Still running:`);
+	const running = tests.pid === undefined ? [] : await processesUnder(tests.pid);
+	console.error(running.map(({ line }) => line).join("\n"));
+	console.error(await whereNodeIsStuck(running));
+	tests.kill("SIGTERM");
+	const giveUpAt = Date.now() + endingMs;
+	while (!closed && Date.now() < giveUpAt) {
+		await sleep(50);
+	}
+	for (const { pid } of running) {
+		killOutright(pid);
+	}
+	await sleep(500);
+	try {
+		removeFolder(runFolder);
+	} finally {
+		process.exit(1);
+	}
+}
+
+const limit = limitSeconds > 0 ? setTimeout(() => void endAStuckRun(), limitSeconds * 1000) : undefined;
+
 tests.on("error", (error) => {
+	clearTimeout(limit);
 	removeFolder(runFolder);
 	console.error(error);
 	process.exitCode = 1;
 });
 
 tests.on("close", (code, signal) => {
+	closed = true;
+	if (ranOut) {
+		return;
+	}
+	clearTimeout(limit);
 	removeFolder(runFolder);
 	process.exitCode = code ?? 128 + (signal === null ? 0 : constants.signals[signal]);
 });

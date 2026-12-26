@@ -207,6 +207,46 @@ test("a run stopped with SIGINT or SIGTERM stops its tests and leaves nothing in
 	}
 });
 
+const holdsOnToItsProcess = (says: string): string => `test("ends", () => {});
+test(${JSON.stringify(says)}, async () => {
+	process.on("SIGTERM", () => {});
+	writeFileSync(process.env.READY_FILE, String(process.pid));
+	await new Promise((resolve) => setTimeout(resolve, ${String(waitingTestLastsMs)}));
+});`;
+
+test("a run that does not end within its limit fails, says which test and which processes were left, and ends them", async (t) => {
+	const where = machine(t);
+	const waits = "waits for something that never comes";
+	const ends = fixture(where, "ends", 'test("passes", () => {});');
+	const run = spawnSync(process.execPath, [runTests, ends, fixture(where, "stuck", holdsOnToItsProcess(waits))], {
+		cwd: repositoryRoot,
+		env: { ...environment(where), FATHOM_TEST_LIMIT_SECONDS: "5" },
+		encoding: "utf8",
+		timeout: waitingTestLastsMs / 2,
+	});
+	const stuck = Number(readFileSync(where.ready, "utf8"));
+	t.after(() => {
+		killIfRunning(stuck);
+	});
+
+	assert.equal(run.status, 1, run.stderr);
+	assert.match(run.stderr, new RegExp(`had not ended after 5 seconds[^]*\\n${String(stuck)} .*stuck\\.test\\.mjs`));
+	const [, unfinished = ""] = run.stdout.split("Started and not finished:");
+	assert.match(unfinished, new RegExp(`stuck\\.test\\.mjs: ${waits}`));
+	assert.doesNotMatch(unfinished, /ends\.test\.mjs|: ends$/m);
+	assert.ok(await happensWithin(stoppedTestMustEndWithinMs, () => !isAlive(stuck)), "the stuck test process was left running");
+	assert.deepEqual(leftBehind(where), []);
+});
+
+test("a run that ends within its limit is judged by its tests", (t) => {
+	const where = machine(t);
+	const limited = (body: string): number | null =>
+		spawnSync(process.execPath, [runTests, fixture(where, "limited", body)], { cwd: repositoryRoot, env: { ...environment(where), FATHOM_TEST_LIMIT_SECONDS: "60" }, stdio: "ignore", timeout: 30_000 }).status;
+
+	assert.equal(limited('test("passes", () => {});'), 0);
+	assert.equal(limited('test("fails", () => { throw new Error("no"); });'), 1);
+});
+
 test("a run killed outright leaves its folder, and the next run deletes it", async (t) => {
 	const where = machine(t);
 
