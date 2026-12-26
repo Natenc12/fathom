@@ -378,7 +378,7 @@ function header(now: Workspace): Node {
 					...tabs.map(({ tab, label, shortcut, glyph }) => {
 						const due = tab === "review" ? dueIn(now.review, chosen) : 0;
 						const says = (between: string): string => (due === 0 ? label : `${label}${between}${String(due)} due`);
-						return press(label, { kind: "tab", tab }, { class: "tab", role: "tab", "data-one-click": "true", "aria-selected": String(tab === now.tab), "aria-label": says(", "), "data-tip": `${says(" \u00b7 ")}  ${shortcut}` }, actGlyph(glyph, 16));
+						return press(label, { kind: "tab", tab }, { class: "tab", role: "tab", "data-one-click": "true", "aria-selected": String(tab === now.tab), tabindex: tab === now.tab ? "0" : "-1", "aria-label": says(", "), "data-tip": `${says(" \u00b7 ")}  ${shortcut}` }, actGlyph(glyph, 16));
 					}),
 				);
 	const actions = h(
@@ -956,7 +956,7 @@ function freeResponse(now: Workspace, className: string, guided: Guided): Node {
 
 function howSwitch(guided: Guided): Node {
 	const option = (how: GuideHow, name: string, glyph: IconName): Node =>
-		press(name, { kind: "guideHow", how }, { class: `how-pick${guided.how === how ? " on" : ""}`, role: "radio", "aria-checked": String(guided.how === how), "aria-label": name, "data-tip": name }, icon(glyph, 15));
+		press(name, { kind: "guideHow", how }, { class: `how-pick${guided.how === how ? " on" : ""}`, role: "radio", "aria-checked": String(guided.how === how), tabindex: guided.how === how ? "0" : "-1", "aria-label": name, "data-tip": name }, icon(glyph, 15));
 	return h("div", { class: "how", role: "radiogroup", "aria-label": "How to answer" }, option("choose", "Multiple choice", "list"), option("write", "Free response", "pencil"));
 }
 
