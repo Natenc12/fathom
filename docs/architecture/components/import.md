@@ -114,8 +114,10 @@ pictures of pages and slides for the window.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
 - `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
-- `src/gct/ingest/apart.py`: the processes that read and draw, their limits, and how the helper talks to it.
+- `src/gct/ingest/apart.py`: the processes that read and draw, their limits, and how the helper talks
+  to them.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
-  `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`, `tests/gct/library/test_library_slides.py`.
+  `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
+  `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.

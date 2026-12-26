@@ -15,13 +15,24 @@ from gct.library import Library, importer
 from gct.library.importer import Imported, RefusalReason, Refused
 
 NEVER_ENDS = "while True: pass"
-TAKES_ALL_MEMORY = "kept = [bytes(20_000_000)]\n        while True: kept.append(kept[0] + b'.')"
+TAKES_MUCH_MEMORY = "kept = [bytearray(b'.') * 20_000_000 for _ in range(50)]; time.sleep(20)"
+WAITS_FOR_EVER = "time.sleep(20)"
 CRASHES = "os.abort()"
 
 SLIDES = 4
 
 
-def reader(*, at: int = 0, how: str = "pass", seconds: float = 1, idle: float = 20) -> Reader:
+def reader(
+    *,
+    at: int = 0,
+    how: str = "pass",
+    each: str = "pass",
+    count: str = "pass",
+    seconds: float = 1,
+    stuck: float = 60,
+    kept: int = 500_000_000,
+    idle: float = 20,
+) -> Reader:
     """The real reading process, with low limits and a slide that goes wrong while it is read."""
     return Reader(
         [
@@ -29,14 +40,23 @@ def reader(*, at: int = 0, how: str = "pass", seconds: float = 1, idle: float = 
             "-I",
             "-c",
             f"""
-import os
-from gct.ingest import apart, parse
+import os, time
+from gct.ingest import apart, parse, pictures
 
-real_file = parse.parse_file
+real_file, real_count = parse.parse_file, pictures.count_with_pictures
+
+def count_with_pictures(*asked):
+    {count}
+    return real_count(*asked)
+
+def work(seconds):
+    ends = time.process_time() + seconds
+    while time.process_time() < ends: pass
 
 def parse_file(path, *, read):
     def each(number, total):
         read(number, total)
+        {each}
         if number + 1 == {at}:
             go_wrong()
     if {at} == 1:
@@ -48,7 +68,10 @@ def go_wrong():
         {how}
 
 parse.parse_file = parse_file
+pictures.count_with_pictures = count_with_pictures
 apart.READ_PAGE_SECONDS = {seconds}
+apart.READ_STUCK_SECONDS = {stuck}
+apart.MOST_KEPT_MEMORY = {kept}
 apart.MOST_MEMORY = 500_000_000
 apart.IDLE_SECONDS = {idle}
 apart.main()
@@ -73,17 +96,27 @@ def deck(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize("at", [1, 3])
-@pytest.mark.parametrize("how", [NEVER_ENDS, TAKES_ALL_MEMORY, CRASHES])
+@pytest.mark.parametrize(
+    ("how", "limits"),
+    [
+        (NEVER_ENDS, {"seconds": 1}),
+        (WAITS_FOR_EVER, {"stuck": 1}),
+        (TAKES_MUCH_MEMORY, {"seconds": 60}),
+        (CRASHES, {}),
+    ],
+    ids=["never ends", "waits for ever", "takes much memory", "crashes"],
+)
 def test_a_file_that_stops_the_reading_is_refused_and_the_next_one_is_read(
     library: Library,
     class_id: str,
     deck: Path,
     monkeypatch: pytest.MonkeyPatch,
     how: str,
+    limits: dict[str, float],
     at: int,
 ):
     seen: list[int] = []
-    monkeypatch.setattr(importer, "_reader", reader(at=at, how=how))
+    monkeypatch.setattr(importer, "_reader", reader(at=at, how=how, **limits))
 
     refused = importer.import_file(
         library, class_id, deck, read=lambda number, total: seen.append(number)
@@ -123,6 +156,55 @@ def test_stop_ends_an_import_while_one_slide_is_being_read(
     assert time.monotonic() - stops_at < 10
     assert library.list_documents(class_id) == []
     assert used._process is None
+
+
+def test_a_long_file_is_read_when_each_slide_is_within_the_limit(
+    library: Library, class_id: str, deck: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(importer, "_reader", reader(each="work(0.7)", seconds=1.5))
+
+    assert isinstance(importer.import_file(library, class_id, deck), Imported)
+
+
+def test_stop_ends_an_import_while_pages_without_text_are_being_counted(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    made = Presentation()
+    made.slides.add_slide(made.slide_layouts[5]).shapes.title.text = "Wells"
+    for _ in range(3):
+        made.slides.add_slide(made.slide_layouts[6])
+    made.save(str(tmp_path / "photos.pptx"))
+    used = reader(count=NEVER_ENDS, seconds=15)
+    monkeypatch.setattr(importer, "_reader", used)
+    stops_at = time.monotonic() + 2
+
+    class Stopped(Exception):
+        pass
+
+    def stop() -> None:
+        if time.monotonic() > stops_at:
+            raise Stopped
+
+    with pytest.raises(Stopped):
+        importer.import_file(library, class_id, tmp_path / "photos.pptx", stop=stop)
+
+    assert 0 <= time.monotonic() - stops_at < 10
+    assert library.list_documents(class_id) == []
+
+
+def test_a_file_that_needed_much_memory_leaves_none_of_it_to_the_next(
+    library: Library, class_id: str, deck: Path, monkeypatch: pytest.MonkeyPatch
+):
+    used = reader(kept=1)
+    monkeypatch.setattr(importer, "_reader", used)
+    assert isinstance(importer.import_file(library, class_id, deck), Imported)
+    first = used._process
+    assert first is not None
+    assert first.wait(timeout=10) == 0
+
+    other = library.create_class("Rivers").id
+    assert isinstance(importer.import_file(library, other, deck), Imported)
+    used.stop()
 
 
 def test_a_reading_process_that_cannot_start_is_a_plain_refusal(

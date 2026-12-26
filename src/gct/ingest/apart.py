@@ -26,6 +26,7 @@ STUCK_SECONDS = 120.0
 READ_PAGE_SECONDS = 60.0
 READ_STUCK_SECONDS = 240.0
 MOST_MEMORY = 3 * 1024**3
+MOST_KEPT_MEMORY = 512 * 1024**2
 IDLE_SECONDS = 20.0
 STEP_SECONDS = 3.0
 LOOK_SECONDS = 0.2
@@ -209,7 +210,7 @@ class Reader(_Apart):
                             if "found" not in told:
                                 raise _theirs(told)
                             return units, told["found"]
-                except _Ended:
+                except _Ended, ValueError:
                     if heard or not reused:
                         break
                 except Interrupted as interrupted:
@@ -379,7 +380,7 @@ def main() -> None:
         if "read" in json.loads(text):
             _read_file(replies, json.loads(text), data)
             del data
-            if _memory() > MOST_MEMORY:
+            if _memory() > MOST_KEPT_MEMORY:
                 return
             continue
         asked: _Asked = json.loads(text)
