@@ -503,7 +503,15 @@ test("a library that is busy when Fathom opens: what was left from last time is 
 
 	const again = run(busy.workspace, clicked(button(view(busy.workspace), "Try again")));
 	assert.deepEqual(again.requests, [{ call: "listClasses", ticket: again.workspace.classTicket }]);
-	assert.match(texts(only(withClass(view(again.workspace), "home"))), /Opening your library…/);
+	assert.equal(texts(only(withClass(view(again.workspace), "home"))), texts(only(withClass(view(busy.workspace), "home"))), "the page keeps still while it tries");
+	assert.equal(button(view(again.workspace), "Try again").attrs["disabled"], "");
+	assert.equal(button(view(again.workspace), "New class").attrs["disabled"], "", "a class cannot be made in a library that is not open");
+	assert.equal(run(busy.workspace, { kind: "making", open: true }).workspace.making, false);
+	assert.deepEqual(run(busy.workspace, { kind: "making", open: true }).requests, again.requests);
+	assert.equal(run(opening, { kind: "making", open: true }).workspace.making, false);
+	const stillBusy = run(again.workspace, { kind: "classes", ticket: again.workspace.classTicket, view: { shown: "problem", message: "It is still busy." } }).workspace;
+	assert.deepEqual(withClass(view(stillBusy), "trouble").map(texts), ["It is still busy."]);
+	assert.equal(button(view(stillBusy), "Try again").attrs["disabled"], undefined);
 	assert.deepEqual(run(busy.workspace, { kind: "focused" }).requests, again.requests, "coming back to the window tries again too");
 	assert.deepEqual(run(again.workspace, { kind: "focused" }).requests, [], "it is already trying");
 

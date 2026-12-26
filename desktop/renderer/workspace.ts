@@ -390,6 +390,7 @@ export interface Workspace {
 	look: LookChoice;
 	shown: Look;
 	clock: Clock | undefined;
+	openingAgain: boolean;
 	begun: boolean;
 	launched: boolean;
 	menu: Menu | undefined;
@@ -455,6 +456,7 @@ export const opening: Workspace = {
 	look: "system",
 	shown: "light",
 	clock: undefined,
+	openingAgain: false,
 	begun: false,
 	launched: false,
 	menu: undefined,
@@ -1268,7 +1270,7 @@ function listFailed(now: Workspace, view: Trouble): Step {
 }
 
 function openedAgain(now: Workspace): Step {
-	return now.classes?.shown === "problem" ? classList({ ...now, classes: undefined }, "progress") : { workspace: now };
+	return now.classes?.shown === "problem" && !now.openingAgain ? classList({ ...now, openingAgain: true }, "progress") : { workspace: now };
 }
 
 function joined(first: Step, then: Step): Step {
@@ -2098,6 +2100,9 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "resized":
 			return { workspace: now, requests: [{ call: "setFrame", frame: now.frame }] };
 		case "making": {
+			if (message.open && now.classes?.shown !== "classes") {
+				return openedAgain({ ...now, palette: undefined });
+			}
 			const named = { ...now, making: message.open, palette: undefined, menu: undefined, refusedName: undefined };
 			return message.open ? withSidebarHidden(named, false) : { workspace: named };
 		}
@@ -2462,7 +2467,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (message.ticket !== undefined && message.ticket !== now.classTicket) {
 				return { workspace: now };
 			}
-			const listed = listedAfterImport(now, message.view);
+			const listed = listedAfterImport({ ...now, openingAgain: false }, message.view);
 			if (message.view.shown !== "classes") {
 				return listFailed({ ...listed, homeProgress: "stale" }, message.view);
 			}
