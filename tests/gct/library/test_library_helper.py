@@ -616,9 +616,7 @@ def test_the_status_operation_says_what_is_wrong_when_the_search_model_is_missin
 
     assert isinstance(problem, str)
     assert "search model is missing or damaged" in problem
-    assert "replace the app with a new copy" in problem
-    assert "“uv run python -m gct.search.model”" in problem
-    assert problem.endswith("Then open Fathom again.")
+    assert problem.endswith("Replace Fathom with a new copy, then open it again.")
 
 
 def test_the_status_reads_the_search_model_once_however_often_the_window_asks(
