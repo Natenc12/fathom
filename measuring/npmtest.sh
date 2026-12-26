@@ -1,0 +1,3 @@
+#!/bin/bash
+cd /home/user/wt/side2; export PATH=/opt/node26/bin:$PATH GCT_PROVIDERS=standin GCT_LIBRARY=/home/user/scratch/checks/lib.sqlite3 GCT_MODEL_DIR=/home/user/scratch/models GCT_REQUIRE_MODEL=1 FATHOM_REQUIRE_BROWSER=1 TMPDIR=/tmp
+for i in $(seq $1); do s=$SECONDS; (for k in $(seq 60); do vmstat 5 2 | tail -1 | awk "{print \$15}"; done > /tmp/idle.txt) & V=$!; npm test > /home/user/scratch/checks/side$i.txt 2>&1; X=$?; kill $V; echo "idle on average $(awk "{s+=\$1}END{print s/NR}" /tmp/idle.txt)%, load $(cut -d" " -f1 /proc/loadavg)"; echo "run $i exit $X $((SECONDS-s)) s $(grep -E '^ℹ (tests|pass|fail|skipped)' /home/user/scratch/checks/side$i.txt | tr '\n' ' ')"; grep "^✖" /home/user/scratch/checks/side$i.txt | sort -u | head -5; done

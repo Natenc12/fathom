@@ -1,0 +1,14 @@
+{"tree":"end","size":"large","open":758,"openClass":28,"openChat":284,"chatStall":0,"quit":226}
+{"tree":"end","size":"large","open":1302,"openClass":49,"openChat":289,"chatStall":0,"quit":267}
+{"tree":"end","size":"large","open":893,"openClass":82,"openChat":285,"chatStall":0,"quit":228}
+{"tree":"all","size":"large","open":1300,"openClass":43,"openChat":265,"chatStall":0,"quit":249}
+{"tree":"end","size":"large","open":836,"openClass":73,"openChat":262,"chatStall":0,"quit":631}
+{"tree":"end","size":"large","open":912,"openClass":83,"openChat":263,"chatStall":0,"quit":645}
+{"tree":"end","size":"large","open":882,"openClass":60,"openChat":252,"chatStall":0,"quit":534}
+{"tree":"end","size":"large","open":816,"openClass":75,"openChat":257,"chatStall":0,"quit":526}
+{"tree":"end","size":"large","open":1278,"openClass":48,"openChat":333,"chatStall":0,"quit":252}
+{"tree":"end","size":"large","open":1263,"openClass":47,"openChat":273,"chatStall":0,"failed":"chat: Error: page.evaluate: TypeError: Cannot set properties of undefined (setting 'scrollTop')\n    at eval (eval at evaluate (:311:30), <anonymous>:1:191)\n    at UtilityScript.evaluate (<anonymous>:313:16)\n    at UtilityScript.<anonymous> (<anonymous>:1:44)","quit":233}
+{"tree":"end","size":"large","open":1289,"openClass":54,"openChat":249,"chatStall":0,"quit":719}
+{"tree":"end","size":"large","open":822,"openClass":67,"openChat":252,"chatStall":0,"quit":559}
+{"tree":"end","size":"large","open":936,"openClass":65,"openChat":266,"chatStall":0,"quit":622}
+{"tree":"end","size":"large","open":789,"openClass":94,"openChat":260,"chatStall":0,"quit":411}

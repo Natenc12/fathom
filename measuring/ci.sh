@@ -1,0 +1,1 @@
+cd /home/user/fathom; for r in $(gh api "repos/natenc12/fathom/actions/workflows/ci.yml/runs?head_sha=$1&per_page=5" --jq '.workflow_runs[].id'); do echo "run $r"; gh api "repos/natenc12/fathom/actions/runs/$r/jobs?per_page=50" --jq '.jobs[]|["   ",.name,.status,.conclusion,(if .completed_at then ((.completed_at|fromdate)-(.started_at|fromdate)) else "-" end)]|@tsv'; done
