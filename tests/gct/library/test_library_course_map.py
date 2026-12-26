@@ -858,8 +858,9 @@ def test_a_moved_chat_still_opens_its_source_without_crediting_a_same_named_file
 
     with Library(hydrology) as library:
         geology = next(each for each in library.list_classes() if each.name == "Geology")
-        assert library.pages_cited_once(geology.id) == set()
-        assert library.cited_pages(geology.id) == []
+        assert library.cited_page_counts(library.document_covers())[geology.id] == 0
+        documents = library.list_documents(geology.id)
+        assert library.cited_document_pages(geology.id, documents) == set()
 
 
 def test_the_mac_opener_that_exits_with_a_failure_is_reported_so_the_reader_can_say_so(
