@@ -4630,6 +4630,9 @@ function reviewWords(before: Workspace, message: ReviewMessage, now: Workspace):
 		const { graded } = session;
 		return `${gradeLine(graded).replace(" \u00b7 ", ", ")}. Your notes say: \u201c${graded.quote}\u201d From ${graded.file}, ${where({ ...graded, number: 0 })}.`;
 	}
+	if (session.again === true) {
+		return session.message;
+	}
 	if (session.phase === "done") {
 		const bannerSaysWhy = session.message !== noMoreLine && (saysSignedOut(now) || session.message === now.trouble);
 		const { heading, summary } = reviewEnd(now, bannerSaysWhy ? { ...session, message: undefined } : session);
