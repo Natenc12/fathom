@@ -10,7 +10,7 @@ import { Listening, listenerCommand } from "./main-listen.ts";
 import { ClaudeSignIn } from "./main-sign-in.ts";
 import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
 import { menuTemplate, contextTemplate } from "./menu.ts";
-import { openOnceReady } from "./opening.ts";
+import { onlyCopy, openOnceReady } from "./opening.ts";
 import { channels } from "./preload-bridge.ts";
 import { keepFile } from "./saved-files.ts";
 import { limitLookups, openLimited } from "./window-limits.ts";
@@ -152,7 +152,7 @@ protocol.registerSchemesAsPrivileged([
 	{ scheme, privileges: { standard: true, secure: true } },
 ]);
 
-function start(setup: Setup): void {
+function start(setup: Setup): BrowserWindow {
 	protocol.handle(scheme, (request) => servePage(request));
 
 	nativeTheme.themeSource = readLook(app.getPath("userData")) ?? "system";
@@ -206,21 +206,17 @@ function start(setup: Setup): void {
 	app.on("window-all-closed", () => {
 		app.quit();
 	});
+	return window;
 }
 
 try {
 	const setup = chosenSetup();
 	app.setName(setup.name);
 	limitLookups(app);
-	void openOnceReady(
-		app.whenReady(),
-		() => {
-			start(setup);
-		},
-		(message) => {
-			refuse(setup.name, message);
-		},
-	);
+	const refused = (message: string): void => {
+		refuse(setup.name, message);
+	};
+	onlyCopy(app, app.getPath("userData"), () => openOnceReady(app.whenReady(), () => start(setup), refused), refused);
 } catch (error) {
 	if (!(error instanceof Refusal)) {
 		throw error;
