@@ -127,6 +127,15 @@ def test_documents_are_listed_by_filename_and_only_for_their_class(
         library.list_documents("no-such-class")
 
 
+def test_numbered_files_are_listed_by_number(library: Library, hydrology):
+    for name in ("Week 10.pdf", "week 2.pdf", "Week 1.pdf", "Notes.pdf"):
+        _save(library, hydrology, name.encode(), filename=name)
+
+    in_order = ["Notes.pdf", "Week 1.pdf", "week 2.pdf", "Week 10.pdf"]
+    assert [each.filename for each in library.list_documents(hydrology)] == in_order
+    assert [each.filename for each in library.document_covers()[hydrology]] == in_order
+
+
 def test_the_same_file_twice_in_one_class_returns_the_first_and_adds_nothing(
     library: Library, hydrology
 ):
