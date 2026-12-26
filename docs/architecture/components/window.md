@@ -35,7 +35,8 @@ it needs and draws what comes back.
   question, and an "Add files that cover it" button. The sentence names the picked files when the
   question was limited to them, and adds that nothing in them matched when search found nothing. A
   Worked example or Practice problem can be refused on a topic the files do explain, so there, when
-  search did find pages, the sentence says Fathom found no solved problem on it. It does not say
+  search did find pages, the sentence says Fathom found no solved problem on it, and an "Answer now"
+  button asks the same question as a plain one, on the same files. It does not say
   there is none, because a request reads only the best matching pages. The library does not save
   which mode a question was asked in, so in a chat opened again such a refusal, a plain question's
   too, says only that Fathom did not find what was asked for. The
