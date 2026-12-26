@@ -36,6 +36,9 @@ _PASSWORD_FIELD = 1 << 13
 _NOT_SHOWN = 1 << 1 | 1 << 5
 MOST_BOXES_PLACED = 500
 _MOST_WORDS_PLACED = 5_000
+MOST_TYPED = 50_000
+MOST_OPTIONS = 2_000
+_LEAST_SEEN = 1.0
 _AFTER_ALL = 1 << 62
 _SAME_EDGE = 20.0
 _JUST_ABOVE = 15.0
@@ -44,6 +47,7 @@ _TOUCHING = 12.0
 _ON_THE_ROW = 150.0
 
 _MOST_FORMS_CHECKED = 200
+_MOST_CONTENT_CHECKED = 2 * 1024 * 1024
 _TEXT_MARK = re.compile(rb"(?<![^\s\])>])(?:BT|ET)(?![^\s\[(</%])")
 _DRAWS = re.compile(rb"(/[^\s/()<>\[\]{}%]+)\s+Do\b")
 
@@ -220,7 +224,11 @@ def _typed_text(field) -> str:
     kind, value = _inherited(field, "/FT"), _inherited(field, "/V")
     if kind == "/Ch":
         chosen = value if isinstance(value, list) else [value]
-        pairs = [each for each in _inherited(field, "/Opt") or [] if isinstance(each, list)]
+        pairs = [
+            each
+            for each in (_inherited(field, "/Opt") or [])[:MOST_OPTIONS]
+            if isinstance(each, list)
+        ]
         shown = {str(pair[0]): str(pair[1]) for pair in pairs}
         words = [shown.get(str(each), str(each)) for each in chosen if isinstance(each, str)]
         return " ".join(", ".join(words).split())
@@ -247,16 +255,47 @@ def _typed_in(listed) -> _Typed | None:
     return _Typed(text, min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)) if text else None
 
 
+Edges = tuple[float, float, float, float]
+
+
+def can_be_seen(box: Edges, page: Edges) -> bool:
+    left, bottom, right, top = box
+    wide = min(right, page[2]) - max(left, page[0])
+    high = min(top, page[3]) - max(bottom, page[1])
+    return wide >= _LEAST_SEEN and high >= _LEAST_SEEN
+
+
+def _page_edges(page: PageObject) -> Edges:
+    crop, media = page.cropbox, page.mediabox
+    return (
+        max(min(crop.left, crop.right), min(media.left, media.right)),
+        max(min(crop.bottom, crop.top), min(media.bottom, media.top)),
+        min(max(crop.left, crop.right), max(media.left, media.right)),
+        min(max(crop.bottom, crop.top), max(media.bottom, media.top)),
+    )
+
+
 def _typed_on(page: PageObject) -> list[_Typed]:
     try:
         listed = page["/Annots"] if "/Annots" in page else None
+        edges = _page_edges(page)
     except MemoryError:
         raise
     except Exception:
         return []
     if not isinstance(listed, list):
         return []
-    found = [typed for each in listed if (typed := _typed_in(each)) is not None]
+    found: list[_Typed] = []
+    left = MOST_TYPED
+    for each in listed:
+        typed = _typed_in(each)
+        if typed is None:
+            continue
+        left -= len(typed.text)
+        if left < 0:
+            break
+        if can_be_seen((typed.left, typed.bottom, typed.right, typed.top), edges):
+            found.append(typed)
     return sorted(found, key=lambda typed: (-typed.top, typed.left))
 
 
@@ -266,9 +305,6 @@ class Words:
     left: float
     right: float
     y: float
-
-
-Edges = tuple[float, float, float, float]
 
 
 def place_after(box: Edges, boxes: Sequence[Edges], words: list[Words]) -> int:
@@ -392,41 +428,57 @@ def _breaks_off(content: bytes) -> bool:
     return last not in _OPERATORS and any(each.startswith(last) for each in _OPERATORS)
 
 
-def _is_whole(drawn: DictionaryObject, streams: list[PdfObject], seen: set[int]) -> bool:
-    from pypdf.generic import DictionaryObject, NullObject, StreamObject
+def _content(streams: list[PdfObject]) -> tuple[bytes, bytes]:
+    from pypdf.generic import NullObject, StreamObject
 
     parts: list[bytes] = []
+    open_until = 0
     for each in streams:
         stream = each.get_object()
         if isinstance(stream, NullObject):
             continue
         if not isinstance(stream, StreamObject):
-            return False
-        closed = _is_closed(stream)
+            raise ValueError("the page's content is missing")
         parts.append(stream.get_data())
-        if not closed and _breaks_off(b"\n".join(parts)):
-            return False
+        if not _is_closed(stream):
+            open_until = len(parts)
     content = b"\n".join(parts)
     marks = _TEXT_MARK.findall(content)
-    if marks and marks[-1] == b"BT" and _breaks_off(content):
-        return False
+    if marks and marks[-1] == b"BT":
+        return content, content
+    return content, b"\n".join(parts[:open_until])
+
+
+def _forms_drawn(drawn: DictionaryObject, content: bytes) -> list[StreamObject]:
+    from pypdf.generic import DictionaryObject, StreamObject
+
     resources = drawn["/Resources"] if "/Resources" in drawn else None
     if not isinstance(resources, DictionaryObject) or "/XObject" not in resources:
-        return True
+        return []
     forms = resources["/XObject"]
     if not isinstance(forms, DictionaryObject):
-        return True
-    for name in {each.decode("latin-1") for each in _DRAWS.findall(content)} & forms.keys():
-        form = forms[name]
-        if (
-            isinstance(form, StreamObject)
-            and form.get("/Subtype") == "/Form"
-            and id(form) not in seen
-            and len(seen) < _MOST_FORMS_CHECKED
-        ):
-            seen.add(id(form))
-            if not _is_whole(form, [form], seen):
-                return False
+        return []
+    names = {each.decode("latin-1") for each in _DRAWS.findall(content)}
+    found = [forms[name] for name in names & forms.keys()]
+    return [
+        each for each in found if isinstance(each, StreamObject) and each.get("/Subtype") == "/Form"
+    ]
+
+
+def _is_whole(page: DictionaryObject, streams: list[PdfObject]) -> bool:
+    waiting: list[tuple[DictionaryObject, list[PdfObject]]] = [(page, streams)]
+    seen: set[int] = set()
+    left = _MOST_CONTENT_CHECKED
+    while waiting:
+        drawn, parts = waiting.pop()
+        content, doubtful = _content(parts)
+        left -= len(doubtful)
+        if doubtful and left >= 0 and _breaks_off(doubtful):
+            return False
+        for form in _forms_drawn(drawn, content):
+            if id(form) not in seen and len(seen) < _MOST_FORMS_CHECKED:
+                seen.add(id(form))
+                waiting.append((form, [form]))
     return True
 
 
@@ -439,7 +491,7 @@ def _is_damaged(page: PageObject) -> bool:
         contents = page.raw_get("/Contents")
         listed = contents.get_object()
         streams = list(listed) if isinstance(listed, ArrayObject) else [contents]
-        return not _is_whole(page, streams, set())
+        return not _is_whole(page, streams)
     except MemoryError:
         raise
     except Exception:

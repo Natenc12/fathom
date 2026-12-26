@@ -300,11 +300,40 @@ class TestPdfForm:
             form.textfield(name="key", y=540, value="secret", fieldFlags="password", **at)
             form.textfield(name="hidden", y=510, value="unseen", annotationFlags="hidden", **at)
             form.checkbox(name="ticked", x=50, y=480, checked=True)
+            form.textfield(name="beside", x=700, y=450, width=200, height=20, value="beside")
+            form.textfield(name="under", x=50, y=-60, width=200, height=20, value="under")
+            form.textfield(name="flat", x=50, y=400, width=200, height=0, value="flat")
+            form.textfield(name="thin", x=50, y=370, width=0, height=20, value="thin")
 
         path = _worksheet(tmp_path / "lab.pdf", draw)
         [unit] = parse_file(path)
 
         assert unit.text == PdfReader(path).pages[0].extract_text()
+
+    def test_a_form_shown_only_in_part_gives_only_what_is_in_view(self, tmp_path):
+        def draw(pdf, form):
+            pdf.drawString(50, 740, "Define porosity")
+            form.textfield(name="seen", x=50, y=700, width=300, height=22, value="Empty space")
+            form.textfield(name="cropped", x=50, y=100, width=300, height=22, value="Out of view")
+
+        path = _worksheet(tmp_path / "lab.pdf", draw)
+        writer = PdfWriter(clone_from=path)
+        writer.pages[0].cropbox.lower_left = (0, 400)
+        writer.write(path)
+
+        [unit] = parse_file(path)
+
+        assert unit.text == "Define porosity\nEmpty space"
+
+    def test_many_boxes_that_share_one_long_answer_stay_small(self, tmp_path):
+        def draw(pdf, form):
+            pdf.drawString(50, 740, "Define porosity")
+            for at in range(300):
+                form.textfield(name=f"{at}", x=50, y=at, width=300, height=20, value="x" * 1000)
+
+        [unit] = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        assert unit.text.count("x" * 1000) == parse_mod.MOST_TYPED // 1000
 
     @pytest.mark.parametrize(
         ("key", "value"),
@@ -1083,6 +1112,26 @@ def test_a_damaged_page_is_told_apart_from_a_blank_one(pdf_factory, pages, conte
         "all": [False],
         "blank": [],
     }[found]
+
+
+def test_a_page_of_many_streams_is_looked_at_once(pdf_factory, monkeypatch):
+    path = pdf_factory("lecture.pdf", ["One", "Two"])
+    writer = PdfWriter(clone_from=path)
+    line = b"BT /F1 12 Tf 72 %d Td (Line %d) Tj ET"
+    streams = [writer._add_object(_packed(_flushed(line % (700 - n % 600, n)))) for n in range(400)]
+    writer.pages[0][NameObject("/Contents")] = ArrayObject(streams)
+    writer.write(path)
+    looked_at = []
+    real = parse_mod._breaks_off
+    monkeypatch.setattr(
+        parse_mod, "_breaks_off", lambda content: looked_at.append(content) or real(content)
+    )
+
+    first, second = parse_file(path)
+
+    assert not first.unreadable and "Line 399" in first.text
+    assert not second.unreadable
+    assert len(looked_at) == 1
 
 
 def _break_pages(path, numbers):
