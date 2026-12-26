@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
-import { mount, placePreview } from "./mount.ts";
+import { mount, placePreview, sourcesGatherFor } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
 import { opening } from "./workspace.ts";
 import type { Message, Request } from "./workspace.ts";
@@ -171,6 +171,20 @@ function started(macIsDark = false, start = opening): { dispatch: (message: Mess
 function focused(root: FakeElement): FakeElement | null {
 	return root.ownerDocument.activeElement;
 }
+
+test("search: choosing a file puts the cursor on the opened file's Close button, as opening it from its card does", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "search", open: true });
+	dispatch({ kind: "typed", query: "watershed notes" });
+	dispatch({ kind: "choose" });
+	const close = root.querySelector(".back");
+	assert.ok(close);
+	assert.equal(focused(root), close);
+
+	root.ownerDocument.activeElement = null;
+	dispatch({ kind: "close-file" });
+	assert.equal(focused(root)?.getAttribute("aria-label"), "Open watershed-notes.pdf", "closing it leaves the cursor on its card");
+});
 
 test("menu commands (review): Search puts the cursor in the search field, not the question box behind it, so typing searches instead of asking", () => {
 	const { dispatch, root } = started();
@@ -491,6 +505,121 @@ function placedBeside(chip: Rect, conversation: Rect, { visibleWidth, messageBox
 	placePreview({ closest: (selector: string) => (selector === ".cite-wrap" ? wrap : null) });
 	return set;
 }
+
+function readingFile(): { open: ReturnType<typeof started>; box: () => FakeElement; press: (key: string, event?: object) => void; asked: () => number[]; answer: () => void } {
+	const open = started();
+	const asks = (): Extract<Request, { call: "readPage" }>[] => open.sent.filter((each) => each.call === "readPage");
+	const answer = (): void => {
+		const last = asks().at(-1) ?? assert.fail("no page was asked for");
+		open.dispatch({ kind: "paged", ticket: last.ticket, view: { shown: "page", className: given.hydrology, id: last.fileId, file: "watershed-notes.pdf", unit: "page", pageOrSlide: last.page, pageCount: 12, text: `Words of page ${String(last.page)}.` } });
+	};
+	const press = (key: string, event: object = {}): void => {
+		open.root.querySelector(".source-panel")?.fire("keydown", { key, target: null, ...event });
+	};
+	open.dispatch({ kind: "open-file", id: "d-1c0a" });
+	answer();
+	return { open, box: () => open.root.querySelector('[name="page"]') ?? assert.fail("there is no page box"), press, asked: () => asks().map((each) => each.page), answer };
+}
+
+test("page keys: the arrows, Page Up and Page Down turn pages in the right sidebar, Home and End go to the ends, and none does while words are typed or with Shift, Option or Command", () => {
+	const { box, press, asked, answer } = readingFile();
+	for (const [key, page] of [["ArrowRight", 2], ["PageDown", 3], ["ArrowLeft", 2], ["PageUp", 1], ["End", 12], ["Home", 1]] as const) {
+		press(key);
+		answer();
+		assert.equal(asked().at(-1), page, key);
+		assert.equal(box().getAttribute("value"), String(page), key);
+	}
+	const before = asked().length;
+	press("ArrowRight", { target: { closest: (selector: string) => (selector === "input, textarea" ? {} : null) } });
+	for (const held of ["shiftKey", "altKey", "metaKey", "ctrlKey"]) {
+		press("ArrowRight", { [held]: true });
+	}
+	assert.equal(asked().length, before);
+});
+
+test("page keys: a held key turns a page only once the one before it is shown, and quick separate presses all count", () => {
+	const { press, asked, answer } = readingFile();
+	press("ArrowRight");
+	for (let at = 0; at < 30; at++) {
+		press("ArrowRight", { repeat: true });
+	}
+	assert.deepEqual(asked(), [1, 2]);
+	answer();
+	assert.deepEqual(asked(), [1, 2], "nothing was waiting in line");
+	press("ArrowRight", { repeat: true });
+	assert.deepEqual(asked(), [1, 2, 3]);
+	press("ArrowRight");
+	press("ArrowRight");
+	answer();
+	assert.deepEqual(asked(), [1, 2, 3, 5]);
+});
+
+test("holding Enter on a button presses it once", () => {
+	const { root } = started();
+	const button = { closest: (selector: string) => (selector === "button" ? button : null) };
+	const enter = (repeat: boolean): boolean => {
+		let prevented = false;
+		root.fire("keydown", { key: "Enter", target: button, repeat, preventDefault: () => { prevented = true; } });
+		return prevented;
+	};
+	assert.deepEqual([enter(false), enter(true)], [false, true]);
+});
+
+test("page keys: in the source panel they turn pages too, and a held key waits for the picture of each page", () => {
+	const open = readingSource();
+	open.dispatch({ kind: "source", view: given.page3Pictured });
+	const asked = (): number[] => open.sent.flatMap((each) => (each.call === "drawPage" ? [each.page] : []));
+	const press = (key: string, repeat = false): void => {
+		open.root.querySelector(".source-panel")?.fire("keydown", { key, target: null, repeat });
+	};
+	const drew = (page: number): void => {
+		open.dispatch({ kind: "drew", className: given.hydrology, passageId: given.notesPage3.passageId, page, view: { shown: "picture", picture: { src: `data:image/webp;base64,PAGE${String(page)}`, width: 1000, height: 1294, marks: [] } } });
+	};
+	const shown = (): string | null | undefined => open.root.querySelector('[name="page"]')?.getAttribute("value");
+	press("ArrowRight");
+	for (let at = 0; at < 30; at++) {
+		press("ArrowRight", true);
+	}
+	assert.deepEqual([shown(), asked()], ["4", [4]]);
+	drew(4);
+	press("ArrowRight", true);
+	drew(5);
+	assert.deepEqual([shown(), asked()], ["5", [4, 5]]);
+	for (const [key, page] of [["PageUp", "4"], ["ArrowLeft", "3"], ["PageDown", "4"], ["End", "12"], ["Home", "1"]] as const) {
+		press(key);
+		assert.equal(shown(), page, key);
+	}
+	assert.deepEqual(asked(), [4, 5, 12, 1], "a separate press does not wait for page 12");
+	press("ArrowRight", true);
+	drew(12);
+	press("ArrowRight", true);
+	assert.deepEqual([shown(), asked()], ["1", [4, 5, 12, 1]], "a held key waits for page 1, which is on show");
+	drew(1);
+	press("ArrowRight", true);
+	assert.deepEqual([shown(), asked()], ["2", [4, 5, 12, 1, 2]]);
+});
+
+test("page box: Enter leaves the page opened in the box with its number selected, words that are no number give way to the page on show, and so does a number left without Enter", () => {
+	const { open, box, asked, answer } = readingFile();
+	const enter = (typed: string): void => {
+		box().value = typed;
+		open.root.querySelector(".page-box")?.fire("submit");
+	};
+	enter("80");
+	answer();
+	assert.equal(asked().at(-1), 12);
+	assert.deepEqual([box().value, box().selectionStart, box().selectionEnd], ["12", 0, 2]);
+	enter("abc");
+	assert.equal(box().value, "12");
+	box().value = "7";
+	box().focus();
+	open.root.fire("focusout", { target: { closest: () => box() } });
+	assert.equal(box().value, "7", "the cursor is still in the box when another app comes to the front");
+	open.root.ownerDocument.activeElement = null;
+	open.root.fire("focusout", { target: { closest: () => box() } });
+	assert.equal(box().value, "12");
+	assert.equal(asked().at(-1), 12);
+});
 
 test("citation preview (approved preview): the preview opens centred under its chip, slides inside the conversation at its edge, and opens above a chip near its bottom", () => {
 	const wholeChat = rect(212, 1000, 52, 526);
@@ -929,6 +1058,23 @@ test("voice input: after a stop with nothing said, the first typed letter takes 
 	assert.equal(box.getAttribute("class"), null);
 });
 
+test("voice input: once the listener has ended after a stop, words that never became final stay in the box as if typed, and a new dictation is left alone", () => {
+	const { dispatch, root } = startedListening("");
+	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base", final: false } });
+	dispatch({ kind: "listen" });
+	assert.equal(questionField(root)?.getAttribute("class"), "hearing");
+	dispatch({ kind: "listeningEnded" });
+	assert.equal(questionField(root)?.getAttribute("class"), null);
+	assert.equal(questionField(root)?.value, "what is base");
+
+	dispatch({ kind: "listen" });
+	dispatch({ kind: "listeningEnded" });
+	assert.equal(questionField(root)?.getAttribute("class"), "hearing", "the end of the last dictation stopped the new one");
+	dispatch({ kind: "heard", heard: { heard: "listening" } });
+	dispatch({ kind: "listeningEnded" });
+	assert.equal(questionField(root)?.getAttribute("class"), "hearing");
+});
+
 test("keys (review fix): Cmd-Enter still sends a question from the Ask box and the review answer box", () => {
 	const { dispatch, root, sent } = started();
 	const question = root.querySelector('[name="question"]');
@@ -1069,7 +1215,7 @@ test("quit while Claude answered: a question on its own card stays saved while o
 			return open;
 		};
 		const press = (open: ReturnType<typeof started>, words: string): void => {
-			const button = open.root.querySelectorAll("button").find((each) => each.textContent === words);
+			const button = open.root.querySelectorAll("button").findLast((each) => each.textContent === words);
 			assert.ok(button, words);
 			button.fire("click");
 		};
@@ -1087,6 +1233,22 @@ test("quit while Claude answered: a question on its own card stays saved while o
 		typeQuestion(other.root, "How do dams work?").fire("keydown", { key: "Enter" });
 		other.dispatch({ kind: "asked", view: given.answered(given.grounded) });
 		assert.deepEqual(keptCalls(other.sent), ["What is base flow?", "How do dams work?", "What is base flow?"]);
+	}
+});
+
+test("quit while Claude answered: a question that came back is saved once more when it is first edited, typed or dictated, not at each letter", () => {
+	const kept = { className: given.hydrology, conversation: null, question: "What is base flow?", mode: "answer" as const, files: [] };
+	const typed = started();
+	const spokenTo = started();
+	for (const open of [typed, spokenTo]) {
+		open.dispatch({ kind: "home" });
+		open.dispatch({ kind: "kept", question: kept });
+	}
+	typeQuestion(typed.root, "What is base flow i");
+	typeQuestion(typed.root, "What is base flow in");
+	[...micOn, spoken(false), spoken(true)].forEach(spokenTo.dispatch);
+	for (const { sent } of [typed, spokenTo]) {
+		assert.deepEqual(sent.flatMap((each) => (each.call === "keepQuestion" ? [each.question] : [])), [kept, { ...kept, edited: true }]);
 	}
 });
 
@@ -1214,6 +1376,26 @@ test("question box (review): a question that could not start Guide me is back in
 	}
 });
 
+test("question box: a Guide me try typed there is back in the box when the step fails, grown to fit it, and Enter sends it as the try again", () => {
+	const hint: Message = { kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } };
+	const open = started();
+	open.dispatch({ kind: "guideStart", question: "What is base flow?" });
+	open.dispatch(hint);
+	typeQuestion(open.root, "Water from underground").fire("keydown", { key: "Enter" });
+	const box = questionField(open.root);
+	assert.ok(box);
+	assert.equal(box.value, "");
+
+	Object.assign(box, { scrollHeight: 105 });
+	open.dispatch(guideBusy);
+	assert.equal(questionField(open.root)?.value, "Water from underground");
+	assert.equal(questionField(open.root)?.style.height, "105px");
+
+	questionField(open.root)?.fire("keydown", { key: "Enter" });
+	assert.deepEqual(open.sent.flatMap((each) => (each.call === "guide" ? [each.turns.at(-1)?.said] : [])), [undefined, "Water from underground", "Water from underground"]);
+	assert.equal(questionField(open.root)?.value, "");
+});
+
 test("question box (review): when Guide me fails, the box keeps words typed meanwhile, and nothing is put in another class's box, after a later hint, or after Guide me through this", () => {
 	const hint: Message = { kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } };
 	const typed: Message = { kind: "send", question: "What is base flow?" };
@@ -1253,6 +1435,21 @@ test("failed ask: Ask again and Remove leave the cursor in the message box, not 
 		pressed.focus();
 		pressed.fire("click");
 		assert.equal(focused(open.root), questionField(open.root), words);
+	}
+});
+
+test("Ask again under a refusal and under an answer that could not be checked leaves the cursor in the message box, not nowhere, in Answer now and in Guide me", () => {
+	for (const reply of [{ ...given.refusal, askedAt: "2026-12-01T09:00:00+00:00" }, given.flagged]) {
+		for (const mode of ["answer", "guide"] as const) {
+			const { dispatch, root } = started();
+			dispatch({ kind: "asked", view: given.answered(reply) });
+			dispatch({ kind: "mode", mode });
+			const pressed = root.querySelectorAll("button").find((each) => each.textContent === "Ask again");
+			assert.ok(pressed, reply.state);
+			pressed.focus();
+			pressed.fire("click");
+			assert.equal(focused(root), questionField(root), `${reply.state}, ${mode}`);
+		}
 	}
 });
 
@@ -2064,6 +2261,57 @@ test("what is opened or renamed is brought into sight in the class list, also on
 	assert.deepEqual(shownBy(reordered), []);
 });
 
+test("Cmd-Z whose undo of typing changes no text, though the browser says it undid something, presses the Undo on screen in the same press", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "remove", target: { kind: "class", name: given.cellBiology } });
+	const box = root.querySelector('[name="question"]') ?? assert.fail("there is no message box");
+	box.focus();
+	const page = Object.assign(root.ownerDocument, {
+		undone: 0,
+		execCommand: () => {
+			page.undone += 1;
+			root.fire("input", { target: box, inputType: "historyUndo" });
+			return true;
+		},
+	});
+	root.fire("beforeinput", { target: box });
+	box.value = "What is";
+	root.fire("input", { target: box, inputType: "insertText" });
+	dispatch({ kind: "command", command: "undo" });
+	assert.equal(page.undone, 1);
+	assert.equal(root.querySelector(".toast-undo"), null);
+	assert.equal(box.value, "What is");
+});
+
+test("Cmd-Z goes back through every edit of a box, one at a time or many in one step of the browser, and does nothing past the oldest text kept of very long ones", () => {
+	const undoneAfter = (edits: number, stride: number, letters: number): { undone: number; left: number } => {
+		const { dispatch, root } = started();
+		const box = root.querySelector('[name="question"]') ?? assert.fail("there is no message box");
+		box.focus();
+		const page = Object.assign(root.ownerDocument, {
+			undone: 0,
+			execCommand: () => {
+				page.undone += 1;
+				box.value = "a".repeat(Math.max(box.value.length - stride * letters, 0));
+				root.fire("input", { target: box, inputType: "historyUndo" });
+				return true;
+			},
+		});
+		for (let edit = 1; edit <= edits; edit += 1) {
+			root.fire("beforeinput", { target: box });
+			box.value = "a".repeat(edit * letters);
+			root.fire("input", { target: box, inputType: "insertText" });
+		}
+		for (let press = 0; press <= edits; press += 1) {
+			dispatch({ kind: "command", command: "undo" });
+		}
+		return { undone: page.undone, left: box.value.length / letters };
+	};
+	assert.deepEqual(undoneAfter(1000, 1, 1), { undone: 1000, left: 0 });
+	assert.deepEqual(undoneAfter(1000, 250, 1), { undone: 4, left: 0 });
+	assert.deepEqual(undoneAfter(9, 1, 1_000_000), { undone: 1, left: 8 }, "9 and 8 million characters are kept, 7 more are not");
+});
+
 test("Esc right after typing the first words of a review answer leaves the box, keeps the words and does not end the review", () => {
 	const { root } = quizAsking([baseFlowQuestion]);
 	const endTip = (): string | null | undefined => root.querySelector('[aria-label="End review"]')?.getAttribute("data-tip");
@@ -2082,9 +2330,55 @@ test("a double click on End review ends only the quiz on top, and the cursor is 
 	open.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, topic: { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 7, lastPage: 7 } } } });
 	const ticket = ticketOf(open.sent, "startReview");
 	open.dispatch({ kind: "review", message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards: [{ ...baseFlowQuestion, id: 77 }], total: 1, trouble: null } } });
+	open.root.querySelector('[aria-label="End review"]')?.focus();
 	for (const detail of [1, 2]) {
 		open.root.querySelector('[aria-label="End review"]')?.fire("click", { detail });
 	}
 	assert.equal(answerBox(open.root)?.getAttribute("value") ?? answerBox(open.root)?.value, "ground");
 	assert.equal(focused(open.root)?.getAttribute("name"), "answer");
+});
+
+function sourceArrives(passageId: string): Message {
+	assert.ok(given.page3.shown === "source");
+	return { kind: "peeked", view: { ...given.page3, passageId } };
+}
+
+function answeredWithSources(): ReturnType<typeof started> {
+	const open = started();
+	open.dispatch({ kind: "send", question: "What is base flow?" });
+	open.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	return open;
+}
+
+test("a long chat's sources are drawn together, not with one redraw each", () => {
+	const { dispatch, root, timers } = answeredWithSources();
+	const before = timers.length;
+	const words = (): string => root.querySelector(".preview-text")?.textContent ?? "";
+	for (let each = 0; each < 400; each++) {
+		dispatch(sourceArrives(`other-${String(each)}`));
+	}
+	dispatch(sourceArrives(given.page3.passageId));
+	const waiting = timers.slice(before);
+	assert.deepEqual([words(), waiting.map(({ ms }) => ms)], ["", [sourcesGatherFor]], "nothing is drawn yet, and one redraw is on its way");
+
+	waiting[0]?.run();
+	assert.notEqual(words(), "");
+	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "true", "a side panel that is still sliding open keeps sliding");
+	dispatch(sourceArrives("later"));
+	assert.equal(timers.length, before + 2, "a source that comes later is drawn too");
+
+	dispatch({ kind: "draft", question: "And quick flow?" });
+	dispatch({ kind: "tab", tab: "files" });
+	root.querySelector(".app")?.setAttribute("data-slides", "not drawn since");
+	timers.at(-1)?.run();
+	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "not drawn since", "sources that another redraw already drew are not drawn again");
+});
+
+test("a source that came but is not drawn yet opens without being asked for again", () => {
+	const { dispatch, sent } = answeredWithSources();
+	dispatch(sourceArrives(given.page3.passageId));
+	const citation = given.grounded.citations.find((each) => each.passageId === given.page3.passageId);
+	assert.ok(citation);
+	dispatch({ kind: "open", reply: 0, citation });
+	assert.deepEqual(sent.filter((each) => each.call === "openSource"), []);
 });

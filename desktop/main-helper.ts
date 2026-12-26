@@ -396,8 +396,9 @@ function pageView(outcome: Outcome): PageView {
 		return failed(outcome);
 	}
 	const { class: className, id, file, unit, page_or_slide: pageOrSlide, page_count: pageCount, text } = result;
+	const picture = sourcePicture(result["picture"]);
 	return isText(className) && isText(id) && isText(file) && isUnit(unit) && isWholeNumber(pageOrSlide) && isWholeNumber(pageCount) && isText(text)
-		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text }
+		? { shown: "page", className, id, file, unit, pageOrSlide, pageCount, text, ...(picture === null ? {} : { picture }) }
 		: failed(outcome);
 }
 
@@ -741,6 +742,9 @@ function reviewResultView(outcome: Outcome): ReviewResultView {
 }
 
 function reviewAddView(outcome: Outcome): ReviewAddView {
+	if (wasCancelled(outcome)) {
+		return { shown: "cancelled" };
+	}
 	const result = answered(outcome);
 	const className = result?.["class"];
 	const added = result?.["added"];
@@ -818,13 +822,23 @@ const pauseForOthers = (): Promise<void> => pauseFor(50);
 const waitBeforePacking = 5000;
 const answeredBesideTheRest = "status";
 
+const reviewing = (work: ReviewWork, className: string): string => `review-${work}\u0000${className}`;
+const answerCheck = (className: string, conversation: number, reply: number): string => `check-answer\u0000${className}\u0000${String(conversation)}\u0000${String(reply)}`;
+const reviewAdd = (className: string, passageId: string): string => `review-add\u0000${className}\u0000${passageId}`;
+
+function heard(outcome: Outcome): void {
+	if ("reply" in outcome && !outcome.reply.ok) {
+		throw new Error(outcome.reply.error ?? "The helper refused to stop.");
+	}
+}
+
 export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
 	readonly #isNewUser: () => boolean;
 	#lastImport: Promise<unknown> = Promise.resolve();
 	#running: number | undefined;
 	#asking: number | undefined;
-	readonly #reviewing = new Map<string, number>();
+	readonly #underWay = new Map<string, number>();
 
 	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary) {
 		this.#helper = helper;
@@ -893,7 +907,7 @@ export class LibraryCalls {
 
 	async stopImport(): Promise<void> {
 		if (this.#running !== undefined) {
-			await this.#helper.request({ op: "stop-import", target: this.#running });
+			heard(await this.#helper.request({ op: "stop-import", target: this.#running }));
 		}
 	}
 
@@ -973,7 +987,7 @@ export class LibraryCalls {
 
 	async stopAsk(): Promise<void> {
 		if (this.#asking !== undefined) {
-			await this.#helper.request({ op: "stop-ask", target: this.#asking });
+			heard(await this.#helper.request({ op: "stop-ask", target: this.#asking }));
 		}
 	}
 
@@ -989,7 +1003,10 @@ export class LibraryCalls {
 	}
 
 	async checkAnswer(className: string, conversation: number, reply: number, answer: string): Promise<CheckView> {
-		const outcome = await this.#helper.request({ op: "check-answer", class: className, conversation, reply, answer });
+		const outcome = await this.#stoppable(answerCheck(className, conversation, reply), { op: "check-answer", class: className, conversation, reply, answer });
+		if (wasCancelled(outcome)) {
+			return { shown: "cancelled" };
+		}
 		const result = answered(outcome);
 		const verdict = result?.["verdict"];
 		const feedback = result?.["feedback"];
@@ -1030,40 +1047,51 @@ export class LibraryCalls {
 		return reviewOverviewView(await this.#helper.request({ op: "review" }));
 	}
 
-	async #reviewed(work: ReviewWork, fields: { class: string } & Record<string, unknown>): Promise<Outcome> {
-		const key = `${work}\u0000${fields.class}`;
+	async startReview(className: string, scope: ReviewScope | null): Promise<ReviewStartView> {
+		return reviewStartView(await this.#stoppable(reviewing("start", className), { op: "review-start", class: className, ...scopeFields(scope) }));
+	}
+
+	async moreReview(className: string, scope: ReviewScope | null): Promise<ReviewMoreView> {
+		return reviewMoreView(await this.#stoppable(reviewing("more", className), { op: "review-more", class: className, ...scopeFields(scope) }));
+	}
+
+	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {
+		return reviewResultView(await this.#stoppable(reviewing("check", className), { op: "review-check", class: className, question, answer }));
+	}
+
+	async #stoppable(name: string, fields: Record<string, unknown>): Promise<Outcome> {
 		let sent: number | undefined;
-		const outcome = await this.#helper.request({ op: `review-${work}`, ...fields }, undefined, (id) => {
+		const outcome = await this.#helper.request(fields, undefined, (id) => {
 			sent = id;
-			this.#reviewing.set(key, id);
+			this.#underWay.set(name, id);
 		});
-		if (this.#reviewing.get(key) === sent) {
-			this.#reviewing.delete(key);
+		if (this.#underWay.get(name) === sent) {
+			this.#underWay.delete(name);
 		}
 		return outcome;
 	}
 
-	async stopReview(className: string, work: ReviewWork): Promise<void> {
-		const target = this.#reviewing.get(`${work}\u0000${className}`);
+	async #stop(name: string): Promise<void> {
+		const target = this.#underWay.get(name);
 		if (target !== undefined) {
-			await this.#helper.request({ op: "stop-ask", target });
+			heard(await this.#helper.request({ op: "stop-ask", target }));
 		}
 	}
 
-	async startReview(className: string, scope: ReviewScope | null): Promise<ReviewStartView> {
-		return reviewStartView(await this.#reviewed("start", { class: className, ...scopeFields(scope) }));
+	async stopReview(className: string, work: ReviewWork): Promise<void> {
+		await this.#stop(reviewing(work, className));
 	}
 
-	async moreReview(className: string, scope: ReviewScope | null): Promise<ReviewMoreView> {
-		return reviewMoreView(await this.#reviewed("more", { class: className, ...scopeFields(scope) }));
+	async stopCheckAnswer(className: string, conversation: number, reply: number): Promise<void> {
+		await this.#stop(answerCheck(className, conversation, reply));
 	}
 
-	async checkReview(className: string, question: number, answer: string | null): Promise<ReviewResultView> {
-		return reviewResultView(await this.#reviewed("check", { class: className, question, answer }));
+	async stopAddReview(className: string, passageId: string): Promise<void> {
+		await this.#stop(reviewAdd(className, passageId));
 	}
 
 	async addReview(className: string, passageId: string): Promise<ReviewAddView> {
-		return reviewAddView(await this.#helper.request({ op: "review-add", class: className, passage: passageId }));
+		return reviewAddView(await this.#stoppable(reviewAdd(className, passageId), { op: "review-add", class: className, passage: passageId }));
 	}
 
 	async fillPictures(pause: () => Promise<void> = pauseForOthers): Promise<void> {

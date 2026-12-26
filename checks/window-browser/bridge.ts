@@ -351,7 +351,7 @@ const tutor = {
 		if (harness.askSignedOut) {
 			return { shown: "problem", message: "Fathom couldn\u2019t answer: Claude isn\u2019t signed in on this Mac, or its sign-in has expired.", signedOut: true };
 		}
-		const refused = { state: "REFUSAL", heading: "not answered, because it was not found in your files for this class.", nothingMatched: true, answer: "", citations: [] };
+		const refused = { state: "REFUSAL", heading: "not answered, because it was not found in your files for this class.", nothingMatched: mode === undefined, answer: "", citations: [] };
 		return { shown: "answered", className, conversation: conversation ?? 999, notice: null, reply: { ...reply(className, 0), question, ...(harness.answer === undefined ? {} : { answer: harness.answer }), ...(harness.refuseQuestions ? refused : {}) } };
 	},
 	stopAsk: () => {
@@ -368,6 +368,7 @@ const tutor = {
 		return ready(undefined);
 	},
 	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as Drafts),
+	leftImport: () => ready(null),
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),
 	checkAnswer: () => ready({ shown: "checked", verdict: "correct", feedback: "Yes." }),
 	guide: () => ready({ shown: "problem", message: "Not in this harness." }),
@@ -436,6 +437,8 @@ const tutor = {
 		log("stopReview");
 		return ready(undefined);
 	},
+	stopCheckAnswer: () => ready(undefined),
+	stopAddReview: () => ready(undefined),
 	addReview: () => ready({ shown: "problem", message: "Not in this harness." }),
 	onHelperStopped: (listener: Listener<string>) => {
 		harness.listeners.stopped.push(listener);

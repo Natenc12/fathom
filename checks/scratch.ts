@@ -1,7 +1,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { TestContext } from "node:test";
+
+interface Ending {
+	after: (done: () => void) => void;
+}
 
 type NotAPromise<T> = T extends PromiseLike<unknown> ? never : T;
 
@@ -14,7 +17,7 @@ function removeFolder(folder: string): void {
 }
 
 export function scratchFolder(
-	t: Pick<TestContext, "after">,
+	t: Ending,
 	prefix = "scratch-",
 ): string {
 	const folder = makeFolder(prefix);

@@ -5,11 +5,11 @@ import base64
 import functools
 import io
 import json
+import queue
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import traceback
 from collections.abc import Callable, Collection, Sequence
@@ -28,10 +28,12 @@ from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.parse import NOTES_HEADING, split_slide
-from gct.library import cli, course_map, pictures, usual
+from gct.ingest.pictures import PagePicture
+from gct.library import cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
+    Document,
     Exchange,
     Library,
     LibraryClass,
@@ -53,6 +55,7 @@ from gct.providers.claude import (
     ClaudeNotSignedInError,
     SignInState,
     claude_program,
+    sdk_installed,
     signed_in_state,
 )
 from gct.review import session
@@ -64,7 +67,16 @@ Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 STOPPED = "stopped"
 STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved."
-ASKS = ("ask", "guide", "review-start", "review-more", "review-check")
+ASKS = (
+    "ask",
+    "guide",
+    "check-answer",
+    "review-start",
+    "review-more",
+    "review-check",
+    "review-add",
+)
+QUIET_SECONDS = 3.0
 UNFINISHED = (
     "Something went wrong in the tutor and this request was not finished. "
     "Try again, and if it keeps happening, quit and open the app again."
@@ -244,6 +256,12 @@ class _Request:
             raise _BadRequest(f"This request needs {name!r} as a whole number from 1 up.")
         return value
 
+    def classes_named(self) -> set[str]:
+        given = [self.fields.get("class"), self.fields.get("to")]
+        if self.fields.get("op") in ("add-class", "rename-class"):
+            given.append(self.fields.get("name"))
+        return {name.strip().casefold() for name in given if isinstance(name, str)}
+
 
 def _next_label(day: date, today: date) -> str:
     ahead = (day - today).days
@@ -256,13 +274,20 @@ def _next_label(day: date, today: date) -> str:
     return f"in {ahead} days"
 
 
-def checked_claude_state() -> SignInState | None:
+def _claude_answers() -> bool:
     try:
-        if cli.provider() != CLAUDE:
-            return None
+        return cli.provider() == CLAUDE
     except cli._Stop:
-        return None
-    return signed_in_state(claude_program())
+        return False
+
+
+def checked_claude_state() -> SignInState | None:
+    return signed_in_state(claude_program()) if _claude_answers() else None
+
+
+def _load_claude() -> None:
+    if _claude_answers():
+        sdk_installed()
 
 
 def _failed_answer(model: cli._Watched, error: str) -> _Reply:
@@ -301,6 +326,13 @@ class Helper:
         self._stops: set[str | int] = set()
         self._asks: dict[str | int, _Asked] = {}
         self._ending = False
+        self._outline: (
+            tuple[
+                tuple[list[tuple[str, str]], dict[str, dict[int, str]]],
+                course_map.CourseMap,
+            ]
+            | None
+        ) = None
 
     def serve(self, lines: BinaryIO) -> None:
         with (
@@ -308,9 +340,15 @@ class Helper:
             ThreadPoolExecutor(max_workers=1) as checker,
             ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as reader,
         ):
+            checker.submit(previews.clear_old)
+            asked: queue.SimpleQueue[bool] = queue.SimpleQueue()
+            threading.Thread(
+                target=self._load_claude_when_quiet, args=(asked,), daemon=True
+            ).start()
             reads_wait_for: Future[None] | None = None
             changes: list[tuple[Future[None], bytes]] = []
             for line in lines:
+                asked.put(True)
                 if not line.strip():
                     continue
                 try:
@@ -352,8 +390,20 @@ class Helper:
                     worker.submit(self._clean_up, worker)
                 if op not in READS + READS_GO_AHEAD_OF or reads_wait_for is None:
                     reads_wait_for = sent
+            asked.put(False)
             with self._stopping:
                 self._ending = True
+
+    def _load_claude_when_quiet(self, asked: queue.SimpleQueue[bool]) -> None:
+        quiet = False
+        while not quiet or self._someone_waits():
+            try:
+                quiet = False
+                if not asked.get(timeout=QUIET_SECONDS):
+                    return
+            except queue.Empty:
+                quiet = True
+        _load_claude()
 
     def _stop_import(self, request: _Request) -> None:
         reply = _Reply()
@@ -412,10 +462,13 @@ class Helper:
         return model
 
     def _failed_asking(self, request: _Request, model: cli._Watched, error: str) -> _Reply:
+        return self._unless_stopped(request, _failed_answer(model, error))
+
+    def _unless_stopped(self, request: _Request, failed: _Reply) -> _Reply:
         with self._stopping:
             asked = self._asks.get(request.id)
             stopped = asked is not None and asked.stopped
-        return _stopped_asking() if stopped else _failed_answer(model, error)
+        return _stopped_asking() if stopped else failed
 
     def _failed_review(self, request: _Request, model: cli._Watched, exc: Exception) -> _Reply:
         if isinstance(exc, LibraryError) or model.failure is None:
@@ -448,10 +501,26 @@ class Helper:
         sys.setswitchinterval(THREAD_SWITCH_SECONDS_AT_QUIT)
         worker.shutdown(wait=False, cancel_futures=True)
         waiting = [line for sent, line in changes if sent.cancelled()]
-        tried = [(reader.submit(self._read, _parsed(line)), line) for line in waiting]
+        held: list[bytes] = []
+        held_classes: set[str] = set()
+        for sent, line in changes:
+            if not sent.done():
+                held_classes |= _parsed(line).classes_named()
+        for line in waiting:
+            reader.submit(self._save_or_hold, line, held, held_classes)
         reader.submit(worker.shutdown)
-        for saved, line in tried:
-            reader.submit(self._finish_read, saved, line)
+        reader.submit(self._save_held, held)
+
+    def _save_or_hold(self, line: bytes, held: list[bytes], held_classes: set[str]) -> None:
+        request = _parsed(line)
+        classes = request.classes_named()
+        if classes & held_classes or not self._read(request):
+            held.append(line)
+            held_classes |= classes
+
+    def _save_held(self, held: Sequence[bytes]) -> None:
+        for line in held:
+            self.handle(line)
 
     def _read(self, request: _Request) -> bool:
         notices = io.StringIO()
@@ -709,7 +778,7 @@ class Helper:
     def _review_add(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         passage_id = request.text("passage")
-        model = self._watched()
+        model = self._model_for(request)
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
@@ -725,9 +794,12 @@ class Helper:
             except Exception as exc:
                 return self._failed_review(request, model, exc)
         if added.trouble is not None:
-            return _Reply(
-                ok=False,
-                error=f"A question could not be written from that page ({added.trouble}).",
+            return self._unless_stopped(
+                request,
+                _Reply(
+                    ok=False,
+                    error=f"A question could not be written from that page ({added.trouble}).",
+                ),
             )
         return _Reply(result={"class": target.name, "added": added.created})
 
@@ -950,7 +1022,7 @@ class Helper:
         if saved is None or saved.example is None:
             raise cli._Stop("That reply is not a worked example or a practice problem.")
         payload = json.loads(saved.example)
-        model = cli._Watched(self._generator())
+        model = self._model_for(request)
         judged = check_answer(
             payload["problem"]["text"],
             payload["answer"]["text"],
@@ -959,8 +1031,8 @@ class Helper:
         )
         if isinstance(judged, Failed):
             failure = model.failure
-            return _failed_answer(
-                model, judged.error.message if failure is None else _said(failure)
+            return self._failed_asking(
+                request, model, judged.error.message if failure is None else _said(failure)
             )
         return _Reply(result={"verdict": judged.verdict, "feedback": judged.feedback})
 
@@ -1131,6 +1203,7 @@ class Helper:
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             read = library.read_page(target.id, file, number)
+            picture = library.page_picture(read.document.id, number)
         document = read.document
         unit = cli._unit(document.filename)
         if read.page is None:
@@ -1148,6 +1221,7 @@ class Helper:
                 "page_or_slide": number,
                 "page_count": document.page_count,
                 "text": read.page.text,
+                **({} if picture is None else {"picture": _picture(picture)}),
             }
         )
 
@@ -1213,10 +1287,7 @@ class Helper:
                 "picture": None
                 if picture is None
                 else {
-                    "mime": "image/webp",
-                    "width": picture.width,
-                    "height": picture.height,
-                    "data": base64.b64encode(picture.image).decode("ascii"),
+                    **_picture(picture),
                     "marks": [[box.x0, box.y0, box.x1, box.y1] for box in marks],
                     "earlier": earlier,
                 },
@@ -1231,24 +1302,9 @@ class Helper:
                 library.list_documents(target.id),
                 key=lambda document: course_map.natural_key(document.filename),
             )
-            passages = library.page_passages(target.id)
-            files = [
-                course_map.MapFile(
-                    document.filename,
-                    [
-                        course_map.MapPage(
-                            page.page_or_slide,
-                            page.text,
-                            passages.get(document.id, {}).get(page.page_or_slide),
-                        )
-                        for page in library.document_pages(target.id, document.id)
-                    ],
-                    document_id=document.id,
-                )
-                for document in documents
-            ]
+            outline = self._map_outline(library, target.id, documents)
             cited = library.cited_document_pages(target.id, documents)
-        built = course_map.build(files, cited)
+        built = course_map.counted(outline, [document.id for document in documents], cited)
         return _Reply(
             result={
                 "class": target.name,
@@ -1282,6 +1338,31 @@ class Helper:
                 ],
             }
         )
+
+    def _map_outline(
+        self, library: Library, class_id: str, documents: Sequence[Document]
+    ) -> course_map.CourseMap:
+        passages = library.page_passages(class_id)
+        made_of = [(document.id, document.filename) for document in documents], passages
+        kept = self._outline
+        if kept is None or kept[0] != made_of:
+            files = [
+                course_map.MapFile(
+                    document.filename,
+                    [
+                        course_map.MapPage(
+                            page.page_or_slide,
+                            page.text,
+                            passages.get(document.id, {}).get(page.page_or_slide),
+                        )
+                        for page in library.document_pages(class_id, document.id)
+                    ],
+                    document_id=document.id,
+                )
+                for document in documents
+            ]
+            self._outline = kept = made_of, course_map.outline(files)
+        return kept[1]
 
     def _thumbnails(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
@@ -1326,13 +1407,7 @@ class Helper:
                 "class": target.name,
                 "file": cited.filename,
                 "page_or_slide": page,
-                "picture": {
-                    "mime": "image/webp",
-                    "width": picture.width,
-                    "height": picture.height,
-                    "data": base64.b64encode(picture.image).decode("ascii"),
-                    "marks": [],
-                },
+                "picture": _picture(picture),
             }
         )
 
@@ -1348,7 +1423,7 @@ class Helper:
         in_preview = Path(file).suffix.lower() == ".pdf"
         try:
             with ExitStack() as on_failure:
-                folder = Path(tempfile.mkdtemp(prefix="fathom-preview-"))
+                folder = previews.new_folder()
                 on_failure.callback(shutil.rmtree, folder, ignore_errors=True)
                 copy = folder / Path(file).name
                 copy.write_bytes(original)
@@ -1428,6 +1503,16 @@ def _claude(found: SignInState | None) -> Message | None:
     if found.state == "ready":
         return {"state": "ready", "email": found.email, "plan": found.plan}
     return {"state": found.state}
+
+
+def _picture(picture: PagePicture) -> Message:
+    return {
+        "mime": "image/webp",
+        "width": picture.width,
+        "height": picture.height,
+        "data": base64.b64encode(picture.image).decode("ascii"),
+        "marks": [],
+    }
 
 
 def _thumbnail(image: bytes) -> Message:

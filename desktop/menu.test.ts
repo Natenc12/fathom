@@ -16,7 +16,7 @@ function titled(template: MenuItemConstructorOptions[], label: string): MenuItem
 
 test("each shortcut the vision's menus teach sends its page command", () => {
 	const sent: Command[] = [];
-	const template = menuTemplate({ name: "Fathom", isPackaged: true, send: (command) => sent.push(command), showLibrary: () => undefined });
+	const template = menuTemplate({ name: "Fathom", isPackaged: true, send: (command) => sent.push(command), undoElsewhere: () => undefined, showLibrary: () => undefined });
 	const shortcuts: [string, string, Command][] = [
 		["New chat", "CmdOrCtrl+N", "new-chat"],
 		["New class", "Shift+CmdOrCtrl+N", "new-class"],
@@ -41,12 +41,25 @@ test("each shortcut the vision's menus teach sends its page command", () => {
 	assert.deepEqual(pages, ["Ask", "Review", "Map", "Files"], "the View menu lists the four pages in the order of their shortcuts");
 });
 
+test("Cmd-Z and Edit > Undo ask the page to undo, and undo in the system's own panel when that has the keyboard, and Redo stays the system's", () => {
+	const done: string[] = [];
+	const edit = menuTemplate({ name: "Fathom", isPackaged: true, send: (command) => done.push(command), undoElsewhere: () => done.push("in the panel"), showLibrary: () => undefined }).filter((each) => each.label === "Edit");
+	const undo = titled(edit, "Undo");
+	assert.equal(undo.accelerator, "CmdOrCtrl+Z");
+	const press = undo.click as (item: unknown, focusedWindow: unknown) => void;
+	press(undefined, {});
+	press(undefined, undefined);
+	assert.deepEqual(done, ["undo", "in the panel"]);
+	assert.ok(items(edit).some((each) => each.role === "redo" && each.click === undefined));
+});
+
 test("Show library in Finder is in the File menu and asks for the library's file", () => {
 	let asked = 0;
 	const template = menuTemplate({
 		name: "Fathom",
 		isPackaged: true,
 		send: () => undefined,
+		undoElsewhere: () => undefined,
 		showLibrary: () => {
 			asked += 1;
 		},
@@ -58,7 +71,7 @@ test("Show library in Finder is in the File menu and asks for the library's file
 
 test("reload and developer tools exist only in a run from the repository, never in the packaged app", () => {
 	const roles = (isPackaged: boolean): unknown[] =>
-		items(menuTemplate({ name: "Fathom", isPackaged, send: () => undefined, showLibrary: () => undefined })).map((each) => each.role);
+		items(menuTemplate({ name: "Fathom", isPackaged, send: () => undefined, undoElsewhere: () => undefined, showLibrary: () => undefined })).map((each) => each.role);
 	assert.ok(roles(false).includes("toggleDevTools") && roles(false).includes("reload"));
 	assert.equal(roles(true).includes("toggleDevTools"), false);
 	assert.equal(roles(true).includes("reload"), false);

@@ -46,6 +46,11 @@ export interface ImportedFile {
 
 export type ImportView = { shown: "done"; className: string; files: ImportedFile[]; stopped: boolean } | Trouble;
 
+export interface LeftImport {
+	className: string;
+	files: string[];
+}
+
 export type RenamedView = { shown: "renamed"; name: string } | Trouble;
 
 export type DoneView = { shown: "done" } | Trouble;
@@ -53,7 +58,7 @@ export type DoneView = { shown: "done" } | Trouble;
 export type MovedView = { shown: "moved"; className: string; conversation: number } | Trouble;
 
 export type PageView =
-	| { shown: "page"; className: string; id: string; file: string; unit: Unit; pageOrSlide: number; pageCount: number; text: string }
+	| { shown: "page"; className: string; id: string; file: string; unit: Unit; pageOrSlide: number; pageCount: number; text: string; picture?: SourcePicture }
 	| Trouble;
 
 export interface ConversationSummary {
@@ -136,6 +141,7 @@ export type AskView =
 
 export type CheckView =
 	| { shown: "checked"; verdict: "correct" | "not yet"; feedback: string }
+	| { shown: "cancelled" }
 	| Trouble;
 
 export type GuideMove = "next" | "hint";
@@ -317,7 +323,7 @@ export type ReviewResultView =
 	| Cancelled
 	| Trouble;
 
-export type ReviewAddView = { shown: "added"; className: string; added: boolean } | Trouble;
+export type ReviewAddView = { shown: "added"; className: string; added: boolean } | { shown: "cancelled" } | Trouble;
 
 export type Look = "light" | "dark";
 
@@ -363,7 +369,8 @@ export type Command =
 	| "tab-map"
 	| "focus-question"
 	| "toggle-sidebar"
-	| "back";
+	| "back"
+	| "undo";
 
 export type Drafts = Readonly<Record<string, string>>;
 
@@ -375,6 +382,7 @@ export interface KeptQuestion {
 	files: string[];
 	stopped?: true;
 	chatGone?: true;
+	edited?: true;
 }
 
 export interface TutorBridge {
@@ -407,6 +415,7 @@ export interface TutorBridge {
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	stopAsk: () => Promise<void>;
 	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
+	leftImport: () => Promise<LeftImport | null>;
 	keptQuestion: () => Promise<KeptQuestion | null>;
 	keepDrafts: (drafts: Drafts) => Promise<void>;
 	keptDrafts: () => Promise<Drafts>;
@@ -430,6 +439,8 @@ export interface TutorBridge {
 	moreReview: (className: string, scope: ReviewScope | null) => Promise<ReviewMoreView>;
 	checkReview: (className: string, question: number, answer: string | null) => Promise<ReviewResultView>;
 	stopReview: (className: string, work: ReviewWork) => Promise<void>;
+	stopCheckAnswer: (className: string, conversation: number, reply: number) => Promise<void>;
+	stopAddReview: (className: string, passageId: string) => Promise<void>;
 	addReview: (className: string, passageId: string) => Promise<ReviewAddView>;
 	onHelperStopped: (listener: (message: string) => void) => void;
 	startListening: () => Promise<void>;

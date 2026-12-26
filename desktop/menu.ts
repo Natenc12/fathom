@@ -5,10 +5,11 @@ export interface MenuSetup {
 	name: string;
 	isPackaged: boolean;
 	send: (command: Command) => void;
+	undoElsewhere: () => void;
 	showLibrary: () => void;
 }
 
-export function menuTemplate({ name, isPackaged, send, showLibrary }: MenuSetup): MenuItemConstructorOptions[] {
+export function menuTemplate({ name, isPackaged, send, undoElsewhere, showLibrary }: MenuSetup): MenuItemConstructorOptions[] {
 	const go = (command: Command) => (): void => {
 		send(command);
 	};
@@ -43,7 +44,17 @@ export function menuTemplate({ name, isPackaged, send, showLibrary }: MenuSetup)
 		{
 			label: "Edit",
 			submenu: [
-				{ role: "undo" },
+				{
+					label: "Undo",
+					accelerator: "CmdOrCtrl+Z",
+					click: (_item, focusedWindow) => {
+						if (focusedWindow === undefined) {
+							undoElsewhere();
+						} else {
+							send("undo");
+						}
+					},
+				},
 				{ role: "redo" },
 				{ type: "separator" },
 				{ role: "cut" },
