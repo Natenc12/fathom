@@ -456,7 +456,8 @@ def test_who_has_the_library_open_is_answered_within_the_apps_own_wait(
             return False
 
     with old.open("rb"):
-        assert any(answered() for _ in range(5))
+        in_time = any(answered() for _ in range(5))
+    assert in_time, "no answer, or a wrong one, in five tries within the wait the app allows"
 
 
 def test_a_write_cut_off_by_a_crash_is_undone_before_the_library_moves(old: Path, new: Path):
