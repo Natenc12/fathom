@@ -659,6 +659,26 @@ test("scrolling a chat while a side panel still slides is not undone", { skip },
 	}),
 );
 
+test("opening a menu in the message box of a long chat, or typing there, does not restyle the whole chat", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=40", async (page) => {
+		await openChat(page, 40);
+		await page.waitFor(q(".ghost"));
+		const all = await page.evaluate<number>("document.querySelectorAll('*').length");
+		const menu = await page.mostRestyled(async () => {
+			await page.click(q(".mode-button"));
+			await page.waitFor(q(".mode-menu"));
+			await page.wait(200);
+		});
+		await page.key("Escape", "Escape", 27);
+		const typing = await page.mostRestyled(async () => {
+			await page.click(q("textarea[name=question]"));
+			await page.type("What drives base flow");
+			await page.wait(200);
+		});
+		assert.ok(menu < all / 3 && typing < all / 3, `of ${String(all)} elements the menu restyled ${String(menu)} and typing ${String(typing)}`);
+	}),
+);
+
 test("selected text stays selected across an unrelated update", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=6", async (page) => {
 		await startImport(page);

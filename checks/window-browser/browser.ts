@@ -36,7 +36,10 @@ interface Reply {
 	id?: number;
 	result?: unknown;
 	error?: { message: string };
+	method?: string;
+	params?: unknown;
 }
+type Hear = (method: string, heard: (params: unknown) => void) => () => void;
 
 export interface WindowPage {
 	evaluate<T>(expression: string): Promise<T>;
@@ -50,6 +53,7 @@ export interface WindowPage {
 	waitUntil(expression: string, ms?: number): Promise<boolean>;
 	waitFor(expression: string, ms?: number): Promise<void>;
 	send: Send;
+	mostRestyled(run: () => Promise<void>): Promise<number>;
 }
 
 function serveRenderer(): Promise<{ origin: string; close: () => void }> {
@@ -197,7 +201,7 @@ const noteWhereThePressLands = (selector: string): string =>
 		}, { capture: true, once: true });
 	})()`;
 
-function driveWith(send: Send): WindowPage {
+function driveWith({ send, hear }: Pick<Connection, "send" | "hear">): WindowPage {
 	const evaluate = async <T>(expression: string): Promise<T> => {
 		const result = (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as { exceptionDetails?: { text: string; exception?: { description?: string } }; result: { value: T } };
 		if (result.exceptionDetails !== undefined) {
@@ -209,6 +213,32 @@ function driveWith(send: Send): WindowPage {
 		evaluate,
 		send,
 		wait: (ms) => wait(ms),
+		async mostRestyled(run) {
+			const counts: number[] = [];
+			const stopCounting = hear("Tracing.dataCollected", (params) => {
+				for (const { name, args } of (params as { value: { name: string; args?: { elementCount?: number } }[] }).value) {
+					if (name === "UpdateLayoutTree") {
+						counts.push(args?.elementCount ?? 0);
+					}
+				}
+			});
+			let ended = false;
+			const stopWaiting = hear("Tracing.tracingComplete", () => {
+				ended = true;
+			});
+			await send("Tracing.start", { traceConfig: { includedCategories: ["devtools.timeline"], excludedCategories: ["*"] }, transferMode: "ReportEvents" });
+			await run();
+			await send("Tracing.end");
+			for (let waited = 0; !ended && waited < updateCeilingMs; waited += 20) {
+				await wait(20);
+			}
+			stopCounting();
+			stopWaiting();
+			if (!ended || counts.length === 0) {
+				throw new Error("Chrome did not say which elements it restyled");
+			}
+			return Math.max(...counts);
+		},
 		async waitUntil(expression, ms = updateCeilingMs) {
 			const until = Date.now() + ms;
 			while (Date.now() < until) {
@@ -291,6 +321,7 @@ interface Size {
 
 interface Connection {
 	send: Send;
+	hear: Hear;
 	close: () => void;
 }
 
@@ -316,6 +347,7 @@ async function connect(address: string): Promise<Connection> {
 		socket.close();
 		throw error;
 	}
+	const hearing = new Set<{ method: string; heard: (params: unknown) => void }>();
 	const pendingReplies = new Map<number, (message: Reply) => void>();
 	const settle = (message: Reply): void => {
 		const pending = pendingReplies.get(message.id ?? -1);
@@ -323,7 +355,13 @@ async function connect(address: string): Promise<Connection> {
 		pending?.(message);
 	};
 	socket.addEventListener("message", (event) => {
-		settle(JSON.parse(String(event.data)) as Reply);
+		const message = JSON.parse(String(event.data)) as Reply;
+		settle(message);
+		for (const { method, heard } of hearing) {
+			if (method === message.method) {
+				heard(message.params);
+			}
+		}
 	});
 	socket.addEventListener("close", () => {
 		for (const [id] of pendingReplies) {
@@ -353,6 +391,11 @@ async function connect(address: string): Promise<Connection> {
 		});
 	return {
 		send,
+		hear: (method, heard) => {
+			const one = { method, heard };
+			hearing.add(one);
+			return () => hearing.delete(one);
+		},
 		close: () => {
 			socket.close();
 		},
@@ -447,7 +490,7 @@ async function showRenderer(address: string, query: string, size: Size, scrollBa
 			await send("Page.addScriptToEvaluateOnNewDocument", { source: `document.addEventListener("readystatechange", () => ${hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved}, { once: true })` });
 		}
 		await send("Page.navigate", { url: `${served.origin}/?${query}` });
-		const page = driveWith(send);
+		const page = driveWith(connected);
 		await page.waitFor("document.getElementById('app')?.children.length > 0", chromeCeilingMs);
 		await wait(300);
 		return { ...page, close };
