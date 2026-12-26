@@ -3839,8 +3839,6 @@ function outcomeOf(before: Workspace, message: Message, now: Workspace): { class
 			const label = targetLabel(now, target);
 			return { className: now.chosen, words: `${label.charAt(0).toUpperCase()}${label.slice(1)} is back.` };
 		}
-		case "moved":
-			return message.undoing && message.view.shown === "moved" ? { className: now.chosen, words: `The chat is back in ${message.view.className}.` } : undefined;
 		case "reveal": {
 			const example = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply.example;
 			if (chosen === undefined || example === undefined || example === null) {

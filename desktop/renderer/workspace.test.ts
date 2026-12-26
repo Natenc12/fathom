@@ -8636,8 +8636,7 @@ test("screen reader: what Undo brings back is said, and a file whose class is st
 	assert.equal(said(fileFirst).filter((words) => words.includes("watershed-notes.pdf comes back with it.")).length, 1);
 	assert.equal(run(inHydrology, { kind: "undo" }).workspace.announcement, "", "with nothing to undo");
 	const back: Message = { kind: "moved", from: "Medieval Trade", number: 7, undoing: true, view: { shown: "moved", className: given.hydrology, conversation: 1 } };
-	assert.equal(undone(back), "The chat is back in Hydrology.");
-	assert.equal(undone({ ...back, undoing: false }), "");
+	assert.deepEqual(said(run(inHydrology, back).workspace).filter((words) => words.includes("back")), ["Moved this chat back to Hydrology"], "a move that is undone has a notice, which is said once");
 });
 
 test("screen reader: the line holds a right-to-left name whole, with no marks around it", () => {
