@@ -485,6 +485,9 @@ it needs and draws what comes back.
   Send sends once and stops nothing, and the cursor stays in the message box. A press on Stop after
   that, or after Return, stops the answer, also when it belongs to a fast run of presses.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
+- **What has to wait for an answer says so.** While an answer is on its way, its chat can be opened from
+  Home's Resume and from Search. The class's other chats and a new one have to wait: their buttons are
+  greyed, and Search and ⌘N say why. (`waitsForAnswer` in `desktop/renderer/workspace.ts`)
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
   files of every class, each file with its class beside it; the class's name also narrows files. A
   word matches at the start of a word or inside one, and letters scattered through a name do not
@@ -507,7 +510,7 @@ it needs and draws what comes back.
   opens, not at launch, and let go when it closes. If they arrive after typing began, Enter still does
   what it would have done, also when that is nothing, and the picked row scrolls back into sight unless
   the mouse is held. The question opened goes to the top of the page, over the place left
-  in that chat. (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
+  in that chat, as soon as the chat is open and on screen. (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
   the name field, a class that its new name has moved, and the open chat when a question puts it first. A hidden list that comes back shows the

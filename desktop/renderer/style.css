@@ -2644,7 +2644,7 @@ kbd {
 	transition: filter var(--fast) ease;
 }
 
-.resume:hover .resume-go {
+.resume:hover:not(:disabled) .resume-go {
 	filter: brightness(1.08);
 }
 

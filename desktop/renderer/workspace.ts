@@ -1257,6 +1257,19 @@ function loadConversation(now: Workspace, className: string, conversation: numbe
 	};
 }
 
+export function waitsForAnswer(now: Workspace, message: Message): string | undefined {
+	if (message.kind === "fresh") {
+		const className = message.className ?? now.chosen;
+		return className !== undefined && answerComing(now, className) ? "You can start a new chat when the answer is in." : undefined;
+	}
+	if ((message.kind !== "chat" && message.kind !== "question" && message.kind !== "unsaved-chat") || !answerComing(now, message.className)) {
+		return undefined;
+	}
+	const { conversation, newChat } = talkOf(now, message.className);
+	const onScreen = message.kind === "unsaved-chat" ? conversation === null && newChat === message.newChat : conversation === message.conversation;
+	return onScreen ? undefined : "You can open this chat when the answer is in.";
+}
+
 function holdsUnsaved(now: Workspace, className: string, conversation: number): boolean {
 	const talk = talkOf(now, className);
 	const onlyHere = guideHere(now, className) !== undefined || talk.replies.some((each) => each.unsaved !== null);
@@ -2909,10 +2922,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			return now.lists[className] === undefined ? listing(turned, className) : { workspace: turned };
 		}
 		case "chat": {
-			if (answerComing(now, message.className)) {
+			if (waitsForAnswer(now, message) !== undefined) {
 				return { workspace: now };
 			}
-			if (holdsUnsaved(now, message.className, message.conversation)) {
+			if (answerComing(now, message.className) || holdsUnsaved(now, message.className, message.conversation)) {
 				return message.className === chosen ? { workspace: { ...now, tab: "ask", palette: undefined, menu: undefined, modes: false, adding: undefined, making: false } } : picked(now, message.className);
 			}
 			const into = { ...now, chosen: message.className, tab: "ask" as const, palette: undefined, modes: false, adding: undefined, making: false, expanded: message.className === chosen ? now.expanded : { ...now.expanded, [message.className]: true } };
@@ -3199,7 +3212,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "unsaved-chat": {
 			const { className, newChat } = message;
-			if (answerComing(now, className) || ![...now.failedAsks, ...now.guides].some((each) => each.className === className && each.newChat === newChat)) {
+			if (waitsForAnswer(now, message) !== undefined || ![...now.failedAsks, ...now.guides].some((each) => each.className === className && each.newChat === newChat)) {
 				return { workspace: now };
 			}
 			const open = talkOf(now, className);
@@ -3319,7 +3332,11 @@ function stepFor(now: Workspace, message: Message): Step {
 			const results = paletteResults(now);
 			const chosenItem = results[message.at ?? paletteSelected(now)];
 			const closed = { ...now, palette: undefined };
-			return chosenItem === undefined ? { workspace: results.length === 0 && now.palette.questions !== undefined && whyNotAsked(now) === undefined ? closed : now } : update(closed, chosenItem.message);
+			if (chosenItem === undefined) {
+				return { workspace: results.length === 0 && now.palette.questions !== undefined && whyNotAsked(now) === undefined ? closed : now };
+			}
+			const waits = waitsForAnswer(now, chosenItem.message);
+			return waits === undefined ? update(closed, chosenItem.message) : toasted(closed, waits);
 		}
 		case "questionsRead": {
 			const { palette } = now;
@@ -3416,7 +3433,12 @@ function stepFor(now: Workspace, message: Message): Step {
 			return message.look === now.shown ? { workspace: now } : { workspace: { ...now, shown: message.look } };
 		case "command": {
 			const next = commandMessage(message.command);
-			return next === undefined ? { workspace: now } : update(apply(now, { kind: "menu-close" }).workspace, next);
+			if (next === undefined) {
+				return { workspace: now };
+			}
+			const ready = apply(now, { kind: "menu-close" }).workspace;
+			const waits = waitsForAnswer(ready, next);
+			return waits === undefined ? update(ready, next) : toasted(ready, waits);
 		}
 		case "status":
 			return checked(now, message.view);
