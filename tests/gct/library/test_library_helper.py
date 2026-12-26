@@ -1790,12 +1790,11 @@ def test_an_answer_that_could_not_be_checked_reopens_as_a_notice_and_keeps_its_s
     assert [each.label for each in saved.citations] == ["S1"]
 
 
-def test_a_label_too_long_for_the_grounder_to_count_is_shown_as_it_is_in_a_guide_hint(
+def test_a_guide_step_with_a_label_too_long_to_be_a_source_is_not_shown(
     course: tuple[Path, Path], tmp_path: Path
 ):
-    """A label too long to count is left as written, never read as a shorter label. An answer with
-    one is not checked and so not shown, but a guide step does not flag one, so its hint shows
-    it."""
+    """A label too long to count is never read as a shorter label. A guide step with one could not
+    be checked, so, like an answer with one, it is not shown."""
     pdf, _ = course
     library = tmp_path / "guide.sqlite3"
     assert terminal(library, "add-class", "Hydrology")[0] == 0
@@ -1813,13 +1812,9 @@ def test_a_label_too_long_for_the_grounder_to_count_is_shown_as_it_is_in_a_guide
         request("guide", **HYDROLOGY, question="What is base flow?", move="next", turns=[])
     )
 
-    assert shown["shown"] == "hint"
-    assert shown["hint"] == (
-        "Look at what the notes say about base flow [1] and rain [S000000000001]."
-    )
-    citations = shown["citations"]
-    assert isinstance(citations, list)
-    assert [(each["number"], each["label"]) for each in citations] == [(1, "S1")]
+    assert shown["shown"] == "unchecked"
+    assert shown["hint"] is None
+    assert "too long to be one of the" in str(shown["unchecked_because"])
 
 
 def test_a_version_9_library_is_upgraded_with_a_backup_and_its_old_answers_name_no_files(

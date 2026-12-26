@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import ClassVar, Literal
@@ -201,19 +201,22 @@ def _parse(raw: str) -> _ParsedAnswer:
     )
 
 
-def _validate(parsed: _ParsedAnswer, n_sources: int) -> list[str]:
+def _labels_of_no_source(ordinals: Iterable[int], oversized: Iterable[str], n: int) -> list[str]:
     reasons: list[str] = []
-
-    dangling = sorted({o for o in parsed.ordinals if not 1 <= o <= n_sources})
+    dangling = sorted({o for o in ordinals if not 1 <= o <= n})
     if dangling:
         labels = ", ".join(f"[S{o}]" for o in dangling)
-        reasons.append(f"cited label(s) {labels} were not in the {n_sources} sources provided")
-
-    for label in dict.fromkeys(parsed.oversized):
+        reasons.append(f"cited label(s) {labels} were not in the {n} sources provided")
+    for label in dict.fromkeys(oversized):
         reasons.append(
             f"cited label [S{label[:6]}…] has {len(label)} digits, too long to be one of the "
-            f"{n_sources} sources provided"
+            f"{n} sources provided"
         )
+    return reasons
+
+
+def _validate(parsed: _ParsedAnswer, n_sources: int) -> list[str]:
+    reasons = _labels_of_no_source(parsed.ordinals, parsed.oversized, n_sources)
 
     if parsed.prose and not parsed.ordinals:
         reasons.append("answer prose asserts claims with no citation labels at all")
