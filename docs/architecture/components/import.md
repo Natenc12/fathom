@@ -70,9 +70,9 @@ pictures of pages and slides for the window.
   numbers have been revised since the first design; the principle stands.
 - **Drawing a slide has a ceiling too.** A slide picture is at most 1,000 pixels wide and 2,000 high,
   and only the part of an image that lies on the slide is resized. An image file with over 100 million
-  pixels is drawn as the grey "Picture" box, unless it is a JPEG that can be opened at a smaller size;
-  so is any image that is not a BMP, GIF, JPEG, PNG, TIFF or WebP file. A shape more than 20 times
-  the slide's longer side is left out.
+  pixels is drawn as the grey "Picture" box, unless it is a JPEG under about 179 million, which can be
+  opened at a smaller size; so is any image that is not a BMP, GIF, JPEG, PNG, TIFF or WebP file. A shape or group more than
+  20 times the slide's longer side is left out.
 - **PDF repair is limited to opening and counting pages.** To read a PDF with a damaged index,
   pypdf may need to scan the whole file. During that step the declared stream limit can grow
   to the size of the open file. Page extraction and progress callbacks use the usual limits

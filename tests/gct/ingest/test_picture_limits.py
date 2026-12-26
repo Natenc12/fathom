@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -47,7 +48,7 @@ def is_colour(image: Image.Image, at: tuple[int, int], colour: tuple[int, int, i
     return all(abs(a - b) < 40 for a, b in zip(found, colour, strict=True))
 
 
-@pytest.mark.parametrize("kind", ["PNG", "JPEG", "MPO", "GIF", "BMP", "TIFF"])
+@pytest.mark.parametrize("kind", ["PNG", "JPEG", "GIF", "BMP", "TIFF"])
 def test_ordinary_picture_files_are_drawn(tmp_path: Path, kind: str):
     deck = deck_with(
         tmp_path,
@@ -60,8 +61,20 @@ def test_ordinary_picture_files_are_drawn(tmp_path: Path, kind: str):
     assert is_colour(image, (700, 350), BLUE)
 
 
-def test_only_ordinary_kinds_of_picture_file_are_opened():
-    assert set(pictures.PICTURE_FORMATS) == {"BMP", "GIF", "JPEG", "PNG", "TIFF", "WEBP"}
+def test_only_ordinary_kinds_of_picture_file_are_opened(tmp_path: Path):
+    deck = deck_with(
+        tmp_path,
+        lambda shapes: shapes.add_picture(
+            picture_file(), Inches(2), Inches(2), Inches(6), Inches(3)
+        ),
+    )
+    swapped = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(deck)) as old, zipfile.ZipFile(swapped, "w") as new:
+        for part in old.infolist():
+            is_picture = part.filename == "ppt/media/image1.png"
+            new.writestr(part, picture_file("PPM").read() if is_picture else old.read(part))
+
+    assert not is_colour(drawn(swapped.getvalue()), (300, 400), RED)
 
 
 def test_a_picture_reaching_far_past_the_slide_shows_its_part_in_the_right_place(

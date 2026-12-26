@@ -1255,6 +1255,56 @@ class TestPptxArchiveLimits:
         assert presentation_calls == []
         assert limit < parse_mod._PPTX_MAX_PART_BYTES
 
+    @pytest.mark.parametrize("listed_by", ["Override PartName", "Default Extension"])
+    def test_a_slide_has_the_lower_limit_whatever_its_name_ends_in(
+        self, pptx_factory, presentation_calls, listed_by
+    ):
+        path = pptx_factory("deck.pptx", ["Some text"])
+        name = {"Override PartName": "/ppt/slides/Extra.dat", "Default Extension": "DAT"}[listed_by]
+        slide = "application/vnd.openxmlformats-officedocument.presentationml.slide+xml"
+        with zipfile.ZipFile(path) as archive:
+            contents = {part.filename: archive.read(part) for part in archive.infolist()}
+        contents["[Content_Types].xml"] = contents["[Content_Types].xml"].replace(
+            b"</Types>", f'<{listed_by}="{name}" ContentType="{slide}"/></Types>'.encode()
+        )
+        with zipfile.ZipFile(path, "w") as archive:
+            for part, data in contents.items():
+                archive.writestr(part, data)
+        _add_parts(path, ["ppt/slides/extra.dat"])
+        _rewrite_central_record(
+            path, "ppt/slides/extra.dat", declared_size=parse_mod._PPTX_MAX_XML_BYTES + 1
+        )
+
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+
+        assert exc_info.value.reason == "too_long"
+        assert presentation_calls == []
+
+    @pytest.mark.parametrize("declared", [True, False])
+    def test_the_text_of_all_slides_together_has_a_limit(
+        self, pptx_factory, presentation_calls, monkeypatch, declared
+    ):
+        path = pptx_factory("deck.pptx", ["Some text"])
+        existing = _expanded_size(path)
+        monkeypatch.setattr(parse_mod, "_PPTX_MAX_ALL_XML_BYTES", existing + 1_500_000)
+        if not declared:
+            monkeypatch.setattr(parse_mod, "_check_declared_sizes", lambda path, parts, xml: None)
+        _add_zeros(path, "ppt/media/picture.bin", 2_000_000)
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+        assert exc_info.value.reason == "unparseable"
+        assert len(presentation_calls) == 1
+        presentation_calls.clear()
+        for number in (1, 2):
+            _add_zeros(path, f"ppt/slides/extra{number}.xml", 1_000_000)
+
+        with pytest.raises(ParseError) as exc_info:
+            parse_file(path)
+
+        assert exc_info.value.reason == "too_long"
+        assert presentation_calls == []
+
     def test_parts_declaring_more_than_the_total_are_refused_before_copying(
         self, pptx_factory, presentation_calls
     ):
@@ -1282,7 +1332,7 @@ class TestPptxArchiveLimits:
     def test_counted_part_past_the_limit_is_too_long_without_the_declared_check(
         self, pptx_factory, presentation_calls, monkeypatch
     ):
-        monkeypatch.setattr(parse_mod, "_check_declared_sizes", lambda path, parts: None)
+        monkeypatch.setattr(parse_mod, "_check_declared_sizes", lambda path, parts, xml: None)
         monkeypatch.setattr(parse_mod, "_PPTX_MAX_PART_BYTES", 1024 * 1024)
         path = pptx_factory("deck.pptx", ["Some text"])
         _add_zeros(path, "ppt/media/padding.bin", 1024 * 1024 + 1)
@@ -1296,7 +1346,7 @@ class TestPptxArchiveLimits:
     def test_counted_total_past_the_limit_is_too_long_without_the_declared_check(
         self, pptx_factory, presentation_calls, monkeypatch
     ):
-        monkeypatch.setattr(parse_mod, "_check_declared_sizes", lambda path, parts: None)
+        monkeypatch.setattr(parse_mod, "_check_declared_sizes", lambda path, parts, xml: None)
         path = pptx_factory("deck.pptx", ["Some text"])
         monkeypatch.setattr(parse_mod, "_PPTX_MAX_PART_BYTES", 1024 * 1024)
         monkeypatch.setattr(parse_mod, "_PPTX_MAX_TOTAL_BYTES", _expanded_size(path) + 1024 * 1024)
