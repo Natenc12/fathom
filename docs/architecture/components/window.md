@@ -292,6 +292,20 @@ it needs and draws what comes back.
   that of a new class. A name refused after that shows in a passing notice instead of beside the field.
   A topic's row in a narrow Map drops its progress bar, then its pages, so its name can be read.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
+- **One hidden line tells a screen reader how things ended.** A line that arrives with its words
+  already in it is often not read out. So one status line, which nobody sees, is always in the page,
+  and a short outcome is put in it: an answer, a refusal, a hint, a step shown, a try checked, files
+  added, or why any of these failed. It names the class when that is not the one on screen, and is
+  emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
+  are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
+  the line says only that it was not answered. A question that failed off screen is said in the words
+  of its notice, which is then not a status itself. How many files were added is said only once the
+  class lists them, when the cursor goes to the message box, because moving it cuts speech off.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **Questions are headings.** A screen reader can go from question to question in a chat, and to the
+  name of an open source or file and of each file on the Map. A practice problem shows no question,
+  so its own top line is its heading.
+  (`desktop/renderer/view.ts`)
 - **Every class has a shape and colour of its own.** They stand in front of its name in the class
   list and in Move to, and above it on a new chat; its card on Home has the colour. Five shapes and
   five colours make 25 pairs, so the first 25 classes all look different. A class keeps the pair saved
@@ -321,6 +335,16 @@ it needs and draws what comes back.
   two buttons both count. A press more than two seconds after the last one the page saw always counts
   as a first one, because a click that only brings the window to the front does not reach the page.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
+- **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
+  files of every class, each file with its class beside it; the class's name also narrows files. A
+  word matches at the start of a word or inside one, and letters scattered through a name do not
+  count: only the first letters of its words do, last of all. Typed words that end in "?" are a
+  question, so asking them is the row Enter takes. The one row above it is a chat of the open class
+  (of any class, from Home) that has that very question. While they cannot be asked, no other row is
+  selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
+  Search stays open with the typed words. Among equal matches the open
+  class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
+  `desktop/renderer/workspace.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
   the name field, and a class that its new name has moved. A hidden list that comes back shows the
