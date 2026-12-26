@@ -339,7 +339,7 @@ test("closing a source leaves both edges where they are in the page, because mov
 	open.dispatch({ kind: "back" });
 	assert.deepEqual(moved, []);
 	const parts = app.children.map((each) => (each instanceof FakeElement ? (each.getAttribute("data-edge") ?? each.getAttribute("class")) : ""));
-	assert.deepEqual(parts, ["titlebar", "icon-button sidebar-button", "sidebar", "main", "sidebar", "source-panel reader", "panel"]);
+	assert.deepEqual(parts, ["titlebar", "icon-button sidebar-button", "sidebar", "main", "sidebar", "source-panel reader", "panel", "sr-only"]);
 });
 
 function dragging(start = opening, side: "sidebar" | "panel" = "sidebar"): { open: ReturnType<typeof started>; edge: FakeElement; shown: () => string | undefined; room: { most: number } } {
@@ -1155,6 +1155,17 @@ test("question box (review): a question that could not start Guide me is back in
 		assert.deepEqual(open.sent.flatMap((each) => (each.call === "guide" ? [each.question] : [])), ["How is it measured?", "How is it measured?"], failed.view.shown);
 		assert.equal(questionField(open.root)?.value, "", failed.view.shown);
 	}
+});
+
+test("screen reader: the line that says how a question ended is the same element before and after, so its new words are read out", () => {
+	const { dispatch, root } = started();
+	const region = (): FakeElement => root.querySelectorAll(".sr-only").at(-1) ?? assert.fail("nothing says how a question ended");
+	const before = region();
+	dispatch({ kind: "send", question: "What is base flow?" });
+	assert.equal(before.textContent, "");
+	dispatch({ kind: "asked", view: { shown: "problem", message: "Claude is busy." } });
+	assert.equal(region(), before);
+	assert.equal(before.textContent, "Claude is busy.");
 });
 
 test("question box (review): when Guide me fails, the box keeps words typed meanwhile, and nothing is put in another class's box, after a later hint, or after Guide me through this", () => {
