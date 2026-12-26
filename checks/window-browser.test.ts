@@ -109,11 +109,35 @@ test("a press waits for a control that stands still at the start of a slide and 
 	}),
 );
 
-test("a press that lands on something else fails and names what it hit", { skip }, (t: TestContext) =>
+const coverTheWindow = (kind: "div" | "button"): string => `(() => { const cover = document.createElement("${kind}"); cover.id = "arrived-late"; cover.disabled = true; cover.style.cssText = "position: fixed; z-index: 10; inset: 0"; document.body.append(cover); })()`;
+
+test("a press waits until what covers a control is gone", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await putAButtonInTheWindow(page);
-		await page.evaluate(`addEventListener("mousemove", () => { const cover = document.createElement("div"); cover.id = "arrived-late"; cover.style.cssText = "position: fixed; z-index: 10; inset: 0"; document.body.append(cover); }, { once: true })`);
-		await assert.rejects(page.click(button), /landed on <div id="arrived-late"/);
-		assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), undefined);
+		await page.evaluate(`${coverTheWindow("div")}; setTimeout(() => { document.getElementById("arrived-late").remove(); }, 500)`);
+		await page.click(button);
+		assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), "yes");
+	}),
+);
+
+for (const [cover, named] of [["div", "something else"], ["button", "a disabled button"]] as const) {
+	test(`a press that lands on ${named} fails, names what it hit, and leaves the next press alone`, { skip }, (t: TestContext) =>
+		withWindow(t, "set=small", async (page) => {
+			await putAButtonInTheWindow(page);
+			await page.evaluate(`addEventListener("mousemove", () => ${coverTheWindow(cover)}, { once: true })`);
+			await assert.rejects(page.click(button), new RegExp(`landed on <${cover} id="arrived-late"`));
+			assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), undefined);
+			await page.evaluate("document.getElementById('arrived-late').remove()");
+			await page.click(button);
+			assert.equal(await page.evaluate<string | undefined>(`${button}.dataset.clicked`), "yes");
+		}),
+	);
+}
+
+test("a press on a control that goes away while it is waited for fails at once", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await putAButtonInTheWindow(page);
+		await page.evaluate(`${coverTheWindow("div")}; setTimeout(() => { ${button}.remove(); }, 300)`);
+		await assert.rejects(page.click(`${button}.closest("button")`), /null/);
 	}),
 );

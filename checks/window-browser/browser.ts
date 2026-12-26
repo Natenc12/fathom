@@ -168,6 +168,13 @@ const readyForAPress = (selector: string): string =>
 			return animation.playState === "running" && animation.effect.getComputedTiming().endTime !== Infinity && moved instanceof Element && (moved.contains(target) || target.contains(moved));
 		};
 		const look = () => {
+			try {
+				lookOnce();
+			} catch (error) {
+				never(error);
+			}
+		};
+		const lookOnce = () => {
 			const target = ${selector};
 			target?.scrollIntoView({ block: "nearest" });
 			const { left, top, width, height } = target?.getBoundingClientRect() ?? {};
@@ -181,9 +188,9 @@ const readyForAPress = (selector: string): string =>
 
 const noteWhereThePressLands = (selector: string): string =>
 	`(() => {
-		window.__pressLandedElsewhere = undefined;
-		addEventListener("mousedown", ({ target }) => {
-			if (!(${selector})?.contains(target)) window.__pressLandedElsewhere = target.outerHTML.slice(0, 120);
+		window.__pressLandedElsewhere = "nothing in the window";
+		addEventListener("pointerdown", ({ target }) => {
+			window.__pressLandedElsewhere = (${selector})?.contains(target) ? null : target.outerHTML.slice(0, 120);
 		}, { capture: true, once: true });
 	})()`;
 
@@ -227,7 +234,7 @@ function driveWith(send: Send): WindowPage {
 			const { x, y } = await page.centreOf(selector);
 			await evaluate(noteWhereThePressLands(selector));
 			await page.pressAt(x, y);
-			const landedElsewhere = await evaluate<string | null>("window.__pressLandedElsewhere ?? null");
+			const landedElsewhere = await evaluate<string | null>("window.__pressLandedElsewhere");
 			if (landedElsewhere !== null) throw new Error(`the press on ${selector} landed on ${landedElsewhere}`);
 		},
 		async type(text) {
