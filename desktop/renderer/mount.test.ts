@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
-import { mount, placePreview } from "./mount.ts";
+import { mount, placePreview, sourcesGatherFor } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
 import { opening } from "./workspace.ts";
 import type { Message, Request } from "./workspace.ts";
@@ -1058,6 +1058,23 @@ test("voice input: after a stop with nothing said, the first typed letter takes 
 	assert.equal(box.getAttribute("class"), null);
 });
 
+test("voice input: once the listener has ended after a stop, words that never became final stay in the box as if typed, and a new dictation is left alone", () => {
+	const { dispatch, root } = startedListening("");
+	dispatch({ kind: "heard", heard: { heard: "text", text: "what is base", final: false } });
+	dispatch({ kind: "listen" });
+	assert.equal(questionField(root)?.getAttribute("class"), "hearing");
+	dispatch({ kind: "listeningEnded" });
+	assert.equal(questionField(root)?.getAttribute("class"), null);
+	assert.equal(questionField(root)?.value, "what is base");
+
+	dispatch({ kind: "listen" });
+	dispatch({ kind: "listeningEnded" });
+	assert.equal(questionField(root)?.getAttribute("class"), "hearing", "the end of the last dictation stopped the new one");
+	dispatch({ kind: "heard", heard: { heard: "listening" } });
+	dispatch({ kind: "listeningEnded" });
+	assert.equal(questionField(root)?.getAttribute("class"), "hearing");
+});
+
 test("keys (review fix): Cmd-Enter still sends a question from the Ask box and the review answer box", () => {
 	const { dispatch, root, sent } = started();
 	const question = root.querySelector('[name="question"]');
@@ -1357,6 +1374,26 @@ test("question box (review): a question that could not start Guide me is back in
 		assert.deepEqual(open.sent.flatMap((each) => (each.call === "guide" ? [each.question] : [])), ["How is it measured?", "How is it measured?"], failed.view.shown);
 		assert.equal(questionField(open.root)?.value, "", failed.view.shown);
 	}
+});
+
+test("question box: a Guide me try typed there is back in the box when the step fails, grown to fit it, and Enter sends it as the try again", () => {
+	const hint: Message = { kind: "guided", view: { shown: "hint", className: given.hydrology, notice: null, hint: "Reread the notes [1].", citations: [given.notesPage3], question: "Where does base flow come from?", choices: ["Groundwater", "Rain"] } };
+	const open = started();
+	open.dispatch({ kind: "guideStart", question: "What is base flow?" });
+	open.dispatch(hint);
+	typeQuestion(open.root, "Water from underground").fire("keydown", { key: "Enter" });
+	const box = questionField(open.root);
+	assert.ok(box);
+	assert.equal(box.value, "");
+
+	Object.assign(box, { scrollHeight: 105 });
+	open.dispatch(guideBusy);
+	assert.equal(questionField(open.root)?.value, "Water from underground");
+	assert.equal(questionField(open.root)?.style.height, "105px");
+
+	questionField(open.root)?.fire("keydown", { key: "Enter" });
+	assert.deepEqual(open.sent.flatMap((each) => (each.call === "guide" ? [each.turns.at(-1)?.said] : [])), [undefined, "Water from underground", "Water from underground"]);
+	assert.equal(questionField(open.root)?.value, "");
 });
 
 test("question box (review): when Guide me fails, the box keeps words typed meanwhile, and nothing is put in another class's box, after a later hint, or after Guide me through this", () => {
@@ -2233,4 +2270,49 @@ test("a double click on End review ends only the quiz on top, and the cursor is 
 	}
 	assert.equal(answerBox(open.root)?.getAttribute("value") ?? answerBox(open.root)?.value, "ground");
 	assert.equal(focused(open.root)?.getAttribute("name"), "answer");
+});
+
+function sourceArrives(passageId: string): Message {
+	assert.ok(given.page3.shown === "source");
+	return { kind: "peeked", view: { ...given.page3, passageId } };
+}
+
+function answeredWithSources(): ReturnType<typeof started> {
+	const open = started();
+	open.dispatch({ kind: "send", question: "What is base flow?" });
+	open.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	return open;
+}
+
+test("a long chat's sources are drawn together, not with one redraw each", () => {
+	const { dispatch, root, timers } = answeredWithSources();
+	const before = timers.length;
+	const words = (): string => root.querySelector(".preview-text")?.textContent ?? "";
+	for (let each = 0; each < 400; each++) {
+		dispatch(sourceArrives(`other-${String(each)}`));
+	}
+	dispatch(sourceArrives(given.page3.passageId));
+	const waiting = timers.slice(before);
+	assert.deepEqual([words(), waiting.map(({ ms }) => ms)], ["", [sourcesGatherFor]], "nothing is drawn yet, and one redraw is on its way");
+
+	waiting[0]?.run();
+	assert.notEqual(words(), "");
+	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "true", "a side panel that is still sliding open keeps sliding");
+	dispatch(sourceArrives("later"));
+	assert.equal(timers.length, before + 2, "a source that comes later is drawn too");
+
+	dispatch({ kind: "draft", question: "And quick flow?" });
+	dispatch({ kind: "tab", tab: "files" });
+	root.querySelector(".app")?.setAttribute("data-slides", "not drawn since");
+	timers.at(-1)?.run();
+	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "not drawn since", "sources that another redraw already drew are not drawn again");
+});
+
+test("a source that came but is not drawn yet opens without being asked for again", () => {
+	const { dispatch, sent } = answeredWithSources();
+	dispatch(sourceArrives(given.page3.passageId));
+	const citation = given.grounded.citations.find((each) => each.passageId === given.page3.passageId);
+	assert.ok(citation);
+	dispatch({ kind: "open", reply: 0, citation });
+	assert.deepEqual(sent.filter((each) => each.call === "openSource"), []);
 });
