@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from datetime import datetime
 from typing import assert_never
 
@@ -68,6 +68,7 @@ def ask(
     k: int = DEFAULT_K,
     load_model: ModelLoader = meaning.load_model,
     on_stage: ReportStage | None = None,
+    stop: Callable[[], None] | None = None,
 ) -> AskResult:
     understood_as = full_question(question, earlier, generator, on_stage)
     if isinstance(understood_as, Failed):
@@ -83,6 +84,7 @@ def ask(
             k=k,
             document_ids=document_ids,
             load_model=load_model,
+            stop=stop,
         )
     except LibraryError as exc:
         return AskResult(
@@ -111,6 +113,7 @@ def ask_example(
     k: int = DEFAULT_K,
     load_model: ModelLoader = meaning.load_model,
     on_stage: ReportStage | None = None,
+    stop: Callable[[], None] | None = None,
 ) -> ExampleAsked:
     understood_as = full_question(topic, () if practice else earlier, generator, on_stage)
     if isinstance(understood_as, Failed):
@@ -126,9 +129,16 @@ def ask_example(
             k=k,
             document_ids=document_ids,
             load_model=load_model,
+            stop=stop,
         )
         on_topic = find(
-            library, class_id, searched, k=k, document_ids=document_ids, load_model=load_model
+            library,
+            class_id,
+            searched,
+            k=k,
+            document_ids=document_ids,
+            load_model=load_model,
+            stop=stop,
         )
     except LibraryError as exc:
         return ExampleAsked(result=search_failed(exc), retrieved=[], understood_as=understood_as)
