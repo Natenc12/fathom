@@ -2650,3 +2650,68 @@ test("a source that came but is not drawn yet opens without being asked for agai
 	dispatch({ kind: "open", reply: 0, citation });
 	assert.deepEqual(sent.filter((each) => each.call === "openSource"), []);
 });
+
+test("next question: when the answer lands the waiting question goes in the same moment, once, the box is empty with the cursor still in it, and what is kept for a quit follows", () => {
+	const { dispatch, root, sent } = started();
+	const box = (): FakeElement => root.querySelector('[name="question"]') ?? assert.fail("there is no message box");
+	const sendWords = (words: string): void => {
+		box().value = words;
+		dispatch({ kind: "draft", question: words });
+		dispatch({ kind: "send", question: words });
+	};
+	sendWords("What is base flow?");
+	sendWords("And in summer?");
+	dispatch({ kind: "send", question: "And in summer?" });
+	const calls = (): string[] => sent.flatMap((each) => (each.call === "ask" || each.call === "stopAsk" ? [each.call === "ask" ? each.question : "stop"] : []));
+	assert.deepEqual([calls(), box().value, focused(root)], [["What is base flow?"], "And in summer?", box()]);
+	const before = sent.length;
+	dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	assert.deepEqual([calls(), box().value, focused(root)], [["What is base flow?", "And in summer?"], "", box()]);
+	const kept = sent.slice(before).flatMap((each): unknown[] => (each.call === "keepQuestion" ? [each.question?.question] : each.call === "keepDrafts" ? [each.drafts] : each.call === "ask" ? ["ask"] : []));
+	assert.deepEqual(kept, [undefined, {}, "And in summer?", "ask"]);
+	dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	assert.equal(calls().length, 2);
+});
+
+test("next question: words typed on in the box take the waiting question back, and an edit in the same instant as the answer keeps them there unsent", () => {
+	const { dispatch, root, sent } = started();
+	for (const words of ["What is base flow?", "And in summer?"]) {
+		dispatch({ kind: "draft", question: words });
+		dispatch({ kind: "send", question: words });
+	}
+	assert.match(root.querySelector(".still-answering")?.textContent ?? "", /^Sends when this answer is ready/);
+	dispatch({ kind: "draft", question: "And in summer? Or" });
+	assert.equal(root.querySelector(".still-answering"), null);
+	dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	assert.equal(sent.filter((each) => each.call === "ask").length, 1);
+	assert.equal(root.querySelector('[name="question"]')?.value, "And in summer? Or");
+});
+
+test("next question: a Stop meant for the answer that has just landed does not stop the question that went by itself, and a press where Send next stood does not start dictation, for the length of a double click", () => {
+	const passes = (timers: { ms: number; run: () => void }[]): void => {
+		timers.filter(({ ms }) => ms === 700).forEach(({ run }) => {
+			run();
+		});
+	};
+	const { dispatch, sent, timers } = started();
+	const calls = (call: Request["call"]): number => sent.filter((each) => each.call === call).length;
+	for (const words of ["What is base flow?", "And in summer?"]) {
+		dispatch({ kind: "draft", question: words });
+		dispatch({ kind: "send", question: words });
+	}
+	passes(timers.splice(0));
+	dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	dispatch({ kind: "stopAsk" });
+	assert.equal(calls("stopAsk"), 0);
+	passes(timers.splice(0));
+	dispatch({ kind: "stopAsk" });
+	assert.equal(calls("stopAsk"), 1);
+
+	dispatch({ kind: "draft", question: "And in spring?" });
+	dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	dispatch({ kind: "listen" });
+	assert.equal(calls("startListening"), 0);
+	passes(timers.splice(0));
+	dispatch({ kind: "listen" });
+	assert.equal(calls("startListening"), 1);
+});
