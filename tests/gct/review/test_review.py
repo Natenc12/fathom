@@ -418,6 +418,8 @@ def test_numbered_files_are_shown_and_first_asked_about_by_number(
     assert [
         (each.filename, each.page_or_slide) for each in library.passages_to_ask_about(geology, 6)
     ] == [(name, page) for page in (1, 2) for name in in_order]
+
+
 class Unusable(Recording):
     def generate(self, messages: list[Message]) -> str:
         super().generate(messages)
