@@ -635,11 +635,17 @@ def test_renaming_a_file_refuses_a_blank_a_changed_ending_a_clash_and_a_file_not
         return str(reply["error"])
 
     assert attempt("   ") == "Give the file a name with at least one visible character."
-    assert "Keep the file's ending, .pdf" in attempt("notes.pptx")
-    assert "Keep the file's ending, .pdf" in attempt("notes")
+    assert attempt("notes.pptx") == (
+        "Keep the file's ending, .pdf, so Fathom still knows what kind of file it is."
+    )
+    assert attempt(".pdf") == "Give the file a name with at least one visible character."
     assert (
         attempt("Other.PDF")
         == "A file called 'Other.PDF' is already in this class; choose another name."
+    )
+    assert (
+        attempt("Other")
+        == "A file called 'Other.pdf' is already in this class; choose another name."
     )
     assert "slashes" in attempt("a/b.pdf")
     assert attempt("x.pdf", "Geology") == "That document is not in this class; refresh the list."
@@ -648,6 +654,27 @@ def test_renaming_a_file_refuses_a_blank_a_changed_ending_a_clash_and_a_file_not
         request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "notes.pdf"})
     )
     assert same["name"] == "notes.pdf"
+
+
+@pytest.mark.parametrize(
+    ("typed", "saved"),
+    [
+        ("Lecture 1", "Lecture 1.pdf"),
+        ("Lecture 1.5", "Lecture 1.5.pdf"),
+        ("notes", "notes.pdf"),
+        ("Lecture 1.PDF", "Lecture 1.PDF"),
+    ],
+)
+def test_a_file_renamed_without_its_ending_keeps_it(
+    request_: Callable[..., Reply], path: Path, typed: str, saved: str
+):
+    notes, _ = _citing_the_file(path)
+
+    renamed = _ok(request_("rename-file", **{"class": "Hydrology", "file": notes, "name": typed}))
+
+    assert renamed["name"] == saved
+    [_, hydrology] = _ok(request_("list"))["classes"]
+    assert saved in [each["filename"] for each in hydrology["files"]]
 
 
 def test_a_moved_chat_can_still_open_its_sources_from_the_file_left_behind(
