@@ -1,4 +1,4 @@
-import type { AskStage, ConversationSummary, ExampleMode, Heard, ImportProgress, KeptQuestion, ShownClass, ShownFile, TutorBridge } from "../../desktop/renderer/contract.ts";
+import type { AskStage, ConversationSummary, Drafts, ExampleMode, Heard, ImportProgress, KeptQuestion, ShownClass, ShownFile, TutorBridge } from "../../desktop/renderer/contract.ts";
 
 declare const location: { readonly search: string };
 
@@ -350,6 +350,11 @@ const tutor = {
 		log("keepQuestion", question);
 		return ready(undefined);
 	},
+	keepDrafts: (drafts: Drafts) => {
+		log("keepDrafts", drafts);
+		return ready(undefined);
+	},
+	keptDrafts: () => ready(JSON.parse(params.get("drafts") ?? "{}") as Drafts),
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),
 	checkAnswer: () => ready({ shown: "checked", verdict: "correct", feedback: "Yes." }),
 	guide: () => ready({ shown: "problem", message: "Not in this harness." }),
