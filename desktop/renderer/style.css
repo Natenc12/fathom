@@ -2580,12 +2580,42 @@ kbd {
 }
 
 .still-answering > span {
+	flex: 1;
 	min-width: 0;
 	overflow-wrap: anywhere;
 }
 
-.still-answering > .stop-answer {
+.still-answering > button {
 	flex: none;
+}
+
+.not-yet,
+.send-next {
+	height: 28px;
+	padding: 0 8px;
+	border-radius: 8px;
+	font-size: 13px;
+	font-weight: 500;
+	color: var(--t2);
+	white-space: nowrap;
+	transition: background-color var(--fast) ease, color var(--fast) ease;
+}
+
+.send-next {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--t1);
+}
+
+.composer:has(textarea:placeholder-shown) .send-next {
+	display: none;
+}
+
+.not-yet:hover,
+.send-next:hover {
+	background: var(--s2);
+	color: var(--t1);
 }
 
 .voice-note {

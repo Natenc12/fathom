@@ -600,7 +600,7 @@ test("a Guide me step written for one chat offers nothing in another chat of the
 		const otherOpen = `${q(".reply.pending")} === null && ${other}.getAttribute("aria-current") === "page" && document.querySelectorAll(".replies > li").length === 12`;
 		await page.evaluate(`${other}.click()`);
 		await page.waitFor(otherOpen);
-		assert.equal(await page.evaluate<string>(`${q(".still-answering span")}.textContent`), "Still answering your question in another chat. You can send the next question once it is in.");
+		assert.equal(await page.evaluate<string>(`${q(".still-answering span")}.textContent`), "Still answering your question in another chat.");
 		await page.evaluate(`${own}.click()`);
 		await page.waitFor(`${q(".reply.pending")} !== null && document.querySelectorAll(".replies > li").length === 13`);
 		await page.evaluate(`${other}.click()`);
