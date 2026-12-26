@@ -625,7 +625,7 @@ test("Search and a row menu opened during a Review question take the typing and 
 	}),
 );
 
-test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or in the question box if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
+test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or on the renamed row if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
 		await page.click(questionBox);
@@ -654,7 +654,7 @@ test("closing Search, a row menu or New class, or leaving a rename with Esc, put
 		assert.equal(await page.evaluate(cursorOn(q("input[name=rename]"))), true, "closing Search over a rename puts the cursor back in the name being changed");
 		await pressEsc(page);
 		assert.equal(await page.evaluate(`${q("input[name=rename]")} === null`), true, "Esc closed the rename");
-		assert.equal(await page.evaluate(cursorOn(questionBox)), true, "the row is drawn again, so the cursor goes to the question box");
+		assert.equal(await page.evaluate(cursorOn(q(".chat-item"))), true, "the row's button is drawn again, so the cursor goes to the row");
 
 		await openSearch(page);
 		await page.waitFor(cursorOn(q("input[name=query]")));
@@ -883,9 +883,11 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 		await page.click(cover(1));
 		await page.waitFor(q(".source-panel [aria-label='Next page']:enabled"));
 		await page.click(q(".source-panel [aria-label='Next page']"));
-		await page.waitFor(`${cursorOn("document.body")} && ${q(".source-panel [aria-label='Next page']:disabled")} !== null`);
+		const previousPage = cursorOn(q(".source-panel [aria-label='Previous page']"));
+		await page.waitFor(`${previousPage} && ${q(".source-panel [aria-label='Next page']:disabled")} !== null`);
+		assert.equal(await page.evaluate("document.activeElement.matches(':focus-visible')"), false, "after a press with the mouse no ring shows");
 		await page.tick();
-		assert.equal(await page.evaluate(cursorOn("document.body")), true, "a minute tick does not move the cursor");
+		assert.equal(await page.evaluate(previousPage), true, "a minute tick does not move the cursor");
 		await page.click(q(".source-panel .back"));
 		await page.waitFor(panelClosed);
 		assert.equal(await page.evaluate(cursorOn(cover(1))), true, "Close pressed on the last page also puts the cursor back on the file");
@@ -942,8 +944,8 @@ test("the mode menu and the + menu close with Esc and with a press outside them,
 		const plusMenu = q(".plus .menu");
 		await page.click(q(".mode-button"));
 		await page.waitFor(modeMenu);
-		await page.key("Tab", "Tab", 9);
 		await page.waitFor(cursorOn(byText(".mode-menu .menu-item", "Answer now")));
+		assert.equal(await page.evaluate("document.activeElement.matches(':focus-visible')"), false, "a menu opened with the mouse shows no ring");
 		await pressEsc(page);
 		assert.equal(await page.evaluate(`${modeMenu} === null`), true, "Esc closed the mode menu");
 		assert.equal(await page.evaluate(cursorOn(q(".mode-button"))), true, "Esc puts the cursor back on the mode button");
@@ -977,6 +979,385 @@ test("the mode menu and the + menu close with Esc and with a press outside them,
 		await pressEsc(page);
 		assert.equal(await page.evaluate(`${plusMenu} === null`), true, "Esc closed the file list");
 		assert.equal(await page.evaluate(cursorOn(q(".plus-button"))), true);
+	}),
+);
+
+test("the mode menu, the + menu and a More menu work from the keyboard: opening one puts the cursor in it, the arrows, Home and End move it past what is off, and Tab closes the menu", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await openHydrology(page);
+		const visits = async (selector: string, steps: [string, string][]): Promise<void> => {
+			for (const [key, item] of steps) {
+				await page.key(key, key, 0);
+				assert.equal(await page.evaluate(cursorOn(byText(selector, item))), true, `${key} goes to ${item}`);
+			}
+		};
+		const openByKey = async (button: string): Promise<void> => {
+			await page.evaluate(`${button}.focus()`);
+			await press(page, "Enter", "Enter", "\r");
+		};
+		const modeItem = ".mode-menu .menu-item";
+		await openByKey(q(".mode-button"));
+		await page.waitFor(cursorOn(byText(modeItem, "Answer now")));
+		await visits(modeItem, [["ArrowDown", "Guide me"], ["End", "Worked example"], ["ArrowDown", "Answer now"], ["ArrowUp", "Worked example"], ["Home", "Answer now"], ["ArrowDown", "Guide me"]]);
+		await press(page, "Enter", "Enter", "\r");
+		await openByKey(q(".mode-button"));
+		await page.waitFor(cursorOn(byText(modeItem, "Guide me")));
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(`${q(".mode-menu")} === null`), true, "Tab closed the mode menu");
+		assert.equal(await page.evaluate(cursorOn(q(".mic"))), true, "Tab goes on from the button that opened the menu");
+
+		await openByKey(q(".plus-button"));
+		await page.waitFor(cursorOn(byText(".plus .menu-item", "Add files")));
+		await visits(".plus .menu-item", [["ArrowDown", "Ask about specific files"], ["ArrowDown", "Add files"]]);
+		await pressEsc(page);
+		assert.equal(await page.evaluate(cursorOn(q(".plus-button"))), true);
+
+		const more = q(".chat-item .more");
+		await openByKey(more);
+		await page.waitFor(cursorOn(byText(".popup .menu-item", "Rename")));
+		await visits(".popup .menu-item", [["ArrowUp", "Delete"], ["ArrowUp", "Move to another class"]]);
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(`${q(".popup")} === null && document.activeElement !== document.body`), true, "Tab closed the More menu and went on from its button");
+	}),
+);
+
+test("the arrow keys move along the Ask, Review, Map and Files buttons, which are one stop for Tab, and Enter opens the one under the cursor", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		const tab = (name: string): string => q(`[role=tab][aria-label^=${name}]`);
+		await page.evaluate(`${tab("Ask")}.focus()`);
+		for (const [key, name] of [["ArrowRight", "Review"], ["End", "Files"], ["ArrowRight", "Ask"], ["ArrowLeft", "Files"]] as const) {
+			await page.key(key, key, 0);
+			assert.equal(await page.evaluate(cursorOn(tab(name))), true, `${key} goes to ${name}`);
+		}
+		assert.equal(await page.evaluate(`${tab("Ask")}.getAttribute("aria-selected")`), "true", "the arrows open nothing");
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(q(".files-screen"));
+		assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[role=tab]')].map((each) => each.tabIndex)"), [-1, -1, -1, 0]);
+	}),
+);
+
+test("the cursor stays near what was done from the keyboard: a renamed row, the neighbour of a deleted one, what Undo brings back, the topic an answer sits in, and Review after its end", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		const enter = (): Promise<void> => press(page, "Enter", "Enter", "\r");
+		const choose = async (more: string, item: string): Promise<void> => {
+			await page.evaluate(`${more}.focus()`);
+			await enter();
+			await page.waitFor(q(".popup"));
+			await page.evaluate(`${byText(".popup .menu-item", item)}.focus()`);
+			await enter();
+		};
+		const undo = async (): Promise<void> => {
+			await page.evaluate(`${q(".toast-undo")}.focus()`);
+			await enter();
+		};
+		const cursorWithin = (selector: string, words: string): string => `(document.activeElement.matches(${JSON.stringify(selector)}) && document.activeElement.textContent.includes(${JSON.stringify(words)}))`;
+		await openChat(page, 3);
+
+		const names = await page.evaluate<string[]>("[...document.querySelectorAll('.class[data-chosen] .chat-item')].map((each) => each.textContent)");
+		const [first = "", second = ""] = names;
+		assert.ok(names.length > 1, "the class has two chats");
+		await choose(q(".class[data-chosen] .chat-item .more"), "Delete");
+		await page.waitFor(cursorWithin(".chat-item", second));
+		await undo();
+		await page.waitFor(cursorWithin(".chat-item", first));
+		await choose(q(".class[data-chosen] .chat-item .more"), "Rename");
+		await page.waitFor(cursorOn(q("input[name=rename]")));
+		await page.type("Storm runoff");
+		await enter();
+		await page.waitFor(cursorWithin(".chat-item", "Storm runoff"));
+
+		await choose(q("[aria-label='More for Cell Biology']"), "Delete");
+		await page.waitFor(`document.activeElement.matches(".class-row") && ${byText(".class-toggle", "Cell Biology")} === undefined`);
+		await undo();
+		await page.waitFor(cursorWithin(".class-row", "Cell Biology"));
+
+		const sits = q("[aria-label='Where this sits']");
+		await page.waitFor(sits);
+		await page.evaluate(`${sits}.focus()`);
+		await enter();
+		await page.waitFor(cursorOn(q(".topic-row[aria-current]")));
+
+		await openFiles(page);
+		const files = await page.evaluate<string[]>("[...document.querySelectorAll('.file-card .file-name')].map((each) => each.textContent)");
+		await choose(q(".file-card .more"), "Delete");
+		await page.waitFor(cursorWithin(".file-card", files[1] ?? "no second file"));
+		await undo();
+		await page.waitFor(cursorWithin(".file-card", files[0] ?? "no file"));
+		await choose(q(".file-card .more"), "Rename");
+		await page.waitFor(cursorOn(q("input[name=rename]")));
+		await pressEsc(page);
+		await page.waitFor(cursorWithin(".file-card", files[0] ?? "no file"));
+
+		await openQuestion(page);
+		await page.evaluate(`${q("[aria-label='End review']")}.focus()`);
+		await enter();
+		await page.waitFor(cursorOn(q(".rv-head h2")));
+	}),
+);
+
+const enter = (page: WindowPage): Promise<void> => press(page, "Enter", "Enter", "\r");
+const pressByKey = async (page: WindowPage, button: string): Promise<void> => {
+	await page.evaluate(`${button}.focus()`);
+	await enter(page);
+};
+const chooseByKey = async (page: WindowPage, more: string, item: string): Promise<void> => {
+	await pressByKey(page, more);
+	await page.waitFor(q(".popup"));
+	await pressByKey(page, byText(".popup .menu-item", item));
+};
+const chatMore = q(".class[data-chosen] .chat-item .more");
+const undoButton = q(".toast-undo");
+const cursorAt = (selector: string, words: string): string => `(document.activeElement.matches(${JSON.stringify(selector)}) && document.activeElement.textContent.includes(${JSON.stringify(words)}))`;
+const noticeTime = 600;
+const shortNotices = (page: WindowPage): Promise<void> =>
+	page.evaluate(`(() => {
+		const wait = window.setTimeout;
+		window.setTimeout = (run, ms, ...more) => wait(run, ms === 7000 ? ${String(noticeTime)} : ms, ...more);
+		window.__deleted = [];
+		for (const call of ["deleteConversation", "deleteClass", "deleteFile"]) {
+			const send = tutor[call];
+			tutor[call] = (...given) => { window.__deleted.push(call); return send(...given); };
+		}
+	})()`);
+const deletesSent = (page: WindowPage): Promise<string[]> => page.evaluate("window.__deleted");
+
+test("the Undo notice stays while the cursor or the pointer is on it, Undo still works then, and it goes and the delete is sent a moment after both have left", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await shortNotices(page);
+		const stays = async (why: string): Promise<void> => {
+			await page.wait(3 * noticeTime);
+			assert.equal(await page.evaluate(`${undoButton} !== null`), true, why);
+			assert.deepEqual(await deletesSent(page), [], why);
+		};
+		const name = await page.evaluate<string>(`${q(".class[data-chosen] .chat-item")}.textContent`);
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${undoButton}.focus()`);
+		await stays("the cursor is on Undo");
+		assert.equal(await page.evaluate(cursorOn(undoButton)), true);
+		await enter(page);
+		await page.waitFor(cursorAt(".chat-item", name));
+		await page.wait(2 * noticeTime);
+		assert.deepEqual(await deletesSent(page), [], "Undo pressed late still brings the chat back");
+
+		await chooseByKey(page, chatMore, "Delete");
+		const { x, y } = await page.centreOf(q(".toast-text"));
+		const pointTo = (left: number, top: number): Promise<unknown> => page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: left, y: top });
+		await pointTo(x, y);
+		await page.evaluate(`${undoButton}.focus()`);
+		await page.evaluate(`${questionBox}.focus()`);
+		await stays("the pointer is on the notice after the cursor left it");
+		await page.evaluate(`${undoButton}.focus()`);
+		await pointTo(x, 200);
+		await stays("the cursor is on Undo after the pointer left it");
+		await page.evaluate(`${questionBox}.focus()`);
+		assert.equal(await page.evaluate(`${undoButton} !== null`), true, "it does not go the moment it is left");
+		await page.waitFor(`${undoButton} === null`);
+		assert.deepEqual(await deletesSent(page), ["deleteConversation"]);
+		assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+
+		await chooseByKey(page, chatMore, "Delete");
+		await pointTo(x, y);
+		await page.evaluate(`document.querySelector(".toast").dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: null }))`);
+		await page.waitFor(`${undoButton} === null`);
+		assert.equal((await deletesSent(page)).length, 2, "the pointer left the window");
+	}),
+);
+
+test("the Undo notice goes once the cursor on it goes nowhere, as after a click on the blank page", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await shortNotices(page);
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${undoButton}.focus()`);
+		await page.wait(2 * noticeTime);
+		await page.evaluate(`${undoButton}.blur()`);
+		await page.waitFor(`${undoButton} === null`);
+		assert.deepEqual(await deletesSent(page), ["deleteConversation"]);
+	}),
+);
+
+test("a notice that goes from under the cursor leaves it on what Undo brought back, or in the message box or on the page's heading when that is out of sight, also with the class list hidden", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await shortNotices(page);
+		const chat = await page.evaluate<string>(`${q(".class[data-chosen] .chat-item")}.textContent`);
+		const hideList = async (): Promise<void> => {
+			await page.click(q(".sidebar-button"));
+			await page.waitFor(`${classListShows(false)} && ${sidebarsRest}`);
+		};
+		const showList = async (): Promise<void> => {
+			await page.click(q(".sidebar-button"));
+			await page.waitFor(`${classListShows(true)} && ${sidebarsRest}`);
+		};
+
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate(`${undoButton}.focus()`);
+		await hideList();
+		await pressByKey(page, undoButton);
+		assert.equal(await page.evaluate(`${undoButton} === null`), true);
+		assert.equal(await page.evaluate(cursorOn(q(".empty h2"))), true, "Undo of a chat with the class list hidden");
+		await showList();
+		assert.equal(await page.evaluate(`${q(".class[data-chosen] .chat-item")}.textContent`), chat, "the chat is back");
+
+		await openChat(page, 4);
+		await chooseByKey(page, q("[aria-label='More for Cell Biology']"), "Delete");
+		await page.evaluate(`${undoButton}.focus()`);
+		await hideList();
+		await pressByKey(page, undoButton);
+		assert.equal(await page.evaluate(cursorOn(questionBox)), true, "Undo of a class with the class list hidden");
+		await showList();
+		assert.equal(await page.evaluate(`${byText(".class-toggle", "Cell Biology")} !== undefined`), true, "the class is back");
+
+		const files = q(".files-head h2");
+		await openFiles(page);
+		await chooseByKey(page, chatMore, "Delete");
+		await page.evaluate("(() => { const move = tutor.moveConversation; tutor.moveConversation = (...given) => new Promise((moved) => { window.__moved = () => { moved(move(...given)); }; }); })()");
+		await chooseByKey(page, chatMore, "Move to another class");
+		await enter(page);
+		await page.evaluate(`${undoButton}.focus()`);
+		await hideList();
+		await page.evaluate(`${undoButton}.focus()`);
+		await page.evaluate("window.__moved()");
+		await page.waitFor(cursorOn(files));
+		assert.deepEqual(await deletesSent(page), ["deleteConversation"], "the delete is final once another notice takes the place of its Undo");
+	}),
+);
+
+test("the cursor goes with a chat moved to another class and back with Undo, and to a class that was renamed", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.evaluate(`(() => {
+			const { listConversations, moveConversation } = tutor;
+			const moved = [];
+			tutor.moveConversation = async (from, number, to, want) => {
+				const chat = (await tutor.listConversations(from)).conversations.find((each) => each.number === number);
+				const conversation = want ?? 100 + number;
+				moved.push({ from, number, to, chat: { ...chat, number: conversation } });
+				return { ...(await moveConversation(from, number, to)), conversation };
+			};
+			tutor.listConversations = async (name) => {
+				const view = await listConversations(name);
+				const conversations = moved.reduce((list, each) => [...list.filter((chat) => each.from !== name || chat.number !== each.number), ...(each.to === name ? [each.chat] : [])], view.conversations);
+				return { ...view, conversations };
+			};
+			tutor.renameClass = async (from, to) => {
+				const list = tutor.listClasses;
+				tutor.listClasses = async () => { const view = await list(); return { ...view, classes: view.classes.map((each) => (each.name === from ? { ...each, name: to } : each)) }; };
+				return { shown: "renamed", name: to };
+			};
+		})()`);
+		const name = await page.evaluate<string>(`${q(".class[data-chosen] .chat-item .chat-row")}.textContent`);
+		const inClass = (className: string): string => `(${cursorAt(".chat-item", name)} && document.activeElement.closest(".class").textContent.startsWith(${JSON.stringify(className)}))`;
+		await chooseByKey(page, chatMore, "Move to another class");
+		await page.waitFor(cursorOn(byText(".popup .menu-item", "Cell Biology")));
+		await enter(page);
+		await page.waitFor(inClass("Cell Biology"));
+		await page.wait(100);
+		assert.equal(await page.evaluate(inClass("Cell Biology")), true, "it is still there once the lists are read again");
+		await pressByKey(page, undoButton);
+		await page.waitFor(inClass("Hydrology"));
+		await page.wait(100);
+		assert.equal(await page.evaluate(inClass("Hydrology")), true, "it is still there once the lists are read again");
+
+		await chooseByKey(page, q("[aria-label='More for Cell Biology']"), "Rename");
+		await page.waitFor(cursorOn(q("input[name=rename]")));
+		await page.type("Cells");
+		await enter(page);
+		await page.waitFor(cursorAt(".class-row", "Cells"));
+		await page.wait(100);
+		assert.equal(await page.evaluate(cursorAt(".class-row", "Cells")), true, "it is still there once the classes are read again");
+	}),
+);
+
+test("the arrow keys go past an item that is off: with one class left, a chat cannot be moved", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.evaluate(`(() => {
+			const { listClasses, deleteClass } = tutor;
+			const gone = [];
+			tutor.deleteClass = (name) => { gone.push(name); return deleteClass(name); };
+			tutor.listClasses = async () => { const view = await listClasses(); return { ...view, classes: view.classes.filter((each) => !gone.includes(each.name)) }; };
+		})()`);
+		for (const name of ["Cell Biology", "Medieval Trade"]) {
+			await chooseByKey(page, q(`[aria-label='More for ${name}']`), "Delete");
+		}
+		await pressByKey(page, chatMore);
+		const item = (name: string): string => byText(".popup .menu-item", name);
+		await page.waitFor(cursorOn(item("Rename")));
+		assert.equal(await page.evaluate(`${item("Move to another class")}.disabled`), true);
+		for (const [key, name] of [["ArrowDown", "Delete"], ["ArrowDown", "Rename"], ["ArrowUp", "Delete"], ["ArrowUp", "Rename"]] as const) {
+			await page.key(key, key, 0);
+			assert.equal(await page.evaluate(cursorOn(item(name))), true, `${key} goes to ${name}`);
+		}
+	}),
+);
+
+test("taking a picked file off the question with its x leaves the cursor on the next one, and after the last in the message box", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.click(q(".plus-button"));
+		await page.click(byText(".plus .menu-item", "Ask about specific files"));
+		await page.waitFor(q(".plus [role=menuitemcheckbox]"));
+		for (const at of [0, 1, 2]) {
+			await page.evaluate(`document.querySelectorAll(".plus [role=menuitemcheckbox]")[${String(at)}].click()`);
+		}
+		await pressEsc(page);
+		const names = await page.evaluate<string[]>("[...document.querySelectorAll('.aim-name')].map((each) => each.textContent)");
+		assert.equal(names.length, 3);
+		const [first = "", second = "", third = ""] = names;
+		const off = (name: string): Promise<void> => pressByKey(page, q(`[aria-label="Stop limiting questions to ${name}"]`));
+		await off(second);
+		assert.equal(await page.evaluate(cursorAt(".aim", third)), true);
+		await off(third);
+		assert.equal(await page.evaluate(cursorAt(".aim", first)), true);
+		await off(first);
+		assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+	}),
+);
+
+test("after files were added from the Add files tile, the cursor is back on the tile", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openFiles(page);
+		await page.evaluate("Object.assign(__harness, { importPagesPerFile: 3, chosen: ['/fictional/new-a.pdf', '/fictional/new-b.pdf'] })");
+		const tile = q(".add-tile");
+		await pressByKey(page, tile);
+		await page.waitFor(`!${tile}.disabled && ${byText(".file-card .file-name", "new-b.pdf")} !== undefined`);
+		await page.wait(100);
+		assert.equal(await page.evaluate(cursorOn(tile)), true);
+	}),
+);
+
+test("Show the answer puts the cursor on the answer, and the arrows move between a Guide me step's two ways to answer, from the keyboard", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(guideReplies(hintStep));
+		await page.evaluate(`(() => {
+			const ask = tutor.ask;
+			const part = (text) => ({ text, citations: [] });
+			tutor.ask = async (...given) => {
+				const view = await ask(...given);
+				return { ...view, reply: { ...view.reply, example: { kind: "example", problem: part("Find the flux."), steps: [part("Write it down."), part("Multiply.")], answer: part("0.2 metres per day") } } };
+			};
+		})()`);
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("Darcy flux");
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(q(".show-answer"));
+		await page.evaluate(`${q(".show-answer")}.focus()`);
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(cursorOn(q(".worked-answer")));
+
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(onStep(1));
+		await page.evaluate(`${q("[aria-label='Multiple choice']")}.focus()`);
+		await page.key("ArrowRight", "ArrowRight", 39);
+		assert.equal(await page.evaluate(cursorOn(q("[aria-label='Free response']"))), true);
+		assert.equal(await page.evaluate(`${q("[aria-label='Multiple choice']")}.getAttribute("aria-checked")`), "true", "the arrows choose nothing");
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(cursorOn(q(".guide-free [name=answer]")));
 	}),
 );
 
@@ -1277,6 +1658,50 @@ test("files dropped on the window (issue 590) are added to the class, and a drop
 		await drop("week 1.pdf", "readme.txt", "slides.pptx");
 		await page.waitFor(`${added}.length > 0`);
 		assert.deepEqual(await page.evaluate<unknown>(added), [["Hydrology", ["/dropped/week 1.pdf", "/dropped/slides.pptx"]]]);
+	}),
+);
+
+test("files dropped while others are read are added after them, Stop is reached by Tab from another class and leaves the cursor on the page, and the line about it fits a narrow page", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const line = q(".adding");
+		const stop = q(".adding .act");
+		const sent = "__harness.calls.filter((each) => each.call === 'importFiles').map((each) => each.args.slice(0, 2))";
+		const drop = (name: string): Promise<unknown> =>
+			page.evaluate(`(() => { const dataTransfer = new DataTransfer(); dataTransfer.items.add(new File(["words"], ${JSON.stringify(name)})); ${q(".app")}.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer })); })()`);
+		await openHydrology(page);
+		await drop("week 1.pdf");
+		await page.waitFor(`${sent}.length === 1`);
+		await drop("week 2.pdf");
+		await page.waitFor(`${q(".file-card.queued")}?.innerText.includes("week 2.pdf")`);
+		assert.equal(await page.evaluate<boolean>(`${line} === null`), true, "the Files page of the class says it already");
+		await page.evaluate("__harness.finishFileAfterNextPage = true");
+		await page.waitFor(`${sent}.length === 2`);
+		assert.deepEqual(await page.evaluate<unknown>(`${sent}[1]`), ["Hydrology", ["/dropped/week 2.pdf"]]);
+
+		await drop("week 3.pdf");
+		await page.click(q("[role=tab][aria-label=Ask]"));
+		await page.waitFor(`${line} !== null`);
+		await page.evaluate(`${q(".adding-name b")}.textContent = "Sediment and transport ".repeat(8)`);
+		const fits = `(() => { const [line, stop] = [${line}, ${stop}].map((each) => each.getBoundingClientRect()); return line.right <= innerWidth && stop.right <= line.right && stop.left >= ${q(".adding-words")}.getBoundingClientRect().right && line.height < 70; })()`;
+		for (const width of [1100, 380]) {
+			await page.send("Emulation.setDeviceMetricsOverride", { width, height: 620, deviceScaleFactor: 1, mobile: false });
+			for (const place of [".sidebar", ".main"]) {
+				await page.waitFor(`${q(`${place} > .adding`)} !== null`);
+				assert.equal(await page.evaluate<boolean>(fits), true, `${place} at ${String(width)}px`);
+				await page.click(q(".sidebar-button"));
+			}
+		}
+		await page.evaluate(`${q(".sidebar-button")}.focus()`);
+		for (let presses = 0; presses < 80 && !(await page.evaluate<boolean>(cursorOn(stop))); presses++) {
+			await page.key("Tab", "Tab", 9);
+		}
+		assert.equal(await page.evaluate<boolean>(cursorOn(stop)), true, "Tab does not reach Stop");
+		await enter(page);
+		await page.waitFor(`${line} === null`);
+		assert.equal(await page.evaluate<number>("__harness.stopCalls"), 1);
+		assert.equal(await page.evaluate<string>(`${q(".toast-text")}.textContent`), "Stopped. The file already added stays, and 2 were not added.");
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true, "the cursor was lost with the Stop button");
+		assert.equal(await page.evaluate<number>(`${sent}.length`), 2, "a waiting file was sent after Stop");
 	}),
 );
 

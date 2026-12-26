@@ -349,9 +349,9 @@ test("the window goes on after a refused call: Review asks again with the typed 
 	assert.deepEqual([back?.phase, back?.typed, back?.message], ["asking", "base flow", unfinished]);
 
 	const choosing = update(inClass, { kind: "add" });
-	assert.equal(unfinishedImport(choosing.workspace), true);
+	assert.notEqual(choosing.workspace.choosing, undefined);
 	const notChosen = await answeredBy(choosing.workspace, choosing.requests?.[0]);
-	assert.equal(unfinishedImport(notChosen), false);
+	assert.equal(notChosen.choosing, undefined);
 	assert.match(notChosen.toast?.text ?? "", /couldn’t open the file picker/);
 	const adding = update(choosing.workspace, { kind: "chose", paths: ["/scratch/b.pdf"] });
 	assert.equal(unfinishedImport(await answeredBy(adding.workspace, adding.requests?.find((each) => each.call === "importFiles"))), false);
@@ -385,7 +385,7 @@ test("a refused call that only refreshes takes nothing away: the chats and the m
 	const once = update(undoable, { kind: "listed", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
 	const twice = update(once, { kind: "listed", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
 	const deleted = undoable.toast?.text ?? "";
-	assert.deepEqual([once, twice].map(({ toast }) => [toast?.text, toast?.undo]), Array(2).fill([`${deleted} ${unfinished}`, undoable.toast?.undo]));
+	assert.deepEqual([once, twice].map(({ toast }) => [toast?.text, toast?.undo]), Array(2).fill([`${deleted}. ${unfinished}`, undoable.toast?.undo]));
 
 	const mapped = update(update(listed, { kind: "tab", tab: "map" }).workspace, { kind: "mapped", className: "Hydrology", ticket: 1, view: map }).workspace;
 	assert.equal(mapped.maps["Hydrology"]?.view, map);

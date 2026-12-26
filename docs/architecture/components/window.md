@@ -115,7 +115,9 @@ it needs and draws what comes back.
   list whose items move, needs a key in `view.ts`, or it takes over the sibling's element and
   its scroll position. (`desktop/renderer/mount.ts`)
 - **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
-  asked to delete it seven seconds later. Adding files to a class first sends a file delete waiting
+  asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
+  for seven seconds after both have left. A notice without a button is said beside an Undo, not in its
+  place. Whenever an Undo goes unpressed, its delete is sent then, also when the window closes. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
   renaming a file that of a file with the new name in the same class, whatever the capitals,
   because the library refuses names that differ only in capitals. Anything that has Claude write
@@ -141,6 +143,23 @@ it needs and draws what comes back.
   another page or class is moved, and the name being typed for a new class stays. A class whose files
   were all deleted still opens its old chats, where the box shows but stays off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/renderer/mount.ts`)
+- **Files added while others are read wait their turn.** The window holds them, each with the class
+  they were added to, and sends the next lot when the one before has ended, so a drop or Add files is
+  never refused because of an import. Their class's Files screen shows them as waiting, and so does
+  its Ask page while it has no files. A file already on its way to the class is not added twice. They
+  follow a renamed class, wait while the class's delete, or that of one of its files, can still be
+  undone, and go with a deleted class. A lot that fails does not stop the next one, but the helper
+  stopping does, and what was not added then says why. What was not added stays listed until files are
+  added after all of them have ended, or until that file is added again. Closing Fathom drops the ones
+  waiting.
+  (`desktop/renderer/workspace.ts`)
+- **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
+  under the top bar while the list is hidden, names the class, how far it is and how many wait. The
+  class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
+  Stop ends what is being added and everything waiting, and keeps the files that are in; a notice says how many that is unless the Files screen on show does. A
+  screen reader hears each lot begin, not each page. A class made meanwhile waits in the helper for the
+  lot being read, so it stands in the list at once, marked as waiting.
+  (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **A new chat stands in the middle.** The class's shape, "Ask about" with its name, what its files
   hold and the message box are together a little above the middle, and a class with no files is laid
   out the same way without the box. The box grows downward, so the lines above it stay put. Its
@@ -239,6 +258,19 @@ it needs and draws what comes back.
   this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
   is quit.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
+- **Menus and rows of choices move with the arrow keys.** Opening a menu puts the cursor on its first
+  item, or on the mode chosen. The arrows go round, Home and End go to the ends, Esc closes the menu, and
+  Tab closes it and goes on from the button that opened it. Ask, Review, Map and Files, and a Guide me
+  step's two ways to answer, are each one stop for Tab. The arrows only move between them: Return or Space
+  chooses.
+  (`desktop/renderer/mount.ts`)
+- **The cursor stays near what was just done.** When the control under it goes, it moves to the renamed
+  row, the neighbour of a deleted one, what Undo brought back, the other page arrow, the answer shown or
+  the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
+  goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
+  a heading takes it, not the button inside, so a second Return does nothing there.
+  It moves only when it would be lost, and no outline shows after a click.
+  (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
   shortcut does not, except the one that shows and hides the class list, and with reduced motion nothing
   slides. A sidebar that is shut stays in the page, out of reach, until its slide ends. Drawing never
