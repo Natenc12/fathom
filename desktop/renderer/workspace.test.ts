@@ -540,7 +540,7 @@ test("a class made before the library could be shown: what was left from last ti
 	assert.equal(run(begun.workspace, { kind: "kept", question: null }).workspace.chosen, "Medieval Trade");
 	const back = broughtBack(leftByQuit, begun.workspace).workspace;
 	assert.equal(back.chosen, given.hydrology);
-	assert.equal(back.draft, "What is base flow?");
+	assert.equal(draftOf(back, given.hydrology), "What is base flow?");
 	const typing = run(begun.workspace, { kind: "draft", question: "What is" }).workspace;
 	assert.equal(broughtBack(leftByQuit, typing).workspace, typing);
 
@@ -1071,6 +1071,53 @@ test("partial, refusal and unchecked states: a partly answered reply shows the w
 	const unsaved = view(run(inHydrology, { kind: "asked", view: given.notSaved }).workspace);
 	assert.match(texts(unsaved), /This answer used keyword search only, because the search model is not installed\./);
 	assert.match(texts(unsaved), /The answer could not be saved to your library\./);
+});
+
+test("a file that was refused while its class was not open is named in a notice, and cancelling the file picker keeps the list of refused files", () => {
+	const refusal = { imported: false, message: "It cannot be opened.", length: null } as const;
+	const ends = (...files: string[]): Message[] => [
+		...files.map((file): Message => ({ kind: "progress", progress: { batch: 1, step: "finished", file, ...refusal } })),
+		{ kind: "imported", view: { shown: "done", className: given.hydrology, files: files.map((file) => ({ file, imported: false, message: refusal.message })), stopped: false } },
+	];
+	const choosing = addFiles(inHydrology).workspace;
+	const adding = run(choosing, { kind: "chose", paths: ["/a/broken.pdf", "/a/torn.pdf"] }).workspace;
+	const words = (now: Workspace): string | undefined => now.toast?.text;
+
+	const elsewhere = pick(adding, given.cellBiology).workspace;
+	assert.equal(words(run(elsewhere, ...ends("/a/broken.pdf")).workspace), `\u201cbroken.pdf\u201d was not added to ${given.hydrology}. See Files in that class.`);
+	assert.equal(words(run(elsewhere, ...ends("/a/broken.pdf", "/a/torn.pdf")).workspace), `2 files were not added to ${given.hydrology}. See Files in that class.`);
+	assert.equal(words(run(elsewhere, { kind: "imported", view: { shown: "problem", message: "The library is busy." } }).workspace), `Not every file was added to ${given.hydrology}. See Files in that class.`);
+	assert.equal(words(run(run(adding, { kind: "tab", tab: "ask" }).workspace, ...ends("/a/broken.pdf")).workspace), `\u201cbroken.pdf\u201d was not added to ${given.hydrology}. See Files in that class.`);
+	const seen = run(adding, ...ends("/a/broken.pdf")).workspace;
+	assert.equal(words(seen), undefined, "the list of files already names it");
+
+	const again = addFiles(seen).workspace;
+	for (const left of [{ kind: "chose", paths: [] }, { kind: "chooserFailed" }] satisfies Message[]) {
+		assert.match(texts(view(run(again, left).workspace)), /broken\.pdf.*It cannot be opened\./, left.kind);
+	}
+	const other = run(pick(seen, given.cellBiology).workspace, { kind: "tab", tab: "files" }).workspace;
+	const cancelled = run(addFiles(other).workspace, { kind: "chose", paths: [] }).workspace;
+	const back = run(pick(cancelled, given.hydrology).workspace, { kind: "tab", tab: "files" }).workspace;
+	assert.match(texts(view(back)), /broken\.pdf/);
+	assert.ok(addFiles(back).requests.some((each) => each.call === "chooseFiles"));
+	const next = run(addFiles(back).workspace, { kind: "chose", paths: ["/a/good.pdf"] }).workspace;
+	assert.doesNotMatch(texts(view(next)), /broken\.pdf/);
+	const renamed = run(addFiles(back).workspace, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Water" } }, { kind: "chose", paths: [] }).workspace;
+	assert.match(texts(view(renamed)), /broken\.pdf/);
+
+	const refusedAnswer = afterAnswers(given.refusal);
+	const cover = (now: Workspace): Workspace => run(now, clicked(button(view(now), "Add files that cover it"))).workspace;
+	const fromReply = run(cover(refusedAnswer), { kind: "chose", paths: ["/a/broken.pdf"] }).workspace;
+	const beside = run(fromReply, ...ends("/a/broken.pdf")).workspace;
+	assert.equal(words(beside), undefined);
+	assert.match(texts(view(beside)), /0 of 1 file added\./);
+	assert.match(texts(view(run(cover(beside), { kind: "chose", paths: [] }).workspace)), /0 of 1 file added\./, "cancelling took the result away from beside the refusal");
+	const newChat = run(fromReply, { kind: "fresh", className: given.hydrology }, ...ends("/a/broken.pdf")).workspace;
+	assert.equal(words(newChat), `\u201cbroken.pdf\u201d was not added to ${given.hydrology}. See Files in that class.`, "nothing on screen says that the file was refused");
+
+	const empty = run(addFiles(pick(loaded, "Medieval Trade").workspace).workspace, { kind: "chose", paths: ["/a/broken.pdf"] }, ...ends("/a/broken.pdf"));
+	const listedMeanwhile = run(addFiles(empty.workspace).workspace, { kind: "classes", ticket: empty.workspace.classTicket, view: given.library }, { kind: "chose", paths: [] }, { kind: "tab", tab: "ask" }).workspace;
+	assert.doesNotMatch(texts(view(listedMeanwhile)), /Adding files/);
 });
 
 test("not answered: the red line offers Add files that cover it, which opens the same file picker as the Files screen (AS-12)", () => {

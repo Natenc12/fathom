@@ -226,6 +226,9 @@ it needs and draws what comes back.
   still opens, because it is how a library that is not there yet is started. What Fathom kept from
   last time is asked for once, when the classes are first shown, and a class just made does not keep
   it away. (`desktop/renderer/workspace.ts`)
+- **A refused file is not passed over.** If an import ends while its list of files is not on screen,
+  a notice names what was not added and to which class. Cancelling the file picker keeps the list of
+  the last import. (`desktop/renderer/workspace.ts`)
 - **A practice reminder stays with its chat.** A practice problem has no words to put in the
   box. The reminder says which button to press. If the chat fails to open at startup, Fathom
   checks the list of chats and retries once if it finds the chat there. A temporary read failure
