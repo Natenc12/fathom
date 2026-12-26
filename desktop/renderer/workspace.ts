@@ -448,7 +448,7 @@ export interface Workspace {
 	note: { className: string; text: string } | undefined;
 	batch: number;
 	importing: { className: string; batch: number; files?: number; steps: ImportStep[]; result: ImportView | undefined; listing?: boolean } | undefined;
-	addedFrom: { batch: number; conversation: number | null; reply: number; question: string; files: number | undefined } | undefined;
+	addedFrom: (InChat & { batch: number; reply: number; question: string; files: number | undefined }) | undefined;
 	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: readonly number[]; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
@@ -678,7 +678,7 @@ export function copyText(reply: SavedReply): string {
 
 export function addedFromHere(now: Workspace, className: string, reply: number, question: string): boolean {
 	const { addedFrom: from } = now;
-	return from !== undefined && from.batch === now.importing?.batch && from.conversation === talkOf(now, className).conversation && from.reply === reply && from.question === question;
+	return from !== undefined && from.batch === now.importing?.batch && inSameChat(from, talkOf(now, className)) && from.reply === reply && from.question === question;
 }
 
 export function peekKey(className: string, passageId: string): string {
@@ -691,8 +691,8 @@ function withReply(now: Workspace, className: string, conversation: number | nul
 	const saved = conversation === null ? talk : { ...talk, conversation, newChat: undefined };
 	const inSaved = <Held extends InChat & { className: string }>(held: Held): Held => (held.className === className && inSameChat(held, talk) ? { ...held, conversation: saved.conversation, newChat: saved.newChat } : held);
 	const { addedFrom, importing } = now;
-	const addedHere = addedFrom !== undefined && importing?.className === className && addedFrom.conversation === talk.conversation;
-	return { ...now, hint: 0, addedFrom: addedHere ? { ...addedFrom, conversation: saved.conversation } : addedFrom, failedAsks: now.failedAsks.map(inSaved), guides: now.guides.map(inSaved), talks: { ...now.talks, [className]: { ...saved, replies } } };
+	const addedHere = addedFrom !== undefined && importing?.className === className && inSameChat(addedFrom, talk);
+	return { ...now, hint: 0, addedFrom: addedHere ? { ...addedFrom, conversation: saved.conversation, newChat: saved.newChat } : addedFrom, failedAsks: now.failedAsks.map(inSaved), guides: now.guides.map(inSaved), talks: { ...now.talks, [className]: { ...saved, replies } } };
 }
 
 function classList(now: Workspace, changed: "library" | "progress" = "library"): Step {
@@ -2998,7 +2998,15 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "addHere": {
 			const added = update(now, { kind: "add" });
 			const started = added.workspace.importing !== now.importing;
-			return { ...added, workspace: { ...added.workspace, tab: now.tab, addedFrom: started && chosen !== undefined ? { batch: added.workspace.batch, conversation: talkOf(now, chosen).conversation, reply: message.reply, question: message.question, files: undefined } : now.addedFrom } };
+			if (!started || chosen === undefined) {
+				return { ...added, workspace: { ...added.workspace, tab: now.tab } };
+			}
+			const ticket = added.workspace.ticket + 1;
+			const talk = talkOf(added.workspace, chosen);
+			const { conversation } = talk;
+			const newChat = conversation === null ? (talk.newChat ?? ticket) : undefined;
+			const addedFrom = { batch: added.workspace.batch, conversation, newChat, reply: message.reply, question: message.question, files: undefined };
+			return { ...added, workspace: { ...added.workspace, tab: now.tab, ticket, talks: { ...added.workspace.talks, [chosen]: { ...talk, newChat } }, addedFrom } };
 		}
 		case "chose": {
 			const { importing } = now;

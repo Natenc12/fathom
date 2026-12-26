@@ -117,7 +117,7 @@ test("the files picked for typed words are saved with them, follow a renamed cla
 	writeFileSync(draftsFile(folder), JSON.stringify({ "/scratch/lib.sqlite3": { Hydrology: "What is ba" }, "": { Hydrology: { words: "What is base", files: [7] } } }));
 	const kept = keeping(folder, "/scratch/lib.sqlite3");
 	assert.deepEqual(kept.drafts(), { Hydrology: "What is ba" });
-	assert.deepEqual(keeping(folder, "").drafts(), {}, "picks that are not file ids are damage");
+	assert.deepEqual(keeping(folder, "").drafts(), { Hydrology: "What is base" }, "damaged picks are dropped, and the words stay");
 	const picked = { words: "What is base flow", files: ["d-notes", "d-slides"] };
 	void kept.keepDrafts({ Hydrology: picked, Biology: { words: " ", files: ["d-cells"] }, Rocks: "What is basalt" });
 	kept.saveDrafts();

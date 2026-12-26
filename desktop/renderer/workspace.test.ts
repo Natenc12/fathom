@@ -1143,6 +1143,17 @@ test("not answered: the import status stays under a refusal that could not be sa
 	assert.match(texts(only(withClass(view(answeredNext), "replies"))), /Adding files/);
 });
 
+test("not answered: with two new chats whose refusals of the same question were not saved, the import status shows only in the one it was started in", () => {
+	const refusedUnsaved: Message = { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: given.refusal, message: "Not saved." } };
+	const adding = run(inHydrology, refusedUnsaved, { kind: "addHere", reply: 0, question: given.refusal.question }, { kind: "chose", paths: ["/Users/student/Course files/rivers-lab.pdf"] }).workspace;
+	assert.match(texts(only(withClass(view(adding), "replies"))), /Adding files/);
+	const second = run(adding, { kind: "fresh" }, refusedUnsaved).workspace;
+	assert.match(texts(only(withClass(view(second), "replies"))), /Not answered/);
+	assert.doesNotMatch(texts(only(withClass(view(second), "replies"))), /Adding files/);
+	const saved = run(second, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	assert.doesNotMatch(texts(only(withClass(view(saved), "replies"))), /Adding files/, "also once that chat is saved");
+});
+
 test("failed ask: the helper's failure block shows once, in its own paragraphs, with no heading of the window's own", () => {
 	const failedAsk = run(ask(inHydrology, "What is base flow?").workspace, { kind: "asked", view: given.askProblem }).workspace;
 	const shown = view(failedAsk);

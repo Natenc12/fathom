@@ -48,8 +48,16 @@ function isSaved(value: unknown): value is Saved {
 	return isKeptQuestion(value) && "askedAt" in value && typeof value.askedAt === "string";
 }
 
+function isPicked(draft: { words: string; files?: unknown }): draft is { words: string; files: string[] } {
+	return Array.isArray(draft.files) && draft.files.every((file) => typeof file === "string");
+}
+
+function hasWords(value: unknown): value is Record<string, string | { words: string; files?: unknown }> {
+	return isRecord(value) && Object.values(value).every((draft) => typeof draft === "string" || (isRecord(draft) && typeof draft["words"] === "string"));
+}
+
 export function isDrafts(value: unknown): value is KeptDrafts {
-	return isRecord(value) && Object.values(value).every((draft) => typeof draft === "string" || (isRecord(draft) && typeof draft["words"] === "string" && Array.isArray(draft["files"]) && draft["files"].every((file) => typeof file === "string")));
+	return hasWords(value) && Object.values(value).every((draft) => typeof draft === "string" || isPicked(draft));
 }
 
 function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Value): Record<string, Value> {
@@ -72,6 +80,12 @@ function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Valu
 		throw error;
 	}
 	return isRecord(found) ? Object.fromEntries(Object.entries(found).filter((entry): entry is [string, Value] => isWhole(entry[1]))) : {};
+}
+
+function draftsSaved(file: string): Record<string, KeptDrafts> {
+	const whole = (drafts: Record<string, string | { words: string; files?: unknown }>): KeptDrafts =>
+		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, typeof draft === "string" || isPicked(draft) ? draft : draft.words]));
+	return Object.fromEntries(Object.entries(savedIn(file, hasWords)).map(([library, drafts]) => [library, whole(drafts)]));
 }
 
 export function writePrivate(file: string, text: string): void {
@@ -111,7 +125,7 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 	const file = draftsFile(folder);
 	let waiting: { drafts: KeptDrafts; save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
 	const write = (drafts: KeptDrafts): void => {
-		const others = Object.entries(savedIn(file, isDrafts)).filter(([each]) => each !== library);
+		const others = Object.entries(draftsSaved(file)).filter(([each]) => each !== library);
 		const typed = Object.entries(drafts).filter(([, draft]) => (typeof draft === "string" ? draft : draft.words).trim() !== "");
 		replace(file, typed.length === 0 ? others : [...others, [library, Object.fromEntries(typed)]]);
 	};
@@ -137,7 +151,7 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 			}),
 		drafts: () => {
 			saveDrafts();
-			return savedIn(file, isDrafts)[library] ?? {};
+			return draftsSaved(file)[library] ?? {};
 		},
 		saveDrafts,
 		draftOf: (className, newName) => {
@@ -146,7 +160,7 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 				return draft === undefined || newName === undefined ? others : { ...others, [newName]: draft };
 			};
 			if (waiting === undefined) {
-				write(followed(savedIn(file, isDrafts)[library] ?? {}));
+				write(followed(draftsSaved(file)[library] ?? {}));
 			} else {
 				waiting.drafts = followed(waiting.drafts);
 				saveDrafts();
