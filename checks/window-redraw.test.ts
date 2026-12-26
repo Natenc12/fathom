@@ -285,6 +285,42 @@ test("Guide me kept: a guided chat opens on its step, not at the place it was le
 	}),
 );
 
+test("Guide me kept: a guided chat with no step to show opens on the guide's card: a first step still being written, and one refused or not checked while Home was open", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const home = async (): Promise<void> => {
+			await page.click(byText(".nav-row", "Home"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		};
+		const comesBack = async (shows: string): Promise<void> => {
+			await page.click(byText(".class-toggle", "Hydrology"));
+			await page.waitFor(`${q(".guide-card")}?.textContent.includes(${JSON.stringify(shows)}) && ${sidebarsRest}`);
+			await page.wait(50);
+			assert.equal(await page.evaluate<boolean>(inChat(q(".guide-card"))), true, shows);
+		};
+		const endings = {
+			"so there is nothing to guide you through": `{ shown: "refusal", gaps: ["volcanoes"] }`,
+			"This step could not be checked": `{ shown: "unchecked", reasons: ["No page says so."] }`,
+		};
+		await openChat(page, 12);
+		for (const [shows, view] of Object.entries(endings)) {
+			await page.evaluate(guideReplies(view));
+			await holdReplies(page);
+			await page.evaluate(`${guideMeThrough}.click()`);
+			await page.waitFor(q(".guide-card .waiting"));
+			assert.equal(await scrollChatTo(page, 100), 100);
+			await home();
+			await comesBack("Stop guiding");
+			assert.equal(await scrollChatTo(page, 100), 100);
+			await home();
+			await releaseReply(page);
+			await page.waitFor("__harness.calls.findLast((each) => each.call === 'keepQuestion').args[0] === null");
+			await comesBack(shows);
+			await page.click(byText(".guide-card button", "Stop guiding"));
+			await page.waitFor(`${q(".guide-card")} === null`);
+		}
+	}),
+);
+
 test("Guide me kept: a step that arrives while Files is open leaves the class's other chat, the open one, at the place it was left", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
 		await page.evaluate(guideReplies(hintStep));

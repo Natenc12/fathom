@@ -1153,7 +1153,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 					return;
 				}
 				if (showsGuide) {
-					root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
+					(root.querySelector(".guide-panel") ?? root.querySelector(".guide-card"))?.scrollIntoView({ block: "nearest" });
 				} else if (place !== undefined) {
 					page.scrollTop = (messageTops()[place.message] ?? 0) + place.past;
 				}
