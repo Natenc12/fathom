@@ -578,7 +578,7 @@ it needs and draws what comes back.
   A page opened from a Review question closes when the next question comes, or the review ends.
   Return sends what is typed everywhere: a question, an answer in Review, one in a Guide me step and one to a worked example.
   ⌘Return does too, and Shift-Return adds a line where the box has room for more. A held Return sends nothing.
-  In Ask, a letter, digit or sign typed while the cursor is on a button or on nothing goes to the message box, after what is
+  In Ask, a letter, digit or sign typed while the cursor is on a button, on a shown step or a new problem, or on nothing goes to the message box, after what is
   there, and the cursor with it. Space, keys with ⌘, Control or Option, and accents still being composed stay where they are,
   and so does everything while a menu, Search or a name field is open or something covers the box.
   A menu command that needs a class says "Make a class first." and opens the name field when there is

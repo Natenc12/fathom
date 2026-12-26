@@ -2151,7 +2151,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		const beside = openBeside(now);
 		const covered = openOver(now).some((each) => each !== "making" && each !== "renaming");
 		const at = event.target as PageElement | null;
-		if (typesWords(event) && (at === root.ownerDocument.body || inside(at, "button")) && openOver(now).length === 0 && !now.listOver && !(now.tight && beside !== undefined)) {
+		if (typesWords(event) && (at === root.ownerDocument.body || inside(at, "button") || at?.matches?.('[tabindex="-1"]') === true) && openOver(now).length === 0 && !now.listOver && !(now.tight && beside !== undefined)) {
 			const box = questionField();
 			box?.setSelectionRange?.(box.selectionEnd ?? 0, box.selectionEnd ?? 0, "none");
 			box?.focus({ preventScroll: true });

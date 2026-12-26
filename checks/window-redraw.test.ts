@@ -4295,6 +4295,8 @@ test("Show step by keyboard says the step and puts the cursor on it, so that a s
 		await pressByKey(page, reveal);
 		await page.waitFor(cursorOn(q(".worked-answer")));
 		assert.deepEqual(await saidSince(page), ["Answer: 0.2 metres per day"]);
+		await press(page, "w", "KeyW", "w");
+		assert.deepEqual(await page.evaluate(`[${cursorOn(questionBox)}, ${questionBox}.value]`), [true, "w"], "a letter typed on the answer goes to the message box");
 	}),
 );
 
