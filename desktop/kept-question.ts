@@ -115,10 +115,10 @@ function isKeptGuide(value: unknown): value is KeptGuide {
 }
 
 type Draft = KeptDrafts[string];
-type FoundDraft = string | { words: string; files?: unknown; conversation?: unknown; guide?: unknown };
+type FoundDraft = string | { words: string; files?: unknown; guide?: unknown };
 
 function isDraft(draft: FoundDraft): draft is Draft {
-	return typeof draft === "string" || (draft.guide === undefined ? isListOf(draft.files, isText) && (draft.conversation === undefined || Number.isInteger(draft.conversation)) : isKeptGuide(draft.guide));
+	return typeof draft === "string" || (draft.guide === undefined ? isListOf(draft.files, isText) : isKeptGuide(draft.guide));
 }
 
 function isCited({ hint, plainBrackets = [], citations }: GuideHint): boolean {

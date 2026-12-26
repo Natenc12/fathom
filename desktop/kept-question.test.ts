@@ -120,15 +120,13 @@ test("the files picked for typed words are saved with them, follow a renamed cla
 	const kept = keeping(folder, "/scratch/lib.sqlite3");
 	assert.deepEqual(kept.drafts(), { Hydrology: "What is ba" });
 	assert.deepEqual(keeping(folder, "").drafts(), { Hydrology: "What is base" }, "damaged picks are dropped, and the words stay");
-	const picked = { words: "What is base flow", files: ["d-notes", "d-slides"], conversation: 3 };
+	const picked = { words: "What is base flow", files: ["d-notes", "d-slides"] };
 	void kept.keepDrafts({ Hydrology: picked, Biology: { words: " ", files: ["d-cells"] }, Rocks: "What is basalt" });
 	kept.saveDrafts();
 	assert.deepEqual(kept.drafts(), { Hydrology: picked, Rocks: "What is basalt" });
 	kept.classGone("Hydrology", "Rivers");
 	kept.classGone("Rocks");
 	assert.deepEqual(kept.drafts(), { Rivers: picked });
-	const earlier = { words: picked.words, files: picked.files };
-	assert.deepEqual([isDrafts({ Rivers: picked }), isDrafts({ Rivers: earlier }), isDrafts({ Rivers: { ...earlier, conversation: "3" } })], [true, true, false], "the chat they were picked in is new, and not in words kept before");
 });
 
 test("closing Fathom saves the last words at once, and the file is gone when nothing typed is left", (t) => {
