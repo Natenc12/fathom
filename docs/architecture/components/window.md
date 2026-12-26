@@ -479,7 +479,8 @@ it needs and draws what comes back.
   describes its answer box, so it is read when the cursor lands there. When the words of a refused Stop
   are taken away again, nothing else in that notice is said a second time. What Undo brings back is
   said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. A copied
-  quote is said there too. Search has a hidden line of its own, which says once that nothing matches.
+  quote is said there too. Search has a hidden line of its own, which says once that it is
+  looking through the questions, and once that nothing matches.
   When a guide starts over unsent words, the line says that they are kept.
   How many files were added is said only once the class lists them, when the cursor goes to the message box, because moving it cuts speech off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
@@ -535,7 +536,7 @@ it needs and draws what comes back.
   Arabic "؟" are a question, so asking them is the row Enter takes. From Home they can go to any class
   with files, so with more than one Enter waits until a class is picked, and a line above the rows says
   so. However many classes there are, the best three other matches keep a place under them. The one row
-  above it is a chat of the open class (of any class, from Home) that has that very question. While
+  above it is a chat of the open class (of any class, from Home) in which that very question was asked. While
   they cannot be asked, no other row is selected, so Enter opens nothing until an arrow key picks a row,
   and a line above the rows says why. A row picked with the arrows stays picked when others come in above
   it, and if it goes, nothing is selected and Enter waits. A press of the mouse on a row that moves away
@@ -543,6 +544,14 @@ it needs and draws what comes back.
   Search stays open with the typed words. Among equal matches the open
   class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
   `desktop/renderer/workspace.ts`)
+- **Search finds the questions asked in saved chats, and opens the chat at that question.** Such a row
+  shows the question, its chat and its class, and stands below every name that has the words. One chat
+  fills three rows at most, and a question in the same words as its chat's name has no row of its own.
+  Answers and the practice problems Fathom made up are not searched. The questions are read when Search
+  opens, not at launch, and let go when it closes. If they arrive after typing began, Enter still does
+  what it would have done, also when that is nothing, and the picked row scrolls back into sight unless
+  the mouse is held. The question opened goes to the top of the page, over the place left
+  in that chat, as soon as the chat is open and on screen. (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
   the name field, a class that its new name has moved, and the open chat when a question puts it first. A hidden list that comes back shows the

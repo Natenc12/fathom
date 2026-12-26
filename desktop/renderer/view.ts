@@ -2032,6 +2032,7 @@ function paletteIcon(message: Message): IconName {
 	switch (message.kind) {
 		case "chat":
 		case "unsaved-chat":
+		case "question":
 		case "askIn":
 			return "ask";
 		case "open":
@@ -2050,7 +2051,7 @@ function searchPalette(now: Workspace): Node | false {
 	const results = paletteResults(now);
 	const selected = paletteSelected(now);
 	const blocked = whyNotAsked(now);
-	const none = results.length === 0 && blocked === undefined ? "Nothing matches" : "";
+	const none = results.length > 0 || blocked !== undefined ? "" : palette.questions === undefined ? "Looking through your questions…" : "Nothing matches";
 	const field = withBehaviour(
 		h("input", { name: "query", dir: "auto", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(blocked === undefined ? {} : { "aria-describedby": "palette-blocked" }), ...(results[selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(selected)}` }) }),
 		{
@@ -2081,9 +2082,11 @@ function searchPalette(now: Workspace): Node | false {
 						keyed(rowKey(result), withBehaviour(
 								h(
 									"li",
-									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === selected) },
+									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === selected), ...(result.chat === undefined ? {} : { "aria-label": `${apart(result.label)}, asked in the chat \u201c${apart(result.chat)}\u201d, ${apart(result.hint)}` }) },
 									icon(paletteIcon(result.message), 14),
-									h("span", { class: "label", dir: direction(result.label) }, result.label),
+									result.chat === undefined
+										? h("span", { class: "label", dir: direction(result.label) }, result.label)
+										: h("span", { class: "asked" }, h("span", { class: "label", dir: direction(result.label) }, result.label), h("span", { class: "in-chat" }, `in \u201c${apart(result.chat)}\u201d`)),
 									h("small", { dir: direction(result.hint) }, result.hint),
 									at === selected && h("kbd", { "aria-hidden": "true" }, "↵"),
 								),

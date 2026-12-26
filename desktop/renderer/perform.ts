@@ -207,6 +207,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "listed", className: request.className, ticket: request.ticket, view });
 			});
 			return;
+		case "askedQuestions":
+			void orUnfinished(tutor.askedQuestions()).then((view) => {
+				reply({ kind: "questionsRead", view });
+			});
+			return;
 		case "showConversation":
 			void orUnfinished(tutor.showConversation(request.className, request.conversation)).then((view) => {
 				reply({ kind: "shown", className: request.className, ticket: request.ticket, view });
