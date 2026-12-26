@@ -665,8 +665,6 @@ _ASKABLE = (
     "AND asked.page_or_slide = passages.page_or_slide)"
 )
 _LEFT_NUMBERS: dict[str, int] = {}
-"""The highest number a chat of each class had when it left, so that a request still
-waiting for that chat never finds a newer one."""
 
 _NOT_ASKED = "id NOT IN (SELECT passage_id FROM review_questions WHERE class_id = ?)"
 
