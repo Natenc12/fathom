@@ -486,7 +486,7 @@ def test_stop_ends_an_import_while_marked_pages_keep_coming(
 
 
 def test_a_long_book_gets_more_time_for_its_marks_than_a_short_one():
-    assert [apart.seconds_to_mark(pages) for pages in (0, 1000, 2000, 100_000)] == [5, 25, 45, 60]
+    assert [apart.seconds_to_mark(pages) for pages in (0, 100, 1000, 100_000)] == [5, 10, 55, 60]
 
 
 def test_a_page_of_forms_within_forms_is_read(tmp_path: Path):
