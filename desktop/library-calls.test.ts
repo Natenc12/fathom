@@ -1045,6 +1045,19 @@ test("Review keeps the speaker notes label on the question and its result", asyn
 	assert.equal(graded.part, "notes");
 });
 
+test("a page read from a file comes with its picture when the helper sends one, and without it when there is none yet", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const page = { class: "Hydrology", id: "d1", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, page_count: 4, text: "Base flow." };
+	const pictured = calls.readPage("Hydrology", "d1", 2);
+	const plain = calls.readPage("Hydrology", "d1", 2);
+	helper.answer(0, true, { ...page, picture: { mime: "image/webp", width: 1000, height: 1294, data: "UEFHRQ==", marks: [] } });
+	helper.answer(1, true, page);
+	const shown = { shown: "page", className: "Hydrology", id: "d1", file: "hydrology-notes.pdf", unit: "page", pageOrSlide: 2, pageCount: 4, text: "Base flow." };
+	assert.deepEqual(await pictured, { ...shown, picture: { src: "data:image/webp;base64,UEFHRQ==", width: 1000, height: 1294, marks: [] } });
+	assert.deepEqual(await plain, shown);
+});
+
 test("an opened source comes back split around its passage; a missing one keeps the helper's words", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
@@ -1954,9 +1967,10 @@ const brokenReplies: BrokenReplies[] = [
 	{
 		what: "page of a file",
 		answer: replying((calls) => calls.readPage("Hydrology", "d1", 2)),
-		good: { class: "Hydrology", id: "d1", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, page_count: 4, text: "Base flow." },
+		good: { class: "Hydrology", id: "d1", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, page_count: 4, text: "Base flow.", picture },
 		accepted: { shown: "page" },
 		refused: { "class id file text": notText, unit: notUnit, "page_or_slide page_count": notWhole },
+		dropped: { picture: within("picture", pictureRefused), "picture.earlier": { "picture.earlier": notFlag } },
 	},
 	{
 		what: "list of chats",
