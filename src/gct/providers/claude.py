@@ -76,6 +76,7 @@ WINDOW_NOT_SIGNED_IN = (
 )
 UNREACHABLE = "Claude could not be reached. Check this Mac's internet connection, then try again."
 BUSY = "Claude is too busy to answer right now. Try again in a few minutes."
+SLOW_START = "Claude took too long to start. Try again in a moment."
 NO_ANSWER = "Claude finished without writing an answer."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
@@ -83,6 +84,7 @@ UNCLOSABLE = (
     "did not read it. This SDK version does not work with the tutor."
 )
 
+_SDK_START_TIMEOUT = "Control request timeout"
 _TRANSIENT_STATUSES = frozenset({408, 429, 500, 502, 503, 504, 529})
 _BUSY_STATUSES = frozenset({429, 502, 503, 504, 529})
 _TRANSIENT_KINDS = frozenset({"rate_limit", "server_error"})
@@ -238,11 +240,11 @@ class ClaudeGeneration:
             prompt, options = request(sdk, self._model, messages, folder)
             options = replace(options, verbatim_prompts=True)
             try:
-                with anyio.fail_after(self._time_limit):
-                    stream = sdk.query(prompt=prompt, options=options)
-                    if not isinstance(stream, _Closable):
-                        raise ClaudeError(UNCLOSABLE)
-                    async with aclosing(stream) as replies:
+                stream = sdk.query(prompt=prompt, options=options)
+                if not isinstance(stream, _Closable):
+                    raise ClaudeError(UNCLOSABLE)
+                async with aclosing(stream) as replies:
+                    with anyio.fail_after(self._time_limit):
                         async for message in replies:
                             if isinstance(message, sdk.SystemMessage) and message.subtype == "init":
                                 self.last_start = {
@@ -267,6 +269,8 @@ class ClaudeGeneration:
                                 kind = message.error
                             elif isinstance(message, sdk.ResultMessage):
                                 result = message
+                                if not message.is_error and message.result is not None:
+                                    break
             except TimeoutError as err:
                 if retry_status in _BUSY_STATUSES:
                     raise TransientGenerationError(BUSY) from err
@@ -279,6 +283,10 @@ class ClaudeGeneration:
                 raise _failure(kind, err.api_error_status, _detail(err.result, err.errors)) from err
             except sdk.ClaudeSDKError as err:
                 raise ClaudeError(f"Claude stopped before answering: {err}") from err
+            except Exception as err:
+                if not str(err).startswith(_SDK_START_TIMEOUT):
+                    raise
+                raise TransientGenerationError(SLOW_START) from err
 
         if result is None:
             raise ClaudeError("Claude ended without a reply.")

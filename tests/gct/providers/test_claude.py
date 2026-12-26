@@ -24,6 +24,7 @@ from gct.providers.claude import (
     MISSING_PROGRAM,
     NO_REASON,
     NOT_SIGNED_IN,
+    SLOW_START,
     UNREACHABLE,
     ClaudeError,
     ClaudeGeneration,
@@ -365,6 +366,45 @@ def test_a_call_that_hangs_is_ended_at_the_time_limit_and_worth_the_one_retry(fa
     assert time.monotonic() - started < HANG_HARD_STOP_SECONDS
     assert stub.closed
     assert stub.folder_existed_at_close
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [HANG, sdk.ProcessError("Command failed", exit_code=1), sdk.ClaudeSDKError("lost")],
+    ids=["runs-on", "exits-with-an-error", "breaks-off"],
+)
+def test_a_finished_answer_is_kept_however_the_program_ends_after_it(fake, ending):
+    stub = fake(_init(), _said("Rain falls [S1]."), _result("Rain falls [S1]."), ending)
+
+    started = time.monotonic()
+    assert ClaudeGeneration(time_limit=0.2).generate(MESSAGES) == "Rain falls [S1]."
+
+    assert time.monotonic() - started < HANG_HARD_STOP_SECONDS
+    assert len(stub.calls) == 1
+    assert stub.closed
+
+
+def test_a_finished_answer_is_kept_when_closing_the_program_outlasts_the_time_limit(
+    fake, monkeypatch
+):
+    async def slow_to_close(stream):
+        await asyncio.sleep(0.3)
+        stream.owner.closed = True
+
+    monkeypatch.setattr(FakeStream, "aclose", slow_to_close)
+    stub = fake(_said("Rain falls [S1]."), _result("Rain falls [S1]."))
+
+    assert ClaudeGeneration(time_limit=0.1).generate(MESSAGES) == "Rain falls [S1]."
+    assert stub.closed
+
+
+def test_a_claude_that_is_slow_to_start_says_so_plainly_and_is_worth_the_one_retry(fake):
+    # What the SDK raises when the program gives no reply to its first request within 60 seconds.
+    fake(Exception("Control request timeout: initialize"))
+
+    with pytest.raises(TransientGenerationError) as failure:
+        ClaudeGeneration().generate(MESSAGES)
+    assert str(failure.value) == SLOW_START
 
 
 def test_with_no_connection_a_call_stops_after_four_tries_and_is_not_asked_again(fake):
