@@ -758,13 +758,18 @@ function ownerAndHeading(root: PageRoot, target: Target): PageElement[] {
 	return [...(target.kind === "chat" ? rowOf(root, { kind: "class", name: target.className }, false) : []), ...root.querySelectorAll(".main h2")];
 }
 
-function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message: Message | undefined, cards: boolean): (() => PageElement[]) | undefined {
+function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message: Message | undefined, cards: boolean, opener: PageElement | null): (() => PageElement[]) | undefined {
+	const rowOrOpener = (target: Target): PageElement[] => [...rowOf(root, target, cards), ...(opener === null ? [] : [opener])];
 	const renamed = before.renaming?.target;
 	if (renamed !== undefined && now.renaming === undefined && message?.kind !== "remove") {
 		const target: Target = message?.kind === "renamed-class" && message.view.shown === "renamed" ? { kind: "class", name: message.view.name } : renamed;
 		return () => rowOf(root, target, cards);
 	}
 	switch (message?.kind) {
+		case "rename-start":
+			return now.renaming === before.renaming ? () => rowOrOpener(message.target) : undefined;
+		case "move-chat":
+			return () => rowOrOpener({ kind: "chat", className: message.className, conversation: message.conversation });
 		case "undo": {
 			const pressed = noticesOf(before).find((each) => each.id === (message.id ?? before.toast?.id));
 			const restored = before.pending.find((held) => held.id === pressed?.id)?.target;
@@ -1371,7 +1376,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (cursor() === null) {
 				const owedGone = now.tab === "files" && owed?.isConnected === false;
 				const arrives = now.chosen !== undefined && owed?.isConnected !== true && (before.tab !== now.tab || message?.kind === "command" || owedGone);
-				places = afterRemoving ?? placesAfter(root, before, now, message, cards) ?? (arrives ? () => placesOn(root, now) : places);
+				places = afterRemoving ?? placesAfter(root, before, now, message, cards, cameFrom) ?? (arrives ? () => placesOn(root, now) : places);
 				if (held?.isConnected === true) {
 					held.focus({ preventScroll: true });
 				}

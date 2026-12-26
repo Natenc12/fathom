@@ -2117,6 +2117,7 @@ function remapped(before: Workspace, from: string, to: string): Workspace {
 		returnTo: place(now.returnTo),
 		viewing: place(now.viewing),
 		pending: now.pending.map((held) => ({ ...held, target: retargeted(held.target, from, to) })),
+		renaming: now.renaming === undefined ? undefined : { ...now.renaming, target: retargeted(now.renaming.target, from, to) },
 	};
 }
 
@@ -3527,7 +3528,8 @@ function stepFor(now: Workspace, message: Message): Step {
 					? { workspace: { ...answered, renaming: { ...answered.renaming, refused: view.message, sendable: true } } }
 					: toasted(answered, view.message);
 			}
-			const renamed = remapped({ ...answered, renaming: undefined }, from, view.name);
+			const renamingThis = answered.renaming?.target.kind === "class" && answered.renaming.target.name === from;
+			const renamed = remapped(renamingThis ? { ...answered, renaming: undefined } : answered, from, view.name);
 			const classes = renamed.classes?.shown === "classes" ? { ...renamed.classes, classes: renamed.classes.classes.map((each) => (each.name === from ? { ...each, name: view.name } : each)) } : renamed.classes;
 			const step = listMissing({ ...renamed, classes });
 			const map = renamed.maps[view.name];

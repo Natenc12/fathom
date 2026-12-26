@@ -2233,6 +2233,99 @@ test("the cursor goes with a chat moved to another class and back with Undo, and
 	}),
 );
 
+test("the cursor goes back to what was to be renamed or moved when its class is busy or the move has to wait: a chat, a class, a file, a card on Home, and a chat's title with the class list hidden", { skip }, async (t: TestContext) => {
+	const shut = "document.querySelector('.popup') === null";
+	const lands = async (page: WindowPage, on: string, words: string, why: string): Promise<void> => {
+		await page.waitFor(shut);
+		assert.equal(await page.evaluate(cursorAt(on, words)), true, `${why}: the cursor is on ${await page.evaluate<string>("document.activeElement.outerHTML.slice(0, 120)")}`);
+	};
+	const firstChat = `${q(".class[data-chosen] .chat-item .chat-row")}.textContent`;
+	const ask = async (page: WindowPage): Promise<void> => {
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("What is an aquifer?");
+		await enter(page);
+		await page.waitFor(q(".stop-answer"));
+	};
+	await withWindow(t, "set=small&replies=3&askDelay=60000", async (page) => {
+		await openChat(page, 3);
+		await ask(page);
+		const name = await page.evaluate<string>(firstChat);
+		await chooseByKey(page, chatMore, "Rename");
+		await lands(page, ".chat-item", name, "Rename of a chat");
+		await chooseByKey(page, chatMore, "Move to another class");
+		await page.waitFor(cursorOn(byText(".popup .menu-item", "Cell Biology")));
+		await enter(page);
+		await lands(page, ".chat-item", name, "a move out of the busy class");
+		await chooseByKey(page, q("[aria-label='More for Hydrology']"), "Rename");
+		await lands(page, ".class-row", "Hydrology", "Rename of a class");
+
+		await page.click(q(".sidebar-button"));
+		await page.waitFor(classListShows(false));
+		for (const item of ["Rename", "Move to another class"]) {
+			await chooseByKey(page, q(".chat-name"), item);
+			if (item !== "Rename") {
+				await page.waitFor(cursorOn(byText(".popup .menu-item", "Cell Biology")));
+				await enter(page);
+			}
+			await lands(page, ".chat-name", "", `${item} from the chat's title`);
+		}
+
+		await page.click(q("[role=tab][aria-label=Files]"));
+		await page.waitFor(q(".file-card .more"));
+		const file = await page.evaluate<string>(`${q(".file-card .file-name")}.textContent`);
+		await chooseByKey(page, q(".file-card .more"), "Rename");
+		await lands(page, ".file-card", file, "Rename of a file");
+	});
+	await withWindow(t, "set=small&askDelay=60000", async (page) => {
+		await openCellBiology(page);
+		await ask(page);
+		await page.click(byText(".nav-row", "Home"));
+		await page.waitFor(q(".class-card .more"));
+		await chooseByKey(page, q(".class-card [aria-label='More for Cell Biology']"), "Rename");
+		await lands(page, ".class-card", "Cell Biology", "Rename of a card");
+
+		await page.evaluate("tutor.moveConversation = (from, number, to) => new Promise((settle) => { window.__moveRefused = () => { settle({ shown: 'problem', message: 'It could not be moved.' }); }; })");
+		await openHydrology(page);
+		const name = await page.evaluate<string>(firstChat);
+		await chooseByKey(page, chatMore, "Move to another class");
+		await page.waitFor(cursorOn(byText(".popup .menu-item", "Cell Biology")));
+		await pressByKey(page, byText(".popup .menu-item", "Medieval Trade"));
+		await lands(page, ".chat-item", name, "a move that waits");
+		await page.evaluate("window.__moveRefused()");
+		await page.wait(100);
+		await lands(page, ".chat-item", name, "once that move was refused");
+	});
+});
+
+test("a name being typed for a chat keeps its field, its words and the cursor when the rename of another class is saved", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		await page.evaluate(`tutor.renameClass = (from, to) => new Promise((settle) => {
+			const list = tutor.listClasses;
+			window.__saved = () => {
+				tutor.listClasses = async () => { const view = await list(); return { ...view, classes: view.classes.map((each) => (each.name === from ? { ...each, name: to } : each)) }; };
+				settle({ shown: "renamed", name: to });
+			};
+		})`);
+		const field = q("input[name=rename]");
+		await chooseByKey(page, q("[aria-label='More for Cell Biology']"), "Rename");
+		await page.waitFor(cursorOn(field));
+		await page.type("Cells");
+		await enter(page);
+		await page.waitFor("window.__saved !== undefined");
+		await chooseByKey(page, chatMore, "Rename");
+		await page.waitFor(`${cursorOn(field)} && ${field}.closest(".chat-item") !== null`);
+		await page.type("Storm run");
+		await page.evaluate("window.__saved()");
+		await page.waitFor(byText(".class-toggle", "Cells"));
+		await page.wait(100);
+		await page.type("off");
+		assert.deepEqual(await page.evaluate(`[${field}?.value, ${cursorOn(field)}]`), ["Storm runoff", true]);
+		await enter(page);
+		await page.waitFor(cursorAt(".chat-item", "Storm runoff"));
+	}),
+);
+
 test("the arrow keys go past an item that is off: with one class left, a chat cannot be moved", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
