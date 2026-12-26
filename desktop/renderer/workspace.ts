@@ -1934,6 +1934,10 @@ function withoutWords(now: Workspace, old: readonly string[]): Workspace {
 	return withNotices(now, noticesOf(now).flatMap((toast) => old.reduce<Toast[]>((left, words) => left.flatMap((each) => unsaid(each, words)), [toast])));
 }
 
+function addStopped(where: string): string {
+	return `Stopped. Nothing was added to Review${where}.`;
+}
+
 function checkStopped(where: string): string {
 	return `Stopped. Your answer${where} was not checked.`;
 }
@@ -2669,10 +2673,11 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 		const here = className === undefined || (now.chosen === className && now.tab === "review");
 		return toasted({ ...now, review: step.review }, `Stopped. Your answer${here ? "" : ` in ${apart(className)}`} was not checked.`);
 	}
-	const workspace = step.review === now.review ? now : { ...now, review: step.review };
+	const shown = message.kind === "add" && step.review !== now.review ? withoutWords(now, ["", ` in ${apart(message.className)}`].map(addStopped)) : now;
+	const workspace = step.review === now.review ? now : { ...shown, review: step.review };
 	const added = message.kind === "added" && message.view.shown === "cancelled" ? now.review.adding[message.passageId] : undefined;
 	if (added !== undefined) {
-		return toasted(workspace, `Stopped. Nothing was added to Review${awayFrom(now, added.className)}.`);
+		return toasted(workspace, addStopped(awayFrom(now, added.className)));
 	}
 	if (message.kind === "graded" && message.view.shown === "result" && sessionWith(now.review, message.ticket) === undefined && classNamed(now).includes(message.view.className)) {
 		const { className, outcome, days } = message.view;

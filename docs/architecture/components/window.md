@@ -280,7 +280,8 @@ it needs and draws what comes back.
   and do not move, and the button is back at Add to Review afterwards. If the work ends while the cursor
   is on Stop, the cursor goes to the typed answer, to the shown answer when it was right, or to the
   Review button. The question is saved whole or not at all. A verdict or question that was already
-  finished is shown. A notice says what was stopped, and a new check takes its notice away.
+  finished is shown. A notice says what was stopped, and a new
+  check or adding again takes its notice away.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/review.ts`, `desktop/renderer/view.ts`,
   `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
 - **A Stop that does not get through comes back.** When the call to stop an answer, a check, a question

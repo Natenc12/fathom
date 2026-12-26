@@ -322,9 +322,13 @@ test("Stop adding to Review asks once and takes the button back to Add to Review
 	const stopped = run(stopping.workspace, added({ shown: "cancelled" }));
 	assert.deepEqual(toastWords(stopped.workspace), ["Stopped. Nothing was added to Review."]);
 	assert.deepEqual([stops(stopped.workspace), stops(stopped.workspace, "Stopping…")], [[], []]);
-	assert.equal(run(stopped.workspace, clicked(actionIcon(view(stopped.workspace), "Add to Review"))).requests[0]?.call, "addReview");
+	const addingAgain = run(stopped.workspace, clicked(actionIcon(view(stopped.workspace), "Add to Review")));
+	assert.equal(addingAgain.requests[0]?.call, "addReview");
+	assert.deepEqual(toastWords(addingAgain.workspace), [], "adding it again takes the notice away");
 	const away = run(stopping.workspace, { kind: "pick", className: given.cellBiology }, added({ shown: "cancelled" })).workspace;
 	assert.deepEqual(toastWords(away), ["Stopped. Nothing was added to Review in Hydrology."]);
+	const backHere: Workspace = run(away, { kind: "pick", className: given.hydrology }).workspace;
+	assert.deepEqual(toastWords(run(backHere, clicked(actionIcon(view(backHere), "Add to Review"))).workspace), [], "also when it was given in another class");
 	const saved = run(stopping.workspace, added({ shown: "added", className: given.hydrology, added: true })).workspace;
 	actionIcon(view(saved), "Added to Review");
 	assert.deepEqual([stops(saved), toastWords(saved)], [[], []]);
