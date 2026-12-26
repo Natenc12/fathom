@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import path from "node:path";
+import { filesOf } from "./parts.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -53,9 +54,15 @@ function startRun(): string {
 	return folder;
 }
 
+function testsAskedFor([first, part = "", ...others]: string[]): string[] {
+	return first === "--part" ? [...others, ...filesOf(part, repositoryRoot)] : process.argv.slice(2);
+}
+
+const asked = testsAskedFor(process.argv.slice(2));
+
 const runFolder = startRun();
 
-const tests = spawn(process.execPath, ["--test", ...process.argv.slice(2)], {
+const tests = spawn(process.execPath, ["--test", ...asked], {
 	stdio: "inherit",
 	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder },
 });

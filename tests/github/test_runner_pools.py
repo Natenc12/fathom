@@ -2,27 +2,34 @@
 
 Every job in ci.yml checks out and runs a pull request's code. A self-hosted runner would run that
 code on the owner's Mac, which keeps files between jobs, so each job names a standard GitHub-hosted
-runner instead, a fresh machine for each job. `check` runs on Linux, `ubuntu-26.04`, and `desktop`
-on an Intel Mac, `macos-26-intel`, because GitHub's Apple silicon Macs ran short: jobs waiting for
-one were cancelled after 15 minutes with no machine. `desktop` stays on a Mac for the Python tests
-that only run on one: tests/gct/library/test_library_open.py checks two macOS ways of writing the
-owner's home folder, other capitals and the firmlink, and skips each one the disk does not have.
-`check` and `desktop` are the check names main's branch rule requires, so both jobs have to stay.
+runner instead, a fresh machine for each job. `check` runs on Linux, `ubuntu-26.04`, and
+`desktop-parts` on Intel Macs, `macos-26-intel`, because GitHub's Apple silicon Macs ran short: jobs
+waiting for one were cancelled after 15 minutes with no machine. They stay on Macs for the Python
+tests that only run on one: tests/gct/library/test_library_open.py checks two macOS ways of writing
+the owner's home folder, other capitals and the firmlink, and skips each one the disk does not have.
+`desktop` only says whether every part passed. `check` and `desktop` are the check names main's
+branch rule requires, so both jobs have to stay.
 """
 
 from __future__ import annotations
 
 import re
+import subprocess
 import tomllib
 from pathlib import Path
 
+import pytest
 from packaging.markers import Marker
 from packaging.tags import compatible_tags, cpython_tags, mac_platforms
 from packaging.utils import parse_wheel_filename
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
-HOSTED_RUNNERS = {"check": "ubuntu-26.04", "desktop": "macos-26-intel"}
+HOSTED_RUNNERS = {
+    "check": "ubuntu-26.04",
+    "desktop-parts": "macos-26-intel",
+    "desktop": "ubuntu-26.04",
+}
 REQUIRED_CHECKS = {"check", "desktop"}
 
 # What `uv sync` on the desktop job's runner matches a wheel and a dependency marker against:
@@ -111,8 +118,29 @@ def test_the_desktop_job_leaves_out_only_the_packages_an_intel_mac_has_no_build_
     """A package with no Intel Mac wheel stops the desktop job's install, or makes it build one
     from source; one left out that has a wheel is missing from the tests for no reason.
     """
-    sync = re.search(r"^\s+run: (uv sync .+?)\s*$", job_texts("ci.yml")["desktop"], re.MULTILINE)
-    assert sync, "ci.yml: the desktop job has no uv sync step"
+    sync = re.search(
+        r"^\s+run: (uv sync .+?)\s*$", job_texts("ci.yml")["desktop-parts"], re.MULTILINE
+    )
+    assert sync, "ci.yml: the desktop-parts job has no uv sync step"
     left_out = set(re.findall(r"--no-install-package (\S+)", sync.group(1)))
 
     assert left_out == locked_packages_with_no_intel_mac_build()
+
+
+@pytest.mark.parametrize(
+    ("result", "passes"),
+    [("success", True), ("failure", False), ("cancelled", False), ("skipped", False), ("", False)],
+)
+def test_desktop_passes_only_when_every_part_on_the_macs_passed(result: str, passes: bool):
+    """GitHub counts a skipped required check as passed and skips a job whose needs failed, so
+    the job has to run whatever happened and fail by itself.
+    """
+    job = job_texts("ci.yml")["desktop"]
+    assert re.search(r"^    needs: desktop-parts$", job, re.MULTILINE)
+    assert re.search(r"^    if: always\(\)$", job, re.MULTILINE)
+    assert "PARTS: ${{ needs.desktop-parts.result }}\n" in job
+    assert "continue-on-error" not in job + job_texts("ci.yml")["desktop-parts"]
+
+    script = "\n".join(line.strip() for line in job.split("        run: |\n", 1)[1].splitlines())
+    done = subprocess.run(["bash", "-e", "-c", script], env={"PARTS": result}, check=False)
+    assert (done.returncode == 0) is passes

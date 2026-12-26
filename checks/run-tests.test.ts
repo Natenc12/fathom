@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
+import { filesOf, parts } from "./parts.ts";
 import { scratchFolder } from "./scratch.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
@@ -218,4 +219,35 @@ test("a run killed outright leaves its folder, and the next run deletes it", asy
 	assert.equal(runSync(where, fixture(where, "passes", 'test("passes", () => {});')), 0);
 
 	assert.deepEqual(leftBehind(where), []);
+});
+
+const filesNodeRunsAsTests = [
+	/(^|\/)test\/.+\.[cm]?[jt]s$/,
+	/(^|\/)test\.[cm]?[jt]s$/,
+	/(^|\/)test-[^/]+\.[cm]?[jt]s$/,
+	/[._-]test\.[cm]?[jt]s$/,
+];
+
+test("every test file is in exactly one of CI's parts, and a part that does not exist is refused", () => {
+	const tracked = spawnSync("git", ["ls-files"], { cwd: repositoryRoot, encoding: "utf8" }).stdout.split("\n");
+	const tests = tracked.filter((file) => filesNodeRunsAsTests.some((each) => each.test(file)) && existsSync(path.join(repositoryRoot, file)));
+	assert.ok(tests.includes("checks/window-layout.test.ts") && tests.includes("desktop/renderer/workspace.test.ts"), "the test files are found");
+
+	const inParts = parts.flatMap((part) => filesOf(part, repositoryRoot));
+	assert.deepEqual(tests.filter((file) => !inParts.includes(file)), [], "in no part, so CI never runs them");
+	assert.equal(new Set(inParts).size, inParts.length, "no file is in two parts");
+	assert.throws(() => filesOf("window-layuot", repositoryRoot), /no part "window-layuot"/);
+});
+
+test("CI runs every part on a Mac, and its desktop check waits for all of them", () => {
+	const workflow = readFileSync(path.join(repositoryRoot, ".github", "workflows", "ci.yml"), "utf8");
+	assert.deepEqual(/^ {8}part: \[(.+)\]$/m.exec(workflow)?.[1]?.split(", "), parts);
+	assert.match(workflow, /^ {6}- run: node checks\/run-tests\.ts --part \$\{\{ matrix\.part \}\}$/m);
+});
+
+test("a run of a part that does not exist fails instead of running nothing", (t) => {
+	const where = machine(t);
+	const refused = spawnSync(process.execPath, [runTests, "--part", "nothing"], { cwd: repositoryRoot, env: environment(where), encoding: "utf8" });
+	assert.notEqual(refused.status, 0);
+	assert.match(refused.stderr, /There is no part "nothing"/);
 });

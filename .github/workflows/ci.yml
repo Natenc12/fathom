@@ -161,8 +161,15 @@ jobs:
 
   # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/, and
   # the Python tests that only run on a Mac.
-  desktop:
-    name: desktop
+  # The Mac's checks, shared over three Macs that run side by side: each file of window checks is
+  # most of the work, so it gets a Mac of its own (checks/parts.ts), and `rest` does everything else.
+  desktop-parts:
+    name: desktop part (${{ matrix.part }})
+    strategy:
+      # A failure in one part leaves the others running, so one push shows every failure.
+      fail-fast: false
+      matrix:
+        part: [window-layout, window-redraw, rest]
     # A standard GitHub-hosted Mac with an Intel processor: a fresh machine for each job, no charge
     # for a public repository, and never the owner's Mac. Not GitHub's Apple silicon Mac,
     # macos-26: GitHub ran short of those, each waiting job carried GitHub's notice that "jobs
@@ -179,8 +186,7 @@ jobs:
     runs-on: macos-26-intel
     permissions:
       contents: read
-    # The node tests took 7.5 of a 9-minute run when they ran in their own workflow, beside this
-    # file's other jobs on the same Mac, so a 10-minute limit would cancel ordinary runs.
+    # Several times what an ordinary run of the longest part takes.
     timeout-minutes: 20
     steps:
       # The runner check, as in `check` but for a Mac, before the pull request's code is on it.
@@ -206,26 +212,25 @@ jobs:
       - run: npm ci
 
       - run: npx tsc --noEmit
+        if: matrix.part == 'rest'
 
       - run: npx eslint . --max-warnings 0 --flag unstable_native_nodejs_ts_config
-
-      - run: node checks/run-tests.ts
-        env:
-          TMPDIR: ${{ runner.temp }}
-          FATHOM_REQUIRE_BROWSER: "1"
+        if: matrix.part == 'rest'
 
       # The Python tests that `check` skips on Linux run here, on this job's Mac: where the search
       # model lives in a Mac's Application Support folder, and the refusal to open a library in the
       # owner's home folder written with other capitals or through the macOS firmlink. The tests of
       # moving the library run on both: they ask macOS's own lsof who has the file open. A Python
       # test that skips off macOS goes in this list. The settings are `check`'s, given per step so
-      # the node tests above keep their own environment.
+      # the node tests below keep their own environment.
       - name: Install uv
+        if: matrix.part == 'rest'
         uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           enable-cache: true
 
       - name: Install Python 3.14
+        if: matrix.part == 'rest'
         run: uv python install 3.14
 
       # uv.lock has no build for an Intel Mac of two packages: onnxruntime publishes none, and
@@ -233,6 +238,7 @@ jobs:
       # below import neither, so the sync leaves both out. tests/github/test_runner_pools.py holds
       # this list to exactly the locked packages with no Intel Mac build.
       - name: Sync Python dependencies
+        if: matrix.part == 'rest'
         env:
           UV_PYTHON: "3.14"
           UV_LOCKED: "1"
@@ -241,6 +247,7 @@ jobs:
       # --no-sync: by default `uv run` installs the whole lock first, onnxruntime included, which
       # fails on an Intel Mac.
       - name: Python tests that need a Mac
+        if: matrix.part == 'rest'
         env:
           UV_PYTHON: "3.14"
           UV_LOCKED: "1"
@@ -252,3 +259,26 @@ jobs:
           tests/gct/library/test_library_open.py
           tests/gct/library/test_library_usual_place.py
           tests/gct/search/test_model_root.py
+
+      - run: node checks/run-tests.ts --part ${{ matrix.part }}
+        env:
+          TMPDIR: ${{ runner.temp }}
+          FATHOM_REQUIRE_BROWSER: "1"
+
+  # The check the branch rule requires. It passes only when every part passed. GitHub counts a
+  # required job that was skipped as passed, and skips a job whose needs failed, so this one always
+  # runs and reads the result itself: failure, cancelled and skipped all fail it.
+  desktop:
+    name: desktop
+    needs: desktop-parts
+    if: always()
+    runs-on: ubuntu-26.04
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          PARTS: ${{ needs.desktop-parts.result }}
+        run: |
+          echo "The parts on the Macs: $PARTS"
+          test "$PARTS" = success
