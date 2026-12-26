@@ -694,7 +694,7 @@ function workedStep(now: Workspace, className: string, reply: SavedReply, index:
 	return {
 		mark: "shown",
 		label,
-		body: h("div", { class: `worked-step${answer ? " worked-answer" : ""}`, ...(entering === undefined ? {} : { "data-enter": entering }) }, answer && h("span", { class: "sr-only" }, "Answer: "), ...worked(now, className, part, reply, index)),
+		body: h("div", { class: `worked-step${answer ? " worked-answer" : ""}`, role: "group", "aria-label": answer ? "Answer" : `Step ${label}`, ...(entering === undefined ? {} : { "data-enter": entering }) }, answer && h("span", { class: "sr-only" }, "Answer: "), ...worked(now, className, part, reply, index)),
 	};
 }
 

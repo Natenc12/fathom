@@ -4009,6 +4009,67 @@ test("Show the answer puts the cursor on the answer, and the arrows move between
 	}),
 );
 
+test("Show step by keyboard says the step and puts the cursor on it, so that a second Return shows nothing more and Tab goes on to the next button, and a click leaves the cursor on the button (issue 964)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(recordLiveRegions);
+		await page.evaluate(`(() => {
+			const ask = tutor.ask;
+			const part = (text) => ({ text, citations: [] });
+			tutor.ask = async (...given) => {
+				const view = await ask(...given);
+				return { ...view, reply: { ...view.reply, example: { kind: "example", problem: part("Find the flux."), steps: ["Write it down.", "Multiply.", "Round it."].map(part), answer: part("0.2 metres per day") } } };
+			};
+		})()`);
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("Darcy flux");
+		await enter(page);
+		const step = (at: number): string => `document.querySelectorAll('.worked-step')[${String(at)}]`;
+		const reveal = q(".reveal");
+		const shown = "document.querySelectorAll('.is-shown').length";
+		await page.waitFor(reveal);
+		await saidSince(page);
+		await pressByKey(page, reveal);
+		await page.waitFor(cursorOn(step(1)));
+		assert.deepEqual(await saidSince(page), ["Step 2: Multiply."]);
+		assert.deepEqual((await focusedInTree(page))?.name, "Step 2");
+		await enter(page);
+		assert.equal(await page.evaluate(shown), 2);
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(cursorOn(reveal)), true);
+		await page.click(reveal);
+		await page.waitFor(`${shown} === 3`);
+		assert.equal(await page.evaluate(cursorOn(reveal)), true, "a click leaves the cursor on the button");
+		await saidSince(page);
+		await pressByKey(page, reveal);
+		await page.waitFor(cursorOn(q(".worked-answer")));
+		assert.deepEqual(await saidSince(page), ["Answer: 0.2 metres per day"]);
+	}),
+);
+
+test("a question that failed comes back in the box selected, so that the next words typed take its place, and one that was stopped does not (issue 964)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		const back = "What is base flow made of?";
+		const selected = `getSelection().toString() || ${questionBox}.value.slice(${questionBox}.selectionStart, ${questionBox}.selectionEnd)`;
+		await openHydrology(page);
+		await page.evaluate("(() => { const ask = tutor.ask; window.__ask = ask; tutor.ask = () => Promise.resolve({ shown: 'problem', message: 'Claude is busy.' }); })()");
+		await page.click(questionBox);
+		await page.type(back);
+		await enter(page);
+		await page.waitFor(`${q(".failed-acts")} !== null && ${questionBox}.value === ${JSON.stringify(back)}`);
+		assert.deepEqual(await page.evaluate(`[${cursorOn(questionBox)}, ${selected}, ${q(".toast-text")}?.textContent]`), [true, back, "Your question is back in the message box."]);
+		await page.type("And quick flow?");
+		assert.deepEqual(await page.evaluate(`[${questionBox}.value, ${q(".toast-text")} === null]`), ["And quick flow?", true]);
+
+		await page.evaluate("(() => { __harness.askDelay = 60000; tutor.ask = window.__ask; })()");
+		await enter(page);
+		await page.waitFor(q(".stop-answer"));
+		await page.evaluate(`${q(".stop-answer")}.click()`);
+		await page.waitFor(`${questionBox}.value === "And quick flow?"`);
+		assert.deepEqual(await page.evaluate(`[${cursorOn(questionBox)}, ${selected}]`), [true, ""]);
+	}),
+);
+
 test("each sidebar's edge, dragged and moved by key, leaves the chat 360px at every window size, with nothing covered or cut off, and the widths chosen come back when there is room", { skip }, (t: TestContext) =>
 	withWindow(
 		t,
