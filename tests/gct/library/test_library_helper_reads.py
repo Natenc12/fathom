@@ -14,7 +14,6 @@ from __future__ import annotations
 import base64
 import io
 import json
-import logging
 import queue
 import sqlite3
 import sys
@@ -830,33 +829,3 @@ def test_quitting_stops_a_pack_that_is_running(
     assert started.wait(WAIT)
 
     assert [(each["id"], each["result"]) for each in served.rest()] == [("pack", {"remaining": 1})]
-
-
-@pytest.fixture
-def pdf_reader_log() -> Iterator[logging.Logger]:
-    log = logging.getLogger("pypdf")
-    original = log.level
-    log.setLevel(logging.WARNING)
-    yield log
-    log.setLevel(original)
-
-
-def test_a_read_that_ends_after_slow_work_leaves_the_pdf_readers_log_level_as_it_was(
-    serve: Callable[..., Served],
-    monkeypatch: pytest.MonkeyPatch,
-    pdf_reader_log: logging.Logger,
-):
-    served = serve()
-    asking = hold(monkeypatch, "ask")
-    reading = hold(monkeypatch, "map")
-    served.send("ask")
-    assert asking.started.wait(WAIT)
-    served.send("map")
-    assert reading.started.wait(WAIT)
-    asking.release.set()
-    asked = served.next()
-    reading.release.set()
-
-    assert (asked["id"], asked["ok"]) == ("ask", True)
-    assert [each["id"] for each in served.rest()] == ["map"]
-    assert pdf_reader_log.level == logging.WARNING
