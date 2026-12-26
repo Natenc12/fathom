@@ -106,7 +106,7 @@ export function halfTyped(session: ReviewSession): boolean {
 }
 
 function setAside({ session, aside }: ReviewState, className: string): readonly ReviewSession[] {
-	const keeps = session !== undefined && (session.className === className ? halfTyped(session) : session.phase !== "done" && session.phase !== "failed");
+	const keeps = session !== undefined && (session.className !== className || halfTyped(session));
 	return keeps ? [...aside, session] : aside;
 }
 
@@ -249,7 +249,23 @@ function outOfDate(session: ReviewSession | undefined, classes: ReviewClass[]): 
 	return session?.phase === "done" && session.topic === undefined && session.cards.length === 0 && classes.some((each) => each.name === session.className && each.due > 0);
 }
 
+function withoutAnswered(session: ReviewSession, question: number): ReviewSession | undefined {
+	const cards = session.cards.filter((card, at) => at < session.at || card.id !== question);
+	return session.phase !== "asking" || cards.length === session.cards.length ? session : withRemainingCards(session, cards);
+}
+
 export function updateReview(now: ReviewState, message: ReviewMessage): ReviewStep {
+	const step = updateNamed(now, message);
+	if (message.kind !== "graded" || message.view.shown !== "result" || step.review === now) {
+		return step;
+	}
+	const { question } = message.view;
+	const graded = [step.review.session, ...step.review.aside].find((each) => each?.ticket === message.ticket);
+	const asksAgain = (session: ReviewSession): boolean => session.className === graded?.className && session.ticket !== message.ticket;
+	return { ...step, review: changeSessions(step.review, (session) => (asksAgain(session) ? withoutAnswered(session, question) : session)) };
+}
+
+function updateNamed(now: ReviewState, message: ReviewMessage): ReviewStep {
 	const waiting = "ticket" in message ? now.aside.find((each) => each.ticket === message.ticket) : undefined;
 	if (waiting === undefined) {
 		return updateCurrent(now, message);
