@@ -272,7 +272,7 @@ def _import(
         except BaseException:
             _drop(library, class_id, imported)
             raise
-    elif _is_outdated(library, saved.document, count, units):
+    elif _is_outdated(library, saved.document, count, texts):
         would_be_added = not _is_refused_as_a_scan(snapshot, count, units, stop)
         imported = replace(imported, reads_differently_now=would_be_added)
     return imported
