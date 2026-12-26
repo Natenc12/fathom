@@ -28,9 +28,11 @@ from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 import gct.ingest.parse as parse
+from gct.ingest import apart
 from gct.ingest.pictures import count_with_pictures
-from gct.library import Imported, Library, RefusalReason, Refused, import_file
+from gct.library import Imported, Library, RefusalReason, Refused, import_file, importer, pictures
 from gct.library.importer import MAX_FILE_BYTES, MAX_PDF_PAGES, MAX_SLIDES
+from gct.library.store import LibraryUnavailableError
 from gct.search import keyword
 
 OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
@@ -485,16 +487,65 @@ def test_a_missing_encryption_helper_is_a_plain_refusal(
     assert library.check() == []
 
 
-def test_a_missing_pdf_reader_is_a_plain_refusal(library, biology, files, monkeypatch):
+@pytest.mark.parametrize("error", [ImportError, SyntaxError])
+def test_a_missing_or_damaged_pdf_reader_is_a_plain_refusal(
+    library, biology, files, monkeypatch, error
+):
     """It is loaded with the first file, so its absence no longer shows when Fathom opens."""
+
+    class Damaged:
+        def find_spec(self, name, path=None, target=None):
+            if name == "pypdf.errors":
+                raise error("it will not load")
+
     path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
-    monkeypatch.setitem(sys.modules, "pypdf.errors", None)
+    monkeypatch.delitem(sys.modules, "pypdf.errors")
+    monkeypatch.setattr(sys, "meta_path", [Damaged(), *sys.meta_path])
 
     result = import_file(library, biology, path)
 
     assert isinstance(result, Refused)
     assert result.reason is RefusalReason.INSTALL_INCOMPLETE
     assert library.list_documents(biology) == []
+
+
+def test_a_file_is_added_once_a_missing_part_of_the_reading_process_is_back(
+    library, biology, files, monkeypatch
+):
+    path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
+    without = "import sys; sys.modules['pptx'] = None; from gct.ingest import apart; apart.main()"
+    reader = apart.Reader((sys.executable, "-I", "-B", "-c", without))
+    monkeypatch.setattr(importer, "_reader", reader)
+
+    refused = import_file(library, biology, path)
+
+    assert isinstance(refused, Refused)
+    assert refused.reason is RefusalReason.INSTALL_INCOMPLETE
+    assert library.list_documents(biology) == []
+
+    monkeypatch.setattr(reader, "_command", apart.Reader()._command)
+    assert isinstance(import_file(library, biology, path), Imported)
+
+
+def test_pictures_are_drawn_once_a_missing_part_is_back(library, biology, files, monkeypatch):
+    without = "import sys; sys.modules['PIL'] = None; from gct.ingest import apart; apart.main()"
+    drawer = apart.Drawer((sys.executable, "-I", "-B", "-c", without))
+    monkeypatch.setattr(pictures, "_drawer", drawer)
+    path = write_pdf(files / "Reading.pdf", ["Stomata open in light"])
+
+    added = import_file(library, biology, path)
+
+    assert isinstance(added, Imported)
+    document = added.document
+    for _ in range(2):
+        with pytest.raises(LibraryUnavailableError):
+            pictures.ensure_page(library, document.id, document.filename, 1)
+    assert library.page_picture(document.id, 1) is None
+
+    monkeypatch.setattr(drawer, "_command", apart.Drawer()._command)
+    assert pictures.fill_some(library) == 0
+    assert library.page_picture(document.id, 1) is not None
+    drawer.stop()
 
 
 def test_a_damaged_pdf_bigger_than_the_stream_limit_imports(library, biology, files):
@@ -553,6 +604,31 @@ def test_a_different_file_with_a_name_already_in_the_class_gets_the_next_number(
     ]
     assert len(library.list_documents(biology)) == 4
     assert library.check() == []
+
+
+def test_names_that_read_the_same_get_a_number_however_their_accents_are_stored(
+    library, biology, files
+):
+    names = ["R\u00e9sum\u00e9.pdf", "Re\u0301sume\u0301.pdf", "R\u00c9SUM\u00c9.pdf"]
+    folders = [files / str(each) for each in range(3)]
+    for folder in folders:
+        folder.mkdir()
+
+    read_apart = {"CO\u2082.pdf", "CO2.pdf"}
+    for name in read_apart:
+        import_file(library, biology, write_pdf(files / name, [f"Page about {name}"]))
+    assert {each.filename for each in library.list_documents(biology)} == read_apart
+
+    results = [
+        import_file(library, biology, write_pdf(folder / name, [f"Page about {name}"]))
+        for folder, name in zip(folders, names, strict=True)
+    ]
+
+    assert [result.document.filename for result in results] == [
+        "R\u00e9sum\u00e9.pdf",
+        "Re\u0301sume\u0301 (2).pdf",
+        "R\u00c9SUM\u00c9 (3).pdf",
+    ]
 
 
 def test_the_same_file_can_go_into_two_classes(library, biology, files):
@@ -635,6 +711,11 @@ def _html_saved_as_pdf(path: Path) -> Path:
 def _word_file_renamed(path: Path) -> Path:
     with zipfile.ZipFile(path, "w") as archive:
         archive.writestr("word/document.xml", "<w:document/>")
+    return path
+
+
+def _pipe(path: Path) -> Path:
+    os.mkfifo(path)
     return path
 
 
@@ -766,6 +847,13 @@ REFUSALS = {
         RefusalReason.MISSING,
         "Moved.pdf is not there any more. Check that it has not been moved, renamed or "
         "deleted, then try again.",
+    ),
+    "pipe named like a PDF": (
+        "Pipe.pdf",
+        _pipe,
+        RefusalReason.UNREADABLE,
+        "Pipe.pdf could not be opened. Check that it is downloaded to this Mac and that you "
+        "have permission to open it, then try again.",
     ),
     "folder named like a PDF": (
         "Notes.pdf",
