@@ -3280,8 +3280,9 @@ function removing(now: Workspace, target: Target): Step {
 	if (busyWith(now, className)) {
 		return waitForClass(now, className);
 	}
-	if (target.kind === "class" && [now.review.session, ...now.review.aside].some((each) => each?.className === className && each.phase === "checking")) {
-		return toasted({ ...now, menu: undefined }, waitForCheck(className));
+	const reviewing = target.kind === "class" ? [now.review.session, ...now.review.aside].find((each) => each?.className === className && (each.phase === "checking" || each.phase === "starting")) : undefined;
+	if (reviewing !== undefined) {
+		return toasted({ ...now, menu: undefined }, reviewing.phase === "checking" ? waitForCheck(className) : `Wait for the review questions in ${apart(className)} to be written, or stop them, then try again.`);
 	}
 	const id = now.ticket + 1;
 	const label = targetLabel(now, target);

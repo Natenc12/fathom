@@ -1184,6 +1184,16 @@ test("a class is not deleted while an answer in its review is being checked, fro
 	assert.equal(graded.pending.length, 1);
 });
 
+test("a class is not deleted while its review questions are being written, and is once they are there", () => {
+	const writing = run(onReview.workspace, clicked(button(view(onReview.workspace), "Start review"))).workspace;
+	assert.equal(writing.review.session?.phase, "starting");
+	const remove: Message = { kind: "remove", target: { kind: "class", name: given.hydrology } };
+	const refused = run(writing, remove).workspace;
+	assert.deepEqual(refused.pending, []);
+	assert.equal(refused.toast?.text, "Wait for the review questions in Hydrology to be written, or stop them, then try again.");
+	assert.equal(run(started(onReview.workspace), remove).workspace.pending.length, 1);
+});
+
 test("Start review in a second class while an answer in the first is being checked says to wait, so the first class's grade is still shown", () => {
 	const checking = run(started(onReview.workspace), { kind: "review", message: { kind: "answer", answer: "groundwater" } });
 	const there = toCellBiology(checking.workspace);
