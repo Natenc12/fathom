@@ -364,8 +364,8 @@ it needs and draws what comes back.
   goes on through its sources to the next button. After a click it stays on the button.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **An answer can be stopped.** While a question, an example, a practice problem or a Guide me step is
-  being made, Stop has Send's place. In another class or another chat, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
-  sends nor stops, and a second press does nothing while the page says Stopping…. The question then
+  being made, Stop has Send's place. In another class or another chat, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter stops
+  nothing, and a second press does nothing while the page says Stopping…. The question then
   goes back in its class's message box, with its mode and picked files. If other words are there, or
   another class is open in another mode, or its chat is not the open one, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
   leaves the guide where it was and gives back a typed try. A notice says what happened. That a
@@ -376,6 +376,21 @@ it needs and draws what comes back.
   Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
   stopped.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
+- **One question can wait its turn.** Return or Send next, pressed while an answer is being written there or
+  elsewhere, leaves the words in the box and says "Sends when this answer is ready". The question goes by itself to
+  its own chat once Fathom has answered, refused or stopped, also from another page, which stays as it
+  is. The answer that came stays in sight, with the next question below it. It goes only as it was left:
+  a change to its words, mode or picked files, Don't send yet, another chat, a chat or class deleted or moved, or an
+  answer that failed takes it back, which is said once, and the words stay in the box. A renamed class keeps it. A quit
+  keeps the words, unsent. While a file deleted in its class can still be brought back, it waits on, so
+  that Undo stays, and goes once the file is gone or back. When it goes, the notice that an answer is
+  ready elsewhere stays, and what is said names the class or chat it went to if the finished answer was in
+  another. For the length of a double click after that, Stop does nothing, and nor does the microphone
+  once an answer has landed while Send next stood there. A cursor on Don't send yet or Send next goes to
+  the message box when the button goes. A second class's question is refused while one waits, and so is a try at a Guide me
+  step that is still being written.
+  (`next`, `nextStays` and `sendsNext` in `desktop/renderer/workspace.ts`, `showNextBelow` and
+  `heldOff` in `desktop/renderer/mount.ts`)
 - **A check of an example's answer, and Add to Review, can be stopped.** Stop checking stands between
   the typed answer and "Checking…" under a worked example and a practice problem, so "Checking…" keeps
   Check's place under the pointer. In a narrow window it is only its icon, so the answer can still be
@@ -704,7 +719,7 @@ it needs and draws what comes back.
   back with its question, its unsaved answers and its place when it is opened again. A question in a new
   chat has a row with its words meanwhile. The answer, a failure and a stopped question go to the chat the
   question was asked in, also over a quit. In another chat of the class the message box says that Fathom
-  is still answering there, and that the next question can be sent once that is in. An answer that could
+  is still answering there. An answer that could
   not be saved is kept in the window until its chat is opened. (`asking.away` and `unsavedAway` in
   `desktop/renderer/workspace.ts`)
 - **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
