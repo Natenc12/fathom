@@ -243,6 +243,20 @@ it needs and draws what comes back.
   heard, in the class they were spoken in, so leaving or quitting before a dictation ends keeps what
   the box showed. How they are saved is on the [bridge](bridge.md) page.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
+- **A guide has a message box of its own.** While a guide is under way in the open chat, the box holds
+  that guide's try, and the class's own words wait out of sight. If there are any, the empty box says
+  they are kept, until the first step is answered. Any other chat shows the class's own words
+  again, and the try is back when its chat is opened. So a try is never sent as a question or to
+  another guide, nor a question as a try. When the guide ends, its unsent words, also those in the
+  card's own field, go into the class's box: under the words waiting there, on a new line. If it ends while its
+  chat is not open, they go there when that chat is opened. One exception: words typed ahead in a guide
+  started from an answer, whose first step is stopped from another chat, go straight into the box open
+  there. No words replace others, and sending one try leaves words typed in the other field. A try goes with
+  its chat when that is moved, and is deleted with it, unless Undo is pressed. A guide is gone after
+  Fathom is quit, but its unsent words, and a typed try whose step had not come, are saved and are in the class's
+  box at the next start. A dictation stops
+  when the box changes owner, and what was heard stays with the box it was spoken into.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A question that failed stays until it is asked again or removed.** Its card keeps its place in
   its chat, with the reason, Ask again and Remove. Ask again sends the same words and mode in the
   same chat, limited to the picked files the class still has, also under a new name. Once it
@@ -410,6 +424,9 @@ it needs and draws what comes back.
   the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
   goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
   a heading takes it, not the button inside, so a second Return does nothing there.
+  When Rename or Move from a menu has to wait, it goes back to the row, or to the chat's title in the top bar
+  if the menu was opened there and the class list is hidden. If another name is being typed, it goes back to that
+  name, with nothing selected anew.
   Files, Map or Review opened by a shortcut or from Search, and Files once files were chosen, do the same;
   in a review that is going on it goes to the answer box.
   It moves only when it would be lost, and no outline shows after a click.
@@ -448,6 +465,28 @@ it needs and draws what comes back.
   that of a new class. A name refused after that shows in a passing notice instead of beside the field.
   A topic's row in a narrow Map drops its progress bar, then its pages, so its name can be read.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
+- **One hidden line tells a screen reader how things ended.** A line that arrives with its words
+  already in it is often not read out. So one status line, which nobody sees, is always in the page,
+  and a short outcome is put in it: an answer, a refusal, a hint with the question it asks, a step
+  shown, a try checked, files added, a Review result with its quote and page, the end of a review, or
+  why any of these failed. It names the class when that is not the one on screen, and is
+  emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
+  are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
+  the line says only that it was not answered. A question that failed off screen, and anything that was
+  stopped, is said in the words of its notice. The words of every passing notice go in the line too,
+  with that Undo is there, until the notice goes, and no notice is a status itself. A step for a guide
+  that was put aside is said with the guide's question. A Review question is not put in the line: it
+  describes its answer box, so it is read when the cursor lands there. When the words of a refused Stop
+  are taken away again, nothing else in that notice is said a second time. What Undo brings back is
+  said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. A copied
+  quote is said there too. Search has a hidden line of its own, which says once that nothing matches.
+  When a guide starts over unsent words, the line says that they are kept.
+  How many files were added is said only once the class lists them, when the cursor goes to the message box, because moving it cuts speech off.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **Questions are headings.** A screen reader can go from question to question in a chat, and to the
+  name of an open source or file and of each file on the Map. A practice problem shows no question,
+  so its own top line is its heading.
+  (`desktop/renderer/view.ts`)
 - **Every class has a shape and colour of its own.** They stand in front of its name in the class
   list and in Move to, and above it on a new chat; its card on Home has the colour. Five shapes and
   five colours make 25 pairs, so the first 25 classes all look different. A class keeps the pair saved

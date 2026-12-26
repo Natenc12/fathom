@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { draftOf, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, signingIn, withWords } from "./workspace.ts";
+import { boxOf, sameBox, unsentWords, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, signingIn, withWords } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -758,13 +758,18 @@ function ownerAndHeading(root: PageRoot, target: Target): PageElement[] {
 	return [...(target.kind === "chat" ? rowOf(root, { kind: "class", name: target.className }, false) : []), ...root.querySelectorAll(".main h2")];
 }
 
-function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message: Message | undefined, cards: boolean): (() => PageElement[]) | undefined {
+function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message: Message | undefined, cards: boolean, opener: PageElement | null): (() => PageElement[]) | undefined {
+	const rowOrOpener = (target: Target): PageElement[] => [...rowOf(root, target, cards), ...(opener === null ? [] : [opener])];
 	const renamed = before.renaming?.target;
 	if (renamed !== undefined && now.renaming === undefined && message?.kind !== "remove") {
 		const target: Target = message?.kind === "renamed-class" && message.view.shown === "renamed" ? { kind: "class", name: message.view.name } : renamed;
 		return () => rowOf(root, target, cards);
 	}
 	switch (message?.kind) {
+		case "rename-start":
+			return now.renaming === before.renaming ? () => rowOrOpener(message.target) : undefined;
+		case "move-chat":
+			return () => [...root.querySelectorAll('[name="rename"]'), ...rowOrOpener({ kind: "chat", className: message.className, conversation: message.conversation })];
 		case "undo": {
 			const pressed = noticesOf(before).find((each) => each.id === (message.id ?? before.toast?.id));
 			const restored = before.pending.find((held) => held.id === pressed?.id)?.target;
@@ -800,7 +805,7 @@ function neighbours(places: PageElement[], from: PageElement | null): PageElemen
 
 function rest(place: PageElement): void {
 	const spot = place.querySelector(".class-row") ?? place;
-	if (!["button", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
+	if (!["button", "input", "textarea"].includes(nodeOf(spot)?.tag ?? "")) {
 		spot.setAttribute("tabindex", "-1");
 	}
 	spot.focus({ preventScroll: true });
@@ -930,8 +935,10 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "rename-start": {
 			const field = root.querySelector('[name="rename"]');
 			field?.focus({ preventScroll: true });
-			const name = field?.value ?? "";
-			field?.setSelectionRange?.(0, message.target.kind === "file" ? withoutEnding(name).length : name.length, "none");
+			if (now.renaming?.target === message.target) {
+				const name = field?.value ?? "";
+				field?.setSelectionRange?.(0, message.target.kind === "file" ? withoutEnding(name).length : name.length, "none");
+			}
 			return;
 		}
 		case "command": {
@@ -1374,7 +1381,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (cursor() === null) {
 				const owedGone = now.tab === "files" && owed?.isConnected === false;
 				const arrives = now.chosen !== undefined && owed?.isConnected !== true && (before.tab !== now.tab || message?.kind === "command" || owedGone);
-				places = afterRemoving ?? placesAfter(root, before, now, message, cards) ?? (arrives ? () => placesOn(root, now) : places);
+				places = afterRemoving ?? placesAfter(root, before, now, message, cards, cameFrom) ?? (arrives ? () => placesOn(root, now) : places);
 				if (held?.isConnected === true) {
 					held.focus({ preventScroll: true });
 				}
@@ -1443,11 +1450,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepQuestion", question }], dispatch);
 		}
 	};
-	let savedDrafts = now.drafts;
+	let savedDrafts = JSON.stringify(unsentWords(now));
 	const keepDrafts = (dispatch: Dispatch): void => {
-		if (now.drafts !== savedDrafts) {
-			savedDrafts = now.drafts;
-			send([{ call: "keepDrafts", drafts: now.drafts }], dispatch);
+		const drafts = unsentWords(now);
+		const words = JSON.stringify(drafts);
+		if (words !== savedDrafts) {
+			savedDrafts = words;
+			send([{ call: "keepDrafts", drafts }], dispatch);
 		}
 	};
 	let sourcesWaitToBeDrawn = false;
@@ -1544,13 +1553,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			now = step.workspace;
 			redraw(dispatch, message);
 			const field = questionField();
-			const before = draftOf(previous, previous.chosen);
-			const sameClass = now.chosen === previous.chosen || message.kind === "renamed-class";
-			const draft = draftOf(now, now.chosen);
-			if (field !== null && !sameClass) {
+			const before = boxOf(previous, previous.chosen);
+			const stays = message.kind === "renamed-class" || sameBox(previous, now);
+			const draft = boxOf(now, now.chosen);
+			const wordsStay = previous.chosen === now.chosen && draft !== "" && field?.value === draft;
+			if (field !== null && !stays && !wordsStay) {
 				typedSince.delete(field);
 			}
-			if (field !== null && field.value !== draft && (!sameClass || field.value === before)) {
+			if (field !== null && field.value !== draft && (!stays || field.value === before)) {
 				field.value = draft;
 				spokenOver = spacedForSpeech(draft);
 				grow(field);
@@ -1652,6 +1662,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 		if (now.listOver && !inside(event.target as PageElement | null, ".sidebar, .sidebar-button, .popup, .menu-scrim, .toast")) {
 			dispatch({ kind: "list-away" });
+		}
+		if (!inside(event.target as PageElement | null, ".review-screen")) {
+			owed = inside(owed ?? null, ".review-screen") ? undefined : owed;
 		}
 	});
 	root.ownerDocument.addEventListener?.("keydown", (event) => {
