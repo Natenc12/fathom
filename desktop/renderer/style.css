@@ -159,6 +159,11 @@ kbd {
 	outline-offset: 1px;
 }
 
+/* A row, a heading or an answer that the cursor is put on. Its ring is round like a button's. */
+:where([tabindex="-1"]) {
+	border-radius: 8px;
+}
+
 .icon {
 	flex: none;
 }
