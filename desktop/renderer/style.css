@@ -614,6 +614,17 @@ kbd {
 	font-size: 13px;
 }
 
+.guiding {
+	flex: none;
+	margin-left: auto;
+	padding: 1px 6px;
+	border-radius: 5px;
+	background: var(--sb-on);
+	font-size: 11px;
+	font-weight: 500;
+	color: var(--t1);
+}
+
 .chat-item:is(:hover, :has(:focus-visible)) .chat-row:not(.editing) {
 	padding-right: 36px;
 }

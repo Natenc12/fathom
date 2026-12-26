@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { draftOf, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withDraft } from "./workspace.ts";
+import { draftOf, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withDraft } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -844,7 +844,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "pick":
 		case "send":
 		case "chat":
-		case "failed-chat":
+		case "unsaved-chat":
 		case "askAgain":
 		case "mode":
 		case "tab":
@@ -886,7 +886,11 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 		return;
 	}
 	const answered = now.asking === undefined;
-	const guiding = question.guide === true;
+	const guiding = question.guide !== undefined;
+	const guide = guideHere(now, question.className);
+	if (guiding && guide?.id !== question.guide && guideHere(before, question.className)?.id !== question.guide) {
+		return;
+	}
 	const last = root.querySelector(".replies > li:last-child");
 	last?.scrollIntoView({ block: answered && !guiding ? "nearest" : "end" });
 	const questionStarts = last?.getBoundingClientRect?.().top ?? 0;
@@ -897,7 +901,7 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 	if (answered) {
 		last?.querySelector(".answer ~ .failed-acts")?.scrollIntoView({ block: "nearest" });
 	}
-	if (answered && guiding && now.guides[question.className]?.failed === undefined) {
+	if (answered && guiding && guide?.failed === undefined) {
 		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 	}
 }
