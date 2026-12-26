@@ -1175,6 +1175,7 @@ test("a review that could write no question yet offers to try again, and a short
 	const none: Message = { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [], total: 0, trouble: "the reply was not one QUESTION line and one ANSWER line", again: true } } };
 	const failed = run(onReview.workspace, overview(tomorrow), begin, none).workspace;
 	assert.match(texts(view(failed)), /No question could be written from the pages Fathom tried\. Try again\./);
+	assert.equal(failed.announcement, "No question could be written from the pages Fathom tried. Try again.");
 	assert.deepEqual(run(failed, clicked(button(view(failed), "Try again"))).requests, [{ call: "startReview", className: given.hydrology, ticket: 2, scope: infiltration.scope }]);
 
 	const target = { kind: "file", className: given.hydrology, id: "d-1c0a", filename: infiltration.scope.file } as const;
