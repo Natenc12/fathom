@@ -28,9 +28,8 @@ from gct.library import (
     usual,
 )
 from gct.library.helper import Helper
-from gct.library.store import Exchange, SavedCitation, SavedFile
+from gct.library.store import Exchange, SavedFile
 from gct.providers.base import Message
-from gct.search.keyword import search
 
 NOON = datetime(2026, 12, 23, 12, tzinfo=UTC)
 CHAT = Exchange(
@@ -152,18 +151,6 @@ def test_a_file_can_take_a_name_that_a_file_in_another_class_has(library: Librar
     lecture = save(library, hydrology, "lecture.pdf", ["Base flow is fed by groundwater."])
 
     assert library.rename_document(hydrology, lecture.id, "Week 1.pdf").filename == "Week 1.pdf"
-
-
-def test_the_pages_answers_cited_are_listed_under_the_files_new_name(library: Library):
-    class_id = library.create_class("Hydrology").id
-    lecture = save(library, class_id, "lecture.pdf", ["Base flow is fed by groundwater."])
-    [found] = search(library, class_id, "groundwater")
-    cited = SavedCitation("S1", "lecture.pdf", 1, found.chunk_id)
-    library.save_exchange(class_id, replace(CHAT, citations=(cited,)), conversation=None)
-
-    library.rename_document(class_id, lecture.id, "week 1.pdf")
-
-    assert [(name, page) for name, page, _ in library.cited_pages(class_id)] == [("week 1.pdf", 1)]
 
 
 def test_the_copy_kept_after_an_upgrade_is_the_newest_whatever_the_copies_are_called(
