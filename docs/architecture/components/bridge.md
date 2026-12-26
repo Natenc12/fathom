@@ -58,6 +58,12 @@ closed on.
   written. A width outside its limits is refused, and one that is missing or wrong in the file is read as
   the first width.
   (`desktop/window-state.ts`, `desktop/renderer/frame.ts`)
+- **A disk that cannot be written does not leave the app without a window.** At launch the app needs
+  `preload.js` in its data folder. It is written only when it does not already hold this version's
+  text, under another name first and then renamed, so a full disk never leaves half of it. If that
+  fails, a message says what is wrong and the app quits. The window's position, look and sidebars
+  are written the same way, and when they cannot be saved nothing is said.
+  (`desktop/saved-files.ts`, `desktop/opening.ts`)
 - **A question waiting for its answer is kept in a small file.** `question.json` sits beside the
   window's position in the app's own data folder. Each library has its own entry. Fathom writes
   a private file in the same folder and flushes it before replacing the previous file in one
@@ -112,7 +118,10 @@ closed on.
   sign-in's arguments.
 - `desktop/window-state.ts`: saves and restores the window's position, its look and the sidebars'
   widths.
+- `desktop/saved-files.ts`: writes a small file whole or not at all.
+- `desktop/opening.ts`: says in plain words why the app cannot open.
 - `desktop/kept-question.ts`: keeps the question that waits for its answer.
 - Tests: `desktop/library-calls.test.ts`, `desktop/main-helper.test.ts`, `desktop/install.test.ts`,
   `desktop/main-sign-in.test.ts`, `desktop/menu.test.ts`, `desktop/served-paths.test.ts`,
-  `desktop/window-state.test.ts`, `desktop/kept-question.test.ts`.
+  `desktop/window-state.test.ts`, `desktop/saved-files.test.ts`, `desktop/opening.test.ts`,
+  `desktop/kept-question.test.ts`.
