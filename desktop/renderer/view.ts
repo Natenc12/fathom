@@ -1952,7 +1952,7 @@ function turnedWords({ page, texts, drawn }: NonNullable<Workspace["reading"]>):
 	if (read === undefined) {
 		return [];
 	}
-	return read.shown === "page" ? pageWords(read.unit, read.text, true) : [read.message !== drawn[page] && h("p", { class: "muted" }, read.message)];
+	return read.shown === "page" ? pageWords(read.unit, read.text, true) : [typeof drawn[page] === "object" && h("p", { class: "muted" }, read.message)];
 }
 
 function pagePicture(picture: SourcePicture, file: string, unit: Unit, page: number): Node {

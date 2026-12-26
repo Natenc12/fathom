@@ -2122,6 +2122,9 @@ test("source reader: a turned page has its words under its picture and not the c
 	const refused = { shown: "problem", message: "Fathom stopped before it finished." } as const;
 	const both = run(next.workspace, words(4, refused), { kind: "drew", ...at, page: 4, view: refused }).workspace;
 	assert.equal(texts(body(both)).split(refused.message).length, 2, "one reason for both is said once");
+	const deleted = run(next.workspace, words(4, { shown: "problem", message: "That document is not in this class; refresh the list." }), { kind: "drew", ...at, page: 4, view: { shown: "problem", message: "That page could not be drawn." } }).workspace;
+	assert.match(texts(body(deleted)), /That page could not be drawn\./);
+	assert.doesNotMatch(texts(body(deleted)), /refresh the list/, "with no picture either, only the picture's reason is given");
 	assert.match(texts(body(run(next.workspace, words(4, refused), drawnPage(4)).workspace)), /Fathom stopped before it finished\./);
 
 	const elsewhere = run(next.workspace, { ...loaded(4, "Another file."), passageId: "p-other" } as Message).workspace;
