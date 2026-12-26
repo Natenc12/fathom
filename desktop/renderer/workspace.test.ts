@@ -755,6 +755,28 @@ test("search from Home with fifteen classes: questions asked in chats take the t
 	assert.equal(paletteSelected(run(late, { kind: "typed", query: "Why do tides change? " }).workspace), 0);
 });
 
+test("search: a chat that did not load still goes to the question found in it once it opens, and another chat does not", () => {
+	const chosen = run(searchFor("tides", asked(2, 3, "Do tides change it?")), { kind: "choose" });
+	const failed = run(chosen.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(chosen.requests), view: { shown: "problem", message: "It could not be read." } }).workspace;
+	const goTo = failed.talks[given.hydrology]?.goTo;
+	assert.equal(goTo?.reply, 3);
+	assert.equal(run(failed, { kind: "chat", className: given.hydrology, conversation: 2 }).workspace.talks[given.hydrology]?.goTo, goTo);
+	assert.equal(run(failed, { kind: "chat", className: given.hydrology, conversation: 1 }).workspace.talks[given.hydrology]?.goTo, undefined);
+});
+
+test("search: questions stay found when their class is renamed or their chat is moved while Search is open", () => {
+	const open = run(listedHydrology, { kind: "search", open: true }, saved(asked(2, 3, "Do tides change it?")), { kind: "typed", query: "tides" }).workspace;
+	const relisted = (now: Workspace, className: string, view: ConversationsView): Workspace => run(now, { kind: "listed", className, ticket: now.lists[className]?.newest ?? 0, view }).workspace;
+	assert.ok(given.library.shown === "classes" && given.hydrologyConversations.shown === "conversations");
+	const [chat] = given.hydrologyConversations.conversations.filter((each) => each.number === 2);
+	assert.ok(chat);
+	const renamed = run(open, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.deepEqual(renamed.palette?.questions, [asked(2, 3, "Do tides change it?", "Rivers")]);
+	const moving = run(open, { kind: "moved", from: given.hydrology, number: 2, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } }).workspace;
+	const there = relisted(moving, given.cellBiology, { ...given.hydrologyConversations, className: given.cellBiology, conversations: [{ ...chat, number: 7 }] });
+	assert.deepEqual(paletteResults(there).filter(({ message }) => message.kind === "question").map(({ message }) => message), [{ kind: "question", className: given.cellBiology, conversation: 7, reply: 3 }]);
+});
+
 test("search: the saved questions are read once each time Search opens and let go when it closes, and a read that fails is told and leaves the rest of Search", () => {
 	const open = run(listedHydrology, { kind: "search", open: true });
 	const reads = (requests: Request[]): number => requests.filter((each) => each.call === "askedQuestions").length;

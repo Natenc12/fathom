@@ -2198,6 +2198,39 @@ test("the second click of a double click does nothing on the four icons, New cha
 	assert.equal(seen()["menus"], 1);
 });
 
+test("a question found in Search is still gone to when another tab was opened before its chat had loaded, or the chat loaded only at the second try, and only once", () => {
+	const { root, dispatch, sent } = started(false, opening);
+	const loads = (view: typeof given.hydrologyConversation1): void => {
+		const loading = sent.findLast((each) => each.call === "showConversation");
+		assert.ok(loading);
+		dispatch({ kind: "shown", className: given.hydrology, ticket: loading.ticket, view });
+	};
+	const wentTo = (): (string | null)[] => {
+		const went = root.ownerDocument.scrolledTo.map((each) => each.getAttribute("data-reply")).filter((each) => each !== null);
+		root.ownerDocument.scrolledTo = [];
+		return went;
+	};
+	dispatch({ kind: "question", className: given.hydrology, conversation: 1, reply: 2 });
+	dispatch({ kind: "tab", tab: "files" });
+	loads(given.hydrologyConversation1);
+	assert.deepEqual(wentTo(), []);
+	dispatch({ kind: "tab", tab: "ask" });
+	assert.deepEqual(wentTo(), ["1"]);
+	dispatch({ kind: "tab", tab: "files" });
+	dispatch({ kind: "tab", tab: "ask" });
+	assert.deepEqual(wentTo(), []);
+
+	dispatch({ kind: "question", className: given.hydrology, conversation: 1, reply: 3 });
+	loads({ shown: "problem", message: "It could not be read." });
+	assert.deepEqual(wentTo(), []);
+	dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	loads(given.hydrologyConversation1);
+	assert.deepEqual(wentTo(), ["2"]);
+	dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+	loads(given.hydrologyConversation1);
+	assert.deepEqual(wentTo(), []);
+});
+
 test("a question found in Search in a chat with a guide under way is scrolled to, not the guide's step, and the guide stays", () => {
 	const { root, dispatch, sent } = started(false, opening);
 	const opens = sent.length;

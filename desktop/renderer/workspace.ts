@@ -1249,7 +1249,8 @@ function answered(now: Workspace, asked: AskView): Step {
 
 function loadConversation(now: Workspace, className: string, conversation: number): Step {
 	const ticket = now.ticket + 1;
-	const talk = { ...newConversation, conversation, opening: ticket };
+	const was = talkOf(now, className);
+	const talk = { ...newConversation, conversation, opening: ticket, goTo: was.conversation === conversation ? was.goTo : undefined };
 	return {
 		workspace: { ...now, ticket, talks: { ...now.talks, [className]: talk } },
 		requests: [{ call: "showConversation", className, conversation, ticket }],
@@ -1678,17 +1679,27 @@ function questionItems(now: Workspace): Pick[] {
 	const byChat = new Map<string, AskedQuestion[]>();
 	for (const each of now.palette?.questions ?? []) {
 		const chat = `${each.className}\u0000${String(each.conversation)}`;
-		byChat.set(chat, [each, ...(byChat.get(chat) ?? [])]);
+		const asked = byChat.get(chat);
+		if (asked === undefined) {
+			byChat.set(chat, [each]);
+		} else {
+			asked.push(each);
+		}
 	}
 	const names = classNamed(now);
 	return [...names.filter((name) => name === now.chosen), ...names.filter((name) => name !== now.chosen)].flatMap((className) =>
 		chatsOf(now, className).flatMap((chat) => {
 			const said = new Set([chatName(chat).trim()]);
 			return (byChat.get(`${className}\u0000${String(chat.number)}`) ?? [])
+				.reverse()
 				.filter(({ question }) => !said.has(question.trim()) && said.add(question.trim()))
 				.map(({ question, reply }): Pick => ({ label: question, hint: className, chat: chatName(chat), asked: true, message: { kind: "question", className, conversation: chat.number, reply } }));
 		}),
 	);
+}
+
+function withQuestions(palette: Palette | undefined, change: (each: AskedQuestion) => AskedQuestion): Palette | undefined {
+	return palette && { ...palette, ...(palette.questions && { questions: palette.questions.map(change) }), ...(palette.late && { late: palette.late.map(change) }) };
 }
 
 function fewOfOneChat(found: Pick[]): Pick[] {
@@ -2176,6 +2187,7 @@ function remapped(before: Workspace, from: string, to: string): Workspace {
 	return {
 		...now,
 		chosen: now.chosen === from ? to : now.chosen,
+		palette: withQuestions(now.palette, (each) => (each.className === from ? { ...each, className: to } : each)),
 		expanded: rekey(now.expanded),
 		talks: rekey(now.talks),
 		lists: Object.fromEntries(Object.entries(now.lists).filter(([key]) => key !== from)),
@@ -2409,8 +2421,8 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 		`${from}\u0000${String(number)}\u0000`,
 		`${to}\u0000${String(view.conversation)}\u0000`,
 	);
-	const along = <Held extends InChat & { className: string }>(held: Held): Held => (held.className === from && held.conversation === number ? { ...held, className: to, conversation: view.conversation } : held);
-	let next: Workspace = { ...step.workspace, failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
+	const along = <Held extends { className: string; conversation: number | null }>(held: Held): Held => (held.className === from && held.conversation === number ? { ...held, className: to, conversation: view.conversation } : held);
+	let next: Workspace = { ...step.workspace, failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), palette: withQuestions(now.palette, along), worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
 	const wasOpen = talkOf(now, from).conversation === number;
 	const draft = draftOf(now, from);
 	const free = draftOf(now, to).trim() === "";
@@ -3332,7 +3344,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const step = apply(now, { kind: "chat", className, conversation });
 			const talk = talkOf(step.workspace, className);
 			return step.workspace.chosen === className && step.workspace.tab === "ask" && talk.conversation === conversation
-				? { ...step, workspace: { ...step.workspace, talks: { ...step.workspace.talks, [className]: { ...talk, goTo: { reply } } } } }
+				? { ...step, workspace: { ...step.workspace, reading: undefined, returnTo: undefined, talks: { ...step.workspace.talks, [className]: { ...talk, goTo: { reply } } } } }
 				: step;
 		}
 		case "askIn": {

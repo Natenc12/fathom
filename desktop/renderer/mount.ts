@@ -1104,13 +1104,12 @@ function keepPickedInSight(root: PageRoot, before: Workspace, now: Workspace): v
 	}
 }
 
-function questionToShow(before: Workspace, now: Workspace): { reply: number } | undefined {
+function questionToShow(now: Workspace, shown: WeakSet<object>): { reply: number } | undefined {
 	if (now.chosen === undefined || now.tab !== "ask") {
 		return undefined;
 	}
-	const { goTo, opening } = talkOf(now, now.chosen);
-	const was = talkOf(before, now.chosen);
-	return opening !== undefined || (was.goTo === goTo && was.opening === undefined) ? undefined : goTo;
+	const { goTo, opening, failed } = talkOf(now, now.chosen);
+	return goTo === undefined || opening !== undefined || failed !== undefined || shown.has(goTo) ? undefined : goTo;
 }
 
 function placeAfter(place: string, before: Workspace, message: Message | undefined): string | undefined {
@@ -1145,6 +1144,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 	let left = new Map<string, { message: number; past: number }>();
 	let unseen = new Map<string, NonNullable<Workspace["asking"]>>();
 	let turn = 0;
+	const questionsShown = new WeakSet();
 	const messageTops = (): number[] => [...root.querySelectorAll(".replies > li")].map((each) => each.offsetTop ?? 0);
 	for (const kind of ["wheel", "pointerdown", "keydown"] as const) {
 		root.ownerDocument.addEventListener?.(kind, (event) => {
@@ -1182,7 +1182,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			}
 			const question = unseen.get(to);
 			unseen.delete(to);
-			const goTo = questionToShow(before, now);
+			const goTo = questionToShow(now, questionsShown);
 			const showsGuide = goTo === undefined && opensGuide(before, now);
 			if (!showsGuide && goTo === undefined && (to === from || sent || showsItsOwnPlace.has(message?.kind ?? ""))) {
 				return;
@@ -1194,6 +1194,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 					return;
 				}
 				if (goTo !== undefined) {
+					questionsShown.add(goTo);
 					const at = talkOf(now, now.chosen ?? "").replies.findIndex((said) => said.unsaved === null && said.savedIndex === goTo.reply - 1);
 					root.querySelector(`[data-reply="${String(at)}"]`)?.scrollIntoView({ block: "start" });
 				} else if (showsGuide) {
