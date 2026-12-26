@@ -540,6 +540,35 @@ test("page keys: a held key turns a page only once the one before it is shown, a
 	assert.deepEqual(asked(), [1, 2, 3, 5]);
 });
 
+test("page keys: in the source panel they turn pages too, and a held key waits for the picture of each page", () => {
+	const open = readingSource();
+	open.dispatch({ kind: "source", view: given.page3Pictured });
+	const asked = (): number[] => open.sent.flatMap((each) => (each.call === "drawPage" ? [each.page] : []));
+	const press = (key: string, repeat = false): void => {
+		open.root.querySelector(".source-panel")?.fire("keydown", { key, target: null, repeat });
+	};
+	const drew = (page: number): void => {
+		open.dispatch({ kind: "drew", className: given.hydrology, passageId: given.notesPage3.passageId, page, view: { shown: "picture", picture: { src: `data:image/webp;base64,PAGE${String(page)}`, width: 1000, height: 1294, marks: [] } } });
+	};
+	const shown = (): string | null | undefined => open.root.querySelector('[name="page"]')?.getAttribute("value");
+	press("ArrowRight");
+	for (let at = 0; at < 30; at++) {
+		press("ArrowRight", true);
+	}
+	assert.deepEqual([shown(), asked()], ["4", [4]]);
+	drew(4);
+	press("ArrowRight", true);
+	drew(5);
+	assert.deepEqual([shown(), asked()], ["5", [4, 5]]);
+	for (const [key, page] of [["PageUp", "4"], ["ArrowLeft", "3"], ["PageDown", "4"], ["End", "12"], ["Home", "1"]] as const) {
+		press(key);
+		assert.equal(shown(), page, key);
+	}
+	assert.deepEqual(asked(), [4, 5, 12], "page 1 waits for page 12, which is on its way");
+	drew(12);
+	assert.deepEqual(asked(), [4, 5, 12, 1]);
+});
+
 test("page box: Enter leaves the page opened in the box with its number selected, words that are no number give way to the page on show, and so does a number left without Enter", () => {
 	const { open, box, asked, answer } = readingFile();
 	const enter = (typed: string): void => {

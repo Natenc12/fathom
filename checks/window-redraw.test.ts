@@ -241,19 +241,19 @@ test("keyboard focus returns to the button that was pressed also when a Guide me
 		const nextPage = q(".source-panel [aria-label='Next page']");
 		const tryAgain = q(".claude-foot.unknown .act");
 		const stepPending = q(".chat-row:disabled");
-		const stepArrivesFirst = async (startStep: string, leaveAsk: () => Promise<void>, button: string, name: string): Promise<void> => {
+		const stepArrivesFirst = async (startStep: string, leaveAsk: () => Promise<void>, button: string, name: string, offMeanwhile: boolean): Promise<void> => {
 			await page.click(q("[role=tab][aria-label=Ask]"));
 			await page.click(startStep);
 			await leaveAsk();
 			await page.evaluate("window.__answer = undefined");
 			await page.click(button);
-			await page.waitFor(`window.__answer !== undefined && ${button}.disabled && ${stepPending} !== null`);
+			await page.waitFor(`window.__answer !== undefined && ${button}.disabled === ${String(offMeanwhile)} && ${stepPending} !== null`);
 			await page.evaluate("__step()");
 			await page.waitFor(`${stepPending} === null`);
-			assert.ok(await page.evaluate<boolean>(`${button}.disabled`), `the step arrives while ${name} is still waiting`);
+			assert.equal(await page.evaluate<boolean>(`${button}.disabled`), offMeanwhile, `the step arrives while ${name} is still waiting`);
 			await page.evaluate("__answer()");
 			await page.waitFor(`!${button}.disabled`);
-			assert.ok(await page.evaluate<boolean>(`document.activeElement === ${button}`), `${name} has focus again once it is enabled`);
+			assert.ok(await page.evaluate<boolean>(`document.activeElement === ${button}`), `${name} has focus once what it asked for is in`);
 		};
 		await openChat(page, 2);
 		await openFiles(page);
@@ -265,8 +265,8 @@ test("keyboard focus returns to the button that was pressed also when a Guide me
 			tutor.status = () => new Promise((done) => { window.__answer = () => done(status()); });
 			tutor.guide = (className) => new Promise((done) => { window.__step = () => done({ shown: "hint", className, notice: null, hint: "Reread the page.", citations: [], question: "Which one?", choices: ["Groundwater", "Rain"] }); });
 		})()`);
-		await stepArrivesFirst(q("[aria-label='Guide me through this']"), () => openFiles(page), nextPage, "Next page");
-		await stepArrivesFirst(q(".choice"), () => page.click(byText(".nav-row", "Home")), tryAgain, "Try again");
+		await stepArrivesFirst(q("[aria-label='Guide me through this']"), () => openFiles(page), nextPage, "Next page", false);
+		await stepArrivesFirst(q(".choice"), () => page.click(byText(".nav-row", "Home")), tryAgain, "Try again", true);
 	}),
 );
 
@@ -630,7 +630,7 @@ test("Search and a row menu opened during a Review question take the typing and 
 	}),
 );
 
-test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or in the question box if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
+test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or on the renamed row if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
 		await page.click(questionBox);
@@ -659,7 +659,7 @@ test("closing Search, a row menu or New class, or leaving a rename with Esc, put
 		assert.equal(await page.evaluate(cursorOn(q("input[name=rename]"))), true, "closing Search over a rename puts the cursor back in the name being changed");
 		await pressEsc(page);
 		assert.equal(await page.evaluate(`${q("input[name=rename]")} === null`), true, "Esc closed the rename");
-		assert.equal(await page.evaluate(cursorOn(questionBox)), true, "the row is drawn again, so the cursor goes to the question box");
+		assert.equal(await page.evaluate(cursorOn(q(".chat-item"))), true, "the row's button is drawn again, so the cursor goes to the row");
 
 		await openSearch(page);
 		await page.waitFor(cursorOn(q("input[name=query]")));
@@ -888,9 +888,11 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 		await page.click(cover(1));
 		await page.waitFor(q(".source-panel [aria-label='Next page']:enabled"));
 		await page.click(q(".source-panel [aria-label='Next page']"));
-		await page.waitFor(`${cursorOn("document.body")} && ${q(".source-panel [aria-label='Next page']:disabled")} !== null`);
+		const onThePage = cursorOn(q(".source-panel .source-scroll"));
+		await page.waitFor(`${onThePage} && ${q(".source-panel [aria-label='Next page']:disabled")} !== null`);
+		assert.equal(await page.evaluate("document.activeElement.matches(':focus-visible')"), false, "after a press with the mouse no ring shows");
 		await page.tick();
-		assert.equal(await page.evaluate(cursorOn("document.body")), true, "a minute tick does not move the cursor");
+		assert.equal(await page.evaluate(onThePage), true, "a minute tick does not move the cursor");
 		await page.click(q(".source-panel .back"));
 		await page.waitFor(panelClosed);
 		assert.equal(await page.evaluate(cursorOn(cover(1))), true, "Close pressed on the last page also puts the cursor back on the file");
@@ -900,7 +902,7 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 		await page.waitFor(q(".source-panel [aria-label='Previous page']:enabled"));
 		await page.evaluate("tutor.readPage = () => new Promise(() => undefined)");
 		await page.click(q(".source-panel [aria-label='Previous page']"));
-		await page.waitFor(q(".source-panel [aria-label='Previous page']:disabled"));
+		await page.waitFor(`${q(".source-panel [aria-live]")}.textContent.startsWith("Page 1 of ")`);
 		assert.equal(await page.evaluate(panelOpened), false, "while the next page loads, Close does not take the cursor, so a second Return on the page button cannot close the file");
 	});
 	await withWindow(t, "set=small", async (page) => {
@@ -949,8 +951,8 @@ test("the mode menu and the + menu close with Esc and with a press outside them,
 		const plusMenu = q(".plus .menu");
 		await page.click(q(".mode-button"));
 		await page.waitFor(modeMenu);
-		await page.key("Tab", "Tab", 9);
 		await page.waitFor(cursorOn(byText(".mode-menu .menu-item", "Answer now")));
+		assert.equal(await page.evaluate("document.activeElement.matches(':focus-visible')"), false, "a menu opened with the mouse shows no ring");
 		await pressEsc(page);
 		assert.equal(await page.evaluate(`${modeMenu} === null`), true, "Esc closed the mode menu");
 		assert.equal(await page.evaluate(cursorOn(q(".mode-button"))), true, "Esc puts the cursor back on the mode button");
@@ -984,6 +986,151 @@ test("the mode menu and the + menu close with Esc and with a press outside them,
 		await pressEsc(page);
 		assert.equal(await page.evaluate(`${plusMenu} === null`), true, "Esc closed the file list");
 		assert.equal(await page.evaluate(cursorOn(q(".plus-button"))), true);
+	}),
+);
+
+test("the mode menu, the + menu and a More menu work from the keyboard: opening one puts the cursor in it, the arrows, Home and End move it past what is off, and Tab closes the menu", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		await openHydrology(page);
+		const visits = async (selector: string, steps: [string, string][]): Promise<void> => {
+			for (const [key, item] of steps) {
+				await page.key(key, key, 0);
+				assert.equal(await page.evaluate(cursorOn(byText(selector, item))), true, `${key} goes to ${item}`);
+			}
+		};
+		const openByKey = async (button: string): Promise<void> => {
+			await page.evaluate(`${button}.focus()`);
+			await press(page, "Enter", "Enter", "\r");
+		};
+		const modeItem = ".mode-menu .menu-item";
+		await openByKey(q(".mode-button"));
+		await page.waitFor(cursorOn(byText(modeItem, "Answer now")));
+		await visits(modeItem, [["ArrowDown", "Guide me"], ["End", "Worked example"], ["ArrowDown", "Answer now"], ["ArrowUp", "Worked example"], ["Home", "Answer now"], ["ArrowDown", "Guide me"]]);
+		await press(page, "Enter", "Enter", "\r");
+		await openByKey(q(".mode-button"));
+		await page.waitFor(cursorOn(byText(modeItem, "Guide me")));
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(`${q(".mode-menu")} === null`), true, "Tab closed the mode menu");
+		assert.equal(await page.evaluate(cursorOn(q(".mic"))), true, "Tab goes on from the button that opened the menu");
+
+		await openByKey(q(".plus-button"));
+		await page.waitFor(cursorOn(byText(".plus .menu-item", "Add files")));
+		await visits(".plus .menu-item", [["ArrowDown", "Ask about specific files"], ["ArrowDown", "Add files"]]);
+		await pressEsc(page);
+		assert.equal(await page.evaluate(cursorOn(q(".plus-button"))), true);
+
+		const more = q(".chat-item .more");
+		await openByKey(more);
+		await page.waitFor(cursorOn(byText(".popup .menu-item", "Rename")));
+		await visits(".popup .menu-item", [["ArrowUp", "Delete"], ["ArrowUp", "Move to another class"]]);
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(`${q(".popup")} === null && document.activeElement !== document.body`), true, "Tab closed the More menu and went on from its button");
+	}),
+);
+
+test("the arrow keys move along the Ask, Review, Map and Files buttons, which are one stop for Tab, and Enter opens the one under the cursor", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openHydrology(page);
+		const tab = (name: string): string => q(`[role=tab][aria-label^=${name}]`);
+		await page.evaluate(`${tab("Ask")}.focus()`);
+		for (const [key, name] of [["ArrowRight", "Review"], ["End", "Files"], ["ArrowRight", "Ask"], ["ArrowLeft", "Files"]] as const) {
+			await page.key(key, key, 0);
+			assert.equal(await page.evaluate(cursorOn(tab(name))), true, `${key} goes to ${name}`);
+		}
+		assert.equal(await page.evaluate(`${tab("Ask")}.getAttribute("aria-selected")`), "true", "the arrows open nothing");
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(q(".files-screen"));
+		assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[role=tab]')].map((each) => each.tabIndex)"), [-1, -1, -1, 0]);
+	}),
+);
+
+test("the cursor stays near what was done from the keyboard: a renamed row, the neighbour of a deleted one, what Undo brings back, the topic an answer sits in, and Review after its end", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3", async (page) => {
+		const enter = (): Promise<void> => press(page, "Enter", "Enter", "\r");
+		const choose = async (more: string, item: string): Promise<void> => {
+			await page.evaluate(`${more}.focus()`);
+			await enter();
+			await page.waitFor(q(".popup"));
+			await page.evaluate(`${byText(".popup .menu-item", item)}.focus()`);
+			await enter();
+		};
+		const undo = async (): Promise<void> => {
+			await page.evaluate(`${q(".toast-undo")}.focus()`);
+			await enter();
+		};
+		const cursorWithin = (selector: string, words: string): string => `(document.activeElement.matches(${JSON.stringify(selector)}) && document.activeElement.textContent.includes(${JSON.stringify(words)}))`;
+		await openChat(page, 3);
+
+		const names = await page.evaluate<string[]>("[...document.querySelectorAll('.class[data-chosen] .chat-item')].map((each) => each.textContent)");
+		const [first = "", second = ""] = names;
+		assert.ok(names.length > 1, "the class has two chats");
+		await choose(q(".class[data-chosen] .chat-item .more"), "Delete");
+		await page.waitFor(cursorWithin(".chat-item", second));
+		await undo();
+		await page.waitFor(cursorWithin(".chat-item", first));
+		await choose(q(".class[data-chosen] .chat-item .more"), "Rename");
+		await page.waitFor(cursorOn(q("input[name=rename]")));
+		await page.type("Storm runoff");
+		await enter();
+		await page.waitFor(cursorWithin(".chat-item", "Storm runoff"));
+
+		await choose(q("[aria-label='More for Cell Biology']"), "Delete");
+		await page.waitFor(`document.activeElement.matches(".class-row") && ${byText(".class-toggle", "Cell Biology")} === undefined`);
+		await undo();
+		await page.waitFor(cursorWithin(".class-row", "Cell Biology"));
+
+		const sits = q("[aria-label='Where this sits']");
+		await page.waitFor(sits);
+		await page.evaluate(`${sits}.focus()`);
+		await enter();
+		await page.waitFor(cursorOn(q(".topic-row[aria-current]")));
+
+		await openFiles(page);
+		const files = await page.evaluate<string[]>("[...document.querySelectorAll('.file-card .file-name')].map((each) => each.textContent)");
+		await choose(q(".file-card .more"), "Delete");
+		await page.waitFor(cursorWithin(".file-card", files[1] ?? "no second file"));
+		await undo();
+		await page.waitFor(cursorWithin(".file-card", files[0] ?? "no file"));
+		await choose(q(".file-card .more"), "Rename");
+		await page.waitFor(cursorOn(q("input[name=rename]")));
+		await pressEsc(page);
+		await page.waitFor(cursorWithin(".file-card", files[0] ?? "no file"));
+
+		await openQuestion(page);
+		await page.evaluate(`${q("[aria-label='End review']")}.focus()`);
+		await enter();
+		await page.waitFor(cursorOn(q(".rv-head h2")));
+	}),
+);
+
+test("Show the answer puts the cursor on the answer, and the arrows move between a Guide me step's two ways to answer, from the keyboard", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(guideReplies(hintStep));
+		await page.evaluate(`(() => {
+			const ask = tutor.ask;
+			const part = (text) => ({ text, citations: [] });
+			tutor.ask = async (...given) => {
+				const view = await ask(...given);
+				return { ...view, reply: { ...view.reply, example: { kind: "example", problem: part("Find the flux."), steps: [part("Write it down."), part("Multiply.")], answer: part("0.2 metres per day") } } };
+			};
+		})()`);
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("Darcy flux");
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(q(".show-answer"));
+		await page.evaluate(`${q(".show-answer")}.focus()`);
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(cursorOn(q(".worked-answer")));
+
+		await page.evaluate(`${guideMeThrough}.click()`);
+		await page.waitFor(onStep(1));
+		await page.evaluate(`${q("[aria-label='Multiple choice']")}.focus()`);
+		await page.key("ArrowRight", "ArrowRight", 39);
+		assert.equal(await page.evaluate(cursorOn(q("[aria-label='Free response']"))), true);
+		assert.equal(await page.evaluate(`${q("[aria-label='Multiple choice']")}.getAttribute("aria-checked")`), "true", "the arrows choose nothing");
+		await press(page, "Enter", "Enter", "\r");
+		await page.waitFor(cursorOn(q(".guide-free [name=answer]")));
 	}),
 );
 
@@ -1197,6 +1344,53 @@ test("after Send is pressed with the mouse, the next question can be typed at on
 		await page.waitFor(`${q(".composer .send")}.disabled === false`);
 		await pressKeys("measured?");
 		assert.equal(await page.evaluate<string>(`${box}.value`), "How is it measured?", "the question box still takes the typing after the answer is in");
+	}),
+);
+
+test("page keys and scrolling work together in the file and source readers: after a click on the page, and after a page arrow goes off under the cursor, where Enter does not turn back", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=3&pictures=1", async (page) => {
+		const area = q(".source-panel .source-scroll");
+		const box = q(".source-panel [name=page]");
+		const next = q(".source-panel [aria-label='Next page']");
+		const shows = (number: number): string => `${box}.value === ${JSON.stringify(String(number))}`;
+		const scrolls = async (key: string, code: number, text?: string): Promise<void> => {
+			await page.evaluate(`${area}.scrollTo(0, 0)`);
+			await (text === undefined ? page.key(key, key, code) : press(page, text, key, text));
+			await page.waitFor(`${area}.scrollTop > 0`);
+		};
+		const readers: [string, () => Promise<void>, string][] = [
+			["file", async () => { await openFiles(page); await page.click(q(".file-card")); await page.waitFor(`${q(".source-body .row")} !== null`); }, ".source-body .row .t"],
+			["source", async () => { await openChat(page, 3); await page.click(q(".replies > li .cite")); await page.waitFor(`${q(".page-picture")} !== null`); }, ".reader-label"],
+		];
+		await page.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 420, deviceScaleFactor: 1, mobile: false });
+		for (const [name, open, words] of readers) {
+			await open();
+			await page.waitFor(sidebarsRest);
+			await page.click(q(words));
+			assert.equal(await page.evaluate(cursorOn(area)), true, `${name}: a click on the page puts the cursor there`);
+			await scrolls("ArrowDown", 40);
+			await scrolls("Space", 32, " ");
+			await page.key("Home", "Home", 36);
+			await page.waitFor(shows(1));
+			await page.key("ArrowRight", "ArrowRight", 39);
+			await page.waitFor(shows(2));
+
+			await page.evaluate(`${next}.focus()`);
+			for (const number of [3, 4, 5]) {
+				await page.key("ArrowRight", "ArrowRight", 39);
+				await page.waitFor(shows(number));
+			}
+			assert.equal(await page.evaluate(cursorOn(next)), true, `${name}: Next keeps the cursor while pages load`);
+			await page.key("End", "End", 35);
+			await page.waitFor(`${next}.disabled && ${cursorOn(area)}`);
+			await press(page, "Enter", "Enter", "\r");
+			await press(page, "Enter", "Enter", "\r");
+			assert.equal(await page.evaluate(shows(12)), true, `${name}: Enter on the last page does not turn back`);
+			await page.key("ArrowLeft", "ArrowLeft", 37);
+			await page.waitFor(shows(11));
+			await pressEsc(page);
+			await page.waitFor(`${q(".source-panel")} === null`);
+		}
 	}),
 );
 

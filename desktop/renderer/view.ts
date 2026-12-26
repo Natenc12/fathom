@@ -380,7 +380,7 @@ function header(now: Workspace): Node {
 					...tabs.map(({ tab, label, shortcut, glyph }) => {
 						const due = tab === "review" ? dueIn(now.review, chosen) : 0;
 						const says = (between: string): string => (due === 0 ? label : `${label}${between}${String(due)} due`);
-						return press(label, { kind: "tab", tab }, { class: "tab", role: "tab", "data-one-click": "true", "aria-selected": String(tab === now.tab), "aria-label": says(", "), "data-tip": `${says(" \u00b7 ")}  ${shortcut}` }, actGlyph(glyph, 16));
+						return press(label, { kind: "tab", tab }, { class: "tab", role: "tab", "data-one-click": "true", "aria-selected": String(tab === now.tab), tabindex: tab === now.tab ? "0" : "-1", "aria-label": says(", "), "data-tip": `${says(" \u00b7 ")}  ${shortcut}` }, actGlyph(glyph, 16));
 					}),
 				);
 	const actions = h(
@@ -958,7 +958,7 @@ function freeResponse(now: Workspace, className: string, guided: Guided): Node {
 
 function howSwitch(guided: Guided): Node {
 	const option = (how: GuideHow, name: string, glyph: IconName): Node =>
-		press(name, { kind: "guideHow", how }, { class: `how-pick${guided.how === how ? " on" : ""}`, role: "radio", "aria-checked": String(guided.how === how), "aria-label": name, "data-tip": name }, icon(glyph, 15));
+		press(name, { kind: "guideHow", how }, { class: `how-pick${guided.how === how ? " on" : ""}`, role: "radio", "aria-checked": String(guided.how === how), tabindex: guided.how === how ? "0" : "-1", "aria-label": name, "data-tip": name }, icon(glyph, 15));
 	return h("div", { class: "how", role: "radiogroup", "aria-label": "How to answer" }, option("choose", "Multiple choice", "list"), option("write", "Free response", "pencil"));
 }
 
@@ -1875,6 +1875,10 @@ function pageKeys(pageCount: number, waiting: boolean): Readonly<Record<string, 
 	return { ArrowLeft: back, PageUp: back, ArrowRight: on, PageDown: on, Home: turn({ kind: "goToPage", page: 1 }), End: turn({ kind: "goToPage", page: pageCount }) };
 }
 
+function pageArea(file: string): Readonly<Record<string, string>> {
+	return { class: "source-scroll", role: "group", tabindex: "0", "aria-label": `${inPreview(file) ? "Pages" : "Slides"} of ${file}` };
+}
+
 function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
 	const { page } = reading;
 	const opener = inPreview(source.file) ? "Open in Preview" : "Open file";
@@ -1945,14 +1949,14 @@ function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): N
 	return withBehaviour(
 		h(
 			"aside",
-			{ class: "source-panel reader", id: "evidence", "aria-label": "Source", tabindex: "-1" },
+			{ class: "source-panel reader", id: "evidence", "aria-label": "Source" },
 			h(
 				"div",
 				{ class: "source-head" },
 				h("div", { class: "source-name" }, h("div", { class: "source-line" }, h("b", { class: "source-title" }, file), citation.number > 0 && h("span", { class: "source-tag", "aria-label": `Source ${String(citation.number)}` }, String(citation.number))), h("small", { class: source?.shown === "source" ? "where" : "place" }, headline(citation, source))),
 				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
-			h("div", { class: "source-scroll" }, source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(now, reading, source)),
+			h("div", pageArea(file), source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(now, reading, source)),
 		),
 		{ keys: { Escape: { message: { kind: "back" } }, ...turning } },
 	);
@@ -2029,7 +2033,7 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 	const { unit } = viewing;
 	const where = `${unit === "slide" ? "Slide" : "Page"} ${String(viewing.page)} of ${String(pageCount)}`;
 	const step = (by: -1 | 1, tip: string, name: IconName): Node =>
-		press(tip, { kind: "stepPage", by }, { class: "icon-button", "aria-label": tip, "data-tip": tip, ...(page === undefined || viewing.page + by < 1 || viewing.page + by > pageCount ? { disabled: "" } : {}) }, icon(name, 16));
+		press(tip, { kind: "stepPage", by }, { class: "icon-button", "aria-label": tip, "data-tip": tip, ...(viewing.page + by < 1 || viewing.page + by > pageCount ? { disabled: "" } : {}) }, icon(name, 16));
 	const body =
 		page === undefined
 			? h("p", { class: "waiting", role: "status", "data-enter": `file-${viewing.id}-${String(viewing.page)}`, "data-enter-delay": "200" }, `Opening ${unit} ${String(viewing.page)}\u2026`)
@@ -2047,7 +2051,7 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 	return withBehaviour(
 		h(
 			"aside",
-			{ class: "source-panel", id: "evidence", "aria-label": "File", tabindex: "-1" },
+			{ class: "source-panel", id: "evidence", "aria-label": "File" },
 			h(
 				"div",
 				{ class: "source-head" },
@@ -2056,7 +2060,7 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 				step(1, "Next page", "next"),
 				press("Close file", { kind: "close-file" }, { class: "icon-button back", "aria-label": "Close file", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
-			h("div", { class: "source-scroll" }, body),
+			h("div", pageArea(viewing.file), body),
 		),
 		{ keys: { Escape: { message: { kind: "close-file" } }, ...pageKeys(pageCount, page === undefined) } },
 	);

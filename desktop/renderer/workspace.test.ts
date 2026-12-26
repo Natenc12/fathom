@@ -1307,6 +1307,13 @@ test("source reader (AS-14): a page that cannot be drawn says so in the picture'
 	assert.equal(closed.workspace.reading, undefined);
 });
 
+test("source reader: after a drawing that stopped, turning to another page asks for that page", () => {
+	const stopped = run(readingPictured().workspace, { kind: "stepPage", by: 1 }, { kind: "drew", className: given.hydrology, passageId: "p-7f3a91", page: 4, view: { shown: "stopped", message: "Stopped." } }).workspace;
+	assert.equal(stopped.trouble, "Stopped.");
+	const next = run(stopped, { kind: "stepPage", by: 1 });
+	assert.deepEqual(next.requests, [{ call: "drawPage", className: given.hydrology, passageId: "p-7f3a91", page: 5 }]);
+});
+
 test("source reader: a late picture or Preview reply for another file of the same name is not shown under the source now open", () => {
 	assert.ok(given.page3Pictured.shown === "source");
 	const older = run(readingPictured().workspace, { kind: "stepPage", by: 1 }).workspace;
@@ -4140,6 +4147,16 @@ test("file reader: pages turned while one is loading ask only for the page stopp
 	assert.equal(landed.workspace.viewing?.view, undefined, "page 2 is not shown under page 8's number");
 	const read = run(landed.workspace, { kind: "paged", ticket: lastTicket(landed.requests), view: filePage(8) }).workspace;
 	assert.match(texts(labelled(view(read), "File")), /Page 8 of 12.*Words of page 8\./);
+});
+
+test("page arrows: they are off only at the ends of a file, not while a page loads, and the area under them says whose pages it holds", () => {
+	const off = (now: Workspace): boolean[] => ["Previous page", "Next page"].map((name) => labelled(view(now), name).attrs["disabled"] === "");
+	const loading = run(readFile(inHydrology), { kind: "stepPage", by: 1 }).workspace;
+	assert.equal(loading.viewing?.view, undefined);
+	assert.deepEqual(off(loading), [false, false]);
+	assert.deepEqual(off(run(loading, { kind: "goToPage", page: 12 }).workspace), [false, true]);
+	assert.deepEqual(off(run(loading, { kind: "goToPage", page: 1 }).workspace), [true, false]);
+	assert.equal(labelled(view(loading), "Pages of watershed-notes.pdf").attrs["tabindex"], "0");
 });
 
 test("a file opened again from Files is on the page it was left at, also after its class got a new name, and another file starts at its first", () => {
