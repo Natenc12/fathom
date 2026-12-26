@@ -1116,6 +1116,33 @@ test("not answered: the import status shows under the refusal whose button was p
 	assert.doesNotMatch(texts(articles(finished)[2] ?? newer), /files added/);
 });
 
+test("not answered: the import status shows only in the chat it was started in, not where the same question was refused in another chat", () => {
+	const paths = ["/Users/student/Course files/rivers-lab.pdf"];
+	const loadedChat = (now: Workspace, conversation: number): Workspace => {
+		const opened = run(now, { kind: "chat", className: given.hydrology, conversation });
+		return run(opened.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opened.requests), view: { shown: "conversation", className: given.hydrology, conversation, replies: [given.refusal] } }).workspace;
+	};
+	for (const [from, to] of [[4, 1], [1, 4]] as const) {
+		const picking = run(loadedChat(inHydrology, from), { kind: "addHere", reply: 0, question: given.refusal.question }).workspace;
+		const adding = run(picking, { kind: "chose", paths }).workspace;
+		const done = run(adding, { kind: "imported", view: given.mixedImportDone }).workspace;
+		for (const [now, line] of [[picking, /Choose PDF or PowerPoint files/], [adding, /Adding files/], [done, /files? added/]] as const) {
+			assert.match(texts(view(now)), line);
+			const elsewhere = loadedChat(now, to);
+			assert.match(texts(view(elsewhere)), /Not answered/);
+			assert.doesNotMatch(texts(only(withClass(view(elsewhere), "replies"))), line);
+			assert.match(texts(only(withClass(view(loadedChat(elsewhere, from)), "replies"))), line, "it is there again back in its own chat");
+		}
+	}
+});
+
+test("not answered: the import status stays under a refusal that could not be saved when the chat's next answer is saved", () => {
+	const unsaved = run(inHydrology, { kind: "asked", view: { shown: "unsaved", className: given.hydrology, notice: null, reply: given.refusal, message: "Not saved." } }).workspace;
+	const adding = run(unsaved, { kind: "addHere", reply: 0, question: given.refusal.question }, { kind: "chose", paths: ["/Users/student/Course files/rivers-lab.pdf"] }).workspace;
+	const answeredNext = run(adding, { kind: "asked", view: given.answered(given.grounded) }).workspace;
+	assert.match(texts(only(withClass(view(answeredNext), "replies"))), /Adding files/);
+});
+
 test("failed ask: the helper's failure block shows once, in its own paragraphs, with no heading of the window's own", () => {
 	const failedAsk = run(ask(inHydrology, "What is base flow?").workspace, { kind: "asked", view: given.askProblem }).workspace;
 	const shown = view(failedAsk);
