@@ -1078,7 +1078,7 @@ function tracker(steps: TrackStep[], trail: boolean): Node {
 		...steps.map((step, at) => {
 			const next = steps[at + 1];
 			const line = next === undefined ? (trail ? "dashed" : "none") : lit(step.mark) && lit(next.mark) ? "solid" : "dashed";
-			const dot = step.mark === "done" ? icon("check", 12) : h("b", {}, step.label);
+			const dot = h("b", {}, step.label);
 			return h("li", { class: `track-step is-${step.mark}`, "data-line": line }, h("span", { class: "track-dot", "aria-hidden": "true" }, dot), step.body);
 		}),
 	);
