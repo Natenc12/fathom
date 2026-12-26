@@ -3152,7 +3152,8 @@ function sentTitle(now: Workspace, className: string, conversation: number, titl
 		return now;
 	}
 	const conversations = view.conversations.map((each) => (each.number === conversation ? { ...each, title } : each));
-	return { ...now, lists: { ...now.lists, [className]: { ...listed, view: { ...view, conversations } } } };
+	const ticket = now.ticket + 1;
+	return { ...now, ticket, lists: { ...now.lists, [className]: { ...listed, newest: ticket, view: { ...view, conversations } } } };
 }
 
 function nameOf(now: Workspace, target: Target): string {
@@ -4866,7 +4867,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				const told = toasted({ ...now, lists }, view.message);
 				return joined(told, listing(told.workspace, className));
 			}
-			return { workspace: now };
+			return now.lists[className] === undefined ? { workspace: now } : listing(now, className);
 		}
 		case "renamed-file": {
 			const { view, className, id } = message;
