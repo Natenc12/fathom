@@ -2193,7 +2193,7 @@ test("Guide me's try (issue 817): the box's line that the class's unsent words a
 			const fits = async (line: string): Promise<void> => {
 				for (const { width, height } of [smallest, { width: 900, height: 800 }, { width: 940, height: 800 }, { width: 960, height: 800 }]) {
 					await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
-					await page.waitFor(`innerWidth === ${String(width)} && ${sidebarsRest}`);
+					await page.waitFor(`innerWidth === ${String(width)} && ${classListShows(width >= 880)} && ${sidebarsRest}`);
 					const [shown, bar, room] = await page.evaluate<[string, number, number]>(`(() => { const field = ${questionBox}; const style = getComputedStyle(field); const pen = document.createElement("canvas").getContext("2d"); pen.font = style.font; const source = ${q(".source-scroll")}; return [field.placeholder, source.offsetWidth - source.clientWidth, field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - pen.measureText(field.placeholder).width]; })()`);
 					assert.ok(bar > 0, "scroll bars are drawn");
 					assert.ok(room > 0, `${String(width)}px wide: ${String(room)}px left for ${shown}`);
