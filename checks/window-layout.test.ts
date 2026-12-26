@@ -135,7 +135,9 @@ test("a long chat opens at the start of its last answer, then shows a sent quest
 			await page.waitFor(q(".pending .waiting"));
 			await releaseReply(page);
 			await page.waitFor(`document.querySelectorAll('.replies > li').length === 8 && ${q(".pending")} === null`);
-			await page.waitFor(atChatTop(".replies > li:last-child .answer"));
+			await page.waitFor("document.getAnimations().every((each) => each.playState !== 'running')");
+			const fromTop = await page.evaluate<number>(`${q(".replies > li:last-child .answer")}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top - ${String(fadeHeight)}`);
+			assert.ok(Math.abs(fromTop) < 7, `the answer starts at the top of the chat, give or take the 6px it rises as it appears, not ${String(fromTop)}px from it`);
 			assert.equal(await page.evaluate(`${q(".to-answer")}.checkVisibility()`), false, "a student who stayed at the end is shown the start of the answer without a press");
 
 			await page.click(q("[role=tab][aria-label=Map]"));
