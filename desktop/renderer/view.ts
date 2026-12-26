@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapLink, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dueIn, gradeLine, needsSignIn, halfTyped } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, draftOf, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows } from "./prose.ts";
 import type { Block, Direction, PageText } from "./prose.ts";
@@ -830,12 +830,12 @@ function composer(now: Workspace, className: string): Node {
 				rows: "1",
 				...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
 				...(suggestion === undefined ? {} : { "data-suggests": "true" }),
-				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${apart(className)}` : listening ? "" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${apart(className)}`),
+				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${apart(className)}` : listening ? "" : unsentWordsKept(now, className) ? "Your unsent words are kept" : trying ? "Type your try, or pick above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${apart(className)}`),
 				"aria-label": "Your question",
 				"data-grow": "true",
 				...(empty ? { disabled: "" } : {}),
 			},
-			draftOf(now, className),
+			boxOf(now, className),
 		),
 		{
 			input: (question) => ({ kind: "draft", question }),
