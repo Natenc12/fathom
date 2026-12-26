@@ -94,10 +94,15 @@ closed on.
   with the words for each of its classes. The page hands them over as they change; Fathom writes them
   once typing pauses for half a second, and at once when it closes. A save that failed is tried again
   when Fathom closes. The page asks for them before it
-  first draws. Words of a class the library no longer lists are dropped. (`desktop/kept-question.ts`)
+  first draws. Words of a class the library no longer lists are dropped. An answer being typed under a
+  worked example, a practice problem or a review question is a line in the same entry, named by its
+  class with its chat and reply, or its question and file. The next start drops those whose chat or
+  file is gone. (`desktop/kept-question.ts`, `desktop/renderer/words.ts`)
 - **Both files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
   renames that class's question and typed words itself, whatever the page remembers, so a new class
-  with an old name never gets them. (`desktop/main-page.ts`, `desktop/kept-question.ts`)
+  with an old name never gets them. Typed answers also follow a moved chat, and go with a deleted
+  chat and a graded review question, also when the reply comes after the window has closed.
+  (`desktop/main-page.ts`, `desktop/kept-question.ts`)
 - **Helper requests are finished or refused, never lost.** A request that did not finish gets a
   clear "not finished" reply.
 - **Space is given back after the delete, not during it.** The window hears that a class or file is

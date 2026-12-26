@@ -384,7 +384,11 @@ it needs and draws what comes back.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **A typed answer is not lost on the way.** What is typed under a worked example or practice problem
-  stays with it, and each class keeps its own review with the answer being typed, until Fathom is quit.
+  stays with it, and each class keeps its own review with the answer being typed. After Fathom is quit
+  or crashes, the words are back in the box when that chat is opened or Review or a quiz asks that
+  question again, also if they were being checked, until they are graded or erased. They go where
+  their chat or class goes, and with its delete, or that of the question's file, once Undo is over.
+  An answer typed in Guide me is not kept, because the guide itself is not.
   A second quiz in the same class puts a review with a half-typed answer aside until that quiz ends. What the quiz asked, the review leaves out.
   With an answer typed but not checked, Esc takes the cursor out of its box and ends nothing; otherwise
   it ends the review. While an answer is being checked, typed or not, Esc ends nothing, and Stop
@@ -500,6 +504,7 @@ it needs and draws what comes back.
 - `desktop/renderer/pacing.ts`: timed pauses between stages.
 - `desktop/renderer/prose.ts` splits answers into paragraphs, code and lists. It also divides
   plain page text into the numbered lines the file and source readers share, keeping citation marks.
+- `desktop/renderer/words.ts`: names the box each typed answer belongs to.
 - `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions.
 - `desktop/renderer/palette.ts`: the command palette's search ranking, which orders its entries by

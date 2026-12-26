@@ -2990,7 +2990,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: withWorked(now, chosen, message.reply, { ...workedOf(now, chosen, message.reply), trying: true }) };
 		}
 		case "tried":
-			return { workspace: chosen === undefined ? now : withWorked(now, chosen, message.reply, { ...workedOf(now, chosen, message.reply), trying: true, typed: message.answer }) };
+			return { workspace: chosen === undefined ? now : withWorked(now, chosen, message.reply, { ...workedOf(now, chosen, message.reply), typed: message.answer }) };
 		case "check": {
 			const given = message.answer.trim();
 			const { conversation, replies } = chosen === undefined ? { conversation: null, replies: [] } : talkOf(now, chosen);
