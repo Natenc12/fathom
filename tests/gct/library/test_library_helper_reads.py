@@ -396,6 +396,7 @@ def test_a_read_that_cannot_be_answered_at_once_keeps_its_place_before_what_was_
     assert (later["id"], later["ok"]) == (after, True)
 
 
+@pytest.mark.usefixtures("draws_here")
 def test_a_page_with_no_picture_yet_waits_and_is_drawn_on_the_thread_that_draws_the_others(
     course: Course,
     serve: Callable[..., Served],

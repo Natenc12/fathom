@@ -4,7 +4,7 @@ import ctypes
 import gc
 import io
 import unicodedata
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
@@ -109,14 +109,38 @@ class Drawn:
 def draw_pages(
     original: bytes, suffix: str, pages: Sequence[int], passages: Sequence[WantedPassage] = ()
 ) -> Drawn:
+    drawn = Drawn([], {})
+    for picture, marks in draw_each(original, suffix, pages, passages):
+        if picture is not None:
+            drawn.pictures.append(picture)
+            drawn.marks.update(marks)
+    return drawn
+
+
+type _DrawnPage = tuple[PagePicture | None, dict[int, list[Box]]]
+
+
+def _not_told(page: int) -> None:
+    pass
+
+
+def draw_each(
+    original: bytes,
+    suffix: str,
+    pages: Sequence[int],
+    passages: Sequence[WantedPassage] = (),
+    starting: Callable[[int], None] = _not_told,
+) -> Generator[_DrawnPage]:
     suffix = suffix.lower()
     if suffix == ".pdf":
-        return _draw_pdf(original, pages, passages)
-    if suffix == ".pptx":
-        slides = _draw_slides(original, pages)
-        gc.collect()
-        return Drawn(slides, {})
-    raise ValueError(f"cannot draw a {suffix or 'file without an ending'}")
+        yield from _draw_pdf(original, pages, passages, starting)
+    elif suffix == ".pptx":
+        try:
+            yield from _draw_slides(original, pages, starting)
+        finally:
+            gc.collect()
+    else:
+        raise ValueError(f"cannot draw a {suffix or 'file without an ending'}")
 
 
 def count_with_pictures(original: bytes, suffix: str, pages: Iterable[int]) -> int:
@@ -167,14 +191,20 @@ def _picture(number: int, image: Image.Image) -> PagePicture:
     return PagePicture(number, image.width, image.height, _webp(image))
 
 
-def _draw_pdf(original: bytes, pages: Sequence[int], passages: Sequence[WantedPassage]) -> Drawn:
-    drawn = Drawn([], {})
+def _draw_pdf(
+    original: bytes,
+    pages: Sequence[int],
+    passages: Sequence[WantedPassage],
+    starting: Callable[[int], None],
+) -> Iterator[_DrawnPage]:
     document = pdfium.PdfDocument(original)
     try:
         on_page: dict[int, list[WantedPassage]] = {}
         for passage in passages:
             on_page.setdefault(passage.page_or_slide, []).append(passage)
         for number in pages:
+            starting(number)
+            found: _DrawnPage = (None, {})
             try:
                 page = document[number - 1]
                 try:
@@ -184,17 +214,19 @@ def _draw_pdf(original: bytes, pages: Sequence[int], passages: Sequence[WantedPa
                         MAX_PICTURE_SIDE / max(width_points, height_points),
                     )
                     bitmap = page.render(scale=scale).to_pil()
-                    drawn.pictures.append(_picture(number, bitmap))
-                    drawn.marks.update(
-                        _place_on_page(page, bitmap.width, bitmap.height, on_page.get(number, []))
+                    picture = _picture(number, bitmap)
+                    found = (picture, {})
+                    found = (
+                        picture,
+                        _place_on_page(page, bitmap.width, bitmap.height, on_page.get(number, [])),
                     )
                 finally:
                     page.close()
             except Exception:
-                continue
+                pass
+            yield found
     finally:
         document.close()
-    return drawn
 
 
 def _page_characters(text_page: pdfium.PdfTextPage) -> list[str]:
@@ -438,22 +470,25 @@ def _background(part, palette: Mapping[str, tuple[int, int, int]]):
     return _fill_colour(part.background.fill, palette)
 
 
-def _draw_slides(original: bytes, pages: Sequence[int]) -> list[PagePicture]:
+def _draw_slides(
+    original: bytes, pages: Sequence[int], starting: Callable[[int], None]
+) -> Iterator[_DrawnPage]:
     presentation = Presentation(io.BytesIO(original))
     slides = list(presentation.slides)
     slide_width = int(presentation.slide_width or 9_144_000)
     slide_height = int(presentation.slide_height or 5_143_500)
     scale = PICTURE_WIDTH / slide_width
     size = (PICTURE_WIDTH, max(1, round(slide_height * scale)))
-    pictures: list[PagePicture] = []
     for number in pages:
+        starting(number)
+        picture = None
         try:
             image = Image.new("RGB", size, _SLIDE_BACKGROUND)
             _paint_slide(image, slides[number - 1], _Frame(0, 0, scale, scale))
-            pictures.append(_picture(number, image))
+            picture = _picture(number, image)
         except Exception:
-            continue
-    return pictures
+            pass
+        yield picture, {}
 
 
 def _paint_slide(image: Image.Image, slide, frame: _Frame) -> None:
