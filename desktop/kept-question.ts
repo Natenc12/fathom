@@ -3,7 +3,7 @@ import fs, { constants, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { LibraryCalls } from "./main-helper.ts";
-import type { KeptDrafts, KeptQuestion } from "./preload-bridge.ts";
+import type { Citation, GuideHint, GuideTurn, KeptDrafts, KeptGuide, KeptQuestion } from "./preload-bridge.ts";
 import { followed, withoutFile } from "./renderer/words.ts";
 import { saveDelay } from "./window-state.ts";
 
@@ -51,16 +51,81 @@ function isSaved(value: unknown): value is Saved {
 	return isKeptQuestion(value) && "askedAt" in value && typeof value.askedAt === "string";
 }
 
-function isPicked(draft: { words: string; files?: unknown }): draft is { words: string; files: string[] } {
-	return Array.isArray(draft.files) && draft.files.every((file) => typeof file === "string");
+function isListOf<Each>(value: unknown, isEach: (each: unknown) => each is Each): value is Each[] {
+	return Array.isArray(value) && value.every(isEach);
 }
 
-function hasWords(value: unknown): value is Record<string, string | { words: string; files?: unknown }> {
+function isText(value: unknown): value is string {
+	return typeof value === "string";
+}
+
+function isNumber(value: unknown): value is number {
+	return typeof value === "number";
+}
+
+function isCitation(value: unknown): value is Citation {
+	return (
+		isRecord(value) &&
+		isNumber(value["number"]) &&
+		isText(value["passageId"]) &&
+		isText(value["file"]) &&
+		(value["unit"] === "page" || value["unit"] === "slide") &&
+		isNumber(value["pageOrSlide"]) &&
+		(value["part"] === undefined || value["part"] === "slide" || value["part"] === "notes")
+	);
+}
+
+function isGuideHint(value: unknown): value is GuideHint {
+	return (
+		isRecord(value) &&
+		value["shown"] === "hint" &&
+		isText(value["className"]) &&
+		(value["notice"] === null || isText(value["notice"])) &&
+		(value["understoodAs"] === undefined || isText(value["understoodAs"])) &&
+		isText(value["hint"]) &&
+		(value["plainBrackets"] === undefined || isListOf(value["plainBrackets"], isNumber)) &&
+		isListOf(value["citations"], isCitation) &&
+		isText(value["question"]) &&
+		isListOf(value["choices"], isText)
+	);
+}
+
+function isGuideTurn(value: unknown): value is GuideTurn {
+	return isRecord(value) && isText(value["hint"]) && isText(value["question"]) && (value["said"] === null || isText(value["said"]));
+}
+
+export function isGuideTurns(value: unknown): value is GuideTurn[] {
+	return isListOf(value, isGuideTurn);
+}
+
+function isKeptGuide(value: unknown): value is KeptGuide {
+	return (
+		isRecord(value) &&
+		isGuideTurns(value["shown"]) &&
+		isGuideHint(value["step"]) &&
+		(value["files"] === undefined || isListOf(value["files"], isText)) &&
+		typeof value["fromAnswer"] === "boolean" &&
+		typeof value["followUp"] === "boolean" &&
+		(value["how"] === "choose" || value["how"] === "write") &&
+		isText(value["typed"]) &&
+		isText(value["box"]) &&
+		(value["triedUnchecked"] === undefined || value["triedUnchecked"] === true)
+	);
+}
+
+type Draft = KeptDrafts[string];
+type FoundDraft = string | { words: string; files?: unknown; guide?: unknown };
+
+function isDraft(draft: FoundDraft): draft is Draft {
+	return typeof draft === "string" || (draft.guide === undefined ? isListOf(draft.files, isText) : isKeptGuide(draft.guide));
+}
+
+function hasWords(value: unknown): value is Record<string, FoundDraft> {
 	return isRecord(value) && Object.values(value).every((draft) => typeof draft === "string" || (isRecord(draft) && typeof draft["words"] === "string"));
 }
 
 export function isDrafts(value: unknown): value is KeptDrafts {
-	return hasWords(value) && Object.values(value).every((draft) => typeof draft === "string" || isPicked(draft));
+	return hasWords(value) && Object.values(value).every(isDraft);
 }
 
 function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Value): Record<string, Value> {
@@ -86,8 +151,8 @@ function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Valu
 }
 
 function draftsSaved(file: string): Record<string, KeptDrafts> {
-	const whole = (drafts: Record<string, string | { words: string; files?: unknown }>): KeptDrafts =>
-		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, typeof draft === "string" || isPicked(draft) ? draft : draft.words]));
+	const whole = (drafts: Record<string, FoundDraft>): KeptDrafts =>
+		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, isDraft(draft) ? draft : draft.words]));
 	return Object.fromEntries(Object.entries(savedIn(file, hasWords)).map(([library, drafts]) => [library, whole(drafts)]));
 }
 
