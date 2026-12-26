@@ -20,12 +20,15 @@ const page: PageEvent = { senderFrame: { url: "tutor://app/" }, sender: { isDest
 
 function recorder<Kind extends object>(reached: unknown[][], empty: Kind, before = ""): Kind {
 	return new Proxy(empty, {
-		get: (_empty, name) => (...args: unknown[]): Promise<void> => {
+		get: (_empty, name) => (...args: unknown[]): Promise<object> => {
 			reached.push([`${before}${String(name)}`, ...args]);
-			return Promise.resolve();
+			return Promise.resolve({});
 		},
 	});
 }
+
+const nothing = (): void => undefined;
+const ofImport = { begin: () => ({ step: nothing, ended: nothing }), stopping: () => nothing, classGone: nothing, closing: nothing };
 
 function wired(): { calls: ReturnType<typeof pageCalls>; library: Collaborators[0]; reached: unknown[][] } {
 	const reached: unknown[][] = [];
@@ -38,7 +41,17 @@ function wired(): { calls: ReturnType<typeof pageCalls>; library: Collaborators[
 	const voice = recorder(reached, {} as Collaborators[3], "voice.");
 	const signIn = recorder(reached, {} as Collaborators[4], "signIn.");
 	const questions = recorder(reached, {} as Collaborators[5]);
-	const calls = pageCalls(library, chooseFiles, appearance, voice, signIn, questions);
+	const imports: Collaborators[6] = {
+		...ofImport,
+		left: () => {
+			reached.push(["left"]);
+			return Promise.resolve(null);
+		},
+		waiting: (lots) => {
+			reached.push(["waiting", lots]);
+		},
+	};
+	const calls = pageCalls(library, chooseFiles, appearance, voice, signIn, questions, imports);
 	return { calls, library, reached };
 }
 
@@ -75,9 +88,17 @@ const scope: Argument = {
 
 const kept = changed(
 	{ className: "Hydrology", conversation: 4, question: "What is base flow?", mode: "answer", files: ["d-1"] },
-	{ conversation: [null], mode: ["guide", "example", "practice"], files: [[], ["d-1", "d-2"]], chatGone: [true] },
-	{ className: notText, conversation: [1.5, "4", undefined], question: notText, mode: ["quiz", null, undefined], files: [null, undefined, ...badLists], chatGone: [false, null, "yes"] },
+	{ conversation: [null], mode: ["guide", "example", "practice"], files: [[], ["d-1", "d-2"]], chatGone: [true], stopped: [true], edited: [true] },
+	{ className: notText, conversation: [1.5, "4", undefined], question: notText, mode: ["quiz", null, undefined], files: [null, undefined, ...badLists], chatGone: [false, null, "yes"], stopped: [false, null], edited: [false, "yes"] },
 );
+
+const drafts: Argument = {
+	good: [{ Hydrology: { words: "And in winter?", files: ["d-1"] } }, {}, { Hydrology: "And in winter?" }],
+	bad: [null, undefined, "And in winter?", [], { Hydrology: 7 }, { Hydrology: { words: "And in winter?" } }, { Hydrology: { words: 7, files: [] } }, ...badLists.map((files) => ({ Hydrology: { words: "", files } }))],
+};
+
+const lot = changed({ className: "Hydrology", paths: ["/a.pdf"] }, { paths: [[]] }, { className: notText, paths: [null, undefined, "/a.pdf", ["/a.pdf", 7]] });
+const lots: Argument = { good: [[], ...lot.good.map((each) => [each]), lot.good], bad: [null, undefined, {}, [null], ["/a.pdf"], ...lot.bad.map((each) => [lot.good[0], each])] };
 
 const frame = changed(
 	{ sidebar: 264, panel: 360 },
@@ -96,6 +117,8 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage"
 	chooseFiles: { arguments: [] },
 	importFiles: { arguments: [className, { good: [["/a.pdf"], ["/a.pdf", "/b.pptx"]], bad: ["/a.pdf", null, undefined, ["/a.pdf", 7]] }, { good: [7], bad: ["7", null, undefined] }], with: (sent) => sent.slice(0, 2) },
 	stopImport: { arguments: [] },
+	leftImport: { arguments: [], reaches: "left" },
+	noteWaiting: { arguments: [lots], reaches: "waiting" },
 	renameClass: { arguments: [className, text("Rivers")] },
 	deleteClass: { arguments: [className] },
 	deleteFile: { arguments: [className, text("d-1")] },
@@ -115,6 +138,10 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage"
 		],
 		with: ([name, question, conversation, mode, files]) => [name, question, conversation, mode ?? undefined, files],
 	},
+	stopAsk: { arguments: [] },
+	askedQuestions: { arguments: [] },
+	keepDrafts: { arguments: [drafts] },
+	keptDrafts: { arguments: [], reaches: "drafts" },
 	keepQuestion: { arguments: [{ good: [...kept.good, null], bad: [...kept.bad, undefined, "What is base flow?", []] }], reaches: "keep" },
 	keptQuestion: { arguments: [], reaches: "unanswered", with: () => [library] },
 	checkAnswer: { arguments: [className, wholeNumber, { good: [2], bad: notWhole }, text("0.2 million")] },
@@ -139,7 +166,10 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage"
 	startReview: { arguments: [className, scope] },
 	moreReview: { arguments: [className, scope] },
 	checkReview: { arguments: [className, wholeNumber, { good: ["Groundwater", "", null], bad: [7, undefined] }] },
+	stopReview: { arguments: [className, { good: ["start", "more", "check"], bad: ["add", null, undefined] }] },
+	stopCheckAnswer: { arguments: [className, wholeNumber, { good: [2], bad: notWhole }] },
 	addReview: { arguments: [className, text("p-1")] },
+	stopAddReview: { arguments: [className, text("p-1")] },
 	status: { arguments: [] },
 	signIn: { arguments: [], reaches: "signIn.start" },
 	signInAgain: { arguments: [], reaches: "signIn.again" },
