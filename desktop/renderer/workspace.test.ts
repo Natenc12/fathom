@@ -946,6 +946,16 @@ test("citations: a bracketed number in the answer's own words, such as scores[1]
 	assert.ok(copy?.call === "copy" && copy.text.startsWith(reply.answer));
 });
 
+test("citations: an answer with a very long run of spaces is drawn at once", () => {
+	const reply: SavedReply = { ...given.grounded, answer: `Base flow${" ".repeat(200_000)}is groundwater [1].` };
+	const now = afterAnswers(reply);
+	const began = process.cpuUsage();
+	const shown = view(now);
+	const { user, system } = process.cpuUsage(began);
+	assert.ok(user + system < 5_000_000, `it took ${String((user + system) / 1_000_000)} s`);
+	assert.deepEqual(cites(shown).map(texts), ["1"]);
+});
+
 test("answer paragraphs: an answer the helper sends in two paragraphs shows as two paragraphs, each keeping its citation links", () => {
 	const answer = only(nodes(view(afterAnswers(given.twoParagraphs)), (each) => each.tag === "article"));
 	const paragraphs = withClass(answer, "text");
