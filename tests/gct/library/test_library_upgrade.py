@@ -199,6 +199,28 @@ def test_the_copy_beside_the_library_is_the_file_from_before_the_upgrade(old_lib
     assert _siblings(old_library) == sorted([old_library.name, copy.name])
 
 
+def test_the_copy_is_wholly_on_the_disk_before_it_gets_its_name(
+    old_library: Path, future, monkeypatch
+):
+    size = old_library.stat().st_size
+    copy = old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
+    flushed: list[tuple[int, int, bool]] = []
+    fsync = os.fsync
+
+    def noted(file: int) -> None:
+        fsync(file)
+        found = os.fstat(file)
+        flushed.append((found.st_ino, found.st_size, copy.exists()))
+
+    monkeypatch.setattr(os, "fsync", noted)
+    monkeypatch.setattr(shutil, "COPY_BUFSIZE", 4096)  # so the end waits in the write buffer
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    with Library(old_library):
+        pass
+
+    assert (copy.stat().st_ino, size, False) in flushed
+
+
 def test_a_library_two_versions_behind_runs_both_steps_in_order(old_library: Path, future):
     future(TODAY + 2, {TODAY: STEP_TO_V3, TODAY + 1: STEP_TO_V4})
     with Library(old_library) as library:
