@@ -1203,6 +1203,12 @@ test("message box: Undo of a chat move brings back the words that went with the 
 	}
 	const between = run(onward(typed), { kind: "pick", className: given.cellBiology }, draft("What is a cell?"), { kind: "pick", className: "Medieval Trade" }).workspace;
 	assert.deepEqual(undone(run(between, { kind: "undo" }, backOnce).workspace).drafts, between.drafts, "words typed in the class between are its own");
+	const full = { ...typed, drafts: { ...typed.drafts, "Medieval Trade": "What was the Hanse?" } };
+	assert.deepEqual(undone(run(onward(full), { kind: "undo" }, backOnce).workspace).drafts, { [given.hydrology]: "And in winter?", "Medieval Trade": "What was the Hanse?" }, "words that could not go on are still the chat's");
+	const movedIn = sent(waiting);
+	const beside = { ...movedIn, talks: { ...movedIn.talks, [given.cellBiology]: { replies: [], conversation: 2, opening: undefined, failed: undefined } } };
+	const goesOn: Message = { kind: "moved", from: given.cellBiology, number: 2, undoing: false, view: { shown: "moved", className: "Medieval Trade", conversation: 4 } };
+	assert.deepEqual(run(beside, goesOn).workspace.drafts, { "Medieval Trade": "What is a cell wall?" }, "another chat still takes the words in the box along");
 	const another = { ...sent(waiting), drafts: { ...waiting.drafts, "Medieval Trade": "What was the Hanse?" } };
 	assert.deepEqual(undone(run(another, { kind: "pick", className: "Medieval Trade" }, draft(""), { kind: "pick", className: given.cellBiology }).workspace).drafts, waiting.drafts, "erasing words in another class changes nothing");
 	const taken = { ...typed, drafts: { ...typed.drafts, [given.hydrology]: "What is recharge?" } };
