@@ -178,7 +178,7 @@ def test_an_unknown_class_is_an_error_result_not_an_exception(
     assert asked.result.state is GrounderState.ERROR
     assert asked.result.error is not None
     assert asked.result.error.kind == ERROR_KIND_UNKNOWN_CLASS
-    assert "refresh the list" in asked.result.error.message
+    assert "That class is no longer in your library." in asked.result.error.message
     assert (asked.retrieved, asked.retrieval_ran, generator.sent) == ([], False, [])
 
 
@@ -311,7 +311,7 @@ def test_a_guided_step_names_an_unknown_class_or_file_the_way_an_answer_does(lib
     assert other_file.result.error.kind == ERROR_KIND_UNKNOWN_DOCUMENT
     assert isinstance(gone.result, Failed)
     assert gone.result.error.kind == ERROR_KIND_UNKNOWN_CLASS
-    assert "refresh the list" in gone.result.error.message
+    assert "That class is no longer in your library." in gone.result.error.message
     assert (other_file.retrieved, gone.retrieved, generator.sent) == ([], [], [])
 
 
