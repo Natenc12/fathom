@@ -253,7 +253,7 @@ def test_every_checked_answer_is_kept_with_its_result_and_time(hydrology: tuple[
     [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
     word = blanked_word(only)
     session.answer(library, class_id, only.id, f"  {word} ", StandInGeneration(), NOON)
-    later = NOON + timedelta(days=3)
+    later = datetime.fromisoformat("2026-12-21T06:00:00-06:00")
     session.answer(library, class_id, only.id, "", StandInGeneration(), later)
 
     kept = sqlite3.connect(library.path)
@@ -262,10 +262,11 @@ def test_every_checked_answer_is_kept_with_its_result_and_time(hydrology: tuple[
     ).fetchall()
     kept.close()
 
-    assert attempts == [
-        (only.id, "remembered", word, "2026-12-18T12:00:00+00:00"),
-        (only.id, "missed", "", "2026-12-21T12:00:00+00:00"),
+    assert [(*attempt, datetime.fromisoformat(at)) for *attempt, at in attempts] == [
+        (only.id, "remembered", word, NOON),
+        (only.id, "missed", "", later),
     ]
+    assert all(at.endswith("+00:00") for *_, at in attempts)
 
 
 def test_a_result_for_a_question_of_another_class_is_refused_and_changes_nothing(
