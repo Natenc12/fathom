@@ -52,6 +52,11 @@ def test_a_good_step_has_a_hint_cited_to_its_page_one_question_and_its_choices(s
     [
         (STEP.replace(" [S1]", ""), "carries no citation label"),
         (STEP.replace("[S1]", "[S9]"), "were not in the 2 sources"),
+        (STEP.replace("[S1]", "[S1] [S99999999999]"), "too long to be one of the 2 sources"),
+        (STEP.replace("[S1]", "[S9999999999]"), "were not in the 2 sources"),
+        (STEP.replace("come from?", "come from [S9]?"), "were not in the 2 sources"),
+        (STEP.replace("Melting snow", "Melting snow [S7]"), "were not in the 2 sources"),
+        (STEP.replace("Melting snow", "Melting snow [S77777777777]"), "too long to be one"),
         (
             STEP.replace("QUESTION: Where does a river's base flow come from?", "QUESTION: Think."),
             "question ending in a question mark",
