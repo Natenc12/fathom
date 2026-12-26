@@ -102,7 +102,7 @@ interface PageDocument {
 	createElement: (tag: string) => PageElement;
 	createElementNS?: (space: string, tag: string) => PageElement;
 	createTextNode: (text: string) => PageText;
-	addEventListener?: (type: "keydown", listener: (event: PageEvent) => void) => void;
+	addEventListener?: (type: "keydown" | "wheel" | "pointerdown", listener: (event: PageEvent) => void) => void;
 	getSelection?: () => { readonly isCollapsed: boolean } | null;
 }
 
@@ -963,14 +963,18 @@ function showLatest(root: PageRoot, now: Workspace, question: NonNullable<Worksp
 	if (answered && !guiding && questionStarts < chatStarts - 1) {
 		last?.querySelector(".answer")?.scrollIntoView({ block: "nearest" });
 	}
-	if (answered && guiding && now.guides[question.className]?.failed === undefined) {
+	if (answered && guiding && now.guides[now.chosen ?? ""]?.failed === undefined) {
 		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 	}
 }
 
 function chatPlace(now: Workspace, className: string): string | undefined {
 	const { conversation, opening, failed } = talkOf(now, className);
-	return opening !== undefined || failed !== undefined || nothingSaid(now, className) ? undefined : `ask\u0000${className}\u0000${String(conversation)}`;
+	return opening !== undefined || failed !== undefined || nothingSaid(now, className) ? undefined : askPlace(className, conversation);
+}
+
+function askPlace(className: string, conversation: number | null | undefined): string {
+	return `ask\u0000${className}\u0000${String(conversation)}`;
 }
 
 function placeOf(now: Workspace): string | undefined {
@@ -986,15 +990,50 @@ function placeOf(now: Workspace): string | undefined {
 	return `${tab}\u0000${chosen}\u0000${card}`;
 }
 
+function placeAfter(place: string, before: Workspace, message: Message | undefined): string | undefined {
+	const [tab = "", className = "", rest = ""] = place.split("\u0000");
+	if (message?.kind === "renamed-class" && message.view.shown === "renamed" && message.name === className) {
+		return `${tab}\u0000${message.view.name}\u0000${rest}`;
+	}
+	if (message?.kind === "moved" && message.view.shown === "moved" && place === askPlace(message.from, message.number)) {
+		return askPlace(message.view.className, message.view.conversation);
+	}
+	if (message?.kind === "removed" && message.view.shown === "done") {
+		const target = before.pending.find((held) => held.id === message.id)?.target;
+		const gone = target?.kind === "class" ? target.name === className : target?.kind === "chat" && place === askPlace(target.className, target.conversation);
+		return gone ? undefined : place;
+	}
+	return place;
+}
+
+function rekeyed<Held>(places: Map<string, Held>, after: (place: string) => string | undefined): Map<string, Held> {
+	return new Map(
+		[...places].flatMap(([place, held]): [string, Held][] => {
+			const key = after(place);
+			return key === undefined ? [] : [[key, held]];
+		}),
+	);
+}
+
 const showsItsOwnPlace = new Set(["sits", "drop", "chose"]);
+const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message: Message | undefined) => () => void {
-	const left = new Map<string, { message: number; past: number }>();
-	const unseen = new Map<string, NonNullable<Workspace["asking"]>>();
+	let left = new Map<string, { message: number; past: number }>();
+	let unseen = new Map<string, NonNullable<Workspace["asking"]>>();
 	let turn = 0;
 	const messageTops = (): number[] => [...root.querySelectorAll(".replies > li")].map((each) => each.offsetTop ?? 0);
+	for (const kind of ["wheel", "pointerdown", "keydown"] as const) {
+		root.ownerDocument.addEventListener?.(kind, (event) => {
+			if (event.key === undefined ? inside(event.target as PageElement | null, ".scroll") : scrollKeys.has(event.key)) {
+				turn += 1;
+			}
+		});
+	}
 	return (before, now, message) => {
-		const from = placeOf(before);
+		const after = (place: string): string | undefined => placeAfter(place, before, message);
+		const was = placeOf(before);
+		const from = was === undefined ? undefined : after(was);
 		const to = placeOf(now);
 		const sent = before.asking === undefined && now.asking !== undefined;
 		const answered = now.asking === undefined ? before.asking : undefined;
@@ -1002,6 +1041,8 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			turn += 1;
 		}
 		const thisTurn = turn;
+		left = rekeyed(left, after);
+		unseen = rekeyed(unseen, after);
 		const leaving = root.querySelector(".scroll")?.scrollTop;
 		if (from !== undefined && from !== to && leaving !== undefined) {
 			const tops = messageTops();
@@ -1013,12 +1054,15 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			unseen.set(answeredIn, answered);
 		}
 		return () => {
-			if (to === undefined || to === from || sent || showsItsOwnPlace.has(message?.kind ?? "")) {
+			if (to === undefined) {
+				return;
+			}
+			const question = unseen.get(to);
+			unseen.delete(to);
+			if (to === from || sent || showsItsOwnPlace.has(message?.kind ?? "")) {
 				return;
 			}
 			const place = left.get(to);
-			const question = unseen.get(to);
-			unseen.delete(to);
 			const show = (): void => {
 				const page = root.querySelector(".scroll");
 				if (page === null || turn !== thisTurn) {

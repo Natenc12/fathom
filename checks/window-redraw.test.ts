@@ -197,10 +197,15 @@ test("an answer that arrives while another page is open is in sight on coming ba
 	}),
 );
 
-test("Files and Map come back where they were left, and dropped files show Files from its top", { skip }, (t: TestContext) =>
-	withWindow(t, "set=big", async (page) => {
-		await openHydrology(page);
-		for (const [tab, ready] of [["Files", ".file-card"], ["Map", ".topic-row"]] as const) {
+test("Files, Map and Review come back where they were left, while Where this sits shows its topic, and files chosen or dropped show Files from its top", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big&replies=2", async (page) => {
+		await page.evaluate(`(() => {
+			const topics = Array.from({ length: 60 }, (_, at) => ({ file: "week-" + at + ".pdf", questions: 1, strength: 1 }));
+			const info = { name: "Hydrology", due: 0, minutes: 0, total: 1, totalMinutes: 1, daily: 6, week: [], next: null, topics };
+			tutor.reviewOverview = () => Promise.resolve({ shown: "overview", classes: [info] });
+		})()`);
+		await openChat(page, 2);
+		for (const [tab, ready] of [["Files", ".file-card"], ["Map", ".topic-row"], ["Review", ".rv-head"]] as const) {
 			await goTab(page, tab);
 			await page.waitFor(q(ready));
 			await page.evaluate(`${q(pageScroll)}.scrollTop = 300`);
@@ -208,9 +213,172 @@ test("Files and Map come back where they were left, and dropped files show Files
 			await goTab(page, tab);
 			assert.equal(await scrollOf(page, pageScroll), 300, tab);
 		}
+		await goTab(page, "Map");
+		await page.evaluate(`${q(pageScroll)}.scrollTop = 1e6`);
+		await goTab(page, "Ask");
+		await page.click(q('.replies > li:last-child [aria-label="Where this sits"]'));
+		assert.equal(await page.evaluate<boolean>(`(() => { const [row, list] = [${q(".topic-row[aria-current]")}, ${q(pageScroll)}].map((each) => each.getBoundingClientRect()); return row.top >= list.top && row.bottom <= list.bottom; })()`), true, "the answer's topic is in view, not the place the Map was left at");
+
+		await goTab(page, "Ask");
+		await page.evaluate("__harness.chosen = ['/fictional/new-a.pdf']");
+		await page.click(q(".plus-button"));
+		await page.click(byText(".plus .menu-item", "Add files"));
+		await page.waitFor(q(".files-screen"));
+		assert.equal(await scrollOf(page, pageScroll), 0, "the files chosen are named at the top of Files");
+		await stopImport(page);
+		await page.evaluate(`${q(pageScroll)}.scrollTop = 300`);
+		await goTab(page, "Ask");
 		await page.evaluate(`(() => { const dataTransfer = new DataTransfer(); dataTransfer.items.add(new File(["words"], "week 1.pdf")); ${q(".app")}.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer })); })()`);
 		await page.waitFor(q(".files-screen"));
 		assert.equal(await scrollOf(page, pageScroll), 0, "the files being added are named at the top of Files");
+	}),
+);
+
+const rowMenu = async (page: WindowPage, more: string, item: string): Promise<void> => {
+	await page.click(more);
+	await page.waitFor(byText(".popup .menu-item", item));
+	await page.click(byText(".popup .menu-item", item));
+};
+const sendQuestion = async (page: WindowPage): Promise<void> => {
+	await page.click(questionBox);
+	await page.type("What does the gradient mean");
+	await page.key("Enter", "Enter", 13);
+	await page.waitFor(q(".reply.pending"));
+};
+const newestAnswerStartsInSight = `(() => { const top = ${q(".replies > li:last-child .answer")}.getBoundingClientRect().top; return top >= ${q("#scroll")}.getBoundingClientRect().top && top < ${q(".composer .box")}.getBoundingClientRect().top; })()`;
+
+test("a renamed class keeps its places and an answer not yet seen, and a rename does not move the chat being read", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		await page.evaluate(`(() => {
+			const { listClasses, renameClass } = tutor;
+			let name = "Hydrology";
+			tutor.renameClass = (from, to) => { name = to; return renameClass(from, to); };
+			tutor.listClasses = async () => { const view = await listClasses(); return { ...view, classes: view.classes.map((each) => each.name === "Hydrology" ? { ...each, name } : each) }; };
+		})()`);
+		const rename = async (from: string, to: string): Promise<void> => {
+			await rowMenu(page, q(`[aria-label='More for ${from}']`), "Rename");
+			await page.waitFor(cursorOn(q("input[name=rename]")));
+			await page.evaluate(`${q("input[name=rename]")}.select()`);
+			await page.type(to);
+			await press(page, "Enter", "Enter", "\r");
+			await page.waitFor(byText(".class-toggle", to));
+			await page.wait(50);
+		};
+		await openChat(page, 12);
+		await rename("Hydrology", "Rivers");
+		await scrollChatTo(page, 300);
+		await rename("Rivers", "Hydrology");
+		assert.equal(await scrollOf(page, "#scroll"), 300, "the chat stays put when its class is named back");
+
+		await scrollChatTo(page, 700);
+		await goTab(page, "Files");
+		await rename("Hydrology", "Rivers");
+		await goTab(page, "Ask");
+		assert.equal(await scrollOf(page, "#scroll"), 700, "the place left before the rename");
+
+		await holdReplies(page);
+		await sendQuestion(page);
+		await scrollChatTo(page, 300);
+		await goTab(page, "Files");
+		await releaseReply(page);
+		await rename("Rivers", "Hydrology");
+		await goTab(page, "Ask");
+		assert.equal(await page.evaluate<boolean>(newestAnswerStartsInSight), true, "the answer that came in before the rename is in sight");
+	}),
+);
+
+test("a chat that takes a deleted chat's number, or a class that takes a deleted class's name, does not open at the old place", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		await page.evaluate("(() => { const { deleteConversation, deleteClass } = tutor; window.__deleted = 0; tutor.deleteConversation = (...given) => { window.__deleted++; return deleteConversation(...given); }; tutor.deleteClass = (...given) => { window.__deleted++; return deleteClass(...given); }; })()");
+		for (const [index, more] of [".class[data-chosen] .chat-item:has([aria-current]) .more", "[aria-label='More for Hydrology']"].entries()) {
+			await openChat(page, 12);
+			await page.waitFor(sidebarsRest);
+			const opened = await scrollOf(page, "#scroll");
+			await scrollChatTo(page, 300);
+			await rowMenu(page, q(more), "Delete");
+			await page.waitUntil(`window.__deleted === ${String(index + 1)}`, 15_000);
+			await page.waitFor(byText(".chat-row", "What is base flow"));
+			await openChat(page, 12);
+			assert.notEqual(opened, 300);
+			assert.equal(await scrollOf(page, "#scroll"), opened, more);
+		}
+	}),
+);
+
+test("a chat moved to another class opens there at the place it was left, or at an answer not yet seen", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		await page.evaluate("window.__show = tutor.showConversation");
+		const moveTo = async (name: string): Promise<void> => {
+			await rowMenu(page, `${byText(".chat-item", "What is base flow")}.querySelector(".more")`, "Move to another class");
+			await page.waitFor(byText(".popup .menu-item", name));
+			await page.click(byText(".popup .menu-item", name));
+			await page.waitFor(`${byText(".class-toggle", name)}.getAttribute("aria-current") !== null`);
+			await goTab(page, "Ask");
+			await page.waitFor("document.querySelectorAll('.replies > li').length === 12");
+		};
+		await openChat(page, 12);
+		await holdReplies(page);
+		await sendQuestion(page);
+		await scrollChatTo(page, 300);
+		await goTab(page, "Files");
+		await releaseReply(page);
+		await page.waitFor(`!${q(".class[data-chosen] .chat-row")}.disabled`);
+		await page.evaluate("tutor.showConversation = window.__show");
+		await moveTo("Cell Biology");
+		assert.equal(await page.evaluate<boolean>(newestAnswerStartsInSight), true, "the answer not yet seen");
+
+		await openChat(page, 12);
+		await scrollChatTo(page, 300);
+		await moveTo("Medieval Trade");
+		assert.equal(await scrollOf(page, "#scroll"), 300, "the place left");
+	}),
+);
+
+test("an answer seen because the next question was asked from Search does not move the chat on later visits", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		await openChat(page, 12);
+		await holdReplies(page);
+		await sendQuestion(page);
+		await goTab(page, "Files");
+		await releaseReply(page);
+		await openSearch(page);
+		await page.waitFor(cursorOn(q("input[name=query]")));
+		await page.type("What does the recession limb show");
+		await page.waitFor(byText("#palette-results [role=option]", "Ask"));
+		await page.click(byText("#palette-results [role=option]", "Ask"));
+		await page.waitFor(q(".reply.pending"));
+		await releaseReply(page);
+		await page.waitFor(`document.querySelectorAll('.replies > li').length === 14 && ${q(".reply.pending")} === null`);
+		await scrollChatTo(page, 300);
+		await goTab(page, "Files");
+		await goTab(page, "Ask");
+		assert.equal(await scrollOf(page, "#scroll"), 300);
+	}),
+);
+
+test("scrolling a chat while a side panel still slides is not undone", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		await openChat(page, 12);
+		await page.evaluate("document.documentElement.style.setProperty('--open', '1s')");
+		for (const input of ['new WheelEvent("wheel", { bubbles: true })', 'new PointerEvent("pointerdown", { bubbles: true })', 'new KeyboardEvent("keydown", { bubbles: true, key: "PageDown" })']) {
+			await page.click(q(".replies > li .cite"));
+			await page.waitFor(`${q(".source-scroll .row.marked")} !== null && ${sidebarsRest}`);
+			await scrollChatTo(page, 300);
+			const seen = await page.evaluate(`(async () => {
+				const frames = async () => { for (let frame = 0; frame < 3; frame++) await new Promise((done) => { requestAnimationFrame(done); }); };
+				${byText(".nav-row", "Home")}.click();
+				await frames();
+				${byText(".class-toggle", "Hydrology")}.click();
+				await frames();
+				const chat = ${q("#scroll")};
+				chat.dispatchEvent(${input});
+				chat.scrollTop = 900;
+				await frames();
+				return { sliding: ${q(".app")}.getAnimations().length > 0, at: chat.scrollTop };
+			})()`);
+			assert.deepEqual(seen, { sliding: true, at: 900 }, input);
+			await page.waitFor(sidebarsRest);
+		}
 	}),
 );
 
