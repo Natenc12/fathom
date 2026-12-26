@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ReviewCard, ReviewResultView } from "./contract.ts";
 import * as given from "./fixtures/study.ts";
-import { mount, placePreview } from "./mount.ts";
+import { mount, placePreview, sourcesGatherFor } from "./mount.ts";
 import type { PageRoot, Rect } from "./mount.ts";
 import { opening } from "./workspace.ts";
 import type { Message, Request } from "./workspace.ts";
@@ -41,7 +41,7 @@ class FakeElement {
 	}
 
 	get value(): string {
-		return this.#value ?? (this.tagName === "TEXTAREA" ? this.textContent : "");
+		return this.#value ?? (this.tagName === "TEXTAREA" ? this.textContent : (this.getAttribute("value") ?? ""));
 	}
 
 	set value(text: string) {
@@ -661,6 +661,26 @@ test("class and file names (review): a name refused while the next is being type
 	}
 });
 
+test("class and file names (review): Rename selects a file's name without its ending, and the whole name of a class or a chat", () => {
+	const { dispatch, root, sent } = started();
+	const listing = sent.findLast((each) => each.call === "listConversations");
+	assert.ok(listing);
+	dispatch({ kind: "listed", className: given.hydrology, ticket: listing.ticket, view: given.hydrologyConversations });
+	const selected = (): string | undefined => {
+		const box = root.querySelector('[name="rename"]');
+		return box?.value.slice(box.selectionStart, box.selectionEnd);
+	};
+	dispatch(renameHydrology);
+	assert.equal(selected(), given.hydrology);
+	dispatch({ kind: "rename-start", target: { kind: "chat", className: given.hydrology, conversation: 1 } });
+	assert.equal(selected(), given.grounded.question);
+	dispatch({ kind: "tab", tab: "files" });
+	dispatch(renameNotes);
+	assert.equal(selected(), "watershed-notes");
+	dispatch({ kind: "rename-start", target: { kind: "file", className: given.hydrology, id: "d-9f42", filename: "groundwater-week-5.pptx" } });
+	assert.equal(selected(), "groundwater-week-5");
+});
+
 test("class and file names (review): choosing Rename on a second file opens a box of its own, not the one holding the name typed for the first", () => {
 	const { dispatch, root } = started();
 	dispatch({ kind: "tab", tab: "files" });
@@ -1185,6 +1205,19 @@ function pressAskAgain(root: FakeElement): void {
 	assert.ok(button, "no Ask again button is drawn");
 	button.fire("click");
 }
+
+test("failed ask: Ask again and Remove leave the cursor in the message box, not nowhere", () => {
+	for (const words of ["Ask again", "Remove"]) {
+		const open = started();
+		typeQuestion(open.root, "What is base flow?").fire("keydown", { key: "Enter" });
+		open.dispatch({ kind: "asked", view: given.askProblem });
+		const pressed = open.root.querySelectorAll("button").find((each) => each.textContent === words);
+		assert.ok(pressed, words);
+		pressed.focus();
+		pressed.fire("click");
+		assert.equal(focused(open.root), questionField(open.root), words);
+	}
+});
 
 test("question box (review): Ask again, after signing in, takes the failed question out of the box, also with the microphone on, and keeps words spoken or typed there", () => {
 	const askedAgain = (typed: string, meanwhile: Message[] = []): Opened => {
@@ -1889,4 +1922,49 @@ test("what is opened or renamed is brought into sight in the class list, also on
 	assert.deepEqual(shownBy({ kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Water" } }), []);
 	assert.deepEqual(shownBy(reordered), ["class-row Water"]);
 	assert.deepEqual(shownBy(reordered), []);
+});
+
+function sourceArrives(passageId: string): Message {
+	assert.ok(given.page3.shown === "source");
+	return { kind: "peeked", view: { ...given.page3, passageId } };
+}
+
+function answeredWithSources(): ReturnType<typeof started> {
+	const open = started();
+	open.dispatch({ kind: "send", question: "What is base flow?" });
+	open.dispatch({ kind: "asked", view: given.answered(given.grounded) });
+	return open;
+}
+
+test("a long chat's sources are drawn together, not with one redraw each", () => {
+	const { dispatch, root, timers } = answeredWithSources();
+	const before = timers.length;
+	const words = (): string => root.querySelector(".preview-text")?.textContent ?? "";
+	for (let each = 0; each < 400; each++) {
+		dispatch(sourceArrives(`other-${String(each)}`));
+	}
+	dispatch(sourceArrives(given.page3.passageId));
+	const waiting = timers.slice(before);
+	assert.deepEqual([words(), waiting.map(({ ms }) => ms)], ["", [sourcesGatherFor]], "nothing is drawn yet, and one redraw is on its way");
+
+	waiting[0]?.run();
+	assert.notEqual(words(), "");
+	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "true", "a side panel that is still sliding open keeps sliding");
+	dispatch(sourceArrives("later"));
+	assert.equal(timers.length, before + 2, "a source that comes later is drawn too");
+
+	dispatch({ kind: "draft", question: "And quick flow?" });
+	dispatch({ kind: "tab", tab: "files" });
+	root.querySelector(".app")?.setAttribute("data-slides", "not drawn since");
+	timers.at(-1)?.run();
+	assert.equal(root.querySelector(".app")?.getAttribute("data-slides"), "not drawn since", "sources that another redraw already drew are not drawn again");
+});
+
+test("a source that came but is not drawn yet opens without being asked for again", () => {
+	const { dispatch, sent } = answeredWithSources();
+	dispatch(sourceArrives(given.page3.passageId));
+	const citation = given.grounded.citations.find((each) => each.passageId === given.page3.passageId);
+	assert.ok(citation);
+	dispatch({ kind: "open", reply: 0, citation });
+	assert.deepEqual(sent.filter((each) => each.call === "openSource"), []);
 });
