@@ -14,6 +14,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -671,6 +672,16 @@ def test_an_answer_prints_without_bold_marks_with_sources_numbered_and_one_line_
     assert code == 0
     assert f"\nGROUNDED: answered from your files.\n\n{NUMBERED_ANSWER}\nAnswered by" in out
     assert run("show", "Hydrology", "1")[1].count(NUMBERED_ANSWER) == 1
+
+
+def test_an_answer_with_thousands_of_bold_words_prints_at_once(run, hydrology: Path):
+    reply = "**wet** " * 20_000 + "[S1].\nCOVERAGE: complete"
+    began = time.process_time()
+
+    out = run("ask", "Hydrology", "What feeds base flow?", generator=lambda: Scripted(reply))[1]
+
+    assert time.process_time() - began < 10
+    assert "wet " * 20_000 + "[1]." in out
 
 
 def test_bold_marks_inside_words_or_without_a_partner_are_left_as_written(run, hydrology: Path):
