@@ -16,6 +16,7 @@ export const channels = {
 	moveConversation: "tutor:move-conversation",
 	listConversations: "tutor:list-conversations",
 	ask: "tutor:ask",
+	stopAsk: "tutor:stop-ask",
 	keepQuestion: "tutor:keep-question",
 	keptQuestion: "tutor:kept-question",
 	keepDrafts: "tutor:keep-drafts",
