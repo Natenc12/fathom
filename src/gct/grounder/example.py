@@ -94,8 +94,8 @@ stating the correct answer>
 {_SOURCES_RULE}"""
 
 _HEADER = re.compile(
-    rf"^[ \t]*{_EMPH}?(?P<name>PROBLEM|STEP[ \t]+(?P<number>\d+)|ANSWER|NO[ \t]+EXAMPLE)"
-    rf"[ \t]*{_EMPH}?[ \t]*:(?:\*\*|__)?[ \t]*(?P<rest>.*)$",
+    rf"^[ \t]*+{_EMPH}?(?P<name>PROBLEM|STEP[ \t]+(?P<number>\d+)|ANSWER|NO[ \t]+EXAMPLE)"
+    rf"[ \t]*+{_EMPH}?[ \t]*+:(?:\*\*|__)?[ \t]*(?P<rest>.*)$",
     re.IGNORECASE,
 )
 
@@ -371,8 +371,10 @@ def practice_problem(
 
 type Verdict = Literal["correct", "not yet"]
 
-_VERDICT = re.compile(r"^\s*VERDICT\s*:\s*(?P<verdict>correct|not yet)\s*$", re.I | re.M)
-_FEEDBACK = re.compile(r"^\s*FEEDBACK\s*:\s*(?P<feedback>.+?)\s*$", re.I | re.M)
+_VERDICT = re.compile(
+    r"^[^\S\n]*+VERDICT\s*+:\s*+(?P<verdict>correct|not yet)[^\S\n]*+$", re.I | re.M
+)
+_FEEDBACK = re.compile(r"^[^\S\n]*+FEEDBACK\s*+:\s*+(?P<feedback>.*\S)", re.I | re.M)
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _WORD = re.compile(r"[a-z]+")
 _TOKEN = re.compile(

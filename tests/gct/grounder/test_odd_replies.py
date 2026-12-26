@@ -1,0 +1,73 @@
+"""A reply with a long run of spaces or empty lines is read at once, like any other."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from gct.grounder.answer import Grounded, Partial, answer
+from gct.grounder.example import Judged, check_answer, worked_example
+from gct.grounder.guide import GuideHint, guide
+
+SPACES = " " * 60_000
+SECONDS_ALLOWED = 2
+
+ANSWER = "Base flow is fed by groundwater [S1].\nCOVERAGE: complete"
+STEP = (
+    "HINT: Look at the river [S1].\nQUESTION: From where?\n"
+    "CHOICE: Groundwater\nCHOICE: Snow\nCOVERAGE: complete"
+)
+
+
+@pytest.mark.parametrize(
+    ("ask", "whole", "shown"), [(answer, ANSWER, Grounded), (guide, STEP, GuideHint)]
+)
+@pytest.mark.parametrize(
+    "odd", [f"{SPACES}x\n", f"COVERAGE{SPACES}x\n"], ids=["a line", "a broken coverage line"]
+)
+def test_a_reply_with_a_long_run_of_spaces_is_read_at_once(
+    chunks, scripted, ask, whole: str, shown: type, odd: str
+):
+    more = ("owner",) if ask is answer else ()
+    began = time.process_time()
+
+    found = ask("q", chunks(1), *more, generator=scripted(whole.replace("COV", f"{odd}COV")))
+
+    assert time.process_time() - began < SECONDS_ALLOWED
+    assert isinstance(found, shown)
+
+
+def test_a_coverage_line_with_a_long_run_of_spaces_is_read_at_once(chunks, scripted):
+    reply = f"Base flow is fed by groundwater [S1].\nCOVERAGE: gaps: recharge{SPACES[:2000]}rates"
+    began = time.process_time()
+
+    found = answer("q", chunks(1), "owner", generator=scripted(reply))
+
+    assert time.process_time() - began < SECONDS_ALLOWED
+    assert isinstance(found, Partial)
+
+
+def test_an_example_line_with_a_long_run_of_spaces_is_read_at_once(chunks, scripted):
+    reply = f"ANSWER{SPACES}x"
+    began = time.process_time()
+
+    worked_example("q", chunks(1), generator=scripted(reply, reply))
+
+    assert time.process_time() - began < SECONDS_ALLOWED
+
+
+def test_a_check_with_many_empty_lines_is_read_at_once(scripted):
+    began = time.process_time()
+
+    judged = check_answer("p", "4", "5", generator=scripted("\n" * 20_000 + "VERDICT: not yet"))
+
+    assert time.process_time() - began < SECONDS_ALLOWED
+    assert isinstance(judged, Judged)
+
+
+def test_a_wrong_answer_with_a_blank_hint_gets_the_ready_one(scripted):
+    judged = check_answer("p", "4", "5", generator=scripted("VERDICT: not yet\nFEEDBACK:  "))
+
+    assert isinstance(judged, Judged)
+    assert judged.feedback == "Not quite. Read the steps again and see where yours differs."
