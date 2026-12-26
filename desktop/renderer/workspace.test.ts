@@ -8338,6 +8338,11 @@ test("a Hebrew question, class, chat or file is kept apart in the notices about 
 	const moved = run(listedHydrology, { kind: "renamed-class", name: given.cellBiology, view: { shown: "renamed", name: waterTheory } }, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: waterTheory, conversation: 7 } }).workspace;
 	assert.ok(said(moved)?.endsWith(` to ${waterTheoryApart}`), said(moved));
 
+	const conversations = [{ number: 1, title: question, firstQuestion: question, questions: 1, startedAt: "2026-12-14T17:30:00+00:00", lastAskedAt: "2026-12-14T17:30:00+00:00" }];
+	const named = listed(inHydrology, given.hydrology, 1, { shown: "conversations", className: given.hydrology, conversations });
+	const beside = run(named, { kind: "remove", target: chatIn(given.hydrology, 1) }, { kind: "leftImport", left: { className: given.hydrology, files: ["a.pdf", "b.pdf"] } }).workspace;
+	assert.equal(said(beside), `Deleted \u201c${questionApart}\u201d Fathom closed before it added 2 files to Hydrology. See Files in that class.`, "no full stop after a name that ends in a question mark");
+
 	const held = holding(inHydrology, { [given.hydrology]: [{ ...notesNow, filename: file }] });
 	const both = run(held, { kind: "remove", target: { kind: "file", className: given.hydrology, id: notesNow.id, filename: file } }, { kind: "remove", target: classTarget(given.hydrology) }).workspace;
 	const [first] = noticesOf(both);
@@ -8358,6 +8363,10 @@ test("rows of a failed, a stopped and a guided chat in Hebrew, a typed answer to
 	assert.equal(only(withClass(view(stopped), "question")).attrs["dir"], "auto");
 
 	assert.equal(only(withClass(view(run(afterAnswers(given.solvedExample), { kind: "workOut", reply: 0 }).workspace), "tryi")).attrs["dir"], "auto");
+	const { example } = given.solvedExample;
+	assert.ok(example);
+	const inHebrew = afterAnswers({ ...given.solvedExample, example: { ...example, problem: { text: "\u05d4\u05de\u05d0\u05d2\u05e8 \u05de\u05d0\u05d1\u05d3 storage.", citations: [1] } } });
+	assert.equal(only(withClass(only(withClass(view(inHebrew), "worked-problem")), "text")).attrs["dir"], "rtl", "the last line of a worked example's part");
 	const reading = run(inWaterTheory, { kind: "open-file", id: notesId }).workspace;
 	assert.deepEqual(only(withClass(view(reading), "of-class")).children, ["\u00b7 ", { tag: "bdi", attrs: { dir: "rtl" }, children: [waterTheory] }]);
 });
