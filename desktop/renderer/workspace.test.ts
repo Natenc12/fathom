@@ -11741,6 +11741,11 @@ test("stop: the words that the question is back in the box stay when another cha
 		assert.deepEqual([toastWords(there), inBox(there)], [[words], "And in winter?"]);
 		assert.deepEqual(toastWords(run(there, { kind: "draft", question: "And in spring?" }).workspace), []);
 	}
+	const guided = twoSteps(run(inHydrology, { kind: "guideStart", question: "What is base flow?" }).workspace);
+	const beside = run(ask(run(guided, { kind: "fresh" }).workspace, "And in winter?").workspace, { kind: "stopAsk" }, cancelled).workspace;
+	assert.deepEqual([toastWords(beside), inBox(beside)], [[words], "And in winter?"]);
+	const inGuide = run(beside, clicked(guidedRow(beside))).workspace;
+	assert.deepEqual([toastWords(inGuide), inBox(inGuide)], [[], ""], "a guide's box holds its try");
 	const away = run(openedChat(askingInConversation1(), 2), { kind: "stopAsk" }, cancelled).workspace;
 	assert.deepEqual([toastWords(away), inBox(away)], [["Stopped. Your question is kept in its own chat."], ""]);
 });
