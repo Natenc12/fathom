@@ -56,6 +56,22 @@ pictures of pages and slides for the window.
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
+- **A raised or lowered character stays raised or lowered in the text.** Otherwise 10²³ reads as 1023.
+  Where every character has a raised or lowered form in Unicode it is written with those (`10²³`,
+  `CO₂`), and otherwise as `^(1,2)` or `_(d)`. `1st` and marks such as ® stay plain. On a slide
+  PowerPoint says what is raised, and the slide's picture draws it so. A PDF does not say, so the reader
+  looks at where the words are drawn, and changes a number of up to three digits, with or without a
+  sign, only where the page leaves no doubt: it is clearly smaller, starts where its base ends, sits
+  clearly above or below the line, and nothing stands over it, under it or after it at its height.
+  A number beside a root sign, or beside a line drawn over what follows, stays plain. This is a step
+  of its own after the file is read, in the same separate process, with small limits (5 seconds of
+  work and 0.02 for each page, at most 15, four times that in all, and 512 MB). When it runs over them or fails,
+  the file is added with the text as it was read. A page of over 10,000 separately placed pieces of
+  text is not looked at. Fractions, longer exponents, letters, answers typed into a form and the unseen
+  text layer of a scan keep the text as it was. A
+  form drawn inside the page is not looked at, unless it is the whole page. Search folds these forms, so
+  `CO2` finds `CO₂`, `10^23` finds `10²³`, and a word is found with a note mark behind it. Files added
+  earlier keep the text they were read with until they are deleted and added again.
 - **What was typed into a PDF form is part of the page.** Text boxes and chosen options are drawn in the
   page's picture. Their words are read after the question they stand beside or below, each on a line of
   its own. On a turned page, on one with over 500 filled boxes, or when the page's words cannot be
@@ -148,6 +164,8 @@ pictures of pages and slides for the window.
 - `src/gct/library/importer.py`: the import pipeline and its refusals.
 - `src/gct/ingest/parse.py`: reads PDF and PowerPoint files, with their size limits, and splits a
   slide's stored text at its notes heading.
+- `src/gct/ingest/pdf_text.py`: finds which of a PDF page's numbers are raised or lowered.
+- `src/gct/ingest/scripts.py`: how a raised or lowered character is written.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
 - `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
@@ -155,6 +173,7 @@ pictures of pages and slides for the window.
   to them.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
+  `tests/gct/ingest/test_pdf_text.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
   `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
   `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.
