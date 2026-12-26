@@ -394,10 +394,13 @@ export interface Guided extends InChat {
 	unseen?: true | undefined;
 }
 
-export type Said = {
-	reply: SavedReply;
-	pickedIds?: string[];
+interface AskedAs {
 	mode?: "answer" | ExampleMode;
+	pickedIds?: string[];
+}
+
+export type Said = AskedAs & {
+	reply: SavedReply;
 	sourcesOpen?: boolean;
 	gapsOpen?: boolean;
 } & ({ unsaved: null; savedIndex: number } | { unsaved: string; localWork?: Worked });
@@ -529,6 +532,8 @@ export interface Workspace {
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
 	namesWaiting: string[];
+	asked: Readonly<Record<string, AskedAs>>;
+	movedChats: Readonly<Record<string, { home: string; until: string }>>;
 	nameOpen: boolean;
 	nameTyped: string | undefined;
 	namesSent: string[];
@@ -625,6 +630,8 @@ export const opening: Workspace = {
 	returnTo: undefined,
 	refusedName: undefined,
 	namesWaiting: [],
+	asked: {},
+	movedChats: {},
 	nameOpen: false,
 	nameTyped: undefined,
 	namesSent: [],
@@ -1774,8 +1781,37 @@ function addedSince(now: Workspace, className: string, { askedAt }: SavedReply):
 	return filesOf(now, className).filter(({ addedAt }) => addedAt !== null && Date.parse(addedAt) > Date.parse(askedAt));
 }
 
-export function mayFindMore(now: Workspace, className: string, { reply, mode }: Said): boolean {
-	return mode === undefined || addedSince(now, className, reply).length > 0;
+function toSecond(time: string): string {
+	return time.slice(0, "2026-12-20T10:00:00".length);
+}
+
+function askedKey({ askedAt, question }: SavedReply): string {
+	return `${toSecond(askedAt)} ${question}`;
+}
+
+function noteMoved(now: Workspace, from: string, number: number, to: string, undoing: boolean): Workspace["movedChats"] {
+	const { conversation, replies } = talkOf(now, from);
+	const chat = chatsOf(now, from).find((each) => each.number === number);
+	const [first, last] = conversation === number && replies.length > 0 ? [replies[0]?.reply.askedAt, replies.at(-1)?.reply.askedAt] : [chat?.startedAt, chat?.lastAskedAt];
+	if (first === undefined || last === undefined) {
+		return now.movedChats;
+	}
+	const { [toSecond(first)]: before, ...others } = now.movedChats;
+	return undoing && before?.home === to ? others : { ...others, [toSecond(first)]: { home: before?.home ?? from, until: toSecond(last) } };
+}
+
+function askedElsewhere(now: Workspace, className: string, { reply, mode }: Said): boolean {
+	const { conversation, replies } = talkOf(now, className);
+	const started = toSecond(replies[0]?.reply.askedAt ?? "");
+	const move = Object.hasOwn(now.movedChats, started) ? now.movedChats[started] : undefined;
+	if (move !== undefined) {
+		return toSecond(reply.askedAt) <= move.until;
+	}
+	return mode === undefined && conversation !== null && chatsOf(now, className).some((each) => each.number < conversation && toSecond(each.startedAt) > started);
+}
+
+export function mayFindMore(now: Workspace, className: string, said: Said): boolean {
+	return addedSince(now, className, said.reply).length > 0 || askedElsewhere(now, className, said);
 }
 
 function aimedAsAsked(now: Workspace, className: string, said: Said): Workspace {
@@ -1840,7 +1876,7 @@ function answered(now: Workspace, asked: AskView): Step {
 	const chat = now.asking?.away ?? talkOf(now, view.className);
 	const note = now.asking?.away !== undefined ? now.note : view.notice === null ? undefined : { className: view.className, text: view.notice };
 	const mode = now.asking?.mode ?? "answer";
-	const askedAs: { mode: "answer" | ExampleMode; pickedIds?: string[] } = { mode, ...(pickedIds === undefined ? {} : { pickedIds }) };
+	const askedAs: AskedAs = { mode, ...(pickedIds === undefined ? {} : { pickedIds }) };
 	const unanswerable = view.reply.state === "REFUSAL" || view.reply.state === "INTEGRITY_FLAGGED";
 	const words = unanswerable ? finishedWords : { lead: `Your ${mode === "practice" ? "practice problem" : mode === "example" ? "worked example" : "answer"} in`, tail: " is ready." };
 	if (view.shown === "unsaved") {
@@ -1853,7 +1889,7 @@ function answered(now: Workspace, asked: AskView): Step {
 	}
 	const last = chat.replies.findLast((each) => each.unsaved === null);
 	const said: Said = { reply: view.reply, unsaved: null, savedIndex: last === undefined ? 0 : last.savedIndex + 1, ...askedAs };
-	const step = listing({ ...endedAway(withReply(now, view.className, view.conversation, said)), note }, view.className, chat.conversation === null ? view.conversation : undefined);
+	const step = listing({ ...endedAway(withReply(now, view.className, view.conversation, said)), note, asked: { ...now.asked, [askedKey(view.reply)]: askedAs } }, view.className, chat.conversation === null ? view.conversation : undefined);
 	const withMap = joined(step, mapping(step.workspace, view.className));
 	const saved = { workspace: withMap.workspace, requests: [...(withMap.requests ?? []), ...peeksFor(now, view.className, [view.reply])] };
 	const { state, citations } = view.reply;
@@ -1894,7 +1930,7 @@ function shown(now: Workspace, className: string, ticket: number, view: Conversa
 	}
 	const opened: Talk =
 		view.shown === "conversation"
-			? { ...newConversation, conversation: view.conversation, replies: view.replies.map((reply, savedIndex) => ({ reply, unsaved: null, savedIndex })), goTo: talk.goTo }
+			? { ...newConversation, conversation: view.conversation, replies: view.replies.map((reply, savedIndex) => ({ reply, unsaved: null, savedIndex, ...(Object.hasOwn(now.asked, askedKey(reply)) ? now.asked[askedKey(reply)] : {}) })), goTo: talk.goTo }
 			: { ...talk, opening: undefined, failed: view.message };
 	const trouble = view.shown === "stopped" ? view.message : now.trouble;
 	const replies = view.shown === "conversation" ? view.replies : [];
@@ -2141,6 +2177,7 @@ export function pagesCitedIn(now: Workspace, className: string): number {
 
 export interface Chat {
 	number: number;
+	startedAt: string;
 	firstQuestion: string;
 	title: string | null;
 	questions: number;
@@ -3286,7 +3323,7 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	const along = <Held extends { className: string; conversation: number | null }>(held: Held): Held => (held.className === from && held.conversation === number ? { ...held, className: to, conversation: view.conversation } : held);
 	const there = <Held extends { target: Target }>(held: Held | undefined): Held | undefined =>
 		held !== undefined && same(held.target, { kind: "chat", className: from, conversation: number }) ? { ...held, target: { kind: "chat", className: to, conversation: view.conversation } } : held;
-	let next: Workspace = { ...step.workspace, menu: there(now.menu), renaming: there(now.renaming), failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), unsavedAway: now.unsavedAway.map((each) => (each.className === from && each.talk.conversation === number ? { className: to, talk: { ...each.talk, conversation: view.conversation } } : each)), palette: withQuestions(now.palette, along), worked: carried(step.workspace.worked), drafts: carried(step.workspace.drafts), expanded: { ...step.workspace.expanded, [to]: true } };
+	let next: Workspace = { ...step.workspace, movedChats: noteMoved(now, from, number, to, undoing), menu: there(now.menu), renaming: there(now.renaming), failedAsks: now.failedAsks.map(along), guides: now.guides.map(along), unsavedAway: now.unsavedAway.map((each) => (each.className === from && each.talk.conversation === number ? { className: to, talk: { ...each.talk, conversation: view.conversation } } : each)), palette: withQuestions(now.palette, along), worked: carried(step.workspace.worked), drafts: carried(step.workspace.drafts), expanded: { ...step.workspace.expanded, [to]: true } };
 	const wasOpen = talkOf(now, from).conversation === number;
 	const draft = draftOf(now, from);
 	const free = draftOf(now, to).trim() === "";
