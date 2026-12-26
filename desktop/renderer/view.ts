@@ -1181,7 +1181,7 @@ function progressCard(now: Workspace, step: ImportStep): Node {
 	return h(
 		"li",
 		{ class: `file-card loading${done ? " added" : ""}`, "aria-label": `${name}: ${state}` },
-		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(percent)}%` }))),
+		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, ...(now.stopping && !done ? ["Stopping\u2026"] : step.step === "ready" ? ["Getting it ready to search", h("span", { "aria-hidden": "true" }, `, ${String(percent)}%`)] : [state]))), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(percent)}%` }))),
 	);
 }
 
