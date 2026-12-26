@@ -1727,7 +1727,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 				{ class: "r-top" },
 				pips(session),
 				h("span", { class: "r-count" }, `${String(session.at + 1)} of ${String(session.total)}`),
-				iconButton("close", escEnds ? "End review  Esc" : "End review", end, { "aria-label": "End review", ...(busy(session) ? { disabled: "" } : {}) }),
+				iconButton("close", escEnds ? "End review  Esc" : "End review", end, { "aria-label": "End review", "data-one-click": "true", ...(busy(session) ? { disabled: "" } : {}) }),
 			),
 			questionCard(session),
 		),
