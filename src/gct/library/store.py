@@ -1326,15 +1326,12 @@ class Library:
     def pages_without_pictures(self, document_id: str) -> list[int]:
         with self._reading("The pages could not be listed"):
             rows = self._connection.execute(
-                "SELECT pages.page_or_slide FROM pages "
-                "LEFT JOIN page_pictures ON page_pictures.document_id = pages.document_id "
-                "AND page_pictures.page_or_slide = pages.page_or_slide "
-                "LEFT JOIN earlier_pictures ON earlier_pictures.document_id = pages.document_id "
-                "AND earlier_pictures.page_or_slide = pages.page_or_slide "
-                "WHERE pages.document_id = ? AND (page_pictures.document_id IS NULL "
-                "OR earlier_pictures.document_id IS NOT NULL) "
-                "ORDER BY pages.page_or_slide",
-                (document_id,),
+                "SELECT page_or_slide FROM pages WHERE document_id = :document "
+                "EXCEPT SELECT page_or_slide FROM page_pictures WHERE document_id = :document "
+                "AND page_or_slide NOT IN "
+                "(SELECT page_or_slide FROM earlier_pictures WHERE document_id = :document) "
+                "ORDER BY page_or_slide",
+                {"document": document_id},
             ).fetchall()
             skipped = self._skipped(document_id)
         return [row[0] for row in rows if row[0] not in skipped]

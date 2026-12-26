@@ -14,7 +14,8 @@ pictures of pages and slides for the window.
 - The helper's import operation calls the importer with the class and the file.
 - The importer checks the file, parses it, splits it into passages, and saves them through the
   library's store. It then prepares the passages for meaning search.
-- The window receives progress events while a file is read.
+- The window receives progress events while a file is read, and then how much of it is ready: the
+  first half is its pictures, the second half its passages prepared for meaning search.
 - A file that cannot be read is refused with a plain reason, and nothing from it is saved.
 
 ## Key decisions and why

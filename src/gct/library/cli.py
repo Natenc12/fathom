@@ -559,6 +559,7 @@ def _import_one(
     stop: Callable[[], None] | None = None,
     incomplete: Callable[[str], str] | None = None,
     partly_read: Callable[[str], None] | None = None,
+    ready: Callable[[float], None] | None = None,
 ) -> tuple[bool, str, str | None]:
     if file.is_dir():
         return (
@@ -569,7 +570,7 @@ def _import_one(
         )
     if not file.exists():
         return False, missing(file), None
-    outcome = import_file(library, target.id, file, read=read, stop=stop)
+    outcome = import_file(library, target.id, file, read=read, stop=stop, ready=ready)
     if (
         incomplete is not None
         and isinstance(outcome, Refused)

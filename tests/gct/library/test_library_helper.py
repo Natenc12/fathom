@@ -352,7 +352,9 @@ def test_an_import_reports_every_page_and_slide_before_each_files_result(
             },
         ]
 
-    assert [{k: v for k, v in each.items() if k != "id"} for each in progress] == [
+    counted = [each for each in progress if each["step"] != "ready"]
+    assert [each["file"] for each in progress if each.get("percent") == 50] == [str(pdf), str(pptx)]
+    assert [{k: v for k, v in each.items() if k != "id"} for each in counted] == [
         *steps(pdf, "page", len(PDF_PAGES), "Imported hydrology-notes.pdf (4 pages).", "4 pages"),
         *steps(
             pptx,

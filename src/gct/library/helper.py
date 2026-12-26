@@ -733,6 +733,14 @@ class Helper:
             check()
             report("read", unit=unit, number=number, of=total)
 
+        shown = -1
+
+        def ready(share: float) -> None:
+            nonlocal shown
+            if (percent := int(share * 100)) > shown:
+                shown = percent
+                report("ready", percent=percent)
+
         report("started")
         length = None
         partly: dict[str, str] = {}
@@ -744,6 +752,7 @@ class Helper:
                 read=read,
                 missing=_no_chosen_file,
                 stop=check,
+                ready=ready,
                 incomplete=_cannot_open,
                 partly_read=lambda document_id: partly.update(partly_read=document_id),
             )
