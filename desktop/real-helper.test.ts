@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
-import { Helper, LibraryCalls } from "./main-helper.ts";
+import { Helper, LibraryCalls, type Outcome } from "./main-helper.ts";
 import type { AskStage, ImportStep } from "./preload-bridge.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
@@ -15,15 +15,60 @@ const nothingToSearchWith = "This answer used keyword search only, because the s
 const fromAPicture = /^data:image\/webp;base64,./;
 
 const called = new Set<string>();
+const requested = new Set<string>();
+const succeeded = new Set<string>();
+const lookedFor = new Set<string>();
+const found = new Set<string>();
 const stops: string[] = [];
-let helper: Helper;
+let helper: Helper | undefined;
 let calls: LibraryCalls;
 
 after(async () => {
-	await helper.stop();
+	mock.timers.reset();
+	await helper?.stop();
 });
 
 const folder = scratchFolder({ after }, "real-helper-");
+
+function watched<Value>(place: string, value: Value): Value {
+	if (typeof value !== "object" || value === null) {
+		return value;
+	}
+	return new Proxy(value, {
+		get: (target, name) => {
+			const field: unknown = Reflect.get(target, name);
+			if (typeof name !== "string") {
+				return field;
+			}
+			if (Array.isArray(target)) {
+				return /^\d+$/.test(name) ? watched(place, field) : field;
+			}
+			const here = `${place}.${name}`;
+			lookedFor.add(here);
+			if (name in target) {
+				found.add(here);
+			}
+			return watched(here, field);
+		},
+	});
+}
+
+function watchedHelper(real: Helper): Pick<Helper, "request"> {
+	return {
+		request: async (fields, onProgress, onSent): Promise<Outcome> => {
+			const op = String(fields["op"]);
+			requested.add(op);
+			const outcome = await real.request(fields, (progress) => onProgress?.(watched(`${op} progress`, progress)), onSent);
+			if (!("reply" in outcome)) {
+				return outcome;
+			}
+			if (outcome.reply.ok) {
+				succeeded.add(op);
+			}
+			return { reply: { ...outcome.reply, result: watched(op, outcome.reply.result) } };
+		},
+	};
+}
 
 function recorded(library: LibraryCalls): LibraryCalls {
 	return new Proxy(library, {
@@ -62,12 +107,13 @@ before(() => {
 		},
 		(message) => stops.push(message),
 	);
-	calls = recorded(new LibraryCalls(helper, () => true));
+	mock.timers.enable({ apis: ["setTimeout"] });
+	calls = recorded(new LibraryCalls(watchedHelper(helper), () => true));
 });
 
-async function fileId(className: string): Promise<string> {
+async function fileId(className: string, filename = "notes.pdf"): Promise<string> {
 	const { classes } = as(await calls.listClasses(), "classes");
-	return present(classes.find((each) => each.name === className)?.files[0]).id;
+	return present(classes.find((each) => each.name === className)?.files.find((each) => each.filename === filename)).id;
 }
 
 async function passageOnPageOne(): Promise<string> {
@@ -104,8 +150,12 @@ test("real helper: classes are made and course files imported page by page, then
 		{ step: "finished", file, imported: true, message: "Imported notes.pdf (4 pages).", length: "4 pages" },
 	]);
 	assert.equal(steps.filter((step) => step.step === "finished").length, 2);
+	let last: ImportStep | undefined;
+	as(await calls.importFiles("Hydrology", [course("rivers.pdf")], (step) => {
+		last = step;
+	}), "done");
+	assert.deepEqual([last?.step, last?.step === "finished" && last.partlyRead], ["finished", await fileId("Hydrology", "rivers.pdf")]);
 	as(await calls.importFiles("History", [course("slides.pptx")], () => undefined), "done");
-	await calls.stopImport();
 
 	const { classes } = as(await calls.listClasses(), "classes");
 	const hydrology = present(classes.find((each) => each.name === "Hydrology"));
@@ -116,6 +166,21 @@ test("real helper: classes are made and course files imported page by page, then
 	);
 	assert.ok(!Number.isNaN(Date.parse(notes?.addedAt ?? "")));
 	assert.deepEqual(classes.find((each) => each.name === "History")?.files.map((each) => [each.length, each.unit]), [["1 slide", "slide"]]);
+});
+
+test("real helper: an import stops when asked to, and says which files were left out", async () => {
+	as(await calls.addClass("Spare"), "made");
+	const chosen = ["notes.pdf", "rivers.pdf", "slides.pptx"].map(course);
+	let stopping = Promise.resolve();
+	const imported = as(await calls.importFiles("Spare", chosen, (step) => {
+		if (step.step === "started" && step.file === chosen[0]) {
+			stopping = calls.stopImport();
+		}
+	}), "done");
+	await stopping;
+	assert.equal(imported.stopped, true);
+	assert.deepEqual([imported.files.map((each) => each.file), imported.files.at(-1)?.imported], [chosen, false]);
+	assert.deepEqual(await calls.deleteClass("Spare"), { shown: "done" });
 });
 
 test("real helper: an answer arrives with its stages, its citation, the file picked for it and, for a follow-up, how it was understood, and comes back the same from the saved chat", async () => {
@@ -139,6 +204,8 @@ test("real helper: an answer arrives with its stages, its citation, the file pic
 test("real helper: a refusal, a bracketed number that is no citation and a citation of speaker notes each reach the window as what they are", async () => {
 	const { reply: refusal } = as(await calls.ask("Hydrology", "Who won the 1998 election?", null), "answered");
 	assert.deepEqual([refusal.state, refusal.nothingMatched, refusal.citations, refusal.gaps.length], ["REFUSAL", true, [], 1]);
+	const { reply: elsewhere } = as(await calls.ask("Hydrology", "What is base flow of a river?", null, undefined, undefined, [await fileId("Hydrology", "rivers.pdf")]), "answered");
+	assert.deepEqual([elsewhere.state, elsewhere.pickedFiles], ["REFUSAL", ["rivers.pdf"]]);
 	const { reply: plain } = as(await calls.ask("Hydrology", "What slows the recharge above an aquifer?", null), "answered");
 	assert.deepEqual([plain.answer, plain.plainBrackets], ["As item [2] in the list says, clay above an aquifer slows the recharge. [1]", [0]]);
 	const { reply: spoken } = as(await calls.ask("History", "What did amberwool traders pay before every winter voyage?", null), "answered");
@@ -165,6 +232,7 @@ test("real helper: Guide me gives a cited hint with choices, takes the steps bef
 	const inChat = as(await calls.guide("Hydrology", "How is it fed?", "hint", earlier, (stage) => stages.push(stage), [await fileId("Hydrology")], 1), "hint");
 	assert.match(inChat.understoodAs ?? "", /base flow of a river/);
 	assert.ok(stages.some(({ stage }) => stage === "writing"));
+	as(await calls.guide("Hydrology", "What feeds the base flow of a river?", "next", [], undefined, [await fileId("Hydrology", "rivers.pdf")]), "refusal");
 	assert.equal(as(await calls.guide("Hydrology", "Who won the 1998 election?", "next", []), "refusal").gaps.length, 1);
 });
 
@@ -181,14 +249,28 @@ test("real helper: a citation opens its page with the cited words, the marked pi
 	assert.deepEqual(await calls.readPage("Hydrology", documentId, 1), { shown: "page", className: "Hydrology", id: documentId, file: "notes.pdf", unit: "page", pageOrSlide: 1, pageCount: 4, text: baseFlow });
 	const { thumbnails } = as(await calls.thumbnails("Hydrology", "notes.pdf", [1, 2], documentId), "thumbnails");
 	assert.deepEqual(thumbnails.map((each) => [each.page, fromAPicture.test(each.src)]), [[1, true], [2, true]]);
-	await calls.fillPictures(() => Promise.resolve());
+	assert.equal(as(await calls.thumbnails("Hydrology", "an earlier name.pdf", [1], documentId), "thumbnails").thumbnails.length, 1);
+
+	const { reply: spoken } = as(await calls.ask("History", "What did amberwool traders pay before every winter voyage?", null), "answered");
+	const notes = as(await calls.openSource("History", present(spoken.citations[0]).passageId), "source");
+	assert.deepEqual([notes.part, notes.marked], ["notes", "Amberwool traders paid the toll in silver before every winter voyage."]);
 });
 
-test("real helper: the Map names each page's passage, and a page with no words has none", async () => {
-	const { files } = as(await calls.courseMap("Hydrology"), "map");
+test("real helper: the pages still to be drawn are drawn, and it says when none are left", async () => {
+	let pauses = 0;
+	await calls.fillPictures(() => {
+		pauses += 1;
+		assert.ok(pauses < 100, "The helper never said that nothing was left to draw.");
+		return Promise.resolve();
+	});
+});
+
+test("real helper: the Map names each page's passage, a page with no words has none, and a page that names another file's topic links to it", async () => {
+	const { files, links } = as(await calls.courseMap("Hydrology"), "map");
 	const topics = files[0]?.topics ?? [];
 	assert.deepEqual([files[0]?.documentId, topics.map(({ firstPage, lastPage }) => [firstPage, lastPage])], [await fileId("Hydrology"), [[1, 4]]]);
 	assert.deepEqual(topics[0]?.pages.map(({ page, passage }) => [page, passage !== null]), [[1, true], [2, true], [3, true], [4, false]]);
+	assert.deepEqual(links, [{ from: topics[0].id, to: files[1]?.topics[0]?.id, page: 3 }]);
 });
 
 test("real helper: Review adds a question from a page, asks it, writes another inside the chosen pages, and grades an answer against the page", async () => {
@@ -197,7 +279,7 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	assert.deepEqual(await calls.addReview("Hydrology", passageId), { shown: "added", className: "Hydrology", added: true });
 	assert.deepEqual(await calls.addReview("Hydrology", passageId), { shown: "added", className: "Hydrology", added: false });
 	const due = present(as(await calls.reviewOverview(), "overview").classes.find((each) => each.name === "Hydrology"));
-	assert.deepEqual([due.due, due.week.length, due.topics.map(({ file, questions }) => [file, questions])], [1, 7, [["notes.pdf", 1]]]);
+	assert.deepEqual([due.due, due.week.length, due.topics.map(({ file, questions }) => [file, questions])], [1, 7, [["notes.pdf", 1], ["rivers.pdf", 0]]]);
 
 	const scope = { file: "notes.pdf", firstPage: 1, lastPage: 3, documentId };
 	const started = as(await calls.startReview("Hydrology", scope), "started");
@@ -209,6 +291,15 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	const graded = as(await calls.checkReview("Hydrology", card.id, "groundwater"), "result");
 	assert.deepEqual([graded.question, graded.outcome, graded.quote, graded.passageId], [card.id, "remembered", baseFlow, passageId]);
 	assert.equal(as(await calls.checkReview("Hydrology", present(more.card ?? undefined).id, null), "result").outcome, "missed");
+	const later = as(await calls.reviewOverview(), "overview").classes.find((each) => each.name === "Hydrology")?.next;
+	assert.equal(later?.count, 1, JSON.stringify(later));
+	assert.notEqual(later.label, "");
+
+	const { reply: spoken } = as(await calls.ask("History", "What did amberwool traders pay before every winter voyage?", null), "answered");
+	as(await calls.addReview("History", present(spoken.citations[0]).passageId), "added");
+	const [fromNotes] = as(await calls.startReview("History", null), "started").cards;
+	assert.equal(fromNotes?.part, "notes");
+	assert.equal(as(await calls.checkReview("History", fromNotes.id, "silver"), "result").part, "notes");
 });
 
 test("real helper: chats, files and classes are renamed, moved and deleted, and the list shows what is left", async () => {
@@ -220,7 +311,9 @@ test("real helper: chats, files and classes are renamed, moved and deleted, and 
 	assert.deepEqual(await calls.deleteConversation("Hydrology", 1), { shown: "done" });
 	assert.ok(as(await calls.listConversations("Hydrology"), "conversations").conversations.every((each) => each.number !== 1));
 	assert.deepEqual(await calls.renameFile("Hydrology", documentId, "week 1.pdf"), { shown: "renamed", name: "week 1.pdf" });
+	assert.deepEqual(await calls.deleteFile("Hydrology", await fileId("Hydrology", "rivers.pdf")), { shown: "done" });
 	assert.deepEqual(await calls.deleteFile("Hydrology", documentId), { shown: "done" });
+	mock.timers.tick(5000);
 	assert.deepEqual(await calls.renameClass("Hydrology", "Rivers"), { shown: "renamed", name: "Rivers" });
 	assert.deepEqual(await calls.deleteClass("History"), { shown: "done" });
 	const { classes } = as(await calls.listClasses(), "classes");
@@ -230,8 +323,15 @@ test("real helper: chats, files and classes are renamed, moved and deleted, and 
 	assert.deepEqual(shown, [course("library.sqlite3")]);
 });
 
-test("real helper: every call the window's side can make was made above, and the helper never stopped", () => {
+test("real helper: every call the window's side can make was made above, each one worked, and the helper never stopped", () => {
 	const all = Object.getOwnPropertyNames(LibraryCalls.prototype).filter((name) => name !== "constructor");
 	assert.deepEqual([...called].toSorted(), all.toSorted());
+	assert.ok(requested.has("pack"));
+	assert.deepEqual([...requested.difference(succeeded)], ["preview"]);
 	assert.deepEqual(stops, []);
+});
+
+test("real helper: every field the window's side looks for is one the helper sends", () => {
+	const sentOnlyInOtherCases = ["page-picture.picture.earlier", "status.second_library"];
+	assert.deepEqual([...lookedFor.difference(found)].toSorted(), sentOnlyInOtherCases);
 });
