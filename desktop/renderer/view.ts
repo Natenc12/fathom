@@ -1,14 +1,14 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { finishedWithNothingAdded, importCounts, importsOf, queuedPaths, aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { dropTarget, openBeside, plural, shutting, sidebarShown } from "./workspace.ts";
-import type { GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
+import type { GuideHow, Guided, Importing, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
 export interface Point {
 	x: number;
@@ -266,6 +266,58 @@ function makeForm(now: Workspace): Node {
 	);
 }
 
+function comingClasses(now: Workspace): Node | false {
+	const names = unfinished(now) ? now.namesSent : [];
+	return names.length > 0 && h("ul", { class: "coming", "aria-label": "Classes made once your files are in" }, ...names.map((name) => h("li", {}, h("span", { class: "coming-shape", "aria-hidden": "true" }), nameLabel(name), h("small", {}, "Waiting"))));
+}
+
+function stopWords(now: Workspace): string {
+	const [current, waiting] = [unfinished(now) ? now.importing?.className : undefined, queuedPaths(now).length];
+	const also = waiting === 0 ? "" : `${current === undefined ? "" : " and "}${counted(waiting, "waiting file")}`;
+	return `Stop adding ${current === undefined ? "" : `files to ${current}`}${also}`;
+}
+
+function addingShownHere(now: Workspace): boolean {
+	const className = unfinished(now) ? now.importing?.className : now.queue[0]?.className;
+	return now.chosen === className && now.tab === "files";
+}
+
+function importLine(now: Workspace): Node | false {
+	const waiting = queuedPaths(now).length;
+	const importing = unfinished(now) ? now.importing : undefined;
+	const className = importing?.className ?? now.queue.find((each) => queuedPaths(now, each.className).length > 0)?.className;
+	if (className === undefined || addingShownHere(now)) {
+		return false;
+	}
+	const done = importing?.steps.reduce((sum, step) => sum + (step.step === "finished" ? 1 : step.step === "read" ? step.number / step.of : 0), 0) ?? 0;
+	const words = now.stopping ? "Stopping\u2026" : importing === undefined ? `${counted(waiting, "file")} waiting` : [progressWords(importing), waiting > 0 && `${String(waiting)} waiting`].filter((part) => part !== false).join(" \u00b7 ");
+	return h(
+		"div",
+		{ class: "adding" },
+		h("span", { class: "adding-words" }, h("span", { class: "adding-name", title: `Adding files to ${className}` }, "Adding to ", h("b", {}, className)), h("small", {}, words)),
+		press("Stop", { kind: "stop" }, { class: "act", "aria-label": stopWords(now), title: stopWords(now), ...(stoppedAlready(now) ? { disabled: "" } : {}) }),
+		h("span", { class: "bar", "aria-hidden": "true" }, h("span", { class: "fill", style: `width: ${String(Math.round((100 * done) / (importing?.paths.length ?? 1)))}%` })),
+	);
+}
+
+function stoppedAlready(now: Workspace): boolean {
+	return now.stopping && now.queue.length === 0;
+}
+
+function progressWords(importing: Importing): string {
+	return `${String(Math.max(1, importing.steps.length))} of ${counted(importing.paths.length, "file")}`;
+}
+
+function addingSaid(now: Workspace): string {
+	const { importing, addedFrom } = now;
+	const underRefusal = now.chosen === importing?.className && now.tab === "ask" && addedFrom?.batch === importing?.batch;
+	if (importing === undefined || importing.result !== undefined || underRefusal) {
+		return "";
+	}
+	const waiting = queuedPaths(now).length;
+	return `Adding ${counted(importing.paths.length, "file")} to ${importing.className}.${waiting === 0 ? "" : ` ${counted(waiting, "more file")} waiting.`}`;
+}
+
 function joined(): Node {
 	return h("div", { class: "joined", "aria-hidden": "true" });
 }
@@ -280,9 +332,11 @@ function sidebar(now: Workspace): Node {
 		h("div", { class: "home-place" }, chosen === undefined && joined(), press("Home", { kind: "home" }, { class: "nav-row", ...(chosen === undefined ? { "aria-current": "page" } : {}) }, icon("home"), h("span", { class: "label" }, "Home"))),
 		h("div", { class: "section-head" }, h("span", {}, "Classes"), iconButton("plus", "New class", { kind: "making", open: true })),
 		now.making && makeForm(now),
+		keyedIf("coming", comingClasses(now)),
 		classes === undefined && status("working", "Opening your library…"),
 		h("div", { class: "tree-place" }, chosen !== undefined && joined(), h("nav", { class: "tree", "aria-label": "Classes" }, h("ul", {}, ...names.map((name) => classTree(now, name))))),
-		claudeFoot(now),
+		keyedIf("adding", sidebarShown(now) && importLine(now)),
+		keyedIf("claude-foot", claudeFoot(now)),
 	);
 }
 
@@ -681,22 +735,31 @@ function sourcesFold(now: Workspace, index: number, citations: readonly Citation
 	);
 }
 
-function importHere(now: Workspace, className: string): Child {
-	const importing = now.importing?.className === className ? now.importing : undefined;
+function importHere(now: Workspace, className: string, batch: number): Child[] {
+	if (now.choosing?.batch === batch) {
+		return [status("working", "Choose PDF or PowerPoint files to add\u2026")];
+	}
+	if (now.queue.some((each) => each.batch === batch)) {
+		return [status("working", "Waiting for other files to be added first\u2026")];
+	}
+	const importing = importsOf(now, className).find((each) => each.batch === batch);
 	if (importing === undefined) {
-		return false;
+		return [];
 	}
 	if (importing.result !== undefined) {
-		const summary = importSummary(importing);
-		return summary === false ? troubleNote(importing) : summary;
+		return [importSummary([importing]) || troubleNote([importing]), partlyRead(now, className, [importing])];
 	}
-	const chosen = now.addedFrom?.files;
-	if (chosen === undefined) {
-		return status("working", "Choose PDF or PowerPoint files to add\u2026");
-	}
+	const total = String(importing.paths.length);
 	const finished = importing.steps.filter((step) => step.step === "finished").length;
-	const count = h("span", { class: "read-count", "data-widest": String(chosen) }, h("span", {}, String(finished)));
-	return h("div", { class: "import-here" }, h("p", { class: "working", role: "status" }, h("span", {}, "Adding files: ", count, ` of ${String(chosen)} read\u2026`)), press("Stop", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, "Stop adding"));
+	const count = h("span", { class: "read-count", "data-widest": total }, h("span", {}, String(finished)));
+	return [
+		h("div", { class: "import-here" }, h("p", { class: "working", role: "status" }, h("span", {}, "Adding files: ", count, ` of ${total} read\u2026`)), stopAdding(now, "Stop adding")),
+		partlyRead(now, className, [importing]),
+	];
+}
+
+function stopAdding(now: Workspace, ...children: Child[]): Node {
+	return press("Stop adding", { kind: "stop" }, { class: "quiet-button", "aria-label": stopWords(now), title: stopWords(now), ...(stoppedAlready(now) ? { disabled: "" } : {}) }, ...children);
 }
 
 function refusalText({ reply, mode }: Said): string {
@@ -731,8 +794,8 @@ function replyView(now: Workspace, className: string, said: Said, index: number,
 	const found: Child[] = reply.state === "REFUSAL"
 		? [
 				h("p", { class: "text" }, refusalText(said)),
-				press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
-				...(now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === index && now.addedFrom.question === reply.question ? [importHere(now, className), partlyRead(now, className)] : []),
+				press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(now.choosing === undefined ? {} : { disabled: "" }) }, icon("plus", 14), "Add files that cover it"),
+				...(now.addedFrom?.reply === index && now.addedFrom.question === reply.question ? importHere(now, className, now.addedFrom.batch) : []),
 			]
 		: reply.state === "INTEGRITY_FLAGGED"
 			? [
@@ -777,8 +840,11 @@ const modes: { mode: Mode; name: string; line: string; tile: IconName }[] = [
 ];
 
 function addingFirst(now: Workspace, className: string): boolean {
-	const importing = now.importing?.className === className ? now.importing : undefined;
-	return noFiles(now, className) && importing?.files !== undefined && (importing.result === undefined || importing.listing === true);
+	return noFiles(now, className) && (addingNow(now, className) || queuedPaths(now, className).length > 0);
+}
+
+function addingNow(now: Workspace, className: string): boolean {
+	return importsOf(now, className).some((each) => each.result === undefined || each.listing === true);
 }
 
 function composer(now: Workspace, className: string): Node {
@@ -851,7 +917,7 @@ function composer(now: Workspace, className: string): Node {
 			h(
 				"div",
 				{ class: "menu", role: "menu", "aria-label": "Files", "data-enter": "menu" },
-				press("Add files", { kind: "add" }, { class: "menu-item", role: "menuitem", ...(unfinished(now) ? { disabled: "" } : {}) }, tileOf("uploadTray"), h("span", { class: "label" }, h("b", { class: "name" }, "Add files"), h("small", {}, `PDF or PowerPoint, saved to ${className}`))),
+				press("Add files", { kind: "add" }, { class: "menu-item", role: "menuitem", ...(now.choosing === undefined ? {} : { disabled: "" }) }, tileOf("uploadTray"), h("span", { class: "label" }, h("b", { class: "name" }, "Add files"), h("small", {}, `PDF or PowerPoint, saved to ${className}`))),
 				press("Ask about specific files", { kind: "adding", open: "files" }, { class: "menu-item", role: "menuitem", ...(files.length > 0 && !locked ? {} : { disabled: "" }) }, tileOf("files"), pickFrom),
 			),
 		adding === "files" &&
@@ -1028,25 +1094,28 @@ function holding(files: ShownFile[]): string {
 	return [counted(files.length, "file"), ...parts.map(([unit, count]) => counted(count, unit))].join(" \u00b7 ");
 }
 
-function holdingWhileAdding(now: Workspace, importing: Workspace["importing"]): (files: ShownFile[]) => string {
-	if (importing?.files === undefined || importing.steps.length === 0 || importing.result !== undefined) {
-		return holding;
-	}
-	const adding = now.stopping ? "Stopping\u2026" : `Adding ${String(importing.steps.length)} of ${counted(importing.files, "file")}`;
-	return (files) => (files.length === 0 ? adding : `${holding(files)} \u00b7 ${adding}`);
+function holdingWhileAdding(now: Workspace, className: string, files: ShownFile[]): string {
+	const importing = importsOf(now, className).find((each) => each.result === undefined);
+	const waiting = queuedPaths(now, className).length;
+	const adding = importing === undefined ? undefined : now.stopping ? "Stopping\u2026" : `Adding ${progressWords(importing)}`;
+	const queued = waiting === 0 ? undefined : importing === undefined ? `${counted(waiting, "file")} waiting to be added` : `${String(waiting)} more waiting`;
+	const parts = [adding, queued].filter((part) => part !== undefined);
+	return [...(files.length === 0 && parts.length > 0 ? [] : [holding(files)]), ...parts].join(" \u00b7 ");
 }
 
 function beginning(now: Workspace, className: string): Node {
 	const bare = noFiles(now, className);
 	const adding = addingFirst(now, className);
+	const queued = !addingNow(now, className);
+	const lead = queued ? "They are added after the files Fathom is adding now. Then you can ask about them here." : "Once this finishes, you can ask about what was added. The Files tab shows how far it is.";
 	return h(
 		"div",
 		{ class: "empty" },
 		swatch(now, className, 28),
-		h("h2", bare ? { tabindex: "-1" } : {}, adding ? (now.stopping ? "Stopping…" : "Adding files…") : bare ? `${className} has no files yet` : `Ask about ${className}`),
+		h("h2", bare ? { tabindex: "-1" } : {}, adding ? (queued ? "Your files are waiting" : now.stopping ? "Stopping…" : "Adding files…") : bare ? `${className} has no files yet` : `Ask about ${className}`),
 		!bare && press(holding(filesOf(now, className)), { kind: "tab", tab: "files" }, { class: "holds" }),
-		bare && h("p", { class: "empty-lead" }, adding ? "Once this finishes, you can ask about what was added. The Files tab shows how far it is." : "Add the PDF and PowerPoint files for this class. Fathom answers only from them."),
-		keyedIf("add-files", bare && !adding && press("Add files", { kind: "add" }, { class: "add-files", ...(unfinished(now) ? { disabled: "" } : {}) })),
+		bare && h("p", { class: "empty-lead" }, adding ? lead : "Add the PDF and PowerPoint files for this class. Fathom answers only from them."),
+		keyedIf("add-files", bare && !adding && press("Add files", { kind: "add" }, { class: "add-files", ...(now.choosing === undefined ? {} : { disabled: "" }) })),
 	);
 }
 
@@ -1108,15 +1177,11 @@ function fileRow(kind: string, file: string, state: string): Node {
 	return h("li", { class: `file ${kind}` }, h("span", { class: `cover ${type === "PPT" ? "slides" : "pages"}`, "aria-hidden": "true" }, type), h("span", { class: "file-text" }, h("span", { class: "name" }, name), h("span", { class: "muted" }, state)));
 }
 
-function partlyRead(now: Workspace, className: string): Child {
-	const steps = now.importing?.steps ?? [];
+function partlyRead(now: Workspace, className: string, imports: Importing[]): Child {
+	const steps = imports.flatMap((each) => each.steps);
 	const files = filesOf(now, className);
 	const rows = steps.flatMap((step) => (step.step === "finished" ? files.filter((file) => file.id === step.partlyRead).map((file) => fileRow("partly", file.filename, step.message)) : []));
 	return keyedIf("partly-read", rows.length > 0 && h("ul", { class: "file-list", "aria-label": "Files with pages the tutor cannot search" }, ...rows));
-}
-
-function finishedWithNothingAdded(step: ImportStep): boolean {
-	return step.step === "finished" && step.imported && step.length === null;
 }
 
 function typeOf(filename: string): string {
@@ -1173,53 +1238,47 @@ function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 }
 
 function progressCard(now: Workspace, step: ImportStep): Node {
-	const name = step.file.split("/").pop() ?? step.file;
 	const done = step.step === "finished";
 	const allRead = step.step === "read" && step.number === step.of;
 	const fraction = step.step === "read" ? step.number / step.of : done ? 1 : 0;
 	const state = allRead ? "Getting it ready to search\u2026" : step.step === "read" ? `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}` : done ? "Added" : "Starting\u2026";
+	const bar = !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }));
+	return comingCard(`loading${done ? " added" : ""}`, step.file, now.stopping && !done ? "Stopping\u2026" : state, bar);
+}
+
+function comingCard(kind: string, path: string, state: string, bar: Child = false): Node {
+	const name = path.split("/").pop() ?? path;
+	const pages = name.toLowerCase().endsWith(".pptx") ? "slides" : "pages";
 	return h(
 		"li",
-		{ class: `file-card loading${done ? " added" : ""}`, "aria-label": `${name}: ${state}` },
-		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }))),
+		{ class: `file-card ${kind}`, "aria-label": `${name}: ${state}` },
+		h("div", { class: "file-open" }, h("span", { class: `cover-band ${pages}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${pages}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name", title: name }, name), h("small", {}, state)), bar),
 	);
 }
 
-function troubleNote(importing: Workspace["importing"]): Child {
-	const result = importing?.result;
-	return result !== undefined && result.shown !== "done" && status("trouble", result.message);
+function troubleNote(imports: Importing[]): Child {
+	const message = imports.flatMap(({ result }) => (result === undefined || result.shown === "done" ? [] : [result.message])).at(-1);
+	return message !== undefined && status("trouble", message);
 }
 
-function subtitleStatus(importing: Workspace["importing"], choosing: boolean): Child {
-	const summary = importSummary(importing);
-	if (summary !== false) {
-		return h("span", {}, " \u00b7 ", summary);
-	}
-	return choosing && h("span", {}, " \u00b7 ", h("span", { class: "working", role: "status" }, "Choose PDF or PowerPoint files to add\u2026"));
-}
-
-function importSummary(importing: Workspace["importing"]): Child {
-	const result = importing?.result;
-	if (result?.shown !== "done") {
-		return false;
-	}
-	const unchanged = (importing?.steps ?? []).filter(finishedWithNothingAdded).map((step) => step.file);
-	const added = result.files.filter((file) => file.imported && !unchanged.includes(file.file)).length;
-	const total = result.files.length;
-	const counts = `${String(added)} of ${String(total)} ${total === 1 ? "file" : "files"} added.`;
-	return h("span", { class: "note", role: "status" }, result.stopped ? `Stopped. ${counts}` : counts);
+function importSummary(imports: Importing[]): Node | false {
+	const counts = importCounts(imports);
+	return counts !== undefined && h("span", { class: "note", role: "status" }, `${counts.stopped ? "Stopped. " : ""}${String(counts.added)} of ${counted(counts.total, "file")} added.`);
 }
 
 function filesScreen(now: Workspace, className: string): Node {
 	const files: ShownFile[] = filesOf(now, className);
-	const importing = now.importing?.className === className ? now.importing : undefined;
-	const result = importing?.result;
-	const progress = result === undefined ? (importing?.steps.filter((step) => step.step !== "finished" || (step.imported && step.length !== null)) ?? []) : [];
-	const problems = importing?.steps.filter((step) => step.step === "finished" && (!step.imported || finishedWithNothingAdded(step))) ?? [];
-	const adding = unfinished(now);
-	const readingHere = result === undefined && (importing?.steps.length ?? 0) > 0;
-	const holding = holdingWhileAdding(now, importing);
-	const addTile = press("Add files", { kind: "add" }, { class: "file-card add-tile", ...(adding ? { disabled: "" } : {}) }, icon("plus", 18), h("span", {}, "Add files"), h("small", {}, "PDF or PowerPoint, or drop them anywhere"));
+	const imports = importsOf(now, className);
+	const importing = imports.find((each) => each.result === undefined);
+	const steps = imports.flatMap((each) => each.steps);
+	const progress = importing?.steps.filter((step) => step.step !== "finished" || (step.imported && step.length !== null)) ?? [];
+	const notBegun = importing === undefined || now.stopping ? [] : importing.paths.filter((path) => !importing.steps.some((step) => step.file === path));
+	const waiting = [...notBegun, ...queuedPaths(now, className)];
+	const problems = steps.filter((step) => step.step === "finished" && (!step.imported || finishedWithNothingAdded(step)));
+	const picking = now.choosing?.className === className && h("span", { class: "working", role: "status" }, "Choose PDF or PowerPoint files to add\u2026");
+	const said = picking || (importing === undefined && queuedPaths(now, className).length === 0 && importSummary(imports));
+	const off = now.choosing === undefined ? {} : { disabled: "" };
+	const addTile = press("Add files", { kind: "add" }, { class: "file-card add-tile", ...off }, icon("plus", 18), h("span", {}, "Add files"), h("small", {}, "PDF or PowerPoint, or drop them anywhere"));
 	return h(
 		"section",
 		{ class: "files-screen", id: "files", "aria-label": "Files" },
@@ -1232,16 +1291,16 @@ function filesScreen(now: Workspace, className: string): Node {
 				h(
 					"div",
 					{ class: "files-head" },
-					h("div", { class: "files-title" }, h("h2", {}, "Files"), h("p", { class: "muted" }, holding(files), subtitleStatus(importing, importing?.steps.length === 0 && result === undefined))),
-					readingHere
-						? keyed("stop-adding", press("Stop adding", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14), h("span", {}, "Stop adding")))
-						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files"))),
+					h("div", { class: "files-title" }, h("h2", {}, "Files"), h("p", { class: "muted" }, holdingWhileAdding(now, className, files), said && h("span", {}, " \u00b7 ", said))),
+					importing !== undefined
+						? keyed("stop-adding", stopAdding(now, icon("stop", 14), h("span", {}, "Stop adding")))
+						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...off }, icon("plus", 14), h("span", {}, "Add files"))),
 				),
-				partlyRead(now, className),
-				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), keyed("shelf-add", h("li", { class: "shelf-add" }, addTile))),
-				troubleNote(importing),
+				partlyRead(now, className, imports),
+				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), ...waiting.map((path) => comingCard("queued", path, "Waiting")), keyed("shelf-add", h("li", { class: "shelf-add" }, addTile))),
+				troubleNote(imports),
 				problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems.map((step) => (step.step === "finished" ? fileRow(step.imported ? "unchanged" : "failed", step.file, step.message) : false))),
-				files.length === 0 && progress.length === 0 && importing === undefined && h("p", { class: "muted shelf-note" }, "PDF and PowerPoint files. Fathom reads them page by page. You can also drop them anywhere on this window."),
+				files.length === 0 && progress.length === 0 && waiting.length === 0 && imports.length === 0 && picking === false && h("p", { class: "muted shelf-note" }, "PDF and PowerPoint files. Fathom reads them page by page. You can also drop them anywhere on this window."),
 			),
 		),
 	);
@@ -2126,9 +2185,11 @@ export function view(now: Workspace): Node {
 			"div",
 			{ class: "main" },
 			header(now),
+			keyedIf("adding", !sidebarShown(now) && importLine(now)),
 			now.trouble !== undefined && keyed("banner", h("div", { class: "banner" }, icon("warning", 16), h("p", { role: "alert" }, now.trouble))),
 			keyedIf("claude-banner", claudeBanner(now)),
 			keyed("content", h("div", { class: "content" }, keyed(`screen-${chosen === undefined ? "home" : tab}`, main))),
+			keyed("adding-said", h("p", { class: "sr-only", "aria-live": "polite" }, addingSaid(now))),
 		),
 		dragEdge(now, "sidebar", "Sidebar width", "side"),
 		keyedIf("search", searchPalette(now)),

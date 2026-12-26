@@ -344,6 +344,18 @@ export interface Copied {
 	reply: number;
 }
 
+export interface Batch {
+	className: string;
+	batch: number;
+	paths: string[];
+}
+
+export interface Importing extends Batch {
+	steps: ImportStep[];
+	result: ImportView | undefined;
+	listing?: boolean;
+}
+
 export interface Workspace {
 	classes: ClassesView | undefined;
 	classTicket: number;
@@ -379,8 +391,11 @@ export interface Workspace {
 	unseen: "failure" | "practice" | undefined;
 	note: { className: string; text: string } | undefined;
 	batch: number;
-	importing: { className: string; batch: number; files?: number; steps: ImportStep[]; result: ImportView | undefined; listing?: boolean } | undefined;
-	addedFrom: { batch: number; reply: number; question: string; files: number | undefined } | undefined;
+	choosing: { className: string; batch: number } | undefined;
+	importing: Importing | undefined;
+	queue: readonly Batch[];
+	imported: readonly Importing[];
+	addedFrom: { batch: number; reply: number; question: string } | undefined;
 	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
@@ -444,7 +459,10 @@ export const opening: Workspace = {
 	unseen: undefined,
 	note: undefined,
 	batch: 0,
+	choosing: undefined,
 	importing: undefined,
+	queue: [],
+	imported: [],
 	reading: undefined,
 	returnTo: undefined,
 	refusedName: undefined,
@@ -543,12 +561,13 @@ function homeShown(step: Step): Step {
 }
 
 function listedAfterImport(now: Workspace, view: ClassesView): Workspace {
-	const { importing } = now;
-	if (importing?.listing !== true) {
+	const awaited = importsOf(now).filter((each) => each.listing === true);
+	if (awaited.length === 0) {
 		return now;
 	}
-	const tab = view.shown !== "classes" && asksForFiles(now, importing.className) ? "files" : now.tab;
-	return { ...now, tab, importing: { ...importing, listing: false } };
+	const tab = view.shown !== "classes" && awaited.some((each) => asksForFiles(now, each.className)) ? "files" : now.tab;
+	const listed = (each: Importing): Importing => (each.listing === true ? { ...each, listing: false } : each);
+	return { ...now, tab, importing: now.importing && listed(now.importing), imported: now.imported.map(listed) };
 }
 
 function progressChanged(step: Step): Step {
@@ -830,8 +849,64 @@ function withProgress(steps: ImportStep[], progress: ImportStep): ImportStep[] {
 	return known ? steps.map((step) => (step.file === progress.file ? progress : step)) : [...steps, progress];
 }
 
+export function finishedWithNothingAdded(step: ImportStep): boolean {
+	return step.step === "finished" && step.imported && step.length === null;
+}
+
 export function unfinished(now: Workspace): boolean {
 	return now.importing !== undefined && now.importing.result === undefined;
+}
+
+export function importsOf(now: Workspace, className?: string): Importing[] {
+	const all = now.importing === undefined ? now.imported : [...now.imported, now.importing];
+	return all.filter((each) => className === undefined || each.className === className);
+}
+
+export function queuedPaths(now: Workspace, className?: string): string[] {
+	return now.queue.filter((each) => (className === undefined || each.className === className) && !isGone(now, { kind: "class", name: each.className })).flatMap((each) => each.paths);
+}
+
+export function importCounts(imports: readonly Importing[]): { added: number; total: number; stopped: boolean } | undefined {
+	const done = imports.flatMap(({ steps, result }) => (result?.shown === "done" ? [{ steps, result }] : []));
+	if (done.length === 0) {
+		return undefined;
+	}
+	const added = done.flatMap(({ steps, result }) => result.files.filter(({ file, imported }) => imported && !steps.some((step) => step.file === file && finishedWithNothingAdded(step))));
+	return { added: added.length, total: done.flatMap(({ result }) => result.files).length, stopped: done.some(({ result }) => result.stopped) };
+}
+
+function notBegun(batch: Batch, trouble?: ImportView): Importing {
+	const files = batch.paths.map((file) => ({ file, imported: false, message: "" }));
+	return { ...batch, steps: [], result: trouble ?? { shown: "done", className: batch.className, files, stopped: true } };
+}
+
+function heldBack(now: Workspace, className: string): boolean {
+	return changing(now, className) || now.pending.some(({ target, committing }) => owner(target) === className && (target.kind === "class" || (target.kind === "file" && !committing)));
+}
+
+function nextImport(step: Step): Step {
+	const now = step.workspace;
+	const next = unfinished(now) ? undefined : now.queue.find((each) => !heldBack(now, each.className));
+	if (next === undefined) {
+		return step;
+	}
+	const importing = { ...next, steps: [], result: undefined };
+	const workspace = { ...now, queue: now.queue.filter((each) => each !== next), importing, imported: importsOf(now), stopping: false };
+	return { workspace, requests: [...(step.requests ?? []), { call: "importFiles", ...next }] };
+}
+
+function stopSays(now: Workspace): Step {
+	const all = importsOf(now);
+	const last = all.at(-1);
+	const counts = importCounts(all);
+	const saidHere = now.chosen === last?.className && (now.tab === "files" || (now.tab === "ask" && now.addedFrom !== undefined && now.addedFrom.batch === last?.batch));
+	const others = all.some((each) => each.className !== last?.className && each.result?.shown === "done" && each.result.stopped);
+	if (counts?.stopped !== true || (saidHere && !others)) {
+		return { workspace: now };
+	}
+	const { added, total } = counts;
+	const stay = added === 1 ? "The file already added stays" : `The ${String(added)} files already added stay`;
+	return toasted(now, added === 0 ? "Stopped. No files were added." : `Stopped. ${stay}, and ${String(total - added)} ${total - added === 1 ? "was" : "were"} not added.`);
 }
 
 function peeksFor(now: Workspace, className: string, replies: ({ citations: Citation[] } | undefined)[]): Request[] {
@@ -1339,7 +1414,7 @@ function targetLabel(now: Workspace, target: Target): string {
 
 function busyWith(now: Workspace, className: string): boolean {
 	const checking = Object.entries(now.worked).some(([key, each]) => key.startsWith(`${className}\u0000`) && each.attempt !== undefined && each.attempt.view === undefined);
-	return askingIn(now, className) || checking || changing(now, className) || (unfinished(now) && now.importing?.className === className);
+	return askingIn(now, className) || checking || changing(now, className) || (unfinished(now) && now.importing?.className === className) || now.choosing?.className === className;
 }
 
 function workedKept(worked: Workspace["worked"], drop: (key: string) => boolean): Workspace["worked"] {
@@ -1430,6 +1505,8 @@ function forgotten(now: Workspace, className: string): Workspace {
 			session: review.session?.className === className ? undefined : review.session,
 		},
 		importing: now.importing?.className === className ? undefined : now.importing,
+		queue: now.queue.filter((each) => each.className !== className),
+		imported: now.imported.filter((each) => each.className !== className),
 		failedAsk: now.failedAsk?.className === className ? undefined : now.failedAsk,
 		waiting: now.waiting?.className === className ? undefined : now.waiting,
 		unseen: now.waiting?.className === className ? undefined : now.unseen,
@@ -1513,6 +1590,8 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 			session: now.review.session?.className === from ? { ...now.review.session, className: to } : now.review.session,
 		},
 		importing: place(now.importing),
+		queue: now.queue.map((each) => (each.className === from ? { ...each, className: to } : each)),
+		imported: now.imported.map((each) => (each.className === from ? { ...each, className: to } : each)),
 		asking: place(now.asking),
 		failedAsk: place(now.failedAsk),
 		waiting: place(now.waiting),
@@ -1636,6 +1715,14 @@ function waitForClass(now: Workspace): Step {
 	return toasted({ ...now, menu: undefined }, "Wait for this class to finish what it is doing, then try again.");
 }
 
+function stopped(now: Workspace): Step {
+	const left = { ...now, stopping: true, queue: [], imported: [...now.imported, ...now.queue.map((each) => notBegun(each))] };
+	if (unfinished(now)) {
+		return now.stopping && now.queue.length === 0 ? { workspace: now } : { workspace: left, requests: now.stopping ? [] : [{ call: "stopImport" }] };
+	}
+	return now.queue.length === 0 ? { workspace: now } : stopSays({ ...left, stopping: false });
+}
+
 function removing(now: Workspace, target: Target): Step {
 	const className = owner(target);
 	if (busyWith(now, className)) {
@@ -1645,13 +1732,14 @@ function removing(now: Workspace, target: Target): Step {
 	const id = flushed.workspace.ticket + 1;
 	const base = flushed.workspace;
 	const label = targetLabel(base, target);
+	const waiting = target.kind === "class" ? queuedPaths(base, target.name).length : 0;
 	let next: Workspace = {
 		...base,
 		ticket: id,
 		menu: undefined,
 		renaming: undefined,
 		pending: [...base.pending, { id, target, committing: false }],
-		toast: { id, text: `Deleted ${label}`, undo: { kind: "restore" } },
+		toast: { id, text: `Deleted ${label}${waiting === 0 ? "" : `. ${waiting === 1 ? "The file" : `The ${String(waiting)} files`} waiting to be added to it ${waiting === 1 ? "is" : "are"} dropped too.`}`, undo: { kind: "restore" } },
 	};
 	if (target.kind === "file" && aimedFiles(base, className).some((file) => file.id === target.id) && aimedFiles(next, className).length === 0) {
 		next = { ...next, toast: { id, text: `${label} was removed, so questions search all files again`, undo: { kind: "restore" } } };
@@ -1745,30 +1833,34 @@ function dropped(now: Workspace, paths: string[]): Step {
 	if (supported.length === 0) {
 		return dropSays(base, "Only PDF and PowerPoint files can be added.");
 	}
-	if (unfinished(now)) {
-		return dropSays(base, "Files are still being added. Stop them or wait before dropping more.");
-	}
-	if (changing(now, target)) {
-		return waitForClass(base);
-	}
-	const flushed = commitFileDeletes(base, target);
-	const batch = now.batch + 1;
-	const importing = { className: target, batch, files: supported.length, steps: [], result: undefined };
-	const started: Workspace = {
-		...flushed.workspace,
-		batch,
-		importing,
+	const step = queued(base, { className: target, batch: now.batch + 1, paths: supported }, skipped === 0 ? [] : [`Skipped ${String(skipped)} ${skipped === 1 ? "file" : "files"} that ${skipped === 1 ? "is" : "are"} not PDF or PowerPoint.`]);
+	const workspace: Workspace = {
+		...step.workspace,
+		batch: now.batch + 1,
 		chosen: target,
 		tab: asksForFiles(now, target) ? "ask" : "files",
-		stopping: false,
 		reading: undefined,
 		returnTo: undefined,
 		palette: undefined,
 		menu: undefined,
 		expanded: { ...base.expanded, [target]: true },
 	};
-	const step: Step = { workspace: started, requests: [...(flushed.requests ?? []), { call: "importFiles", className: target, paths: supported, batch }] };
-	return skipped === 0 ? step : joined(step, dropSays(step.workspace, `Skipped ${String(skipped)} ${skipped === 1 ? "file" : "files"} that ${skipped === 1 ? "is" : "are"} not PDF or PowerPoint.`));
+	return { ...step, workspace };
+}
+
+function queued(now: Workspace, batch: Batch, says: string[] = []): Step {
+	const running = unfinished(now) && !now.stopping && now.importing?.className === batch.className ? now.importing : undefined;
+	const read = running?.steps.flatMap((step) => (step.step === "finished" ? [step.file] : [])) ?? [];
+	const coming = [...queuedPaths(now, batch.className), ...(running?.paths ?? []).filter((file) => !read.includes(file))];
+	const paths = batch.paths.filter((file) => !coming.includes(file));
+	const again = batch.paths.filter((file) => coming.includes(file));
+	const [only] = again;
+	const twice = only === undefined ? [] : [again.length === 1 ? `\u201c${only.split("/").pop() ?? only}\u201d is already being added.` : `${String(again.length)} of these files are already being added.`];
+	const words = [...twice, ...says].join(" ");
+	const flushed: Step = paths.length === 0 ? { workspace: now } : commitFileDeletes(now, batch.className);
+	const started = unfinished(now) || now.queue.length > 0 || paths.length === 0 ? {} : { importing: undefined, imported: [] };
+	const step: Step = { workspace: { ...flushed.workspace, ...started, queue: paths.length === 0 ? now.queue : [...now.queue, { ...batch, paths }] }, requests: flushed.requests ?? [] };
+	return words === "" ? step : joined(step, dropSays(step.workspace, words));
 }
 
 const commandMessages: Record<Command, Message | undefined> = {
@@ -2167,36 +2259,30 @@ function stepFor(now: Workspace, message: Message): Step {
 			return name === "" ? { workspace: cleared } : { workspace: cleared, requests: [...(flushed.requests ?? []), { call: "addClass", name }] };
 		}
 		case "add": {
-			if (chosen === undefined || unfinished(now)) {
+			if (chosen === undefined || now.choosing !== undefined) {
 				return { workspace: now };
 			}
-			if (changing(now, chosen)) {
-				return waitForClass(now);
-			}
 			const batch = now.batch + 1;
-			const importing = { className: chosen, batch, steps: [], result: undefined };
-			return { workspace: { ...now, batch, importing, stopping: false, palette: undefined, adding: undefined }, requests: [{ call: "chooseFiles" }] };
+			return { workspace: { ...now, batch, choosing: { className: chosen, batch }, palette: undefined, adding: undefined }, requests: [{ call: "chooseFiles" }] };
 		}
 		case "addHere": {
 			const added = update(now, { kind: "add" });
-			const started = added.workspace.importing !== now.importing;
-			return { ...added, workspace: { ...added.workspace, tab: now.tab, addedFrom: started ? { batch: added.workspace.batch, reply: message.reply, question: message.question, files: undefined } : now.addedFrom } };
+			const { choosing } = added.workspace;
+			return { ...added, workspace: { ...added.workspace, tab: now.tab, addedFrom: choosing === undefined || choosing === now.choosing ? now.addedFrom : { batch: choosing.batch, reply: message.reply, question: message.question } } };
 		}
 		case "chose": {
-			const { importing } = now;
-			if (importing === undefined) {
+			const { choosing } = now;
+			if (choosing === undefined) {
 				return { workspace: now };
 			}
-			if (importing.files === undefined) {
-				return apply({ ...now, importing: { ...importing, files: message.paths.length } }, message);
+			const chosenNow = { ...now, choosing: undefined };
+			if (message.paths.length === 0) {
+				return { workspace: chosenNow };
 			}
-			const { className, batch } = importing;
-			const fromRefusal = now.addedFrom?.batch === batch ? now.addedFrom : undefined;
-			const stays = fromRefusal !== undefined || now.chosen !== className || asksForFiles(now, className);
-			const flushed = commitFileDeletes(dropMessageGone(now), className);
-			return message.paths.length === 0
-				? { workspace: { ...now, importing: undefined } }
-				: { workspace: { ...flushed.workspace, tab: stays ? now.tab : "files", addedFrom: fromRefusal === undefined ? now.addedFrom : { ...fromRefusal, files: message.paths.length } }, requests: [...(flushed.requests ?? []), { call: "importFiles", className, paths: message.paths, batch }] };
+			const { className, batch } = choosing;
+			const stays = now.addedFrom?.batch === batch || now.chosen !== className || asksForFiles(now, className);
+			const step = queued(dropMessageGone(chosenNow), { className, batch, paths: message.paths });
+			return { ...step, workspace: { ...step.workspace, tab: stays ? now.tab : "files" } };
 		}
 		case "guideStart": {
 			const question = message.question.trim();
@@ -2560,7 +2646,17 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const again = missingAgain(now);
 			const tab = asksForFiles(now, importing.className) && !allAdded(importing.steps, message.view) ? "files" : now.tab;
-			const refreshed = classList({ ...again.workspace, tab, stopping: false, importing: { ...importing, result: message.view, listing: true } });
+			const tutorGone = message.view.shown === "stopped";
+			const ended: Workspace = {
+				...again.workspace,
+				tab,
+				stopping: false,
+				importing: { ...importing, result: message.view, listing: true },
+				queue: tutorGone ? [] : now.queue,
+				imported: tutorGone ? [...now.imported, ...now.queue.map((each) => notBegun(each, message.view))] : now.imported,
+			};
+			const told: Step = now.stopping ? stopSays(ended) : { workspace: ended };
+			const refreshed = joined(told, classList(told.workspace));
 			const listed = { ...refreshed, requests: [...(refreshed.requests ?? []), ...(again.requests ?? [])] };
 			return now.maps[importing.className] === undefined ? listed : joined(listed, mapping(listed.workspace, importing.className));
 		}
@@ -2823,7 +2919,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "drop":
 			return dropped(now, message.paths);
 		case "stop":
-			return unfinished(now) && !now.stopping ? { workspace: { ...now, stopping: true }, requests: [{ call: "stopImport" }] } : { workspace: now };
+			return stopped(now);
 	}
 }
 
@@ -2831,7 +2927,8 @@ export function update(now: Workspace, message: Message): Step {
 	const next = deletesWithoutUndo(fileDeletesFirst(apply(now, message)));
 	const applied = next.workspace.tab === now.tab || message.kind === "imported" || message.kind === "classes" ? next : { ...next, workspace: { ...next.workspace, making: false } };
 	const settled = { ...applied, workspace: replied(now, message, applied.workspace) };
-	const step = signedOutIn(message) ? { ...settled, workspace: { ...settled.workspace, claude: { state: "signed-out" } as const } } : settled;
+	const said = signedOutIn(message) ? { ...settled, workspace: { ...settled.workspace, claude: { state: "signed-out" } as const } } : settled;
+	const step = nextImport(said);
 	const left =
 		hearing(step.workspace) &&
 		(step.workspace.chosen !== now.chosen ||
