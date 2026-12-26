@@ -245,8 +245,9 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A question that failed stays until it is asked again or removed.** Its card keeps its place in
   its chat, with the reason, Ask again and Remove. Ask again sends the same words and mode in the
-  same chat, limited to the picked files the class still has. Once it has none of them, the card
-  says that Ask again searches all its files. If Claude is signed out it offers the sign-in first.
+  same chat, limited to the picked files the class still has, also under a new name. Once it
+  has none of them, the card says that Ask again searches all its files. If Claude is signed out it
+  offers the sign-in first.
   Remove takes the question away for good, also from the next start, and empties the message box if
   that still holds just its words. The words also go back in the message box when that class is open
   and the box is empty. Sending them from the box in the same chat takes the card away, so one press
@@ -271,6 +272,13 @@ it needs and draws what comes back.
   Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
   stopped.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
+- **A Stop that does not get through comes back.** When the call to stop an answer, a check in Review or
+  adding files is refused or fails, the button can be pressed again and a notice says so. Nothing is
+  said if that work has ended meanwhile, or for an earlier press than the one still on its way. The words
+  go when Stop is pressed again or the work ends. The cursor
+  goes to the message box, the answer or, on the Files screen, its heading when Stop is pressed, and
+  stays there.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/perform.ts`, `desktop/renderer/mount.ts`, `desktop/main-helper.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and lets it go
   once the answer, a refusal or an error the person has seen is in. At the next start a question still
@@ -431,11 +439,16 @@ it needs and draws what comes back.
   the list and tied to the class's place in it, so it moves as the list scrolls or folds, and a
   scroll bar that takes room does not cut it off from the page. A class's name opens the class with
   the chat last open there. The name of the class you are in goes to its new chat page, or to the
-  question on its way there. A double click on a class or a chat counts as one click, because the
-  first click changes what lies under the second. Only the arrow after the name folds: it never
-  changes the page, a class without chats has none, and in a folded class the open chat stays in the
-  list. A row with an arrow always keeps room for its buttons, so the arrow does not move when the
-  pointer comes to it. A new chat gets its row with its first question.
+  question on its way there. Under it stands the chat used last first; new chats whose first
+  question failed stand above it. A chat goes first when a question is sent in it, not when the
+  answer comes: the cursor is at the message box then, and the class's chats cannot be pressed until
+  the answer is there, so no row moves under the pointer. If the question fails or is stopped, the chat stays
+  first until Fathom is quit; after that its last saved question counts. Opening, renaming or moving
+  a chat, or being guided in it, does not change its place in the order. A double click on a class or a chat counts as one
+  click, because the first click changes what lies under the second. Only the arrow after the name
+  folds: it never changes the page, a class without chats has none, and in a folded class the open
+  chat stays in the list. A row with an arrow always keeps room for its buttons, so the arrow does
+  not move when the pointer comes to it. A new chat gets its row with its first question.
   (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`,
   `desktop/renderer/style.css`)
 - **On some buttons the second press of a double click does nothing.** A chat, a class's name, the
@@ -465,7 +478,7 @@ it needs and draws what comes back.
   `desktop/renderer/workspace.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
-  the name field, and a class that its new name has moved. A hidden list that comes back shows the
+  the name field, a class that its new name has moved, and the open chat when a question puts it first. A hidden list that comes back shows the
   row of the open chat, or of its class. A row already in sight stays where it is, so what is pressed
   in the list does not move under the pointer. Deleting or moving a chat, an answer that comes in,
   another page of the same class, and choosing in Search what is already open do not scroll the

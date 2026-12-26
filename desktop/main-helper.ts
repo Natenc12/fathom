@@ -823,6 +823,12 @@ const pauseForOthers = (): Promise<void> => pauseFor(50);
 const waitBeforePacking = 5000;
 const answeredBesideTheRest = "status";
 
+function heard(outcome: Outcome): void {
+	if ("reply" in outcome && !outcome.reply.ok) {
+		throw new Error(outcome.reply.error ?? "The helper refused to stop.");
+	}
+}
+
 export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
 	readonly #isNewUser: () => boolean;
@@ -899,7 +905,7 @@ export class LibraryCalls {
 
 	async stopImport(): Promise<void> {
 		if (this.#running !== undefined) {
-			await this.#helper.request({ op: "stop-import", target: this.#running });
+			heard(await this.#helper.request({ op: "stop-import", target: this.#running }));
 		}
 	}
 
@@ -979,7 +985,7 @@ export class LibraryCalls {
 
 	async stopAsk(): Promise<void> {
 		if (this.#asking !== undefined) {
-			await this.#helper.request({ op: "stop-ask", target: this.#asking });
+			heard(await this.#helper.request({ op: "stop-ask", target: this.#asking }));
 		}
 	}
 
@@ -1059,7 +1065,7 @@ export class LibraryCalls {
 	async stopCheck(className: string): Promise<void> {
 		const target = this.#checking.get(className);
 		if (target !== undefined) {
-			await this.#helper.request({ op: "stop-ask", target });
+			heard(await this.#helper.request({ op: "stop-ask", target }));
 		}
 	}
 
