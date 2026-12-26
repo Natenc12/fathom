@@ -1599,7 +1599,7 @@ class Library:
             self._refuse_unknown_class(class_id)
             conversation_id = self._conversation_id(class_id, number)
             self._connection.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
-        self._number_left(class_id, number)
+            self._number_left(class_id, number)
 
         self._delete(work, "The conversation was not deleted")
 
@@ -1654,7 +1654,7 @@ class Library:
                 "UPDATE conversations SET class_id = ?, number = ? WHERE id = ?",
                 (to_class_id, moved, conversation_id),
             )
-        self._number_left(class_id, number)
+            self._number_left(class_id, number)
         return moved
 
     def _next_number(self, class_id: str) -> int:

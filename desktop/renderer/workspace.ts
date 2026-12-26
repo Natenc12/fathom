@@ -2683,7 +2683,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const { from, to, conversation, number } = toast.undo;
 			if ([from, to].some((each) => changing(now, each) || askingIn(now, each))) {
-				return { workspace: { ...now, toast: { ...toast, text: "Wait for this class to finish what it is doing, then press Undo again." } } };
+				return toasted(now, "Wait for this class to finish what it is doing, then press Undo again.", toast.undo);
 			}
 			const sent = changeSent(cleared, { moved: conversation, from: to, to: from }, "This chat moves back as soon as Fathom finishes what it is doing.");
 			return joined(sent, { workspace: sent.workspace, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true, want: number }] });
