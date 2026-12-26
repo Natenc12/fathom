@@ -308,6 +308,22 @@ test("Stop names the question that is running, an ask or a guide step, and sends
 	assert.deepEqual(await guided, { shown: "cancelled" });
 });
 
+test("a stop in Review names the work of that class that is running, and sends nothing for work that is done", async () => {
+	const helper = new StandInHelper();
+	const calls = new LibraryCalls(helper);
+	const checked = calls.checkReview("Hydrology", 3, "slow part");
+	void calls.startReview("Geology", null);
+	void calls.moreReview("Hydrology", null);
+	for (const [className, work] of [["Hydrology", "check"], ["Geology", "start"], ["Hydrology", "more"], ["Geology", "check"]] as const) {
+		void calls.stopReview(className, work);
+	}
+	assert.deepEqual(helper.sent.slice(3).map((each) => each.fields), [100, 101, 102].map((target) => ({ op: "stop-ask", target })));
+	helper.sent[0]?.answer({ reply: { ok: false, result: {}, error: "Stopped.", cancelled: true } });
+	assert.deepEqual(await checked, { shown: "cancelled" });
+	await calls.stopReview("Hydrology", "check");
+	assert.equal(helper.sent.length, 6);
+});
+
 test("the helper's word for a stopped question reaches the window as cancelled, not as a problem", async () => {
 	const standInProcess = `
 		const lines = require("node:readline").createInterface({ input: process.stdin });
@@ -561,7 +577,7 @@ test("the file picker asks for one or more PDF and PowerPoint files, and a cance
 	]);
 });
 
-test("the preload gives the page only the forty-eight named calls, each on its own channel", async () => {
+test("the preload gives the page only the forty-nine named calls, each on its own channel", async () => {
 	const exposed: Record<string, Record<string, (...args: unknown[]) => unknown>> = {};
 	const invoked: unknown[][] = [];
 	const listened: Record<string, (event: unknown, value: unknown) => void> = {};
@@ -636,6 +652,7 @@ test("the preload gives the page only the forty-eight named calls, each on its o
 		"stopAsk",
 		"stopImport",
 		"stopListening",
+		"stopReview",
 		"thumbnails",
 	]);
 	assert.deepEqual([...(bridge["pathsOfDropped"]?.(["a.pdf", "made in the page", "b.pptx"]) as string[])], ["/files/a.pdf", "/files/b.pptx"]);
@@ -682,6 +699,7 @@ test("the preload gives the page only the forty-eight named calls, each on its o
 	await bridge["stopListening"]?.();
 	await bridge["stopImport"]?.();
 	await bridge["stopAsk"]?.();
+	await bridge["stopReview"]?.("Hydrology", "check");
 	await bridge["renameClass"]?.("Hydrology", "Rivers");
 	await bridge["deleteClass"]?.("Hydrology");
 	await bridge["deleteFile"]?.("Hydrology", "d1");
@@ -735,6 +753,7 @@ test("the preload gives the page only the forty-eight named calls, each on its o
 		["tutor:stop-listening"],
 		["tutor:stop-import"],
 		["tutor:stop-ask"],
+		["tutor:stop-review", "Hydrology", "check"],
 		["tutor:rename-class", "Hydrology", "Rivers"],
 		["tutor:delete-class", "Hydrology"],
 		["tutor:delete-file", "Hydrology", "d1"],
@@ -1501,6 +1520,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.stopListening]: [],
 		[channels.stopImport]: [],
 		[channels.stopAsk]: [],
+		[channels.stopReview]: ["Hydrology", "check"],
 		[channels.renameClass]: ["Hydrology", "Rivers"],
 		[channels.deleteClass]: ["Hydrology"],
 		[channels.deleteFile]: ["Hydrology", "d1"],
@@ -1531,6 +1551,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.moreReview]: [null, null],
 		[channels.checkReview]: ["Hydrology", "3", null],
 		[channels.addReview]: ["Hydrology", 7],
+		[channels.stopReview]: ["Hydrology", "ask"],
 		[channels.renameClass]: ["Hydrology", 7],
 		[channels.deleteClass]: [7],
 		[channels.deleteFile]: ["Hydrology", 7],
@@ -1614,13 +1635,14 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "review-start", class: "Hydrology" },
 			{ op: "review-more", class: "Hydrology", file: "watershed-notes.pdf", first_page: 9, last_page: 12 },
 			{ op: "review-check", class: "Hydrology", question: 3, answer: null },
+			{ op: "stop-ask", target: 125 },
 			{ op: "review-add", class: "Hydrology", passage: baseFlowPassage },
 			{ op: "status" },
 			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[29]?.progress({ id: 30, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[30]?.progress({ id: 31, type: "progress", step: "started", file: "/a.pdf" });
 	helper.sent[12]?.progress({ id: 13, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],

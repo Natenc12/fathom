@@ -2030,6 +2030,11 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 	if (ahead !== undefined && (changing(now, ahead.className) || now.pending.some(({ target, committing }) => !committing && target.kind === "file" && target.className === ahead.className))) {
 		return { workspace: { ...now, review: changeSessions(step.review, (each) => (each === ahead ? { ...each, fetching: false } : each)) }, requests: step.requests.filter(({ call }) => call !== "moreReview") };
 	}
+	if (message.kind === "graded" && message.view.shown === "cancelled" && step.review !== now.review) {
+		const className = [session, ...now.review.aside].find((each) => each?.ticket === message.ticket)?.className;
+		const here = className === undefined || (now.chosen === className && now.tab === "review");
+		return mentioned({ ...now, review: step.review }, `Stopped. Your answer${here ? "" : ` in ${className}`} was not checked.`);
+	}
 	return { workspace: step.review === now.review ? now : { ...now, review: step.review }, requests: step.requests };
 }
 

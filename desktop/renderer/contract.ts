@@ -298,6 +298,8 @@ export type ReviewMoreView =
 
 export type ReviewOutcome = "remembered" | "missed";
 
+export type ReviewWork = "start" | "more" | "check";
+
 export type ReviewResultView =
 	| {
 			shown: "result";
@@ -312,6 +314,7 @@ export type ReviewResultView =
 			part?: Part;
 			days: number;
 	  }
+	| Cancelled
 	| Trouble;
 
 export type ReviewAddView = { shown: "added"; className: string; added: boolean } | Trouble;
@@ -426,6 +429,7 @@ export interface TutorBridge {
 	startReview: (className: string, scope: ReviewScope | null) => Promise<ReviewStartView>;
 	moreReview: (className: string, scope: ReviewScope | null) => Promise<ReviewMoreView>;
 	checkReview: (className: string, question: number, answer: string | null) => Promise<ReviewResultView>;
+	stopReview: (className: string, work: ReviewWork) => Promise<void>;
 	addReview: (className: string, passageId: string) => Promise<ReviewAddView>;
 	onHelperStopped: (listener: (message: string) => void) => void;
 	startListening: () => Promise<void>;

@@ -8,6 +8,7 @@ import type {
 	ReviewResultView,
 	ReviewScope,
 	ReviewStartView,
+	ReviewWork,
 } from "./contract.ts";
 
 export type Graded = Extract<ReviewResultView, { shown: "result" }>;
@@ -39,6 +40,7 @@ export interface ReviewSession {
 	phase: ReviewPhase;
 	results: ReviewOutcome[];
 	graded: Graded | undefined;
+	stopping: boolean;
 	message: string | undefined;
 	typed: string;
 	outdated: ReviewClass | undefined;
@@ -71,6 +73,7 @@ export type ReviewMessage =
 	| { kind: "graded"; ticket: number; view: ReviewResultView }
 	| { kind: "more"; ticket: number; view: ReviewMoreView }
 	| { kind: "next" }
+	| { kind: "stopCheck" }
 	| { kind: "end" }
 	| { kind: "add"; className: string; passageId: string }
 	| { kind: "added"; passageId: string; view: ReviewAddView };
@@ -80,6 +83,7 @@ export type ReviewRequest =
 	| { call: "startReview"; className: string; ticket: number; scope?: ReviewScope }
 	| { call: "moreReview"; className: string; ticket: number; scope?: ReviewScope }
 	| { call: "checkReview"; className: string; question: number; answer: string | null; ticket: number }
+	| { call: "stopReview"; className: string; work: ReviewWork }
 	| { call: "addReview"; className: string; passageId: string };
 
 export interface ReviewStep {
@@ -102,7 +106,7 @@ export function busy(session: ReviewSession | undefined): boolean {
 }
 
 export function halfTyped(session: ReviewSession): boolean {
-	return session.phase === "asking" && session.typed.trim() !== "";
+	return (session.phase === "asking" || session.phase === "checking") && session.typed.trim() !== "";
 }
 
 function setAside({ session, aside }: ReviewState, className: string): readonly ReviewSession[] {
@@ -308,6 +312,7 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 				phase: "starting",
 				results: [],
 				graded: undefined,
+				stopping: false,
 				message: undefined,
 				typed: "",
 				outdated: undefined,
@@ -356,7 +361,7 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 				return { review: now, requests: [] };
 			}
 			return {
-				review: { ...now, session: { ...session, phase: "checking", message: undefined } },
+				review: { ...now, session: { ...session, phase: "checking", stopping: false, message: undefined } },
 				requests: [{ call: "checkReview", className: session.className, question: card.id, answer, ticket: session.ticket }],
 			};
 		}
@@ -365,8 +370,8 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 				return { review: now, requests: [] };
 			}
 			const { view } = message;
-			if (view.shown === "problem" || view.shown === "stopped") {
-				const asking: ReviewSession = { ...session, phase: "asking", currentFileDeleted: false, changesWhileWaiting: [], message: view.message };
+			if (view.shown !== "result") {
+				const asking: ReviewSession = { ...session, phase: "asking", currentFileDeleted: false, changesWhileWaiting: [], message: view.shown === "cancelled" ? undefined : view.message };
 				const next = session.currentFileDeleted ? withRemainingCards(asking, session.cards.filter((_, at) => at !== session.at)) : asking;
 				return { review: { ...now, session: next }, requests: [] };
 			}
@@ -419,8 +424,17 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 			}
 			return { review: { ...now, session: { ...moving, phase: "done", graded: undefined, message: session.shortBecause } }, requests: [refreshed] };
 		}
-		case "end":
-			return session === undefined || busy(session) ? { review: now, requests: [] } : { review: { ...now, session: undefined }, requests: [refreshed] };
+		case "stopCheck":
+			return session?.phase !== "checking" || session.stopping
+				? { review: now, requests: [] }
+				: { review: { ...now, session: { ...session, stopping: true } }, requests: [{ call: "stopReview", className: session.className, work: "check" }] };
+		case "end": {
+			if (session === undefined) {
+				return { review: now, requests: [] };
+			}
+			const work = session.phase === "starting" ? "start" : session.phase === "checking" ? "check" : session.fetching ? "more" : undefined;
+			return { review: { ...now, session: undefined }, requests: [...(work === undefined ? [] : [{ call: "stopReview", className: session.className, work } as const]), refreshed] };
+		}
 		case "add": {
 			if (message.passageId in now.adds && now.adds[message.passageId] === addingLine) {
 				return { review: now, requests: [] };

@@ -43,6 +43,7 @@ function standIn(seen: Seen[]): TutorBridge {
 		listConversations: answer("listConversations"),
 		ask: answer("ask"),
 		stopAsk: answer("stopAsk"),
+		stopReview: answer("stopReview"),
 		keepQuestion: answer("keepQuestion"),
 		keptQuestion: answer("keptQuestion"),
 		keepDrafts: answer("keepDrafts"),
@@ -196,6 +197,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	readPage: { call: "readPage", className: "Hydrology", fileId: "d-1c0a", page: 2, ticket: 7 },
 	ask: { call: "ask", className: "Hydrology", question: "Why?", conversation: null },
 	stopAsk: { call: "stopAsk" },
+	stopReview: { call: "stopReview", className: "Hydrology", work: "check" },
 	keepQuestion: { call: "keepQuestion", question: null },
 	keptQuestion: { call: "keptQuestion" },
 	keepDrafts: { call: "keepDrafts", drafts: { Hydrology: "Why?" } },
@@ -280,7 +282,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "keepQuestion", "keepDrafts", "setFrame", "startListening", "stopListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopReview", "keepQuestion", "keepDrafts", "setFrame", "startListening", "stopListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -319,7 +321,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
 	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening"];
-	const neverAnswered = ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "look", "setLook", "setFrame", "stopListening"];
+	const neverAnswered = ["signInAgain", "cancelSignIn", "stopImport", "stopAsk", "stopReview", "look", "setLook", "setFrame", "stopListening"];
 	const withoutBridge = ["readClock", "hold"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {

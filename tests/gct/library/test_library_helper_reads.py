@@ -38,6 +38,7 @@ from gct.providers.standin import StandInGeneration
 from gct.search.model import ModelMissingError
 
 WAIT = 60
+TODAY = datetime.now().astimezone().date()
 PAGES = [
     "Base flow is fed by groundwater.",
     "Clay slows the recharge of the water table, because water moves slowly through its pores.",
@@ -356,6 +357,87 @@ def test_stopping_a_question_ends_the_running_reply_asks_for_no_other_and_saves_
     assert replies["stop-ask"]["result"] == {"target": op, "stopping": True}
     assert (replies[op]["ok"], replies[op]["error_kind"]) == (False, "stopped")
     assert questions_saved(course) == [1]
+
+
+@pytest.fixture
+def due(course: Course) -> int:
+    """A question of Hydrology that is due, in the course's library."""
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        [passage] = library.passages_to_ask_about(hydrology.id, 1)
+        question, _ = library.add_review_question(
+            hydrology.id,
+            passage.id,
+            question="What feeds base flow?",
+            reference="groundwater",
+            written_by="held",
+            source="pages",
+            today=TODAY,
+        )
+    return question.id
+
+
+def due_now(course: Course) -> list[int]:
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        return [each.id for each in library.due_review_questions(hydrology.id, TODAY, 6)]
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("ended"), TransientGenerationError("busy")], ids=["ended", "retryable"]
+)
+def test_stopping_an_answer_check_saves_no_grade_and_lets_the_next_request_run(
+    failure: Exception, course: Course, due: int, serve: Callable[..., Served]
+):
+    model = EndableModel(failure)
+    generators: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: generators.pop(0))
+    served.send("review-check", **HYDROLOGY, question=due, answer="groundwater")
+    assert model.started.wait(WAIT)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+
+    served.send("stop-ask", target="review-check")
+    replies = {str(each["id"]): each for each in served.rest()}
+
+    assert model.asked == 1
+    assert replies["stop-ask"]["result"] == {"target": "review-check", "stopping": True}
+    assert replies["review-check"]["error_kind"] == "stopped"
+    assert replies["ask"]["ok"] is True
+    assert due_now(course) == [due]
+
+
+@pytest.mark.parametrize("op", ["review-start", "review-more"])
+def test_stopping_a_review_question_being_written_saves_none(
+    op: str, course: Course, serve: Callable[..., Served]
+):
+    model = EndableModel(TransientGenerationError("busy"))
+    served = serve(lambda: model)
+    served.send(op, **HYDROLOGY)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    replies = {str(each["id"]): each for each in served.rest()}
+
+    assert model.asked == 1
+    assert replies[op]["error_kind"] == "stopped"
+    assert due_now(course) == []
+
+
+def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(
+    course: Course, due: int, serve: Callable[..., Served]
+):
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send("review-check", **HYDROLOGY, question=due, answer="groundwater")
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target="review-check")
+    assert served.next()["result"] == {"target": "review-check", "stopping": True}
+    model.release.set()
+    [graded] = served.rest()
+
+    assert graded["ok"] is True
+    assert due_now(course) == []
 
 
 @pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
