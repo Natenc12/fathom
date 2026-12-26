@@ -17,7 +17,7 @@ Two front doors to the same library code.
 
 - The bridge starts the helper and sends it operations. Everything that changes the library, draws
   a page or asks Claude runs on one worker, one at a time, in the order it was sent. Files are
-  read and pages drawn in a separate process, which that worker waits for.
+  read and pages drawn in separate processes, which that worker waits for.
 - Requests that only look something up, such as a chat, a source or the list of files, have a
   second worker, so they are answered while an import or an answer is still running. A lookup sent
   after a change, such as a new class or a rename, waits for it. Each lookup also keeps its place in
