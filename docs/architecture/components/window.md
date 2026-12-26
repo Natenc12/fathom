@@ -35,7 +35,8 @@ it needs and draws what comes back.
   question, and an "Add files that cover it" button. The sentence names the picked files when the
   question was limited to them, and adds that nothing in them matched when search found nothing. A
   Worked example or Practice problem can be refused on a topic the files do explain, so there, when
-  search did find pages, the sentence says Fathom found no solved problem on it. It does not say
+  search did find pages, the sentence says Fathom found no solved problem on it, and an "Answer now"
+  button asks the same question as a plain one, on the same files. It does not say
   there is none, because a request reads only the best matching pages. The library does not save
   which mode a question was asked in, so in a chat opened again such a refusal, a plain question's
   too, says only that Fathom did not find what was asked for. The
@@ -159,8 +160,8 @@ it needs and draws what comes back.
   again, and if the window closes first, the class is kept. A delete waits while its class is being renamed and is sent under the new
   name. If the rename itself has to wait for other work, the delete is sent first. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
-  renaming a file that of a file with the new name in the same class, whatever the capitals,
-  because the library refuses names that differ only in capitals. Anything that has Claude write
+  renaming a file that of a file with the new name in the same class, whatever the capitals or the
+  way accents are stored, because the library refuses names that read the same. Anything that has Claude write
   from a class's files (an answer, an example, a practice problem, a hint or a review question)
   first sends a file delete waiting in that class, so what it writes uses only the files on screen.
   Add to Review writes from one page, the first the answer cites, so it sends no delete while that
