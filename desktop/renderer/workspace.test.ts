@@ -962,6 +962,16 @@ test("answer paragraphs: an answer the helper sends in two paragraphs shows as t
 	]);
 });
 
+test("an answer with a wide gap in it is drawn at once, with every word and source", () => {
+	const gap = " ".repeat(100_000);
+	const now = afterAnswers({ ...given.grounded, answer: `Base flow${gap}is groundwater${gap}[1].` });
+	const began = performance.now();
+	const [paragraph] = withClass(view(now), "text");
+	assert.ok(performance.now() - began < 2000);
+	assert.ok(paragraph);
+	assert.equal(readable(paragraph), `Base flow${gap}is groundwater1.`);
+});
+
 test("code and lists in an answer (goal): they are drawn as a named code block and real lists, a citation in an item, in code or on the closing ``` line is still a source button, scores[1] in code is not, and Copy gives the answer as written", () => {
 	const answer = "The loop [1]:\n\n```python\ntotal = scores[1]\nfor x in scores:\n    total += x [2]\n``` [1]\n\n2. Skip bad readings [2].\n   - broken gauge\n   - frozen gauge [1]\n3. Add the rest.";
 	const reply: SavedReply = { ...given.grounded, answer, plainBrackets: [1] };

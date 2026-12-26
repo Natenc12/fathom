@@ -143,6 +143,15 @@ def test_a_first_non_empty_line_is_the_heading_and_continued_marks_are_dropped()
     )
 
 
+def test_a_first_line_with_wide_gaps_is_read_at_once():
+    began = time.process_time()
+
+    assert course_map.heading(f"Flow{' ' * 60_000}(cont.)") == "Flow"
+    assert course_map.heading(f"Flow{' ' * 60_000}net") is None
+
+    assert time.process_time() - began < 2
+
+
 def test_a_page_without_a_passage_keeps_a_null_passage():
     built = course_map.build([MapFile("a.pdf", [MapPage(1, "Heading one\nText", None)])], set())
 
