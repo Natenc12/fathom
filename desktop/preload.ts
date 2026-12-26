@@ -53,6 +53,7 @@ const importFiles: Channels["importFiles"] = "tutor:import-files";
 const leftImport: Channels["leftImport"] = "tutor:left-import";
 const noteWaiting: Channels["noteWaiting"] = "tutor:note-waiting";
 const importProgress: Channels["importProgress"] = "tutor:import-progress";
+const importTold: Channels["importTold"] = "tutor:import-told";
 const askStage: Channels["askStage"] = "tutor:ask-stage";
 const stopImport: Channels["stopImport"] = "tutor:stop-import";
 const renameClass: Channels["renameClass"] = "tutor:rename-class";
@@ -102,6 +103,12 @@ const stopListening: Channels["stopListening"] = "tutor:stop-listening";
 const heard: Channels["heard"] = "tutor:heard";
 const bridgeName: typeof sharedBridgeName = "tutor";
 
+const everyStepTold = new Map<number, () => void>();
+ipcRenderer.on(importTold, (_event, batch: number) => {
+	everyStepTold.get(batch)?.();
+	everyStepTold.delete(batch);
+});
+
 const bridge: TutorBridge = {
 	status: () => ipcRenderer.invoke(status) as Promise<StatusView>,
 	signIn: () => ipcRenderer.invoke(signIn) as Promise<SignInEnd>,
@@ -121,8 +128,14 @@ const bridge: TutorBridge = {
 	listClasses: () => ipcRenderer.invoke(listClasses) as Promise<ClassesView>,
 	addClass: (name) => ipcRenderer.invoke(addClass, name) as Promise<AddClassView>,
 	chooseFiles: () => ipcRenderer.invoke(chooseFiles) as Promise<string[]>,
-	importFiles: (className, paths, batch) =>
-		ipcRenderer.invoke(importFiles, className, paths, batch) as Promise<ImportView>,
+	importFiles: async (className, paths, batch) => {
+		const told = new Promise<void>((resolve) => {
+			everyStepTold.set(batch, resolve);
+		});
+		const view = (await ipcRenderer.invoke(importFiles, className, paths, batch)) as ImportView;
+		await told;
+		return view;
+	},
 	onImportProgress: (listener) => {
 		ipcRenderer.on(importProgress, (_event, progress: ImportProgress) => {
 			listener(progress);

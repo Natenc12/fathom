@@ -4,6 +4,7 @@ export const channels = {
 	chooseFiles: "tutor:choose-files",
 	importFiles: "tutor:import-files",
 	importProgress: "tutor:import-progress",
+	importTold: "tutor:import-told",
 	leftImport: "tutor:left-import",
 	noteWaiting: "tutor:note-waiting",
 	askStage: "tutor:ask-stage",
