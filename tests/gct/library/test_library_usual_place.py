@@ -30,7 +30,7 @@ from gct.providers.standin import StandInGeneration
 from gct.sandbox import real_home
 
 NOW = datetime(2026, 12, 23, 12, tzinfo=UTC)
-LONG_ENOUGH_ON_A_BUSY_MACHINE = 60.0
+THE_APPS_LONGEST_LOOK = usual.LONGEST_LOOK
 HOLDS_IT_OPEN = """
 import sys
 from gct.library import Library
@@ -56,7 +56,6 @@ def home(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFacto
     home = tmp_path_factory.mktemp("someone")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.delenv(cli.LIBRARY_ENV, raising=False)
-    monkeypatch.setattr(usual, "LONGEST_LOOK", LONG_ENOUGH_ON_A_BUSY_MACHINE)
     return home
 
 
@@ -120,6 +119,10 @@ def listing(folder: Path) -> list[str]:
 
 def test_no_test_can_reach_the_owners_home():
     assert Path.home() != real_home()
+
+
+def test_asking_who_has_the_library_open_may_hold_up_a_start_for_a_few_seconds_at_most():
+    assert 1 <= THE_APPS_LONGEST_LOOK <= 5
 
 
 def test_the_first_terminal_command_moves_the_library_as_the_same_file(old: Path, new: Path):
