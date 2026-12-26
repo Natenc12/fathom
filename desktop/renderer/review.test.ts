@@ -179,7 +179,7 @@ test("Review session (brief): one question at a time with progress, Check with t
 
 test("an empty answer cannot be sent, and a check that fails keeps the question open with the helper's words", () => {
 	const asking = started(onReview.workspace);
-	assert.deepEqual(run(asking, { kind: "review", message: { kind: "answer", answer: "  " } }).requests, []);
+	assert.deepEqual(run(asking, { kind: "review", message: { kind: "answer", answer: "  " } }).requests.map((each) => each.call), ["hold"], "only the notice's clock");
 	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
 	const broken = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: { shown: "problem", message: "The tutor could not check this answer." } } });
 	assert.equal(texts(only(withClass(view(broken.workspace), "trouble"))), "The tutor could not check this answer.");
@@ -269,7 +269,7 @@ test("screen reader: a review that cannot start and an answer that cannot be che
 	const onAsk = check(run(checking, { kind: "tab", tab: "ask" }).workspace, signedOut);
 	assert.deepEqual([spoken(onAsk), withClass(view(onAsk), "banner").length], ["Not checked.", 1], "away from Review the banner says why");
 	const again = run(check(checking, problem), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
-	assert.equal(spoken(again), "", "a second try leaves the first failure in the line");
+	assert.equal(spoken(again), "Checking your answer. You can stop it.", "a second try leaves the first failure in the line");
 });
 
 test("screen reader: a check that is stopped is said as stopped, once, and a grade for a review put aside, or for one that was ended, is said once with its class", () => {
@@ -401,6 +401,18 @@ test("Home counts only the classes it lists: a deleted class leaves the total at
 	assert.equal(texts(only(withClass(view(removed), "due-today"))), "1 question due todayReview");
 	assert.equal(reviewButton(removed).attrs["aria-label"], "Review the questions due in Cell Biology");
 	assert.equal(texts(only(withClass(view(run(removed, { kind: "undo" }).workspace), "due-today"))), "3 questions due todayReview");
+});
+
+test("a file deleted and added again can have its sources added to Review again", () => {
+	const pick: Message = { kind: "pick", className: given.hydrology };
+	const answer: Message = { kind: "asked", view: given.answered(given.grounded) };
+	const added = run(loaded, pick, answer, { kind: "review", message: { kind: "added", passageId: given.notesPage3.passageId, view: { shown: "added", className: given.hydrology, added: true } } }).workspace;
+	assert.ok(actionIcon(view(added), "Added to Review"));
+	const removing = run(added, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "2", filename: given.notesPage3.file } }).workspace;
+	const id = removing.ticket;
+	const again = run(removing, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }, { kind: "classes", view: given.library }, pick, answer).workspace;
+	const labels = nodes(view(again), (each) => each.attrs["aria-label"]?.endsWith("to Review") === true).map((each) => each.attrs["aria-label"]);
+	assert.ok(labels.length > 0 && labels.every((label) => label === "Add to Review"), labels.join(", "));
 });
 
 test("an answer adds a question to Review: the button asks once, then says added or already there", () => {

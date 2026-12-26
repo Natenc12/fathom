@@ -132,8 +132,8 @@ function filesFor(name: string, count: number): ShownFile[] {
 	return Array.from({ length: count }, (_, i) => fileAt(name, i));
 }
 
-const classNames =
-	set === "big"
+const classNames: string[] =
+	set === "none" ? [] : set === "big"
 		? ["Hydrology", "Cell Biology", "Medieval Trade", "Organic Chemistry", "Microeconomics", "Field Methods", "Soil Physics", "Climate Models", "Statistics", "Ecology"]
 		: ["Hydrology", "Cell Biology", "Medieval Trade"];
 classNames.push(...Array.from({ length: Number(params.get("moreClasses") ?? "0") }, (_, i) => `Seminar ${String(i + 1)}`));

@@ -12,9 +12,8 @@ from typing import TYPE_CHECKING
 
 from pypdf.errors import DependencyError
 
-from gct.ingest.apart import DrawingInterrupted
-from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read, parse_file
-from gct.ingest.pictures import count_with_pictures
+from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
+from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
 from gct.library import pictures
 from gct.library.store import (
     Document,
@@ -69,9 +68,9 @@ class Imported:
             return imported
         return (
             f"{imported} Answers cannot use {self.unsearchable:,} of its {kind.unit}s: scans and "
-            f"pictures have no text the tutor can search. To use every {kind.unit}, run text "
+            f"pictures have no text Fathom can search. To use every {kind.unit}, run text "
             "recognition (OCR) on the file, or find a version with text you can select, and "
-            "import that."
+            "add that one."
         )
 
 
@@ -95,22 +94,25 @@ _KINDS = {
         noun="PDF",
         unit="page",
         max_units=MAX_PDF_PAGES,
-        split="Split it into smaller PDFs and import each one.",
-        too_long="{name} has a page too detailed for the tutor to read: it unpacks to more than "
+        split="Split it into smaller PDFs and add each one.",
+        too_long="{name} has a page too detailed for Fathom to read: it unpacks to more than "
         "16 MB. Make a fresh copy with File > Print > Save as PDF, or split off the pages you "
-        "need, and import that.",
+        "need, and add that one.",
     ),
     ".pptx": _Kind(
         noun="PowerPoint file",
         unit="slide",
         max_units=MAX_SLIDES,
-        split="Split it into smaller decks and import each one.",
-        too_long="{name} is too big for the tutor once unpacked: the limits are 1 GB in all, "
+        split="Split it into smaller decks and add each one.",
+        too_long="{name} is too big for Fathom once unpacked: the limits are 1 GB in all, "
         "512 MB for any one picture or video, 32 MB for the text and charts of any one slide, "
         "128 MB for those of all slides, and 10,000 slides, pictures and other pieces. "
-        "Remove large videos, pictures or charts, or split the deck, and import it again.",
+        "Remove large videos, pictures or charts, or split the deck, and add it again.",
     ),
 }
+
+
+_reader = Reader()
 
 
 class _Refusal(Exception):
@@ -166,14 +168,15 @@ def _import(
     if kind is None and not path.suffix:
         raise _Refusal(
             RefusalReason.UNSUPPORTED,
-            f"{name} has no .pdf or .pptx at the end of its name, so the tutor cannot tell what "
-            "kind of file it is. Add the right ending to the name and import it again.",
+            f"{name} has no .pdf or .pptx at the end of its name, so Fathom cannot tell what "
+            "kind of file it is. Add the right ending to the name and add it again.",
         )
     if kind is None:
         raise _Refusal(RefusalReason.UNSUPPORTED, _not_a_pdf_or_pptx(name))
     original = _read(path)
     with _working_copy(name), _installed(name):
-        count, units = _parse(FileSnapshot(name, original), kind, read)
+        snapshot = FileSnapshot(name, original)
+        count, units = _parse(snapshot, kind, read, stop)
     try:
         free = _free_name(library, class_id, name)
         saved = library.save_document(class_id, free, original, count, units)
@@ -182,15 +185,15 @@ def _import(
     except DocumentContentError as exc:
         raise _Refusal(
             RefusalReason.UNPARSEABLE,
-            f"{name} has text the tutor cannot store, which usually means the file is damaged. "
-            "Open it and save a fresh copy, then import that.",
+            f"{name} has text Fathom cannot store, which usually means the file is damaged. "
+            "Open it and save a fresh copy, then add that copy.",
         ) from exc
     except LibraryError as exc:
         raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
     imported = Imported(saved.document, saved.already_in_class)
     if not saved.already_in_class:
         try:
-            imported = replace(imported, unsearchable=_unsearchable(original, name, count, units))
+            imported = replace(imported, unsearchable=_unsearchable(snapshot, count, units, stop))
             _draw_pictures(library, saved.document, stop)
         except BaseException:
             _drop(library, class_id, imported)
@@ -223,19 +226,24 @@ def _draw_pictures(library: Library, document: Document, stop: Callable[[], None
             with pictures.stopped_by(stop):
                 if not pictures.draw_step(library, document.id, document.filename):
                     return
-        except DrawingInterrupted:
+        except Interrupted:
             continue
         except Exception:
             return
 
 
-def _unsearchable(original: bytes, name: str, count: int, units: list[ParsedUnit]) -> int:
+def _unsearchable(
+    snapshot: FileSnapshot,
+    count: int,
+    units: list[ParsedUnit],
+    stop: Callable[[], None] | None,
+) -> int:
     enough = count * UNSEARCHABLE_SHARE
     without_text = set(range(1, count + 1)) - {unit.page_or_slide for unit in units}
     if len(without_text) < enough:
         return 0
     try:
-        found = count_with_pictures(original, Path(name).suffix, without_text)
+        found = _reader.count_with_pictures(snapshot, without_text, stop)
     except Exception:
         return 0
     return found if found >= enough else 0
@@ -265,9 +273,9 @@ def _read(path: Path) -> bytes:
     if size > MAX_FILE_BYTES:
         raise _Refusal(
             RefusalReason.TOO_BIG,
-            f"{name} is {math.ceil(size / 1_000_000):,} MB, and the tutor takes files up to "
+            f"{name} is {math.ceil(size / 1_000_000):,} MB, and Fathom takes files up to "
             f"{MAX_FILE_BYTES // 1_000_000:,} MB. Split it into smaller files, or save a copy "
-            "with smaller pictures, and import those.",
+            "with smaller pictures, and add those.",
         )
     return original
 
@@ -280,12 +288,12 @@ def _working_copy(name: str) -> Iterator[None]:
         if exc.errno in _DISK_FULL:
             raise _Refusal(
                 RefusalReason.DISK_FULL,
-                f"There is not enough disk space to import {name}. "
+                f"There is not enough disk space to add {name}. "
                 "Free some space on this Mac, then try again.",
             ) from exc
         raise _Refusal(
             RefusalReason.NO_WORKING_COPY,
-            f"The tutor could not make a working copy of {name} on this Mac. "
+            f"Fathom could not make a working copy of {name} on this Mac. "
             "Try again; if it keeps happening, restart the Mac.",
         ) from exc
 
@@ -297,13 +305,16 @@ def _installed(name: str) -> Iterator[None]:
     except DependencyError as exc:
         raise _Refusal(
             RefusalReason.INSTALL_INCOMPLETE,
-            f"The tutor cannot open {name} because part of its own installation is missing; "
-            "this is not a problem with the file. Reinstall the tutor (in Terminal, run "
-            "uv sync in its folder), then import the file again.",
+            f"Fathom cannot open {name} because part of its own installation is missing; "
+            "this is not a problem with the file. Put a fresh copy of "
+            "Fathom on this Mac (from the code, run uv sync in its folder), then add the file "
+            "again.",
         ) from exc
 
 
-def _parse(snapshot: FileSnapshot, kind: _Kind, read: Read | None) -> tuple[int, list[ParsedUnit]]:
+def _parse(
+    snapshot: FileSnapshot, kind: _Kind, read: Read | None, stop: Callable[[], None] | None
+) -> tuple[int, list[ParsedUnit]]:
     name = snapshot.name
     count = 0
 
@@ -313,17 +324,29 @@ def _parse(snapshot: FileSnapshot, kind: _Kind, read: Read | None) -> tuple[int,
         if total > kind.max_units:
             raise _Refusal(
                 RefusalReason.TOO_MANY_PAGES,
-                f"{name} has {_units(total, kind.unit)}, and the tutor takes up to "
+                f"{name} has {_units(total, kind.unit)}, and Fathom takes up to "
                 f"{_units(kind.max_units, kind.unit)} per file. {kind.split}",
             )
         if read is not None:
             read(number, total)
 
     try:
-        units = parse_file(snapshot, read=read_within_limit)
+        units = _reader.read(snapshot, read_within_limit, stop)
     except ParseError as exc:
         reason = RefusalReason(exc.reason)
         raise _Refusal(reason, _parse_message(reason, name, kind)) from exc
+    except ReadingStoppedError as exc:
+        raise _Refusal(
+            RefusalReason.TOO_LONG,
+            f"{name} took too much time or memory to read, so Fathom stopped. "
+            f"{kind.split} Saving a fresh copy first may also help.",
+        ) from exc
+    except NotStartedError as exc:
+        raise _Refusal(
+            RefusalReason.NO_WORKING_COPY,
+            f"Fathom could not start reading {name}. "
+            "Try again; if it keeps happening, restart the Mac.",
+        ) from exc
     return count, units
 
 
@@ -331,11 +354,11 @@ def _parse_message(reason: RefusalReason, name: str, kind: _Kind) -> str:
     if reason is RefusalReason.PROTECTED:
         return (
             f"{name} is password-protected. Open it, save a copy without the password, "
-            "and import that copy."
+            "and add that copy."
         )
     if reason is RefusalReason.EMPTY:
         return (
-            f"{name} has no text the tutor can search; it is probably a scan or made only of "
+            f"{name} has no text Fathom can search; it is probably a scan or made only of "
             "pictures. Use a version with text you can select, or run text recognition (OCR) "
             "on it first."
         )
@@ -343,14 +366,14 @@ def _parse_message(reason: RefusalReason, name: str, kind: _Kind) -> str:
         return kind.too_long.format(name=name)
     return (
         f"{name} could not be read. It may be damaged, only partly downloaded, or not really "
-        f"a {kind.noun}. Download it again, or open it and save a fresh copy, then import that."
+        f"a {kind.noun}. Download it again, or open it and save a fresh copy, then add that copy."
     )
 
 
 def _not_a_pdf_or_pptx(name: str) -> str:
     return (
         f"{name} is not a PDF or PowerPoint (.pptx) file. "
-        "Save or export it as a PDF, then import that."
+        "Save or export it as a PDF, then add that copy."
     )
 
 
