@@ -16,8 +16,8 @@ That page belongs to the owner, and every change must fit its principles.
 - The repository is public: anyone can read what is pushed, its history included. Do not change
   its visibility, and do not copy its code, course files or recorded replies anywhere else. Before
   a push, make sure the branch holds nothing from "Files that never go in git" below.
-- CI runs on standard GitHub-hosted runners, Linux for `check` and macOS for `desktop`, not on
-  the owner's Mac. Keep the Actions setting that makes a pull request from any outside
+- CI runs on standard GitHub-hosted runners, Linux for `check` and macOS for the work behind
+  `desktop`, not on the owner's Mac. Keep the Actions setting that makes a pull request from any outside
   contributor wait for the owner's approval before its workflows run (Settings → Actions →
   General, "Require approval for all external contributors").
 - Commit messages and pull request text carry no AI attribution: no `Co-Authored-By` line for a
@@ -79,9 +79,10 @@ stay on the owner's Mac.
 
 ## Checks before a pull request
 
-CI (`.github/workflows/ci.yml`) runs two jobs: `check`, the Python checks, on Linux, and
-`desktop`, the TypeScript checks and the Python tests that only run on a Mac, on macOS. Run both
-sets below first. None of them calls Claude. A ruleset on `main` can require these checks by
+CI (`.github/workflows/ci.yml`) reports two checks: `check`, the Python checks, on Linux, and
+`desktop`, the TypeScript checks and the Python tests that only run on a Mac, on macOS. The Mac's
+work is shared over three machines (`checks/parts.ts`), and `desktop` passes when all three did.
+Run both sets below first. None of them calls Claude. A ruleset on `main` can require these checks by
 their job names.
 Read the checks it requires from GitHub (Settings → Rules → Rulesets) rather than from any copy
 in this repository, and rename or remove a job only together with that rule: a required name no
@@ -104,8 +105,9 @@ npm run check                       # tsc, eslint and the node tests in checks/ 
 - Without the search model, `tools/drive.py` fails and the tests that search by meaning skip. CI
   sets `GCT_REQUIRE_MODEL=1`, which makes those tests fail instead.
 - The window checks in `checks/window-redraw.test.ts` and `checks/window-layout.test.ts` drive
-  the desktop window in Google Chrome at `/Applications/Google Chrome.app`, hidden, with a throwaway profile. Without Chrome they skip
-  locally; CI's desktop job sets `FATHOM_REQUIRE_BROWSER=1`, which makes them fail instead.
+  the desktop window in Google Chrome, hidden, with a throwaway profile: `/Applications/Google
+  Chrome.app` on a Mac, `/usr/bin/google-chrome` on Linux. Without Chrome they skip
+  locally; CI's Macs set `FATHOM_REQUIRE_BROWSER=1`, which makes them fail instead.
 - The eval suites under `tests/gct/eval` run inside pytest on the free stand-in and on Claude's
   recorded replies, so they cost nothing. The worked-example suite replays the committed Claude
   recording in `eval/examples/replies/claude.json`, the same way the practice exam does.

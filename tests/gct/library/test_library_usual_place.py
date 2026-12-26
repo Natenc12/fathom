@@ -30,6 +30,7 @@ from gct.providers.standin import StandInGeneration
 from gct.sandbox import real_home
 
 NOW = datetime(2026, 12, 23, 12, tzinfo=UTC)
+THE_APPS_LONGEST_LOOK = usual.LONGEST_LOOK
 HOLDS_IT_OPEN = """
 import sys
 from gct.library import Library
@@ -118,6 +119,10 @@ def listing(folder: Path) -> list[str]:
 
 def test_no_test_can_reach_the_owners_home():
     assert Path.home() != real_home()
+
+
+def test_asking_who_has_the_library_open_may_hold_up_a_start_for_a_few_seconds_at_most():
+    assert 1 <= THE_APPS_LONGEST_LOOK <= 5
 
 
 def test_the_first_terminal_command_moves_the_library_as_the_same_file(old: Path, new: Path):
@@ -863,6 +868,23 @@ def test_the_copy_an_upgrade_makes_now_stays_however_old_the_library_is(new: Pat
     assert usual.clean_up(now, lambda: False) is True
 
     assert (new.parent / copy).exists()
+
+
+def test_a_clean_up_that_upgrades_the_library_keeps_the_copy_the_upgrade_used(new: Path):
+    make(new, "Rivers")
+    undo_version_13(new)
+    connection = sqlite3.connect(new)
+    connection.execute("PRAGMA user_version = 12")
+    connection.close()
+    before = new.read_bytes()
+    copy = new.with_name(f"tutor.before-upgrade-to-v{schema.VERSION}.sqlite3")
+    copy.write_bytes(before)
+    os.utime(copy, ((NOW - timedelta(days=60)).timestamp(),) * 2)
+
+    assert usual.clean_up(NOW, lambda: False) is True
+
+    assert new.read_bytes() != before
+    assert copy.read_bytes() == before
 
 
 def test_the_window_cleans_up_after_its_first_requests_and_a_named_library_is_left(

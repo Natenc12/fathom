@@ -68,21 +68,41 @@ pictures of pages and slides for the window.
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
   numbers have been revised since the first design; the principle stands.
+- **Drawing a slide has a ceiling too.** A slide picture is at most 1,000 pixels wide and 2,000 high,
+  and only the part of an image that lies on the slide is resized. An image file with over 100 million
+  pixels is drawn as the grey "Picture" box, unless it is a JPEG under about 179 million, which can be
+  opened at a smaller size; so is any image that is not a BMP, GIF, JPEG, PNG, TIFF or WebP file. A shape or group more than
+  20 times the slide's longer side is left out.
 - **PDF repair is limited to opening and counting pages.** To read a PDF with a damaged index,
   pypdf may need to scan the whole file. During that step the declared stream limit can grow
   to the size of the open file. Page extraction and progress callbacks use the usual limits
   again. The 16 MB stream limit also covers ASCII85 decoding.
-- **Slow parsing never runs on the window's path.** Parsing runs in the helper, so the window stays
-  responsive.
+- **Slow parsing never runs on the window's path.** Parsing runs outside the window and outside the
+  helper, so the window stays responsive and the helper can answer other requests.
 - **A deck leaves memory after each step of drawing.** Pictures are drawn twelve pages at a time, and
   each step opens the deck again. python-pptx's objects refer to each other, so an opened deck, with
   every image in it, would stay in memory until Python next looked for such loops. Each step asks for
   that before it ends.
+- **Pages are drawn in a process of their own.** Drawing runs other people's code on other people's
+  files, so one page can crash it, never end or ask for all the Mac's memory. The helper sends the file
+  to a small Python process and gets pictures back; that process ends itself when a page takes over 20
+  seconds of work or two minutes in all, or when it holds over 3 GB. The page it was on is recorded as
+  one without a picture, so no later start tries it again, and the rest are drawn by a new process.
+  Finished pictures are saved every few seconds, so slow pages are not drawn from the beginning again
+  after quitting. After three such pages the file is left without its remaining pictures. The process
+  gets none of the helper's settings, answers in plain data, ends after 20 seconds without work, and
+  ends when the helper does.
+- **Files are read in a process of their own too.** A second small process, with the same rules, reads
+  the words of a file and counts its pages that hold only a picture. It ends itself when one page takes
+  over 60 seconds of work or four minutes in all, or when it holds over 3 GB, and the file is refused
+  with a reason. The helper asks several times a second whether to stop, so Stop works while one page is
+  being read. Reading and drawing have separate processes, so neither waits for the other.
 - **The parser reads the bytes the library will save.** The importer reads the original once into
   memory. Parsing needs no second file under the student's filename. For PowerPoint, a temporary
   file without a name still holds the checked parts of the deck while they are read.
 - **Stopping an import removes a file saved after the stop request.** The importer checks for a
-  stop after each page and between steps while drawing pictures and preparing passages for search.
+  stop between steps while preparing passages for search, and several times a second while pages are
+  read or drawn, so one slow page does not hold the stop up.
 - **A file's ending decides its reader.** A name with neither `.pdf` nor `.pptx` is refused, with a
   message asking the person to fix the name.
 - **A new file never takes a name its class already has.** The course map and other parts of the
@@ -99,7 +119,10 @@ pictures of pages and slides for the window.
 - `src/gct/ingest/chunk.py`: cuts a PDF page into passages, with the word counts, and a slide into
   its own text and its notes.
 - `src/gct/ingest/pictures.py`: draws pages and slides as images, and counts those that hold a picture.
+- `src/gct/ingest/apart.py`: the processes that read and draw, their limits, and how the helper talks
+  to them.
 - `src/gct/library/pictures.py`: the picture step for the library.
 - Tests: `tests/gct/ingest/test_chunk.py`, `tests/gct/ingest/test_parse.py`,
   `tests/gct/ingest/test_pure.py`, `tests/gct/library/test_library_import.py`,
-  `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_slides.py`.
+  `tests/gct/library/test_library_pictures.py`, `tests/gct/library/test_library_drawing_stops.py`,
+  `tests/gct/library/test_library_reading_stops.py`, `tests/gct/library/test_library_slides.py`.
