@@ -10,8 +10,6 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pypdf.errors import DependencyError
-
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
 from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
 from gct.library import pictures
@@ -300,15 +298,20 @@ def _working_copy(name: str) -> Iterator[None]:
 
 @contextmanager
 def _installed(name: str) -> Iterator[None]:
+    incomplete = _Refusal(
+        RefusalReason.INSTALL_INCOMPLETE,
+        f"The tutor cannot open {name} because part of its own installation is missing; "
+        "this is not a problem with the file. Reinstall the tutor (in Terminal, run "
+        "uv sync in its folder), then import the file again.",
+    )
+    try:
+        from pypdf.errors import DependencyError
+    except ImportError as exc:
+        raise incomplete from exc
     try:
         yield
     except DependencyError as exc:
-        raise _Refusal(
-            RefusalReason.INSTALL_INCOMPLETE,
-            f"The tutor cannot open {name} because part of its own installation is missing; "
-            "this is not a problem with the file. Reinstall the tutor (in Terminal, run "
-            "uv sync in its folder), then import the file again.",
-        ) from exc
+        raise incomplete from exc
 
 
 def _parse(
