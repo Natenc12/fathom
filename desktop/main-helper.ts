@@ -377,8 +377,8 @@ function claudeView(found: unknown): ClaudeView {
 	}
 	const state = isRecord(found) ? found["state"] : undefined;
 	if (state === "ready" && isRecord(found)) {
-		const { email, plan } = found;
-		return { state: "ready", email: isText(email) ? email : null, plan: isText(plan) ? plan : null };
+		const { email, plan, address } = found;
+		return { state: "ready", email: isText(email) ? email : null, plan: isText(plan) ? plan : null, ...(isText(address) ? { address } : {}) };
 	}
 	return state === "signed-out" ? { state: "signed-out" } : { state: "unknown" };
 }
