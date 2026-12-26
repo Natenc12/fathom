@@ -303,11 +303,16 @@ it needs and draws what comes back.
   the list and tied to the class's place in it, so it moves as the list scrolls or folds, and a
   scroll bar that takes room does not cut it off from the page. A class's name opens the class with
   the chat last open there. The name of the class you are in goes to its new chat page, or to the
-  question on its way there. A double click on a class or a chat counts as one click, because the
-  first click changes what lies under the second. Only the arrow after the name folds: it never
-  changes the page, a class without chats has none, and in a folded class the open chat stays in the
-  list. A row with an arrow always keeps room for its buttons, so the arrow does not move when the
-  pointer comes to it. A new chat gets its row with its first question.
+  question on its way there. Under it stands the chat used last first; new chats whose first
+  question failed stand above it. A chat goes first when a question is sent in it, not when the
+  answer comes: the cursor is at the message box then, and the class's chats cannot be pressed until
+  the answer is there, so no row moves under the pointer. If the question fails, the chat stays
+  first until Fathom is quit; after that its last saved question counts. Opening, renaming or moving
+  a chat does not change its place in the order. A double click on a class or a chat counts as one
+  click, because the first click changes what lies under the second. Only the arrow after the name
+  folds: it never changes the page, a class without chats has none, and in a folded class the open
+  chat stays in the list. A row with an arrow always keeps room for its buttons, so the arrow does
+  not move when the pointer comes to it. A new chat gets its row with its first question.
   (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`,
   `desktop/renderer/style.css`)
 - **On some buttons the second press of a double click does nothing.** A chat, a class's name, the
@@ -321,9 +326,19 @@ it needs and draws what comes back.
   two buttons both count. A press more than two seconds after the last one the page saw always counts
   as a first one, because a click that only brings the window to the front does not reach the page.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
+- **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
+  files of every class, each file with its class beside it; the class's name also narrows files. A
+  word matches at the start of a word or inside one, and letters scattered through a name do not
+  count: only the first letters of its words do, last of all. Typed words that end in "?" are a
+  question, so asking them is the row Enter takes. The one row above it is a chat of the open class
+  (of any class, from Home) that has that very question. While they cannot be asked, no other row is
+  selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
+  Search stays open with the typed words. Among equal matches the open
+  class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
+  `desktop/renderer/workspace.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
-  the name field, and a class that its new name has moved. A hidden list that comes back shows the
+  the name field, a class that its new name has moved, and the open chat when a question puts it first. A hidden list that comes back shows the
   row of the open chat, or of its class. A row already in sight stays where it is, so what is pressed
   in the list does not move under the pointer. Deleting or moving a chat, an answer that comes in,
   another page of the same class, and choosing in Search what is already open do not scroll the

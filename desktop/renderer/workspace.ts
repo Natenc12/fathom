@@ -7,6 +7,7 @@ import type {
 	ClassesView,
 	ClaudeView,
 	Command,
+	ConversationSummary,
 	ConversationsView,
 	ConversationView,
 	ExampleMode,
@@ -257,7 +258,7 @@ export type Message =
 	| { kind: "closing" }
 	| { kind: "move-chat"; className: string; conversation: number; to: string }
 	| { kind: "moved"; from: string; number: number; undoing: boolean; view: MovedView }
-	| { kind: "open-file"; id: string; page: number }
+	| { kind: "open-file"; id: string; page: number; className?: string }
 	| { kind: "close-file" }
 	| { kind: "paged"; ticket: number; view: PageView }
 	| { kind: "drop-over"; over: boolean }
@@ -338,6 +339,7 @@ export interface FailedAsk {
 export interface Listing {
 	newest: number;
 	view: ConversationsView | undefined;
+	askedLast?: number | undefined;
 }
 
 export interface Place {
@@ -354,7 +356,7 @@ export interface Mapping {
 
 export interface Palette {
 	query: string;
-	selected: number;
+	selected: number | undefined;
 }
 
 export interface Copied {
@@ -606,9 +608,9 @@ function progressChanged(step: Step): Step {
 	return { ...step, workspace: { ...workspace, homeProgress: "stale" } };
 }
 
-function listing(now: Workspace, className: string): Step {
+function listing(now: Workspace, className: string, askedLast = now.lists[className]?.askedLast): Step {
 	const ticket = now.ticket + 1;
-	const lists = { ...now.lists, [className]: { newest: ticket, view: now.lists[className]?.view } };
+	const lists = { ...now.lists, [className]: { newest: ticket, view: now.lists[className]?.view, askedLast } };
 	return { workspace: { ...now, ticket, lists }, requests: [{ call: "listConversations", className, ticket }] };
 }
 
@@ -953,7 +955,7 @@ function answered(now: Workspace, asked: AskView): Step {
 	}
 	const last = talkOf(now, view.className).replies.findLast((each) => each.unsaved === null);
 	const said: Said = { reply: view.reply, unsaved: null, savedIndex: last === undefined ? 0 : last.savedIndex + 1, mode };
-	const step = listing({ ...withReply(now, view.className, view.conversation, said), asking: undefined, note }, view.className);
+	const step = listing({ ...withReply(now, view.className, view.conversation, said), asking: undefined, note }, view.className, talkOf(now, view.className).conversation === null ? view.conversation : undefined);
 	const withMap = joined(step, mapping(step.workspace, view.className));
 	const saved = { workspace: withMap.workspace, requests: [...(withMap.requests ?? []), ...peeksFor(now, view.className, [view.reply])] };
 	const { state, citations } = view.reply;
@@ -1208,10 +1210,52 @@ export function chatName(chat: { firstQuestion: string; title: string | null }):
 	return chat.title ?? chat.firstQuestion;
 }
 
+function usedAt(chat: { lastAskedAt: string }): number {
+	return Date.parse(chat.lastAskedAt) || 0;
+}
+
+function lastUsedFirst(listed: Listing, view: ConversationsView): ConversationsView {
+	if (view.shown !== "conversations" || view.conversations.length === 0) {
+		return view;
+	}
+	const known = new Map((listed.view?.shown === "conversations" ? listed.view.conversations : []).map((each) => [each.number, each]));
+	const timed = view.conversations.map((chat) => {
+		const was = known.get(chat.number) ?? chat;
+		const [at, wasAt] = [usedAt(chat), usedAt(was)];
+		return wasAt > at ? { at: wasAt, chat: { ...chat, lastAskedAt: was.lastAskedAt } } : { at, chat };
+	});
+	const conversations = timed.sort((a, b) => b.at - a.at || b.chat.number - a.chat.number).map(({ chat }) => chat);
+	return { ...view, conversations: listed.askedLast === undefined ? conversations : putFirst(conversations, listed.askedLast, 0) };
+}
+
+function putFirst(conversations: ConversationSummary[], number: number, at: number): ConversationSummary[] {
+	const [first] = conversations;
+	const chat = conversations.find((each) => each.number === number);
+	if (first === undefined || chat === undefined || (first === chat && usedAt(chat) >= at)) {
+		return conversations;
+	}
+	const lastAskedAt = new Date(Math.max(at, usedAt(first) + 1)).toISOString();
+	return [{ ...chat, lastAskedAt }, ...conversations.filter((each) => each !== chat)];
+}
+
+function usedNow(now: Workspace, className: string, conversation: number | null): Workspace["lists"] {
+	const listed = now.lists[className];
+	if (listed?.view?.shown !== "conversations" || conversation === null) {
+		return now.lists;
+	}
+	const view = { ...listed.view, conversations: putFirst(listed.view.conversations, conversation, now.clock?.at ?? 0) };
+	return { ...now.lists, [className]: { ...listed, view, askedLast: conversation } };
+}
+
+export function goesFirst(before: Workspace, now: Workspace): boolean {
+	const className = now.asking?.className;
+	return before.asking === undefined && className !== undefined && chatsOf(before, className)[0]?.number !== chatsOf(now, className)[0]?.number;
+}
+
 export function chatsOf(now: Workspace, className: string): Chat[] {
 	const view = now.lists[className]?.view;
 	return view?.shown === "conversations"
-		? view.conversations.filter((each) => !isGone(now, { kind: "chat", className, conversation: each.number })).sort((a, b) => b.number - a.number)
+		? view.conversations.filter((each) => !isGone(now, { kind: "chat", className, conversation: each.number }))
 		: [];
 }
 
@@ -1245,6 +1289,7 @@ export function hintsFor(now: Workspace, className: string): string[] {
 export interface Pick {
 	label: string;
 	hint: string;
+	within?: string;
 	message: Message;
 }
 
@@ -1297,7 +1342,19 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 			message: { kind: "chat", className: name, conversation: chat.number },
 		})),
 	);
-	return [...actions, ...opens, ...views, ...classes, ...chats];
+	if (!searching) {
+		return [...actions, ...opens, ...views, ...classes, ...chats];
+	}
+	const names = classNamed(now);
+	const files = [...names.filter((name) => name === here), ...names.filter((name) => name !== here)].flatMap((name) =>
+		filesOf(now, name).map((file): Pick => ({
+			label: file.filename,
+			hint: name,
+			within: name,
+			message: { kind: "open-file", className: name, id: file.id, page: 1 },
+		})),
+	);
+	return [...actions, ...classes, ...files, ...opens, ...views, ...chats];
 }
 
 const shownResults = 12;
@@ -1316,14 +1373,57 @@ function askRows(now: Workspace, query: string): Pick[] {
 		}));
 }
 
+function sameWords(one: string, other: string): boolean {
+	return one.normalize("NFC").toLowerCase() === other.normalize("NFC").toLowerCase();
+}
+
+function isAsked(now: Workspace, { label, message }: Pick, question: string): boolean {
+	return message.kind === "chat" && (now.chosen === undefined || message.className === now.chosen) && sameWords(label.trim(), question);
+}
+
 export function paletteResults(now: Workspace): Pick[] {
 	if (now.palette === undefined) {
 		return [];
 	}
-	const { query } = now.palette;
+	const query = now.palette.query.trim();
 	const asks = askRows(now, query);
-	const found = rank(paletteItems(now, query.trim() !== ""), query).slice(0, shownResults - asks.length);
-	return query.trim() === "" ? [...asks, ...found] : [...found, ...asks];
+	const ranked = rank(paletteItems(now, query !== ""), query);
+	const room = shownResults - asks.length;
+	if (query.endsWith("?")) {
+		const same = ranked.filter((each) => isAsked(now, each, query)).slice(0, 1);
+		return [...same, ...asks, ...ranked.filter((each) => !same.includes(each)).slice(0, room - same.length)];
+	}
+	const found = ranked.slice(0, room);
+	return query === "" ? [...asks, ...found] : [...found, ...asks];
+}
+
+export function whyNotAsked(now: Workspace): string | undefined {
+	const question = now.palette?.query.trim() ?? "";
+	const [first] = paletteResults(now);
+	if (!question.endsWith("?") || now.classes?.shown !== "classes" || first?.message.kind === "askIn" || (first !== undefined && isAsked(now, first, question))) {
+		return undefined;
+	}
+	if (now.chosen !== undefined && noFiles(now, now.chosen)) {
+		return `${now.chosen} has no files to ask about yet.`;
+	}
+	if (now.asking !== undefined) {
+		return "You can ask this once the current answer is in.";
+	}
+	if (now.chosen === undefined ? now.changing.length > 0 : changing(now, now.chosen)) {
+		return "You can ask this once the change to this class is saved.";
+	}
+	if (now.chosen === undefined) {
+		return "Add files to a class first, then ask about them.";
+	}
+	return talkOf(now, now.chosen).opening === undefined ? "This chat did not open. Start a new chat to ask this." : "You can ask this once the chat is open.";
+}
+
+export function paletteSelected(now: Workspace): number {
+	const [first] = paletteResults(now);
+	if (now.palette?.selected !== undefined || first === undefined) {
+		return now.palette?.selected ?? 0;
+	}
+	return first.message.kind === "askIn" || isAsked(now, first, now.palette?.query.trim() ?? "") ? 0 : -1;
 }
 
 const undoWindow = 7000;
@@ -1929,7 +2029,7 @@ function asks(now: Workspace, className: string, question: string, mode: Example
 	const { conversation } = talkOf(now, className);
 	const asking = { className, question, stage: { stage: "searching" } as const, late: false, ...(mode === undefined ? {} : { mode }), ...(files.length === 0 ? {} : { picked: files.map((file) => file.filename) }) };
 	return {
-		workspace: { ...withoutFailed(now, className, question, mode ?? "answer"), asking, leftByQuit: undefined, note: undefined, returnTo: undefined, modes: false, adding: undefined, voice: undefined },
+		workspace: { ...withoutFailed(now, className, question, mode ?? "answer"), lists: usedNow(now, className, conversation), asking, leftByQuit: undefined, note: undefined, returnTo: undefined, modes: false, adding: undefined, voice: undefined },
 		requests: [
 			...stopsListening(now),
 			{ call: "ask", className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files.length === 0 ? {} : { files: files.map((file) => file.id) }) },
@@ -2505,13 +2605,14 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: undefined } };
 		case "typed":
-			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, selected: 0 } } };
+			return now.palette === undefined ? { workspace: now } : { workspace: { ...now, palette: { query: message.query, selected: message.query.trim().endsWith("?") ? undefined : 0 } } };
 		case "move": {
 			if (now.palette === undefined) {
 				return { workspace: now };
 			}
 			const count = paletteResults(now).length;
-			const selected = count === 0 ? 0 : (now.palette.selected + message.step + count) % count;
+			const from = paletteSelected(now);
+			const selected = count === 0 ? 0 : from === -1 ? (message.step > 0 ? 0 : count - 1) : (from + message.step + count) % count;
 			return { workspace: { ...now, palette: { ...now.palette, selected } } };
 		}
 		case "choose": {
@@ -2519,9 +2620,9 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const results = paletteResults(now);
-			const chosenItem = results[message.at ?? now.palette.selected];
+			const chosenItem = results[message.at ?? paletteSelected(now)];
 			const closed = { ...now, palette: undefined };
-			return chosenItem === undefined ? { workspace: closed } : update(closed, chosenItem.message);
+			return chosenItem === undefined ? { workspace: results.length === 0 && whyNotAsked(now) === undefined ? closed : now } : update(closed, chosenItem.message);
 		}
 		case "askIn": {
 			const { className, question } = message;
@@ -2682,7 +2783,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (view.shown !== "conversations" && now.lists[className].view?.shown === "conversations") {
 				return troubled(now, view);
 			}
-			return { workspace: unfolded({ ...now, lists: { ...now.lists, [className]: { newest: ticket, view } } }) };
+			return { workspace: unfolded({ ...now, lists: { ...now.lists, [className]: { newest: ticket, view: lastUsedFirst(now.lists[className], view) } } }) };
 		}
 		case "shown":
 			return shown(now, message.className, message.ticket, message.view);
@@ -2903,6 +3004,10 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "moved":
 			return moved(now, message);
 		case "open-file": {
+			if (message.className !== undefined && message.className !== chosen) {
+				const into = picked(now, message.className);
+				return joined(into, apply(into.workspace, { kind: "open-file", id: message.id, page: message.page }));
+			}
 			if (chosen === undefined) {
 				return { workspace: now };
 			}
