@@ -383,6 +383,9 @@ class Helper:
         waiting = [line for sent, line in changes if sent.cancelled()]
         held: list[bytes] = []
         held_classes: set[str] = set()
+        for sent, line in changes:
+            if not sent.done():
+                held_classes |= _parsed(line).classes_named()
         for line in waiting:
             reader.submit(self._save_or_hold, line, held, held_classes)
         reader.submit(worker.shutdown)
