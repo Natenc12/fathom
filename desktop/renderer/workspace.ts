@@ -253,6 +253,7 @@ export type Message =
 	| { kind: "listen" }
 	| { kind: "unlisten" }
 	| { kind: "heard"; heard: Heard }
+	| { kind: "listeningEnded" }
 	| { kind: "launch" }
 	| { kind: "clock"; clock: Clock }
 	| { kind: "menu"; target: Target; x: number; y: number }
@@ -2104,18 +2105,17 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	);
 	const failedAsks = now.failedAsks.map((each) => (each.className === from && each.conversation === number ? { ...each, className: to, conversation: view.conversation } : each));
 	let next: Workspace = { ...step.workspace, failedAsks, worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
-	const { waiting } = now;
-	if (waiting?.className === from && waiting.conversation === number) {
-		const { edited, ...asked } = waiting;
-		const wordsFollow = edited === true && now.chosen === from && talkOf(now, from).conversation === number && draftOf(now, to).trim() === "";
-		next = { ...next, waiting: { ...asked, className: to, conversation: view.conversation, ...(wordsFollow ? { edited } : {}) } };
-	}
 	const wasOpen = talkOf(now, from).conversation === number;
 	const draft = draftOf(now, from);
 	const free = draftOf(now, to).trim() === "";
 	const cameAlong = sent !== undefined && "moved" in sent ? sent.words : undefined;
 	const notItsOwn = noticesOf(now).some(({ undo }) => undo?.kind === "unmove" && undo.words === undefined && undo.to === from && undo.conversation === number);
 	const goes = free && draft.trim() !== "" && (undoing ? cameAlong !== undefined && (wasOpen || draft === cameAlong) : wasOpen && now.chosen === from && !notItsOwn);
+	const { waiting } = now;
+	if (waiting?.className === from && waiting.conversation === number) {
+		const { edited, ...asked } = waiting;
+		next = { ...next, waiting: { ...asked, className: to, conversation: view.conversation, ...(goes && edited === true ? { edited } : {}) } };
+	}
 	if (wasOpen) {
 		next = { ...withoutAsk(onNewChat(next, from), from), ...(undoing ? { aimed: next.aimed } : {}) };
 	}
@@ -3176,6 +3176,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return listeningNow(now) ? { workspace: { ...now, voice: { phase: "finishing" } }, requests: [{ call: "stopListening" }] } : { workspace: now };
 		case "heard":
 			return { workspace: heard(now, message.heard) };
+		case "listeningEnded":
+			return { workspace: now.voice?.phase === "finishing" ? { ...now, voice: undefined } : now };
 		case "clock": {
 			const ticked = { ...now, clock: message.clock };
 			const newDay = now.clock !== undefined && new Date(now.clock.at).toDateString() !== new Date(message.clock.at).toDateString();

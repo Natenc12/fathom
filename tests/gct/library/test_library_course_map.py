@@ -7,10 +7,12 @@ import base64
 import io
 import itertools
 import json
+import os
 import sqlite3
 import stat
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,7 +25,7 @@ from reportlab.pdfgen import canvas
 
 from gct.grounder.answer import GrounderState
 from gct.ingest.parse import ParsedUnit
-from gct.library import cli, course_map, pictures
+from gct.library import cli, course_map, pictures, previews
 from gct.library.course_map import CourseMap, MapFile, MapPage
 from gct.library.helper import Helper
 from gct.library.store import Exchange, Library, SavedCitation
@@ -512,6 +514,108 @@ def test_the_map_counts_partly_answered_answers_but_not_unchecked_ones(
     ]
 
 
+def test_the_map_reads_the_pages_again_only_when_the_files_of_the_class_change(
+    helper: Callable[..., Reply], hydrology: Path, tmp_path: Path, monkeypatch
+):
+    """Reading 4,800 pages and looking for each topic in them took a second, after every answer."""
+    read: list[str] = []
+    pages = Library.document_pages
+
+    def counted(library: Library, class_id: str, document_id: str):
+        read.append(document_id)
+        return pages(library, class_id, document_id)
+
+    monkeypatch.setattr(Library, "document_pages", counted)
+
+    def reads() -> int:
+        read.clear()
+        shown = mapped(helper)
+        found = len(read)
+        written: list[str] = []
+        Helper(cli._place(str(hydrology)), StandInGeneration, written.append).handle(
+            json.dumps({"id": 1, "op": "map", "class": "Hydrology"}).encode()
+        )
+        assert shown == json.loads(written[-1])["result"], "it says what a new helper says"
+        return found
+
+    def change(op: str, **fields: object) -> None:
+        reply = helper(op, **{"class": "Hydrology"}, **fields)
+        assert reply["ok"] is True, reply["error"]
+
+    def document(filename: str) -> str:
+        files = mapped(helper)["files"]
+        assert isinstance(files, list)
+        [found] = [each["document_id"] for each in files if each["filename"] == filename]
+        return found
+
+    assert [reads(), reads()] == [2, 0]
+    ask(hydrology, [("1-infiltration.pdf", 1)], "What is infiltration?")
+    assert reads() == 0
+
+    change("import", files=[str(write_pdf(tmp_path / "3-soil.pdf", ["Soil water storage\nMore."]))])
+    assert reads() == 3
+    change("rename-file", file=document("3-soil.pdf"), name="3-ground.pdf")
+    assert reads() == 3
+    change("delete-file", file=document("3-ground.pdf"))
+    assert reads() == 2
+
+    assert helper("add-class", name="Botany")["ok"] is True
+    assert helper("map", **{"class": "Botany"})["result"] == {
+        "class": "Botany",
+        "files": [],
+        "links": [],
+    }
+    assert reads() == 2
+
+    monkeypatch.setattr(Library, "page_passages", lambda *_: {})
+    assert reads() == 2, "the passage behind each page is part of what is kept"
+
+
+def test_two_maps_asked_for_at_once_keep_their_own_topics(
+    helper: Callable[..., Reply], hydrology: Path, tmp_path: Path, monkeypatch
+):
+    """The helper can work on two at the same time, on two threads."""
+    assert helper("add-class", name="Botany")["ok"] is True
+    leaves = write_pdf(tmp_path / "leaves.pdf", ["Leaf structure\nStomata open in light."])
+    assert helper("import", **{"class": "Botany"}, files=[str(leaves)])["ok"] is True
+    alone = mapped(helper)
+    passages = Library.page_passages
+
+    class OtherMapMeanwhile(dict[str, dict[int, str]]):
+        def __eq__(self, other: object) -> bool:
+            same = dict(self) == other
+            monkeypatch.setattr(Library, "page_passages", passages)
+            botany = helper("map", **{"class": "Botany"})["result"]
+            assert [each["filename"] for each in botany["files"]] == ["leaves.pdf"]
+            return same
+
+        __hash__ = None
+
+    monkeypatch.setattr(
+        Library, "page_passages", lambda *given: OtherMapMeanwhile(passages(*given))
+    )
+    assert mapped(helper) == alone
+
+
+def test_a_file_without_words_added_again_is_not_shown_as_the_one_before(
+    helper: Callable[..., Reply], hydrology: Path, tmp_path: Path, monkeypatch
+):
+    monkeypatch.setattr(Library, "page_passages", lambda *_: {})
+
+    def first_file() -> tuple[str, int]:
+        files = mapped(helper)["files"]
+        assert isinstance(files, list)
+        return files[0]["document_id"], sum(len(topic["pages"]) for topic in files[0]["topics"])
+
+    before, counted = first_file()
+    assert counted == 6
+    (tmp_path / "again").mkdir()
+    shorter = write_pdf(tmp_path / "again" / "1-infiltration.pdf", INFILTRATION[:2])
+    assert helper("delete-file", **{"class": "Hydrology"}, file=before)["ok"] is True
+    assert helper("import", **{"class": "Hydrology"}, files=[str(shorter)])["ok"] is True
+    assert first_file()[1] == 2
+
+
 def test_a_class_with_no_files_has_an_empty_map_and_an_unknown_class_is_refused(
     helper: Callable[..., Reply],
 ):
@@ -765,6 +869,54 @@ def test_open_in_preview_hands_over_a_read_only_copy_of_the_whole_original_pdf(
     [copy] = hydrology.parent.glob("fathom-preview-*/1-infiltration.pdf")
     assert stat.S_IMODE(copy.stat().st_mode) == 0o400
     assert copy.read_bytes() == opened[0].data
+
+
+def test_starting_clears_only_preview_copies_that_are_ones_own_and_over_a_day_old(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    hours = {
+        "fathom-preview-old_copy": 25,
+        "fathom-preview-new_copy": 23,
+        "fathom-preview-designs2026": 48,
+        "fathom-preview-shared00": 48,
+        "elsewhere": 48,
+    }
+    for name in hours:
+        (tmp_path / name).mkdir(mode=0o700)
+        (tmp_path / name / "notes.pdf").write_bytes(b"%PDF")
+        (tmp_path / name / "notes.pdf").chmod(0o400)
+    (tmp_path / "fathom-preview-shared00").chmod(0o755)
+    (tmp_path / "fathom-preview-linked00").symlink_to(tmp_path / "elsewhere")
+    (tmp_path / "fathom-preview-one_file").write_bytes(b"%PDF")
+    (tmp_path / "fathom-preview-one_file").chmod(0o700)
+    names = {each.name for each in tmp_path.iterdir()}
+    for name in names:
+        then = time.time() - hours.get(name, 48) * 60 * 60
+        os.utime(tmp_path / name, (then, then), follow_symlinks=False)
+
+    Helper(cli._place(str(tmp_path / "x.sqlite3")), StandInGeneration, print).serve(io.BytesIO())
+
+    assert {each.name for each in tmp_path.iterdir()} == names - {"fathom-preview-old_copy"}
+    assert (tmp_path / "elsewhere" / "notes.pdf").exists()
+
+
+def test_preview_copies_of_another_account_are_left_and_a_missing_folder_stops_nothing(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    copy = previews.new_folder()
+    os.utime(copy, (0, 0))
+    with monkeypatch.context() as someone_else:
+        someone_else.setattr(os, "getuid", lambda: copy.stat().st_uid + 1)
+        previews.clear_old()
+    assert copy.exists()
+
+    previews.clear_old()
+    assert not copy.exists()
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "gone"))
+    previews.clear_old()
 
 
 def test_an_interrupted_preview_write_removes_the_partial_copy_and_keeps_the_original(
