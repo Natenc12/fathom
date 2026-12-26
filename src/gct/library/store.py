@@ -993,63 +993,27 @@ class Library:
                 )
         return covers
 
-    def document_added(self, class_id: str) -> dict[str, datetime]:
-        with self._reading("The dates the documents were added could not be read"):
-            self._refuse_unknown_class(class_id)
-            rows = self._connection.execute(
-                "SELECT document_added.document_id, document_added.added_at "
-                "FROM document_added JOIN documents ON documents.id = document_added.document_id "
-                "WHERE documents.class_id = ?",
-                (class_id,),
-            ).fetchall()
-        return {row[0]: datetime.fromisoformat(row[1]) for row in rows}
-
-    def first_page_text(self, class_id: str, document_id: str) -> str:
-        with self._reading("The first page could not be read"):
-            row = self._connection.execute(
-                "SELECT pages.text FROM documents JOIN pages ON pages.document_id = documents.id "
-                "WHERE documents.id = ? AND documents.class_id = ? AND pages.page_or_slide = 1",
-                (document_id, class_id),
-            ).fetchone()
-        if row is None:
-            raise UnknownDocumentError("That document is not in this class; refresh the list.")
-        return str(row[0])
-
-    def _counted_pages(
-        self,
-        files: Mapping[str, Sequence[Document | DocumentCover]],
-        *,
-        only: str | None = None,
-    ) -> Iterator[tuple[str, str, int, int]]:
+    def cited_page_counts(self, covers: Mapping[str, Sequence[DocumentCover]]) -> Counter[str]:
         last_page: dict[tuple[str, str], int] = {}
-        for class_id, documents in files.items():
+        for class_id, documents in covers.items():
             for document in documents:
                 key = class_id, document.filename
                 last_page[key] = max(last_page.get(key, 0), document.page_count)
 
-        citations = _CHECKED_CITATIONS if only is None else _CLASS_CITATIONS
+        counts: Counter[str] = Counter()
         with self._reading("The cited pages could not be read"):
             rows = self._connection.execute(
                 "SELECT class_id, filename, page, count(document_id) FROM ("
                 "SELECT DISTINCT conversations.class_id, "
                 "coalesce(cited.filename, citations.file) AS filename, "
-                f"citations.page_or_slide AS page, cited.id AS document_id {citations}"
+                f"citations.page_or_slide AS page, cited.id AS document_id {_CHECKED_CITATIONS}"
                 ") GROUP BY class_id, filename, page",
-                {"class": only, **_CHECKED_ANSWERS},
+                _CHECKED_ANSWERS,
             )
             for class_id, filename, page, documents_cited in rows:
                 if page <= last_page.get((class_id, filename), 0):
-                    yield class_id, filename, page, max(1, documents_cited)
-
-    def cited_page_counts(self, covers: Mapping[str, Sequence[DocumentCover]]) -> Counter[str]:
-        counts: Counter[str] = Counter()
-        for class_id, _, _, count in self._counted_pages(covers):
-            counts[class_id] += count
+                    counts[class_id] += max(1, documents_cited)
         return counts
-
-    def pages_cited_once(self, class_id: str) -> set[tuple[str, int]]:
-        files = {class_id: self.list_documents(class_id)}
-        return {(name, page) for _, name, page, _ in self._counted_pages(files, only=class_id)}
 
     def read_page(self, class_id: str, document_id: str, number: int) -> DocumentPage:
         with self._reading("The page could not be read"):
@@ -1141,10 +1105,6 @@ class Library:
                 {"class": class_id, **_CHECKED_ANSWERS},
             )
             yield from rows
-
-    def cited_pages(self, class_id: str) -> list[tuple[str, int, int]]:
-        pages = ((name, page, message) for name, page, message, _ in self._page_citations(class_id))
-        return list(dict.fromkeys(pages))
 
     def cited_document_pages(
         self, class_id: str, documents: Sequence[Document]
@@ -1366,18 +1326,6 @@ class Library:
                 "WHERE passages.stable_id = ? AND passages.document_id = ? "
                 "ORDER BY passage_marks.position",
                 (passage_id, document_id),
-            ).fetchall()
-        return [Box(*row) for row in rows]
-
-    def passage_marks(self, class_id: str, passage_id: str) -> list[Box]:
-        with self._reading("The passage's place could not be read"):
-            rows = self._connection.execute(
-                "SELECT passage_marks.x0, passage_marks.y0, passage_marks.x1, passage_marks.y1 "
-                "FROM passage_marks JOIN passages ON passages.id = passage_marks.passage_id "
-                "JOIN documents ON documents.id = passages.document_id "
-                "WHERE passages.stable_id = ? AND documents.class_id = ? "
-                "ORDER BY passage_marks.position",
-                (passage_id, class_id),
             ).fetchall()
         return [Box(*row) for row in rows]
 
