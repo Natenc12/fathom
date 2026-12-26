@@ -60,7 +60,7 @@ import { addingLine, busy, cardOf, changeReviewFile, changeSessions, dayWords, g
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { apart, unmarked } from "./prose.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
-import { chatWords, followed, guideChat, guideKey, isAbout, questionWords, withoutFile } from "./words.ts";
+import { chatWords, followed, guideChat, guideKey, isAbout, questionWords, typedSince, withoutFile } from "./words.ts";
 
 export type Tab = "ask" | "files" | "review" | "map";
 
@@ -329,7 +329,7 @@ export type Message =
 	| { kind: "guideAnswer" };
 
 export type Voice =
-	| { phase: "starting" }
+	| { phase: "starting"; lastWordsDue?: true }
 	| { phase: "listening"; level: number }
 	| { phase: "finishing" }
 	| { phase: "unavailable"; message: string };
@@ -512,6 +512,7 @@ export interface Workspace {
 	leftByQuit: { className: string; question: string; message: string; withoutFiles: string } | undefined;
 	waiting: KeptQuestion | undefined;
 	unseen: "practice" | undefined;
+	lastTime: { drafts: KeptDrafts; question?: KeptQuestion };
 	note: { className: string; text: string } | undefined;
 	batch: number;
 	choosing: { className: string; batch: number; under?: RefusalInChat } | undefined;
@@ -600,6 +601,7 @@ export const opening: Workspace = {
 	leftByQuit: undefined,
 	waiting: undefined,
 	unseen: undefined,
+	lastTime: { drafts: {} },
 	note: undefined,
 	batch: 0,
 	choosing: undefined,
@@ -649,7 +651,7 @@ export function draftOf(now: Workspace, className: string | undefined): string {
 	return className === undefined ? "" : (now.drafts[className] ?? "");
 }
 
-export function fromKept(kept: KeptDrafts): { drafts: Drafts; aimed: Workspace["aimed"]; guides: Guided[]; ticket: number } {
+export function fromKept(kept: KeptDrafts): { drafts: Drafts; aimed: Workspace["aimed"]; guides: Guided[]; ticket: number; lastTime: Workspace["lastTime"] } {
 	const all = Object.entries(kept);
 	const typed = all.filter(([key]) => guideChat(key) === undefined);
 	const guides = all.flatMap(([key, draft], at) => {
@@ -661,6 +663,7 @@ export function fromKept(kept: KeptDrafts): { drafts: Drafts; aimed: Workspace["
 		aimed: Object.fromEntries(typed.flatMap(([className, draft]) => (typeof draft === "string" || !("files" in draft) ? [] : [[className, draft.files]]))),
 		guides,
 		ticket: guides.at(-1)?.id ?? 0,
+		lastTime: { drafts: kept },
 	};
 }
 
@@ -738,6 +741,27 @@ export function draftsToKeep(now: Workspace): KeptDrafts {
 	const typed = Object.entries(unsentWords(now)).map(([className, words]): [string, KeptDrafts[string]] => [className, now.aimed[className] === undefined ? words : { words, files: now.aimed[className] }]);
 	const guides = now.guides.flatMap((each): [string, KeptDrafts[string]][] => (each.step === undefined ? [] : [[guideKey(each.className, each.conversation, each.newChat), { words: each.question, guide: keptGuide(each, each.step) }]]));
 	return Object.fromEntries([...typed, ...guides]);
+}
+
+function withoutLastTime(now: Workspace): Workspace {
+	const { question } = now.lastTime;
+	const kept = draftsToKeep(now);
+	const since = typedSince(kept, now.lastTime.drafts);
+	const isOld = (key: string): boolean => key in kept && !(key in since);
+	const stays = <Value,>(held: Readonly<Record<string, Value>>): Record<string, Value> => Object.fromEntries(Object.entries(held).filter(([key]) => !isOld(key)));
+	const left: Workspace = { ...now, drafts: stays(now.drafts), aimed: stays(now.aimed), guides: now.guides.filter((each) => !isOld(guideKey(each.className, each.conversation, each.newChat))), lastTime: { drafts: {} } };
+	if (question === undefined) {
+		return left;
+	}
+	const isLast = (each: { className: string; question: string } | undefined): boolean => each?.className === question.className && each.question === question.question;
+	const waits = isLast(left.waiting) && left.waiting?.edited === question.edited;
+	const asked: Workspace = {
+		...left,
+		failedAsks: left.failedAsks.filter((each) => each.leftByQuit === undefined || !isLast(each)),
+		leftByQuit: isLast(left.leftByQuit) ? undefined : left.leftByQuit,
+		...(waits ? { waiting: undefined, unseen: undefined } : {}),
+	};
+	return waits && draftOf(asked, question.className) === question.question ? withDraft(asked, question.className, "") : asked;
 }
 
 function inSameChat(held: InChat, { conversation, newChat }: Talk): boolean {
@@ -1405,6 +1429,11 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	return { ...opened, workspace: { ...(typed === "" ? withDraft(back, className, question) : back), waiting: kept, unseen: undefined, mode } };
 }
 
+function broughtBackFrom(now: Workspace, question: KeptQuestion | null): Step {
+	const step = broughtBack(now, question);
+	return question === null || step.workspace === now ? step : { ...step, workspace: { ...step.workspace, lastTime: { ...now.lastTime, question } } };
+}
+
 function sharesWord(typed: string, question: string): boolean {
 	const words = question.trim().split(/\s+/);
 	return typed.split(/\s+/).some((word) => words.includes(word));
@@ -1487,11 +1516,19 @@ export function hearing(now: Workspace): boolean {
 	return listeningNow(now) || now.voice?.phase === "finishing";
 }
 
+export function lastWordsDue(now: Workspace): boolean {
+	return now.voice?.phase === "finishing" || (now.voice?.phase === "starting" && now.voice.lastWordsDue === true);
+}
+
+function stoppedListening(now: Workspace): Step {
+	return { workspace: { ...now, voice: now.voice?.phase === "listening" || lastWordsDue(now) ? { phase: "finishing" } : undefined }, requests: [{ call: "stopListening" }] };
+}
+
 export function wantsWords(now: Workspace, heard: Heard): boolean {
 	if (heard.heard !== "text") {
 		return false;
 	}
-	return now.voice?.phase === "listening" || (now.voice?.phase === "finishing" && heard.final);
+	return now.voice?.phase === "listening" || (lastWordsDue(now) && heard.final);
 }
 
 export function cannotAsk(now: Workspace, className: string): boolean {
@@ -3537,7 +3574,7 @@ function heard(now: Workspace, what: Heard): Workspace {
 		case "stopped":
 			return listeningNow(now) ? { ...now, voice: undefined } : now;
 		case "text":
-			return wantsWords(now, what) && what.final ? { ...now, voice: undefined } : now;
+			return wantsWords(now, what) && what.final ? { ...now, voice: now.voice?.phase === "starting" ? { phase: "starting" } : undefined } : now;
 	}
 }
 
@@ -4463,7 +4500,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "removeFailed":
 			return { workspace: removedFailed(now, message.id) };
 		case "kept":
-			return broughtBack(now, message.question);
+			return broughtBackFrom(now, message.question);
 		case "questionProblem": {
 			const text = {
 				save: "Fathom couldn’t save this question for next time. Keep the window open until the answer arrives.",
@@ -4507,6 +4544,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			const namesSent = now.namesSent.slice(1);
 			if (view.shown === "stopped") {
 				return { workspace: { ...now, namesSent, trouble: view.message } };
+			}
+			if (view.newLibrary === true) {
+				return apply(withoutLastTime(now), { kind: "made", view: { ...view, newLibrary: false } });
 			}
 			const stays = namingAnother(now);
 			const made: Workspace = { ...listedAfterImport(now, view.classes), namesSent, classTicket: now.classTicket + 1, homeProgress: now.homeProgress === "refreshing" || view.classes.shown !== "classes" ? "stale" : now.homeProgress };
@@ -4638,14 +4678,14 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			return listeningNow(now)
-				? { workspace: { ...now, voice: { phase: "finishing" } }, requests: [{ call: "stopListening" }] }
-				: { workspace: { ...now, voice: { phase: "starting" }, modes: false, adding: undefined }, requests: [{ call: "startListening" }] };
+				? stoppedListening(now)
+				: { workspace: { ...now, voice: { phase: "starting", ...(lastWordsDue(now) ? { lastWordsDue: true } : {}) }, modes: false, adding: undefined }, requests: [{ call: "startListening" }] };
 		case "unlisten":
-			return listeningNow(now) ? { workspace: { ...now, voice: { phase: "finishing" } }, requests: [{ call: "stopListening" }] } : { workspace: now };
+			return listeningNow(now) ? stoppedListening(now) : { workspace: now };
 		case "heard":
 			return { workspace: heard(now, message.heard) };
 		case "listeningEnded":
-			return { workspace: now.voice?.phase === "finishing" ? { ...now, voice: undefined } : now };
+			return { workspace: lastWordsDue(now) ? { ...now, voice: now.voice?.phase === "starting" ? { phase: "starting" } : undefined } : now };
 		case "clock": {
 			const ticked = { ...now, clock: message.clock };
 			const newDay = now.clock !== undefined && new Date(now.clock.at).toDateString() !== new Date(message.clock.at).toDateString();

@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { boxOf, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing } from "./workspace.ts";
+import { boxOf, sameBox, goesFirst, guideHere, hearing, lastWordsDue, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -1890,7 +1890,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			drawTogether(message);
 			return;
 		}
-		if (message.kind === "listen" && !listeningNow(now)) {
+		if (message.kind === "listen" && !listeningNow(now) && !lastWordsDue(now)) {
 			spokenOver = spacedForSpeech(questionField()?.value ?? "");
 		}
 		if (message.kind === "heard" && message.heard.heard === "text") {
@@ -1919,6 +1919,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			return;
 		}
 		const step = update(now, message);
+		if (lastWordsDue(now) && listeningNow(step.workspace) && !lastWordsDue(step.workspace)) {
+			spokenOver = spacedForSpeech(questionField()?.value ?? "");
+		}
 		if (message.kind === "attend") {
 			now = step.workspace;
 			followNotices(root, now);
