@@ -2977,6 +2977,26 @@ test("a chat, a file page or a source that could not be opened because its class
 	assert.deepEqual(run(looked.workspace, { kind: "source", view: { ...given.page3, className: "Rivers" } }).workspace.reading?.source, { ...given.page3, className: "Rivers" });
 });
 
+test("a page turned to in an open source while its class was being renamed is asked for again under the new name", () => {
+	const open = readingPictured().workspace;
+	assert.ok(open.reading?.source?.shown === "source");
+	const known = { ...open, reading: { ...open.reading, source: { ...open.reading.source, documentId: "d-1c0a" } } };
+	const renaming = run(known, { kind: "rename-start", target: { kind: "class", name: given.hydrology } }, { kind: "rename", name: "Rivers" });
+	const turned = run(renaming.workspace, { kind: "stepPage", by: 1 });
+	const [drawing] = turned.requests.filter((each) => each.call === "drawPage");
+	assert.ok(drawing);
+	const gone = { shown: "problem", message: "The class Hydrology no longer exists. It may have been renamed or deleted." } as const;
+	const { className, passageId, page } = drawing;
+	const failed = run(turned.workspace, { kind: "drew", className, passageId, page, view: gone }, { kind: "turnedText", className, passageId, page, view: gone }).workspace;
+	assert.equal(failed.reading?.drawn[page], gone.message);
+	const renamed = run(failed, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } });
+	assert.equal(renamed.workspace.reading?.drawn[page], undefined);
+	assert.deepEqual(
+		renamed.requests.flatMap((each) => (each.call === "drawPage" || each.call === "readTurned" ? [[each.call, each.className, each.page]] : [])),
+		[["readTurned", "Rivers", page], ["drawPage", "Rivers", page]],
+	);
+});
+
 test("source reader: a late failure from another passage or class leaves the current citation alone", () => {
 	const answered = afterAnswers(given.grounded);
 	const [first, second] = cites(view(answered));

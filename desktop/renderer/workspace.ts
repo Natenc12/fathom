@@ -3088,7 +3088,9 @@ function readsAfterRename(step: Step, from: string, to: string): Step {
 		step = joined(step, readFilePage(step.workspace, viewing));
 	}
 	if (reading?.className === to) {
-		const again = reading.source?.shown === "source" ? reading : { ...reading, source: undefined };
+		const drawn = Object.fromEntries(Object.entries(reading.drawn).filter(([, picture]) => typeof picture !== "string"));
+		const texts = Object.fromEntries(Object.entries(reading.texts).filter(([, words]) => words.shown === "page"));
+		const again = { ...reading, source: reading.source?.shown === "source" ? reading.source : undefined, drawn, texts };
 		return joined({ ...step, requests: [...(step.requests ?? []), ...lookupFor(again)] }, drawing(step.workspace, { ...again, drawing: [] }));
 	}
 	return step;
