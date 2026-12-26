@@ -1134,7 +1134,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 }
 
 const longestDoubleClick = 2000;
-export const sourcesGatherFor = 250;
+export const gatherFor = 250;
 
 function sameButton(first: PageElement, button: PageElement | null): boolean {
 	const repeats = first.getAttribute("data-repeats");
@@ -1358,23 +1358,24 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepDrafts", drafts: now.drafts }], dispatch);
 		}
 	};
-	let sourcesWaitToBeDrawn = false;
-	const drawSourcesTogether = (arrived: Message): void => {
-		if (sourcesWaitToBeDrawn) {
+	let waitsToBeDrawn = false;
+	const drawTogether = (arrived: Message): void => {
+		if (waitsToBeDrawn) {
 			return;
 		}
-		sourcesWaitToBeDrawn = true;
-		later(clock, sourcesGatherFor, () => {
-			sourcesWaitToBeDrawn = false;
-			if (now.peeks !== drawn.peeks) {
+		waitsToBeDrawn = true;
+		later(clock, gatherFor, () => {
+			waitsToBeDrawn = false;
+			if (now !== drawn) {
 				redraw(dispatch, arrived);
 			}
 		});
 	};
 	const dispatch: Dispatch = (message) => {
-		if (message.kind === "peeked") {
+		const pageCount = message.kind === "progress" && message.progress.step === "read" && message.progress.number < message.progress.of;
+		if (message.kind === "peeked" || pageCount) {
 			now = update(now, message).workspace;
-			drawSourcesTogether(message);
+			drawTogether(message);
 			return;
 		}
 		if (message.kind === "listen" && !listeningNow(now)) {
