@@ -289,7 +289,7 @@ function makeForm(now: Workspace): Node {
 }
 
 function comingClasses(now: Workspace): Node | false {
-	const names = unfinished(now) ? now.namesSent : [];
+	const names = unfinished(now) ? [...now.namesSent, ...(now.nameWaiting === undefined ? [] : [now.nameWaiting])] : [];
 	return names.length > 0 && h("ul", { class: "coming", "aria-label": "Classes made once your files are in" }, ...names.map((name) => h("li", {}, h("span", { class: "coming-shape", "aria-hidden": "true" }), nameLabel(name), h("small", {}, "Waiting"))));
 }
 

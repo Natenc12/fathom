@@ -497,6 +497,7 @@ export interface Workspace {
 	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: readonly number[]; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
+	nameWaiting: string | undefined;
 	namesSent: string[];
 	trouble: string | undefined;
 	claude: ClaudeView | undefined;
@@ -579,6 +580,7 @@ export const opening: Workspace = {
 	reading: undefined,
 	returnTo: undefined,
 	refusedName: undefined,
+	nameWaiting: undefined,
 	namesSent: [],
 	trouble: undefined,
 	claude: undefined,
@@ -2834,6 +2836,15 @@ function newClassWaits(now: Workspace): Step {
 	return busyAnywhere(now) && !unfinished(now) ? toasted(now, newClassWaiting) : { workspace: now };
 }
 
+function newClassSent(step: Step, closing: boolean): Step {
+	const { nameWaiting: name, ...rest } = step.workspace;
+	if (name === undefined || (busyAnywhere(step.workspace) && !closing)) {
+		return step;
+	}
+	const flushed = commitPending({ ...rest, nameWaiting: undefined, namesSent: [...rest.namesSent, name] }, ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase());
+	return joined(step, { workspace: flushed.workspace, requests: [...(flushed.requests ?? []), { call: "addClass", name }] });
+}
+
 function changeAnswered(now: Workspace, answered: (change: Change) => boolean): Workspace {
 	return { ...now, changing: now.changing.filter((each) => !answered(each)) };
 }
@@ -3458,9 +3469,9 @@ function withClaudeSignedOut(now: Workspace, message: Message): Workspace {
 function apply(now: Workspace, message: Message): Step {
 	const name = message.kind === "make" ? message.name.trim() : "";
 	if (now.namesSent.includes(name)) {
-		return newClassWaits({ ...now, refusedName: undefined });
+		return newClassWaits({ ...now, nameWaiting: undefined, refusedName: undefined });
 	}
-	const namesSent = message.kind === "made" ? now.namesSent.slice(1) : name === "" ? now.namesSent : [...now.namesSent, name];
+	const namesSent = message.kind === "made" ? now.namesSent.slice(1) : now.namesSent;
 	const listOver = now.listOver && !leavesList.has(message.kind);
 	const step = stepFor(namesSent === now.namesSent && listOver === now.listOver ? now : { ...now, namesSent, listOver }, message);
 	const { asking } = step.workspace;
@@ -3624,13 +3635,10 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "make": {
 			const name = message.name.trim();
-			const flushed = commitPending(now, ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase());
-			const cleared = { ...flushed.workspace, refusedName: undefined };
 			if (name === "") {
-				return { workspace: { ...cleared, refusedName: now.refusedName === nameNeeded ? `${nameNeeded}${soTheSameWordsAreSaidAgain}` : nameNeeded } };
+				return { workspace: { ...now, refusedName: now.refusedName === nameNeeded ? `${nameNeeded}${soTheSameWordsAreSaidAgain}` : nameNeeded } };
 			}
-			const waits = newClassWaits(cleared);
-			return joined(waits, { workspace: waits.workspace, requests: [...(flushed.requests ?? []), { call: "addClass", name }] });
+			return newClassWaits({ ...now, nameWaiting: name, refusedName: undefined });
 		}
 		case "add": {
 			if (chosen === undefined || now.choosing !== undefined) {
@@ -4761,7 +4769,7 @@ export function update(now: Workspace, message: Message): Step {
 	const review = answered.chosen === undefined ? answered.review : takenUpIn(answered.review, answered.chosen);
 	const settled = { ...applied, workspace: withoutTakenBack(now, message, review === answered.review ? answered : { ...answered, review }) };
 	const signed = signedOutIn(message) ? { ...settled, workspace: withClaudeSignedOut(settled.workspace, message) } : settled;
-	const moved = notingWaiting(now, nextImport(signed));
+	const moved = notingWaiting(now, nextImport(newClassSent(signed, message.kind === "closing")));
 	const step = { ...moved, workspace: announced(now, message, moved.workspace) };
 	const left =
 		hearing(step.workspace) &&

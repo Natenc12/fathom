@@ -270,8 +270,9 @@ it needs and draws what comes back.
   says so. In a narrow window the line stays above an open source. A
   screen reader hears each lot begin and how many wait, that files wait, Stop and how each lot ended, once each and
   in the hidden line, not each page. A lot that begins behind another is said with how that one ended. Under an
-  unanswered question the files are followed only in the chat they were added in. A class made meanwhile waits in the helper for the
-  lot being read, so it stands in the list at once, marked as waiting.
+  unanswered question the files are followed only in the chat they were added in. A class made meanwhile waits in the
+  window until the files are in, so it stands in the list at once, marked as waiting. One new class waits at a
+  time, here and while an answer is being written: the last name typed for it counts, and only that one is made.
   (`desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **A new chat stands in the middle.** The class's shape, "Ask about" with its name, what its files
   hold and the message box are together a little above the middle, and a class with no files is laid
