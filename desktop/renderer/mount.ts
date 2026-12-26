@@ -537,7 +537,7 @@ function create(node: Node, at: Patching, form: Around): PageElement {
 	for (const child of node.children) {
 		made.append(typeof child === "string" ? text(child, at) : create(child, at, own));
 	}
-	if (node.tag === "textarea") {
+	if (node.tag === "textarea" || node.tag === "input") {
 		at.fresh.push(made);
 	}
 	return made;
@@ -1110,6 +1110,15 @@ function placeOf(now: Workspace): string | undefined {
 	return `${tab}\u0000${chosen}\u0000${card}`;
 }
 
+function halfTypedInSight(root: PageRoot): PageElement | undefined {
+	const top = root.querySelector(".chat > .scroll")?.getBoundingClientRect?.().top ?? 0;
+	const bottom = root.querySelector(".composer")?.getBoundingClientRect?.().top ?? 0;
+	return [...root.querySelectorAll("[data-half-typed]")].findLast((each) => {
+		const box = each.getBoundingClientRect?.();
+		return box !== undefined && box.top >= top && box.bottom <= bottom;
+	});
+}
+
 function keepPickedInSight(root: PageRoot, before: Workspace, now: Workspace): void {
 	const placeIn = (each: Workspace): number => paletteSelected(each) + (whyNotAsked(each) === undefined ? 0 : 1);
 	if (before.palette !== undefined && now.palette !== undefined && placeIn(before) !== placeIn(now) && root.querySelector(".palette:active") === null) {
@@ -1484,6 +1493,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
+			}
+			if (placeOf(before) !== placeOf(now) && cursor() === questionField() && questionField()?.value === "") {
+				halfTypedInSight(root)?.focus({ preventScroll: true });
 			}
 			followQuestion(root, before, now);
 			keepPickedInSight(root, before, now);

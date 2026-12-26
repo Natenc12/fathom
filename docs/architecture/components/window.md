@@ -426,7 +426,8 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A typed answer is not lost on the way.** What is typed under a worked example or practice problem
   stays with it, and each class keeps its own review with the answer being typed, until Fathom is quit.
-  Coming back to a half-typed answer, the cursor is at its end, as in the message box.
+  Coming back to a half-typed answer in Review, or to one under an example or a try in a guide's card
+  that is in sight, the cursor is in it, after its last word. Words in the message box keep the cursor there.
   A second quiz in the same class puts a review with a half-typed answer aside until that quiz ends. What the quiz asked, the review leaves out.
   With an answer typed but not checked, Esc takes the cursor out of its box and ends nothing; otherwise
   it ends the review. While an answer is being checked, typed or not, Esc ends nothing, and Stop

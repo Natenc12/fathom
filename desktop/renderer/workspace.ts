@@ -324,6 +324,7 @@ export interface Worked {
 	revealed: number;
 	attempt: Attempt | undefined;
 	trying: boolean;
+	checked?: string;
 }
 
 export type GuideHow = "choose" | "write";
@@ -3256,7 +3257,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return waitForClass(now);
 			}
 			return {
-				workspace: withWorked(now, chosen, message.reply, { ...here, typed: message.answer, attempt: { view: undefined } }),
+				workspace: withWorked(now, chosen, message.reply, { ...here, typed: message.answer, checked: message.answer, attempt: { view: undefined } }),
 				requests: [{ call: "checkAnswer", className: chosen, conversation, reply: said.savedIndex + 1, answer: given }],
 			};
 		}

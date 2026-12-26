@@ -1220,6 +1220,110 @@ test("back in Review from the Map, another class or Home, what is typed goes on 
 	}),
 );
 
+test("coming back to a half-typed answer to a worked example (issue 872), or to a try in a Guide me step, the cursor is after its last word, unless the message box has words or the answer is out of sight", { skip }, async (t: TestContext) => {
+	const [tryBox, stopCheck] = [q(".tryi"), q(".try .stop-check")];
+	const tab = (page: WindowPage, name: string): Promise<void> => page.click(q(`[role=tab][aria-label^=${name}]`));
+	const openTry = async (page: WindowPage): Promise<void> => {
+		await page.evaluate(`(() => {
+			const ask = tutor.ask;
+			const part = (text) => ({ text, citations: [1] });
+			tutor.ask = async (...asked) => { const view = await ask(...asked); view.reply.example = { kind: "example", problem: part("What is Q?"), steps: [part("Multiply.")], answer: part("20") }; return view; };
+			tutor.checkAnswer = () => new Promise((done) => { window.__checked = done; });
+			tutor.stopCheckAnswer = () => { __checked({ shown: "cancelled" }); return Promise.resolve(); };
+		})()`);
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is lost?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".work-out"));
+		await page.click(q(".work-out"));
+		await page.waitFor(cursorOn(tryBox));
+		await page.type("Q is");
+	};
+	const ways: [string, (page: WindowPage) => Promise<void>, (page: WindowPage) => Promise<void>][] = [
+		["another class", (page) => page.click(byText(".class-toggle", "Cell Biology")), (page) => page.click(byText(".class-toggle", "Hydrology"))],
+		["Home", (page) => page.click(byText(".nav-row", "Home")), (page) => page.click(byText(".class-toggle", "Hydrology"))],
+		["Map", (page) => tab(page, "Map"), (page) => tab(page, "Ask")],
+	];
+	await t.test("after another class, Home and Map, and after Check and Stop checking", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openTry(page);
+			let words = "Q is";
+			for (const [name, leave, back] of ways) {
+				await leave(page);
+				await page.waitFor(`${tryBox} === null`);
+				await back(page);
+				await page.waitFor(`${tryBox} !== null`);
+				assert.equal(await page.evaluate(cursorOn(tryBox)), true, name);
+				await page.type(` ${name}`);
+				words += ` ${name}`;
+				assert.equal(await page.evaluate(`${tryBox}.value`), words);
+			}
+			await page.click(questionBox);
+			await page.type("Why?");
+			await tab(page, "Map");
+			await tab(page, "Ask");
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "a half-typed question keeps the cursor");
+			await page.click(q(".check-button"));
+			await page.waitFor(stopCheck);
+			await page.click(stopCheck);
+			await page.waitFor(`${stopCheck} === null`);
+			await page.type(" 2 x 10");
+			assert.equal(await page.evaluate(`${tryBox}.value`), `${words} 2 x 10`, "after Stop checking");
+		}),
+	);
+	await t.test("a checked answer and one out of sight leave the cursor in the message box", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openTry(page);
+			await page.click(q(".check-button"));
+			await page.waitFor(stopCheck);
+			await page.evaluate("__checked({ shown: 'checked', verdict: 'not yet', feedback: '' })");
+			await page.waitFor(q(".try-result"));
+			await tab(page, "Map");
+			await tab(page, "Ask");
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "checked");
+			await page.click(tryBox);
+			await page.type(" 20");
+			await tab(page, "Map");
+			await tab(page, "Ask");
+			assert.equal(await page.evaluate(cursorOn(tryBox)), true, "changed since");
+			await page.send("Emulation.setDeviceMetricsOverride", { width: 760, height: 420, deviceScaleFactor: 1, mobile: false });
+			await page.wait(200);
+			await page.evaluate(`${q(".chat > .scroll")}.scrollTop = 0`);
+			await page.wait(100);
+			await tab(page, "Map");
+			await tab(page, "Ask");
+			assert.equal(await page.evaluate<boolean>(`${tryBox}.getBoundingClientRect().bottom > ${q(".composer")}.getBoundingClientRect().top`), true);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "out of sight");
+		}),
+	);
+	await t.test("a try in a Guide me step", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openHydrology(page);
+			await page.evaluate("tutor.guide = (className) => Promise.resolve({ shown: 'hint', className, notice: null, hint: 'Reread the page.', citations: [], question: 'What feeds it?', choices: ['Groundwater', 'Rain'] })");
+			await page.click(q(".mode-button"));
+			await page.click(byText(".mode-menu .menu-item", "Guide me"));
+			await page.click(questionBox);
+			await page.type("What is base flow?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".choice"));
+			await page.click(q("[aria-label='Free response']"));
+			const field = q(".guide-free textarea[name=answer]");
+			await page.waitFor(cursorOn(field));
+			await page.type("my try");
+			for (const [name, leave, back] of ways) {
+				await leave(page);
+				await page.waitFor(`${field} === null`);
+				await back(page);
+				await page.waitFor(`${field} !== null`);
+				assert.equal(await page.evaluate(cursorOn(field)), true, name);
+			}
+			await page.type(" goes on");
+			assert.equal(await page.evaluate(`${field}.value`), "my try goes on");
+		}),
+	);
+});
+
 test("Stop checking puts the cursor back in the answer with its words", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openQuestion(page);
