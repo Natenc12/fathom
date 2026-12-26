@@ -779,6 +779,42 @@ test("in a class with more chats than fit, opening a chat that is in sight leave
 	}),
 );
 
+test("a question in a chat far down the class list puts the chat first and shows it there, and nothing in the list moves when the answer comes", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big&replies=1", async (page) => {
+		await openHydrology(page);
+		const chat = byText(".chat-row", "What is base flow (Hydrology 21)");
+		const listRests = `${q(".tree")}.getAnimations({ subtree: true }).length === 0`;
+		await page.waitFor(`${chat} !== undefined && ${listRests}`);
+		await page.evaluate(`${chat}.scrollIntoView({ block: "center" })`);
+		await page.click(chat);
+		await page.waitFor(`${chat}.matches("[aria-current]") && document.querySelectorAll(".replies > li").length === 1 && ${listRests}`);
+		const rows = "[...document.querySelectorAll('.chat-row')].map((e) => [e.textContent, e.getBoundingClientRect().top])";
+		const first = `${q(".chat-row")}.textContent`;
+		assert.match(await page.evaluate<string>(first), /Hydrology 40/, "opening a chat leaves the order");
+
+		await holdReplies(page);
+		await page.click(q("textarea[name=question]"));
+		await page.type("How is it measured?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${first}.includes("Hydrology 21") && ${listRests}`);
+		assert.equal(await page.evaluate(inClassList(".chat-row[aria-current]")), true, "the open chat's row is in sight at its new place");
+		const whileAsking = await page.evaluate<unknown[]>(rows);
+
+		await releaseReply(page);
+		await page.waitFor(`document.querySelectorAll(".replies > li").length === 2 && !${chat}.disabled`);
+		await page.wait(100);
+		assert.deepEqual(await page.evaluate<unknown[]>(rows), whileAsking);
+
+		await page.evaluate(`${q(".tree")}.scrollTop = 600`);
+		await page.click(q("textarea[name=question]"));
+		await page.type("And in winter?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${chat}.disabled && ${listRests}`);
+		await page.wait(100);
+		assert.equal(await scrollOf(page, ".tree"), 600, "the next question in the chat that is first already moves no row, so the list stays where it is");
+	}),
+);
+
 test("Move to another class keeps every class inside the window, on a chat low in the list and with more classes than fit", { skip }, async (t: TestContext) => {
 	const lowestChat = "[...document.querySelectorAll('.chat-row')].filter((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 20, r.top + r.height / 2)); }).at(-1)";
 	const openMenu = async (page: WindowPage, chat: string): Promise<void> => {
@@ -1798,6 +1834,15 @@ test("zoomed in: words being typed beside a source go on in the box, a failure s
 			await cursor(listButton, "Esc in the class list puts the cursor on its button");
 			await page.click(listButton);
 			await page.waitFor(`${classListShows(true)} && ${sidebarsRest}`);
+			const command = (name: string): Promise<void> => page.evaluate(`__harness.listeners.command.forEach((listener) => { listener("${name}"); })`);
+			await page.evaluate(`${q(".chat-row")}.focus()`);
+			await command("add-files");
+			await page.wait(100);
+			assert.equal(await page.evaluate(cursorOn(q(".chat-row"))), true, "Add files closed without files leaves the cursor in the class list");
+			await command("tab-files");
+			await cursor(q(".main h2"), "a page opened by shortcut from the class list takes the cursor to its heading");
+			await page.click(listButton);
+			await page.waitFor(`${classListShows(true)} && ${sidebarsRest}`);
 			await page.click(byText(".nav-row", "Home"));
 			await cursor(listButton, "so does opening Home from it");
 
@@ -1807,9 +1852,26 @@ test("zoomed in: words being typed beside a source go on in the box, a failure s
 			await page.evaluate(`${q(".topic-panel .back")}?.click()`);
 			await page.waitFor(`${q(".topic-panel")} === null`);
 			await page.evaluate(`(() => { const row = ${q(".topic-row")}; row.focus(); row.click(); })()`);
-			await cursor(q(".topic-panel .back"), "a topic opened with the keyboard takes the cursor");
+			const title = q(".topic-panel h2");
+			const returnKey = (): Promise<unknown> => page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+			await cursor(title, "a topic opened with the keyboard takes the cursor");
+			await returnKey();
+			assert.equal(await page.evaluate(cursorOn(title)), true, "a second Return does not shut it");
 			await pressEsc(page);
 			await cursor(q(".topic-row"), "and gives it back");
+			await page.click(q(".topic-row"));
+			await cursor(title, "a click takes it there too, as the list is out of sight");
+
+			await pressEsc(page);
+			await page.waitFor(`${q(".topic-panel")} === null`);
+			await page.click(q("[role=tab][aria-label^=Ask]"));
+			const sits = q('.replies > li:last-child [aria-label="Where this sits"]');
+			await page.waitFor(sits);
+			await page.evaluate(`${sits}.focus()`);
+			await returnKey();
+			await cursor(title, "Where this sits does the same");
+			await returnKey();
+			assert.equal(await page.evaluate(cursorOn(title)), true, "a second Return does not shut it");
 		},
 		{ width: 600, height: smallest.height },
 	),
@@ -1886,6 +1948,37 @@ test("the note about a file's scanned pages looks the same in a chat as on the F
 		const inChat = await look(".replies .file.partly");
 		await openFiles(page);
 		assert.deepEqual(inChat, await look(".files-screen .file.partly"));
+	}),
+);
+
+test("under a worked example not found, Answer now, Ask again and Add files stand in one row, and go under each other in a chat too narrow for them", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate("__harness.refuseQuestions = true; __harness.finishFileAfterNextPage = true; __harness.chosen = ['/fictional/reader.pdf']");
+		await openHydrology(page);
+		await page.click(q(".mode-button"));
+		await page.click(byText(".mode-menu .menu-item", "Worked example"));
+		await page.click(q("textarea[name=question]"));
+		await page.type("Show me base flow");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(byText(".refused-acts button", "Answer now"));
+		assert.equal(await page.evaluate<number>("document.querySelectorAll('.refused-acts button').length"), 2);
+		await page.click(byText(".refused-acts button", "Add files that cover it"));
+		await page.waitFor(byText(".refused-acts button", "Ask again"));
+		for (const { width, rows } of [{ width: 1280, rows: 1 }, { width: 760, rows: 1 }, { width: 380, rows: 2 }]) {
+			await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+			await page.waitFor(`innerWidth === ${String(width)} && ${sidebarsRest}`);
+			const { card, buttons } = await page.evaluate<{ card: Box; buttons: (Box & { words: string; whole: boolean })[] }>(
+				`(() => { const box = (e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; }; return { card: box(${q(".state-refusal")}), buttons: [...document.querySelectorAll(".refused-acts button")].map((e) => ({ ...box(e), words: e.textContent, whole: e.scrollWidth <= e.clientWidth })) }; })()`,
+			);
+			const seen = `${String(width)}px: ${JSON.stringify({ card, buttons })}`;
+			assert.deepEqual(buttons.map((each) => each.words), ["Answer now", "Ask again", "Add files that cover it"]);
+			assert.equal(new Set(buttons.map((each) => each.top)).size, rows, seen);
+			assert.ok(buttons.every((each) => each.whole && each.left >= card.left && each.right <= card.right), `all words inside the chat ${seen}`);
+			for (const [at, each] of buttons.entries()) {
+				const before = buttons[at - 1];
+				assert.ok(before === undefined || (each.top === before.top ? each.left - before.right === 8 : each.left === card.left && each.top - before.bottom === 12), seen);
+			}
+		}
 	}),
 );
 
@@ -2068,5 +2161,126 @@ test("sending the first question slides the message box to the bottom, the same 
 			await page.waitFor(q(".begin .box"));
 			await page.evaluate(`${questionBox}.select()`);
 		}
+	}),
+);
+
+test("a question and an answer in Hebrew run from right to left with their marks and numbers in place, and English beside them and the layout stay as they are", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		const asked = "מהי זרימת בסיס (base flow)? הסבר בקצרה, ומה קורה לה בשנה יבשה במיוחד לעומת שנה רגילה.";
+		await page.evaluate(`__harness.answer = ${JSON.stringify("זרימת בסיס (base flow) מגיעה ממי תהום. [1]\n\nBase flow comes from groundwater. [2]\n\n- מי תהום בנחל [1]\n- base flow\n\n```\nq = k * i [1]\n```")}`);
+		const direction = (of: string): Promise<string> => page.evaluate(`getComputedStyle(${of}).direction`);
+		const inPlace = (of: string): string => `(() => {
+			const e = ${of};
+			const words = [...e.childNodes].filter((each) => each.nodeType === 3 && each.data.trim() !== "");
+			const at = (node, from) => { const range = document.createRange(); range.setStart(node, from); range.setEnd(node, from + 1); const { left, right, top } = range.getBoundingClientRect(); return { left, right, top }; };
+			const last = words.at(-1);
+			return { first: at(words[0], 0), last: at(last, last.data.trimEnd().length - 1), box: (({ left, right }) => ({ left, right }))(e.getBoundingClientRect()) };
+		})()`;
+		interface Placed {
+			first: { left: number; right: number; top: number };
+			last: { left: number; right: number; top: number };
+			box: { left: number; right: number };
+		}
+
+		await openChat(page, 2);
+		assert.equal(await direction(questionBox), "ltr", "an empty message box keeps its cursor at the left");
+		await page.click(questionBox);
+		await page.type(asked);
+		assert.equal(await direction(questionBox), "rtl");
+		await page.key("Enter", "Enter", 13);
+		const answer = ".replies > li:last-child .answer";
+		await page.waitFor(`document.querySelectorAll(".replies > li .answer").length === 3`);
+		assert.equal(await direction(questionBox), "ltr", "the emptied box is back at the left");
+
+		const [bubble, english] = [await page.evaluate<Placed>(inPlace(q(".replies > li:last-child .question"))), await page.evaluate<Placed>(inPlace(q(".replies > li:first-child .question")))];
+		assert.ok(bubble.box.right - bubble.first.right <= 17, "the question starts at the right of its bubble");
+		assert.ok(bubble.last.left < bubble.last.right && bubble.last.top > bubble.first.top, "the question takes more than one line");
+		assert.equal(bubble.box.right, english.box.right, "the bubble is where an English one is");
+		assert.ok(english.first.left - english.box.left <= 17);
+
+		const hebrew = await page.evaluate<Placed>(inPlace(q(`${answer} > .text`)));
+		const cite = await page.evaluate<{ left: number; right: number }>(`(({ left, right }) => ({ left, right }))(${q(`${answer} > .text .cite`)}.getBoundingClientRect())`);
+		assert.ok(hebrew.box.right - hebrew.first.right <= 1 && hebrew.last.right < hebrew.first.left, "the full stop is at the left end of the sentence");
+		assert.ok(cite.right <= hebrew.last.left && hebrew.last.left - cite.right <= 4, "its source number follows the full stop");
+		assert.equal(await direction(q(`${answer} > .text .preview`)), "ltr");
+		assert.equal(await direction(q(`${answer} > .text ~ .text`)), "ltr");
+		assert.equal(await direction(q(`${answer} .code`)), "ltr");
+		assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("${answer} .points, ${answer} .points p")].map((e) => getComputedStyle(e).direction)`), ["rtl", "rtl", "ltr"], "each item has its own direction");
+		assert.deepEqual(await page.evaluate(`(({ paddingLeft, paddingRight }) => [paddingLeft, paddingRight])(getComputedStyle(${q(`${answer} .points`)}))`), ["0px", "28px"]);
+	}),
+);
+
+test("an English text that opens with an Arabic word stays left to right, a Hebrew one that opens with an English word does not, a list has its bullets on one side, and each line of a question goes its own way", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await page.evaluate(`__harness.answer = ${JSON.stringify('كتاب (kitab) means "book" in English. [1]\n\npH הוא מדד לחומציות של תמיסה. [2]\n\n- كتاب means book\n- The plural of it is kutub\n- קטן\n\nEnd.\n\n- הוא מדד לחומציות של תמיסה\n- Base flow')}`);
+		await openChat(page, 2);
+		await page.click(questionBox);
+		await page.evaluate(`(() => { ${questionBox}.value = "מהי זרימת בסיס?\\nWhat is base flow, in English?"; ${questionBox}.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`document.querySelectorAll(".replies > li .answer").length === 3`);
+		const last = ".replies > li:last-child";
+		const all = (selector: string): Promise<string[]> => page.evaluate(`[...document.querySelectorAll("${last} ${selector}")].map((e) => getComputedStyle(e).direction)`);
+		assert.deepEqual(await all(".answer > .text"), ["ltr", "rtl", "ltr"]);
+		assert.deepEqual(await all(".points"), ["ltr", "rtl"]);
+		assert.deepEqual(await all(".points p"), ["ltr", "ltr", "rtl", "rtl", "ltr"]);
+		const besideTheirBullets = await page.evaluate<boolean[]>(`[...document.querySelectorAll("${last} .points p")].map((e) => { const range = document.createRange(); range.selectNodeContents(e); const [text, box] = [range.getBoundingClientRect(), e.closest("ul").getBoundingClientRect()]; return Math.abs(getComputedStyle(e.closest("ul")).direction === "ltr" ? text.left - box.left - 28 : box.right - 28 - text.right) <= 1; })`);
+		assert.deepEqual(besideTheirBullets, [true, true, true, true, true], "each item stands beside its bullet");
+		assert.deepEqual(await all(".question .line"), ["rtl", "ltr"]);
+		const [hebrew, english, bubble] = await page.evaluate<{ left: number; right: number }[]>(`(() => { const e = ${q(`${last} .question`)}; return [...e.querySelectorAll(".line"), e].map((each) => { const range = document.createRange(); range.selectNodeContents(each); const { left, right } = each === e ? e.getBoundingClientRect() : range.getBoundingClientRect(); return { left, right }; }); })()`);
+		assert.ok(hebrew !== undefined && english !== undefined && bubble !== undefined);
+		assert.ok(bubble.right - hebrew.right <= 17 && english.left - bubble.left <= 17, "each line starts at its own side");
+		assert.equal(await page.evaluate(`(() => { getSelection().selectAllChildren(${q(`${last} .question`)}); const copied = getSelection().toString(); getSelection().removeAllRanges(); return copied; })()`), "מהי זרימת בסיס?\nWhat is base flow, in English?");
+	}),
+);
+
+test("a question keeps the side the message box gave it, however long its English terms are, and a Hebrew answer full of them runs from right to left", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await page.evaluate(`__harness.answer = ${JSON.stringify("ההבדל: evapotranspiration כולל גם transpiration וגם evaporation. [1]\n\nלפי Darcy, המהירות תלויה ב-hydraulic conductivity [2]")}`);
+		await openChat(page, 2);
+		const questions: [string, string][] = [
+			["מה ההבדל בין evapotranspiration ל-transpiration?", "rtl"],
+			["מה זה evapotranspiration?", "rtl"],
+			["מהי infiltration capacity?", "rtl"],
+			["איך מחשבים את ה-standard deviation?", "rtl"],
+			["הסבר לי על photosynthesis", "rtl"],
+			["ما هو photosynthesis؟", "rtl"],
+			["ما الفرق بين mitosis و meiosis؟", "rtl"],
+			["pH הוא מדד לחומציות?", "ltr"],
+		];
+		for (const [at, [question, side]] of questions.entries()) {
+			await page.click(questionBox);
+			await page.type(question);
+			assert.equal(await page.evaluate(`getComputedStyle(${questionBox}).direction`), side, question);
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(`document.querySelectorAll(".replies > li .answer").length === ${String(at + 3)}`);
+			const [bubble, ...answer] = await page.evaluate<string[]>(`[...document.querySelectorAll(".replies > li:last-child :is(.question, .answer > .text)")].map((e) => getComputedStyle(e).direction)`);
+			assert.equal(bubble, side, question);
+			assert.deepEqual(answer, ["rtl", "rtl"]);
+		}
+	}),
+);
+
+test("a long name in Hebrew starts where an English one does, shows its beginning and is cut off at its end", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2&askDelay=0", async (page) => {
+		await openHydrology(page);
+		await page.evaluate(`void (tutor.listConversations = ((listed) => async (className) => { const view = await listed(className); view.conversations[0].title = "זרימת בסיס בנחלים בשנים יבשות ומה קורה למי התהום אחרי הגשם הראשון"; return view; })(tutor.listConversations))`);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await page.key("Enter", "Enter", 13);
+		const name = byText(".chat-row .label", "זרימת");
+		await page.waitFor(name);
+		const label = await page.evaluate<{ direction: string; cut: boolean; left: number; others: number[]; firstShows: boolean }>(`(() => {
+			const label = ${name};
+			const box = label.getBoundingClientRect();
+			const range = document.createRange();
+			range.setStart(label.firstChild, 0);
+			range.setEnd(label.firstChild, 1);
+			const first = range.getBoundingClientRect();
+			return { direction: getComputedStyle(label).direction, cut: label.scrollWidth > label.clientWidth, left: box.left, others: [...document.querySelectorAll(".chat-row .label")].map((e) => e.getBoundingClientRect().left), firstShows: first.left >= box.left && first.right <= box.right + 1 };
+		})()`);
+		assert.deepEqual({ ...label, others: label.others.every((left) => left === label.left) }, { direction: "rtl", cut: true, left: label.left, others: true, firstShows: true });
+		assert.equal(await page.evaluate(`(() => { const label = ${name}; label.textContent = "זרימה"; const range = document.createRange(); range.selectNodeContents(label); return Math.round(range.getBoundingClientRect().left - label.getBoundingClientRect().left); })()`), 0, "a short one stands beside its icon like an English one");
+		await openMapTopic(page);
+		assert.equal(await page.evaluate(`(() => { const title = ${q(".topic-head h2")}; title.textContent = "זרימה"; const range = document.createRange(); range.selectNodeContents(title); return Math.round(range.getBoundingClientRect().left - title.getBoundingClientRect().left); })()`), 0, "a topic's title too");
 	}),
 );
