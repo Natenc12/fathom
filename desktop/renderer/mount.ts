@@ -776,6 +776,7 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 			const { view } = message;
 			return view.shown === "moved" ? () => rowOf(root, { kind: "chat", className: view.className, conversation: view.conversation }, false) : undefined;
 		}
+		case "topic":
 		case "sits":
 			return () => [...root.querySelectorAll(".topic-row[aria-current]")];
 		case "review":
@@ -783,6 +784,11 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 		default:
 			return undefined;
 	}
+}
+
+function placesOn(root: PageRoot, now: Workspace): PageElement[] {
+	const inSession = now.tab === "review" && now.review.session?.className === now.chosen;
+	return [...root.querySelectorAll('[name="question"]'), ...root.querySelectorAll(inSession ? ".review-session [data-autofocus]" : ".main h2")];
 }
 
 function neighbours(places: PageElement[], from: PageElement | null): PageElement[] {
@@ -798,6 +804,12 @@ function rest(place: PageElement): void {
 	spot.focus({ preventScroll: true });
 	if (spot.matches?.(":focus-visible") === true) {
 		spot.scrollIntoView({ block: "nearest" });
+	}
+}
+
+function restOnTopicTitle(root: PageRoot): void {
+	for (const title of root.querySelectorAll(".topic-panel h2")) {
+		rest(title);
 	}
 }
 
@@ -898,7 +910,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "topic":
 		case "sits":
 			if (now.tight) {
-				focusPanel();
+				restOnTopicTitle(root);
 			}
 			return;
 		case "search":
@@ -924,10 +936,12 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			const opens = message.command === "search" || message.command === "new-class" || message.command === "back";
 			if (opens) {
 				focusWhatOpened(message.command === "back");
-			} else if (now.listOver) {
-				root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
-			} else {
-				focusQuestion();
+			} else if (message.command !== "add-files") {
+				if (now.listOver) {
+					root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
+				} else {
+					focusQuestion();
+				}
 			}
 			return;
 		}
@@ -1277,6 +1291,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
 	let renamed: string | undefined;
+	let pressedByKey = false;
 	const leavePlace = keepPlaces(root);
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
@@ -1312,6 +1327,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const returnToPlace = leavePlace(before, now, message);
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
 			returnToPlace();
+			if (message?.kind === "topic" && pressedByKey) {
+				restOnTopicTitle(root);
+			}
 			const open = openInList(now);
 			const opens = open !== undefined && (goesFirst(before, now) || (open !== inSight && message?.kind !== "asked" && !changesChatOrClass(message)));
 			const opened = message?.kind === "pick" ? '[aria-current="true"]' : "[aria-current]";
@@ -1339,7 +1357,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				}
 			};
 			if (cursor() === null) {
-				places = afterRemoving ?? placesAfter(root, before, now, message, cards) ?? places;
+				const owedGone = now.tab === "files" && owed?.isConnected === false;
+				const arrives = now.chosen !== undefined && owed?.isConnected !== true && (before.tab !== now.tab || message?.kind === "command" || owedGone);
+				places = afterRemoving ?? placesAfter(root, before, now, message, cards) ?? (arrives ? () => placesOn(root, now) : places);
 				if (held?.isConnected === true) {
 					held.focus({ preventScroll: true });
 				}
@@ -1572,6 +1592,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	});
 	pressOnce(root);
+	root.addEventListener("click", (event) => {
+		pressedByKey = (event.detail ?? 0) === 0;
+	}, true);
 	root.addEventListener("click", (event) => {
 		selectPageNumber(event.target);
 	});
