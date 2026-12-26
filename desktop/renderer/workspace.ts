@@ -65,6 +65,8 @@ export interface Toast {
 	id: number;
 	text: string;
 	undo: Undo | undefined;
+	attended?: boolean;
+	holds?: number;
 }
 
 export type Change = { renamed: string } | { moved: number; from: string; to: string };
@@ -250,6 +252,7 @@ export type Message =
 	| { kind: "remove"; target: Target }
 	| { kind: "removed"; id: number; view: DoneView }
 	| { kind: "undo" }
+	| { kind: "attend"; on: boolean }
 	| { kind: "expired"; id: number }
 	| { kind: "closing" }
 	| { kind: "move-chat"; className: string; conversation: number; to: string }
@@ -701,7 +704,7 @@ function withFailed(now: Workspace, className: string, failed: Omit<FailedAsk, "
 }
 
 function saidIfAway(now: Workspace, className: string, what: "question" | "practice problem"): Step {
-	return now.chosen === className && now.tab === "ask" ? { workspace: now } : mentioned(now, `Your ${what} in ${className} was not answered. Go back to it to try again.`);
+	return now.chosen === className && now.tab === "ask" ? { workspace: now } : besideUndo(now, `Your ${what} in ${className} was not answered. Go back to it to try again.`);
 }
 
 function guided(now: Workspace, view: GuideView): Step {
@@ -1382,25 +1385,53 @@ export function paletteSelected(now: Workspace): number {
 const undoWindow = 7000;
 const noticeWindow = 5000;
 
+function besideUndo(now: Workspace, words: string): Step {
+	const { toast } = now;
+	if (toast?.undo === undefined) {
+		return toasted(now, words);
+	}
+	const said = /[.?!…]”?$/.test(toast.text) ? toast.text : `${toast.text}.`;
+	return toast.text.includes(words) ? { workspace: now } : { workspace: { ...now, toast: { ...toast, text: `${said} ${words}` } } };
+}
+
+function attended(now: Workspace, on: boolean): Step {
+	const { toast } = now;
+	if (toast?.undo === undefined || (toast.attended === true) === on) {
+		return { workspace: now };
+	}
+	const noticed = { ...now, toast: { ...toast, attended: on } };
+	return on ? { workspace: noticed } : heldLonger(noticed);
+}
+
+function heldLonger(now: Workspace): Step {
+	const { toast } = now;
+	return toast === undefined ? { workspace: now } : { workspace: { ...now, toast: { ...toast, holds: (toast.holds ?? 1) + 1 } }, requests: [{ call: "hold", id: toast.id, ms: undoWindow }] };
+}
+
+function expired(now: Workspace, id: number): Step {
+	const { toast } = now;
+	if (toast?.id !== id) {
+		return { workspace: now };
+	}
+	const holds = (toast.holds ?? 1) - 1;
+	return { workspace: { ...now, toast: toast.attended === true || holds > 0 ? { ...toast, holds } : undefined } };
+}
+
 function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo === undefined ? noticeWindow : undoWindow): Step {
+	if (undo === undefined && now.toast?.undo !== undefined) {
+		return heldLonger(besideUndo(now, text).workspace);
+	}
 	const id = now.ticket + 1;
 	return { workspace: { ...now, ticket: id, toast: { id, text, undo } }, requests: [{ call: "hold", id, ms }] };
 }
 
-function mentioned(now: Workspace, text: string): Step {
-	if (now.toast?.undo === undefined) {
-		return toasted(now, text);
-	}
-	return now.toast.text.includes(text) ? { workspace: now } : { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${text}` } } };
-}
-
 function troubled(now: Workspace, view: Trouble): Step {
-	return view.shown === "stopped" ? { workspace: { ...now, trouble: view.message } } : mentioned(now, view.message);
+	return view.shown === "stopped" ? { workspace: { ...now, trouble: view.message } } : besideUndo(now, view.message);
 }
 
 function listFailed(now: Workspace, view: Trouble): Step {
 	if (view.shown === "problem" && now.toast?.undo !== undefined) {
-		return mentioned(now, view.message);
+		return besideUndo(now, view.message);
 	}
 	return now.classes?.shown === "classes" ? troubled(now, view) : { workspace: { ...now, classes: view } };
 }
@@ -1475,6 +1506,16 @@ function commitPending(now: Workspace, wanted: (held: Pending) => boolean = () =
 	const { toast } = now;
 	const deadUndo = toast?.undo?.kind === "restore" && due.some((held) => held.id === toast.id);
 	return { workspace: { ...now, pending, toast: deadUndo ? undefined : toast }, requests: due.map(commitRequest) };
+}
+
+function deletesWithoutUndo(step: Step): Step {
+	const { pending, toast } = step.workspace;
+	const undoGone = (held: Pending): boolean => held.id !== toast?.id;
+	if (!pending.some((held) => !held.committing && undoGone(held))) {
+		return step;
+	}
+	const flushed = commitPending(step.workspace, undoGone);
+	return joined(flushed, { ...step, workspace: flushed.workspace });
 }
 
 function commitFileDeletes(now: Workspace, className: string): Step {
@@ -1721,7 +1762,7 @@ function changeSent(now: Workspace, change: Change, words: string): Step {
 	if (!busyAnywhere(now)) {
 		return { workspace: sent };
 	}
-	return sent.toast?.undo === undefined ? toasted(sent, words) : { workspace: { ...sent, toast: { ...sent.toast, text: `${sent.toast.text} ${words}` } } };
+	return besideUndo(sent, words);
 }
 
 function changeAnswered(now: Workspace, answered: (change: Change) => boolean): Workspace {
@@ -2455,7 +2496,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: { ...now, chosen: className, reading: undefined, returnTo } };
 		}
 		case "chooserFailed":
-			return mentioned({ ...now, importing: undefined }, "Fathom couldn’t open the file picker. Try again, or drag your files into the window.");
+			return besideUndo({ ...now, importing: undefined }, "Fathom couldn’t open the file picker. Try again, or drag your files into the window.");
 		case "stepPage": {
 			const { reading } = now;
 			if (reading?.source?.shown !== "source") {
@@ -2627,7 +2668,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				clear: "Fathom couldn’t clear the saved question. It may appear again next time.",
 				restore: "Fathom couldn’t check for an unanswered question from last time.",
 			}[message.action];
-			return mentioned(now, text);
+			return besideUndo(now, text);
 		}
 		case "classes": {
 			if (message.ticket !== undefined && message.ticket !== now.classTicket) {
@@ -2879,10 +2920,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			const sent = changeSent(cleared, { moved: conversation, from: to, to: from }, "This chat moves back as soon as Fathom finishes what it is doing.");
 			return joined(sent, { workspace: sent.workspace, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true, want: number }] });
 		}
-		case "expired": {
-			const cleared = now.toast?.id === message.id ? { ...now, toast: undefined } : now;
-			return commitPending(cleared, (held) => held.id === message.id);
-		}
+		case "attend":
+			return attended(now, message.on);
+		case "expired":
+			return expired(now, message.id);
 		case "closing":
 			return commitPending(now);
 		case "removed": {
@@ -2956,7 +2997,7 @@ function stepFor(now: Workspace, message: Message): Step {
 }
 
 export function update(now: Workspace, message: Message): Step {
-	const next = fileDeletesFirst(apply(now, message));
+	const next = deletesWithoutUndo(fileDeletesFirst(apply(now, message)));
 	const applied = next.workspace.tab === now.tab || message.kind === "imported" || message.kind === "classes" ? next : { ...next, workspace: { ...next.workspace, making: false } };
 	const settled = { ...applied, workspace: replied(now, message, applied.workspace) };
 	const step = signedOutIn(message) ? { ...settled, workspace: { ...settled.workspace, claude: { state: "signed-out" } as const } } : settled;
