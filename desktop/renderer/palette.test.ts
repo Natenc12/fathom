@@ -15,7 +15,7 @@ test("an empty search shows every entry in the order given", () => {
 	assert.deepEqual(labels(rank(items, "  ")), labels(items));
 });
 
-test("a prefix match comes before a word start, a substring and scattered letters, and ties keep their order", () => {
+test("a prefix match comes before a word start, a substring and first letters, and ties keep their order", () => {
 	const found = rank([{ label: "Cell Biology" }, { label: "Biochemistry" }, { label: "Microbiology" }, { label: "Bacterial insights" }], "bi");
 	assert.deepEqual(labels(found), ["Biochemistry", "Cell Biology", "Microbiology", "Bacterial insights"]);
 });
@@ -23,6 +23,27 @@ test("a prefix match comes before a word start, a substring and scattered letter
 test("matching ignores capitals and drops entries that cannot match", () => {
 	assert.deepEqual(labels(rank(items, "HYDRO")), ["Hydrology", "New chat in Hydrology"]);
 	assert.deepEqual(labels(rank(items, "zzz")), []);
+});
+
+test("words match in any order, each at the start of a word or inside one, with marks around them ignored", () => {
+	const chats = [{ label: "What is enzymes part 3?" }, { label: "What is enzymes part 1?" }, { label: "Coenzymes, part 3" }];
+	assert.deepEqual(labels(rank(chats, "part 3 enzymes")), ["What is enzymes part 3?", "Coenzymes, part 3"]);
+	assert.deepEqual(labels(rank(chats, "\u201cenzymes\u201d (3)?")), ["What is enzymes part 3?", "Coenzymes, part 3"]);
+	assert.deepEqual(labels(rank([{ label: "Biology_textbook.pdf" }], "textbook biology")), ["Biology_textbook.pdf"]);
+	assert.deepEqual(labels(rank(chats, "part 3 osmosis")), []);
+	assert.deepEqual(labels(rank(chats, "?")), ["What is enzymes part 3?", "What is enzymes part 1?"]);
+});
+
+test("the very words come first, then the words in the order typed", () => {
+	const found = rank([{ label: "Cell notes for biology" }, { label: "My cell biology" }, { label: "Cell biology 2" }, { label: "Cell Biology" }], "cell biology");
+	assert.deepEqual(labels(found), ["Cell Biology", "Cell biology 2", "My cell biology", "Cell notes for biology"]);
+});
+
+test("letters scattered through a name are not a match", () => {
+	const chats = [{ label: "What is respiration part 2?", hint: "Physical Chemistry" }];
+	for (const query of ["atp", "what is art 2x", "wsp", "pcm"]) {
+		assert.deepEqual(labels(rank(chats, query)), [], query);
+	}
 });
 
 test("a shortcut hint is searchable but ranks below a label match", () => {

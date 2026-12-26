@@ -249,7 +249,7 @@ export type Message =
 	| { kind: "closing" }
 	| { kind: "move-chat"; className: string; conversation: number; to: string }
 	| { kind: "moved"; from: string; number: number; undoing: boolean; view: MovedView }
-	| { kind: "open-file"; id: string; page: number }
+	| { kind: "open-file"; id: string; page: number; className?: string }
 	| { kind: "close-file" }
 	| { kind: "paged"; ticket: number; view: PageView }
 	| { kind: "drop-over"; over: boolean }
@@ -1160,6 +1160,7 @@ export function hintsFor(now: Workspace, className: string): string[] {
 export interface Pick {
 	label: string;
 	hint: string;
+	within?: string;
 	message: Message;
 }
 
@@ -1212,7 +1213,18 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 			message: { kind: "chat", className: name, conversation: chat.number },
 		})),
 	);
-	return [...actions, ...opens, ...views, ...classes, ...chats];
+	if (!searching) {
+		return [...actions, ...opens, ...views, ...classes, ...chats];
+	}
+	const files = classNamed(now).flatMap((name) =>
+		filesOf(now, name).map((file): Pick => ({
+			label: file.filename,
+			hint: name,
+			within: name,
+			message: { kind: "open-file", className: name, id: file.id, page: 1 },
+		})),
+	);
+	return [...actions, ...classes, ...files, ...opens, ...views, ...chats];
 }
 
 const shownResults = 12;
@@ -1231,14 +1243,24 @@ function askRows(now: Workspace, query: string): Pick[] {
 		}));
 }
 
+function isAsked(now: Workspace, { label, message }: Pick, question: string): boolean {
+	return message.kind === "chat" && (now.chosen === undefined || message.className === now.chosen) && label.trim().toLowerCase() === question.toLowerCase();
+}
+
 export function paletteResults(now: Workspace): Pick[] {
 	if (now.palette === undefined) {
 		return [];
 	}
-	const { query } = now.palette;
+	const query = now.palette.query.trim();
 	const asks = askRows(now, query);
-	const found = rank(paletteItems(now, query.trim() !== ""), query).slice(0, shownResults - asks.length);
-	return query.trim() === "" ? [...asks, ...found] : [...found, ...asks];
+	const ranked = rank(paletteItems(now, query !== ""), query);
+	const room = shownResults - asks.length;
+	if (query.endsWith("?")) {
+		const same = ranked.filter((each) => isAsked(now, each, query)).slice(0, 1);
+		return [...same, ...asks, ...ranked.filter((each) => !same.includes(each)).slice(0, room - same.length)];
+	}
+	const found = ranked.slice(0, room);
+	return query === "" ? [...asks, ...found] : [...found, ...asks];
 }
 
 const undoWindow = 7000;
@@ -2667,6 +2689,10 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "moved":
 			return moved(now, message);
 		case "open-file": {
+			if (message.className !== undefined && message.className !== chosen) {
+				const into = picked(now, message.className);
+				return joined(into, apply(into.workspace, { kind: "open-file", id: message.id, page: message.page }));
+			}
 			if (chosen === undefined) {
 				return { workspace: now };
 			}

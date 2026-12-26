@@ -1940,6 +1940,7 @@ function paletteIcon(message: Message): IconName {
 		case "askIn":
 			return "ask";
 		case "open":
+		case "open-file":
 			return "page";
 		default:
 			return "go";

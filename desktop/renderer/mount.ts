@@ -671,7 +671,7 @@ function inside(place: PageElement | null, selector: string): boolean {
 }
 
 function opensPage(before: Workspace, now: Workspace): boolean {
-	return now.reading !== undefined && now.reading !== before.reading;
+	return (now.reading !== undefined && now.reading !== before.reading) || (now.viewing !== undefined && now.viewing !== before.viewing);
 }
 
 function changesChatOrClass(message: Message | undefined): boolean {

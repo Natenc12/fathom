@@ -172,6 +172,16 @@ function focused(root: FakeElement): FakeElement | null {
 	return root.ownerDocument.activeElement;
 }
 
+test("search: choosing a file puts the cursor on the opened file's Close button, as opening it from its card does", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "search", open: true });
+	dispatch({ kind: "typed", query: "watershed notes" });
+	dispatch({ kind: "choose" });
+	const close = root.querySelector(".back");
+	assert.ok(close);
+	assert.equal(focused(root), close);
+});
+
 test("menu commands (review): Search puts the cursor in the search field, not the question box behind it, so typing searches instead of asking", () => {
 	const { dispatch, root } = started();
 	assert.equal(focused(root)?.getAttribute("name"), "question");
