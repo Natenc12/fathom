@@ -625,13 +625,17 @@ def test_a_change_refused_as_the_app_quits_holds_back_only_the_later_changes_to_
         assert [each.title for each in library.list_conversations(left.id)] == ["Rivers"]
 
 
+@pytest.mark.parametrize("move_comes_first", [False, True])
 def test_a_class_deleted_as_the_app_quits_waits_for_the_chat_that_is_moving_out_of_it(
-    course: Course, serve: Callable[..., Served], monkeypatch: pytest.MonkeyPatch
+    course: Course,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+    move_comes_first: bool,
 ):
     with Library(course.path) as library:
         library.create_class("Geology")
         library.create_class("Physics")
-    served = serve()
+    served = Served(course.path, StandInGeneration) if move_comes_first else serve()
     held = Held()
     move = Library.move_conversation
 
@@ -640,8 +644,9 @@ def test_a_class_deleted_as_the_app_quits_waits_for_the_chat_that_is_moving_out_
         return move(*given)
 
     monkeypatch.setattr(Library, "move_conversation", move_conversation)
-    served.send("list")
-    assert served.next()["ok"]
+    if not move_comes_first:
+        served.send("list")
+        assert served.next()["ok"]
     served.send("move-conversation", **HYDROLOGY, number=1, to="Geology")
     assert held.started.wait(WAIT)
     served.send("delete-class", **HYDROLOGY)
