@@ -4983,7 +4983,10 @@ export function filesCovered(now: Workspace, info: ReviewClass): string | undefi
 	if (!hasMore(now, info)) {
 		return undefined;
 	}
-	return asked < files.length ? `${String(asked)} of ${plural(files.length, "file")} ${asked === 1 ? "has" : "have"} questions so far.` : "There are more pages to ask about.";
+	if (asked < files.length) {
+		return `${String(asked)} of ${plural(files.length, "file")} ${asked === 1 ? "has" : "have"} questions so far.`;
+	}
+	return files.length === 1 ? "There are more pages to ask about." : `All ${plural(files.length, "file")} have questions, and there are more pages to ask about.`;
 }
 
 function moreInTopic(info: ReviewClass, { title, scope }: QuizTopic): string[] {

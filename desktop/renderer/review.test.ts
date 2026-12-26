@@ -1466,7 +1466,7 @@ const startWords = (info: ReviewClass): string => texts(only(withClass(view(run(
 
 test("the start of Review says how many files have questions so far, what its button brings, and All caught up only with nothing due and nothing left to write", () => {
 	assert.equal(startWords(halfCovered), "Nothing due today1 of 2 files has questions so far. Next review tomorrow \u00b7 4 questionsNew questions");
-	assert.equal(startWords({ ...halfCovered, topics: [notesTopic, { ...slidesTopic, questions: 1 }] }), "Nothing due todayThere are more pages to ask about. Next review tomorrow \u00b7 4 questionsNew questions");
+	assert.equal(startWords({ ...halfCovered, topics: [notesTopic, { ...slidesTopic, questions: 1 }] }), "Nothing due todayAll 2 files have questions, and there are more pages to ask about. Next review tomorrow \u00b7 4 questionsNew questions");
 	assert.equal(startWords({ ...halfCovered, due: 2 }), "Today\u2019s review2 questions \u00b7 about 2 minutes. 1 of 2 files has questions so far.Start review");
 	assert.equal(startWords({ ...halfCovered, topics: [{ ...notesTopic, left: false }, { ...slidesTopic, left: false }] }), "All caught upThere is nothing left to write questions from. Next review tomorrow \u00b7 4 questions");
 	assert.match(startWords({ ...halfCovered, next: null, topics: [{ ...notesTopic, questions: 0 }, slidesTopic] }), /^ReviewFathom writes questions .*Start review$/);
