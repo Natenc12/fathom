@@ -1705,7 +1705,7 @@ function questionCard(now: Workspace, session: ReviewSession): Node | false {
 	const feedback = graded_
 		? keyed("feedback", h(
 				"div",
-				{ class: `feedback ${graded.outcome === "remembered" ? "ok" : "no"}`, "data-enter": `feedback-${String(session.ticket)}-${String(card.id)}` },
+				{ class: `feedback ${graded.outcome === "remembered" ? "ok" : "no"}`, "data-enter": `feedback-${String(session.ticket)}-${String(card.id)}`, role: "group", "aria-label": "Result" },
 				h("b", {}, graded.outcome === "remembered" ? icon("check", 14) : false, gradeLine(graded)),
 				h("p", { class: "quote-line" }, "Your notes say: ", h("q", { class: "quote", dir: direction(graded.quote) }, graded.quote)),
 				press(

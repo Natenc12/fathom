@@ -1174,6 +1174,36 @@ test("Search and a row menu opened during a Review question take the typing and 
 	}),
 );
 
+test("a Review result is in sight at 200% zoom (issue 887): with room for both the cursor is on Next question, without it on the result, where Return skips nothing", { skip }, async (t: TestContext) => {
+	const inSight = (what: string): string => `(() => { const place = ${what}.getBoundingClientRect(); const page = document.querySelector(".review-screen .scroll").getBoundingClientRect(); return place.top >= page.top && place.top < page.bottom; })()`;
+	const results: [string, string, [number, number]][] = [
+		["a short quote", "Groundwater feeds it.", [600, 400]],
+		["a long quote", "Base flow is the part of a river that is fed by groundwater all year. ".repeat(14), [600, 400]],
+		["a long quote in a large window", "Base flow is the part of a river that is fed by groundwater all year. ".repeat(14), [1200, 800]],
+	];
+	for (const [name, quote, [width, height]] of results) {
+		await t.test(name, (each) =>
+			withWindow(each, "set=small", async (page) => {
+				await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+				await openQuestion(page);
+				await page.evaluate(`tutor.checkReview = (className) => Promise.resolve({ shown: "result", className, question: 1, outcome: "missed", quote: ${JSON.stringify(quote)}, file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-hydrology-week-01.pdf-3", next: null })`);
+				await page.type("Rain");
+				await page.click(byText(".q-card .big-button", "Check"));
+				await page.waitFor(q(".feedback"));
+				await page.wait(400);
+				const next = q(".q-card .big-button");
+				const fits = await page.evaluate<boolean>(`${next}.getBoundingClientRect().bottom - ${q(".feedback")}.getBoundingClientRect().top < ${q(".review-screen .scroll")}.clientHeight`);
+				assert.equal(fits, name !== "a long quote");
+				assert.equal(await page.evaluate(inSight(q(".feedback"))), true, "the start of the result is in sight");
+				assert.equal(await page.evaluate(cursorOn(fits ? next : q(".feedback"))), true, await page.evaluate("document.activeElement.outerHTML"));
+				assert.equal(await page.evaluate(inSight("document.activeElement")), true, "the cursor is in sight");
+				await press(page, "Enter", "Enter", "\r");
+				assert.equal(await page.evaluate(`${q(".done")} !== null`), fits, "Return goes on only once all of it was in sight");
+			}),
+		);
+	}
+});
+
 test("back in Review from the Map, another class or Home, what is typed goes on after the half-typed answer, not in front of it, and so does a try in a Guide me step", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openQuestion(page);

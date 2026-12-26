@@ -814,6 +814,20 @@ function rest(place: PageElement): void {
 	}
 }
 
+function restInReview(root: PageRoot, place: PageElement): void {
+	const page = root.querySelector(".review-screen .scroll");
+	const result = root.querySelector(".feedback");
+	const starts = result ?? root.querySelector(".q-card .trouble") ?? root.querySelector("#review-question");
+	place.focus({ preventScroll: true });
+	place.scrollIntoView({ block: "nearest" });
+	starts?.scrollIntoView({ block: "nearest" });
+	const bottom = page?.getBoundingClientRect?.().bottom ?? 0;
+	if (result !== null && (place.getBoundingClientRect?.().bottom ?? 0) > bottom) {
+		rest(result);
+		result.scrollIntoView({ block: "start" });
+	}
+}
+
 function restOnTopicTitle(root: PageRoot): void {
 	for (const title of root.querySelectorAll(".topic-panel h2")) {
 		rest(title);
@@ -1022,7 +1036,10 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 				root.querySelector('.q-card [name="answer"]')?.focus({ preventScroll: true });
 			}
 			if (message.message.kind === "next" || message.message.kind === "begin" || (message.message.kind === "end" && now.review.session?.phase === "asking")) {
-				autofocused()?.focus({ preventScroll: true });
+				const next = autofocused();
+				if (next !== null) {
+					restInReview(root, next);
+				}
 			}
 			return;
 		}
@@ -1472,7 +1489,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				const current = cursor();
 				if (current === null ? waitsInReview || now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
 					const session = root.querySelector(".review-session");
-					((current === null ? session?.querySelector("[data-sign-in]") : null) ?? session?.querySelector("[data-autofocus]"))?.focus({ preventScroll: true });
+					const next = (current === null ? session?.querySelector("[data-sign-in]") : null) ?? session?.querySelector("[data-autofocus]");
+					if (next) {
+						restInReview(root, next);
+					}
 				}
 			}
 			land();
