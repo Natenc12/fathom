@@ -997,7 +997,9 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	}
 	const picked = filesOf(now, className).filter((file) => kept.files.includes(file.filename));
 	if (elsewhere) {
-		return asCard(now, kept, picked.map((file) => file.id));
+		return kept.edited === true && mode !== "practice" && draftOf(now, className).trim() !== "" && unanswered(now) === null
+			? { workspace: { ...now, ...(now.chosen === className ? { mode } : {}), waiting: kept, leftByQuit: recoveryNotice(now, kept), aimed: { ...now.aimed, [className]: now.aimed[className] ?? picked.map((file) => file.id) } } }
+			: asCard(now, kept, picked.map((file) => file.id));
 	}
 	const opened = apply(now, conversation === null ? { kind: "fresh", className } : { kind: "chat", className, conversation });
 	const back: Workspace = {
@@ -1848,6 +1850,10 @@ function commitRequest(held: Pending): Request {
 	}
 }
 
+function asRead(filename: string): string {
+	return filename.toLowerCase().normalize("NFC");
+}
+
 export function withoutEnding(filename: string): string {
 	return filename.replace(/\.(?:pdf|pptx)$/i, "");
 }
@@ -2230,7 +2236,7 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 	const { waiting } = now;
 	if (waiting?.className === from && waiting.conversation === number) {
 		const { edited, ...asked } = waiting;
-		next = { ...next, waiting: { ...asked, className: to, conversation: view.conversation, ...(goes && edited === true ? { edited } : {}) } };
+		next = { ...next, waiting: { ...asked, className: to, conversation: view.conversation, ...(edited === true && goes ? { edited } : {}) } };
 	}
 	if (wasOpen) {
 		next = { ...withoutAsk(onNewChat(next, from), from), ...(undoing ? { aimed: next.aimed } : {}) };
@@ -3404,7 +3410,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			if (target.kind === "file") {
 				const wanted = withoutEnding(next) === next ? next + target.filename.slice(withoutEnding(target.filename).length) : next;
-				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && held.filename.toLowerCase() === wanted.toLowerCase());
+				const flushed = commitPending(now, ({ target: held }) => held.kind === "file" && held.className === target.className && asRead(held.filename) === asRead(wanted));
 				return { workspace: { ...flushed.workspace, renaming: { target, refused: undefined } }, requests: [...(flushed.requests ?? []), { call: "renameFile", className: target.className, fileId: target.id, name: next }] };
 			}
 			return {

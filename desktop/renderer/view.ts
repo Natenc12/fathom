@@ -440,7 +440,7 @@ function linker(now: Workspace, className: string, said: Pick<SavedReply, "plain
 	let bracket = -1;
 	return (text) =>
 		sideBySide(
-			text.split(/( *\[\d+\])/).map((piece, at) => {
+			text.split(/((?<! ) *\[\d+\])/).map((piece, at) => {
 				if (at % 2 === 0) {
 					return piece;
 				}
@@ -1188,9 +1188,14 @@ function conversation(now: Workspace, className: string): Node {
 	);
 }
 
+function badgeOf(name: string): string {
+	const ending = /\.(?=\d*[a-z])([a-z0-9]{1,4})$/i.exec(name)?.[1]?.toUpperCase();
+	return ending === "PPTX" ? "PPT" : (ending ?? "FILE");
+}
+
 function fileRow(kind: string, file: string, state: string): Node {
 	const name = file.split("/").pop() ?? file;
-	const type = name.toLowerCase().endsWith(".pptx") ? "PPT" : "PDF";
+	const type = badgeOf(name);
 	return h("li", { class: `file ${kind}` }, h("span", { class: `cover ${type === "PPT" ? "slides" : "pages"}`, "aria-hidden": "true" }, type), h("span", { class: "file-text" }, h("span", { class: "name" }, name), h("span", { class: "muted" }, state)));
 }
 
@@ -1198,7 +1203,7 @@ function partlyRead(now: Workspace, className: string): Child {
 	const steps = now.importing?.steps ?? [];
 	const files = filesOf(now, className);
 	const rows = steps.flatMap((step) => (step.step === "finished" ? files.filter((file) => file.id === step.partlyRead).map((file) => fileRow("partly", file.filename, step.message)) : []));
-	return keyedIf("partly-read", rows.length > 0 && h("ul", { class: "file-list", "aria-label": "Files with pages the tutor cannot search" }, ...rows));
+	return keyedIf("partly-read", rows.length > 0 && h("ul", { class: "file-list", "aria-label": "Files with pages Fathom cannot search" }, ...rows));
 }
 
 function finishedWithNothingAdded(step: ImportStep): boolean {
@@ -1262,12 +1267,12 @@ function progressCard(now: Workspace, step: ImportStep): Node {
 	const name = step.file.split("/").pop() ?? step.file;
 	const done = step.step === "finished";
 	const allRead = step.step === "read" && step.number === step.of;
-	const fraction = step.step === "read" ? step.number / step.of : done ? 1 : 0;
-	const state = allRead ? "Getting it ready to search\u2026" : step.step === "read" ? `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}` : done ? "Added" : "Starting\u2026";
+	const percent = step.step === "read" ? Math.round((step.number / step.of) * 100) : step.step === "ready" ? step.percent : done ? 100 : 0;
+	const state = step.step === "ready" ? `Getting it ready to search, ${String(percent)}%` : allRead ? "Getting it ready to search\u2026" : step.step === "read" ? `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}` : done ? "Added" : "Starting\u2026";
 	return h(
 		"li",
 		{ class: `file-card loading${done ? " added" : ""}`, "aria-label": `${name}: ${state}` },
-		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }))),
+		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, ...(now.stopping && !done ? ["Stopping\u2026"] : step.step === "ready" ? ["Getting it ready to search", h("span", { "aria-hidden": "true" }, `, ${String(percent)}%`)] : [state]))), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(percent)}%` }))),
 	);
 }
 
@@ -1741,11 +1746,16 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 	const back = total - good;
 	const empty = total === 0;
 	const caughtUp = empty && session.topic === undefined && session.message === undefined && info !== undefined && isCaughtUp(info);
-	const summary = empty
-		? session.topic !== undefined
-			? `Nothing on ${session.topic.title} is due today, and no new question could be written from its pages.`
-			: sentence(caughtUp ? nextLine(info) : (session.message ?? "There is nothing to review in this class yet."))
-		: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`}${session.message === undefined ? "" : ` ${sentence(session.message)}`}`;
+	const next = info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`;
+	const reviewedBefore = info !== undefined && (info.due > 0 || info.next !== null || isCaughtUp(info));
+	const nothing = session.topic !== undefined
+		? `Nothing on ${session.topic.title} is due today, and no new question could be written from its pages.`
+		: sentence(session.message ?? "There is nothing to review in this class yet.");
+	const summary = caughtUp
+		? sentence(nextLine(info))
+		: empty
+			? `${nothing}${reviewedBefore ? next : ""}`
+			: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${next}${session.message === undefined ? "" : ` ${sentence(session.message)}`}`;
 	const buttons = h(
 		"div",
 		{ class: "q-actions center" },
@@ -1753,14 +1763,14 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 		press("Back to Ask", { kind: "tab", tab: "ask" }, needsSignIn(session) ? { class: "quiet-button" } : { class: "big-button", "data-autofocus": "true" }),
 		press("Back to Review", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" }),
 	);
-	if (!empty && info !== undefined && info.due > 0) {
+	if (info !== undefined && info.due > 0) {
 		return h("div", { class: "done", "data-enter": `done-${String(session.ticket)}` }, reviewRing(session.results, total, [icon("check", 18)]), h("h2", {}, "Done for now"), h("p", { class: "muted" }, summary), buttons);
 	}
 	return h(
 		"div",
 		{ class: "done", "data-enter": `done-${String(session.ticket)}` },
 		reviewRing(session.results, total, [icon("check", 18)]),
-		h("h2", {}, caughtUp ? "All caught up" : empty ? "Nothing to review yet" : "Done for today"),
+		h("h2", {}, caughtUp ? "All caught up" : empty && !reviewedBefore ? "Nothing to review yet" : "Done for today"),
 		h("p", { class: "muted" }, summary),
 		buttons,
 	);
