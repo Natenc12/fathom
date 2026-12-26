@@ -17,6 +17,7 @@ ORDINARY = [
     "The Sources of the Nile\nQuestion 4: why does S1 differ from S2? (S1) is open.",
     "SI units [SI], tank [S], sulphur S2, x[1], [1S]\r\nSources: rain, rivers",
     "naïve café ﬁne e\u0301 \u200bzero\tTab  two  spaces\n",
+    "[s-1]\nk [s⁻¹], a[s+1], a[s:1], re.sub('[^\\s0-9]', '')\n[s1, s2] = size(A)",
     "(Smith et al. 2004, p.12) and (cf. Smith, p. 12)\n(Dr. Jones, p.4)",
     "",
 ]
@@ -73,6 +74,17 @@ def test_text_that_looks_like_a_source_label_is_quoted(label: str):
         assert all(line.startswith("> ") for line in shown.splitlines())
         assert not BRACKETS & set(shown)
     assert quoted_passage(f"Before {label} after").startswith("> Before ")
+
+
+@pytest.mark.parametrize(
+    "label", ["[S1]", "[S10]", "【S1】", "[S\u200b1]", "[S\xad1]", "[\u04551]"]
+)
+def test_a_label_inside_a_line_that_could_be_copied_as_a_citation_loses_its_brackets(label: str):
+    assert not BRACKETS & set(quoted_passage(f"see {label}, then {label} here"))
+
+
+@pytest.mark.parametrize("label", LOOK_ALIKES)
+def test_a_file_name_holds_nothing_that_looks_like_a_source_label(label: str):
     assert not BRACKETS & set(quoted_name(f"{label} notes.pdf"))
 
 
@@ -90,6 +102,7 @@ def test_a_long_passage_of_marks_is_looked_through_quickly():
     text = "-----------\n" * 16_000 + "[_" * 50_000 + "[S" + "1 " * 50_000
     began = time.process_time()
     assert quoted_passage(text) == text
+    quoted_passage("-" * 100_000 + "[S1]" * 25_000)
     assert time.process_time() - began < 5
 
 
@@ -97,7 +110,16 @@ def test_a_long_passage_of_marks_is_looked_through_quickly():
     "end", ["\n", "\r\n", "\r", "\v", "\f", "\x1c", "\x85", "\u2028", "\u2029"]
 )
 def test_a_line_that_looks_like_part_of_the_message_is_quoted(end: str):
-    for line in ("QUESTION", "SOURCES:", "**TOPIC**", "SO  FAR", "S1 (Lecture 3.pptx, p.12)"):
+    for line in (
+        "QUESTION",
+        "SOURCES:",
+        "**TOPIC**",
+        "SO  FAR",
+        "S1 (Lab.pptx, p.12)",
+        "(Lab.pdf, p.9)",
+        "QUES\u200bTION",
+        "SO\b FAR",
+    ):
         shown = quoted_passage(f"First.{end}{end}{line}{end}Last.")
         assert shown.split("\n") == ["> First.", "> ", f"> {line}", "> Last."]
 

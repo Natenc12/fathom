@@ -9,12 +9,14 @@ _PLAIN = (
     | dict.fromkeys("SЅՏᏕᏚꓢ𐊖𐐠", "S")
     | dict.fromkeys("sѕꜱ", "s")
 )
-_UNSEEN_KINDS = ("Cf", "Mn")
+_UNSEEN_KINDS = ("Cf", "Cc", "Mn", "Me")
 _UNSEEN = "\u115f\u1160\u2065\u2800\u3164\uffa0"
 
 _MARKS = r"(?:[^\w\[\]]|_)*"
-_LABEL_RE = re.compile(rf"\[{_MARKS}(?:S{_MARKS}(?:\d{_MARKS})+)+\]", re.I)
+_LABEL_RE = re.compile(rf"\[{_MARKS}(?:S{_MARKS}(?:\d{_MARKS})+)+\]|\[\s*s\s*(?:\d\s*)+\]")
 _READ_AS_A_CITATION_RE = re.compile(r"\[S\d+\]")
+_IN_A_FORMULA_RE = re.compile(r"\[[ -~₀-₉⁰¹²³⁴-⁹⁻]+\]")
+_WORD_RE = re.compile(r"[^\W_]")
 _MARKS_IN_LINE = r"(?:[^\w\n]|_)*"
 _HEADING_RE = re.compile(
     rf"^{_MARKS_IN_LINE}(?:SOURCES|QUESTION|TOPIC|SO +FAR){_MARKS_IN_LINE}$", re.M
@@ -43,11 +45,22 @@ def _plain(text: str) -> tuple[str, list[int]]:
 
 def _without_labels(text: str, plain: str, places: list[int]) -> str:
     kept = list(text)
+    line_start = looked_to = 0
+    first_word = -1
     for label in _LABEL_RE.finditer(plain):
+        line_end = plain.rfind("\n", looked_to, label.start())
+        looked_to = label.start()
+        if line_end >= 0:
+            line_start = line_end + 1
+        if first_word < line_start:
+            found = _WORD_RE.search(plain, line_start)
+            first_word = found.start() if found else len(plain)
         first, last = places[label.start()], places[label.end() - 1]
-        before = plain[plain.rfind("\n", 0, label.start()) + 1 : label.start()]
-        starts_its_line = not any(each.isalnum() for each in before)
-        if starts_its_line or _READ_AS_A_CITATION_RE.fullmatch(text, first, last + 1):
+        shown = text[first : last + 1]
+        in_a_formula = _IN_A_FORMULA_RE.fullmatch(shown) and not _READ_AS_A_CITATION_RE.fullmatch(
+            shown
+        )
+        if first_word > label.start() or not in_a_formula:
             kept[first], kept[last] = "(", ")"
     return "".join(kept)
 
