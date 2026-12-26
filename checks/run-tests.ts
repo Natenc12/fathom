@@ -74,24 +74,29 @@ async function idleProcessors(): Promise<number> {
 
 const named = part === undefined ? process.argv.slice(2) : [...others, ...part.files];
 
-const asked = named.length === 0 ? everyTestFile(repositoryRoot).map((file) => path.join(repositoryRoot, file)) : named;
+const asked = named.length === 0 ? everyTestFile(repositoryRoot) : named;
 
-const inRepository = (file: string): string => path.relative(repositoryRoot, path.resolve(file));
+const askedFrom = named.length === 0 ? repositoryRoot : process.cwd();
 
-const hasWindowChecks = asked.some((file) => windowChecks.includes(inRepository(file)));
+const inRepository = (file: string): string => path.relative(repositoryRoot, path.resolve(askedFrom, file));
+
+const eachFileInItsOwnProcess = !asked.some((each) => each.includes("test-isolation"));
+
+const hasWindowChecks = eachFileInItsOwnProcess && asked.some((file) => windowChecks.includes(inRepository(file)));
 
 const processors = part === undefined && hasWindowChecks ? await idleProcessors() : availableParallelism();
 
 const runFolder = startRun();
 
 const files = asked.flatMap((file) => {
-	const shares = sharesSideBySide(inRepository(file), processors, part?.share);
-	if (shares.length === 1) {
+	const real = path.resolve(askedFrom, file);
+	const shares = eachFileInItsOwnProcess ? sharesSideBySide(inRepository(file), processors, part?.share) : [];
+	if (shares.length < 2) {
 		return [file];
 	}
 	return shares.map((share, before) => {
 		const shareOfIt = path.join(runFolder, `${path.basename(file, ".test.ts")}-${String(before + 1)}.test.mjs`);
-		writeFileSync(shareOfIt, `process.env.FATHOM_WINDOW_SHARE = ${JSON.stringify(share)};\nawait import(${JSON.stringify(pathToFileURL(path.resolve(file)).href)});\n`);
+		writeFileSync(shareOfIt, `process.env.FATHOM_WINDOW_SHARE = ${JSON.stringify(share)};\nprocess.argv[1] = ${JSON.stringify(real)};\nawait import(${JSON.stringify(pathToFileURL(real).href)});\n`);
 		return shareOfIt;
 	});
 });
@@ -101,6 +106,7 @@ const more = files.length - asked.length;
 const atOnce = more === 0 ? [] : [`--test-concurrency=${String(availableParallelism() - 1 + more)}`];
 
 const tests = spawn(process.execPath, ["--test", ...atOnce, ...files], {
+	cwd: askedFrom,
 	stdio: "inherit",
 	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder, FATHOM_WINDOW_SHARE: part?.share ?? "1/1" },
 });

@@ -350,17 +350,18 @@ test("with three idle processors each window check is in one of the processes si
 	assert.deepEqual(sharesSideBySide("checks/scratch.test.ts", 8), ["1/1"]);
 
 	const where = machine(t);
-	const quick = { ...environment(where), NODE_OPTIONS: `--import=${withoutChrome(where)}`, FATHOM_REQUIRE_BROWSER: "", FATHOM_WINDOW_SHARE: "" };
-	const checksRunBy = (command: string[], env: NodeJS.ProcessEnv, files = windowChecks): string[] => {
-		const { stdout } = spawnSync(process.execPath, [...command, "--test-reporter=tap", ...files], { cwd: repositoryRoot, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+	const quick = { ...environment(where), NODE_OPTIONS: `--import=${withoutChrome(where)}`, FATHOM_REQUIRE_BROWSER: "" };
+	const checksRunBy = (command: string[], share = "", files: readonly string[] = []): string[] => {
+		const { stdout } = spawnSync(process.execPath, [...command, "--test-reporter=tap", ...files], { cwd: repositoryRoot, env: { ...quick, FATHOM_WINDOW_SHARE: share }, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 		return [...stdout.matchAll(/^ok \d+ - (.+?) # SKIP/gm)].map(([, check = ""]) => check).sort();
 	};
-	const inOneProcessEach = checksRunBy(["--test"], { ...quick, FATHOM_WINDOW_SHARE: "1/1" });
-	assert.ok(inOneProcessEach.length > 100, "the window checks are found");
-	assert.deepEqual(checksRunBy([runTests], quick), inOneProcessEach);
-	const inTheParts = partsOnLinux.flatMap((name) => checksRunBy([runTests, "--part", name], quick, []));
-	const redrawChecks = checksRunBy(["--test"], { ...quick, FATHOM_WINDOW_SHARE: "1/1" }, ["checks/window-redraw.test.ts"]);
-	assert.deepEqual(inTheParts.sort(), redrawChecks);
+	const inParts = (names: readonly string[]): string[] => names.flatMap((name) => checksRunBy([runTests, "--part", name])).sort();
+	const all = checksRunBy(["--test"], "1/1", windowChecks);
+	assert.ok(all.length > 100, "the window checks are found");
+	assert.deepEqual(checksRunBy([runTests], "", windowChecks), all);
+	assert.deepEqual(checksRunBy([runTests, "--test-isolation=none"], "", windowChecks), all);
+	assert.deepEqual(inParts(partsOnLinux), checksRunBy(["--test"], "1/1", ["checks/window-redraw.test.ts"]));
+	assert.deepEqual(inParts(windowPartsOnAMac), checksRunBy(["--test"], `${whatOnlyAMacShows}1/1`, windowChecks));
 });
 
 test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {
