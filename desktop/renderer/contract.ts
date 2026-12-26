@@ -50,6 +50,12 @@ export interface LeftImport {
 	className: string;
 	files: string[];
 	waiting?: { className: string; files: string[] }[];
+	refused?: RefusedFiles[];
+}
+
+export interface RefusedFiles {
+	className: string;
+	files: { file: string; message: string }[];
 }
 
 export interface WaitingFiles {
@@ -447,6 +453,7 @@ export interface TutorBridge {
 	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
 	noteWaiting: (waiting: WaitingFiles[]) => Promise<void>;
+	noteRefused: (refused: RefusedFiles[]) => Promise<void>;
 	keptQuestion: () => Promise<KeptQuestion | null>;
 	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
 	keptDrafts: () => Promise<KeptDrafts>;

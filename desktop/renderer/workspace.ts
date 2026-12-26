@@ -39,6 +39,7 @@ import type {
 	MapView,
 	MovedView,
 	PageView,
+	RefusedFiles,
 	RenamedView,
 	ReviewClass,
 	SavedReply,
@@ -157,6 +158,7 @@ export type Request =
 	| { call: "keptQuestion" }
 	| { call: "leftImport" }
 	| { call: "noteWaiting"; waiting: WaitingFiles[] }
+	| { call: "noteRefused"; refused: RefusedFiles[] }
 	| { call: "keepDrafts"; drafts: KeptDrafts }
 	| { call: "checkAnswer"; className: string; conversation: number; reply: number; answer: string }
 	| { call: "stopCheckAnswer"; className: string; conversation: number; reply: number }
@@ -1686,6 +1688,12 @@ function lastPart(path: string): string {
 	return path.split("/").pop() ?? path;
 }
 
+function pathsTried(lot: Batch): string[] {
+	const { steps = [], result }: Partial<Importing> = lot;
+	const cutShort = result !== undefined && (result.shown !== "done" || result.stopped);
+	return cutShort ? lot.paths.filter((file) => steps.some((step) => step.step === "finished" && step.file === file)) : lot.paths;
+}
+
 export function outcomesOf(now: Workspace, className?: string): Importing[] {
 	const lots = importsOf(now);
 	return lots.flatMap((each, at) => {
@@ -1693,7 +1701,7 @@ export function outcomesOf(now: Workspace, className?: string): Importing[] {
 			return [];
 		}
 		const later = [...lots.slice(at + 1), ...now.queue].filter((lot) => lot.className === each.className);
-		const paths = later.flatMap((lot) => lot.paths);
+		const paths = later.flatMap(pathsTried);
 		const wentIn = lots.slice(at + 1).filter((lot) => lot.className === each.className).flatMap((lot) => lot.steps).flatMap((step) => (step.step === "finished" && step.imported && !each.paths.includes(step.file) ? [step.file] : []));
 		const kept = <Outcome extends { file: string; imported: boolean }>(outcomes: Outcome[]): Outcome[] => {
 			const names = paths.map(lastPart);
@@ -1778,6 +1786,20 @@ function notingWaiting(before: Workspace, step: Step): Step {
 	const beginning = importing !== undefined && before.queue.some((each) => each.batch === importing.batch) ? [importing] : [];
 	const waiting = [...beginning, ...queue].map(({ className, paths }) => ({ className, paths }));
 	return { ...step, requests: [{ call: "noteWaiting", waiting }, ...(step.requests ?? [])] };
+}
+
+function refusedFiles(now: Workspace): RefusedFiles[] {
+	const lots = outcomesOf(now).map(({ className, steps }) => ({ className, files: steps.flatMap((step) => (step.step === "finished" && !step.imported ? [{ file: lastPart(step.file), message: step.message }] : [])) })).filter(({ files }) => files.length > 0);
+	return [...new Set(lots.map(({ className }) => className))].map((className) => ({ className, files: lots.filter((lot) => lot.className === className).flatMap(({ files }) => files) }));
+}
+
+function notingRefused(before: Workspace, step: Step): Step {
+	const now = step.workspace;
+	if (now.importing === before.importing && now.imported === before.imported && now.queue === before.queue) {
+		return step;
+	}
+	const refused = refusedFiles(now);
+	return JSON.stringify(refused) === JSON.stringify(refusedFiles(before)) ? step : { ...step, requests: [...(step.requests ?? []), { call: "noteRefused", refused }] };
 }
 
 function withListsTold(now: Workspace): Workspace {
@@ -3509,19 +3531,33 @@ const commandMessages: Record<Command, Message | undefined> = {
 
 const notAddedByQuit = "Not added: Fathom closed before this file was finished. Add it again.";
 
+function notAddedStep({ file, message }: { file: string; message: string }): ImportStep {
+	return { step: "finished", file, imported: false, message, length: null };
+}
+
 function leftByQuit(now: Workspace, left: LeftImport | null): Step {
 	const names = classNamed(now);
 	const lots = left === null ? [] : [left, ...(left.waiting ?? [])];
 	const found = names.flatMap((className): Importing[] => {
 		const paths = lots.filter((each) => each.className === className).flatMap((each) => each.files);
 		const files = paths.map((file) => ({ file, imported: false, message: notAddedByQuit }));
-		return paths.length === 0 ? [] : [{ className, batch: 0, paths, steps: files.map((each) => ({ step: "finished", length: null, ...each }) as const), result: { shown: "done", className, files, stopped: true }, earlier: true }];
+		return paths.length === 0 ? [] : [{ className, batch: 0, paths, steps: files.map(notAddedStep), result: { shown: "done", className, files, stopped: true }, earlier: true }];
 	});
-	const listed: Workspace = { ...now, imported: [...found, ...now.imported] };
-	const lost = outcomesOf(listed).slice(0, found.length).filter((each) => each.steps.length > 0);
+	const lost = outcomesOf({ ...now, imported: [...found, ...now.imported] }).slice(0, found.length).filter((each) => each.steps.length > 0);
+	const refused = left?.refused ?? [];
+	const all = names.flatMap((className): Importing[] => {
+		const files = refused.filter((each) => each.className === className).flatMap((each) => each.files);
+		const cutOff = found.find((each) => each.className === className);
+		if (files.length === 0) {
+			return cutOff === undefined ? [] : [cutOff];
+		}
+		const { paths, steps, result }: Omit<Importing, "className" | "batch"> = cutOff ?? { paths: [], steps: [], result: { shown: "done", className, files: [], stopped: false } };
+		return [{ className, batch: 0, paths: [...files.map(({ file }) => file), ...paths], steps: [...files.map(notAddedStep), ...steps], result, earlier: true }];
+	});
+	const listed: Workspace = { ...now, imported: [...all, ...now.imported] };
 	const files = lost.flatMap((each) => each.steps.map((step) => step.file));
 	if (files.length === 0) {
-		return { workspace: now };
+		return { workspace: refused.length === 0 ? now : listed };
 	}
 	const [only] = files;
 	const [first = "", second, third] = [...new Set(lost.map((each) => each.className))].map(apart);
@@ -5341,7 +5377,7 @@ export function update(now: Workspace, message: Message): Step {
 	const review = answered.chosen === undefined ? answered.review : takenUpIn(answered.review, answered.chosen);
 	const settled = { ...applied, workspace: answersKept(now, message, withoutTakenBack(now, message, review === answered.review ? answered : { ...answered, review })) };
 	const signed = signedOutIn(message) ? { ...settled, workspace: withClaudeSignedOut(settled.workspace, message) } : settled;
-	const moved = notingWaiting(now, nextImport(newClassesSent(now, signed, message)));
+	const moved = notingRefused(now, notingWaiting(now, nextImport(newClassesSent(now, signed, message))));
 	const step = { ...moved, workspace: goBackNamed(message, announced(now, message, moved.workspace)) };
 	const left =
 		hearing(step.workspace) &&
