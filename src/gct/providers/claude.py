@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
 from gct.providers.base import Message, TransientGenerationError
+from gct.text_forms import storable
 
 MODEL_ENV = "GCT_CLAUDE_MODEL"
 DEFAULT_MODEL = "sonnet"
@@ -330,7 +331,7 @@ class ClaudeGeneration:
             raise _failure(kind, result.api_error_status, _detail(result.result, result.errors))
         if result.result is None:
             raise ClaudeError(NO_ANSWER)
-        return result.result
+        return storable(result.result)
 
 
 def _detail(text: str | None, errors: list[str] | None) -> str:
