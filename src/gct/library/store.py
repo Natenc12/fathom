@@ -644,6 +644,13 @@ _PYTHON_STEPS: Mapping[int, Callable[[sqlite3.Connection], None]] = {
 }
 
 
+def _ending(filename: str) -> str:
+    for ending in (".pdf", ".pptx"):
+        if filename.lower().endswith(ending):
+            return filename[-len(ending) :]
+    return ""
+
+
 def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
     stable_id, document_id, filename, page, text, ordinal, notes, earlier = row
     return Passage(
@@ -1145,11 +1152,18 @@ class Library:
         with self._transaction("The file was not renamed"):
             self._refuse_unknown_class(class_id)
             current = self._document(class_id, document_id)
-            ending = Path(current.filename).suffix.lower()
-            if Path(wanted).suffix.lower() != ending:
+            ending = _ending(current.filename)
+            if not _ending(wanted):
+                wanted += ending
+            if not wanted.lower().endswith(ending.lower()):
                 raise DocumentNameError(
-                    f"Keep the file's ending, {ending}, so the tutor still knows what kind of "
-                    "file it is."
+                    f"Keep the file's ending, {ending.lower()}, so Fathom still knows what kind "
+                    "of file it is."
+                )
+            if not wanted[: len(wanted) - len(ending)].replace(".", "").strip():
+                raise DocumentNameError(
+                    f"Give the file a name before its ending, {ending.lower()}, with more than "
+                    "dots and spaces."
                 )
             clash = self._connection.execute(
                 "SELECT 1 FROM documents WHERE class_id = ? AND id <> ? "
