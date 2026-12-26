@@ -350,6 +350,7 @@ const tutor = {
 		log("keepQuestion", question);
 		return ready(undefined);
 	},
+	leftImport: () => ready(null),
 	keptQuestion: () => ready(JSON.parse(params.get("kept") ?? "null") as KeptQuestion | null),
 	checkAnswer: () => ready({ shown: "checked", verdict: "correct", feedback: "Yes." }),
 	guide: () => ready({ shown: "problem", message: "Not in this harness." }),
