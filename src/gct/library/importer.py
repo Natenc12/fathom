@@ -35,7 +35,7 @@ NEARLY_EVERY_PAGE = 4 / 5
 FEWEST_REPEATS = 3
 LONGEST_REPEATED = 60
 
-_PAGE_NUMBER = re.compile(r"\W*(?:page|pg|p)?\W*(\d{1,6}|[ivxlc]+)\W*(?:(?:of\W*)?\d+)?\W*")
+_PAGE_NUMBER = re.compile(r"\W*(?:(?:page|pg|p)\W*)?(\d{1,6}|[ivxlc]+)(?:\W+\d+|\W*of\W*\d+)?\W*")
 _SCANNER_NAME = re.compile(r"scanned (with|by|using)( \S+){1,4}", re.IGNORECASE)
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
@@ -273,10 +273,14 @@ _ROMAN = {_roman(number): number for number in range(1, 200)}
 
 
 def _page_number(line: str) -> int | None:
-    found = _PAGE_NUMBER.fullmatch(line.casefold())
+    found = _PAGE_NUMBER.fullmatch(line.casefold()) if len(line) <= LONGEST_REPEATED else None
     if found is None:
         return None
     return int(found[1]) if found[1].isdecimal() else _ROMAN.get(found[1])
+
+
+def _is_scanner_name(line: str) -> bool:
+    return len(line) <= LONGEST_REPEATED and _SCANNER_NAME.fullmatch(line) is not None
 
 
 def _pages_with_only_printed_lines(
@@ -305,9 +309,7 @@ def _pages_with_only_printed_lines(
     for page, each in lines.items():
         known = {line: number_on(page, line) for line in each}
         words[page] = {
-            line
-            for line, number in known.items()
-            if number is None and not _SCANNER_NAME.fullmatch(line)
+            line for line, number in known.items() if number is None and not _is_scanner_name(line)
         }
         if any(number != page and number >= 1000 for number in known.values() if number):
             like_years.add(page)

@@ -13,6 +13,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -515,6 +516,17 @@ def test_only_pages_whose_words_are_in_a_picture_are_counted_as_unsearchable(
     assert isinstance(result, Imported)
     assert result.unsearchable == unsearchable
     assert library.list_documents(biology) == [result.document]
+
+
+@pytest.mark.parametrize("line", ["." * 20_000 + "1" + "." * 20_000 + "x", "i" * 40_000 + "x"])
+def test_only_short_lines_can_be_page_numbers(library, biology, files, line):
+    path = write_pictures_and_lines(files / "Notes.pdf", [(WHOLE_PAGE, [line])] * 4)
+
+    started = time.monotonic()
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported) and not result.unsearchable
+    assert time.monotonic() - started < 30
 
 
 def test_a_scan_added_before_its_printed_line_was_told_apart_stays_in_the_class(
