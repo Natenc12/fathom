@@ -159,7 +159,7 @@ test("the status call asks the helper once, says ready when nothing is wrong, an
 	assert.deepEqual(await check, { shown: "ready", claude: { state: "unused" } });
 	assert.deepEqual(ready.sent.map((each) => each.fields), [{ op: "status" }]);
 
-	const noSearch = "Fathom cannot search your files by meaning yet, because its search model is missing or damaged. Questions may miss pages until it is installed again.";
+	const noSearch = "Fathom cannot search your files by meaning yet, because its search model is missing or damaged. Questions may miss pages until it is back.";
 	const notReady: Outcome = { reply: { ok: true, result: { search_problem: noSearch, claude: null }, error: null } };
 	assert.deepEqual(await new LibraryCalls(new StandInHelper(notReady)).status(), { shown: "problem", message: noSearch, claude: { state: "unused" } });
 
