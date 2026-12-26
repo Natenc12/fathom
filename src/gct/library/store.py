@@ -27,6 +27,7 @@ from gct.ingest.chunk import chunk_units, cut_slide
 from gct.ingest.drawn import Box, PagePicture, WantedPassage
 from gct.ingest.parse import ParsedUnit, is_slide_deck
 from gct.library import schema
+from gct.library.course_map import natural_key
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal
 from gct.text_forms import comparable
@@ -658,7 +659,13 @@ def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
     )
 
 
-_FILE_ORDER = "documents.filename COLLATE NOCASE, documents.filename, documents.sha256"
+_FILE_ORDER = "documents.filename COLLATE NUMBERED, documents.filename, documents.sha256"
+
+
+def _natural_order(one: str, other: str) -> int:
+    first, second = natural_key(one), natural_key(other)
+    return (first > second) - (first < second)
+
 
 _ASKABLE = (
     "FROM passages JOIN documents ON documents.id = passages.document_id "
@@ -671,6 +678,8 @@ _ASKABLE = (
     "AND asked.document_id = passages.document_id "
     "AND asked.page_or_slide = passages.page_or_slide)"
 )
+_LEFT_NUMBERS: dict[str, int] = {}
+
 _NOT_ASKED = "id NOT IN (SELECT passage_id FROM review_questions WHERE class_id = ?)"
 
 
@@ -727,6 +736,7 @@ class Library:
             raise LibraryError(f"Could not open {self.path}; check the folder exists.") from exc
         try:
             self._enforce_foreign_keys()
+            self._connection.create_collation("NUMBERED", _natural_order)
             self._connection.execute("PRAGMA secure_delete = ON")
             self._prepare()
         except BaseException:
@@ -1528,10 +1538,7 @@ class Library:
         with self._transaction("The question and its answer were not saved"):
             self._refuse_unknown_class(class_id)
             if conversation is None:
-                number = self._connection.execute(
-                    "SELECT coalesce(max(number), 0) + 1 FROM conversations WHERE class_id = ?",
-                    (class_id,),
-                ).fetchone()[0]
+                number = self._next_number(class_id)
                 conversation_id = self._connection.execute(
                     "INSERT INTO conversations (class_id, number) VALUES (?, ?) RETURNING id",
                     (class_id, number),
@@ -1609,6 +1616,7 @@ class Library:
             self._refuse_unknown_class(class_id)
             conversation_id = self._conversation_id(class_id, number)
             self._connection.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
+            self._number_left(class_id, number)
 
         self._delete(work, "The conversation was not deleted")
 
@@ -1648,10 +1656,7 @@ class Library:
             if class_id == to_class_id:
                 raise LibraryError("That conversation is already in this class; choose another.")
             conversation_id = self._conversation_id(class_id, number)
-            moved = self._connection.execute(
-                "SELECT coalesce(max(number), 0) + 1 FROM conversations WHERE class_id = ?",
-                (to_class_id,),
-            ).fetchone()[0]
+            moved = self._next_number(to_class_id)
             if (
                 want is not None
                 and want >= 1
@@ -1666,7 +1671,17 @@ class Library:
                 "UPDATE conversations SET class_id = ?, number = ? WHERE id = ?",
                 (to_class_id, moved, conversation_id),
             )
-        return int(moved)
+            self._number_left(class_id, number)
+        return moved
+
+    def _next_number(self, class_id: str) -> int:
+        highest = self._connection.execute(
+            "SELECT coalesce(max(number), 0) FROM conversations WHERE class_id = ?", (class_id,)
+        ).fetchone()[0]
+        return max(int(highest), _LEFT_NUMBERS.get(class_id, 0)) + 1
+
+    def _number_left(self, class_id: str, number: int) -> None:
+        _LEFT_NUMBERS[class_id] = max(number, _LEFT_NUMBERS.get(class_id, 0))
 
     def list_conversations(self, class_id: str) -> list[ConversationSummary]:
         with self._reading("The conversations could not be listed"):
@@ -1888,7 +1903,8 @@ class Library:
                 f"{schema.IS_NOTES} AS notes, "
                 "row_number() OVER (PARTITION BY documents.id ORDER BY "
                 f"passages.page_or_slide, {schema.IS_NOTES}, passages.ordinal) AS place "
-                f"{_ASKABLE}{where}) WHERE {_NOT_ASKED} ORDER BY place, filename LIMIT ?",
+                f"{_ASKABLE}{where}) WHERE {_NOT_ASKED} "
+                "ORDER BY place, filename COLLATE NUMBERED, filename LIMIT ?",
                 (class_id, *values, class_id, limit),
             ).fetchall()
         return [_passage((*row, 0)) for row in rows]
@@ -1969,7 +1985,7 @@ class Library:
                         "LEFT JOIN review_questions ON review_questions.passage_id = passages.id "
                         "AND review_questions.class_id = documents.class_id "
                         "WHERE documents.class_id = ? GROUP BY documents.id "
-                        "ORDER BY documents.filename",
+                        f"ORDER BY {_FILE_ORDER}",
                         (found.id,),
                     )
                 )
