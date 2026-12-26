@@ -779,7 +779,7 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 		case "sits":
 			return () => [...root.querySelectorAll(".topic-row[aria-current]")];
 		case "review":
-			return message.message.kind === "end" ? () => [...root.querySelectorAll(".rv-head h2")] : undefined;
+			return message.message.kind === "end" ? () => [...(before.review.session?.phase === "starting" ? root.querySelectorAll(".rv-text .big-button") : []), ...root.querySelectorAll(".rv-head h2")] : undefined;
 		default:
 			return undefined;
 	}
@@ -1352,8 +1352,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
 			}
-			if (cursor() === null && inside(held, ".stop-answer, .stop-writing")) {
-				(questionField() ?? root.querySelector("[data-autofocus], .rv-text .big-button"))?.focus({ preventScroll: true });
+			if (cursor() === null && inside(held, ".stop-answer")) {
+				questionField()?.focus({ preventScroll: true });
 			}
 			if (opensGuide(before, now)) {
 				root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
