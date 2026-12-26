@@ -1207,7 +1207,7 @@ def presentation_calls(monkeypatch):
         calls.append(args)
         raise RuntimeError("python-pptx was asked to load this archive")
 
-    monkeypatch.setattr(parse_mod, "Presentation", _record)
+    monkeypatch.setattr("pptx.Presentation", _record)
     return calls
 
 

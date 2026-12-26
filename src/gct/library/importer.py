@@ -10,8 +10,6 @@ from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from pypdf.errors import DependencyError
-
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
 from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
 from gct.library import pictures
@@ -29,6 +27,7 @@ if TYPE_CHECKING:
 MAX_FILE_BYTES = 250_000_000
 MAX_PDF_PAGES = 2_000
 MAX_SLIDES = 500
+DRAWING_SHARE = 0.5
 UNSEARCHABLE_SHARE = 1 / 4
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
@@ -129,9 +128,10 @@ def import_file(
     load_model: ModelLoader | None = None,
     read: Read | None = None,
     stop: Callable[[], None] | None = None,
+    ready: Callable[[float], None] | None = None,
 ) -> Imported | Refused:
     try:
-        imported = _import(library, class_id, Path(path), read, stop)
+        imported = _import(library, class_id, Path(path), read, stop, ready)
     except _Refusal as refusal:
         return refusal.refused
 
@@ -144,24 +144,37 @@ def import_file(
                 raise
 
     check()
-    _prepare_for_search_by_meaning(library, class_id, load_model, check)
+    _prepare_for_search_by_meaning(library, class_id, load_model, check, ready)
     return imported
 
 
 def _prepare_for_search_by_meaning(
-    library: Library, class_id: str, load_model: ModelLoader | None, stop: Callable[[], None]
+    library: Library,
+    class_id: str,
+    load_model: ModelLoader | None,
+    stop: Callable[[], None],
+    ready: Callable[[float], None] | None,
 ) -> None:
     from gct.search import meaning
     from gct.search.model import ModelError
 
+    def prepared(done: int, of: int) -> None:
+        if ready is not None:
+            ready(DRAWING_SHARE + (1 - DRAWING_SHARE) * done / of)
+
     try:
-        meaning.prepare(library, class_id, (load_model or meaning.load_model)(), stop)
+        meaning.prepare(library, class_id, (load_model or meaning.load_model)(), stop, prepared)
     except ModelError, LibraryError:
         pass
 
 
 def _import(
-    library: Library, class_id: str, path: Path, read: Read | None, stop: Callable[[], None] | None
+    library: Library,
+    class_id: str,
+    path: Path,
+    read: Read | None,
+    stop: Callable[[], None] | None,
+    ready: Callable[[float], None] | None,
 ) -> Imported:
     name = path.name
     kind = _KINDS.get(path.suffix.lower())
@@ -194,7 +207,7 @@ def _import(
     if not saved.already_in_class:
         try:
             imported = replace(imported, unsearchable=_unsearchable(snapshot, count, units, stop))
-            _draw_pictures(library, saved.document, stop)
+            _draw_pictures(library, saved.document, stop, ready)
         except BaseException:
             _drop(library, class_id, imported)
             raise
@@ -218,7 +231,12 @@ def _drop(library: Library, class_id: str, imported: Imported) -> None:
             pass
 
 
-def _draw_pictures(library: Library, document: Document, stop: Callable[[], None] | None) -> None:
+def _draw_pictures(
+    library: Library,
+    document: Document,
+    stop: Callable[[], None] | None,
+    ready: Callable[[float], None] | None,
+) -> None:
     while True:
         if stop is not None:
             stop()
@@ -226,6 +244,9 @@ def _draw_pictures(library: Library, document: Document, stop: Callable[[], None
             with pictures.stopped_by(stop):
                 if not pictures.draw_step(library, document.id, document.filename):
                     return
+            if ready is not None:
+                left = len(library.pages_without_pictures(document.id))
+                ready(DRAWING_SHARE * (1 - left / document.page_count))
         except Interrupted:
             continue
         except Exception:
@@ -300,15 +321,20 @@ def _working_copy(name: str) -> Iterator[None]:
 
 @contextmanager
 def _installed(name: str) -> Iterator[None]:
+    incomplete = _Refusal(
+        RefusalReason.INSTALL_INCOMPLETE,
+        f"The tutor cannot open {name} because part of its own installation is missing; "
+        "this is not a problem with the file. Reinstall the tutor (in Terminal, run "
+        "uv sync in its folder), then import the file again.",
+    )
+    try:
+        from pypdf.errors import DependencyError
+    except ImportError as exc:
+        raise incomplete from exc
     try:
         yield
     except DependencyError as exc:
-        raise _Refusal(
-            RefusalReason.INSTALL_INCOMPLETE,
-            f"The tutor cannot open {name} because part of its own installation is missing; "
-            "this is not a problem with the file. Reinstall the tutor (in Terminal, run "
-            "uv sync in its folder), then import the file again.",
-        ) from exc
+        raise incomplete from exc
 
 
 def _parse(

@@ -14,7 +14,9 @@ pictures of pages and slides for the window.
 - The helper's import operation calls the importer with the class and the file.
 - The importer checks the file, parses it, splits it into passages, and saves them through the
   library's store. It then prepares the passages for meaning search.
-- The window receives progress events while a file is read.
+- The window receives progress events while a file is read, and then how much of it is ready: the
+  first half is its pictures, the second half its passages prepared for meaning search, with
+  any that an earlier file still had waiting.
 - A file that cannot be read is refused with a plain reason, and nothing from it is saved.
 
 ## Key decisions and why
@@ -79,10 +81,11 @@ pictures of pages and slides for the window.
   again. The 16 MB stream limit also covers ASCII85 decoding.
 - **Slow parsing never runs on the window's path.** Parsing runs outside the window and outside the
   helper, so the window stays responsive and the helper can answer other requests.
-- **A deck leaves memory after each step of drawing.** Pictures are drawn twelve pages at a time, and
-  each step opens the deck again. python-pptx's objects refer to each other, so an opened deck, with
-  every image in it, would stay in memory until Python next looked for such loops. Each step asks for
-  that before it ends.
+- **A file is opened once to draw it.** Pictures are drawn and saved twelve pages at a time. The drawing
+  process keeps the file open between those steps. It lets the file go when another comes, when the
+  process holds over 512 MB, or when it ends. A few pictures are packed side by side while the next page
+  is drawn. If the process then stops with several pages begun, none is blamed: they are drawn again one
+  at a time, which shows the page at fault.
 - **Pages are drawn in a process of their own.** Drawing runs other people's code on other people's
   files, so one page can crash it, never end or ask for all the Mac's memory. The helper sends the file
   to a small Python process and gets pictures back; that process ends itself when a page takes over 20

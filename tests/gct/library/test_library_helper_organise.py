@@ -1053,3 +1053,28 @@ def test_the_map_counts_the_pages_a_renamed_file_was_cited_for(
     _ok(request_("rename-file", **{"class": "Hydrology", "file": notes, "name": "Week 1.pdf"}))
 
     assert cited() == {"Week 1.pdf": 1, "other.pdf": 0}
+
+
+def test_a_file_being_made_ready_says_how_far_it_is(
+    path: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    class Embeds:
+        def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+            return np.ones((len(texts), model.DIMENSIONS), dtype=np.float32)
+
+    monkeypatch.setattr(meaning, "load_model", Embeds)
+    with Library(path) as library:
+        library.create_class("Hydrology")
+    written: list[str] = []
+    helper = Helper(cli._place(str(path)), StandInGeneration, written.append)
+    file = _written_pdf(tmp_path / "long.pdf", pictures.PAGES_PER_STEP * 4)
+    helper.handle(_line("import-1", "import", **{"class": "Hydrology", "files": [str(file)]}))
+
+    steps = [each for each in map(json.loads, written) if each["type"] == "progress"]
+    kinds = [each["step"] for each in steps]
+    ready = [each["percent"] for each in steps if each["step"] == "ready"]
+    assert kinds == sorted(kinds, key=["started", "read", "ready", "finished"].index)
+    assert ready == sorted(set(ready))
+    assert (ready[-1], 50 in ready) == (100, True)
+    assert len([each for each in ready if each < 50]) >= 3
+    assert len([each for each in ready if each > 50]) >= 3
