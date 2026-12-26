@@ -6,11 +6,9 @@ import re
 import tempfile
 import zipfile
 import zlib
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from itertools import groupby
-from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
@@ -18,7 +16,8 @@ if TYPE_CHECKING:
     from pypdf import PageObject, PdfReader
     from pypdf.generic import DictionaryObject, PdfObject, StreamObject
 
-from gct.ingest.scripts import LETTERS_BEFORE, scripted
+from gct.ingest.equations import EQUATION, equation_pieces, keep_within_bounds
+from gct.ingest.scripts import Piece, joined, written
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
 
@@ -599,6 +598,7 @@ def split_slide(stored: str) -> tuple[str, str]:
 
 def slide_shapes(slide):
     _unwrap_shapes(slide.shapes._spTree)
+    keep_within_bounds(slide.shapes._spTree)
     return slide.shapes
 
 
@@ -635,6 +635,7 @@ def _slide_notes(slide) -> str:
     notes_text_frame = slide.notes_slide.notes_text_frame
     if notes_text_frame is None:
         return ""
+    keep_within_bounds(notes_text_frame._txBody)
     return "\n".join(
         written(paragraph_pieces(paragraph._p, line_break="\v", fields=True))
         for paragraph in notes_text_frame.paragraphs
@@ -766,20 +767,28 @@ _DGM_LAYOUT_POINTS = {"parTrans", "sibTrans", "pres", "doc"}
 _SHAPE_TAGS = {f"{_P}{name}" for name in ("sp", "grpSp", "graphicFrame", "cxnSp", "pic")}
 
 
-type Piece = tuple[str, int]
-
-
 def paragraph_pieces(paragraph, *, line_break: str = " ", fields: bool = False) -> list[Piece]:
-    tags = [f"{_A}r", f"{_A}br"] + ([f"{_A}fld"] if fields else [])
-    pieces = [
-        (line_break, 0)
-        if part.tag == f"{_A}br"
-        else (part.findtext(f"{_A}t") or "", _script_level(part))
-        for part in paragraph.iterchildren(*tags)
-    ]
+    tags = [f"{_A}r", f"{_A}br", EQUATION] + ([f"{_A}fld"] if fields else [])
+    pieces: list[Piece] = []
+    alone = sum(_says_something(each) for each in paragraph) == 1
+    for part in paragraph.iterchildren(*tags):
+        if part.tag == EQUATION:
+            beside = part.getprevious()
+            pieces += [("; ", 0)] if beside is not None and beside.tag == EQUATION else []
+            pieces += equation_pieces(part, alone=alone)
+        elif part.tag == f"{_A}br":
+            pieces.append((line_break, 0))
+        else:
+            pieces.append((part.findtext(f"{_A}t") or "", _script_level(part)))
     if not any(text.strip() for text, level in pieces if level == 0):
         pieces = [(text, 0) for text, _ in pieces]
     return joined(pieces)
+
+
+def _says_something(part) -> bool:
+    if part.tag in (EQUATION, f"{_A}br"):
+        return True
+    return bool((part.findtext(f"{_A}t") or "").strip())
 
 
 def _script_level(run) -> int:
@@ -790,23 +799,6 @@ def _script_level(run) -> int:
     except ValueError:
         return 0
     return (height > 0) - (height < 0)
-
-
-def joined(pieces: Iterable[Piece]) -> list[Piece]:
-    told = ((text, level) for text, level in pieces if text)
-    return [
-        ("".join(text for text, _ in together), level)
-        for level, together in groupby(told, key=itemgetter(1))
-    ]
-
-
-def written(pieces: Iterable[Piece]) -> str:
-    line: list[str] = []
-    before = ""
-    for text, level in pieces:
-        line.append(scripted(text, level, before))
-        before = (before + line[-1][-LETTERS_BEFORE:])[-LETTERS_BEFORE:]
-    return "".join(line)
 
 
 def _frame_lines(text_frame) -> list[str]:
@@ -844,6 +836,7 @@ def _table_lines(table) -> list[str]:
 def _chart_lines(chart) -> list[str]:
     lines = []
     if chart.has_title and chart.chart_title.has_text_frame:
+        keep_within_bounds(chart.chart_title.text_frame._txBody)
         title = " ".join(_frame_lines(chart.chart_title.text_frame)).strip()
         if title:
             lines.append(f"Chart: {title}")
@@ -877,6 +870,7 @@ def _smartart_lines(shape) -> list[str]:
     if len(blob) > _PPTX_MAX_XML_BYTES:
         return []
     data = parse_xml(blob)
+    keep_within_bounds(data)
     lines = []
     for point in data.iter(f"{_DGM}pt"):
         if point.get("type", "node") in _DGM_LAYOUT_POINTS:
