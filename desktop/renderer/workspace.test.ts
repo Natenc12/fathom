@@ -5,7 +5,7 @@ import type { CheckView, ClassesView, ConversationSummary, ConversationsView, Gu
 import * as given from "./fixtures/study.ts";
 import { askedWords, view } from "./view.ts";
 import type { Node } from "./view.ts";
-import { aimedFiles, askingElsewhere, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf } from "./workspace.ts";
+import { aimedFiles, askingElsewhere, chatsOf, failedHere, heldByAttention, cannotAsk, boxOf, draftOf, unsentWords, guideHere, noFiles, opening, paletteResults, refusalReason, sitsAt, unanswered, update, wantsWords, classNamed, noticesOf, copyText, filesOf, paletteSelected, draftsToKeep, fromKept, talkOf, chosenTopic, mapOf } from "./workspace.ts";
 import type { Message, Request, Target, Workspace } from "./workspace.ts";
 
 type Child = Node | string;
@@ -6726,6 +6726,29 @@ test("a chat name the library refuses says why, and the old name comes back", ()
 	assert.equal(texts(past(view(back), 1)), texts(past(view(listedHydrology), 1)));
 });
 
+test("a renamed chat keeps its new name when a list asked for before the rename comes after it, and its class is listed again once the name is saved", () => {
+	const target = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
+	const asked = run(ask(inConversation1(), "And in winter?").workspace, { kind: "asked", view: given.answered(given.grounded, 1) });
+	const sent = run(asked.workspace, { kind: "rename-start", target }, { kind: "rename", name: "Winter flow" });
+	assert.deepEqual(sent.requests, [{ call: "renameConversation", className: given.hydrology, conversation: 1, name: "Winter flow" }]);
+
+	const late = listed(sent.workspace, given.hydrology, lastTicket(asked.requests), given.hydrologyConversations);
+	assert.equal(texts(past(view(late), 1)), "Winter flow");
+
+	const saved = run(late, { kind: "renamed-chat", className: given.hydrology, view: { shown: "renamed", name: "Winter flow" } });
+	assert.deepEqual(saved.requests, [{ call: "listConversations", className: given.hydrology, ticket: lastTicket(saved.requests) }]);
+	const after = summaries(given.hydrologyConversations).map((each) => (each.number === 1 ? { ...each, title: "Winter flow", questions: 9 } : each));
+	const now = listed(saved.workspace, given.hydrology, lastTicket(saved.requests), chatList(given.hydrology, ...after));
+	assert.equal(texts(past(view(now), 1)), "Winter flow");
+	assert.equal(chatsOf(now, given.hydrology).find((each) => each.number === 1)?.questions, 9);
+});
+
+test("a chat's new name saved after its class was renamed asks for no list of the class's old name", () => {
+	const target = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
+	const gone = run(listedHydrology, { kind: "rename-start", target }, { kind: "rename", name: "Winter flow" }, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } }).workspace;
+	assert.deepEqual(run(gone, { kind: "renamed-chat", className: given.hydrology, view: { shown: "renamed", name: "Winter flow" } }).requests, []);
+});
+
 test("a chat move the library refuses says why, and the chat's class is listed again", () => {
 	const message = `The class ${given.cellBiology} no longer exists. It may have been renamed or deleted.`;
 	const refused = run(inHydrology, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "problem", message } });
@@ -11664,3 +11687,38 @@ test("an answer typed in a chat read while a question is answered in another (is
 	const there = run(answered, clicked(only(openButtons(answered)))).workspace;
 	assert.equal(typedBox(chat4(there, given.hydrology, 1)), undefined);
 });
+
+for (const name of ["constructor", "__proto__", "toString"]) {
+	test(`a library that already holds a class named ${name} opens, and the class can be used, renamed and deleted`, () => {
+		const held: ClassesView = { shown: "classes", classes: [{ name, pair: 0, files: [notesNow], pagesCited: 0 }, { name: "Rivers", pair: 1, files: [], pagesCited: 0 }] };
+		const start = run({ ...opening, ...fromKept({}) }, { kind: "classes", view: held }, { kind: "launch" });
+		const asksFor = start.requests.flatMap((each) => (each.call === "listConversations" ? [each] : []));
+		assert.deepEqual(asksFor.map((each) => each.className), [name, "Rivers"]);
+		const library = run(start.workspace, ...asksFor.map((each): Message => ({ kind: "listed", className: each.className, ticket: each.ticket, view: chatList(each.className, ...(each.className === name ? [chatAt(1, "2026-12-20T10:00:00+00:00")] : [])) }))).workspace;
+		assert.equal(library.launched, true);
+		assert.deepEqual(chatOrder(library, name), [1]);
+
+		const open = pick(library, name).workspace;
+		assert.equal(inBox(open), "");
+		assert.deepEqual(aimedFiles(open, name), []);
+		assert.match(texts(view(run(open, { kind: "tab", tab: "review" }).workspace)), /Opening Review/);
+		const typed = run(open, { kind: "draft", question: "What is base flow?" }).workspace;
+		assert.equal(inBox(typed), "What is base flow?");
+		assert.deepEqual(Object.entries(draftsToKeep(typed)), [[name, "What is base flow?"]]);
+		const sending = ask(open, "What is base flow?");
+		const [question] = sending.requests.filter((each) => each.call === "ask");
+		assert.equal(question?.className, name);
+		const answered = run(sending.workspace, { kind: "asked", view: { shown: "answered", className: name, conversation: 2, notice: null, reply: { ...given.grounded, question: "What is base flow?" } } }).workspace;
+		assert.deepEqual(questions(view(answered)), ["What is base flow?"]);
+
+		const renaming = run(answered, { kind: "rename-start", target: classTarget(name) }, { kind: "rename", name: "Soils" });
+		assert.ok(renaming.requests.some((each) => each.call === "renameClass" && each.name === name && each.to === "Soils"));
+		const renamed = run(renaming.workspace, { kind: "renamed-class", name, view: { shown: "renamed", name: "Soils" } }).workspace;
+		assert.deepEqual(classNamed(renamed), ["Soils", "Rivers"]);
+		assert.deepEqual(questions(view(renamed)), ["What is base flow?"]);
+
+		const removed = run(answered, { kind: "remove", target: classTarget(name) }).workspace;
+		assert.deepEqual(classNamed(removed), ["Rivers"]);
+		assert.match(texts(view(removed)), /Rivers/);
+	});
+}
