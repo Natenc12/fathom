@@ -318,6 +318,20 @@ def test_a_copy_left_by_an_upgrade_cut_off_part_way_is_used_again(old_library: P
     assert _siblings(old_library) == sorted([old_library.name, other.name, left.name])
 
 
+def test_the_library_under_a_second_name_is_not_taken_for_a_copy(old_library: Path, future):
+    before = old_library.read_bytes()
+    linked = old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
+    linked.hardlink_to(old_library)
+
+    future(TODAY + 1, {TODAY: STEP_TO_V3})
+    with Library(old_library) as library:
+        assert library.upgraded is not None
+        copy = library.upgraded.copy
+
+    assert copy != linked
+    assert copy.read_bytes() == before
+
+
 def test_a_copy_used_again_stays_when_the_upgrade_fails(old_library: Path, future):
     left = old_library.with_name(f"course.before-upgrade-to-v{TODAY + 1}.sqlite3")
     left.write_bytes(old_library.read_bytes())

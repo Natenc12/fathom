@@ -443,7 +443,8 @@ def _same_bytes(copy: Path, source: BinaryIO) -> bool:
         return False
     source.seek(0)
     with copy.open("rb") as kept:
-        if os.fstat(kept.fileno()).st_size != os.fstat(source.fileno()).st_size:
+        ours, theirs = os.fstat(kept.fileno()), os.fstat(source.fileno())
+        if os.path.samestat(ours, theirs) or ours.st_size != theirs.st_size:
             return False
         while part := kept.read(1024 * 1024):
             if part != source.read(len(part)):
