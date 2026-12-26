@@ -299,7 +299,7 @@ test("real helper: the Map names each page's passage, a page with no words has n
 	assert.deepEqual(links, [{ from: topics[0].id, to: files[1]?.topics[0]?.id, page: 3 }]);
 });
 
-test("real helper: Review adds a question from a page, asks it, writes another inside the chosen pages, and grades an answer against the page", async () => {
+test("real helper: Review adds a question from a page, asks it, writes another inside the chosen pages, stops a check when asked to, and grades an answer against the page", async () => {
 	const passageId = await passageOnPageOne();
 	const documentId = await fileId("Hydrology");
 	assert.deepEqual(await calls.addReview("Hydrology", passageId), { shown: "added", className: "Hydrology", added: true });
@@ -313,6 +313,13 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	assert.deepEqual([card.passageId, card.documentId, card.file, card.pageOrSlide, started.trouble], [passageId, documentId, "notes.pdf", 1, null]);
 	const more = as(await calls.moreReview("Hydrology", { ...scope, firstPage: 3 }), "more");
 	assert.equal(more.card?.pageOrSlide, 3, JSON.stringify(more));
+
+	const waitsBehind = [calls.addClass("Checks"), calls.renameClass("Checks", "Checking"), calls.renameClass("Checking", "Checked")];
+	const checking = calls.checkReview("Hydrology", card.id, "groundwater");
+	await calls.stopCheck("Hydrology");
+	as(await checking, "cancelled");
+	await Promise.all(waitsBehind);
+	assert.deepEqual(await calls.deleteClass("Checked"), { shown: "done" });
 
 	const graded = as(await calls.checkReview("Hydrology", card.id, "groundwater"), "result");
 	assert.deepEqual([graded.question, graded.outcome, graded.quote, graded.passageId], [card.id, "remembered", baseFlow, passageId]);
