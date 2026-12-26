@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from pypdf.errors import DependencyError
 
+from gct.ingest.apart import DrawingInterrupted
 from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read, parse_file
 from gct.ingest.pictures import count_with_pictures
 from gct.library import pictures
@@ -105,8 +106,9 @@ _KINDS = {
         max_units=MAX_SLIDES,
         split="Split it into smaller decks and add each one.",
         too_long="{name} is too big for Fathom once unpacked: the limits are 1 GB in all, "
-        "512 MB for any one picture or video, and 10,000 slides, pictures and other pieces. "
-        "Remove large videos or pictures, or split the deck, and add it again.",
+        "512 MB for any one picture or video, 32 MB for the text and charts of any one slide, "
+        "128 MB for those of all slides, and 10,000 slides, pictures and other pieces. "
+        "Remove large videos, pictures or charts, or split the deck, and add it again.",
     ),
 }
 
@@ -218,8 +220,11 @@ def _draw_pictures(library: Library, document: Document, stop: Callable[[], None
         if stop is not None:
             stop()
         try:
-            if not pictures.draw_step(library, document.id, document.filename):
-                return
+            with pictures.stopped_by(stop):
+                if not pictures.draw_step(library, document.id, document.filename):
+                    return
+        except DrawingInterrupted:
+            continue
         except Exception:
             return
 

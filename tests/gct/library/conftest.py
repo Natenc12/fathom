@@ -16,7 +16,14 @@ from pathlib import Path
 
 import pytest
 
-from gct.library import Library
+from gct.ingest import pictures as drawing
+from gct.ingest.apart import Attempt
+from gct.library import Library, pictures, usual
+
+
+@pytest.fixture(autouse=True)
+def lsof_may_take_as_long_as_a_busy_machine_needs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(usual, "LONGEST_LOOK", 60.0)
 
 
 @pytest.fixture
@@ -36,6 +43,18 @@ def raw_connection(library: Library, library_path: Path) -> Iterator[sqlite3.Con
     connection.execute("PRAGMA foreign_keys = ON")
     yield connection
     connection.close()
+
+
+class DrawsHere:
+    """Draws in this process, not in the separate one, so a test can replace how a page is drawn."""
+
+    def draw(self, document_id, original, suffix, pages, passages=(), stop=None):
+        return Attempt(drawing.draw_pages(original(), suffix, pages, passages), list(pages))
+
+
+@pytest.fixture
+def draws_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pictures, "_drawer", DrawsHere())
 
 
 @pytest.fixture

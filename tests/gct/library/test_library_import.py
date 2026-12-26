@@ -927,6 +927,8 @@ def test_too_long_names_the_parser_limits_and_never_mentions_words(
     assert parse._PDF_STREAM_MAX_BYTES == 16 * 1024 * 1024
     assert parse._PPTX_MAX_TOTAL_BYTES == 1024 * 1024 * 1024
     assert parse._PPTX_MAX_PART_BYTES == 512 * 1024 * 1024
+    assert parse._PPTX_MAX_XML_BYTES == 32 * 1024 * 1024
+    assert parse._PPTX_MAX_ALL_XML_BYTES == 128 * 1024 * 1024
     assert parse._PPTX_MAX_PARTS == 10_000
     pdf = write_pdf(files / "Map.pdf", ["A detailed map " * 40])
     deck = write_pptx(files / "Video.pptx", ["A lecture with a video " * 40])
@@ -945,8 +947,9 @@ def test_too_long_names_the_parser_limits_and_never_mentions_words(
     assert from_deck == Refused(
         RefusalReason.TOO_LONG,
         "Video.pptx is too big for Fathom once unpacked: the limits are 1 GB in all, "
-        "512 MB for any one picture or video, and 10,000 slides, pictures and other pieces. "
-        "Remove large videos or pictures, or split the deck, and add it again.",
+        "512 MB for any one picture or video, 32 MB for the text and charts of any one slide, "
+        "128 MB for those of all slides, and 10,000 slides, pictures and other pieces. "
+        "Remove large videos, pictures or charts, or split the deck, and add it again.",
     )
     assert "word" not in (from_pdf.message + from_deck.message).lower()
     assert library.list_documents(biology) == []
