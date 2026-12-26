@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
 import { keepingIn } from "./kept-question.ts";
+import { restartAfterCrash } from "./main-crash.ts";
 import { chosenFiles, Helper, LibraryCalls, stopOnceWindowsClose } from "./main-helper.ts";
 import { Listening, listenerCommand } from "./main-listen.ts";
 import { ClaudeSignIn } from "./main-sign-in.ts";
@@ -178,6 +179,10 @@ function start(setup: Setup): void {
 			}
 		},
 	);
+	const crashed = restartAfterCrash(app, { arguments: process.argv.slice(1), at: Date.now() }, (question) => dialog.showMessageBox(question));
+	window.webContents.on("render-process-gone", (_event, { reason }) => {
+		void crashed(reason);
+	});
 	const signIn = new ClaudeSignIn(setup.signIn);
 	const calls = pageCalls(libraryCalls, () =>
 		chosenFiles((options) => dialog.showOpenDialog(window, options)),
