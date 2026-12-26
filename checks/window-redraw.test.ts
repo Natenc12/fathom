@@ -1092,6 +1092,9 @@ test("Esc closes the page or file just opened, from a Review question, Files, th
 		await pressEsc(page);
 		await page.waitFor(panelClosed);
 		assert.equal(await page.evaluate(`${answerBox}?.value`), "my answer", "Esc in the answer box closes the page first, not the review");
+		await page.click(answerBox);
+		await pressEsc(page);
+		assert.deepEqual(await page.evaluate(`[${answerBox}?.value, ${cursorOn(answerBox)}]`), ["my answer", false], "Esc again leaves the answer box and keeps the review");
 
 		await page.evaluate("tutor.checkReview = () => new Promise(() => undefined)");
 		await page.click(byText(".q-card .big-button", "Check"));

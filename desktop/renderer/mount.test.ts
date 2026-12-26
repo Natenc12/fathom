@@ -2024,6 +2024,34 @@ test("worked example (AS-16): pressing Work it out yourself puts the cursor in t
 	assert.equal(focused(root)?.getAttribute("name"), "answer-1");
 });
 
+test("worked example: an answer being typed is still in its box after another tab, chat or class, until Fathom is quit", () => {
+	const { dispatch, root, sent } = started();
+	const chat = (): void => {
+		dispatch({ kind: "chat", className: given.hydrology, conversation: 1 });
+		const ticket = sent.flatMap((each) => (each.call === "showConversation" ? [each.ticket] : [])).at(-1);
+		assert.ok(ticket !== undefined);
+		dispatch({ kind: "shown", className: given.hydrology, ticket, view: { shown: "conversation", className: given.hydrology, conversation: 1, replies: [given.solvedExample, given.solvedExample] } });
+	};
+	const box = (index: number): FakeElement | null => root.querySelector(`[name="answer-${String(index)}"]`);
+	chat();
+	dispatch({ kind: "workOut", reply: 0 });
+	dispatch({ kind: "workOut", reply: 1 });
+	const field = box(0);
+	assert.ok(field);
+	field.value = "20 minus 12";
+	field.fire("input");
+	assert.equal(box(0), field);
+	for (const away of [{ kind: "tab", tab: "files" }, { kind: "fresh" }, { kind: "pick", className: given.cellBiology }] satisfies Message[]) {
+		dispatch(away);
+		if (away.kind === "tab") {
+			dispatch({ kind: "tab", tab: "ask" });
+		} else {
+			chat();
+		}
+		assert.deepEqual([box(0)?.getAttribute("value"), box(1)?.getAttribute("value")], ["20 minus 12", ""], away.kind);
+	}
+});
+
 test("the second press of a double click leaves the cursor in the message box and presses nothing that came up where the first button was, while two clicks on two buttons both count", () => {
 	const { dispatch, root, sent } = started();
 	const listing = sent.findLast((each) => each.call === "listConversations");
@@ -2163,4 +2191,30 @@ test("what is opened or renamed is brought into sight in the class list, also on
 	assert.deepEqual(shownBy({ kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Water" } }), []);
 	assert.deepEqual(shownBy(reordered), ["class-row Water"]);
 	assert.deepEqual(shownBy(reordered), []);
+});
+
+test("Esc right after typing the first words of a review answer leaves the box, keeps the words and does not end the review", () => {
+	const { root } = quizAsking([baseFlowQuestion]);
+	const endTip = (): string | null | undefined => root.querySelector('[aria-label="End review"]')?.getAttribute("data-tip");
+	assert.match(endTip() ?? "", /Esc/);
+	typeAnswer(root, "ground");
+	assert.doesNotMatch(endTip() ?? "", /Esc/);
+	let left = false;
+	root.querySelector(".review-session")?.fire("keydown", { key: "Escape", target: { blur: () => (left = true) }, preventDefault: () => undefined });
+	assert.equal(left, true);
+	assert.equal(answerBox(root)?.value, "ground");
+});
+
+test("a double click on End review ends only the quiz on top, and the cursor is in the answer that comes back", () => {
+	const open = quizAsking([baseFlowQuestion]);
+	typeAnswer(open.root, "ground");
+	open.dispatch({ kind: "review", message: { kind: "begin", className: given.hydrology, topic: { title: "Infiltration", scope: { file: "watershed-notes.pdf", firstPage: 7, lastPage: 7 } } } });
+	const ticket = ticketOf(open.sent, "startReview");
+	open.dispatch({ kind: "review", message: { kind: "started", ticket, view: { shown: "started", className: given.hydrology, cards: [{ ...baseFlowQuestion, id: 77 }], total: 1, trouble: null } } });
+	open.root.querySelector('[aria-label="End review"]')?.focus();
+	for (const detail of [1, 2]) {
+		open.root.querySelector('[aria-label="End review"]')?.fire("click", { detail });
+	}
+	assert.equal(answerBox(open.root)?.getAttribute("value") ?? answerBox(open.root)?.value, "ground");
+	assert.equal(focused(open.root)?.getAttribute("name"), "answer");
 });
