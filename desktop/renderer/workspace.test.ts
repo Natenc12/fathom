@@ -5996,6 +5996,8 @@ test("quit while files were being added: the next start asks which were left, sa
 
 test("quit while Claude answered: a question from an old chat opens that chat, with the mode and the picked files it was asked with", () => {
 	const back = broughtBack({ ...leftByQuit, conversation: 1, mode: "example", files: ["watershed-notes.pdf"] });
+	const withGone: KeptQuestion = { ...leftByQuit, files: ["watershed-notes.pdf", "old.pdf"] };
+	assert.deepEqual(unanswered(broughtBack(withGone, typed).workspace), withGone, "a picked file that is gone is still named at the next start");
 	assert.deepEqual(back.requests.filter((each) => each.call === "showConversation").map((each) => each.conversation), [1]);
 	const shown = run(back.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(back.requests), view: given.hydrologyConversation1 }).workspace;
 	assert.deepEqual(questions(view(shown)).at(-1), "What is base flow?");

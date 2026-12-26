@@ -175,8 +175,8 @@ export function keepingIn(folder: string, library: string, now: () => Date = () 
 			for (const forget of [questionOf, drafts.draftOf]) {
 				try {
 					forget(className, newName);
-				} catch {
-					continue;
+				} catch (error) {
+					console.error("What was kept for a class could not be changed with it.", error);
 				}
 			}
 		},
