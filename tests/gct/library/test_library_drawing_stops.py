@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -218,6 +219,32 @@ apart._memory = lambda: apart.MOST_MEMORY + 1
     assert drawn(library, document_id) == [1, 2, 3, 4, 5]
     assert library.picture_state(document_id) == "drawn"
     used.stop()
+
+
+GIVES_BACK = """
+import mmap, sys
+from gct.ingest import apart
+apart._memory_now()
+before = apart._memory_now()
+block = mmap.mmap(-1, int(sys.argv[1]))
+for at in range(0, len(block), 4096):
+    block[at] = 1
+held = apart._memory_now()
+block.close()
+print(before, held, apart._memory_now())
+"""
+
+
+def test_memory_that_was_given_back_is_not_counted_against_the_file_kept_open():
+    """Counting the most ever held, the drawing process would open every file again at each step
+    after one big one."""
+    big = 200 * 1024**2
+    said = subprocess.run(
+        [sys.executable, "-c", GIVES_BACK, str(big)], capture_output=True, text=True, check=True
+    )
+    before, held, after = map(int, said.stdout.split())
+    assert held - before > 0.9 * big
+    assert after - before < 0.1 * big
 
 
 @pytest.mark.parametrize(("above", "times"), [("512 * 1024**2", 1), ("0", 3)])
