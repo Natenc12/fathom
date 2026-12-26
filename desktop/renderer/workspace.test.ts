@@ -9750,6 +9750,22 @@ test("the notice that sends a student back stays, and goes on being said, when i
 	assert.equal(spoken(renamed), spoken(failed));
 });
 
+test("Return on a blank class name says that a name is needed, once, and makes the class once there is one", () => {
+	const making = run(loaded, { kind: "making", open: true }).workspace;
+	for (const name of ["", "   "]) {
+		const asked = run(making, { kind: "make", name });
+		assert.deepEqual(asked.requests, []);
+		const words = only(withClass(view(asked.workspace), "refused"));
+		assert.deepEqual([texts(words), words.attrs["role"]], ["Type a name for the class first.", "alert"]);
+		assert.equal(asked.workspace.making, true);
+		assert.deepEqual(said(asked.workspace).filter((each) => each.includes("Type a name")), ["Type a name for the class first."]);
+		const named = run(asked.workspace, { kind: "make", name: "Geology" });
+		assert.deepEqual(named.requests, [{ call: "addClass", name: "Geology" }]);
+		assert.deepEqual(withClass(view(named.workspace), "refused"), []);
+		assert.deepEqual(withClass(view(run(asked.workspace, { kind: "making", open: false }, { kind: "making", open: true }).workspace), "refused"), []);
+	}
+});
+
 test("a file added under another name, because its class has one with that name, is said with its new name where the add ends, once for a screen reader", () => {
 	const inTheList: Message = { kind: "classes", view: given.library };
 	const added = (...files: [string, string][]): Workspace => {

@@ -3365,7 +3365,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			const name = message.name.trim();
 			const flushed = commitPending(now, ({ target }) => target.kind === "class" && target.name.toLowerCase() === name.toLowerCase());
 			const cleared = { ...flushed.workspace, refusedName: undefined };
-			return name === "" ? { workspace: cleared } : { workspace: cleared, requests: [...(flushed.requests ?? []), { call: "addClass", name }] };
+			return name === "" ? { workspace: { ...cleared, refusedName: "Type a name for the class first." } } : { workspace: cleared, requests: [...(flushed.requests ?? []), { call: "addClass", name }] };
 		}
 		case "add": {
 			if (chosen === undefined || unfinished(now)) {

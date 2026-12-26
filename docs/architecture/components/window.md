@@ -500,7 +500,7 @@ it needs and draws what comes back.
   The list also comes back while a new class is named or a class or chat is renamed,
   because the name field is in it, and the right sidebar steps aside until the field closes or the
   class list is hidden. Opening a source, a file or a topic closes the field, and another tab closes
-  that of a new class. A name refused after that shows in a passing notice instead of beside the field.
+  that of a new class. Return on a blank name says that a name is needed. A name refused after that shows in a passing notice instead of beside the field.
   A topic's row in a narrow Map drops its progress bar, then its pages, so its name can be read.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **One hidden line tells a screen reader how things ended.** A line that arrives with its words
