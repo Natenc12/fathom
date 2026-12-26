@@ -36,6 +36,7 @@ def reader(
     kept: int = 500_000_000,
     idle: float = 20,
     mark: str = "pass",
+    mark_page: str = "pass",
 ) -> Reader:
     """The real reading process, with low limits and a slide that goes wrong while it is read."""
     return Reader(
@@ -56,6 +57,15 @@ def with_raised_numbers(*asked):
     return real_mark(*asked)
 
 pdf_text.with_raised_numbers = with_raised_numbers
+
+real_page = pdf_text._beside_typed
+
+def beside_typed(text, *asked):
+    if "page 3" in text:
+        {mark_page}
+    return real_page(text, *asked)
+
+pdf_text._beside_typed = beside_typed
 
 def count_with_pictures(*asked):
     {count}
@@ -392,6 +402,35 @@ def test_a_file_whose_numbers_cannot_be_marked_is_added_with_its_plain_text(
     ]
     assert time.monotonic() - began < 15
     assert isinstance(importer.import_file(library, class_id, deck), Imported)
+
+
+@pytest.mark.parametrize(
+    ("mark_page", "seconds"),
+    [(NEVER_ENDS, 1.5), (WAITS_FOR_EVER, 0.5), (TAKES_MUCH_MEMORY, 20), (CRASHES, 5)],
+    ids=["never ends", "waits for ever", "takes much memory", "crashes"],
+)
+def test_the_pages_marked_before_the_marking_stops_keep_their_marks(
+    library: Library,
+    class_id: str,
+    tmp_path: Path,
+    raw_connection: sqlite3.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    mark_page: str,
+    seconds: float,
+):
+    page = Canvas(str(tmp_path / "long.pdf"))
+    for number in range(1, 5):
+        write_page(page, f"On page {number} there are 10")
+        page.showPage()
+    page.save()
+    monkeypatch.setattr(importer, "_reader", reader(mark_page=mark_page, seconds=seconds))
+
+    assert texts_after(library, class_id, tmp_path / "long.pdf", raw_connection) == [
+        "On page 1 there are 10²³ particles",
+        "On page 2 there are 10²³ particles",
+        "On page 3 there are 1023 particles",
+        "On page 4 there are 1023 particles",
+    ]
 
 
 def test_stop_ends_an_import_while_its_numbers_are_being_marked(
