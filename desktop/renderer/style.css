@@ -6,8 +6,11 @@
 	--s2: light-dark(#f0f0ed, #2a2a28);
 	--ln: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
 	--ln-strong: light-dark(rgba(28, 28, 24, 0.22), rgba(255, 255, 245, 0.2));
+	--track: light-dark(rgba(28, 28, 24, 0.22), rgba(255, 255, 245, 0.2));
+	--bar-track: light-dark(rgba(28, 28, 24, 0.1), rgba(255, 255, 245, 0.08));
 	--ink: light-dark(rgb(28, 28, 26), #ececea);
 	--on-ink: light-dark(rgb(255, 255, 255), #1c1c1a);
+	--field-ln: light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
 	--box: light-dark(#ffffff, var(--sf));
 	--box-ln: light-dark(rgba(28, 28, 24, 0.16), var(--ln-strong));
 	--box-ln-on: light-dark(rgba(28, 28, 24, 0.26), rgba(255, 255, 245, 0.3));
@@ -213,7 +216,8 @@ kbd {
 
 /* The page keeps 360px. When both sidebars do not fit beside it, the class list narrows first, to 220px, and then the
    right sidebar, to 300px, or further in a small window that is zoomed in. Below 880px the class list steps aside while
-   the right sidebar is open (workspace.ts). */
+   the right sidebar is open (workspace.ts). Below 520px, a small window zoomed in, there is room for one of the three:
+   see the end of this file. */
 .app {
 	--panel-shown: clamp(0px, 100vw - 360px, var(--panel-width));
 	display: grid;
@@ -619,6 +623,17 @@ kbd {
 	font-size: 13px;
 }
 
+.guiding {
+	flex: none;
+	margin-left: auto;
+	padding: 1px 6px;
+	border-radius: 5px;
+	background: var(--sb-on);
+	font-size: 11px;
+	font-weight: 500;
+	color: var(--t1);
+}
+
 .chat-item:is(:hover, :has(:focus-visible)) .chat-row:not(.editing) {
 	padding-right: 36px;
 }
@@ -647,7 +662,7 @@ kbd {
 	border-radius: 8px;
 	outline: 0;
 	background: var(--sf);
-	box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 50%, transparent);
+	box-shadow: 0 0 0 2px var(--ac-text);
 }
 
 .make .quiet {
@@ -718,13 +733,15 @@ kbd {
 .tree [data-tip]::after,
 .head-actions [data-tip]::after,
 .link-list [data-tip]::after,
+.r-top [data-tip]::after,
 .back[data-tip]::after {
 	left: auto;
 	right: 0;
 	transform: none;
 }
 
-.link-list [data-tip]::after {
+.link-list [data-tip]::after,
+.stop-answer[data-tip]::after {
 	width: max-content;
 	max-width: 260px;
 	white-space: normal;
@@ -738,11 +755,13 @@ kbd {
 }
 
 .plus-button[aria-expanded="true"]::after,
+.mode-button[aria-expanded="true"]::after,
 .section-head:has(+ .make) [data-tip]::after {
 	display: none;
 }
 
 .send[data-tip]::after,
+.stop-answer[data-tip]::after,
 .guide-send[data-tip]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
@@ -1171,7 +1190,7 @@ kbd {
 	margin-top: 16px;
 }
 
-/* The icon row under an answer is 36px tall and hidden at rest, so it supplies most of the 40px above the next question; 4px more completes it. The earlier reply's own bottom margin is lowered too, because the larger of the two adjacent margins wins. */
+/* The icon row under an answer is 36px tall and, but for the last answer, hidden at rest, so it supplies most of the 40px above the next question; 4px more completes it. The earlier reply's own bottom margin is lowered too, because the larger of the two adjacent margins wins. */
 .reply:has(> .answer > .answer-acts:last-child):has(+ .reply) {
 	margin-bottom: 4px;
 }
@@ -1319,9 +1338,11 @@ kbd {
 	cursor: default;
 }
 
-.failed-acts {
+.failed-acts,
+.refused-acts {
 	display: flex;
-	gap: 8px;
+	flex-wrap: wrap;
+	column-gap: 8px;
 }
 
 .state-error {
@@ -1399,7 +1420,12 @@ kbd {
 .cite::before {
 	content: "";
 	position: absolute;
-	inset: -5px -3px;
+	inset: -5px -4.5px;
+}
+
+/* Two numbers side by side stand far enough apart for each to take a press 24px wide. */
+.cite-wrap[data-next="cite"] {
+	margin-right: 5px;
 }
 
 .cite:hover {
@@ -1588,6 +1614,11 @@ kbd {
 	color: var(--t2);
 }
 
+.partly-box li {
+	margin-left: 14px;
+	list-style: disc;
+}
+
 .answer .partly-title {
 	margin: 0;
 	font-weight: 600;
@@ -1663,6 +1694,10 @@ kbd {
 	color: light-dark(rgb(100, 100, 94), var(--t3));
 }
 
+.source-pill[aria-pressed="true"] .pill-place {
+	color: var(--t2);
+}
+
 .source-card {
 	display: flex;
 	align-items: center;
@@ -1684,12 +1719,20 @@ kbd {
 	box-shadow: 0 4px 12px -6px rgba(20, 20, 15, 0.25);
 }
 
+.source-card .label {
+	display: flex;
+	white-space: pre;
+}
+
 .source-card .label b {
+	overflow: hidden;
+	text-overflow: ellipsis;
 	font-weight: 500;
 	color: var(--t1);
 }
 
 .source-card .place {
+	flex: none;
 	color: var(--t3);
 }
 
@@ -2029,6 +2072,8 @@ kbd {
 .plus,
 .mode {
 	position: relative;
+	anchor-name: --menu-button;
+	anchor-scope: --menu-button;
 }
 
 .plus-button {
@@ -2047,14 +2092,15 @@ kbd {
 	color: var(--t1);
 }
 
-.plus-button[data-tip]::after {
+.plus-button[data-tip]::after,
+.mode-button[data-tip]::after {
 	top: auto;
 	bottom: calc(100% + 6px);
 	left: 0;
 	transform: none;
 }
 
-.menu-item:disabled {
+.menu-item:is(:disabled, [aria-disabled="true"]) {
 	opacity: 0.5;
 	cursor: default;
 }
@@ -2139,11 +2185,12 @@ kbd {
 }
 
 .menu {
-	position: absolute;
+	position: fixed;
 	z-index: 47;
-	left: 0;
-	bottom: calc(100% + 6px);
-	width: 300px;
+	--wide: min(300px, anchor-size(--page width) - 24px);
+	left: min(anchor(--menu-button left), anchor(--page right) - var(--wide) - 12px);
+	bottom: calc(anchor(--menu-button top) + 6px);
+	width: var(--wide);
 	padding: 4px;
 	border: 1px solid var(--ln);
 	border-radius: 12px;
@@ -2153,17 +2200,10 @@ kbd {
 
 /* On a new chat the menus open below the message box, or above it when there is no room below
    (a small window, or a long question). */
-.begin :is(.plus, .mode) {
-	anchor-name: --menu-button;
-	anchor-scope: --menu-button;
-}
-
 .begin .menu {
-	position: fixed;
 	position-anchor: --box-in-the-middle;
 	position-area: bottom span-all;
 	position-try-fallbacks: flip-block;
-	left: anchor(--menu-button left);
 	bottom: auto;
 	justify-self: start;
 	margin-top: 6px;
@@ -2233,7 +2273,7 @@ kbd {
 	color: var(--ac-text);
 }
 
-.menu-item:hover:not(:disabled),
+.menu-item:hover:not(:disabled, [aria-disabled="true"]),
 .menu-item:focus-visible {
 	background: var(--ac-tint);
 }
@@ -2249,7 +2289,8 @@ kbd {
 }
 
 .mic,
-.send {
+.send,
+.stop-answer {
 	display: grid;
 	place-items: center;
 	width: 28px;
@@ -2264,6 +2305,7 @@ kbd {
 
 .mic:hover:not(:disabled),
 .send:hover:not(:disabled),
+.stop-answer:hover:not(:disabled),
 .guide-send:hover:not(:disabled) {
 	background: var(--s2);
 }
@@ -2274,8 +2316,14 @@ kbd {
 
 .mic:disabled,
 .send:disabled,
+.stop-answer:disabled,
 .guide-send:disabled {
 	opacity: 0.5;
+}
+
+.send:disabled,
+.stop-answer:disabled {
+	pointer-events: none;
 }
 
 .mic.on {
@@ -2289,6 +2337,35 @@ kbd {
 	left: auto;
 	right: 0;
 	transform: none;
+}
+
+.stop-answer {
+	background: var(--s2);
+	color: var(--t1);
+}
+
+.stop-answer svg,
+.stop-check svg {
+	fill: currentColor;
+}
+
+.still-answering {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-top: 8px;
+	font-size: 12.5px;
+	color: var(--t2);
+}
+
+.still-answering > span {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.still-answering > .stop-answer {
+	flex: none;
 }
 
 .voice-note {
@@ -2358,7 +2435,7 @@ kbd {
 	margin-bottom: 16px;
 }
 
-.files-head + .file-list {
+.files-screen .file-list {
 	margin: 0 0 16px;
 }
 
@@ -2448,7 +2525,7 @@ kbd {
 .bar {
 	height: 2px;
 	border-radius: 1px;
-	background: var(--ln);
+	background: var(--bar-track);
 }
 
 .bar[data-tip]::before {
@@ -2609,6 +2686,7 @@ kbd {
 }
 
 .card-name {
+	overflow-wrap: anywhere;
 	font-size: 14px;
 	font-weight: 600;
 }
@@ -2784,12 +2862,14 @@ kbd {
 }
 
 .file-name {
+	display: -webkit-box;
 	overflow: hidden;
 	padding-right: 20px;
 	font-size: 12.5px;
 	font-weight: 500;
-	text-overflow: ellipsis;
-	white-space: nowrap;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
 }
 
 .file-meta small {
@@ -2919,7 +2999,7 @@ kbd {
 	border-radius: 6px;
 	outline: 0;
 	background: var(--sf);
-	box-shadow: 0 0 0 2px color-mix(in srgb, var(--ac) 50%, transparent);
+	box-shadow: 0 0 0 2px var(--ac-text);
 	font: inherit;
 	color: var(--t1);
 }
@@ -3089,6 +3169,35 @@ kbd {
 	}
 }
 
+/* With Increase contrast on, the edges of fields and buttons stand out 3 to 1 from the page, and what is selected
+   gets an edge too. The tracks behind progress stay as they are, so the progress on them stands out as before. */
+@media (prefers-contrast: more) {
+	:root {
+		--ln: light-dark(rgba(28, 28, 24, 0.3), rgba(255, 255, 245, 0.3));
+		--ln-strong: light-dark(rgba(28, 28, 24, 0.6), rgba(255, 255, 245, 0.48));
+		--box-ln: var(--ln-strong);
+		--box-ln-on: var(--t2);
+		--field-ln: var(--ln-strong);
+	}
+
+	:is(.nav-row, .chat-row, .draft-row, .topic-row)[aria-current],
+	.tab[aria-selected="true"],
+	.tab[aria-selected="true"]:hover,
+	.palette li[aria-selected="true"] {
+		box-shadow: inset 0 0 0 1px var(--ln-strong);
+	}
+
+	.source-pill,
+	.source-pill[aria-pressed="true"],
+	.file-open {
+		border-color: var(--ln-strong);
+	}
+
+	.file-open[aria-pressed="true"] {
+		box-shadow: 0 0 0 2px var(--ac-text);
+	}
+}
+
 .drop-overlay {
 	position: fixed;
 	inset: 0 0 0 anchor(--sidebar right, 0px);
@@ -3202,6 +3311,34 @@ kbd {
 	font-size: 12px;
 	color: var(--t3);
 	font-variant-numeric: tabular-nums;
+}
+
+.source-scroll:focus-visible {
+	outline-offset: -2px;
+}
+
+.source-head:has(.page-box) {
+	flex-wrap: wrap;
+}
+
+.source-name:has(.page-box) {
+	flex-basis: 136px;
+}
+
+.source-name .where:has(.page-box) {
+	position: relative;
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	margin-top: 1px;
+	font-size: 12px;
+	color: var(--t3);
+}
+
+.of-class {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .source-scroll {
@@ -3327,8 +3464,12 @@ mark {
 .palette li small {
 	margin-left: auto;
 	flex: none;
+	max-width: 45%;
+	overflow: hidden;
 	color: var(--t3);
 	font-size: 11.5px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .palette li kbd {
@@ -3342,6 +3483,10 @@ mark {
 
 .palette li[aria-selected="true"] {
 	background: var(--ac-tint);
+}
+
+.palette li[aria-selected="true"] :is(small, kbd) {
+	color: var(--t2);
 }
 
 .palette li.none {
@@ -3412,16 +3557,34 @@ mark {
 }
 
 .pager {
+	position: relative;
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 2px;
 	margin: 8px 0 0 -6px;
 }
 
-.pager .counter {
+.page-box {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 5px;
 	font-size: 12px;
 	color: var(--t3);
 	font-variant-numeric: tabular-nums;
+}
+
+.page-box input {
+	box-sizing: border-box;
+	padding: 0 4px;
+	border: 1px solid var(--ln-strong);
+	border-radius: 5px;
+	background: var(--box);
+	font-size: 12px;
+	line-height: 18px;
+	text-align: center;
+	color: var(--t1);
 }
 
 .pager .spacer {
@@ -3671,7 +3834,7 @@ mark {
 	width: 100%;
 	height: 96px;
 	padding: 12px 46px 12px 14px;
-	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
+	border: 1px solid var(--field-ln);
 	border-radius: 10px;
 	background: var(--sf);
 	color: var(--t1);
@@ -3729,7 +3892,7 @@ mark {
 	gap: 12px;
 	min-height: 44px;
 	padding: 7px 14px;
-	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
+	border: 1px solid var(--field-ln);
 	border-radius: 10px;
 	background: var(--sf);
 	color: var(--t1);
@@ -3834,7 +3997,7 @@ mark {
 }
 
 .ring-track {
-	stroke: var(--ln-strong);
+	stroke: var(--track);
 }
 
 .ring-value {
@@ -3886,6 +4049,10 @@ mark {
 	font-variant-numeric: tabular-nums;
 }
 
+.topic-row[aria-current="true"] .span {
+	color: var(--t2);
+}
+
 .topic-dot {
 	flex: none;
 	width: 8px;
@@ -3935,7 +4102,7 @@ mark {
 	display: block;
 	height: 3px;
 	border-radius: 2px;
-	background: var(--ln);
+	background: var(--bar-track);
 	overflow: hidden;
 }
 
@@ -4174,6 +4341,7 @@ button.page-tile:hover {
 .review-screen {
 	display: flex;
 	flex-direction: column;
+	min-width: 0;
 	min-height: 0;
 	flex: 1;
 }
@@ -4232,7 +4400,7 @@ button.page-tile:hover {
 }
 
 .rv-ring .seg.off {
-	stroke: var(--ln-strong);
+	stroke: var(--track);
 }
 
 .rv-ring .seg.ok {
@@ -4311,7 +4479,7 @@ button.page-tile:hover {
 
 .rv-grid {
 	display: grid;
-	grid-template-columns: 1fr 1fr;
+	grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
 	gap: 14px;
 	margin-top: 14px;
 }
@@ -4357,7 +4525,7 @@ button.page-tile:hover {
 	max-width: 28px;
 	min-height: 3px;
 	border-radius: 3px;
-	background: var(--ln-strong);
+	background: var(--track);
 }
 
 .week .day.today i {
@@ -4409,7 +4577,7 @@ button.page-tile:hover {
 	width: 14px;
 	height: 5px;
 	border-radius: 2px;
-	background: var(--ln-strong);
+	background: var(--track);
 }
 
 .pips i.on {
@@ -4437,7 +4605,7 @@ button.page-tile:hover {
 	flex: 1;
 	height: 5px;
 	border-radius: 3px;
-	background: var(--ln-strong);
+	background: var(--track);
 }
 
 .pip-strip i.cur {
@@ -4523,11 +4691,11 @@ button.page-tile:hover {
 	background: var(--s2);
 }
 
-.feedback.ok b {
+.feedback.ok > b {
 	color: var(--ok);
 }
 
-.feedback b {
+.feedback > b {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
@@ -4621,7 +4789,7 @@ button.page-tile:hover {
 	gap: 6px;
 	height: 32px;
 	padding: 0 12px;
-	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
+	border: 1px solid var(--field-ln);
 	border-radius: 8px;
 	background: var(--sf);
 	color: var(--t2);
@@ -4789,7 +4957,7 @@ button.page-tile:hover {
 	box-sizing: border-box;
 	height: 36px;
 	padding: 0 12px;
-	border: 1px solid light-dark(rgba(28, 28, 24, 0.14), rgba(255, 255, 245, 0.16));
+	border: 1px solid var(--field-ln);
 	border-radius: 8px;
 	background: var(--sf);
 	color: var(--t1);
@@ -4844,6 +5012,7 @@ button.page-tile:hover {
 }
 
 .reply:hover .answer-acts,
+.reply:not(:has(~ .reply .answer-acts)) .answer-acts,
 .answer-acts:focus-within,
 .answer-acts:has([data-state="failed"]) {
 	opacity: 1;
@@ -4965,7 +5134,7 @@ button.page-tile:hover {
 	margin: 20px -24px 0;
 }
 
-.reader .page-picture {
+.source-panel .page-picture {
 	margin: 0;
 }
 
@@ -4989,4 +5158,54 @@ button.page-tile:hover {
 	font-size: 12.5px;
 	text-align: center;
 	color: var(--t3);
+}
+
+/* With less than 300px left beside the class list, the page has the whole window. The class list lies over it while it is
+   asked for, and what opens on the right takes the page's place under the top bar (workspace.ts). */
+@media (width < 520px) {
+	.app,
+	.app[data-slides="true"] {
+		grid-template-columns: 0 minmax(0, 1fr) 0;
+		transition: none;
+	}
+
+	.app[data-slides="true"] > .sidebar {
+		transition: none;
+	}
+
+	.app > .sidebar {
+		z-index: 2;
+		justify-self: start;
+		width: 220px;
+		box-shadow: var(--float);
+	}
+
+	.app .head {
+		--window-buttons: 68px;
+		--sidebar-button: 40px;
+		--names: 160px;
+	}
+
+	.app > .drag-edge {
+		display: none;
+	}
+
+	/* Not before the window has seen the new width: what is being typed in must not lose the cursor. */
+	.app[data-tight="true"][data-panel="open"] > .main > :not(.head, .banner) {
+		visibility: hidden;
+	}
+
+	.main > .banner {
+		anchor-name: --notice;
+	}
+
+	.source-panel,
+	.topic-panel {
+		position: fixed;
+		inset: anchor(--notice bottom, var(--bar)) 0 0;
+		z-index: 1;
+		width: auto;
+		border-top: 1px solid var(--ln);
+		border-left: 0;
+	}
 }

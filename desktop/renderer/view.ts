@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
+import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, hidesSignInBanner, needsSignIn, remembered, halfTyped } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, filesToAskAgain, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, whyNotAsked, workedOf, canUndo, noticesOf } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, draftOf, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf, paletteSelected, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -25,6 +25,9 @@ export interface Key {
 	fill?: string;
 	whenEmpty?: boolean;
 	submit?: boolean;
+	leave?: boolean;
+	outsideFields?: boolean;
+	ignoresHeld?: boolean;
 }
 
 export interface Node {
@@ -183,7 +186,7 @@ function nameLabel(name: string): Node {
 
 function classRow(now: Workspace, name: string, hasChats: boolean): Node {
 	const here = name === now.chosen;
-	const asking = askingIn(now, name);
+	const asking = answerComing(now, name);
 	const open = now.expanded[name] === true;
 	const due = here ? 0 : dueIn(now.review, name);
 	const target: Target = { kind: "class", name };
@@ -214,14 +217,18 @@ function classTree(now: Workspace, name: string): Node {
 	const chatOpen = here && now.tab === "ask";
 	const item = (key: string, current: boolean, attrs: Readonly<Record<string, string>>, ...children: Child[]): Node => keyed(key, h("li", { class: "chat-item", ...attrs, ...(open || current ? {} : { inert: "" }) }, ...children));
 	const marked = (current: boolean): Readonly<Record<string, string>> => (current ? { "aria-current": "page" } : {});
+	const rowName = (label: string, guided: Guided | undefined): Readonly<Record<string, string>> => ({ "aria-label": `Chat: ${label}${guided === undefined ? "" : guided.ended === undefined ? ", Guide me, not finished" : ", Guide me"}` });
+	const guideTag = (guided: Guided | undefined): Child => guided !== undefined && h("small", { class: "guiding", "aria-hidden": "true" }, "Guide me");
+	const guideOpen = chatOpen ? undefined : guideHere(now, name);
 	const chatRow = (chat: { number: number; firstQuestion: string; title: string | null }): Node => {
 		const label = chatName(chat);
 		const current = chatOpen && chat.number === conversation;
 		const target: Target = { kind: "chat", className: name, conversation: chat.number };
+		const guided = current ? undefined : now.guides.find((each) => each.className === name && each.conversation === chat.number);
 		const parts = renamingChat(now, name, chat.number)
 			? [h("div", { class: "chat-row editing" }, renameField(`Rename ${label}`, label, undefined))]
 			: [
-					press(label, { kind: "chat", className: name, conversation: chat.number }, { class: "chat-row", "data-one-click": "true", "aria-label": `Chat: ${label}`, ...marked(current), ...(askingIn(now, name) ? { disabled: "" } : {}) }, nameLabel(label)),
+					press(label, { kind: "chat", className: name, conversation: chat.number }, { class: "chat-row", "data-one-click": "true", ...rowName(label, guided), ...marked(current), ...(answerComing(now, name) ? { disabled: "" } : {}) }, nameLabel(label), guideTag(guided)),
 					moreButton(`More for ${label}`, target),
 				];
 		return withBehaviour(item(`chat-${String(chat.number)}`, current, { draggable: "true" }, ...parts), {
@@ -231,9 +238,9 @@ function classTree(now: Workspace, name: string): Node {
 	};
 	const rows = [
 		notListed !== undefined &&
-			item("not-listed", chatOpen, {}, press(notListed, here ? { kind: "tab", tab: "ask" } : { kind: "pick", className: name }, { class: "draft-row", "aria-label": `Chat: ${notListed}`, ...marked(chatOpen) }, nameLabel(notListed))),
-		...failedElsewhere(now, name).map(({ newChat, question }) =>
-			item(`failed-${String(newChat)}`, false, {}, press(question, { kind: "failed-chat", className: name, newChat }, { class: "draft-row", "data-one-click": "true", "aria-label": `Chat: ${question}`, ...(askingIn(now, name) ? { disabled: "" } : {}) }, nameLabel(question))),
+			item("not-listed", chatOpen, {}, press(notListed, here ? { kind: "tab", tab: "ask" } : { kind: "pick", className: name }, { class: "draft-row", ...rowName(notListed, guideOpen), ...marked(chatOpen) }, nameLabel(notListed), guideTag(guideOpen))),
+		...unsavedElsewhere(now, name).map(({ newChat, question, guided }) =>
+			item(`unsaved-${String(newChat)}`, false, {}, press(question, { kind: "unsaved-chat", className: name, newChat }, { class: "draft-row", "data-one-click": "true", ...rowName(question, guided), ...(answerComing(now, name) ? { disabled: "" } : {}) }, nameLabel(question), guideTag(guided))),
 		),
 		...chats.map(chatRow),
 	].filter((row) => row !== false);
@@ -308,8 +315,9 @@ export const signInUnfinished = "Fathom can\u2019t answer yet: the sign-in to Cl
 export const signInWaiting = "Finish signing in on the Claude page in your browser. Fathom carries on by itself.";
 
 function signedOutHere(now: Workspace): boolean {
-	const { chosen } = now;
-	return chosen !== undefined && now.tab === "ask" && failedHere(now, chosen).at(-1)?.signedOut === true;
+	const { chosen, review } = now;
+	const reviewSaysSo = now.tab === "review" && review.session?.className === chosen && hidesSignInBanner(review.session);
+	return reviewSaysSo || (chosen !== undefined && now.tab === "ask" && failedHere(now, chosen).at(-1)?.signedOut === true);
 }
 
 function claudeBanner(now: Workspace): Node | false {
@@ -323,7 +331,7 @@ function claudeBanner(now: Workspace): Node | false {
 		);
 	}
 	if (now.signIn === "failed") {
-		return h("div", { class: "banner sign-in" }, icon("warning", 16), h("p", { role: "alert" }, signInUnfinished), press("Try again", { kind: "signIn" }, { class: "primary-small" }));
+		return h("div", { class: "banner sign-in" }, icon("warning", 16), h("p", { role: "alert" }, signInUnfinished), !signedOutHere(now) && press("Try again", { kind: "signIn" }, { class: "primary-small" }));
 	}
 	if (now.claude?.state === "signed-out" && !signedOutHere(now)) {
 		return h("div", { class: "banner sign-in" }, icon("warning", 16), h("p", { role: "alert" }, signedOutBanner), press("Sign in to Claude", { kind: "signIn" }, { class: "primary-small" }));
@@ -331,11 +339,12 @@ function claudeBanner(now: Workspace): Node | false {
 	return false;
 }
 
-function signInAction(now: Workspace, { id, className }: FailedAsk): Node {
+function signInFirst(now: Workspace, again: Node): Node {
+	const look = { class: again.attrs["class"] ?? "", "data-sign-in": "" };
 	if (signingIn(now)) {
-		return h("button", { type: "button", class: "primary-small", disabled: "" }, "Signing in\u2026");
+		return h("button", { type: "button", ...look, disabled: "" }, "Signing in\u2026");
 	}
-	return now.claude?.state === "ready" ? press("Ask again", { kind: "askAgain", id }, { class: "primary-small", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }) : press("Sign in to Claude", { kind: "signIn" }, { class: "primary-small" });
+	return now.claude?.state === "ready" ? { ...again, attrs: { ...again.attrs, ...look } } : press("Sign in to Claude", { kind: "signIn" }, look);
 }
 
 const tabs: { tab: Tab; label: string; shortcut: string; glyph: keyof typeof actGlyphs }[] = [
@@ -382,7 +391,7 @@ function header(now: Workspace): Node {
 	const actions = h(
 		"div",
 		{ class: "head-actions" },
-		keyedIf("new-chat", chosen !== undefined && !sidebarShown(now) && iconButton("compose", "New chat  ⌘N", { kind: "fresh" }, { "aria-label": "New chat", "data-one-click": "true", ...(askingIn(now, chosen) ? { disabled: "" } : {}) })),
+		keyedIf("new-chat", chosen !== undefined && !sidebarShown(now) && iconButton("compose", "New chat  ⌘N", { kind: "fresh" }, { "aria-label": "New chat", "data-one-click": "true", ...(answerComing(now, chosen) ? { disabled: "" } : {}) })),
 	);
 	return h("header", { class: "head" }, crumb, keyedIf("tabs", tabBar), actions);
 }
@@ -417,6 +426,12 @@ function citeButton(now: Workspace, className: string, citation: Citation, reply
 	);
 }
 
+function sideBySide(children: Child[]): Child[] {
+	const drawn = children.filter((each) => each !== "");
+	const isCite = (child: Child): child is Node => typeof child === "object" && child.attrs["class"] === "cite-wrap";
+	return drawn.map((each, at) => (isCite(each) && isCite(drawn[at + 1]) ? { ...each, attrs: { ...each.attrs, "data-next": "cite" } } : each));
+}
+
 function paragraphsOf(text: string): string[] {
 	return text.split(/\n\s*\n/).filter((paragraph) => paragraph.trim() !== "");
 }
@@ -424,15 +439,17 @@ function paragraphsOf(text: string): string[] {
 function linker(now: Workspace, className: string, said: Pick<SavedReply, "plainBrackets" | "citations">, index: number): (text: string) => Child[] {
 	let bracket = -1;
 	return (text) =>
-		text.split(/( *\[\d+\])/).map((piece, at) => {
-			if (at % 2 === 0) {
-				return piece;
-			}
-			bracket += 1;
-			const plain = said.plainBrackets?.includes(bracket) ?? false;
-			const citation = plain ? undefined : said.citations.find((each) => `[${String(each.number)}]` === piece.trimStart());
-			return citation === undefined ? piece : citeButton(now, className, citation, index);
-		});
+		sideBySide(
+			text.split(/( *\[\d+\])/).map((piece, at) => {
+				if (at % 2 === 0) {
+					return piece;
+				}
+				bracket += 1;
+				const plain = said.plainBrackets?.includes(bracket) ?? false;
+				const citation = plain ? undefined : said.citations.find((each) => `[${String(each.number)}]` === piece.trimStart());
+				return citation === undefined ? piece : citeButton(now, className, citation, index);
+			}),
+		);
 }
 
 function written(blocks: Block[], linked: (text: string) => Child[]): Node[] {
@@ -537,11 +554,11 @@ function worked(now: Workspace, className: string, part: ExamplePart, reply: Sav
 	const last = blocks.at(-1);
 	const ending = last?.kind === "text" ? last.text : "";
 	const cited = part.citations.flatMap((number) => reply.citations.filter((each) => each.number === number));
-	return [...written(ending === "" ? blocks : blocks.slice(0, -1), (text) => [text]), (ending !== "" || cited.length > 0) && h("p", { class: "text" }, ending, ...cited.map((each) => citeButton(now, className, each, index)))];
+	return [...written(ending === "" ? blocks : blocks.slice(0, -1), (text) => [text]), (ending !== "" || cited.length > 0) && h("p", { class: "text" }, ending, ...sideBySide(cited.map((each) => citeButton(now, className, each, index))))];
 }
 
 function tryBox(now: Workspace, className: string, index: number, unsaved: boolean): Node | false {
-	const { attempt, trying } = workedOf(now, className, index);
+	const { attempt, trying, typed = "" } = workedOf(now, className, index);
 	if (!trying && attempt === undefined) {
 		return false;
 	}
@@ -564,7 +581,9 @@ function tryBox(now: Workspace, className: string, index: number, unsaved: boole
 				h(
 					"form",
 					{ class: "try-form" },
-					h("input", { name: `answer-${String(index)}`, class: "tryi", placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(unsaved ? { disabled: "" } : {}) }),
+					withBehaviour(h("input", { name: `answer-${String(index)}`, class: "tryi", value: typed, placeholder: unsaved ? "Not saved, so it cannot be checked" : "Your answer", autocomplete: "off", "aria-label": "Your answer", ...(unsaved ? { disabled: "" } : {}) }), {
+						input: (answer) => ({ kind: "tried", reply: index, answer }),
+					}),
 					h("button", { type: "submit", class: "main-button check-button", ...(pending || unsaved ? { disabled: "" } : {}) }, pending ? "Checking…" : "Check"),
 				),
 				{ submit: (fields) => ({ kind: "check", reply: index, answer: fields[`answer-${String(index)}`] ?? "" }) },
@@ -697,11 +716,20 @@ function importHere(now: Workspace, className: string): Child {
 	return h("div", { class: "import-here" }, h("p", { class: "working", role: "status" }, h("span", {}, "Adding files: ", count, ` of ${String(chosen)} read\u2026`)), press("Stop", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, "Stop adding"));
 }
 
-function refusalText({ reply, mode }: Said): string {
+function noSolvedProblem({ reply, mode }: Said): boolean {
+	return !reply.nothingMatched && (mode === "example" || mode === "practice");
+}
+
+function refusalText(said: Said, filesMayDiffer: boolean): string {
+	const { reply, mode } = said;
 	const picked = reply.pickedFiles?.length ?? 0;
+	const searchedOthers = filesMayDiffer && picked === 0;
+	if (searchedOthers && (reply.nothingMatched || mode === "answer")) {
+		return reply.nothingMatched ? "Nothing in the files Fathom searched matched this question." : "Fathom did not find what you asked for in the files it searched.";
+	}
 	if (!reply.nothingMatched && mode !== "answer") {
-		const files = picked > 0 ? pickedFilesWords(picked) : "your files for this class";
-		return mode === undefined ? `Fathom did not find what you asked for in ${files}.` : `Fathom found no solved problem on this in ${files}. Answer now may still answer it.`;
+		const files = picked > 0 ? pickedFilesWords(picked) : searchedOthers ? "the files it searched" : "your files for this class";
+		return noSolvedProblem(said) ? `Fathom found no solved problem on this in ${files}. Answer now may still answer it.` : `Fathom did not find what you asked for in ${files}.`;
 	}
 	const reason = refusalReason(reply) ?? "Your files for this class do not cover this.";
 	return reply.nothingMatched ? `${reason} Nothing in ${picked > 0 ? pickedFilesWords(picked) : "them"} matched the question.` : reason;
@@ -723,19 +751,29 @@ function partlyAnswered(said: Said, index: number): { line: Child[]; box: Child[
 	return { line: [line], box: [box] };
 }
 
+function askAgain(now: Workspace, className: string, message: Message): Node {
+	return press("Ask again", message, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again");
+}
+
 function replyView(now: Workspace, className: string, said: Said, index: number, fresh: boolean): Node {
 	const { reply, unsaved } = said;
 	const partly = reply.state === "PARTIAL" && reply.example === null ? partlyAnswered(said, index) : undefined;
 	const found: Child[] = reply.state === "REFUSAL"
 		? [
-				h("p", { class: "text" }, refusalText(said)),
-				press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
+				h("p", { class: "text" }, refusalText(said, mayFindMore(now, className, said))),
+				h(
+					"div",
+					{ class: "refused-acts" },
+					noSolvedProblem(said) && press("Answer now", { kind: "answerInstead", reply: index }, { class: "again-button", ...(cannotAsk(now, className) || filesToAnswerFrom(now, className, said) === undefined ? { disabled: "" } : {}) }, "Answer now"),
+					mayFindMore(now, className, said) && askAgain(now, className, { kind: "reaskRefused", reply: index }),
+					press("Add files that cover it", { kind: "addHere", reply: index, question: reply.question }, { class: "cover-button", ...(unfinished(now) ? { disabled: "" } : {}) }, icon("plus", 14), "Add files that cover it"),
+				),
 				...(now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === index && now.addedFrom.question === reply.question ? [importHere(now, className), partlyRead(now, className)] : []),
 			]
 		: reply.state === "INTEGRITY_FLAGGED"
 			? [
 					h("p", { class: "text" }, "This answer could not be checked against your files, so it is not shown. Your files may still cover it. Try asking again."),
-					press("Ask again", { kind: "reask", question: reply.question, understoodAs: reply.understoodAs }, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again"),
+					askAgain(now, className, { kind: "reask", question: reply.question, understoodAs: reply.understoodAs }),
 				]
 		: reply.example !== null
 			? [
@@ -780,11 +818,11 @@ function addingFirst(now: Workspace, className: string): boolean {
 }
 
 function composer(now: Workspace, className: string): Node {
-	const trying = now.guides[className]?.step !== undefined;
+	const trying = guideHere(now, className)?.step !== undefined;
 	const empty = noFiles(now, className);
 	const listening = listeningNow(now);
 	const hints = listening || trying || empty || now.mode === "guide" ? [] : hintsFor(now, className);
-	const suggestion = hints.length === 0 ? undefined : hints[now.hint % hints.length];
+	const suggestion = hints.length === 0 || now.asking !== undefined ? undefined : hints[now.hint % hints.length];
 	const blocked = cannotAsk(now, className);
 	const field = withBehaviour(
 		h(
@@ -798,7 +836,7 @@ function composer(now: Workspace, className: string): Node {
 				"data-grow": "true",
 				...(empty ? { disabled: "" } : {}),
 			},
-			now.draft,
+			draftOf(now, className),
 		),
 		{
 			input: (question) => ({ kind: "draft", question }),
@@ -810,11 +848,16 @@ function composer(now: Workspace, className: string): Node {
 			},
 		},
 	);
-	const current = modes.find((each) => each.mode === now.mode) ?? modes[0];
+	const session = guideHere(now, className);
+	const locked = guiding(now, className);
+	const writing = guideLoading(now, className);
+	const shownMode = locked ? "guide" : now.mode;
+	const shownName = modes.find((each) => each.mode === shownMode)?.name ?? "Answer now";
+	const lockedMode = locked ? { "aria-label": `${shownName}, locked while you are being guided`, "data-tip": "Locked while you are being guided" } : {};
 	const mode = h(
 		"div",
 		{ class: "mode" },
-		press(current?.name ?? "Answer now", { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes) }, h("span", {}, current?.name ?? "Answer now"), icon("down", 14)),
+		press(shownName, { kind: "modes", open: !now.modes }, { class: "mode-button", "aria-haspopup": "menu", "aria-expanded": String(now.modes), ...lockedMode }, h("span", {}, shownName), icon("down", 14)),
 		now.modes &&
 			h(
 				"div",
@@ -824,15 +867,21 @@ function composer(now: Workspace, className: string): Node {
 					const name = h("b", { class: "name" }, each.name);
 					const body: Child[] = [tile, h("span", { class: "label" }, name, h("small", {}, each.line))];
 					const { mode: chosenMode } = each;
-					const on = chosenMode === now.mode;
-					return press(each.name, { kind: "mode", mode: chosenMode }, { class: "menu-item", role: "menuitemradio", "aria-checked": String(on) }, ...body, on && icon("check", 14, { class: "icon tick" }));
+					const on = chosenMode === shownMode;
+					return press(each.name, { kind: "mode", mode: chosenMode }, { class: "menu-item", role: "menuitemradio", "aria-checked": String(on), ...(locked ? { "aria-disabled": "true" } : {}) }, ...body, on && icon("check", 14, { class: "icon tick" }));
 				}),
+				locked &&
+					press(
+						"Stop guiding",
+						{ kind: "stopGuide" },
+						{ class: "menu-item", role: "menuitem", ...(writing ? { "aria-disabled": "true" } : {}) },
+						h("span", { class: "tile" }, icon("stop")),
+						h("span", { class: "label" }, h("b", { class: "name" }, "Stop guiding"), h("small", {}, writing ? "Wait for this step, or press Stop first" : "The mode is locked while you are being guided")),
+					),
 			),
 	);
 	const files = filesOf(now, className);
-	const session = now.guides[className];
-	const locked = session !== undefined && session.ended === undefined;
-	const aimed = locked ? files.filter((file) => session.files?.includes(file.id) === true) : aimedFiles(now, className);
+	const aimed = locked ? files.filter((file) => session?.files?.includes(file.id) === true) : aimedFiles(now, className);
 	const adding = now.adding;
 	const tileOf = (name: IconName): Node => h("span", { class: "tile" }, icon(name, 15));
 	const pickFrom = h(
@@ -894,12 +943,18 @@ function composer(now: Workspace, className: string): Node {
 		h("span", {}, voice?.phase === "starting" ? "Starting…" : "Listening"),
 		h("span", { class: "meter", "aria-hidden": "true", "data-meter": "", style: `--level: ${String(level)}` }, ...[0.5, 0.8, 1, 0.8, 0.5].map((weight) => h("i", { style: `--weight: ${String(weight)}` }))),
 	);
-	const send = h("button", { type: "submit", class: "send", "aria-label": "Send", "data-tip": "Send  ↵", ...(blocked ? { disabled: "" } : {}) }, icon("send", 16));
+	const { asking } = now;
+	const place = asking === undefined || askingHere(now, className) ? "" : ` in ${asking.className === className ? "another chat" : asking.className}`;
+	const stops = `Stop ${asking?.mode === "practice" || asking?.guide !== undefined ? "writing" : "answering"}${place}`;
+	const stop = (): Node => keyed("stop", press(stops, { kind: "stopAsk" }, { class: "stop-answer", "aria-label": stops, "data-tip": stops, ...(now.asking?.stopping === true ? { disabled: "" } : {}) }, icon("stop", 16)));
+	const elsewhere = askingElsewhere(now, className);
+	const stillAnswering = keyedIf("still-answering", elsewhere !== undefined && h("div", { class: "still-answering" }, h("span", { role: "status" }, elsewhere), stop()));
+	const send = askingHere(now, className) ? stop() : keyed("send", h("button", { type: "submit", class: "send", "aria-label": "Send", "data-tip": "Send  ↵", ...(blocked ? { disabled: "" } : {}) }, icon("send", 16)));
 	return withBehaviour(
 		h(
 			"form",
 			{ class: "composer" },
-			h("div", { class: "box" }, aims, keyed("field", h("div", { class: "field" }, field, listening && hearing, suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")))), heard, keyed("box-row", h("div", { class: "box-row" }, h("div", { class: "lead" }, plus, mode), h("div", { class: "actions" }, mic, send)))),
+			h("div", { class: "box" }, aims, keyed("field", h("div", { class: "field" }, field, listening && hearing, suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")))), heard, stillAnswering, keyed("box-row", h("div", { class: "box-row" }, h("div", { class: "lead" }, plus, mode), h("div", { class: "actions" }, mic, send)))),
 		),
 		{ keys: listening ? { Escape: { message: { kind: "unlisten" } } } : adding !== undefined ? { Escape: { message: { kind: "adding", open: undefined } } } : now.modes ? { Escape: { message: { kind: "modes", open: false } } } : {}, submit: (fields) => ({ kind: "send", question: fields["question"] ?? "" }) },
 	);
@@ -991,7 +1046,7 @@ function currentStep(now: Workspace, className: string, guided: Guided, step: Gu
 
 function guideCard(now: Workspace, className: string, guided: Guided): Node {
 	const { step } = guided;
-	const asking = now.asking?.className === className && now.asking.guide === true;
+	const asking = guideLoading(now, className);
 	const steps = [...guided.shown.map(earlierStep), ...(step === undefined ? [] : [currentStep(now, className, guided, step, asking)])];
 	return h(
 		"li",
@@ -1007,6 +1062,7 @@ function guideCard(now: Workspace, className: string, guided: Guided): Node {
 			guided.ended?.shown === "unchecked" && h("p", { class: "text" }, "This step could not be checked against your pages, so it is not shown."),
 			guided.ended?.shown === "unchecked" && listed("Why it could not be checked:", guided.ended.reasons),
 			guided.failed !== undefined && h("p", { class: "trouble failed", role: "alert" }, guided.failed),
+			guided.notice !== undefined && status("note", guided.notice),
 			asking && h("p", { class: "waiting", role: "status", "data-enter": `guide-waiting-${className}-${String(guided.shown.length)}` }, waitingLine(now, className)),
 			step === undefined && h("div", { class: "acts" }, press("Stop guiding", { kind: "stopGuide" }, { class: "guide-act quiet", ...(asking ? { disabled: "" } : {}) })),
 		),
@@ -1049,11 +1105,13 @@ function beginning(now: Workspace, className: string): Node {
 }
 
 function failedCard(now: Workspace, failed: FailedAsk): Node {
-	const { id, className, question, message, mode } = failed;
+	const { id, className, question, mode, leftByQuit } = failed;
+	const message = leftByQuit !== undefined && noFiles(now, className) ? leftByQuit.withoutFiles : failed.message;
 	const entering = { "data-enter": `failed-${String(id)}` };
-	const card =
-		failed.signedOut === true
-			? h("article", { class: "answer claude-needed", ...entering }, h("p", { role: "alert" }, message), h("div", { class: "row" }, signInAction(now, failed)))
+	const card = failed.stopped === true
+		? h("p", { class: "note", ...entering }, message)
+		: failed.signedOut === true
+			? h("article", { class: "answer claude-needed", ...entering }, h("p", { role: "alert" }, message), h("div", { class: "row" }, signInFirst(now, press("Ask again", { kind: "askAgain", id }, { class: "primary-small", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }))))
 			: mode === "guide"
 				? h("article", { class: "answer guide-card", "aria-label": "Guide me", ...entering }, h("p", { class: "trouble failed", role: "alert" }, message))
 				: h("article", { class: "answer state-error", ...entering }, ...paragraphsOf(message).map((paragraph) => h("p", { class: "text" }, paragraph)));
@@ -1080,6 +1138,7 @@ function conversation(now: Workspace, className: string): Node {
 	const { replies, opening, failed: notOpened } = talkOf(now, className);
 	const asking = now.asking?.className === className ? now.asking : undefined;
 	const failed = failedHere(now, className);
+	const guide = guideHere(now, className);
 	const left = now.leftByQuit?.className === className ? now.leftByQuit : undefined;
 	const back = cameBack(now, className);
 	const fresh = nothingSaid(now, className);
@@ -1102,9 +1161,9 @@ function conversation(now: Workspace, className: string): Node {
 						replyView(now, className, reply, index, index === replies.length - 1),
 					]),
 					...failed.filter((each) => each.after >= replies.length).map((each) => failedCard(now, each)),
-					now.guides[className] !== undefined && guideCard(now, className, now.guides[className]),
+					guide !== undefined && keyed(`guide-${String(guide.id)}`, guideCard(now, className, guide)),
 					asking &&
-						asking.guide !== true &&
+						asking.guide === undefined &&
 						h(
 							"li",
 							{ class: "reply pending" },
@@ -1188,7 +1247,7 @@ function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 			{ class: "file-card" },
 			press(
 				file.filename,
-				{ kind: "open-file", id: file.id, page: 1 },
+				{ kind: "open-file", id: file.id },
 				{ class: "file-open", "aria-label": `Open ${file.filename}`, "aria-pressed": String(now.viewing?.id === file.id), "data-file": file.id },
 				coverPicture(file.unit, file.firstPage),
 				h("span", { class: "file-meta" }, h("b", { class: "file-name", title: file.filename }, file.filename), h("small", {}, [typeOf(file.filename), file.length, added].filter((part) => part !== undefined).join(" \u00b7 "))),
@@ -1212,7 +1271,7 @@ function progressCard(now: Workspace, step: ImportStep): Node {
 	);
 }
 
-function troubleNote(importing: Workspace["importing"]): Child {
+function troubleNote(importing: Workspace["importing"]): Node | false {
 	const result = importing?.result;
 	return result !== undefined && result.shown !== "done" && status("trouble", result.message);
 }
@@ -1264,10 +1323,10 @@ function filesScreen(now: Workspace, className: string): Node {
 						? keyed("stop-adding", press("Stop adding", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14), h("span", {}, "Stop adding")))
 						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files"))),
 				),
+				keyedIf("adding-trouble", troubleNote(importing)),
+				keyedIf("not-added", problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems.map((step) => (step.step === "finished" ? fileRow(step.imported ? "unchanged" : "failed", step.file, step.message) : false)))),
 				partlyRead(now, className),
 				h("ul", { class: "shelf", "aria-label": "Files in this class" }, ...files.map((file) => fileCard(now, className, file)), ...progress.map((step) => progressCard(now, step)), keyed("shelf-add", h("li", { class: "shelf-add" }, addTile))),
-				troubleNote(importing),
-				problems.length > 0 && h("ul", { class: "file-list", "aria-label": "Files that were not added" }, ...problems.map((step) => (step.step === "finished" ? fileRow(step.imported ? "unchanged" : "failed", step.file, step.message) : false))),
 				files.length === 0 && progress.length === 0 && importing === undefined && h("p", { class: "muted shelf-note" }, "PDF and PowerPoint files. Fathom reads them page by page. You can also drop them anywhere on this window."),
 			),
 		),
@@ -1373,6 +1432,12 @@ function beginButton(className: string, label: string, disabled: boolean, topic?
 	return press(label, { kind: "review", message: { kind: "begin", className, ...(topic === undefined ? {} : { topic }) } }, { class: "big-button", ...(disabled ? { disabled: "" } : {}) });
 }
 
+function againButton(now: Workspace, session: ReviewSession): Node {
+	const again = beginButton(session.className, "Try again", false, session.topic);
+	const button = needsSignIn(session) ? signInFirst(now, again) : again;
+	return { ...button, attrs: { ...button.attrs, "data-autofocus": "true" } };
+}
+
 function weekBars(info: ReviewClass): Node {
 	const most = Math.max(1, ...info.week.map((day) => day.count));
 	return h(
@@ -1466,7 +1531,7 @@ function topicDetail(now: Workspace, className: string): Node | false {
 	const more = topic.pages.length - shownThumbnails;
 	const count = topic.pages.length;
 	const asking = cannotAsk(now, className) ? { disabled: "" } : {};
-	const guiding = guidingOn(now, className, placed) ? {} : asking;
+	const guiding = guidingOn(now, className, placed) !== undefined && !answerComing(now, className) ? {} : asking;
 	return h(
 		"aside",
 		{ class: "topic-panel", id: "topic", "aria-label": "Topic" },
@@ -1589,7 +1654,7 @@ function pips(session: ReviewSession): Node {
 	);
 }
 
-function questionCard(session: ReviewSession): Node | false {
+function questionCard(now: Workspace, session: ReviewSession): Node | false {
 	const card = cardOf(session);
 	if (card === undefined) {
 		return false;
@@ -1642,7 +1707,14 @@ function questionCard(session: ReviewSession): Node | false {
 		: h(
 				"div",
 				{ class: "q-actions" },
-				h("button", { type: "submit", class: "big-button", ...(phase === "checking" ? { disabled: "" } : {}) }, phase === "checking" ? "Checking…" : "Check", phase === "checking" ? false : h("kbd", {}, "⌘↵")),
+				keyed(
+					"check",
+					needsSignIn(session)
+						? signInFirst(now, h("button", { type: "submit", class: "big-button" }, "Try again", h("kbd", {}, "⌘↵")))
+						: h("button", { type: "submit", class: "big-button", ...(phase === "checking" ? { disabled: "" } : {}) }, phase === "checking" ? "Checking…" : "Check", phase === "checking" ? false : h("kbd", {}, "⌘↵")),
+				),
+				phase === "checking" && press("Stop checking", { kind: "review", message: { kind: "stopCheck" } }, { class: "quiet-button stop-check", ...(session.stopping ? { disabled: "" } : {}) }, icon("stop", 14), session.stopping ? "Stopping…" : "Stop checking"),
+				phase === "checking" && h("span", { class: "sr-only", role: "status" }, session.stopping ? "Stopping…" : ""),
 				press("Show the page", { kind: "showPage", citation }, { class: "quiet-button", "aria-label": `Show the page, ${label}` }),
 				press("I don\u2019t know", { kind: "review", message: { kind: "answer", answer: null } }, { class: "link-button", ...(phase === "checking" ? { disabled: "" } : {}) }),
 			);
@@ -1677,7 +1749,8 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 	const buttons = h(
 		"div",
 		{ class: "q-actions center" },
-		press("Back to Ask", { kind: "tab", tab: "ask" }, { class: "big-button", "data-autofocus": "true" }),
+		needsSignIn(session) && againButton(now, session),
+		press("Back to Ask", { kind: "tab", tab: "ask" }, needsSignIn(session) ? { class: "quiet-button" } : { class: "big-button", "data-autofocus": "true" }),
 		press("Back to Review", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" }),
 	);
 	if (!empty && info !== undefined && info.due > 0) {
@@ -1702,12 +1775,14 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 			"div",
 			{ class: "review-session" },
 			status("trouble", session.message ?? "The questions could not be made."),
-			h("div", { class: "q-actions" }, beginButton(session.className, "Try again", false, session.topic), press("Close", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
+			h("div", { class: "q-actions" }, againButton(now, session), press("Close", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" })),
 		);
 	}
 	if (session.phase === "done") {
 		return h("div", { class: "review-session" }, doneCard(now, session));
 	}
+	const escEnds = now.reading === undefined && session.phase !== "checking" && !halfTyped(session);
+	const end: Message = { kind: "review", message: { kind: "end" } };
 	return withBehaviour(
 		h(
 			"div",
@@ -1717,11 +1792,11 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 				{ class: "r-top" },
 				pips(session),
 				h("span", { class: "r-count" }, `${String(session.at + 1)} of ${String(session.total)}`),
-				iconButton("close", now.reading === undefined ? "End review  Esc" : "End review", { kind: "review", message: { kind: "end" } }, { "aria-label": "End review", ...(busy(session) ? { disabled: "" } : {}) }),
+				iconButton("close", escEnds ? "End review  Esc" : "End review", end, { "aria-label": "End review", "data-one-click": "true" }),
 			),
-			questionCard(session),
+			questionCard(now, session),
 		),
-		{ keys: { Escape: { message: now.reading === undefined ? { kind: "review", message: { kind: "end" } } : { kind: "back" } } } },
+		{ keys: { Escape: escEnds ? { message: end } : now.reading === undefined ? { leave: true } : { message: { kind: "back" } } } },
 	);
 }
 
@@ -1880,6 +1955,30 @@ function inPreview(file: string): boolean {
 	return file.toLowerCase().endsWith(".pdf");
 }
 
+function pageBox(unit: Unit, page: number, pageCount: number): Node {
+	return withBehaviour(
+		h(
+			"form",
+			{ class: "page-box" },
+			h("span", { "aria-hidden": "true" }, unit === "slide" ? "Slide" : "Page"),
+			h("input", { name: "page", value: String(page), inputmode: "numeric", autocomplete: "off", "aria-label": `Go to ${unit}, 1 to ${String(pageCount)}`, style: `width: calc(${String(String(pageCount).length)}ch + 14px)` }),
+			h("span", { "aria-hidden": "true" }, `of ${String(pageCount)}`),
+		),
+		{ submit: ({ page: typed = "" }) => ({ kind: "goToPage", page: /^\s*-?\d+\s*$/.test(typed) ? Number(typed) : page }) },
+	);
+}
+
+function pageKeys(pageCount: number, waiting: boolean): Readonly<Record<string, Key>> {
+	const turn = (message: Message): Key => ({ message, outsideFields: true, ignoresHeld: waiting });
+	const back = turn({ kind: "stepPage", by: -1 });
+	const on = turn({ kind: "stepPage", by: 1 });
+	return { ArrowLeft: back, PageUp: back, ArrowRight: on, PageDown: on, Home: turn({ kind: "goToPage", page: 1 }), End: turn({ kind: "goToPage", page: pageCount }) };
+}
+
+function pageArea(file: string): Readonly<Record<string, string>> {
+	return { class: "source-scroll", role: "group", tabindex: "0", "aria-label": `${inPreview(file) ? "Pages" : "Slides"} of ${file}` };
+}
+
 function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<SourceView, { shown: "source" }>): Node {
 	const { page } = reading;
 	const opener = inPreview(source.file) ? "Open in Preview" : "Open file";
@@ -1887,7 +1986,8 @@ function pager(reading: NonNullable<Workspace["reading"]>, source: Extract<Sourc
 		"div",
 		{ class: "pager" },
 		iconButton("prev", `Previous ${source.unit}`, { kind: "stepPage", by: -1 }, page <= 1 ? { disabled: "" } : {}),
-		h("span", { class: "counter", "aria-live": "polite" }, `${String(page)} / ${String(source.pageCount)}`),
+		h("span", { class: "counter sr-only", "aria-live": "polite" }, `${String(page)} / ${String(source.pageCount)}`),
+		pageBox(source.unit, page, source.pageCount),
 		iconButton("next", `Next ${source.unit}`, { kind: "stepPage", by: 1 }, page >= source.pageCount ? { disabled: "" } : {}),
 		h("span", { class: "spacer" }),
 		press(opener, { kind: "preview" }, { class: "icon-button", "aria-label": opener, "data-tip": opener }, actGlyph("open", 18)),
@@ -1943,8 +2043,9 @@ function sourceBody(now: Workspace, reading: NonNullable<Workspace["reading"]>, 
 }
 
 function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): Node {
-	const { citation, source } = reading;
+	const { citation, page, source } = reading;
 	const file = source?.shown === "source" ? source.file : citation.file;
+	const turning = source?.shown === "source" && source.picture !== null ? pageKeys(source.pageCount, page !== source.pageOrSlide && reading.drawn[page] === undefined) : {};
 	return withBehaviour(
 		h(
 			"aside",
@@ -1955,15 +2056,16 @@ function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): N
 				h("div", { class: "source-name" }, h("div", { class: "source-line" }, h("b", { class: "source-title" }, file), citation.number > 0 && h("span", { class: "source-tag", "aria-label": `Source ${String(citation.number)}` }, String(citation.number))), h("small", { class: source?.shown === "source" ? "where" : "place" }, headline(citation, source))),
 				press("Back to conversation", { kind: "back" }, { class: "icon-button back", "aria-label": "Close source", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
-			h("div", { class: "source-scroll" }, source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(now, reading, source)),
+			h("div", pageArea(file), source === undefined ? h("p", { class: "waiting", role: "status", "data-enter": `opening-${citation.passageId}`, "data-enter-delay": "200" }, `Opening ${where(citation)}…`) : sourceBody(now, reading, source)),
 		),
-		{ keys: { Escape: { message: { kind: "back" } } } },
+		{ keys: { Escape: { message: { kind: "back" } }, ...turning } },
 	);
 }
 
 function paletteIcon(message: Message): IconName {
 	switch (message.kind) {
 		case "chat":
+		case "unsaved-chat":
 		case "askIn":
 			return "ask";
 		case "open":
@@ -2032,17 +2134,21 @@ function searchPalette(now: Workspace): Node | false {
 function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 	const { view: page } = viewing;
 	const loaded = page?.shown === "page" ? page : undefined;
-	const where = loaded === undefined ? `Page ${String(viewing.page)}` : `${loaded.unit === "slide" ? "Slide" : "Page"} ${String(loaded.pageOrSlide)} of ${String(loaded.pageCount)}`;
+	const pageCount = loaded?.pageCount ?? viewing.pageCount;
+	const { unit } = viewing;
+	const where = `${unit === "slide" ? "Slide" : "Page"} ${String(viewing.page)} of ${String(pageCount)}`;
 	const step = (by: -1 | 1, tip: string, name: IconName): Node =>
-		press(tip, { kind: "open-file", id: viewing.id, page: viewing.page + by }, { class: "icon-button", "aria-label": tip, "data-tip": tip, ...(loaded === undefined || viewing.page + by < 1 || viewing.page + by > loaded.pageCount ? { disabled: "" } : {}) }, icon(name, 16));
+		press(tip, { kind: "stepPage", by }, { class: "icon-button", "aria-label": tip, "data-tip": tip, ...(viewing.page + by < 1 || viewing.page + by > pageCount ? { disabled: "" } : {}) }, icon(name, 16));
 	const body =
 		page === undefined
-			? h("p", { class: "waiting", role: "status", "data-enter": `file-${viewing.id}-${String(viewing.page)}`, "data-enter-delay": "200" }, `Opening ${where.toLowerCase()}\u2026`)
+			? h("p", { class: "waiting", role: "status", "data-enter": `file-${viewing.id}-${String(viewing.page)}`, "data-enter-delay": "200" }, `Opening ${unit} ${String(viewing.page)}\u2026`)
 			: loaded === undefined
 				? status("trouble", page.shown === "page" ? "" : page.message)
 				: h(
 						"div",
 						{ class: "source-body", "data-enter": `file-${viewing.id}-${String(viewing.page)}` },
+						loaded.picture !== undefined && pagePicture(loaded.picture, loaded.file, loaded.unit, loaded.pageOrSlide, false),
+						loaded.picture !== undefined && loaded.text.trim() !== "" && h("p", { class: "reader-label" }, `Text on this ${loaded.unit}`),
 						loaded.text.trim() === ""
 							? h("p", { class: "muted" }, `Fathom found no text on this ${loaded.unit}. It may be a scan or a picture.`)
 							: textPage({ before: loaded.text, marked: "", after: "" }),
@@ -2054,14 +2160,14 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 			h(
 				"div",
 				{ class: "source-head" },
-				h("div", { class: "source-name" }, h("b", { class: "source-title" }, viewing.file), h("small", { class: "where" }, `${where} \u00b7 ${viewing.className}`)),
-				step(-1, "Previous page", "prev"),
-				step(1, "Next page", "next"),
+				h("div", { class: "source-name" }, h("b", { class: "source-title" }, viewing.file), h("div", { class: "where" }, h("span", { class: "sr-only", "aria-live": "polite" }, where), pageBox(unit, viewing.page, pageCount), h("span", { class: "of-class" }, `\u00b7 ${viewing.className}`))),
+				step(-1, `Previous ${unit}`, "prev"),
+				step(1, `Next ${unit}`, "next"),
 				press("Close file", { kind: "close-file" }, { class: "icon-button back", "aria-label": "Close file", "data-tip": "Close  Esc" }, icon("close", 16)),
 			),
-			h("div", { class: "source-scroll" }, body),
+			h("div", pageArea(viewing.file), body),
 		),
-		{ keys: { Escape: { message: { kind: "close-file" } } } },
+		{ keys: { Escape: { message: { kind: "close-file" } }, ...pageKeys(pageCount, page === undefined) } },
 	);
 }
 
@@ -2088,7 +2194,7 @@ function menuItems(now: Workspace, menu: NonNullable<Workspace["menu"]>): Node[]
 		case "class":
 			return [item("Rename", "pencil", { kind: "rename-start", target }, { "data-autofocus": "true" }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
 		case "file":
-			return [item("Open", "page", { kind: "open-file", id: target.id, page: 1 }, { "data-autofocus": "true" }), item("Rename", "pencil", { kind: "rename-start", target }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
+			return [item("Open", "page", { kind: "open-file", id: target.id }, { "data-autofocus": "true" }), item("Rename", "pencil", { kind: "rename-start", target }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
 	}
 }
 
@@ -2151,7 +2257,7 @@ export function view(now: Workspace): Node {
 				: beside === "topic" && chosen !== undefined && keyedIf(`topic-panel-${chosen}`, topicDetail(now, chosen));
 	return h(
 		"div",
-		{ class: "app", "data-sidebar": sidebarShown(now) ? "open" : "closed", "data-panel": beside === undefined ? "closed" : "open", style: frameStyle(now.frame) },
+		{ class: "app", "data-sidebar": sidebarShown(now) ? "open" : "closed", "data-panel": beside === undefined ? "closed" : "open", "data-tight": String(now.tight), style: frameStyle(now.frame) },
 		h("div", { class: "titlebar" }),
 		iconButton("sidebar", "Show or hide sidebar", { kind: "sidebar" }, { class: "icon-button sidebar-button", "data-one-click": "true", "aria-pressed": String(sidebarShown(now)) }),
 		sidebar(now),

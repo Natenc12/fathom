@@ -32,7 +32,9 @@ Two front doors to the same library code.
   the waiting changes on the second, in order, after any lookups already there, while the first
   finishes what it is doing. An import finishes the file it is adding and starts none after it. A
   change refused on the second, as when the library is locked, is tried once more when the first
-  worker is done. From `quit` on, Python's threads also take turns far more often than usual:
+  worker is done. A later change that names a class of a refused change, or of the change still
+  running on the first, waits with it, so a class is not deleted while a chat is on its way out.
+  Changes to other classes do not wait. From `quit` on, Python's threads also take turns far more often than usual:
   reading a PDF keeps Python busy, and one change beside it could otherwise take all of the three
   seconds there are. Input that closes without that line is not a quit: everything sent is still
   done, in order.
@@ -46,7 +48,7 @@ Two front doors to the same library code.
   lookups included, waits for it to end. A pack that meets another program using the library is put
   off as well. Quitting is treated like something the person asked for. The Terminal command deletes
   nothing, so it never packs.
-- Three operations never wait: stopping an import, saying which library file is in use, and the
+- Four operations never wait: stopping an import, stopping a question, saying which library file is in use, and the
   status, which has its own worker because its Claude sign-in check can take up to 20 seconds. The
   status and the lookups on the second worker leave out the quieting of the PDF reader's log that the
   first worker runs inside: that log level is shared, and two threads saving and restoring it out of
@@ -76,6 +78,13 @@ Two front doors to the same library code.
   90 MB and the status comes on every return to the window. A model installed while the app runs
   shows once the app is opened again. When there is a second library in the home folder, the reply
   also holds `second_library`: the sentence the window shows about it.
+- **A question can be stopped, and so can Review's check of an answer.** `stop-ask` names the ask,
+  guide or `review-check` request to end. One that has not
+  begun, because files are being added, is answered as stopped at once and never begins. One that is
+  running has its request to Claude ended, and nothing asks Claude again for it, neither a second
+  try nor a retry. Its own reply then comes back with `"error_kind": "stopped"`, and nothing is
+  saved. If the answer was finished before the stop took hold, it is saved and sent as usual.
+  Stopping a request that is not there changes nothing. (`src/gct/library/helper.py`)
 - **A signed-out Claude is a kind, not words.** When an ask, a guide step, an answer check or a
   review request fails because Claude is not signed in, its reply carries
   `"error_kind": "claude-signed-out"` beside error text that names no command, so the window can
