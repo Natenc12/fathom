@@ -400,7 +400,7 @@ export interface Workspace {
 	note: { className: string; text: string } | undefined;
 	batch: number;
 	importing: { className: string; batch: number; files?: number; steps: ImportStep[]; result: ImportView | undefined; listing?: boolean } | undefined;
-	pastImport: Workspace["importing"];
+	pastImport: { importing: Workspace["importing"]; addedFrom: Workspace["addedFrom"] } | undefined;
 	addedFrom: { batch: number; reply: number; question: string; files: number | undefined } | undefined;
 	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
@@ -592,7 +592,10 @@ function homeShown(step: Step): Step {
 }
 
 function listedAfterImport(now: Workspace, view: ClassesView): Workspace {
-	const { importing } = now;
+	const { importing, pastImport } = now;
+	if (pastImport?.importing?.listing === true) {
+		return { ...now, pastImport: { ...pastImport, importing: { ...pastImport.importing, listing: false } } };
+	}
 	if (importing?.listing !== true) {
 		return now;
 	}
@@ -1468,7 +1471,7 @@ function forgotten(now: Workspace, className: string): Workspace {
 			session: review.session?.className === className ? undefined : review.session,
 		},
 		importing: now.importing?.className === className ? undefined : now.importing,
-		pastImport: now.pastImport?.className === className ? undefined : now.pastImport,
+		pastImport: now.pastImport?.importing?.className === className ? undefined : now.pastImport,
 		failedAsks: now.failedAsks.filter((each) => each.className !== className),
 		leftByQuit: now.leftByQuit?.className === className ? undefined : now.leftByQuit,
 		waiting: now.waiting?.className === className ? undefined : now.waiting,
@@ -1554,7 +1557,7 @@ function remapped(now: Workspace, from: string, to: string): Workspace {
 			session: now.review.session?.className === from ? { ...now.review.session, className: to } : now.review.session,
 		},
 		importing: place(now.importing),
-		pastImport: place(now.pastImport),
+		pastImport: now.pastImport && { ...now.pastImport, importing: place(now.pastImport.importing) },
 		asking: place(now.asking),
 		failedAsks: now.failedAsks.map((each) => (each.className === from ? { ...each, className: to } : each)),
 		leftByQuit: place(now.leftByQuit),
@@ -1765,11 +1768,15 @@ export function dropTarget(now: Workspace): string | undefined {
 }
 
 function withoutChoosing(now: Workspace): Workspace {
-	return { ...now, importing: now.pastImport, pastImport: undefined };
+	return { ...now, importing: now.pastImport?.importing, addedFrom: now.pastImport?.addedFrom, pastImport: undefined };
 }
 
-function sayRefused(now: Workspace, { className, batch, steps }: NonNullable<Workspace["importing"]>, view: ImportView): Step {
-	const onScreen = now.chosen === className && (now.tab === "files" || (now.tab === "ask" && now.addedFrom?.batch === batch));
+export function addedFromReply(now: Workspace, index: number, question: string): boolean {
+	return now.addedFrom?.batch === now.importing?.batch && now.addedFrom?.reply === index && now.addedFrom.question === question;
+}
+
+function sayRefused(now: Workspace, { className, steps }: NonNullable<Workspace["importing"]>, view: ImportView): Step {
+	const onScreen = now.chosen === className && (now.tab === "files" || (now.tab === "ask" && talkOf(now, className).replies.some(({ reply }, index) => reply.state === "REFUSAL" && addedFromReply(now, index, reply.question))));
 	const refused = steps.flatMap((step) => (step.step === "finished" && !step.imported ? [step.file.split("/").pop() ?? step.file] : []));
 	const [only] = refused;
 	if (onScreen || view.shown === "stopped" || (view.shown === "done" && only === undefined)) {
@@ -2278,7 +2285,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const batch = now.batch + 1;
 			const importing = { className: chosen, batch, steps: [], result: undefined };
-			return { workspace: { ...now, batch, importing, pastImport: now.importing, stopping: false, palette: undefined, adding: undefined }, requests: [{ call: "chooseFiles" }] };
+			return { workspace: { ...now, batch, importing, pastImport: { importing: now.importing, addedFrom: now.addedFrom }, stopping: false, palette: undefined, adding: undefined }, requests: [{ call: "chooseFiles" }] };
 		}
 		case "addHere": {
 			const added = update(now, { kind: "add" });
