@@ -36,7 +36,7 @@ In the app you can:
 - open the page or slide a citation number points to, with the passage marked;
 - see each class's saved chats in the sidebar, newest first, and start a new one with + beside the class;
 - copy an answer with its sources, using the Copy icon under it;
-- press Cmd-K to search classes, chats and actions, or to ask a typed question;
+- press Cmd-K to search classes, files, chats and actions, or to ask a typed question;
 - switch between the light and dark look from Cmd-K, or follow the Mac's setting;
 - ask by voice with the microphone button. Voice works only in the built app, and the first press asks for microphone and speech recognition permission. Recognition runs on the Mac and never falls back to a server.
 
