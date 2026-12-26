@@ -235,8 +235,8 @@ it needs and draws what comes back.
   again, and if the window closes first, the class is kept. A delete waits while its class is being renamed and is sent under the new
   name. If the rename itself has to wait for other work, the delete is sent first. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
-  renaming a file that of a file with the new name in the same class, whatever the capitals,
-  because the library refuses names that differ only in capitals. Anything that has Claude write
+  renaming a file that of a file with the new name in the same class, whatever the capitals or the
+  way accents are stored, because the library refuses names that read the same. Anything that has Claude write
   from a class's files (an answer, an example, a practice problem, a hint or a review question)
   first sends a file delete waiting in that class, so what it writes uses only the files on screen.
   Add to Review writes from one page, the first the answer cites, so it sends no delete while that
@@ -275,7 +275,8 @@ it needs and draws what comes back.
   that were being added: one notice says how many, and each class's Files screen lists its own.
   (`desktop/renderer/workspace.ts`)
 - **Files being added can be seen and stopped from any page.** A line at the foot of the class list, or
-  under the top bar while the list is hidden, names the class, how far it is and how many wait. The
+  under the top bar while the list is hidden, names the class, how far it is and how many wait. Its
+  bar gives reading the first half of a file and making it ready to search the second, so it only grows. The
   class's own Files screen says it instead, also when its files only wait for a rename or an Undo.
   The helper does one thing at a time, so files sent while an answer, a hint, a check or Review is under way
   wait for it. Until their first file begins, the line, the Files screen, its tiles and the class's empty chat say that they wait

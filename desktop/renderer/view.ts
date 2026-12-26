@@ -320,7 +320,7 @@ function importLine(now: Workspace): Node | false {
 	if (className === undefined || (now.tab === "files" && now.chosen !== undefined && stopsOnFiles(now, now.chosen))) {
 		return false;
 	}
-	const done = importing?.steps.reduce((sum, step) => sum + (step.step === "finished" ? 1 : step.step === "read" ? step.number / (step.of + 1) : 0), 0) ?? 0;
+	const done = importing?.steps.reduce((sum, step) => sum + (step.step === "finished" ? 1 : step.step === "read" ? step.number / step.of / 2 : step.step === "ready" ? 0.5 + step.percent / 200 : 0), 0) ?? 0;
 	const holds = filesWaitFor(now);
 	const words = now.stopping ? "Stopping\u2026" : importing === undefined ? `${counted(waiting, "file")} waiting` : [holds === undefined ? progressWords(importing) : `${counted(importing.paths.length, "file")} waiting for ${holds}`, waiting > 0 && holds !== undefined ? `${String(waiting)} more` : waiting > 0 && `${String(waiting)} waiting`].filter((part) => part !== false).join(" \u00b7 ");
 	return h(
@@ -1395,9 +1395,9 @@ function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 function progressCard(now: Workspace, step: ImportStep): Node {
 	const done = step.step === "finished";
 	const allRead = step.step === "read" && step.number === step.of;
-	const fraction = step.step === "read" ? step.number / step.of : done ? 1 : 0;
-	const state = allRead ? "Getting it ready to search\u2026" : step.step === "read" ? `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}` : done ? "Added" : "Starting\u2026";
-	const bar = !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }));
+	const percent = step.step === "read" ? Math.round((step.number / step.of) * 100) : step.step === "ready" ? step.percent : done ? 100 : 0;
+	const state = step.step === "ready" ? `Getting it ready, ${String(percent)}%` : allRead ? "Getting it ready\u2026" : step.step === "read" ? `Reading ${step.unit} ${String(step.number)} of ${String(step.of)}` : done ? "Added" : "Starting\u2026";
+	const bar = !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(percent)}%` }));
 	return comingCard(`loading${done ? " added" : ""}`, step.file, now.stopping && !done ? "Stopping\u2026" : state, bar);
 }
 
@@ -2045,7 +2045,7 @@ function textPage(source: PageText): Node {
 
 function pageWords(unit: Unit, text: string, pictured: boolean): Child[] {
 	return text.trim() === ""
-		? [h("p", { class: "muted" }, `Fathom found no text on this ${unit}. It may be a scan or a picture.`)]
+		? [h("p", { class: "muted" }, `Fathom found no text on this ${unit}. It may be a scan, a picture or damaged.`)]
 		: [pictured && h("p", { class: "reader-label" }, `Text on this ${unit}`), textPage({ before: text, marked: "", after: "" })];
 }
 
