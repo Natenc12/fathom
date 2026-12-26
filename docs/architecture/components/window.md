@@ -178,6 +178,9 @@ it needs and draws what comes back.
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. The window asks one question at a time, so
   at most one waits. A Guide me question starts again from the first step.
+- **A refused file is always said once.** If an import ends while its list of files is not on screen,
+  a notice names what was not added and to which class. Cancelling the file picker keeps the list of
+  the last import. (`desktop/renderer/workspace.ts`)
 - **A practice reminder stays with its chat.** A practice problem has no words to put in the
   box. The reminder says which button to press. If the chat fails to open at startup, Fathom
   checks the list of chats and retries once if it finds the chat there. A temporary read failure
