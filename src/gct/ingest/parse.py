@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import posixpath
 import tempfile
 import zipfile
 from collections.abc import Callable, Iterator
@@ -14,6 +15,7 @@ from pptx import Presentation
 from pptx.oxml import parse_xml
 from pptx.shapes.group import GroupShape
 from pypdf import PdfReader, apply_configuration, get_configuration
+from pypdf.generic import ArrayObject, DictionaryObject
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
 
@@ -32,6 +34,8 @@ _PDF_STREAM_LIMITS = (
 
 _PPTX_MAX_PARTS = 10_000
 _PPTX_MAX_PART_BYTES = 512 * 1024 * 1024
+_PPTX_MAX_XML_BYTES = 32 * 1024 * 1024
+_PPTX_MAX_ALL_XML_BYTES = 128 * 1024 * 1024
 _PPTX_MAX_TOTAL_BYTES = 1024 * 1024 * 1024
 _PPTX_READ_CHUNK_BYTES = 1024 * 1024
 
@@ -131,6 +135,31 @@ def _opens_without_password(reader: PdfReader) -> bool:
         return False
 
 
+def _page_numbers(reader: PdfReader) -> list[int]:
+    given = len(reader.pages)
+    number = 0
+    found: list[int] = []
+    levels = [iter([reader.root_object["/Pages"]])]
+    while levels:
+        entry = next(levels[-1], None)
+        if entry is None:
+            levels.pop()
+            continue
+        node = entry.get_object()
+        if not isinstance(node, DictionaryObject) or not node:
+            number += 1
+            continue
+        kind = node["/Type"] if "/Type" in node else "/Pages" if "/Kids" in node else "/Page"
+        if kind == "/Pages" and "/Kids" in node:
+            kids = node["/Kids"]
+            levels.append(iter(kids if isinstance(kids, ArrayObject) else []))
+            continue
+        number += 1
+        if kind == "/Page":
+            found.append(number)
+    return found if len(found) == given else list(range(1, given + 1))
+
+
 def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     try:
         size = source.seek(0, io.SEEK_END)
@@ -140,7 +169,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             reader = PdfReader(source)
             if reader.is_encrypted and not _opens_without_password(reader):
                 raise ParseError("protected", f"{path.name} is password-protected")
-            total = len(reader.pages)
+            numbers = _page_numbers(reader)
     except (
         ParseError,
         pypdf.errors.LimitReachedError,
@@ -152,8 +181,9 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     except Exception as exc:
         raise ParseError("unparseable", f"could not read PDF {path.name}: {exc}") from exc
 
+    total = max(numbers, default=0)
     units: list[ParsedUnit] = []
-    for i, page in enumerate(reader.pages, start=1):
+    for i, page in zip(numbers, reader.pages, strict=True):
         try:
             text = page.extract_text() or ""
         except pypdf.errors.LimitReachedError:
@@ -261,12 +291,17 @@ def _copy_counted_parts(path: _Source, clean) -> None:
         with archive, zipfile.ZipFile(clean, "w", zipfile.ZIP_STORED) as copy:
             parts = [entry for entry in entries if not entry.filename.endswith("/")]
             _check_pptx_parts(path, parts)
-            _check_declared_sizes(path, parts)
-            total = 0
+            _check_declared_sizes(path, parts, frozenset())
+            with _malformed_archive_is_unparseable(path):
+                xml = _xml_parts(archive, parts)
+            _check_declared_sizes(path, parts, xml)
+            total = total_xml = 0
             for part in parts:
                 with _malformed_archive_is_unparseable(path):
                     stream = archive.open(part)
                 size = 0
+                is_xml = _is_xml(part, xml)
+                most = _PPTX_MAX_XML_BYTES if is_xml else _PPTX_MAX_PART_BYTES
                 with stream, copy.open(part.filename, "w") as out:
                     while True:
                         with _malformed_archive_is_unparseable(path):
@@ -275,7 +310,12 @@ def _copy_counted_parts(path: _Source, clean) -> None:
                             break
                         size += len(chunk)
                         total += len(chunk)
-                        if size > _PPTX_MAX_PART_BYTES or total > _PPTX_MAX_TOTAL_BYTES:
+                        total_xml += len(chunk) if is_xml else 0
+                        if (
+                            size > most
+                            or total > _PPTX_MAX_TOTAL_BYTES
+                            or total_xml > _PPTX_MAX_ALL_XML_BYTES
+                        ):
                             raise ParseError(
                                 "too_long", f"{path.name} expands past the parser's limits"
                             )
@@ -295,10 +335,38 @@ def _check_pptx_parts(path: _Source, parts: list[zipfile.ZipInfo]) -> None:
         raise ParseError("unparseable", f"{path.name} uses an unsupported compression method")
 
 
-def _check_declared_sizes(path: _Source, parts: list[zipfile.ZipInfo]) -> None:
+def _xml_parts(archive: zipfile.ZipFile, parts: list[zipfile.ZipInfo]) -> frozenset[str]:
+    listed = next((part for part in parts if part.filename == "[Content_Types].xml"), None)
+    if listed is None:
+        return frozenset()
+    with archive.open(listed) as stream:
+        types = parse_xml(stream.read(_PPTX_MAX_XML_BYTES))
+    names, endings = set(), set()
+    for each in types:
+        if (each.get("ContentType") or "").lower().endswith("xml"):
+            names.add((each.get("PartName") or "").lower())
+            if (ending := each.get("Extension")) is not None:
+                endings.add(ending.lower())
+    return frozenset(
+        part.filename
+        for part in parts
+        if f"/{part.filename.lower()}" in names
+        or posixpath.splitext(part.filename.lower())[1][1:] in endings
+    )
+
+
+def _is_xml(part: zipfile.ZipInfo, xml: frozenset[str]) -> bool:
+    return part.filename in xml or part.filename.lower().endswith((".xml", ".rels"))
+
+
+def _check_declared_sizes(path: _Source, parts: list[zipfile.ZipInfo], xml: frozenset[str]) -> None:
+    sizes = [part.file_size for part in parts]
+    xml_sizes = [part.file_size for part in parts if _is_xml(part, xml)]
     if (
-        any(part.file_size > _PPTX_MAX_PART_BYTES for part in parts)
-        or sum(part.file_size for part in parts) > _PPTX_MAX_TOTAL_BYTES
+        max(sizes, default=0) > _PPTX_MAX_PART_BYTES
+        or max(xml_sizes, default=0) > _PPTX_MAX_XML_BYTES
+        or sum(sizes) > _PPTX_MAX_TOTAL_BYTES
+        or sum(xml_sizes) > _PPTX_MAX_ALL_XML_BYTES
     ):
         raise ParseError("too_long", f"{path.name} expands past the parser's limits")
 
@@ -379,7 +447,10 @@ def _smartart_lines(shape) -> list[str]:
     rid = None if rel_ids is None else rel_ids.get(f"{_R}dm")
     if not rid:
         return []
-    data = parse_xml(shape.part.related_part(rid).blob)
+    blob = shape.part.related_part(rid).blob
+    if len(blob) > _PPTX_MAX_XML_BYTES:
+        return []
+    data = parse_xml(blob)
     lines = []
     for point in data.iter(f"{_DGM}pt"):
         if point.get("type", "node") in _DGM_LAYOUT_POINTS:
