@@ -29,7 +29,7 @@ export interface Cancelled {
 
 export type ClassesView = { shown: "classes"; classes: ShownClass[] } | Trouble;
 
-export type AddClassView = { shown: "made"; name: string; pair: number; classes: ClassesView } | Trouble;
+export type AddClassView = { shown: "made"; name: string; pair: number; classes: ClassesView; newLibrary?: boolean } | Trouble;
 
 export type ImportStep =
 	| { step: "started"; file: string }
@@ -394,7 +394,19 @@ export type Command =
 
 export type Drafts = Readonly<Record<string, string>>;
 
-export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] }>>;
+export interface KeptGuide {
+	shown: GuideTurn[];
+	step: GuideHint;
+	files?: string[];
+	fromAnswer: boolean;
+	followUp: boolean;
+	how: "choose" | "write";
+	typed: string;
+	box: string;
+	triedUnchecked?: true;
+}
+
+export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] } | { words: string; guide: KeptGuide }>>;
 
 export interface KeptQuestion {
 	className: string;
