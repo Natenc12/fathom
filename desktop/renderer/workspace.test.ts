@@ -3835,6 +3835,39 @@ test("files dropped on the window go to the open class, unsupported ones are ref
 	assert.deepEqual(stopped.requests, [{ call: "stopImport" }]);
 });
 
+test("a drop that adds files takes away what an earlier drop said, and no drop takes away a message about something else or an Undo", () => {
+	const toast = (now: Workspace): string[] => withClass(view(now), "toast").map(texts);
+	const drop = (...paths: string[]): Message => ({ kind: "drop", paths });
+	const openClass = "Open a class first, then drop files on the window to add them to it.";
+	const skipped = "Skipped 1 file that is not PDF or PowerPoint.";
+	const onlyThese = "Only PDF and PowerPoint files can be added.";
+
+	const refused = run(loaded, drop("/a/notes.pdf")).workspace;
+	assert.deepEqual(toast(refused), [openClass]);
+	assert.deepEqual(toast(run(pick(refused, given.hydrology).workspace, drop("/a/notes.pdf")).workspace), []);
+
+	const unsupported = run(inHydrology, drop("/a/readme.txt")).workspace;
+	assert.deepEqual(toast(run(unsupported, drop("/a/notes.pdf")).workspace), []);
+	assert.deepEqual(toast(run(unsupported, drop("/a/notes.pdf", "/a/readme.txt")).workspace), [skipped]);
+	assert.deepEqual(toast(run(unsupported, { kind: "add" }, { kind: "chose", paths: ["/a/notes.pdf"] }).workspace), [], "files chosen with Add files left what an earlier drop said");
+	assert.deepEqual(toast(run(unsupported, { kind: "add" }, { kind: "chose", paths: [] }).workspace), [onlyThese]);
+
+	const unsaved = run(inHydrology, { kind: "questionProblem", action: "save" }).workspace;
+	assert.equal(toast(unsaved).length, 1);
+	assert.deepEqual(toast(run(unsaved, drop("/a/notes.pdf")).workspace), toast(unsaved));
+
+	const elsewhere = { kind: "file", className: given.cellBiology, id: "d-other", filename: "membranes.pdf" } as const;
+	const deleted = run(inHydrology, { kind: "remove", target: elsewhere }).workspace;
+	assert.deepEqual(toast(deleted), ["Deleted membranes.pdfUndo"]);
+	const beside = run(deleted, drop("/a/readme.txt"));
+	assert.deepEqual(toast(beside.workspace), [`Deleted membranes.pdf ${onlyThese}Undo`]);
+	assert.deepEqual(toast(run(beside.workspace, drop("/a/readme.txt")).workspace), [`Deleted membranes.pdf ${onlyThese}Undo`]);
+	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf")).workspace), ["Deleted membranes.pdfUndo"]);
+	assert.deepEqual(toast(run(beside.workspace, drop("/a/notes.pdf", "/a/readme.txt")).workspace), [`Deleted membranes.pdf ${skipped}Undo`]);
+	assert.deepEqual(run(beside.workspace, { kind: "undo" }).workspace.pending, []);
+	assert.deepEqual(toast(run(beside.workspace, { kind: "expired", id: deleted.ticket }).workspace), []);
+});
+
 test("a file deleted and then added again is deleted first, so it comes back instead of being lost when the hold ends, and a delete that is not in the way keeps its Undo", () => {
 	const removed = run(inHydrology, { kind: "remove", target: { kind: "file", className: given.hydrology, id: "d-1c0a", filename: "watershed-notes.pdf" } }).workspace;
 	const id = removed.ticket;
