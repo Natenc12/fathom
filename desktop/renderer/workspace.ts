@@ -208,6 +208,7 @@ export type Message =
 	| { kind: "cancelSignIn" }
 	| { kind: "signInEnded"; end: SignInEnd }
 	| { kind: "askAgain"; id?: number }
+	| { kind: "removeFailed"; id: number }
 	| { kind: "failed-chat"; className: string; newChat: number }
 	| { kind: "kept"; question: KeptQuestion | null }
 	| { kind: "questionProblem"; action: "restore" | "clear" | "save" }
@@ -678,7 +679,7 @@ function unansweredWords(now: Workspace, className: string): string[] {
 function withoutFailed(now: Workspace, className: string, question: string, mode: FailedAsk["mode"]): Workspace {
 	const talk = talkOf(now, className);
 	const sentAgain = (each: FailedAsk): boolean =>
-		each.className === className && each.question === question && (each.mode === "practice") === (mode === "practice") && (each.conversation === null || inSameChat(each, talk));
+		each.className === className && each.question === question && (each.mode === "practice") === (mode === "practice") && inSameChat(each, talk);
 	return { ...now, failedAsks: now.failedAsks.filter((each) => !sentAgain(each)) };
 }
 
@@ -2009,6 +2010,20 @@ function signInEnded(now: Workspace, end: SignInEnd): Step {
 	}
 }
 
+export function filesToAskAgain(now: Workspace, { className, files }: FailedAsk): ShownFile[] {
+	return filesOf(now, className).filter((file) => files.includes(file.id));
+}
+
+function removedFailed(now: Workspace, id: number): Workspace {
+	const failed = now.failedAsks.find((each) => each.id === id);
+	if (failed === undefined) {
+		return now;
+	}
+	const { waiting } = now;
+	const wouldComeBack = waiting?.className === failed.className && waiting.conversation === failed.conversation && waiting.question === failed.question;
+	return { ...now, failedAsks: now.failedAsks.filter((each) => each !== failed), ...(wouldComeBack ? { waiting: undefined, unseen: undefined } : {}) };
+}
+
 function askAgain(now: Workspace, id: number | undefined): Step {
 	const { chosen } = now;
 	const failed = chosen === undefined ? undefined : failedHere(now, chosen).findLast((each) => id === undefined || each.id === id);
@@ -2016,7 +2031,7 @@ function askAgain(now: Workspace, id: number | undefined): Step {
 		return { workspace: now };
 	}
 	const { question, mode } = failed;
-	const files = filesOf(now, chosen).filter((file) => failed.files.includes(file.id));
+	const files = filesToAskAgain(now, failed);
 	return mode === "guide" ? startsGuide(now, chosen, question, files, failed) : asks(withoutGuide(now, chosen), chosen, question, mode === "answer" ? undefined : mode, files);
 }
 
@@ -2483,6 +2498,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			return signInEnded(now, message.end);
 		case "askAgain":
 			return askAgain(now, message.id);
+		case "removeFailed":
+			return { workspace: removedFailed(now, message.id) };
 		case "kept":
 			return broughtBack(now, message.question);
 		case "questionProblem": {

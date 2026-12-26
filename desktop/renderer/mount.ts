@@ -810,6 +810,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			}
 			return;
 		}
+		case "removeFailed":
+			(root.querySelector('[name="question"]') ?? root.querySelector(".empty h2"))?.focus({ preventScroll: true });
+			return;
 		case "workOut":
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
 			return;
@@ -831,6 +834,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "send":
 		case "chat":
 		case "failed-chat":
+		case "askAgain":
 		case "mode":
 		case "tab":
 			focusQuestion();
@@ -880,7 +884,7 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 		last?.querySelector(".answer")?.scrollIntoView({ block: "nearest" });
 	}
 	if (answered) {
-		last?.querySelector(".answer + .again-button")?.scrollIntoView({ block: "nearest" });
+		last?.querySelector(".answer ~ .failed-acts")?.scrollIntoView({ block: "nearest" });
 	}
 	if (answered && guiding && now.guides[question.className]?.failed === undefined) {
 		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });

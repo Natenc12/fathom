@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, filesToAskAgain, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -1057,6 +1057,7 @@ function failedCard(now: Workspace, failed: FailedAsk): Node {
 			: mode === "guide"
 				? h("article", { class: "answer guide-card", "aria-label": "Guide me", ...entering }, h("p", { class: "trouble failed", role: "alert" }, message))
 				: h("article", { class: "answer state-error", ...entering }, ...paragraphsOf(message).map((paragraph) => h("p", { class: "text" }, paragraph)));
+	const picksGone = failed.files.length > 0 && !noFiles(now, className) && filesToAskAgain(now, failed).length === 0;
 	return keyed(
 		`failed-${String(id)}`,
 		h(
@@ -1064,7 +1065,13 @@ function failedCard(now: Workspace, failed: FailedAsk): Node {
 			{ class: mode === "guide" ? "reply guide" : "reply" },
 			h("p", { class: "question" }, question),
 			card,
-			failed.signedOut !== true && press("Ask again", { kind: "askAgain", id }, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again"),
+			picksGone && h("p", { class: "note" }, `${failed.files.length === 1 ? "The file you picked is" : "The files you picked are"} no longer in this class. Ask again searches all its files.`),
+			h(
+				"div",
+				{ class: "failed-acts" },
+				failed.signedOut !== true && press("Ask again", { kind: "askAgain", id }, { class: "again-button", ...(cannotAsk(now, className) ? { disabled: "" } : {}) }, icon("redo", 14), "Ask again"),
+				press("Remove", { kind: "removeFailed", id }, { class: "again-button", "aria-label": `Remove \u201c${question}\u201d` }),
+			),
 		),
 	);
 }

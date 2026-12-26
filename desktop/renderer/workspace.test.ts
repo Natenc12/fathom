@@ -1177,7 +1177,56 @@ test("failed ask: a failed question stays with its chat when another chat is ope
 	assert.deepEqual(again.requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null }]);
 	assert.deepEqual(withClass(view(again.workspace), "draft-row").map(texts), ["What is base flow?", "What is recharge?"]);
 	const resent = run(first, { kind: "send", question: "What is base flow?" }).workspace;
-	assert.deepEqual(withClass(view(resent), "draft-row").map(texts), ["What is base flow?"], "a first question sent again from another new chat is listed once");
+	assert.deepEqual(withClass(view(resent), "draft-row").map(texts), ["What is base flow?", "What is base flow?"], "the same words sent in another chat leave this one's failure alone");
+});
+
+test("failed ask: Remove takes one failed question away, with its row in the class list when nothing else is in that new chat, and it does not come back at the next start", () => {
+	const both = run(ask(run(ask(listedHydrology, "What is base flow?").workspace, askFailed).workspace, "What is recharge?").workspace, askFailed).workspace;
+	const one = run(both, clicked(labelled(view(both), "Remove \u201cWhat is base flow?\u201d"))).workspace;
+	assert.deepEqual(questions(view(one)), ["What is recharge?"]);
+	assert.deepEqual(withClass(view(one), "draft-row").map(texts), ["What is recharge?"]);
+	const none = run(one, clicked(labelled(view(one), "Remove \u201cWhat is recharge?\u201d"))).workspace;
+	assert.deepEqual(withClass(view(none), "draft-row"), []);
+	assert.equal(withClass(view(none), "begin").length, 1);
+
+	const signedOut = run(ask(inHydrology, "What is base flow?").workspace, { kind: "asked", view: signedOutAnswer }).workspace;
+	assert.deepEqual(run(signedOut, clicked(button(view(signedOut), "Remove"))).workspace.failedAsks, []);
+	const stopped = run(ask(inHydrology, "What is base flow?").workspace, { kind: "asked", view: { shown: "stopped", message: "Fathom stopped working." } }).workspace;
+	assert.equal(unanswered(stopped)?.question, "What is base flow?");
+	assert.equal(unanswered(run(stopped, clicked(button(view(stopped), "Remove"))).workspace), null);
+});
+
+test("failed ask: the card says that Ask again searches all files once none of the picked ones is left, and keeps to those that are", () => {
+	const slides: Target = { kind: "file", className: given.hydrology, id: slidesId, filename: "groundwater-week-5.pptx" };
+	const failedWith = (...ids: string[]): Workspace => run(ask(run(inHydrology, ...ids.map((id): Message => ({ kind: "aim", className: given.hydrology, id }))).workspace, "What is base flow?").workspace, askFailed).workspace;
+	const note = (now: Workspace): string[] => withClass(view(now), "note").map(texts);
+	const asksFor = (now: Workspace): unknown => run(now, clicked(only(askAgainButtons(now)))).requests.flatMap((each) => (each.call === "ask" ? [each.files] : []));
+
+	const oneLeft = run(failedWith(notesId, slidesId), { kind: "remove", target: notesFile }).workspace;
+	assert.deepEqual(note(oneLeft), []);
+	assert.deepEqual(asksFor(oneLeft), [[slidesId]]);
+	const gone = run(failedWith(notesId), { kind: "remove", target: notesFile }).workspace;
+	assert.deepEqual(note(gone), ["The file you picked is no longer in this class. Ask again searches all its files."]);
+	assert.deepEqual(asksFor(gone), [undefined]);
+	assert.deepEqual(note(run(gone, { kind: "undo" }).workspace), []);
+	assert.deepEqual(note(run(failedWith(slidesId), { kind: "remove", target: slides }).workspace).length, 1);
+	assert.deepEqual(note(failedWith()), []);
+});
+
+test("failed ask: a practice problem and a question with the same words do not take each other's failure away", () => {
+	const words = given.solvedExample.question;
+	const practice: Message = { kind: "practice", reply: 0 };
+	const both = run(afterAnswers(given.solvedExample), practice, askFailed, { kind: "ask", question: words }, askFailed).workspace;
+	assert.deepEqual(both.failedAsks.map((each) => each.mode), ["practice", "answer"]);
+	assert.deepEqual(run(both, practice).workspace.failedAsks.map((each) => each.mode), ["answer"]);
+});
+
+test("failed ask: opening a new chat whose question failed closes the Guide me of the chat that was open", () => {
+	const guiding = run(ask(inHydrology, "What is base flow?").workspace, askFailed, { kind: "fresh" }, { kind: "guideStart", question: "What is recharge?" }, { kind: "guided", view: baseFlowStep }).workspace;
+	assert.equal(withClass(view(guiding), "guide-card").length, 1);
+	const back = run(guiding, clicked(unsavedChat(guiding, "What is base flow?"))).workspace;
+	assert.deepEqual(withClass(view(back), "guide-card"), []);
+	assert.deepEqual(questions(view(back)), ["What is base flow?"]);
 });
 
 test("failed ask: a question that fails while another class, Home or another tab is open is told in a notice that names its class, keeps the Undo that shows, and is there with every other failed one on the way back", () => {
