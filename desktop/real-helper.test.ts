@@ -182,16 +182,13 @@ test("real helper: classes are made and course files imported page by page, then
 test("real helper: an import stops when asked to, and says which files were left out", async () => {
 	as(await calls.addClass("Spare"), "made");
 	const chosen = ["notes.pdf", "rivers.pdf", "slides.pptx"].map(course);
-	let stopping = Promise.resolve();
-	const imported = as(await calls.importFiles("Spare", chosen, (step) => {
-		if (step.step === "started" && step.file === chosen[0]) {
-			stopping = calls.stopImport();
-		}
-	}), "done");
-	await stopping;
+	const importing = calls.importFiles("Spare", chosen, () => undefined);
+	await Promise.resolve();
+	await calls.stopImport();
+	const imported = as(await importing, "done");
+	assert.deepEqual(await calls.deleteClass("Spare"), { shown: "done" });
 	assert.equal(imported.stopped, true);
 	assert.deepEqual([imported.files.map((each) => each.file), imported.files.at(-1)?.imported], [chosen, false]);
-	assert.deepEqual(await calls.deleteClass("Spare"), { shown: "done" });
 });
 
 test("real helper: an answer arrives with its stages, its citation, the file picked for it and, for a follow-up, how it was understood, and comes back the same from the saved chat", async () => {
@@ -225,17 +222,21 @@ test("real helper: a refusal, a bracketed number that is no citation and a citat
 
 test("real helper: a worked example keeps its cited parts, a practice problem cites nothing, and an answer to one is checked", async () => {
 	const topic = "Kell reservoir storage lose each year";
-	const example = as(await calls.ask("Hydrology", topic, null, undefined, "example"), "answered");
+	const before = as(await calls.ask("Hydrology", "What is base flow of a river?", null), "answered");
+	const example = as(await calls.ask("Hydrology", topic, before.conversation, undefined, "example"), "answered");
 	assert.deepEqual([example.reply.example?.kind, example.reply.example?.steps], ["example", [{ text: "Multiply 8 million by 0.02.", citations: [1] }]]);
 	const practice = as(await calls.ask("Hydrology", topic, null, undefined, "practice"), "answered");
 	assert.deepEqual([practice.reply.state, practice.reply.example?.kind, practice.reply.example?.answer.citations, practice.reply.citations], ["MADE_UP", "practice", [], []]);
-	assert.deepEqual(await calls.checkAnswer("Hydrology", example.conversation, 1, "0.16"), { shown: "checked", verdict: "correct", feedback: "" });
-	const wrong = as(await calls.checkAnswer("Hydrology", example.conversation, 1, "7"), "checked");
+	const elsewhere = as(await calls.ask("Hydrology", topic, null, undefined, "example", [await fileId("Hydrology", "rivers.pdf")]), "answered");
+	assert.equal(elsewhere.reply.state, "REFUSAL");
+	assert.match(as(await calls.checkAnswer("Hydrology", example.conversation, 1, "0.16"), "problem").message, /not a worked example/);
+	assert.deepEqual(await calls.checkAnswer("Hydrology", example.conversation, 2, "0.16"), { shown: "checked", verdict: "correct", feedback: "" });
+	const wrong = as(await calls.checkAnswer("Hydrology", example.conversation, 2, "7"), "checked");
 	assert.equal(wrong.verdict, "not yet");
 	assert.notEqual(wrong.feedback, "");
 });
 
-test("real helper: Guide me gives a cited hint with choices, takes the steps before it, a picked file and the chat it is in, and refuses what the files do not cover", async () => {
+test("real helper: Guide me gives a cited hint with choices, goes on from an earlier step, a picked file and the chat it is in, and refuses what the files do not cover", async () => {
 	const step = as(await calls.guide("Hydrology", "What feeds the base flow of a river?", "next", []), "hint");
 	assert.deepEqual([step.citations.map((each) => each.pageOrSlide), step.choices[0], step.understoodAs], [[1], baseFlow, undefined]);
 	const stages: AskStage[] = [];
@@ -254,7 +255,9 @@ test("real helper: a citation opens its page with the cited words, the marked pi
 	assert.deepEqual(source, { shown: "source", className: "Hydrology", passageId, documentId, file: "notes.pdf", unit: "page", pageOrSlide: 1, pageCount: 4, before: "", marked: baseFlow, after: "" });
 	assert.match(picture?.src ?? "", fromAPicture);
 	assert.equal(picture?.marks.length, 1);
-	assert.match(as(await calls.pagePicture("Hydrology", passageId, 2), "picture").picture.src, fromAPicture);
+	const pageTwo = as(await calls.pagePicture("Hydrology", passageId, 2), "picture").picture.src;
+	assert.match(pageTwo, fromAPicture);
+	assert.notEqual(pageTwo, picture.src);
 	assert.deepEqual(as(await calls.openSource("Hydrology", "gone"), "missing").passageId, "gone");
 	assert.match(as(await calls.openInPreview("Hydrology", "gone", 1), "problem").message, /not in this class/);
 	assert.deepEqual(await calls.readPage("Hydrology", documentId, 1), { shown: "page", className: "Hydrology", id: documentId, file: "notes.pdf", unit: "page", pageOrSlide: 1, pageCount: 4, text: baseFlow });
@@ -296,12 +299,12 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 	const started = as(await calls.startReview("Hydrology", scope), "started");
 	const card = present(started.cards[0]);
 	assert.deepEqual([card.passageId, card.documentId, card.file, card.pageOrSlide, started.trouble], [passageId, documentId, "notes.pdf", 1, null]);
-	const more = as(await calls.moreReview("Hydrology", scope), "more");
-	assert.ok([2, 3].includes(more.card?.pageOrSlide ?? 0), JSON.stringify(more));
+	const more = as(await calls.moreReview("Hydrology", { ...scope, firstPage: 3 }), "more");
+	assert.equal(more.card?.pageOrSlide, 3, JSON.stringify(more));
 
 	const graded = as(await calls.checkReview("Hydrology", card.id, "groundwater"), "result");
 	assert.deepEqual([graded.question, graded.outcome, graded.quote, graded.passageId], [card.id, "remembered", baseFlow, passageId]);
-	assert.equal(as(await calls.checkReview("Hydrology", present(more.card ?? undefined).id, null), "result").outcome, "missed");
+	assert.equal(as(await calls.checkReview("Hydrology", more.card.id, null), "result").outcome, "missed");
 	const later = as(await calls.reviewOverview(), "overview").classes.find((each) => each.name === "Hydrology")?.next;
 	assert.equal(later?.count, 1, JSON.stringify(later));
 	assert.notEqual(later.label, "");
@@ -342,7 +345,7 @@ test("real helper: every call the window's side can make was made above, each on
 	assert.deepEqual(stops, []);
 });
 
-test("real helper: every field the window's side looks for is one the helper sends", () => {
+test("real helper: every field the window's side looked for in these results is one the helper sends", () => {
 	const sentOnlyInOtherCases = ["page-picture.picture.earlier", "status.second_library"];
 	assert.deepEqual([...lookedFor.difference(found)].toSorted(), sentOnlyInOtherCases);
 });
