@@ -26,6 +26,8 @@ from old_library import undo_version_13
 from PIL import Image
 from pptx import Presentation
 from pptx.util import Inches
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, NameObject
 from reportlab.pdfgen import canvas
 
 import gct.library.cli as cli
@@ -545,6 +547,32 @@ def test_an_import_marks_only_the_file_whose_scanned_pages_answers_cannot_use(
     assert "partly_read" not in again
     assert second["partly_read"] != scanned["partly_read"]
     assert str(second["message"]).startswith(f"Imported {names[second['partly_read']]} (")
+
+
+def test_an_import_marks_a_file_with_a_page_that_could_not_be_read(start, tmp_path: Path):
+    path = tmp_path / "reader.pdf"
+    page = canvas.Canvas(str(path))
+    for number in range(1, 9):
+        page.drawString(72, 700, f"Reading {number}")
+        page.showPage()
+    page.save()
+    writer = PdfWriter(clone_from=path)
+    packed = DecodedStreamObject()
+    packed.set_data(b"words")
+    packed[NameObject("/Filter")] = NameObject("/Unknown")
+    writer.pages[4][NameObject("/Contents")] = writer._add_object(packed)
+    writer.write(path)
+    helper = start()
+    result(helper.request("add-class", name="Hydrology")[1])
+
+    progress, _ = helper.request("import", **HYDROLOGY, files=[str(path)])
+
+    [finished] = [each for each in progress if each["step"] == "finished"]
+    [listed] = result(helper.request("list")[1])["classes"]
+    assert finished["partly_read"] == listed["files"][0]["id"]
+    assert finished["message"] == (
+        "Imported reader.pdf (8 pages). Page 5 could not be read, so its words are not searchable."
+    )
 
 
 UNREADABLE = {

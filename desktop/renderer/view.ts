@@ -2178,7 +2178,7 @@ function viewer(viewing: NonNullable<Workspace["viewing"]>): Node {
 						loaded.picture !== undefined && pagePicture(loaded.picture, loaded.file, loaded.unit, loaded.pageOrSlide, false),
 						loaded.picture !== undefined && loaded.text.trim() !== "" && h("p", { class: "reader-label" }, `Text on this ${loaded.unit}`),
 						loaded.text.trim() === ""
-							? h("p", { class: "muted" }, `Fathom found no text on this ${loaded.unit}. It may be a scan or a picture.`)
+							? h("p", { class: "muted" }, `Fathom found no text on this ${loaded.unit}. It may be a scan, a picture or damaged.`)
 							: textPage({ before: loaded.text, marked: "", after: "" }),
 					);
 	return withBehaviour(
