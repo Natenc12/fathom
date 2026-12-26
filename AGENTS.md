@@ -77,9 +77,10 @@ stay on the owner's Mac.
 
 ## Checks before a pull request
 
-CI (`.github/workflows/ci.yml`) runs two jobs: `check`, the Python checks, on Linux, and
-`desktop`, the TypeScript checks and the Python tests that only run on a Mac, on macOS. Run both
-sets below first. None of them calls Claude. A ruleset on `main` can require these checks by
+CI (`.github/workflows/ci.yml`) reports two checks: `check`, the Python checks, on Linux, and
+`desktop`, the TypeScript checks and the Python tests that only run on a Mac, on macOS. The Mac's
+work is shared over three machines (`checks/parts.ts`), and `desktop` passes when all three did.
+Run both sets below first. None of them calls Claude. A ruleset on `main` can require these checks by
 their job names.
 Read the checks it requires from GitHub (Settings → Rules → Rulesets) rather than from any copy
 in this repository, and rename or remove a job only together with that rule: a required name no
