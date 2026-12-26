@@ -142,6 +142,12 @@ function chosenSetup(): Setup {
 	return packagedSetup(process.resourcesPath, process.env, homedir());
 }
 
+if (app.isPackaged) {
+	for (const debugging of ["remote-debugging-port", "remote-debugging-pipe"]) {
+		app.commandLine.removeSwitch(debugging);
+	}
+}
+
 protocol.registerSchemesAsPrivileged([
 	{ scheme, privileges: { standard: true, secure: true } },
 ]);
