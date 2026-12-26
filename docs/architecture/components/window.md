@@ -152,6 +152,17 @@ it needs and draws what comes back.
   chat that is opening or could not be opened, a first question that failed, Guide me, and a
   question that came back after Fathom was closed all have the box at the bottom.
   (`desktop/renderer/view.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **A question that failed stays until it is asked again.** Its card keeps its place in its chat, with
+  the reason and Ask again, which sends the same words, mode and picked files in the same chat. If
+  Claude is signed out it offers the sign-in first. The words also go back in the message box when
+  that class is open and the box is empty. Sending them from the box takes the card away, so one
+  question is never on both. The failure is still there after another chat or class was opened. A new
+  chat whose first question failed has no saved chat to come back to, so it keeps a row above the
+  class's saved chats. A failure that arrives while another class, Home or another tab is open is told
+  in a notice that names the class. Failed questions follow a moved chat and a renamed class, go with a
+  deleted one, and are not kept after Fathom is quit, apart from the one described next. A later Guide
+  me step that failed is not such a question: its try stays in the guide, ready to send.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and says none waits once
   the answer, a refusal or an error the person has seen is in. At the next start a question still
