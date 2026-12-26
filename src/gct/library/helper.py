@@ -258,6 +258,12 @@ class _Request:
             raise _BadRequest(f"This request needs {name!r} as a whole number from 1 up.")
         return value
 
+    def classes_named(self) -> set[str]:
+        given = [self.fields.get("class"), self.fields.get("to")]
+        if self.fields.get("op") in ("add-class", "rename-class"):
+            given.append(self.fields.get("name"))
+        return {name.strip().casefold() for name in given if isinstance(name, str)}
+
 
 def _next_label(day: date, today: date) -> str:
     ahead = (day - today).days
@@ -522,11 +528,27 @@ class Helper:
         worker.shutdown(wait=False, cancel_futures=True)
         asker.shutdown(wait=False, cancel_futures=True)
         waiting = [line for sent, line in changes if sent.cancelled()]
-        tried = [(reader.submit(self._read, _parsed(line)), line) for line in waiting]
+        held: list[bytes] = []
+        held_classes: set[str] = set()
+        for sent, line in changes:
+            if not sent.done():
+                held_classes |= _parsed(line).classes_named()
+        for line in waiting:
+            reader.submit(self._save_or_hold, line, held, held_classes)
         reader.submit(worker.shutdown)
         reader.submit(asker.shutdown)
-        for saved, line in tried:
-            reader.submit(self._finish_read, saved, line)
+        reader.submit(self._save_held, held)
+
+    def _save_or_hold(self, line: bytes, held: list[bytes], held_classes: set[str]) -> None:
+        request = _parsed(line)
+        classes = request.classes_named()
+        if classes & held_classes or not self._read(request):
+            held.append(line)
+            held_classes |= classes
+
+    def _save_held(self, held: Sequence[bytes]) -> None:
+        for line in held:
+            self.handle(line)
 
     def _read(self, request: _Request) -> bool:
         notices = io.StringIO()
