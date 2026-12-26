@@ -207,6 +207,37 @@ class TestPdfForm:
         left = [f"Left text, line {at}, about base flow" for at in range(4)]
         assert [line for line in lines if line.startswith("Left")] == left
 
+    def test_an_answer_goes_under_a_question_a_little_higher_not_into_the_other_column(
+        self, tmp_path
+    ):
+        def draw(pdf, form):
+            for at in range(6):
+                pdf.drawString(50, 700 - 20 * at, f"left column text line {at}, on base flow")
+            pdf.drawString(320, 712, "2. Explain diffusion")
+            form.textfield(name="two", x=320, y=670, width=200, height=22, value="It spreads")
+
+        [unit] = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        lines = [line.strip() for line in unit.text.splitlines()]
+        assert lines[lines.index("2. Explain diffusion") + 1] == "It spreads"
+
+    def test_an_answer_in_a_table_stays_on_its_row_under_a_heading(self, tmp_path):
+        def draw(pdf, form):
+            pdf.drawString(200, 706, "Rate")
+            for at, name in enumerate(("Runoff", "Seepage", "Rainfall")):
+                pdf.drawString(50, 686 - 18 * at, name)
+                form.textfield(
+                    name=name, x=200, y=682 - 18 * at, width=90, height=14, value=f"{at} mm"
+                )
+
+        [unit] = parse_file(_worksheet(tmp_path / "lab.pdf", draw))
+
+        lines = [line.strip() for line in unit.text.splitlines()]
+        assert [lines[lines.index(name) + 1] for name in ("Seepage", "Rainfall")] == [
+            "1 mm",
+            "2 mm",
+        ]
+
     def test_an_answer_never_splits_the_question_it_stands_under(self, tmp_path):
         def draw(pdf, form):
             x = 50
