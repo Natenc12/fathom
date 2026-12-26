@@ -31,8 +31,10 @@ _OVERLAP = 0.08
 _WORD_GAP = 0.6
 _SAME_LINE = 0.95
 _OVER = 0.6
+_ROOT_BEFORE = 0.5
 
 _MOST_TEXTS = 10_000
+_MOST_OTHERS = 100_000
 _BEFORE = 12
 _AFTER = 6
 
@@ -136,7 +138,7 @@ def with_raised_numbers(
 
 
 def _beside_typed(text: str, typed: Collection[int], page: pdfium.PdfPage) -> str:
-    lines = text.split("\n")
+    lines, typed = text.split("\n"), set(typed)
     printed = [line for at, line in enumerate(lines) if at not in typed]
     marked = iter(_rewritten("\n".join(printed), page).split("\n"))
     return "\n".join(line if at in typed else next(marked) for at, line in enumerate(lines))
@@ -144,8 +146,11 @@ def _beside_typed(text: str, typed: Collection[int], page: pdfium.PdfPage) -> st
 
 def _rewritten(text: str, page: pdfium.PdfPage) -> str:
     texts, others = _drawn_on(page)
-    if len(texts) > _MOST_TEXTS:
+    if len(texts) > _MOST_TEXTS or len(others) > _MOST_OTHERS:
         return text
+    images = [each for each in others if each.is_image]
+    others.sort(key=lambda each: each.box[0])
+    lefts = [each.box[0] for each in others]
     by_height = sorted((each for each in texts if each.size), key=lambda each: each.y)
     heights = [each.y for each in by_height]
     found = []
@@ -153,7 +158,7 @@ def _rewritten(text: str, page: pdfium.PdfPage) -> str:
     certain = [each for each in scripts if each.looks_like_one()]
     line_of = {each.order: script.base.y for script in certain for each in script.texts}
     for script in certain:
-        if not _is_hidden(script, others):
+        if not _is_hidden(script, images):
             reach = _SAME_LINE * script.base.size
             first = bisect_left(heights, script.base.y - reach)
             last = bisect_right(heights, script.base.y + reach)
@@ -164,7 +169,7 @@ def _rewritten(text: str, page: pdfium.PdfPage) -> str:
                 if each.order not in own
                 and abs(line_of.get(each.order, script.base.y) - script.base.y) <= reach
             ]
-            if not _is_crowded(script, near) and not _meets_a_drawing(script, others):
+            if not _is_crowded(script, near) and not _meets_a_drawing(script, others, lefts):
                 found.append(script)
     if not found:
         return text
@@ -226,32 +231,36 @@ def _shown(texts: Sequence[_Text], text_page: object) -> list[str]:
     return shown
 
 
-def _is_hidden(script: _Script, others: Sequence[_Other]) -> bool:
+def _is_hidden(script: _Script, images: Sequence[_Other]) -> bool:
     import pypdfium2.raw as raw
 
     texts = [script.base, *script.texts]
     invisible = raw.FPDF_TEXTRENDERMODE_INVISIBLE
     if any(raw.FPDFTextObj_GetTextRenderMode(each.raw) == invisible for each in texts):
         return True
-    for other in others:
-        if other.is_image and other.order > script.texts[0].order:
+    for other in images:
+        if other.order > script.texts[0].order:
             left, bottom, right, top = other.box
             if left <= script.left <= right and bottom <= script.texts[0].y <= top:
                 return True
     return False
 
 
-def _meets_a_drawing(script: _Script, others: Sequence[_Other]) -> bool:
-    size = script.base.size
-    for other in others:
+def _meets_a_drawing(script: _Script, others: Sequence[_Other], lefts: Sequence[float]) -> bool:
+    size, foot = script.base.size, script.base.y
+    first = bisect_left(lefts, script.base.right - _ROOT_BEFORE * size)
+    last = bisect_right(lefts, script.right + size)
+    for other in others[first:last]:
         left, bottom, right, top = other.box
-        over_what_follows = bottom > script.base.y + _OVER * size
+        over_what_follows = bottom > foot + _OVER * size
         reach = size if over_what_follows else 2 * _TOUCHING * size
+        is_flat = top - bottom <= _TOUCHING * size
         if (
-            script.left - _TOUCHING * size <= left <= script.right + reach
-            and (over_what_follows or top - bottom > _TOUCHING * size)
-            and bottom < script.base.y + size
-            and top > script.base.y
+            left <= script.right + reach
+            and right > script.right
+            and (over_what_follows or not is_flat)
+            and bottom < foot + size
+            and top > foot
         ):
             return True
     return False
@@ -327,10 +336,12 @@ def _written_in(
     found: Sequence[_Script],
     paired: Collection[int],
 ) -> str:
-    drawn, starts = "", {}
+    parts, starts, length = [], {}, 0
     for each, words in zip(texts, shown, strict=True):
-        starts[each.order] = len(drawn)
-        drawn += "".join(letter for letter, _ in _letters(words))
+        starts[each.order] = length
+        parts.append("".join(letter for letter, _ in _letters(words)))
+        length += len(parts[-1])
+    drawn = "".join(parts)
     words_of = {each.order: words for each, words in zip(texts, shown, strict=True)}
     letters = _letters(text)
     flat = "".join(letter for letter, _ in letters)
@@ -350,8 +361,10 @@ def _written_in(
             marked.add((start, len(number), script.level))
 
     kept = list(text)
+    sought = {around for around, *_ in wanted}
+    all_in_text, all_on_page = _places(flat, sought), _places(drawn, sought)
     for around, skipped, length, level in wanted:
-        in_text, on_page = _places(flat, around), _places(drawn, around)
+        in_text, on_page = all_in_text[around], all_on_page[around]
         if len(in_text) != len(on_page) or any(
             (place + skipped, length, level) not in marked for place in on_page
         ):
@@ -384,5 +397,11 @@ def _letters(text: str) -> list[tuple[str, int]]:
     ]
 
 
-def _places(text: str, wanted: str) -> list[int]:
-    return [each.start() for each in re.finditer(f"(?={re.escape(wanted)})", text)]
+def _places(text: str, wanted: Collection[str]) -> dict[str, list[int]]:
+    found: dict[str, list[int]] = {each: [] for each in wanted}
+    for size in {len(each) for each in wanted}:
+        for at in range(len(text) - size + 1):
+            here = found.get(text[at : at + size])
+            if here is not None:
+                here.append(at)
+    return found

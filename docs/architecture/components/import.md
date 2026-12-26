@@ -56,7 +56,8 @@ pictures of pages and slides for the window.
   the line could be read another way: a fraction, a stack of lines and a matrix go without them only
   when alone on their line, and cases that open with a brace get one that closes them, `{1; 2}+1`. An
   equation with a part Fathom does not know becomes `[equation]`, whole, in both the text and the
-  picture, so a formula is never half read. A drawn
+  picture, so a formula is never half read. So does one nested over 100 elements deep, and every
+  equation after the first 50,000 elements of equations on a slide. A drawn
   shape whose file does not say what form it has (rectangle, oval and so on: no `prstGeom` or
   `custGeom`) is only its words: no fill or line is drawn. A line break inside a paragraph is a space,
   and a slide number adds nothing.
@@ -69,7 +70,7 @@ pictures of pages and slides for the window.
   clearly above or below the line, and nothing stands over it, under it or after it at its height.
   A number beside a root sign, or beside a line drawn over what follows, stays plain. This is a step
   of its own after the file is read, in the same separate process, with small limits (5 seconds of
-  work and 0.02 for each page, four times that in all, and 512 MB). When it runs over them or fails,
+  work and 0.02 for each page, at most 15, four times that in all, and 512 MB). When it runs over them or fails,
   the file is added with the text as it was read. A page of over 10,000 separately placed pieces of
   text is not looked at. Fractions, longer exponents, letters, answers typed into a form and the unseen
   text layer of a scan keep the text as it was. A
@@ -80,7 +81,9 @@ pictures of pages and slides for the window.
   page's picture. Their words are read after the question they stand beside or below, each on a line of
   its own. On a turned page, on one with over 500 filled boxes, or when the page's words cannot be
   placed, they come after its text. A cited answer is marked by its whole box, unless the page has over
-  2,000. Ticks are drawn and add no words. Passwords and hidden boxes add no words either. Typed words
+  2,000. Ticks are drawn and add no words. Passwords, hidden boxes and boxes
+  with no room on the page add no words either, and typed words past 50,000 letters on one page are
+  left out. Typed words
   do not make a scan readable: whether a page is a scan is decided by its printed words alone.
 - **Failed imports are refused with a plain reason.** An unreadable file, a file with
   the wrong ending, or one over the size limits is refused with a reason. A disk-full error or a

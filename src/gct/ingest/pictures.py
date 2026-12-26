@@ -31,7 +31,10 @@ from pptx.shapes.picture import Picture
 from gct.ingest.drawn import Box, Drawn, PagePicture, WantedPassage
 from gct.ingest.parse import (
     MOST_BOXES_PLACED,
+    MOST_OPTIONS,
+    MOST_TYPED,
     Words,
+    can_be_seen,
     paragraph_pieces,
     place_after,
     slide_shapes,
@@ -363,18 +366,24 @@ def _form_boxes(
     count = pdfium_raw.FPDFPage_GetAnnotCount(page.raw)
     if form is None or count > MOST_BOXES_MARKED:
         return found
+    whole, left = page.get_bbox(), MOST_TYPED
     for at in range(count):
+        if left < 0:
+            break
         annotation = pdfium_raw.FPDFPage_GetAnnot(page.raw, at)
         if not annotation:
             continue
         try:
             typed = _letters(_typed_in(form, annotation))
+            left -= len(typed)
             edges = pdfium_raw.FS_RECTF()
             if typed and pdfium_raw.FPDFAnnot_GetRect(annotation, edges):
                 corners = ((edges.left, edges.top), (edges.right, edges.bottom))
                 (x_a, y_a), (x_b, y_b) = (_to_device(page, width, height, x, y) for x, y in corners)
                 edges_on_page = (min(x_a, x_b), min(y_a, y_b), max(x_a, x_b), max(y_a, y_b))
                 place = edges.left, edges.bottom, edges.right, edges.top
+                if not can_be_seen(place, whole):
+                    continue
                 found += [
                     _FormBox(typed, box, place) for box in _clamped([edges_on_page], width, height)
                 ]
@@ -390,7 +399,9 @@ def _typed_in(form: pdfium.PdfFormEnv, annotation) -> str:
     if kind in (pdfium_raw.FPDF_FORMFIELD_COMBOBOX, pdfium_raw.FPDF_FORMFIELD_LISTBOX):
         chosen = [
             _wide_text(pdfium_raw.FPDFAnnot_GetOptionLabel, form.raw, annotation, at)
-            for at in range(pdfium_raw.FPDFAnnot_GetOptionCount(form.raw, annotation))
+            for at in range(
+                min(pdfium_raw.FPDFAnnot_GetOptionCount(form.raw, annotation), MOST_OPTIONS)
+            )
             if pdfium_raw.FPDFAnnot_IsOptionSelected(form.raw, annotation, at)
         ]
         return ", ".join(chosen) or _wide_text(

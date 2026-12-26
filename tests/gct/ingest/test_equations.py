@@ -5,12 +5,14 @@ from __future__ import annotations
 import math
 import random
 import re
+import time
 
 import pytest
 from lxml import etree
+from pptx import Presentation
 
 from gct.ingest.equations import UNREAD, equation_pieces
-from gct.ingest.parse import paragraph_pieces
+from gct.ingest.parse import paragraph_pieces, parse_file
 from gct.ingest.scripts import written
 
 
@@ -153,6 +155,85 @@ def test_fractions_deep_inside_one_another_are_read_at_once():
         equation = made("f", num=equation, den=run("2"))
 
     assert read(equation).endswith("(x/2)" + "/2)" * 38 + "/2")
+
+
+A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+NAMESPACES = (
+    f'xmlns:a="{A}" xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
+    'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math"'
+)
+
+
+def placed(equation: str) -> str:
+    return f"<a14:m><m:oMath>{equation}</m:oMath></a14:m>"
+
+
+def slide_with(tmp_path, paragraph: str) -> tuple[str, float]:
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[1])
+    slide.shapes.title.text = "Flow"
+    old = slide.placeholders[1].text_frame.paragraphs[0]._p
+    old.getparent().replace(old, etree.fromstring(f"<a:p {NAMESPACES}>{paragraph}</a:p>"))
+    deck.save(str(tmp_path / "deck.pptx"))
+    began = time.process_time()
+    [unit] = parse_file(tmp_path / "deck.pptx")
+    title, line = unit.text.split("\n", 1)
+    assert title == "Flow"
+    return line, time.process_time() - began
+
+
+def within(inner: str, times: int, name: str, part: str, around: str = "{}", **others: str) -> str:
+    for _ in range(times):
+        inner = made(name, **{part: around.format(inner)}, **others)
+    return inner
+
+
+ONE_CELL = "<m:m><m:mr><m:e>{}</m:e></m:mr></m:m>"
+ONE_LINE = "<m:eqArr><m:e>{}</m:e></m:eqArr>"
+EMPTY = "<a:r><a:t></a:t></a:r>"
+
+
+@pytest.mark.parametrize(
+    ("paragraph", "line"),
+    [
+        (placed(within(run("x"), 15, "d", "e", ONE_CELL)), "(" * 15 + "x" + ")" * 15),
+        (placed(within(run("x"), 24, "d", "e", ONE_CELL)), UNREAD),
+        (placed(within(run("x"), 19, "d", "e", ONE_LINE)), "(" * 19 + "x" + ")" * 19),
+        (placed(within(run("x"), 60, "d", "e", ONE_LINE)), UNREAD),
+        (placed(within(run("x"), 120, "sSup", "sup", e=run("x"))), UNREAD),
+        (placed(run("a" + " " * 110_000 + "b")), "a" + " " * 110_000 + "b"),
+        (placed(run("a" + " " * 110_000 + "=b")), "a = b"),
+        (placed(run("x") * 15_000), "x" * 15_000),
+        (placed(run("x") * 80_000), UNREAD),
+        (EMPTY * 4_000 + placed(half) * 4_000, "; ".join(["(1/2)"] * 4_000)),
+    ],
+    ids=[
+        "matrices",
+        "too many matrices",
+        "stacks",
+        "too many stacks",
+        "powers",
+        "spaces",
+        "spaces before a sign",
+        "runs",
+        "too many runs",
+        "equations after empty runs",
+    ],
+)
+def test_a_deck_with_a_very_large_equation_is_read_in_a_moment(tmp_path, paragraph, line):
+    text, seconds = slide_with(tmp_path, paragraph)
+
+    assert text == line
+    assert seconds < 10
+
+
+def test_equations_beyond_what_one_slide_may_hold_are_marked_and_the_words_kept(tmp_path):
+    text, seconds = slide_with(
+        tmp_path, placed(half) + "<a:r><a:t> and </a:t></a:r>" + placed(half) * 20_000
+    )
+
+    assert text.startswith("(1/2) and (1/2); (1/2)") and text.endswith(f"; {UNREAD}; {UNREAD}")
+    assert seconds < 15
 
 
 def test_a_fraction_is_bare_only_where_it_stands_alone():
@@ -371,7 +452,7 @@ def test_a_random_equation_works_out_to_the_same_number_as_its_line(seed):
     ],
 )
 def test_a_fraction_beside_words_on_a_slide_keeps_its_brackets(parts: list[str], line: str):
-    placed = "".join(
+    inside = "".join(
         f"<a14:m><m:oMath>{half}</m:oMath></a14:m>"
         if part == HALF
         else f"<a:r><a:t>{part}</a:t></a:r>"
@@ -380,7 +461,7 @@ def test_a_fraction_beside_words_on_a_slide_keeps_its_brackets(parts: list[str],
     paragraph = etree.fromstring(
         '<a:p xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
         'xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main" '
-        f'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{placed}</a:p>'
+        f'xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">{inside}</a:p>'
     )
 
     assert written(paragraph_pieces(paragraph)) == line

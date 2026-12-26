@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from itertools import groupby
+from operator import itemgetter
 
 type Piece = tuple[str, int]
 
@@ -22,6 +24,8 @@ IN_AN_EQUATION = 2
 _ORDINALS = ("st", "nd", "rd", "th")
 _AFTER_A_WORD = re.compile(r"([^\W\d_]{2}|[0-9]|\s|^)$")
 _AFTER_ONE_LETTER = re.compile(r"(?<![^\W_])[^\W\d_]$")
+
+LETTERS_BEFORE = 3
 
 
 def scripted(text: str, level: int, before: str = "") -> str:
@@ -50,17 +54,17 @@ def _reads_plainly(words: str, level: int, before: str) -> bool:
 
 
 def joined(pieces: Iterable[Piece]) -> list[Piece]:
-    together: list[Piece] = []
-    for text, level in pieces:
-        if together and together[-1][1] == level:
-            together[-1] = (together[-1][0] + text, level)
-        elif text:
-            together.append((text, level))
-    return together
+    told = ((text, level) for text, level in pieces if text)
+    return [
+        ("".join(text for text, _ in together), level)
+        for level, together in groupby(told, key=itemgetter(1))
+    ]
 
 
 def written(pieces: Iterable[Piece]) -> str:
-    line = ""
+    line: list[str] = []
+    before = ""
     for text, level in pieces:
-        line += scripted(text, level, line)
-    return line
+        line.append(scripted(text, level, before))
+        before = (before + line[-1][-LETTERS_BEFORE:])[-LETTERS_BEFORE:]
+    return "".join(line)

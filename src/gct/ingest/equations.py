@@ -12,7 +12,7 @@ EQUATION = "{http://schemas.microsoft.com/office/drawing/2010/main}m"
 _A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 _M = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
 _MATHS_LETTERS = re.compile("[\U0001d400-\U0001d7ff\u210e]")
-_RELATIONS = re.compile(r"\s*([=≈≠≤≥<>≡∝]+)\s*")
+_RELATIONS = re.compile("([=≈≠≤≥<>≡∝]+)")
 _ONE_TERM = re.compile(r"[^\W_]+")
 _CLEAR_UNDER_A_LINE = re.compile(r"\d+|d?[^\W\d_]|[a-z]{4,}")
 _VISIBLE = {*"()[]{}|‖⌈⌉⌊⌋⟨⟩〈〉"}
@@ -23,6 +23,9 @@ _ROWS = ("eqArr", "m")
 _GET_BRACKETS = ("f", *_ROWS)
 _ROOTS = {"": "√", "2": "√", "3": "∛", "4": "∜"}
 _NEEDS_NO_BRACKETS = {"r", "acc", "bar"}
+_MOST_WORK = 50_000
+_MOST_DEPTH = 100
+_LETTERS_A_PART = 10
 _STRUCK_OUT = ("strikeH", "strikeV", "strikeBLTR", "strikeTLBR")
 
 
@@ -33,11 +36,41 @@ class _Strange(Exception):
 def equation_pieces(element, *, alone: bool = False) -> list[Piece]:
     try:
         return joined(
-            (_RELATIONS.sub(r" \1 ", text) if level == 0 else text, level)
+            (_spaced(text) if level == 0 else text, level)
             for text, level in _inside(element, alone=alone)
         )
     except Exception:
         return [(UNREAD, 0)]
+
+
+def keep_within_bounds(tree) -> None:
+    from lxml import etree
+
+    left = _MOST_WORK
+    for equation in list(tree.iter(EQUATION)):
+        depth = 0
+        for event, part in etree.iterwalk(equation, events=("start", "end")):
+            if event == "end":
+                depth -= 1
+                continue
+            depth += 1
+            left -= 1 + len(part.text or "") // _LETTERS_A_PART
+            if left <= 0 or depth > _MOST_DEPTH:
+                equation.insert(0, etree.Element(f"{_M}unread"))
+                break
+
+
+def _spaced(text: str) -> str:
+    first, *others = _RELATIONS.split(text)
+    if not others:
+        return text
+    *middle, last = others
+    parts = [first.rstrip(), *(part.strip() for part in middle), last.lstrip()]
+    return "".join(f" {part} " if at % 2 else part for at, part in enumerate(parts))
+
+
+def _says_something(pieces: list[Piece]) -> bool:
+    return any(text.strip() for text, _ in pieces)
 
 
 def _children(element) -> list:
@@ -56,7 +89,7 @@ def _inside(element, *, alone: bool = False) -> list[Piece]:
             if reader is None:
                 raise _Strange(name)
             pieces = reader(child)
-        if written(pieces).strip():
+        if _says_something(pieces):
             read.append((name, pieces))
     if alone and len(read) == 1:
         return joined(read[0][1])
@@ -78,7 +111,7 @@ def _part(element, name: str, *, alone: bool = False) -> list[Piece]:
 
 def _needed(element, name: str, *, alone: bool = False) -> list[Piece]:
     pieces = _part(element, name, alone=alone)
-    if not written(pieces).strip():
+    if not _says_something(pieces):
         raise _Strange(name)
     return pieces
 
@@ -200,8 +233,9 @@ def _brackets(element) -> list[Piece]:
     opening, closing = _setting(element, "begChr", "("), _setting(element, "endChr", ")")
     parts = list(element.iterchildren(f"{_M}e"))
     only = _only(parts[0]) if len(parts) == 1 else None
-    inside = [_inside(part) for part in parts]
-    if only is not None and _name(only) in _ROWS:
+    if only is None or _name(only) not in _ROWS:
+        inside = [_inside(part) for part in parts]
+    else:
         inside = [_READERS[_name(only)](only)]
         opening = opening or _OPENS.get(closing, "(")
         closing = closing or _CLOSES.get(opening, "")

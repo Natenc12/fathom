@@ -14,7 +14,7 @@ DEFAULT_K = 5
 
 _WORD = re.compile(r"[^\W_]+")
 
-_SCRIPT = re.compile(r"(?<=\w)(?:[\^_]\((\w+)\)|\^(?=\w))")
+_SCRIPT = re.compile(r"[\^_](?<=\w.)(?:\((\w+)\)|(?<=\^)(?=\w))")
 
 _STOP_WORDS = frozenset(
     """
