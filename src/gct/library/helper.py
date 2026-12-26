@@ -267,6 +267,33 @@ def _next_label(day: date, today: date) -> str:
     return f"in {ahead} days"
 
 
+def _alike(name: object) -> str:
+    return name.strip().casefold() if isinstance(name, str) else ""
+
+
+@dataclass(frozen=True)
+class _Searched:
+    class_name: str
+    files: list[str] | None
+    some_still_being_added: bool
+
+    def refuse_unfinished(self, result: object) -> None:
+        if self.some_still_being_added and isinstance(result, Refusal):
+            raise cli._Stop(
+                f"Not found in the files that are already in {self.class_name}. "
+                "Some files are still being added, so ask again once they are in."
+            )
+
+    def notice(self, given: str | None) -> str | None:
+        if not self.some_still_being_added:
+            return given
+        added = (
+            f"Some files were still being added to {self.class_name}, "
+            "so this may not use all of them."
+        )
+        return added if given is None else f"{given} {added}"
+
+
 def checked_claude_state() -> SignInState | None:
     try:
         if cli.provider() != CLAUDE:
@@ -317,6 +344,7 @@ class Helper:
         self._pending: set[str | int] = set()
         self._stops: set[str | int] = set()
         self._asks: dict[str | int, _Asked] = {}
+        self._imports: dict[str | int, str] = {}
         self._ending = False
 
     def serve(self, lines: BinaryIO) -> None:
@@ -356,6 +384,8 @@ class Helper:
                         self._pending.add(parsed.id)
                         if op in ASKS:
                             self._asks[parsed.id] = _Asked()
+                        if op == "import":
+                            self._imports[parsed.id] = _alike(parsed.fields.get("class"))
                 may_read_now = reads_wait_for is not None and reads_wait_for.done()
                 is_change = parsed is not None and op not in READS + READS_GO_AHEAD_OF
                 if is_change and reads_wait_for is not None:
@@ -505,6 +535,7 @@ class Helper:
             self._pending.discard(request)
             self._stops.discard(request)
             self._asks.pop(request, None)
+            self._imports.pop(request, None)
 
     def _someone_waits(self) -> bool:
         with self._stopping:
@@ -763,18 +794,25 @@ class Helper:
     def _beside_an_import(self, notices: io.StringIO) -> AbstractContextManager[Library]:
         return cli._existing(self._place, notices, timeout=SECONDS_FOR_AN_IMPORT_TO_SAVE)
 
-    def _refuse_while_added(
-        self, library: Library, target: LibraryClass, request: _Request
-    ) -> None:
-        left_out = adding.unfinished()
+    def _searched(self, library: Library, target: LibraryClass, request: _Request) -> _Searched:
+        with self._stopping:
+            adding_here = _alike(target.name) in self._imports.values()
         held = {each.id for each in library.list_documents(target.id)}
+        unfinished = adding.unfinished()
         picked = request.optional_texts("files")
-        searched = held if picked is None else held.intersection(picked)
-        if searched and searched <= left_out:
+        if picked is None:
+            files, waiting = None, adding_here or bool(held & unfinished)
+            nothing_yet = held <= unfinished
+        else:
+            files = [each for each in picked if each not in unfinished]
+            waiting = len(files) < len(picked)
+            nothing_yet = held.isdisjoint(files)
+        if waiting and nothing_yet:
             raise cli._Stop(
                 f"The files to answer from are still being added to {target.name}. "
                 "Ask again once one of them is in."
             )
+        return _Searched(target.name, files, waiting)
 
     def _add_class(self, request: _Request, notices: io.StringIO) -> _Reply:
         name = request.text("name")
@@ -887,7 +925,7 @@ class Helper:
             return self._ask_example(request, notices, class_name, question, conversation, mode)
         with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
-            self._refuse_while_added(library, target, request)
+            searched = self._searched(library, target, request)
 
             asked, model = cli._asked(
                 library,
@@ -897,7 +935,7 @@ class Helper:
                 conversation,
                 lambda: self._model_for(request),
                 self._stages(request),
-                request.optional_texts("files"),
+                searched.files,
             )
             result = asked.result
             match result:
@@ -909,14 +947,19 @@ class Helper:
                     pass
                 case _:
                     assert_never(result)
+            searched.refuse_unfinished(result)
             saved = exchange(
                 asked,
                 question,
                 model.answered_by,
                 cli.now(),
-                _picked(library, target.id, request.optional_texts("files")),
+                _picked(library, target.id, searched.files),
             )
-            answered = {"class": target.name, "notice": asked.notice, **_exchange(saved)}
+            answered = {
+                "class": target.name,
+                "notice": searched.notice(asked.notice),
+                **_exchange(saved),
+            }
             try:
                 number = library.save_exchange(target.id, saved, conversation=conversation)
             except LibraryError as exc:
@@ -934,7 +977,7 @@ class Helper:
     ) -> _Reply:
         with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
-            self._refuse_while_added(library, target, request)
+            searched = self._searched(library, target, request)
             earlier = cli._earlier(library, self._place, target, question, conversation)
             model = self._model_for(request)
             asked = ask_example(
@@ -944,21 +987,26 @@ class Helper:
                 generator=model,
                 practice=mode == "practice",
                 earlier=earlier,
-                document_ids=request.optional_texts("files"),
+                document_ids=searched.files,
                 on_stage=self._stages(request),
             )
             if isinstance(asked.result, Failed):
                 printed = io.StringIO()
                 cli._print_failure(asked, asked.result, model, printed, said=_said, notice=str)
                 return self._failed_asking(request, model, printed.getvalue().strip())
+            searched.refuse_unfinished(asked.result)
             saved = example_exchange(
                 asked,
                 question,
                 model.answered_by,
                 cli.now(),
-                _picked(library, target.id, request.optional_texts("files")),
+                _picked(library, target.id, searched.files),
             )
-            answered = {"class": target.name, "notice": asked.notice, **_exchange(saved)}
+            answered = {
+                "class": target.name,
+                "notice": searched.notice(asked.notice),
+                **_exchange(saved),
+            }
             try:
                 number = library.save_exchange(target.id, saved, conversation=conversation)
             except LibraryError as exc:
@@ -1016,7 +1064,7 @@ class Helper:
         conversation = request.number_or_none("conversation")
         with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
-            self._refuse_while_added(library, target, request)
+            searched = self._searched(library, target, request)
             if not question or not library.list_documents(target.id):
                 return _Reply(
                     ok=False,
@@ -1038,7 +1086,7 @@ class Helper:
                 move=move,
                 turns=turns,
                 earlier=earlier,
-                document_ids=request.optional_texts("files"),
+                document_ids=searched.files,
                 on_stage=self._stages(request),
             )
             result = step.result
@@ -1047,9 +1095,10 @@ class Helper:
                 return self._failed_asking(
                     request, model, result.error.message if failure is None else _said(failure)
                 )
+            searched.refuse_unfinished(result)
             shown: Message = {
                 "class": target.name,
-                "notice": step.notice,
+                "notice": searched.notice(step.notice),
                 "understood_as": step.understood_as,
                 "answered_by": model.answered_by,
                 "gaps": [],

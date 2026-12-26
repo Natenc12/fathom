@@ -26,6 +26,10 @@ Two front doors to the same library code.
   completely in, because Stop can still take it out again. If a class, or the picked files, hold
   nothing else, the question is refused with those words and nothing is saved.
   (`src/gct/library/adding.py`)
+- While files are being added to the class, "not found" is never saved, because the answer may be in a
+  file that is not in yet: the student is told to ask again once they are in. Any other answer carries a
+  notice that it may not use all the files. A picked file that is still being added isn't listed with
+  the saved answer. From the moment an import is sent, its class counts as having files being added.
 - Saving a very large file can keep the library locked for a while, so what asks Claude waits up to a
   minute for it. Everything else waits five seconds.
 - Requests that only look something up, such as a chat, a source or the list of files, have a
