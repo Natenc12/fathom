@@ -569,6 +569,39 @@ def test_a_corrected_answer_counts_when_the_check_from_before_the_quit_saves_a_m
     assert attempts(library)[1:] == [("missed", "clay"), ("remembered", "sand")]
 
 
+@pytest.mark.parametrize("before", [True, False])
+def test_a_grade_saved_just_before_or_after_the_last_one_is_read_is_never_written_over(
+    hydrology: tuple[Library, str], monkeypatch: pytest.MonkeyPatch, before: bool
+):
+    library, class_id = hydrology
+    [only] = session.start(library, class_id, StandInGeneration(), "s", TODAY, daily=1).questions
+    read = library.last_review_attempt
+    reads: list[int] = []
+
+    def elsewhere(given: str, outcome: str) -> None:
+        with Library(library.path) as other:
+            verdict = Scripted(f"VERDICT: {outcome}\nQUOTE: none")
+            session.answer(other, class_id, only.id, given, verdict, NOON)
+
+    def once_more(question_id: int):
+        reads.append(question_id)
+        if len(reads) == 3 and before:
+            elsewhere("sandstone", "remembered")
+        found = read(question_id)
+        if len(reads) == 3 and not before:
+            elsewhere("sandstone", "remembered")
+        return found
+
+    checked = AnsweredMeanwhile("missed", lambda: elsewhere("clay", "missed"))
+    monkeypatch.setattr(library, "last_review_attempt", once_more)
+    told = session.answer(library, class_id, only.id, "silt", checked, NOON)
+
+    assert isinstance(told, session.Result)
+    assert (told.outcome, told.streak) == ("remembered", 1)
+    assert library.review_question(class_id, only.id).streak == 1
+    assert attempts(library) == [("missed", "clay"), ("remembered", "sandstone")]
+
+
 def test_a_new_try_after_a_miss_and_the_same_answer_on_another_day_each_count(
     hydrology: tuple[Library, str],
 ):
