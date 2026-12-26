@@ -596,15 +596,18 @@ def test_every_change_held_back_as_the_app_quits_is_saved_when_the_app_is_alread
 
     monkeypatch.setattr(served.helper, "_send", gone)
     refusals = iter([LibraryError("The library is busy.")])
+    refused = threading.Event()
     rename = Library.rename_class
 
     def rename_class(*given):
         for refusal in refusals:
+            refused.set()
             raise refusal
         return rename(*given)
 
     monkeypatch.setattr(Library, "rename_class", rename_class)
     served.send("quit")
+    assert refused.wait(WAIT)
     held.release.set()
 
     assert served.rest() == []
