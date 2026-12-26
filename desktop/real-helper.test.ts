@@ -334,7 +334,7 @@ test("real helper: Review adds a question from a page, asks it, writes another i
 
 	const waitsBehind = [calls.addClass("Checks"), calls.renameClass("Checks", "Checking"), calls.renameClass("Checking", "Checked")];
 	const checking = calls.checkReview("Hydrology", card.id, "groundwater");
-	await calls.stopCheck("Hydrology");
+	await calls.stopReview("Hydrology", "check");
 	as(await checking, "cancelled");
 	await Promise.all(waitsBehind);
 	assert.deepEqual(await calls.deleteClass("Checked"), { shown: "done" });

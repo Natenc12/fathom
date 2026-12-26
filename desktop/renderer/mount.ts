@@ -824,8 +824,10 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 		case "topic":
 		case "sits":
 			return () => [...root.querySelectorAll(".topic-row[aria-current]")];
+		case "stopRefused":
+			return () => [...root.querySelectorAll(".stop-writing")];
 		case "review":
-			return message.message.kind === "end" ? () => [...root.querySelectorAll(".rv-head h2")] : undefined;
+			return message.message.kind === "end" ? () => [...root.querySelectorAll(before.review.session?.phase === "starting" ? ".rv-text .big-button" : ".rv-head h2")] : undefined;
 		default:
 			return undefined;
 	}
@@ -1657,7 +1659,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (message?.kind === "review" && ["begin", "answer", "next"].includes(message.message.kind)) {
 				waitsInReview = inside(held, ".review-screen");
 			}
-			const stopHeld = [held, owed].find((each) => inside(each ?? null, ".stop-check") || (message?.kind !== "stopAsk" && inside(each ?? null, ".stop-answer:not(:disabled)"))) ?? undefined;
+			const stopHeld = [held, owed].find((each) => inside(each ?? null, ".stop-check, .stop-writing") || (message?.kind !== "stopAsk" && inside(each ?? null, ".stop-answer:not(:disabled)"))) ?? undefined;
 			const reply = held?.closest?.(".reply") ?? null;
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
@@ -1792,8 +1794,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if ((message?.kind === "chose" || message?.kind === "chooserFailed") && cursor()?.matches?.(".empty h2") === true) {
 				root.querySelector(".add-files")?.focus({ preventScroll: true });
 			}
-			if (cursor() === null && inside(held, ".stop-answer")) {
-				questionField()?.focus({ preventScroll: true });
+			if (cursor() === null && inside(held, ".stop-answer, .stop-writing")) {
+				(questionField() ?? root.querySelector("[data-autofocus], .rv-text .big-button"))?.focus({ preventScroll: true });
 			}
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });

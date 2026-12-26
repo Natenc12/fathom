@@ -2046,10 +2046,10 @@ test("coming back to a half-typed answer to a worked example (issue 872), or to 
 	);
 });
 
-test("Stop checking puts the cursor back in the answer with its words", { skip }, (t: TestContext) =>
+test("Stop checking puts the cursor back in the answer with its words, and Stop writing puts it on Start review", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openQuestion(page);
-		await page.evaluate("tutor.checkReview = () => new Promise((done) => { tutor.stopCheck = () => { window.__stopped = () => done({ shown: 'cancelled' }); return Promise.resolve(); }; })");
+		await page.evaluate("tutor.checkReview = () => new Promise((done) => { tutor.stopReview = () => { window.__stopped = () => done({ shown: 'cancelled' }); return Promise.resolve(); }; })");
 		await page.click(byText(".q-card .big-button", "Check"));
 		await page.waitFor(byText(".q-card .quiet-button", "Stop checking"));
 		await page.key("Tab", "Tab", 9);
@@ -2062,11 +2062,30 @@ test("Stop checking puts the cursor back in the answer with its words", { skip }
 		await page.waitFor(`${byText(".q-card .big-button", "Check")}?.disabled === false`);
 		await page.type(" and more");
 		assert.equal(await page.evaluate(`${answerBox}.value`), "my answer and more");
+
+		await page.evaluate("tutor.startReview = () => new Promise(() => undefined)");
+		await page.click(q('[aria-label="End review"]'));
+		await page.click(byText(".review-screen .big-button", "Start review"));
+		await page.waitFor(q(".stop-writing"));
+		const comesIn = (selector: string): Promise<unknown> => page.evaluate(`(({ animationName, animationDelay }) => [animationName, parseFloat(animationDelay) > 0])(getComputedStyle(${q(selector)}))`);
+		assert.deepEqual(await comesIn(".q-actions"), await comesIn(".waiting"), "Stop writing comes in with its words");
+		assert.deepEqual(await comesIn(".q-actions"), ["fade", true]);
+		await page.click(q(".stop-writing"));
+		await page.waitFor(cursorOn(byText(".review-screen .big-button", "Start review")));
+
+		await page.evaluate("tutor.stopReview = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); })");
+		await page.click(byText(".review-screen .big-button", "Start review"));
+		await page.waitFor(q(".stop-writing"));
+		await page.click(q(".stop-writing"));
+		await page.waitFor(cursorOn(byText(".review-screen .big-button", "Start review")));
+		await page.evaluate("__refuse()");
+		await page.waitFor(cursorOn(q(".stop-writing")));
+		assert.equal(await page.evaluate(`${q(".toast-text")}.textContent`), "Fathom could not stop writing questions. Press Stop writing to try again.");
 	}),
 );
 
 test("a Stop that is refused comes back with a word, for an answer, a check, a question for Review and adding files, and the cursor is never lost", { skip }, async (t: TestContext) => {
-	const refuses = "for (const each of ['stopAsk', 'stopCheck', 'stopCheckAnswer', 'stopAddReview', 'stopImport']) tutor[each] = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); });";
+	const refuses = "for (const each of ['stopAsk', 'stopReview', 'stopCheckAnswer', 'stopAddReview', 'stopImport']) tutor[each] = () => new Promise((_, fail) => { window.__refuse = () => fail(new Error('refused')); });";
 	const refusedStop = async (page: WindowPage, stop: string, cursor: string): Promise<void> => {
 		await page.evaluate(refuses);
 		await page.waitFor(stop);
@@ -4643,6 +4662,34 @@ test("a Return meant for a Stop button that comes just as the work ends does not
 			await page.send("Input.dispatchKeyEvent", { ...held, type: "keyUp", text: undefined });
 			await enter(page);
 			assert.equal(await checks(), count + 2, "pressed afresh");
+		}),
+	);
+	await t.test("Stop writing in Review", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openQuestion(page);
+			await page.evaluate("(() => { window.__starts = 0; tutor.stopReview = () => Promise.resolve(); tutor.startReview = () => { __starts += 1; return new Promise((done) => { window.__failed = () => done({ shown: 'problem', message: 'Claude is busy.' }); }); }; })()");
+			await page.click(q('[aria-label="End review"]'));
+			const [start, stop, again] = [byText(".review-screen .big-button", "Start review"), q(".stop-writing"), byText(".review-screen .big-button", "Try again")];
+			const starts = (): Promise<number> => page.evaluate("__starts");
+			await page.waitFor(`${start} !== undefined`);
+			await pressByKey(page, start);
+			await page.waitFor(`${stop} !== null`);
+			await pressByKey(page, stop);
+			assert.equal(await page.evaluate(cursorOn(start)), true);
+			await enter(page);
+			assert.equal(await starts(), 1, "a second Return on Stop writing starts no review");
+			await page.wait(750);
+			await enter(page);
+			assert.equal(await starts(), 2, "a Return later on does");
+			await page.waitFor(`${stop} !== null`);
+			await page.evaluate(`${stop}.focus()`);
+			await page.evaluate("__failed()");
+			await page.waitFor(cursorOn(again));
+			await enter(page);
+			assert.equal(await starts(), 2, "nor does one that comes as the writing fails");
+			await page.wait(750);
+			await enter(page);
+			assert.equal(await starts(), 3);
 		}),
 	);
 	await t.test("the Stop of an answer", (each) =>
