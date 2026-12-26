@@ -2274,6 +2274,15 @@ kbd {
 	transform: none;
 }
 
+.stop-answer {
+	background: var(--s2);
+	color: var(--t1);
+}
+
+.stop-answer svg {
+	fill: currentColor;
+}
+
 .still-answering {
 	display: flex;
 	align-items: center;
