@@ -971,9 +971,12 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
 			return;
 		case "typed":
-		case "move":
-			root.querySelector('#palette-results [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+		case "move": {
+			const row = root.querySelector('#palette-results [aria-selected="true"]');
+			const first = root.querySelector("#palette-results > li");
+			(row === null || row === root.querySelector('#palette-results [role="option"]') ? first : row)?.scrollIntoView({ block: "nearest" });
 			return;
+		}
 		case "choose":
 			if (pageOpened) {
 				focusPanel();
