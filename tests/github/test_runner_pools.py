@@ -152,4 +152,6 @@ def test_no_part_on_the_macs_can_be_left_without_its_work():
     assert set(re.findall(r"^\s+if: (.+)$", parts, re.MULTILINE)) == {"matrix.part == 'rest'"}
     assert not re.search(r"^\s+(exclude|include):", parts, re.MULTILINE)
     tests = parts.split("- run: node checks/run-tests.ts --part ${{ matrix.part }}\n", 1)[1]
-    assert "if:" not in tests.split("      - ", 1)[0]
+    step = tests.split("\n\n", 1)[0]
+    assert "if:" not in step
+    assert 'FATHOM_REQUIRE_BROWSER: "1"' in step, "or a Mac without Chrome skips its window checks"
