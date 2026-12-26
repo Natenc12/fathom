@@ -511,6 +511,8 @@ it needs and draws what comes back.
   While a Guide me step is written, or files are added with "Add files that cover it", it is in the
   message box. Then it goes back to the card's own field, or to the buttons it came from, unless the
   person has pressed a key, ⌘L or the mouse there, selected words or moved it. A Return still held down sends nothing there.
+  When a Stop button goes because its work ended or was stopped, a Return pressed in the next moment without typing
+  first is taken as meant for it, so it neither checks an answer again nor sends what is in the box.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu

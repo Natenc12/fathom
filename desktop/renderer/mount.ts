@@ -1519,6 +1519,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let onSignIn = false;
 	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
+	let stopJustGone: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
@@ -1560,6 +1561,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (message?.kind === "review" && ["begin", "answer", "next"].includes(message.message.kind)) {
 				waitsInReview = inside(held, ".review-screen");
 			}
+			const stopHeld = [held, owed].find((each) => inside(each ?? null, ".stop-check, .stop-answer")) ?? undefined;
 			const reply = held?.closest?.(".reply") ?? null;
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
@@ -1684,6 +1686,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
+			}
+			if (stopHeld !== undefined && (!stopHeld.isConnected || (stopHeld === held && page.activeElement !== held))) {
+				stopJustGone = stopHeld;
+				later(clock, unsteadyDoubleClick.ms, () => {
+					stopJustGone = stopJustGone === stopHeld ? undefined : stopJustGone;
+				});
 			}
 			returnToAnswer();
 			followQuestion(root, before, now, wasReading);
@@ -1899,6 +1907,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	});
 	root.addEventListener("input", (event) => {
 		waitsInBox = undefined;
+		stopJustGone = undefined;
 		const field = event.target as PageElement | null;
 		const { value } = field ?? {};
 		if (field === null || value === undefined) {
@@ -1916,6 +1925,13 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		}
 	}, true);
 	root.addEventListener("keydown", (event) => {
+		if (event.key !== "Enter") {
+			stopJustGone = undefined;
+		} else if (stopJustGone !== undefined) {
+			event.preventDefault();
+			event.stopPropagation?.();
+			return;
+		}
 		if (event.repeat !== true && event.target === waitsInBox?.box) {
 			waitsInBox = undefined;
 		}

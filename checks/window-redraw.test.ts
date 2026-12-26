@@ -4091,6 +4091,66 @@ test("a double click on Send sends once and stops nothing, also when the hand is
 	}
 });
 
+test("a Return meant for a Stop button that comes just as the work ends does not start that work again or send what is in the box (issue 894), and a later one counts", { skip }, async (t: TestContext) => {
+	const enter = (page: WindowPage): Promise<void> => press(page, "Enter", "Enter", "\r");
+	await t.test("Stop checking", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			const [tryBox, stop] = [q(".tryi"), q(".try .stop-check")];
+			await page.evaluate(`(() => {
+				const ask = tutor.ask;
+				const part = (text) => ({ text, citations: [1] });
+				tutor.ask = async (...asked) => { const view = await ask(...asked); view.reply.example = { kind: "example", problem: part("What is 8 million times 0.02?"), steps: [part("Multiply.")], answer: part("0.16 million") }; return view; };
+				window.__checks = 0;
+				tutor.checkAnswer = () => { __checks += 1; return new Promise((done) => { window.__checked = done; }); };
+				tutor.stopCheckAnswer = () => { __checked({ shown: "cancelled" }); return Promise.resolve(); };
+			})()`);
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is lost?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".work-out"));
+			await page.click(q(".work-out"));
+			await page.waitFor(cursorOn(tryBox));
+			await page.type("0.2 million");
+			const checks = (): Promise<number> => page.evaluate("__checks");
+			let count = 0;
+			for (const end of ["__checked({ shown: 'problem', message: 'Claude is busy.' })", undefined]) {
+				await enter(page);
+				await page.waitFor(`${stop} !== null`);
+				count += 1;
+				await page.evaluate(`${stop}.focus()`);
+				await (end === undefined ? enter(page) : page.evaluate(end));
+				await page.waitFor(`${stop} === null`);
+				assert.equal(await page.evaluate(cursorOn(tryBox)), true);
+				await enter(page);
+				assert.equal(await checks(), count, end ?? "stopped by Return");
+				await page.wait(750);
+			}
+			await enter(page);
+			assert.equal(await checks(), count + 1, "a Return later on checks it");
+		}),
+	);
+	await t.test("the Stop of an answer", (each) =>
+		withWindow(each, "set=small&replies=2&askDelay=600", async (page) => {
+			await openChat(page, 2);
+			await page.click(questionBox);
+			await page.type("What is base flow?");
+			await enter(page);
+			await page.waitFor(q(".composer .stop-answer"));
+			await page.type("How is it measured?");
+			await page.evaluate(`${q(".composer .stop-answer")}.focus()`);
+			await page.waitFor(`${q(".composer .stop-answer")} === null`);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+			await enter(page);
+			const asks = "__harness.calls.filter((each) => each.call === 'ask').length";
+			assert.deepEqual([await page.evaluate(asks), await page.evaluate(`${questionBox}.value`)], [1, "How is it measured?"]);
+			await page.type(" Now");
+			await enter(page);
+			assert.equal(await page.evaluate(asks), 2, "a Return after typing counts at once");
+		}),
+	);
+});
+
 test("Stop counts a press right after Return, right after a click on another part of Send, and on the same spot once a double click is over; pressed twice it stops once, does not send again and keeps the cursor in the message box", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2&askDelay=60000", async (page) => {
 		const [send, stop] = [q(".composer .send"), q(".composer .stop-answer")];
