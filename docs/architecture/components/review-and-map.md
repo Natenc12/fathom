@@ -51,7 +51,9 @@ Two study aids built from one class's files.
   questions that are due, up to six. Working out the length never asks Claude, so the line cannot
   know beforehand that Claude is busy, that its sign-in will expire partway through or that a page
   will give no question. The review can then be shorter, and its last card says why. The ring, the
-  class list, Home and the class cards still count only what is due.
+  class list, Home and the class cards still count only what is due. When the review's length is
+  another number, the line says how the two fit: "6 of the 40 questions due" or "2 due and 4 new
+  questions". Home's Review button names no number.
 - **Spare passages.** The session keeps a few spare passages, in case a chosen one cannot make a
   question. A passage that gave no question is not sent to Claude again until the app restarts.
 - **Busy is not declined.** If Claude is still busy after one retry, writing stops, the window shows
