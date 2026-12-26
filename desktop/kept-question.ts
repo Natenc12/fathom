@@ -16,6 +16,7 @@ export interface Keeping {
 	keepDrafts: (drafts: Drafts) => Promise<void>;
 	drafts: () => Drafts;
 	saveDrafts: () => void;
+	classGone: (className: string, newName?: string) => void;
 }
 
 const fileName = "question.json";
@@ -29,7 +30,7 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 	if (!isRecord(value)) {
 		return false;
 	}
-	const { className, conversation, question, mode, files, stopped, chatGone } = value;
+	const { className, conversation, question, mode, files, stopped, chatGone, edited } = value;
 	return (
 		typeof className === "string" &&
 		(conversation === null || Number.isInteger(conversation)) &&
@@ -38,7 +39,8 @@ export function isKeptQuestion(value: unknown): value is KeptQuestion {
 		Array.isArray(files) &&
 		files.every((file) => typeof file === "string") &&
 		(stopped === undefined || stopped === true) &&
-		(chatGone === undefined || chatGone === true)
+		(chatGone === undefined || chatGone === true) &&
+		(edited === undefined || edited === true)
 	);
 }
 
@@ -72,7 +74,7 @@ function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Valu
 	return isRecord(found) ? Object.fromEntries(Object.entries(found).filter((entry): entry is [string, Value] => isWhole(entry[1]))) : {};
 }
 
-function writePrivate(file: string, text: string): void {
+export function writePrivate(file: string, text: string): void {
 	const temporary = `${file}.${randomUUID()}.tmp`;
 	const handle = fs.openSync(temporary, "wx", 0o600);
 	try {
@@ -105,9 +107,9 @@ export function draftsFile(folder: string): string {
 	return path.join(folder, draftsName);
 }
 
-function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> {
+function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" | "drafts" | "saveDrafts"> & { draftOf: (className: string, newName: string | undefined) => void } {
 	const file = draftsFile(folder);
-	let waiting: { save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
+	let waiting: { drafts: Drafts; save: () => void; replaced: () => void; timer: NodeJS.Timeout } | undefined;
 	const write = (drafts: Drafts): void => {
 		const others = Object.entries(savedIn(file, isDrafts)).filter(([each]) => each !== library);
 		const typed = Object.entries(drafts).filter(([, draft]) => draft.trim() !== "");
@@ -124,32 +126,65 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 				const save = (): void => {
 					clearTimeout(waiting?.timer);
 					try {
-						write(drafts);
+						write(waiting?.drafts ?? drafts);
 						waiting = undefined;
 						resolve();
 					} catch (error) {
 						reject(error instanceof Error ? error : new Error(String(error)));
 					}
 				};
-				waiting = { save, replaced: resolve, timer: setTimeout(save, saveDelay) };
+				waiting = { drafts, save, replaced: resolve, timer: setTimeout(save, saveDelay) };
 			}),
 		drafts: () => {
 			saveDrafts();
 			return savedIn(file, isDrafts)[library] ?? {};
 		},
 		saveDrafts,
+		draftOf: (className, newName) => {
+			const followed = (drafts: Drafts): Drafts => {
+				const { [className]: draft, ...others } = drafts;
+				return draft === undefined || newName === undefined ? others : { ...others, [newName]: draft };
+			};
+			if (waiting === undefined) {
+				write(followed(savedIn(file, isDrafts)[library] ?? {}));
+			} else {
+				waiting.drafts = followed(waiting.drafts);
+				saveDrafts();
+			}
+		},
 	};
 }
 
 export function keepingIn(folder: string, library: string, now: () => Date = () => new Date()): Keeping {
 	const file = questionFile(folder);
 	const keep = (question: KeptQuestion | null): void => {
-		const others = Object.entries(savedIn(file, isSaved)).filter(([each]) => each !== library);
-		replace(file, question === null ? others : [...others, [library, { ...question, askedAt: now().toISOString() }]]);
+		const all = savedIn(file, isSaved);
+		const others = Object.entries(all).filter(([each]) => each !== library);
+		const before = all[library];
+		const askedAt = question?.edited === true && before?.question === question.question ? before.askedAt : now().toISOString();
+		replace(file, question === null ? others : [...others, [library, { ...question, askedAt }]]);
+	};
+	const drafts = draftsIn(folder, library);
+	const questionOf = (className: string, newName: string | undefined): void => {
+		const all = savedIn(file, isSaved);
+		const saved = all[library];
+		if (saved?.className === className) {
+			const others = Object.entries(all).filter(([each]) => each !== library);
+			replace(file, newName === undefined ? others : [...others, [library, { ...saved, className: newName }]]);
+		}
 	};
 	return {
-		...draftsIn(folder, library),
+		...drafts,
 		keep,
+		classGone: (className, newName) => {
+			for (const forget of [questionOf, drafts.draftOf]) {
+				try {
+					forget(className, newName);
+				} catch (error) {
+					console.error("What was kept for a class could not be changed with it.", error);
+				}
+			}
+		},
 		unanswered: async (chats) => {
 			const saved = savedIn(file, isSaved)[library];
 			if (saved === undefined) {

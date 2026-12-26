@@ -140,6 +140,11 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 				reply({ kind: "questionProblem", action: "draft" });
 			});
 			return;
+		case "leftImport":
+			void tutor.leftImport().then((left) => {
+				reply({ kind: "leftImport", left });
+			});
+			return;
 		case "checkAnswer":
 			void orUnfinished(tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer)).then((view) => {
 				reply({ kind: "checked", className: request.className, conversation: request.conversation, reply: request.reply - 1, view });
@@ -179,6 +184,9 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			void orUnfinished(tutor.moreReview(request.className, request.scope ?? null)).then((view) => {
 				reply({ kind: "review", message: { kind: "more", ticket: request.ticket, view } });
 			});
+			return;
+		case "stopCheck":
+			void tutor.stopCheck(request.className);
 			return;
 		case "addReview":
 			void orUnfinished(tutor.addReview(request.className, request.passageId)).then((view) => {
