@@ -76,6 +76,10 @@
 	.working::before {
 		animation: none !important;
 	}
+	.sources-line .icon,
+	.partly-line .icon {
+		transition: none !important;
+	}
 }
 
 * {
@@ -2724,7 +2728,7 @@ kbd {
 }
 
 .file-card:hover .cover-page {
-	transform: translateY(-3px);
+	transform: translateY(var(--lift));
 }
 
 .cover-heading {

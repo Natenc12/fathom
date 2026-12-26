@@ -356,7 +356,8 @@ it needs and draws what comes back.
 - `desktop/renderer/prose.ts` splits answers into paragraphs, code and lists. It also divides
   plain page text into the numbered lines the file and source readers share, keeping citation marks.
 - `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
-- `desktop/renderer/suggest.ts`: suggested questions.
+- `desktop/renderer/suggest.ts`: suggested questions. A file name that only says what kind of file it is,
+  which copy or when gives none.
 - `desktop/renderer/palette.ts`: the command palette's search ranking, which orders its entries by
   how well they match what the person types.
 - `desktop/renderer/contract.ts`: the type of the bridge's object, written out for the window.
