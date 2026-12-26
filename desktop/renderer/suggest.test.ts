@@ -64,6 +64,28 @@ test("a name that says what the file is about keeps its question, also with a wo
 	}
 });
 
+test("a range of chapters stays whole in a suggested question, and the numbers of lectures, weeks and dates stay out of it", () => {
+	const subjects: Record<string, string | undefined> = {
+		"Biology textbook chapters 1-6.pdf": "Biology textbook chapters 1-6",
+		"biology_textbook-chapters-1-6.pdf": "biology textbook chapters 1-6",
+		"Biology textbook chapters 1 to 6.pdf": "Biology textbook chapters 1 to 6",
+		"Biology textbook chapter 6.pdf": "Biology textbook chapter 6",
+		"Chapters 5-6 Solutions.pdf": "Chapters 5-6 Solutions",
+		"Lectures 1-3 Osmosis.pptx": "Osmosis",
+		"Week 3-4 Osmosis.pptx": "Osmosis",
+		"Week 3-4 notes.pdf": undefined,
+		"2026-02-11.pdf": undefined,
+		"2026-02-11 Osmosis.pdf": "Osmosis",
+		"Osmosis 2026-02-11.pdf": "Osmosis",
+		"BIO201-07.pdf": undefined,
+		"BIO201-07 Osmosis.pdf": "BIO201-07 Osmosis",
+		"covid-19-notes.pdf": "covid 19 notes",
+	};
+	for (const [filename, subject] of Object.entries(subjects)) {
+		assert.deepEqual(suggestFromFiles([filename]), subject === undefined ? [] : [`What are the main ideas in ${subject}?`], filename);
+	}
+});
+
 test("a heading that only says what part of the file it stands over is no topic", () => {
 	assert.deepEqual(suggestFromSource({ file: "s.pdf", before: "Aquifers\n\nLecture notes\n", marked: "x", after: "\n\nSummary\n" }, []), ["What does the material say about aquifers?"]);
 	assert.deepEqual(suggestFromSource({ file: "s.pdf", before: "3.1 Solutions\n", marked: "x", after: "\n\nVolume\n\nThe Sun" }, []), [

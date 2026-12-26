@@ -113,6 +113,9 @@ it needs and draws what comes back.
   they stand in one row that scrolls sideways, so the answer keeps its lines. Where the box still has no room to grow downward,
   as when zoomed in, it grows upward over the class's name, so Send stays in the window or can be scrolled to.
   (`desktop/renderer/style.css`)
+- **An earlier Guide me step has its number, not a tick.** Under it stands what the student tried, or that a hint was
+  asked for. The window is not told whether a try was right: only the next step's hint says so, in words.
+  (`desktop/renderer/view.ts`)
 - **A Guide me step that cannot be checked does not end the guide.** The step is not shown. The card
   says so in one line, without the reasons, and stays on the step before it, where the student can
   try again, ask for a hint or, once they have tried, have it explained. A first step that cannot be
@@ -714,7 +717,7 @@ it needs and draws what comes back.
 - `desktop/renderer/words.ts`: names the box each typed answer belongs to.
 - `desktop/renderer/review.ts`: the state of a review, and how each message changes it.
 - `desktop/renderer/suggest.ts`: suggested questions. A file name that only says what kind of file it is,
-  which copy or when gives none.
+  which copy or when gives none. A range such as "chapters 1-6" stays whole.
 - `desktop/renderer/palette.ts`: the command palette's search ranking, which orders its entries by
   how well they match what the person types.
 - `desktop/renderer/contract.ts`: the type of the bridge's object, written out for the window.

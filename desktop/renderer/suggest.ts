@@ -23,7 +23,7 @@ function asTopic(text: string): string {
 function stem(filename: string): string {
 	const name = filename.split("/").pop() ?? filename;
 	const bare = name.replace(/\.[A-Za-z0-9]{1,5}$/, "");
-	return clean(bare.replace(/[-_]+/g, " "));
+	return clean(bare.replace(/(?<=\p{L}[-_ ]?)\d{1,3}-\d{1,3}(?![-\d])|[-_]+/gu, (found) => (/\d/.test(found) ? found : " ")));
 }
 
 const wordsForAnyFile = new Set(
@@ -42,7 +42,7 @@ const courseCode = /\b[A-Z]{2,5} ?\d{3,4}[A-Z]?\b/g;
 
 const shortSubjects = /(^|\s)(pH|H2O|C\+\+|C#|t[ -]tests?)(?=\s|$)/i;
 const subjectAlone = /^(the )?(volume|solutions?|current|sun)$/i;
-const chapterOrWeek = /^(chapter|chap|ch|week|wk)[\s.]*\d+(\.\d+)*[\s.,:\u2013\u2014]*/i;
+const chapterOrWeek = /^(chapters?|chap|ch|weeks?|wk)[\s.]*\d+(\.\d+)*(-\d+)?[\s.,:\u2013\u2014]*/i;
 
 function saysWhatItIsAbout(subject: string): boolean {
 	if (shortSubjects.test(subject)) {
@@ -53,8 +53,8 @@ function saysWhatItIsAbout(subject: string): boolean {
 }
 
 function subjectOf(filename: string): string | undefined {
-	const words = stem(filename).replace(/( \(\d+\))+$/, "").replace(/\b(week|lecture|lec|session|class|part)\s*\d+(\.\d+)*\b/gi, " ");
-	const subject = clean(words.replace(/^[\s.,:;\u2013\u2014]+|[\s.,:;\u2013\u2014]+$/g, "").replace(/^\d+[.:]?\s+/, "").replace(/\s+\d+$/, ""));
+	const words = stem(filename).replace(/( \(\d+\))+$/, "").replace(/\b(weeks?|lectures?|lec|sessions?|class(es)?|parts?)\s*\d+(\.\d+)*(-\d+)?\b/gi, " ");
+	const subject = clean(words.replace(/^[\s.,:;\u2013\u2014]+|[\s.,:;\u2013\u2014]+$/g, "").replace(/^(\d+[.:]?\s+)+/, "").replace(/(?<!\b(chapters?|units?|modules?|volumes?|to|and))(\s+\d+)+$/i, ""));
 	const numbered = chapterOrWeek.test(stem(filename)) && subjectAlone.test(stem(filename).replace(chapterOrWeek, ""));
 	return numbered || saysWhatItIsAbout(subject) ? subject : undefined;
 }
