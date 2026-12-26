@@ -2649,6 +2649,10 @@ kbd {
 	min-width: 0;
 }
 
+.files-head .quiet-button {
+	flex: none;
+}
+
 .files-title h2 {
 	outline: 0;
 }
@@ -4561,6 +4565,10 @@ button.page-tile:hover {
 	font-size: 12.5px;
 	font-weight: 500;
 	transition: filter var(--fast) ease;
+}
+
+.home .trouble + .primary-small {
+	margin: 12px 0;
 }
 
 .primary-small:hover:not(:disabled) {

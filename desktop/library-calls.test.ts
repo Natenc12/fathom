@@ -209,11 +209,16 @@ test("sign-in to Claude (issue #418's plan): a helper failure marked as Claude b
 	const helper = new Helper({ command: process.execPath, args: ["-e", standInProcess], cwd: import.meta.dirname, env: process.env }, () => undefined);
 	try {
 		const calls = new LibraryCalls(helper);
-		const signedOut = { shown: "problem", message: "Fathom couldn’t answer: Claude isn’t signed in on this Mac, or its sign-in has expired.", signedOut: true };
+		const why = "Claude isn’t signed in on this Mac, or its sign-in has expired.";
+		const signedOut = { shown: "problem", message: `Fathom couldn’t answer: ${why}`, signedOut: true };
+		const inReview = (what: string): unknown => ({ shown: "problem", message: `${what}: ${why} Sign in to Claude, then try again.`, signedOut: true });
 
 		assert.deepEqual(await calls.ask("Hydrology", "What is base flow?", null, () => undefined), signedOut);
-		assert.deepEqual(await calls.checkAnswer("Hydrology", 1, 0, "0.2 million"), signedOut);
-		assert.deepEqual(await calls.startReview("Hydrology", null), signedOut);
+		assert.deepEqual(await calls.checkAnswer("Hydrology", 1, 0, "0.2 million"), inReview("Your answer was not checked"));
+		assert.deepEqual(await calls.checkReview("Hydrology", 1, "groundwater"), inReview("Your answer was not checked"));
+		assert.deepEqual(await calls.startReview("Hydrology", null), inReview("Review did not start"));
+		assert.deepEqual(await calls.moreReview("Hydrology", null), inReview("No more questions were written"));
+		assert.deepEqual(await calls.addReview("Hydrology", "p-1"), inReview("Nothing was added to Review"));
 		assert.deepEqual(await calls.guide("Hydrology", "What is base flow?", "next", [], () => undefined), { shown: "problem", message: "Claude stopped before it finished." });
 	} finally {
 		await helper.stop();
@@ -235,7 +240,7 @@ test("a class the library refuses comes back with the helper's own words", async
 test("an import passes on each step the helper reports, refusals in the helper's own words, and only pages and slides as units", async () => {
 	const helper = new StandInHelper();
 	const steps: ImportStep[] = [];
-	const refusal = "notes.txt is not a PDF or PowerPoint (.pptx) file. Save or export it as a PDF, then import that.";
+	const refusal = "notes.txt is not a PDF or PowerPoint (.pptx) file. Save or export it as a PDF, then add that copy.";
 
 	const imported = new LibraryCalls(helper).importFiles("Hydrology", ["/a.pdf", "/notes.txt"], (step) => {
 		steps.push(step);

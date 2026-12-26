@@ -54,7 +54,14 @@ const stopImport = async (page: WindowPage): Promise<void> => {
 	await page.evaluate("__harness.stopRequested = true");
 	await page.wait(400);
 };
-const progressSent = (page: WindowPage): Promise<number> => page.evaluate<number>("__harness.progressSent");
+const pagesDrawnFrom = async (page: WindowPage): Promise<string> => {
+	const sent = await page.evaluate<number>(`(() => {
+		window.__redraws = 0;
+		new MutationObserver((seen) => { window.__redraws += seen.length; }).observe(${q(".app")}, { attributes: true, attributeFilter: ["data-slides"] });
+		return __harness.progressSent;
+	})()`);
+	return `__harness.progressSent - ${String(sent)} >= 4 && window.__redraws >= 2`;
+};
 
 test("scroll positions survive an unrelated update in the chat, Files, source page, class list and Map topic panel", { skip }, async (t: TestContext) => {
 	const areas: { name: string; selector: string; arrange: (page: WindowPage) => Promise<void> }[] = [
@@ -72,18 +79,18 @@ test("scroll positions survive an unrelated update in the chat, Files, source pa
 			await area.arrange(page);
 			const height = await page.evaluate<{ scrollHeight: number; clientHeight: number }>(`(() => { const s = ${q(area.selector)}; return { scrollHeight: s.scrollHeight, clientHeight: s.clientHeight }; })()`);
 			assert.ok(height.scrollHeight > height.clientHeight + 300, `${area.name} must be scrollable to test it (scrollHeight ${String(height.scrollHeight)}, clientHeight ${String(height.clientHeight)})`);
-			const stepsAtStart = await progressSent(page);
 			const previewsAtStart = await page.evaluate<number>("__harness.thumbnailReplies");
 			const set = await page.evaluate<number>(`(() => { const s = ${q(area.selector)}; s.scrollTop = 300; return s.scrollTop; })()`);
 			assert.equal(set, 300, `${area.name} took the scroll position it was set to`);
 			const afterTick = await page.evaluate<number>(`(() => { __harness.tick(); return ${q(area.selector)}.scrollTop; })()`);
 			if (afterTick !== 300) lost.push(`${area.name} lost its scroll on a minute tick (300 to ${String(afterTick)})`);
+			const pagesDrawn = await pagesDrawnFrom(page);
 			await page.evaluate("__harness.releaseThumbnails()");
 			const previewLanded = area.name === "Map topic panel" ? ` && __harness.thumbnailReplies > ${String(previewsAtStart)}` : "";
-			await page.waitUntil(`__harness.progressSent - ${String(stepsAtStart)} >= 2${previewLanded}`);
+			await page.waitUntil(`${pagesDrawn}${previewLanded}`);
 			const duringImport = await scrollOf(page, area.selector);
 			if (duringImport !== 300) lost.push(`${area.name} lost its scroll while import steps arrived (300 to ${String(duringImport)})`);
-			assert.ok((await progressSent(page)) - stepsAtStart >= 2, `${area.name}: import steps arrived after the position was set`);
+			assert.ok(await page.evaluate<boolean>(pagesDrawn), `${area.name}: import steps were drawn after the position was set`);
 			if (area.name === "Map topic panel") {
 				assert.ok((await page.evaluate<number>("__harness.thumbnailReplies")) > previewsAtStart, "a preview fetch landed after the position was set");
 			}
@@ -898,6 +905,8 @@ test("scrolling a chat while a side panel still slides is not undone", { skip },
 			const seen = await page.evaluate(`(async () => {
 				const frames = async () => { for (let frame = 0; frame < 3; frame++) await new Promise((done) => { requestAnimationFrame(done); }); };
 				${byText(".nav-row", "Home")}.click();
+				const slides = ${q(".app")}.getAnimations();
+				for (const slide of slides) slide.pause();
 				await frames();
 				${byText(".class-toggle", "Hydrology")}.click();
 				await frames();
@@ -905,7 +914,9 @@ test("scrolling a chat while a side panel still slides is not undone", { skip },
 				chat.dispatchEvent(${input});
 				chat.scrollTop = 900;
 				await frames();
-				return { sliding: ${q(".app")}.getAnimations().length > 0, at: chat.scrollTop };
+				const seen = { sliding: ${q(".app")}.getAnimations().length > 0, at: chat.scrollTop };
+				for (const slide of slides) slide.play();
+				return seen;
 			})()`);
 			assert.deepEqual(seen, { sliding: true, at: 900 }, input);
 			await page.waitFor(sidebarsRest);
@@ -919,12 +930,12 @@ test("selected text stays selected across an unrelated update", { skip }, (t: Te
 		await openChat(page, 6);
 		const expected = await page.evaluate<string>(`(() => { const p = document.querySelector('.replies > li .answer p.text'); const r = document.createRange(); r.selectNodeContents(p); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return s.toString(); })()`);
 		assert.ok(expected.length > 100, "the selected answer text is long enough to test");
-		const stepsAtStart = await progressSent(page);
 		await page.tick();
 		await page.wait(100);
 		assert.equal(await page.evaluate<string>("getSelection().toString()"), expected, "the minute tick kept the selection");
-		await page.waitUntil(`__harness.progressSent - ${String(stepsAtStart)} >= 2`);
-		assert.ok((await progressSent(page)) - stepsAtStart >= 2, "import steps arrived after the selection was made");
+		const pagesDrawn = await pagesDrawnFrom(page);
+		await page.waitUntil(pagesDrawn);
+		assert.ok(await page.evaluate<boolean>(pagesDrawn), "import steps were drawn after the selection was made");
 		assert.equal(await page.evaluate<string>("getSelection().toString()"), expected, "import steps kept the selection");
 		await stopImport(page);
 	}),
@@ -1057,10 +1068,10 @@ test("typed text, caret and focus stay in the question box while import steps ar
 		await page.click(q("textarea[name=question]"));
 		await page.type("What drives base flow in late summer");
 		await page.evaluate(`${q("textarea[name=question]")}.setSelectionRange(5, 11, "forward")`);
-		const before = await progressSent(page);
-		await page.waitUntil(`__harness.progressSent - ${String(before)} >= 2`);
-		const after = await page.evaluate<{ value: string; start: number | null; end: number | null; focused: boolean; steps: number }>(`(() => { const t = ${q("textarea[name=question]")}; return { value: t.value, start: t.selectionStart, end: t.selectionEnd, focused: document.activeElement === t, steps: __harness.progressSent }; })()`);
-		assert.ok(after.steps - before >= 2, "import steps arrived while the question box held the text");
+		const pagesDrawn = await pagesDrawnFrom(page);
+		await page.waitUntil(pagesDrawn);
+		const after = await page.evaluate<{ value: string; start: number | null; end: number | null; focused: boolean; drawn: boolean }>(`(() => { const t = ${q("textarea[name=question]")}; return { value: t.value, start: t.selectionStart, end: t.selectionEnd, focused: document.activeElement === t, drawn: ${pagesDrawn} }; })()`);
+		assert.ok(after.drawn, "import steps were drawn while the question box held the text");
 		assert.equal(after.value, "What drives base flow in late summer");
 		assert.equal(after.start, 5);
 		assert.equal(after.end, 11);
@@ -1471,6 +1482,196 @@ test("back in Review from the Map, another class or Home, what is typed goes on 
 		assert.equal(await page.evaluate(`${tryBox}.value`), "my try goes on", "a try in a Guide me step");
 	}),
 );
+
+test("coming back to a half-typed answer to a worked example (issue 872), or to a try in a Guide me step, the cursor is after its last word, unless the message box has words or the answer is out of sight", { skip }, async (t: TestContext) => {
+	const [tryBox, stopCheck] = [q(".tryi"), q(".try .stop-check")];
+	const tab = (page: WindowPage, name: string): Promise<void> => page.click(q(`[role=tab][aria-label^=${name}]`));
+	const openTry = async (page: WindowPage, chat?: string): Promise<void> => {
+		await page.evaluate(`(() => {
+			const ask = tutor.ask;
+			const part = (text) => ({ text, citations: [1] });
+			tutor.ask = async (...asked) => { const view = await ask(...asked); if (typeof asked[2] === "number") { view.conversation = asked[2]; } view.reply.example = { kind: "example", problem: part("What is Q?"), steps: [part("Multiply.")], answer: part("20") }; return view; };
+			tutor.checkAnswer = () => new Promise((done) => { window.__checked = done; });
+			tutor.stopCheckAnswer = () => { __checked({ shown: "cancelled" }); return Promise.resolve(); };
+		})()`);
+		await openHydrology(page);
+		if (chat !== undefined) {
+			await page.click(byText(".chat-row", chat));
+			await page.waitFor(q(".replies > li"));
+		}
+		await page.click(questionBox);
+		await page.type("What is lost?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(q(".work-out"));
+		await page.click(q(".work-out"));
+		await page.waitFor(cursorOn(tryBox));
+		await page.type("Q is");
+	};
+	const ways: [string, (page: WindowPage) => Promise<void>, (page: WindowPage) => Promise<void>][] = [
+		["another class", (page) => page.click(byText(".class-toggle", "Cell Biology")), (page) => page.click(byText(".class-toggle", "Hydrology"))],
+		["Home", (page) => page.click(byText(".nav-row", "Home")), (page) => page.click(byText(".class-toggle", "Hydrology"))],
+		["Map", (page) => tab(page, "Map"), (page) => tab(page, "Ask")],
+	];
+	await t.test("after another class, Home and Map, and after Check and Stop checking", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openTry(page);
+			let words = "Q is";
+			for (const [name, leave, back] of ways) {
+				await leave(page);
+				await page.waitFor(`${tryBox} === null`);
+				await back(page);
+				await page.waitFor(`${tryBox} !== null`);
+				assert.equal(await page.evaluate(cursorOn(tryBox)), true, name);
+				await page.type(` ${name}`);
+				words += ` ${name}`;
+				assert.equal(await page.evaluate(`${tryBox}.value`), words);
+			}
+			await page.click(questionBox);
+			await page.type("Why?");
+			await tab(page, "Map");
+			await tab(page, "Ask");
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "a half-typed question keeps the cursor");
+			await page.click(q(".check-button"));
+			await page.waitFor(stopCheck);
+			await page.click(stopCheck);
+			await page.waitFor(`${stopCheck} === null`);
+			await page.type(" 2 x 10");
+			assert.equal(await page.evaluate(`${tryBox}.value`), `${words} 2 x 10`, "after Stop checking");
+		}),
+	);
+	await t.test("a checked answer and one out of sight leave the cursor in the message box", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openTry(page);
+			await page.click(q(".check-button"));
+			await page.waitFor(stopCheck);
+			await page.evaluate("__checked({ shown: 'checked', verdict: 'not yet', feedback: '' })");
+			await page.waitFor(q(".try-result"));
+			await tab(page, "Map");
+			await tab(page, "Ask");
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "checked");
+			await page.click(tryBox);
+			await page.type(" 20");
+			await tab(page, "Map");
+			await tab(page, "Ask");
+			assert.equal(await page.evaluate(cursorOn(tryBox)), true, "changed since");
+			await page.send("Emulation.setDeviceMetricsOverride", { width: 760, height: 420, deviceScaleFactor: 1, mobile: false });
+			await page.wait(200);
+			await page.evaluate(`${q(".chat > .scroll")}.scrollTop = 0`);
+			await page.wait(100);
+			await tab(page, "Map");
+			await tab(page, "Ask");
+			assert.equal(await page.evaluate<boolean>(`${tryBox}.getBoundingClientRect().bottom > ${q(".composer")}.getBoundingClientRect().top`), true);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "out of sight");
+		}),
+	);
+	await t.test("a class rename that ends late leaves the cursor in the empty message box", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openTry(page);
+			await page.evaluate(`(() => {
+				tutor.renameClass = (from, to) => new Promise((done) => { window.__renamed = () => {
+					const list = tutor.listClasses;
+					tutor.listClasses = async () => { const view = await list(); return { ...view, classes: view.classes.map((each) => (each.name === from ? { ...each, name: to } : each)) }; };
+					done({ shown: "renamed", name: to });
+				}; });
+			})()`);
+			await chooseByKey(page, q("[aria-label='More for Hydrology']"), "Rename");
+			await page.waitFor(cursorOn(q("input[name=rename]")));
+			await page.type("Rivers");
+			await enter(page);
+			await page.waitFor("window.__renamed !== undefined");
+			await page.click(questionBox);
+			await page.evaluate("__renamed()");
+			await page.waitFor(byText(".class-toggle", "Rivers"));
+			await page.wait(200);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+		}),
+	);
+	await t.test("a chat move that ends late leaves the cursor in the empty message box", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await page.evaluate(`(() => {
+				const { moveConversation: move, showConversation } = tutor;
+				const asked = tutor.ask;
+				tutor.ask = async (...of) => { const view = await asked(...of); window.__asked = view.reply; return view; };
+				tutor.showConversation = async (...of) => { const view = await showConversation(...of); return of[0] === "Cell Biology" ? { ...view, replies: [...view.replies, __asked] } : view; };
+				tutor.moveConversation = (...asked) => new Promise((done) => { window.__moved = () => done(move(...asked)); });
+			})()`);
+			await openTry(page, "What is base flow (Hydrology 1)?");
+			await chooseByKey(page, `[...document.querySelectorAll(".chat-item")].find((each) => each.querySelector(".chat-row[aria-current]")).querySelector(".more")`, "Move to another class");
+			await page.waitFor(cursorOn(byText(".popup .menu-item", "Cell Biology")));
+			await enter(page);
+			await page.waitFor("window.__moved !== undefined");
+			await page.click(questionBox);
+			await page.evaluate("__moved()");
+			await page.waitFor(`${q(".class[data-chosen]")}?.textContent.startsWith("Cell Biology")`);
+			await page.waitFor(`${tryBox} !== null`);
+			await page.wait(200);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+		}),
+	);
+	await t.test("\u2318L from the Map goes to the message box", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openTry(page);
+			await tab(page, "Map");
+			await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('focus-question'); })");
+			await page.waitFor(`${tryBox} !== null`);
+			await page.wait(100);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+		}),
+	);
+	await t.test("of two half-typed answers, the one the cursor was in last, and the message box once the cursor was there", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await page.send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 1500, deviceScaleFactor: 1, mobile: false });
+			await openTry(page);
+			await page.click(questionBox);
+			await page.type("What else?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".work-out"));
+			await page.click(q(".work-out"));
+			const [upper, lower] = ["[...document.querySelectorAll('.tryi')][0]", "[...document.querySelectorAll('.tryi')][1]"];
+			await page.waitFor(cursorOn(lower));
+			await page.type("R is");
+			for (const last of [upper, lower]) {
+				await page.click(last);
+				for (const [name, leave, back] of ways) {
+					await leave(page);
+					await page.waitFor(`${tryBox} === null`);
+					await back(page);
+					await page.waitFor(`${lower} !== undefined`);
+					assert.equal(await page.evaluate(cursorOn(last)), true, name);
+				}
+			}
+			await page.click(questionBox);
+			await tab(page, "Map");
+			await tab(page, "Ask");
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "left from the empty message box");
+		}),
+	);
+	await t.test("a try in a Guide me step", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openHydrology(page);
+			await page.evaluate("tutor.guide = (className) => Promise.resolve({ shown: 'hint', className, notice: null, hint: 'Reread the page.', citations: [], question: 'What feeds it?', choices: ['Groundwater', 'Rain'] })");
+			await page.click(q(".mode-button"));
+			await page.click(byText(".mode-menu .menu-item", "Guide me"));
+			await page.click(questionBox);
+			await page.type("What is base flow?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".choice"));
+			await page.click(q("[aria-label='Free response']"));
+			const field = q(".guide-free textarea[name=answer]");
+			await page.waitFor(cursorOn(field));
+			await page.type("my try");
+			for (const [name, leave, back] of ways) {
+				await leave(page);
+				await page.waitFor(`${field} === null`);
+				await back(page);
+				await page.waitFor(`${field} !== null`);
+				assert.equal(await page.evaluate(cursorOn(field)), true, name);
+			}
+			await page.type(" goes on");
+			assert.equal(await page.evaluate(`${field}.value`), "my try goes on");
+		}),
+	);
+});
 
 test("Stop checking puts the cursor back in the answer with its words", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
@@ -3561,9 +3762,15 @@ test("page keys and scrolling work together in the file and source readers: afte
 		const next = q(".source-panel [aria-label='Next page']");
 		const shows = (number: number): string => `${box}.value === ${JSON.stringify(String(number))}`;
 		const scrolls = async (key: string, code: number, text?: string): Promise<void> => {
-			await page.evaluate(`${area}.scrollTo(0, 0)`);
+			await page.evaluate(`(async () => {
+				const area = ${area};
+				area.scrollTo(0, 0);
+				for (let frame = 0; frame < 2; frame++) await new Promise((done) => { requestAnimationFrame(done); });
+				window.__rested = false;
+				area.addEventListener("scrollend", () => { window.__rested = true; }, { once: true });
+			})()`);
 			await (text === undefined ? page.key(key, key, code) : press(page, text, key, text));
-			await page.waitFor(`${area}.scrollTop > 0`);
+			await page.waitFor(`window.__rested && ${area}.scrollTop > 0`);
 		};
 		const readers: [string, () => Promise<void>, string][] = [
 			["file", async () => { await openFiles(page); await page.click(q(".file-card")); await page.waitFor(`${q(".source-body .row")} !== null`); }, ".source-body .row .t"],

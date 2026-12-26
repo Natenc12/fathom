@@ -87,6 +87,9 @@ it needs and draws what comes back.
   Previous and Next are off only at the ends of the file, not while a page loads. A click on the
   page puts the cursor there, and so does a page arrow that goes off under it, not on the other
   arrow, where one more Return would turn back. From there the page keys turn pages and Down and Space scroll.
+  A turned page starts at its top in both readers. In the source reader a page whose top is already
+  in view does not move, so the page arrow stays under the pointer. Pressing a source's number
+  again, or Show the page in Review, goes back to the cited words.
   A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
   the picture above the text. The helper sends the picture along only when it is already drawn, so
   the text never waits for a drawing. A page opened before that shows its text alone, and its picture
@@ -121,10 +124,12 @@ it needs and draws what comes back.
   until Stop guiding or Explain it to me, or until Fathom is quit. Another chat, a new chat, another
   class or Home puts it aside, also while its next step is being written. That step goes to its own
   guide with anything said about it, and one that fails or cannot be checked is told in the usual
-  notice. A guide that comes back on screen shows its last step. The chat's row in the class list then says
-  "Guide me", and a guide started in a new chat has a row with its question above the saved chats.
+  notice. A guide that comes back on screen shows its last step. While the guide is under way, the chat's
+  row in the class list then says "Guide me", and a guide started in a new chat has a row with its question above the saved chats.
   Search lists every guide put aside, so the way back is there with the sidebar hidden too. A guide
-  that ended because the files do not cover it goes when its chat is left. Each chat has at most one
+  that ended because the files do not cover it has no "Guide me" on its row and is not in Search. Its
+  card, with its ways on, is still there after a look at another class or Home, and goes when another
+  chat or a new chat is opened in its class. Each chat has at most one
   guide. While it is under way, Ask again, Answer now under a refusal and Guide me through this
   in that chat only say to stop it first. In that chat the mode in the message box shows Guide me and is locked, because what is typed
   is a try at the step. Its menu says so and has Stop guiding. After the guide the mode is the one
@@ -370,6 +375,15 @@ it needs and draws what comes back.
   back, they stay there, a notice names the question's class, and the question is on such a card. (A
   practice problem then waits for the next start.) A
   class that is deleted takes its question along, also when Fathom is quit before Undo runs out.
+- **A refused file is not passed over.** If an import ends while its list of files is not on screen,
+  a notice names what was not added and to which class. A screen reader hears it with
+  how many were added, once the class lists them. Cancelling the file picker keeps the list of
+  the last import. (`desktop/renderer/workspace.ts`)
+- **A library that is busy at the start can be tried again.** Home says why it could not be opened and
+  offers Try again, and coming back to the window tries again too. So does New class, which
+  still opens, because it is how a library that is not there yet is started. What Fathom kept from
+  last time is asked for once, when the classes are first shown, and a class just made does not keep
+  it away. (`desktop/renderer/workspace.ts`)
 - **A practice reminder stays with its chat.** A practice problem has no words to put in the
   box. The reminder says which button to press. If the chat fails to open at startup, Fathom
   checks the list of chats and retries once if it finds the chat there. A temporary read failure
@@ -438,7 +452,7 @@ it needs and draws what comes back.
   is ready. The banner's buttons go under its words when the chat is too narrow for both, and an email
   too long for the list ends in "…" and shows whole on hover.
   Review does the same when questions could not be made or an answer could not be checked for that
-  reason, and offers Try again. When the cursor was on a sign-in button it goes to Open the page again
+  reason, says which of the two it was, and offers Try again. When the cursor was on a sign-in button it goes to Open the page again
   while the sign-in runs, and then to Ask again, Try again or the message box, unless the student has
   gone elsewhere meanwhile.
   The window checks again when it regains focus, and after a sign-in ends well. It shows
@@ -464,7 +478,10 @@ it needs and draws what comes back.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A typed answer is not lost on the way.** What is typed under a worked example or practice problem
   stays with it, and each class keeps its own review with the answer being typed, until Fathom is quit.
-  Coming back to a half-typed answer, the cursor is at its end, as in the message box.
+  Coming back to a half-typed answer in Review, the cursor is in it, after its last word. The same goes
+  for one under an example, or a try in a guide's card, when the cursor was last in it before the chat
+  was left, it is in sight and the message box is empty. Otherwise, and always with ⌘L, the cursor is
+  in the message box. A rename or a move that ends does not move it.
   A second quiz in the same class puts a review with a half-typed answer aside until that quiz ends. What the quiz asked, the review leaves out.
   With an answer typed but not checked, Esc takes the cursor out of its box and ends nothing; otherwise
   it ends the review. While an answer is being checked, typed or not, Esc ends nothing, and Stop
@@ -525,7 +542,7 @@ it needs and draws what comes back.
   The list also comes back while a new class is named or a class or chat is renamed,
   because the name field is in it, and the right sidebar steps aside until the field closes or the
   class list is hidden. Opening a source, a file or a topic closes the field, and another tab closes
-  that of a new class. A name refused after that shows in a passing notice instead of beside the field.
+  that of a new class. Return on a blank name says that a name is needed. A name refused after that shows in a passing notice instead of beside the field.
   A topic's row in a narrow Map drops its progress bar, then its pages, so its name can be read.
   (`desktop/renderer/style.css`, `desktop/renderer/view.ts`, `desktop/renderer/workspace.ts`)
 - **One hidden line tells a screen reader how things ended.** A line that arrives with its words
@@ -544,6 +561,8 @@ it needs and draws what comes back.
   said too, because ⌘Z leaves the cursor where it was. The line has no marks around a name. A copied
   quote is said there too. Search has a hidden line of its own, which says once that it is
   looking through the questions, and once that nothing matches.
+  The same goes for the words that a chat or a new chat waits for the answer, once it is in, and that a
+  new class waits, once it is made or refused.
   When a guide starts over unsent words, the line says that they are kept.
   How many files were added is said only once the class lists them, when the cursor goes to the message box, because moving it cuts speech off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
