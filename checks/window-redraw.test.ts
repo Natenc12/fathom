@@ -140,7 +140,7 @@ test("a reply that arrives for another class leaves the chat being read where it
 
 test("Guide me kept: a step that arrives after New chat and another chat of the class leaves the chat being read where it is, and Enter on the guide's row shows its last step, with the cursor in the message box", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=12", async (page) => {
-		const row = `[...document.querySelectorAll('.draft-row')].find((e) => e.getAttribute('aria-label').endsWith(', Guide me, not finished'))`;
+		const row = `[...document.querySelectorAll('.draft-row')].find((e) => e.getAttribute('aria-label').includes(', Guide me, not finished'))`;
 		await page.evaluate(guideReplies(hintStep));
 		await openHydrology(page);
 		await page.click(newChat);
@@ -842,7 +842,7 @@ test("a chat moved to another class opens there at the place it was left, or at 
 		await scrollChatTo(page, 300);
 		await goTab(page, "Files");
 		await releaseReply(page);
-		await page.waitFor(`!${q(".class[data-chosen] .chat-row")}.disabled`);
+		await page.waitFor(`${q(".toast-open")} !== null`);
 		await page.evaluate("tutor.showConversation = window.__show");
 		await moveTo("Cell Biology");
 		assert.equal(await page.evaluate<boolean>(newestAnswerStartsInSight), true, "the answer not yet seen");

@@ -924,7 +924,7 @@ test("a question in a chat far down the class list puts the chat first and shows
 		const whileAsking = await page.evaluate<unknown[]>(rows);
 
 		await releaseReply(page);
-		await page.waitFor(`document.querySelectorAll(".replies > li").length === 2 && !${chat}.disabled`);
+		await page.waitFor(`document.querySelectorAll(".replies > li").length === 2 && ${q(".reply.pending")} === null`);
 		await page.wait(100);
 		assert.deepEqual(await page.evaluate<unknown[]>(rows), whileAsking);
 
@@ -932,7 +932,7 @@ test("a question in a chat far down the class list puts the chat first and shows
 		await page.click(q("textarea[name=question]"));
 		await page.type("And in winter?");
 		await page.key("Enter", "Enter", 13);
-		await page.waitFor(`${chat}.disabled && ${listRests}`);
+		await page.waitFor(`${q(".reply.pending")} !== null && ${listRests}`);
 		await page.wait(100);
 		assert.equal(await scrollOf(page, ".tree"), 600, "the next question in the chat that is first already moves no row, so the list stays where it is");
 	}),
