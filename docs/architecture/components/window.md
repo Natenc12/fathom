@@ -128,8 +128,27 @@ it needs and draws what comes back.
   unkeyed elements by tag and position. An element that appears beside a same-tag sibling, or a
   list whose items move, needs a key in `view.ts`, or it takes over the sibling's element and
   its scroll position. (`desktop/renderer/mount.ts`)
+- **Coming back shows the place you left.** A chat, Files, the Map and Review each open where they were
+  last scrolled to. For a chat that is a message and how far into it, so it holds when the page is
+  wider than before. If an answer came in meanwhile, the chat opens on that answer, once. Where this
+  sits still opens the Map on its topic, and adding files opens Files at its top. A place follows its
+  class through a rename and its chat to another class, and goes when either is deleted. Scrolling
+  while a side panel still slides wins over the place left. Places are kept in memory only: a chat opened for the first time since Fathom started shows its last message.
+  (`desktop/renderer/mount.ts`)
 - **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
-  asked to delete it seven seconds later. Adding files to a class first sends a file delete waiting
+  asked to delete it seven seconds later. The notice stays while the cursor or the pointer is on it, and
+  for seven seconds after both have left. Every delete and chat move has a notice of its own, with its
+  own time. They stand one above the other, the newest lowest, and the cursor or the pointer on one
+  holds them all. Three show in full where there is room, and the rest are scrolled to. A notice without
+  a button is said beside the newest Undo on offer, not in its place. Whenever an Undo goes unpressed, its delete
+  is sent then, also when the window closes. A class's delete is sent after those waiting inside it.
+  Undo of a chat in a class deleted since brings it back with the class. Undo of a move is not offered
+  while the chat was moved on or deleted, or the class it came from was deleted; it comes back, with its
+  full time, if that is undone. The library gives chat numbers out again, so a notice points to the
+  notice of its chat's next move and never looks a chat up by its number. A class's delete waits until
+  a chat that Undo moves out of it is out; if the move is refused, the class's Undo has its full time
+  again, and if the window closes first, the class is kept. A delete waits while its class is being renamed and is sent under the new
+  name. If the rename itself has to wait for other work, the delete is sent first. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
   renaming a file that of a file with the new name in the same class, whatever the capitals,
   because the library refuses names that differ only in capitals. Anything that has Claude write
@@ -166,6 +185,21 @@ it needs and draws what comes back.
   chat that is opening or could not be opened, a first question that failed, Guide me, and a
   question that came back after Fathom was closed all have the box at the bottom.
   (`desktop/renderer/view.ts`, `desktop/renderer/mount.ts`, `desktop/renderer/style.css`)
+- **A question that failed stays until it is asked again or removed.** Its card keeps its place in
+  its chat, with the reason, Ask again and Remove. Ask again sends the same words and mode in the
+  same chat, limited to the picked files the class still has. Once it has none of them, the card
+  says that Ask again searches all its files. If Claude is signed out it offers the sign-in first.
+  Remove takes the question away for good, also from the next start, and empties the message box if
+  that still holds just its words. The words also go back in the message box when that class is open
+  and the box is empty. Sending them from the box in the same chat takes the card away, so one press
+  never sends them twice. The failure is still there after another chat or class was opened. A new
+  chat whose first question failed has no saved chat to come back to, so it keeps a row above the
+  class's saved chats until it is answered or removed. A failure that arrives while another class,
+  Home or another tab is open is told in a notice that names the class. Failed questions follow a
+  moved chat and a renamed class, go with a deleted one, and are not kept after Fathom is quit,
+  apart from the one described next. A later Guide me step that failed is not such a question: its
+  try stays in the guide, ready to send.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and says none waits once
   the answer, a refusal or an error the person has seen is in. At the next start a question still
@@ -260,7 +294,10 @@ it needs and draws what comes back.
   chooses.
   (`desktop/renderer/mount.ts`)
 - **The cursor stays near what was just done.** When the control under it goes, it moves to the renamed
-  row, the neighbour of a deleted one, what Undo brought back, the answer shown or the topic. A row or a heading takes it, not the button inside, so a second Return does nothing there.
+  row, the neighbour of a deleted one, what Undo brought back, the other page arrow, the answer shown or
+  the topic, or the picked file beside one taken off the question. If that is out of sight, or a notice
+  goes from under it, it moves to the message box, or to the page's heading where there is none. A row or
+  a heading takes it, not the button inside, so a second Return does nothing there.
   It moves only when it would be lost, and no outline shows after a click.
   (`desktop/renderer/mount.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
@@ -315,6 +352,16 @@ it needs and draws what comes back.
   two buttons both count. A press more than two seconds after the last one the page saw always counts
   as a first one, because a click that only brings the window to the front does not reach the page.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
+- **Search finds names by their words, in any order.** Cmd-K lists classes, chats, actions and the
+  files of every class, each file with its class beside it; the class's name also narrows files. A
+  word matches at the start of a word or inside one, and letters scattered through a name do not
+  count: only the first letters of its words do, last of all. Typed words that end in "?" are a
+  question, so asking them is the row Enter takes. The one row above it is a chat of the open class
+  (of any class, from Home) that has that very question. While they cannot be asked, no other row is
+  selected, so Enter opens nothing until an arrow key picks a row, and a line above the rows says why.
+  Search stays open with the typed words. Among equal matches the open
+  class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
+  `desktop/renderer/workspace.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,
   the name field, and a class that its new name has moved. A hidden list that comes back shows the
@@ -353,14 +400,17 @@ it needs and draws what comes back.
   `desktop/renderer/suggest.test.ts`, `desktop/renderer/workspace.test.ts`.
 - `checks/window-redraw.test.ts` checks interactions and updates. `checks/window-layout.test.ts`
   checks layout and appearance. Node can run the two files in parallel. Both use the actions
-  and stand-in bridge in `checks/window-browser/`. Each window starts a separate hidden Chrome
-  with its own temporary profile. Each Chrome is tied to the test process that
-  started it and quits when that process ends, even when it is killed. A small helper started
-  beside each window (`checks/window-browser/profile-remover.ts`) removes that Chrome's profile
-  folder from the temp folder once the test process is gone and Chrome has quit, so a run killed
-  partway leaves no profile behind; it never stops Chrome's main process itself.
+  and stand-in bridge in `checks/window-browser/`. The windows of one file share one hidden Chrome
+  with a temporary profile, and each window has a browser context of its own, so nothing one check
+  leaves behind reaches the next. After a failed check that Chrome is stopped, and the next check
+  starts another. Each Chrome is tied to the test process that started it and quits when that
+  process ends, even when it is killed. A small helper started beside each Chrome
+  (`checks/window-browser/profile-remover.ts`) removes that Chrome's profile folder from the temp
+  folder once the test process is gone and Chrome has quit, so a run killed partway leaves no
+  profile behind; it never stops Chrome's main process itself.
   `checks/window-browser.test.ts` checks both. Chrome starts with
   `--disable-backgrounding-occluded-windows`, so its page stays visible, and keeps answering, when
-  the Mac's display turns off mid-run. A check can start its Chrome with scroll bars always shown or
+  the Mac's display turns off mid-run. A check can ask for scroll bars always shown or
   shown only while scrolling, as on a Mac with or without a mouse, whatever the Mac running it is
-  set to. The browser checks skip without Chrome; CI fails instead.
+  set to; those windows share a Chrome started that way. The browser checks skip without Chrome; CI
+  fails instead.

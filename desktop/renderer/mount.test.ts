@@ -172,6 +172,20 @@ function focused(root: FakeElement): FakeElement | null {
 	return root.ownerDocument.activeElement;
 }
 
+test("search: choosing a file puts the cursor on the opened file's Close button, as opening it from its card does", () => {
+	const { dispatch, root } = started();
+	dispatch({ kind: "search", open: true });
+	dispatch({ kind: "typed", query: "watershed notes" });
+	dispatch({ kind: "choose" });
+	const close = root.querySelector(".back");
+	assert.ok(close);
+	assert.equal(focused(root), close);
+
+	root.ownerDocument.activeElement = null;
+	dispatch({ kind: "close-file" });
+	assert.equal(focused(root)?.getAttribute("aria-label"), "Open watershed-notes.pdf", "closing it leaves the cursor on its card");
+});
+
 test("menu commands (review): Search puts the cursor in the search field, not the question box behind it, so typing searches instead of asking", () => {
 	const { dispatch, root } = started();
 	assert.equal(focused(root)?.getAttribute("name"), "question");
@@ -1320,6 +1334,19 @@ function pressAskAgain(root: FakeElement): void {
 	assert.ok(button, "no Ask again button is drawn");
 	button.fire("click");
 }
+
+test("failed ask: Ask again and Remove leave the cursor in the message box, not nowhere", () => {
+	for (const words of ["Ask again", "Remove"]) {
+		const open = started();
+		typeQuestion(open.root, "What is base flow?").fire("keydown", { key: "Enter" });
+		open.dispatch({ kind: "asked", view: given.askProblem });
+		const pressed = open.root.querySelectorAll("button").find((each) => each.textContent === words);
+		assert.ok(pressed, words);
+		pressed.focus();
+		pressed.fire("click");
+		assert.equal(focused(open.root), questionField(open.root), words);
+	}
+});
 
 test("question box (review): Ask again, after signing in, takes the failed question out of the box, also with the microphone on, and keeps words spoken or typed there", () => {
 	const askedAgain = (typed: string, meanwhile: Message[] = []): Opened => {
