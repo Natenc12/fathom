@@ -5,6 +5,7 @@ import base64
 import functools
 import io
 import json
+import queue
 import re
 import shutil
 import subprocess
@@ -54,6 +55,7 @@ from gct.providers.claude import (
     ClaudeNotSignedInError,
     SignInState,
     claude_program,
+    sdk_installed,
     signed_in_state,
 )
 from gct.review import session
@@ -63,6 +65,7 @@ from gct.search import meaning, model
 
 Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
+QUIET_SECONDS = 3.0
 UNFINISHED = (
     "Something went wrong in the tutor and this request was not finished. "
     "Try again, and if it keeps happening, quit and open the app again."
@@ -229,6 +232,12 @@ class _Request:
             raise _BadRequest(f"This request needs {name!r} as a whole number from 1 up.")
         return value
 
+    def classes_named(self) -> set[str]:
+        given = [self.fields.get("class"), self.fields.get("to")]
+        if self.fields.get("op") in ("add-class", "rename-class"):
+            given.append(self.fields.get("name"))
+        return {name.strip().casefold() for name in given if isinstance(name, str)}
+
 
 def _next_label(day: date, today: date) -> str:
     ahead = (day - today).days
@@ -241,13 +250,20 @@ def _next_label(day: date, today: date) -> str:
     return f"in {ahead} days"
 
 
-def checked_claude_state() -> SignInState | None:
+def _claude_answers() -> bool:
     try:
-        if cli.provider() != CLAUDE:
-            return None
+        return cli.provider() == CLAUDE
     except cli._Stop:
-        return None
-    return signed_in_state(claude_program())
+        return False
+
+
+def checked_claude_state() -> SignInState | None:
+    return signed_in_state(claude_program()) if _claude_answers() else None
+
+
+def _load_claude() -> None:
+    if _claude_answers():
+        sdk_installed()
 
 
 def _failed_answer(model: cli._Watched, error: str) -> _Reply:
@@ -300,9 +316,14 @@ class Helper:
             ThreadPoolExecutor(max_workers=1) as checker,
             ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as reader,
         ):
+            asked: queue.SimpleQueue[bool] = queue.SimpleQueue()
+            threading.Thread(
+                target=self._load_claude_when_quiet, args=(asked,), daemon=True
+            ).start()
             reads_wait_for: Future[None] | None = None
             changes: list[tuple[Future[None], bytes]] = []
             for line in lines:
+                asked.put(True)
                 if not line.strip():
                     continue
                 try:
@@ -339,8 +360,20 @@ class Helper:
                     worker.submit(self._clean_up, worker)
                 if op not in READS + READS_GO_AHEAD_OF or reads_wait_for is None:
                     reads_wait_for = sent
+            asked.put(False)
             with self._stopping:
                 self._ending = True
+
+    def _load_claude_when_quiet(self, asked: queue.SimpleQueue[bool]) -> None:
+        quiet = False
+        while not quiet or self._someone_waits():
+            try:
+                quiet = False
+                if not asked.get(timeout=QUIET_SECONDS):
+                    return
+            except queue.Empty:
+                quiet = True
+        _load_claude()
 
     def _stop_import(self, request: _Request) -> None:
         reply = _Reply()
@@ -383,10 +416,26 @@ class Helper:
         sys.setswitchinterval(THREAD_SWITCH_SECONDS_AT_QUIT)
         worker.shutdown(wait=False, cancel_futures=True)
         waiting = [line for sent, line in changes if sent.cancelled()]
-        tried = [(reader.submit(self._read, _parsed(line)), line) for line in waiting]
+        held: list[bytes] = []
+        held_classes: set[str] = set()
+        for sent, line in changes:
+            if not sent.done():
+                held_classes |= _parsed(line).classes_named()
+        for line in waiting:
+            reader.submit(self._save_or_hold, line, held, held_classes)
         reader.submit(worker.shutdown)
-        for saved, line in tried:
-            reader.submit(self._finish_read, saved, line)
+        reader.submit(self._save_held, held)
+
+    def _save_or_hold(self, line: bytes, held: list[bytes], held_classes: set[str]) -> None:
+        request = _parsed(line)
+        classes = request.classes_named()
+        if classes & held_classes or not self._read(request):
+            held.append(line)
+            held_classes |= classes
+
+    def _save_held(self, held: Sequence[bytes]) -> None:
+        for line in held:
+            self.handle(line)
 
     def _read(self, request: _Request) -> bool:
         notices = io.StringIO()
