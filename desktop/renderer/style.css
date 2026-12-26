@@ -5302,6 +5302,10 @@ button.page-tile:hover {
 	border-bottom: 0;
 }
 
+.reader .source-name:has(.page-box) {
+	flex-basis: 128px;
+}
+
 .reader .source-scroll {
 	padding: 0 24px 24px;
 }

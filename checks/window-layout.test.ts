@@ -1463,6 +1463,7 @@ test("source reader: in a low, a narrow and a zoomed window with a long or a Heb
 				await page.wait(400);
 				const still = await page.evaluate<number[][]>(boxes);
 				assert.equal(await page.evaluate(whole), true, `${where}: an arrow or Close is cut`);
+				assert.equal(new Set(still.map(([, top]) => top)).size, 1, `${where}: the arrows and Close are not in one row`);
 				assert.ok(await page.evaluate<boolean>(`(() => { const e = ${q(".source-title")}; return e.offsetHeight === 24 && e.scrollWidth > e.clientWidth && e.clientWidth > 60; })()`), `${where}: the name is not cut on one line`);
 				for (const turn of ["Next page", "Next page", "Previous page"]) {
 					const arrow = q(`.source-head [aria-label='${turn}']`);
