@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { type TestContext } from "node:test";
 import { smallest } from "../desktop/window-state.ts";
-import { hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved, withWindow, type WindowPage } from "./window-browser/browser.ts";
+import { hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved, type WindowPage } from "./window-browser/browser.ts";
+import { withWindow } from "./window-browser/one-chrome.ts";
 import {
 	byText,
 	classListShows,
@@ -31,6 +32,7 @@ import {
 	skip,
 	type Box,
 } from "./window-browser/actions.ts";
+import { test } from "./window-browser/share.ts";
 
 const onlyWeekOneAskedAndHalfwayDownTheMap = `void (tutor.courseMap = ((drawn) => async (className) => {
 	const map = await drawn(className);
@@ -531,14 +533,14 @@ test("the keyboard focus ring stands out at least 3 to 1 from what is behind it,
 			await openHydrology(page);
 			await page.waitFor(q(".chat-item .more"));
 			await page.evaluate(`${q("[role=tab][aria-label=Ask]")}.focus()`);
-			await page.key("Tab", "Tab", 9);
+			await page.key("ArrowRight", "ArrowRight", 39);
 			await ringStandsOut("a tab", q("[role=tab][aria-label=Review]"));
 
 			await page.click(q(".chat-item .more"));
 			await page.waitFor(`document.activeElement === ${byText(".popup .menu-item", "Rename")}`);
 			assert.equal(await page.evaluate<number>(ringContrast), 0, "a menu opened with the mouse shows no ring");
-			await page.key("Tab", "Tab", 9);
-			await page.key("Tab", "Tab", 9);
+			await page.key("ArrowDown", "ArrowDown", 40);
+			await page.key("ArrowDown", "ArrowDown", 40);
 			await ringStandsOut("Delete in a menu", byText(".popup .menu-item", "Delete"));
 
 			await page.click(byText(".popup .menu-item", "Delete"));
