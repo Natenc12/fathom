@@ -34,9 +34,9 @@ follow the same rule of saying what is invented and what is from the files.
 - **A file's text is kept apart from the source labels.** When a passage holds text shaped like a
   label or a heading of the message itself, each of its lines is sent with `> ` in front, and what
   could be read as a label is sent in round brackets. A file name is kept on one line the same way.
-  Square brackets in code or a formula stay inside a line, but not at its start, where a label
-  stands: a line that begins with the sulfide concentration `[S²⁻]` is sent as `(S²⁻)`. That is on
-  purpose, because `[S2-]` there could pass for a label.
+  Brackets that only resemble a label, such as the sulfide concentration `[S²⁻]`, are kept inside a
+  line but sent as `(S²⁻)` before its first word, where a label stands. That is on purpose. An exact
+  `[S2]` is always changed.
   Everything else is sent unchanged, and the student always sees the page's own text. This lowers the
   risk; a model can still misread. (`src/gct/grounder/quoting.py`)
 - **Nothing is filtered by score before the model runs.** No second model call judges relevance first.
