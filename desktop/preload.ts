@@ -17,6 +17,7 @@ import type {
 	ImportProgress,
 	ImportView,
 	KeptQuestion,
+	LeftImport,
 	LookChoice,
 	LookView,
 	MapView,
@@ -48,6 +49,7 @@ const listClasses: Channels["listClasses"] = "tutor:list-classes";
 const addClass: Channels["addClass"] = "tutor:add-class";
 const chooseFiles: Channels["chooseFiles"] = "tutor:choose-files";
 const importFiles: Channels["importFiles"] = "tutor:import-files";
+const leftImport: Channels["leftImport"] = "tutor:left-import";
 const importProgress: Channels["importProgress"] = "tutor:import-progress";
 const askStage: Channels["askStage"] = "tutor:ask-stage";
 const stopImport: Channels["stopImport"] = "tutor:stop-import";
@@ -148,6 +150,7 @@ const bridge: TutorBridge = {
 		ipcRenderer.invoke(ask, className, question, conversation, ...(files === undefined ? (mode === undefined ? [] : [mode]) : [mode ?? null, files])) as Promise<AskView>,
 	stopAsk: () => ipcRenderer.invoke(stopAsk) as Promise<void>,
 	keepQuestion: (question) => ipcRenderer.invoke(keepQuestion, question) as Promise<void>,
+	leftImport: () => ipcRenderer.invoke(leftImport) as Promise<LeftImport | null>,
 	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestion | null>,
 	keepDrafts: (drafts) => ipcRenderer.invoke(keepDrafts, drafts) as Promise<void>,
 	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<Drafts>,
