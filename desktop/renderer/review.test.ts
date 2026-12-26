@@ -443,6 +443,10 @@ test("a review whose first questions are still being written can be stopped, and
 
 	const { workspace } = afterFirstAnswer();
 	assert.deepEqual(run(workspace, { kind: "review", message: { kind: "end" } }).requests, [{ call: "stopReview", className: given.hydrology, work: "more" }, { call: "reviewOverview" }]);
+
+	const quiz = (className: string): string[] => run(workspace, { kind: "review", message: { kind: "begin", className, topic: infiltration } }).requests.flatMap((each) => (each.call === "stopReview" ? [`${each.className} ${each.work}`] : []));
+	assert.deepEqual(quiz(given.hydrology), [`${given.hydrology} more`], "a quiz that replaces the review stops it too");
+	assert.deepEqual(quiz(given.cellBiology), [], "a review set aside goes on");
 });
 
 test("Next does nothing until the answer has been graded", () => {

@@ -336,9 +336,11 @@ function updateCurrent(now: ReviewState, message: ReviewMessage): ReviewStep {
 				typed: "",
 				outdated: undefined,
 			};
+			const aside = setAside(now, message.className);
+			const dropped = session?.fetching === true && !aside.includes(session);
 			return {
-				review: { ...now, ticket, session: started, aside: setAside(now, message.className) },
-				requests: [{ call: "startReview", className: message.className, ticket, ...scopeOf(message.topic) }],
+				review: { ...now, ticket, session: started, aside },
+				requests: [...(dropped ? [{ call: "stopReview", className: session.className, work: "more" } as const] : []), { call: "startReview", className: message.className, ticket, ...scopeOf(message.topic) }],
 			};
 		}
 		case "started": {

@@ -418,16 +418,20 @@ def test_stopping_a_review_question_being_written_saves_none(
     op: str, course: Course, serve: Callable[..., Served]
 ):
     model = EndableModel(TransientGenerationError("busy"))
-    served = serve(lambda: model)
+    models: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: models.pop(0) if len(models) > 1 else models[0])
     served.send(op, **HYDROLOGY)
     assert model.started.wait(WAIT)
 
     served.send("stop-ask", target=op)
-    replies = {str(each["id"]): each for each in served.rest()}
+    replies = {str(each["id"]): each for each in (served.next(), served.next())}
 
     assert model.asked == 1
     assert replies[op]["error_kind"] == "stopped"
     assert due_now(course) == []
+    served.send("review-start", **HYDROLOGY)
+    assert [each["ok"] for each in served.rest()] == [True]
+    assert len(due_now(course)) == 1, "the page it was stopped on is asked about again"
 
 
 def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(

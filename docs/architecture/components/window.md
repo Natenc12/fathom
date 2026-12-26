@@ -283,9 +283,9 @@ it needs and draws what comes back.
   checking is beside it. That puts the card back as it was, with the typed answer and the cursor in
   it, and no grade is saved. A grade that was already saved is shown instead. End review always ends
   the review, and stops what Claude is still doing for it: checking an answer or writing the next
-  question. While the first questions are being written, Stop writing goes back to the start of
-  Review. If the grade was already saved, a notice says
-  what it was and when the question comes back, and no other review in that class asks it again.
+  question. If the grade was already saved, a notice says what it was and when the question comes
+  back, and no other review in that class asks it again. While the first questions are being written,
+  Stop writing goes back to the start of Review.
   (`desktop/renderer/review.ts`, `desktop/renderer/workspace.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
   shortcut does not, except the one that shows and hides the class list, and with reduced motion nothing
