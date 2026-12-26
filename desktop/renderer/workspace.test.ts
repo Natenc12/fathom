@@ -1265,10 +1265,11 @@ test("failed ask: a question that fails while another class, Home or another tab
 	}
 	const guided = run(ask(inGuideMode, "What is base flow?").workspace, { kind: "home" }, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
 	assert.deepEqual(notice(guided), [words]);
-	const toldBeside = run(asking, { kind: "home" }, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }, askFailed);
+	const deleted = run(asking, { kind: "home" }, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }).workspace;
+	const toldBeside = run(deleted, askFailed);
 	const deleting = toldBeside.workspace;
 	assert.deepEqual(notice(deleting), [`Deleted Medieval Trade. ${words}`]);
-	assert.deepEqual(toldBeside.requests.at(-1), { call: "hold", id: deleting.toast?.id, ms: 7000 }, "the words may go almost at once");
+	assert.deepEqual(toldBeside.requests, [{ call: "hold", id: deleting.toast?.id, ms: 7000 }], "the words may go almost at once");
 	button(view(deleting), "Undo");
 
 	const biology = run(asking, { kind: "pick", className: given.cellBiology }, askFailed, { kind: "ask", question: "What is a cell wall?" }, { kind: "home" }, askFailed).workspace;
