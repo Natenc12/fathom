@@ -63,11 +63,14 @@ const perform: Send = (requests, reply) => {
 };
 
 const root = document.getElementById("app");
-const frame = await tutor.frame().catch(() => firstFrame);
+const [frame, drafts] = await Promise.all([tutor.frame().catch(() => firstFrame), tutor.keptDrafts().catch(() => undefined)]);
 
 if (root !== null) {
 	keepScrollBarRoomOnThePage();
-	const dispatch = mount(root, perform, undefined, { pathsOf: (files) => tutor.pathsOfDropped(files) }, { ...opening, frame });
+	const dispatch = mount(root, perform, undefined, { pathsOf: (files) => tutor.pathsOfDropped(files) }, { ...opening, frame, drafts: drafts ?? {} });
+	if (drafts === undefined) {
+		dispatch({ kind: "questionProblem", action: "drafts" });
+	}
 	dispatch(clockNow());
 	setInterval(() => {
 		dispatch(clockNow());

@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapLink, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, filesToAskAgain, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, whyNotAsked, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cameBack, cannotAsk, chatName, chatsOf, chosenTopic, citedWords, classNamed, copyable, draftOf, failedElsewhere, failedHere, fileProgress, filesOf, filesToAskAgain, firstAsked, guidingOn, hintsFor, latestChat, listeningNow, madeUp, mapOf, noFiles, nothingSaid, openChat, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalReason, shownThumbnails, signingIn, sitsAt, speakerNotes, talkOf, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unfinished, waitingLine, where, whyNotAsked, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -809,7 +809,7 @@ function composer(now: Workspace, className: string): Node {
 				"data-grow": "true",
 				...(empty ? { disabled: "" } : {}),
 			},
-			now.draft,
+			draftOf(now, className),
 		),
 		{
 			input: (question) => ({ kind: "draft", question }),
@@ -1060,7 +1060,8 @@ function beginning(now: Workspace, className: string): Node {
 }
 
 function failedCard(now: Workspace, failed: FailedAsk): Node {
-	const { id, className, question, message, mode } = failed;
+	const { id, className, question, mode, leftByQuit } = failed;
+	const message = leftByQuit !== undefined && noFiles(now, className) ? leftByQuit.withoutFiles : failed.message;
 	const entering = { "data-enter": `failed-${String(id)}` };
 	const card =
 		failed.signedOut === true
