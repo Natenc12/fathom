@@ -1,6 +1,6 @@
 import { execFile, spawn, type ChildProcess, type ChildProcessByStdio } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
@@ -24,6 +24,7 @@ const profileRemoverFile = path.join(import.meta.dirname, "profile-remover.ts");
 const chromeCeilingMs = 60_000;
 const updateCeilingMs = 20_000;
 const helperGraceMs = 5_000;
+const mostErrorTextShown = 2000;
 const orphanedBrowserLimitMs = 10 * 60_000;
 const removerPollMs = 500;
 const processListLimitBytes = 64 * 1024 * 1024;
@@ -256,8 +257,20 @@ function driveWith(send: Send): WindowPage {
 	return page;
 }
 
-function startChromeThatQuitsWithThisProcess(chromeArguments: string[], folder: string): ChildProcess {
-	return spawn(chromePath, ["--remote-debugging-pipe", ...chromeArguments], { cwd: folder, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+export interface ChromeStart {
+	readonly program: string;
+	readonly patienceMs: readonly number[];
+}
+
+const usualStart: ChromeStart = { program: chromePath, patienceMs: [20_000, 20_000, chromeCeilingMs] };
+
+function startChromeThatQuitsWithThisProcess(program: string, chromeArguments: string[], folder: string, errorFile: string): ChildProcess {
+	const errors = openSync(errorFile, "w");
+	try {
+		return spawn(program, ["--remote-debugging-pipe", ...chromeArguments], { cwd: folder, stdio: ["ignore", "ignore", errors, "pipe", "pipe"] });
+	} finally {
+		closeSync(errors);
+	}
 }
 
 export type ScrollBars = "always" | "when-scrolling";
@@ -279,7 +292,7 @@ function firstPageSettingScrollBars(profile: string, scrollBars: ScrollBars | un
 export interface Browser {
 	readonly pid: number | undefined;
 	readonly hasQuit: () => boolean;
-	readonly firstPage: () => Promise<string>;
+	readonly firstPage: string;
 	readonly newPage: (size: Size) => Promise<{ address: string; discard: () => Promise<void> }>;
 	readonly stop: () => Promise<void>;
 }
@@ -359,13 +372,32 @@ async function connect(address: string): Promise<Connection> {
 	};
 }
 
-export async function startBrowser(t: Pick<TestContext, "after">, size = usualSize, scrollBars?: ScrollBars): Promise<Browser> {
+async function firstPageOnceItAnswers(port: string): Promise<string> {
+	const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; webSocketDebuggerUrl: string }[];
+	const target = targets.find((each) => each.type === "page");
+	if (target === undefined) {
+		throw new Error("Chrome opened no page to drive");
+	}
+	const page = await connect(target.webSocketDebuggerUrl);
+	try {
+		await page.send("Runtime.evaluate", { expression: "1" });
+	} finally {
+		page.close();
+	}
+	return target.webSocketDebuggerUrl;
+}
+
+async function startOnce(t: Pick<TestContext, "after">, size: Size, scrollBars: ScrollBars | undefined, program: string, patienceMs: number): Promise<Browser> {
 	const profile = scratchFolder(t, "window-chrome-");
 	const remover = await removeProfileOnceThisProcessEnds(profile);
+	const errorFile = path.join(profile, "chrome-errors.txt");
 	const chrome = startChromeThatQuitsWithThisProcess(
+		program,
 		["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", keepThePageShownWhileTheDisplaySleeps, `--window-size=${String(size.width)},${String(size.height)}`, ...firstPageSettingScrollBars(profile, scrollBars)],
 		profile,
+		errorFile,
 	);
+	const hasQuit = (): boolean => chrome.exitCode !== null || chrome.signalCode !== null;
 	const exited = new Promise<void>((done) => {
 		chrome.once("exit", () => {
 			done();
@@ -384,24 +416,16 @@ export async function startBrowser(t: Pick<TestContext, "after">, size = usualSi
 			remover.stdin.destroy();
 		}
 	};
-	try {
+	const answering = async (): Promise<Browser> => {
 		const portFile = path.join(profile, "DevToolsActivePort");
-		const startedBy = Date.now() + chromeCeilingMs;
-		while (!existsSync(portFile) && Date.now() < startedBy) await wait(50);
+		while (!existsSync(portFile) && !hasQuit()) await wait(50);
 		const [port = "", browserPath = ""] = readFileSync(portFile, "utf8").split("\n");
 		const whole = await connect(`ws://127.0.0.1:${port}${browserPath}`);
 		connected = whole;
 		return {
 			pid: chrome.pid,
-			hasQuit: () => chrome.exitCode !== null || chrome.signalCode !== null,
-			async firstPage() {
-				const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as { type: string; webSocketDebuggerUrl: string }[];
-				const target = targets.find((each) => each.type === "page");
-				if (target === undefined) {
-					throw new Error("Chrome opened no page to drive");
-				}
-				return target.webSocketDebuggerUrl;
-			},
+			hasQuit,
+			firstPage: await firstPageOnceItAnswers(port),
 			async newPage({ width, height }) {
 				const { browserContextId } = (await whole.send("Target.createBrowserContext")) as { browserContextId: string };
 				const discard = async (): Promise<void> => {
@@ -412,9 +436,34 @@ export async function startBrowser(t: Pick<TestContext, "after">, size = usualSi
 			},
 			stop,
 		};
+	};
+	const patience = new AbortController();
+	try {
+		return await Promise.race([
+			answering(),
+			exited.then(() => Promise.reject(new Error("Chrome quit while it was starting"))),
+			wait(patienceMs, undefined, { signal: patience.signal }).then(() => Promise.reject(new Error(`Chrome did not answer within ${String(patienceMs / 1000)} seconds of its start`))),
+		]);
 	} catch (error) {
-		return failedAfterStopping(error, "Chrome did not start", stop);
+		const wrote = readFileSync(errorFile, "utf8").trim().slice(-mostErrorTextShown);
+		return await failedAfterStopping(new Error(`${error instanceof Error ? error.message : "Chrome did not start"}. ${wrote === "" ? "It wrote no errors" : `It wrote:\n${wrote}`}`, { cause: error }), "Chrome did not start", stop);
+	} finally {
+		patience.abort();
 	}
+}
+
+export async function startBrowser(t: Pick<TestContext, "after">, size = usualSize, scrollBars?: ScrollBars, { program, patienceMs } = usualStart): Promise<Browser> {
+	const failures: string[] = [];
+	for (const patience of patienceMs) {
+		try {
+			return await startOnce(t, size, scrollBars, program, patience);
+		} catch (error) {
+			const failure = `Start ${String(failures.length + 1)} of ${String(patienceMs.length)}: ${error instanceof Error ? error.message : String(error)}`;
+			process.stderr.write(`${failure}\n`);
+			failures.push(failure);
+		}
+	}
+	throw new Error(`Chrome did not start.\n${failures.join("\n")}`);
 }
 
 export async function failedAfterStopping(error: unknown, otherwise: string, stop: () => Promise<void>): Promise<never> {
@@ -457,10 +506,10 @@ async function showRenderer(address: string, query: string, size: Size, scrollBa
 	}
 }
 
-export async function openWindow(t: Pick<TestContext, "after">, query: string, size = usualSize, scrollBars?: ScrollBars): Promise<WindowPage & { close: () => Promise<void> }> {
-	const browser = await startBrowser(t, size, scrollBars);
+export async function openWindow(t: Pick<TestContext, "after">, query: string, size = usualSize, scrollBars?: ScrollBars, start = usualStart): Promise<WindowPage & { close: () => Promise<void> }> {
+	const browser = await startBrowser(t, size, scrollBars, start);
 	try {
-		const page = await showRenderer(await browser.firstPage(), query, size, scrollBars);
+		const page = await showRenderer(browser.firstPage, query, size, scrollBars);
 		return {
 			...page,
 			close: async () => {

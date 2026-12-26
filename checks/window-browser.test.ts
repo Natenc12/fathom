@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { scratchFolder } from "./scratch.ts";
-import { browserMissing, chromePath, killOutright, processesNamingProfile, processesNamingProfileAfter, type WindowPage } from "./window-browser/browser.ts";
+import { browserMissing, chromePath, killOutright, processesNamingProfile, processesNamingProfileAfter, startBrowser, type ChromeStart, type WindowPage } from "./window-browser/browser.ts";
 import { runningChromes, withWindow } from "./window-browser/one-chrome.ts";
 
 const skip = browserMissing ? `Google Chrome is not installed at ${chromePath}` : false;
@@ -17,16 +17,16 @@ const stayGoneMs = 5_000;
 const nameShortEnoughForChromesSocketOnLinux = "life-";
 const windowOpened = "window opened";
 
-const openWindowUntilStdinCloses = [
+const openWindowUntilStdinCloses = (start?: ChromeStart): string => [
 	'process.stdin.on("end", () => process.exit()).resume();',
 	`const { openWindow } = await import(${JSON.stringify(browserHelper)});`,
-	`await openWindow({ after() {} }, "set=small");`,
+	`await openWindow({ after() {} }, "set=small", undefined, undefined, ${JSON.stringify(start)});`,
 	`process.stdout.write(${JSON.stringify(`${windowOpened}\n`)});`,
 ].join("\n");
 
-async function killTheTestProcessThatOpenedAWindow(t: TestContext, afterTheKill: (profile: string) => Promise<void>): Promise<void> {
+async function killTheTestProcessThatOpenedAWindow(t: TestContext, afterTheKill: (profile: string, output: string) => Promise<void>, start?: ChromeStart): Promise<void> {
 	const temp = scratchFolder(t, nameShortEnoughForChromesSocketOnLinux);
-	const opener = spawn(process.execPath, ["--input-type=module", "--eval", openWindowUntilStdinCloses], {
+	const opener = spawn(process.execPath, ["--input-type=module", "--eval", openWindowUntilStdinCloses(start)], {
 		env: { ...process.env, TMPDIR: temp },
 		stdio: ["pipe", "pipe", "pipe"],
 	});
@@ -53,7 +53,7 @@ async function killTheTestProcessThatOpenedAWindow(t: TestContext, afterTheKill:
 		assert.equal((await processesNamingProfile(profile)).filter((each) => each.isBrowser).length, 1, "Chrome's browser process runs for the open window");
 		opener.kill("SIGKILL");
 		await exited;
-		await afterTheKill(profile);
+		await afterTheKill(profile, output);
 	} finally {
 		if (running()) opener.kill("SIGKILL");
 		for (const profile of chromeProfiles()) {
@@ -72,12 +72,61 @@ async function goneWithin(folder: string, ms: number): Promise<boolean> {
 	return !existsSync(folder);
 }
 
+async function itsChromeQuits(profile: string): Promise<void> {
+	const outlived = await processesNamingProfileAfter(profile, browserQuitLimitMs, (each) => each.isBrowser);
+	assert.deepEqual(outlived, [], `Chrome's browser process outlived the killed test process that started it by ${String(browserQuitLimitMs / 1000)} seconds`);
+}
+
 test("a window's Chrome quits when the test process that opened it is killed before closing it", { skip }, (t: TestContext) =>
-	killTheTestProcessThatOpenedAWindow(t, async (profile) => {
-		const outlived = await processesNamingProfileAfter(profile, browserQuitLimitMs, (each) => each.isBrowser);
-		assert.deepEqual(outlived, [], `Chrome's browser process outlived the killed test process that started it by ${String(browserQuitLimitMs / 1000)} seconds`);
-	}),
+	killTheTestProcessThatOpenedAWindow(t, itsChromeQuits),
 );
+
+const takesConnectionsAndNeverAnswers = `
+	const { createServer } = require("node:net");
+	const { writeFileSync } = require("node:fs");
+	const server = createServer(() => {}).listen(0, "127.0.0.1", () => { writeFileSync("DevToolsActivePort", server.address().port + "\\n/devtools/browser/made-up"); });
+`;
+
+function madeUpChrome(t: TestContext, hangs: "once" | "always"): { program: string; hung: string } {
+	const folder = scratchFolder(t, "made-up-chrome-");
+	const program = path.join(folder, "chrome");
+	const script = path.join(folder, "hangs.cjs");
+	const hung = path.join(folder, "hung");
+	writeFileSync(script, takesConnectionsAndNeverAnswers);
+	const hang = `echo "$$" >> '${hung}'; echo "made-up trouble" >&2; exec '${process.execPath}' '${script}' "$@"`;
+	writeFileSync(program, `#!/bin/sh\n${hangs === "always" ? hang : `[ -e '${hung}' ] || { ${hang}; }\nexec '${chromePath}' "$@"`}\n`, { mode: 0o755 });
+	return { program, hung };
+}
+
+const isRunning = (pid: number): boolean => {
+	try {
+		return process.kill(pid, 0);
+	} catch {
+		return false;
+	}
+};
+const pidsIn = (hung: string): number[] => readFileSync(hung, "utf8").trim().split("\n").map(Number);
+
+test("a Chrome that takes the connection and never answers is ended and a fresh one opens the window, which also quits when the test process is killed", { skip }, async (t: TestContext) => {
+	const { program, hung } = madeUpChrome(t, "once");
+	await killTheTestProcessThatOpenedAWindow(
+		t,
+		async (profile, output) => {
+			assert.match(output, /Start 1 of 3: Chrome did not answer within 3 seconds of its start\. It wrote:\nmade-up trouble/);
+			assert.deepEqual(pidsIn(hung).filter(isRunning), [], "the one that hung is gone");
+			await itsChromeQuits(profile);
+		},
+		{ program, patienceMs: [3_000, 20_000, 60_000] },
+	);
+});
+
+test("when no Chrome answers, the failure gives each start and what it wrote, and nothing is left running", async (t: TestContext) => {
+	const { program, hung } = madeUpChrome(t, "always");
+	await assert.rejects(startBrowser(t, undefined, undefined, { program, patienceMs: [3_000, 3_000] }), /Chrome did not start\.\nStart 1 of 2: [^]*made-up trouble\nStart 2 of 2: [^]*made-up trouble/);
+	const pids = pidsIn(hung);
+	assert.equal(pids.length, 2);
+	assert.deepEqual(pids.filter(isRunning), []);
+});
 
 test("a window's Chrome profile folder is removed once the test process that opened it is killed and its Chrome has quit", { skip }, (t: TestContext) =>
 	killTheTestProcessThatOpenedAWindow(t, async (profile) => {
