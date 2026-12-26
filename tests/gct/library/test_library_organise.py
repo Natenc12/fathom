@@ -7,6 +7,7 @@ Everything is generated here; no model is called.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -476,6 +477,46 @@ def test_a_conversation_lists_its_newest_question_time_and_the_order_is_unchange
         FIRST + timedelta(minutes=5),
         FIRST + timedelta(minutes=5),
     )
+
+
+def test_words_that_hold_half_a_character_are_saved_with_a_replacement_mark_and_nothing_is_lost(
+    library: Library, library_path: Path
+):
+    hydrology = library.create_class("Hydrology")
+    _save(library, hydrology.id, "lecture-01.pdf", NOTES)
+    [(passage,)] = _rows(library_path, "SELECT stable_id FROM passages WHERE page_or_slide = 1")
+    cut = replace(
+        _asked("Why \ud83d? \U0001f30a"),
+        understood_as="Why \ud83d is it?",
+        answer="Because \udc00. [S1]",
+        gaps=("Half \ud83d",),
+    )
+
+    library.save_exchange(hydrology.id, cut, conversation=None)
+    card, _ = library.add_review_question(
+        hydrology.id,
+        str(passage),
+        question="What \ud83d?",
+        reference="Water \ud83d",
+        written_by="a stand-in",
+        source="pages",
+        today=FIRST.date(),
+    )
+    library.record_review(
+        hydrology.id,
+        card.id,
+        outcome="missed",
+        given="Rain \ud83d",
+        answered_at=FIRST,
+        streak=0,
+        due_on=FIRST.date(),
+    )
+
+    [saved] = library.conversation(hydrology.id, 1)
+    assert saved.question == "Why \ufffd? \U0001f30a"
+    assert (saved.understood_as, saved.answer) == ("Why \ufffd is it?", "Because \ufffd. [S1]")
+    assert (card.question, card.reference) == ("What \ufffd?", "Water \ufffd")
+    assert _rows(library_path, "SELECT given FROM review_attempts") == [("Rain \ufffd",)]
 
 
 def test_deleting_a_conversation_removes_its_messages_and_citations_and_keeps_the_others(

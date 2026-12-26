@@ -1045,10 +1045,6 @@ interface Waiting {
 	settle: (outcome: Outcome) => void;
 }
 
-function lineWithoutHalfCharacters(request: Record<string, unknown>): string {
-	return JSON.stringify(request, (_key, value: unknown) => (typeof value === "string" ? value.toWellFormed() : value));
-}
-
 export class Helper {
 	readonly #child: ChildProcessWithoutNullStreams;
 	readonly #pending = new Map<number, Waiting>();
@@ -1111,7 +1107,7 @@ export class Helper {
 		if (onProgress !== undefined) {
 			this.#progress.set(id, onProgress);
 		}
-		this.#child.stdin.write(`${lineWithoutHalfCharacters({ ...fields, id })}\n`);
+		this.#child.stdin.write(`${JSON.stringify({ ...fields, id })}\n`);
 		onSent?.(id);
 		return outcome;
 	}
