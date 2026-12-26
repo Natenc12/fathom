@@ -899,7 +899,6 @@ test("with nothing left due, a class whose pages gave no question, a topic and a
 	assert.match(doneWords(run(answeredAll(), overview(tomorrow)).workspace), /^Done for today1 remembered\. Next review tomorrow, 4 questions\.Back to Ask/);
 });
 
-<<<<<<< HEAD
 test("a review that could write no question yet offers to try again, and a shorter one says it can be tried again", () => {
 	const begin: Message = { kind: "review", message: { kind: "begin", className: given.hydrology, topic: infiltration } };
 	const none: Message = { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [], total: 0, trouble: "the reply was not one QUESTION line and one ANSWER line", again: true } } };
@@ -921,14 +920,14 @@ test("a review that could write no question yet offers to try again, and a short
 	const checking = run(asking, { kind: "review", message: { kind: "answer", answer: "groundwater" } });
 	const graded = run(checking.workspace, { kind: "review", message: { kind: "graded", ticket: ticketOf(checking.requests), view: result(first, "remembered", 3) } }, { kind: "review", message: { kind: "next" } }, more).workspace;
 	assert.match(doneWords(graded), /1 remembered\..* No other question could be written from the pages Fathom tried this time\./);
-=======
+});
+
 test("a topic or class with nothing to ask after an earlier review says done for today, for now while more is due, and nothing to review yet only when no question was ever made", () => {
 	const never: ReviewClass = { ...tomorrow, next: null, topics: [{ file: "watershed-notes.pdf", questions: 0, strength: 0 }] };
 	assert.match(doneWords(nothingAsked({ ...tomorrow, next: null }, "no question")), /^Done for todayNo more questions could be written from your pages today\. Nothing else is scheduled yet\.Back to Ask/);
 	assert.match(doneWords(nothingAsked(hydrology, null, infiltration)), /^Done for nowNothing on Infiltration is due today, and no new question could be written from its pages\. 2 more are due today\.Back to Ask/);
 	assert.match(doneWords(nothingAsked(never, "no question")), /^Nothing to review yetNo more questions could be written from your pages today\.Back to Ask/);
 	assert.match(doneWords(nothingAsked(never, null, infiltration)), /^Nothing to review yetNothing on Infiltration is due today, and no new question could be written from its pages\.Back to Ask/);
->>>>>>> refs/pr/715
 });
 
 test("a review that found nothing to ask closes once a question in its class is due, so Review offers it; a topic's result, an answered review and one just starting stay", () => {

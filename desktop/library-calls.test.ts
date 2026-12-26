@@ -1042,9 +1042,11 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 	);
 
 	const refused = calls.startReview("Hydrology", null);
-<<<<<<< HEAD
-	helper.answer(6, false, null, "The tutor could not write questions.");
-	assert.deepEqual(await refused, { shown: "problem", message: "The tutor could not write questions." });
+	helper.answer(6, false, null, "Fathom could not write questions.");
+	assert.deepEqual(await refused, { shown: "problem", message: "Fathom could not write questions." });
+	const broken = calls.checkReview("Hydrology", 3, null);
+	helper.answer(7, true, { class: "Hydrology", question: 3, outcome: "maybe", quote: "Base flow is the slow part.", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, passage_id: baseFlowPassage, days: 1 });
+	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
 });
 
 test("a review with no question says whether it is worth trying again", async () => {
@@ -1060,13 +1062,6 @@ test("a review with no question says whether it is worth trying again", async ()
 	const finished = calls.moreReview("Hydrology", null);
 	helper.answer(2, true, { class: "Hydrology", question: null, trouble: null, again: false });
 	assert.deepEqual(await finished, { shown: "more", className: "Hydrology", card: null, trouble: null });
-=======
-	helper.answer(6, false, null, "Fathom could not write questions.");
-	assert.deepEqual(await refused, { shown: "problem", message: "Fathom could not write questions." });
-	const broken = calls.checkReview("Hydrology", 3, null);
-	helper.answer(7, true, { class: "Hydrology", question: 3, outcome: "maybe", quote: "Base flow is the slow part.", file: "hydrology-notes.pdf", unit: "page", page_or_slide: 2, passage_id: baseFlowPassage, days: 1 });
-	assert.deepEqual(await broken, { shown: "problem", message: unfinished });
->>>>>>> refs/pr/715
 });
 
 test("Review keeps the speaker notes label on the question and its result", async () => {
@@ -2021,7 +2016,7 @@ const brokenReplies: BrokenReplies[] = [
 		answer: replying((calls) => calls.listClasses()),
 		good: listed,
 		accepted: { shown: "classes" },
-		problem: { shown: "problem", message: "Something went wrong in the tutor and your classes could not be listed. Quit the app and open it again." },
+		problem: { shown: "problem", message: "Something went wrong and your classes could not be listed. Quit Fathom and open it again." },
 		refused: {
 			classes: notList,
 			...within("classes.0", { "": notRecord, name: notText, "pair pages_cited": notWhole, files: notList }),
