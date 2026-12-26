@@ -12,7 +12,7 @@ export function inShare(share: string, nth: number): boolean {
 const aMacDoesItsOwnWay = [
 	/\bmeta\b|command|modifiers|\.key\([^,()]*,[^,()]*,[^,()]*,/i,
 	/wheel|swipe|scroll-?bars/i,
-	/double click|quick presses/,
+	/double click|quick presses|page keys/,
 	/focus-visible|outline/,
 	/reduced-?motion/i,
 	/\bfont|measureText/,
