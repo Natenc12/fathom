@@ -46,6 +46,7 @@ from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.library import Library, LibraryError, cli, importer, pictures, schema
 from gct.library.helper import Helper
 from gct.providers.standin import StandInGeneration
+from gct.search import meaning
 from gct.search.model import ModelError
 
 WORDS_PER_LINE = 10
@@ -1084,6 +1085,7 @@ def test_the_helper_fills_a_library_a_step_at_a_time_and_says_how_many_documents
     older_library(
         path, monkeypatch, [write_pdf(tmp_path / "a.pdf"), write_pdf(tmp_path / "b.pdf", pages=2)]
     )
+    monkeypatch.setattr(meaning.prepare_some, "__defaults__", (no_search_model,))
     request = asker(path)
 
     remaining = [request("pictures")["result"]["remaining"] for _ in range(3)]
