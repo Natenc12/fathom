@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 import uuid
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -22,7 +22,7 @@ from gct.grounder.answer import GrounderState
 from gct.ingest.chunk import chunk_units, cut_slide
 from gct.ingest.parse import ParsedUnit, is_slide_deck
 from gct.ingest.pictures import Box, PagePicture, WantedPassage
-from gct.library import schema
+from gct.library import adding, schema
 from gct.library.schema import APPLICATION_ID
 from gct.sandbox import library_refusal
 from gct.text_forms import comparable
@@ -612,6 +612,7 @@ def _passage(row: tuple[str, str, str, int, str, int, int, int]) -> Passage:
 
 _FILE_ORDER = "documents.filename COLLATE NOCASE, documents.filename, documents.sha256"
 
+_LEFT_OUT = " AND documents.id NOT IN (SELECT value FROM json_each(?))"
 _ASKABLE = (
     "FROM passages JOIN documents ON documents.id = passages.document_id "
     "WHERE documents.class_id = ? AND length(passages.search_text) >= 80 "
@@ -636,6 +637,11 @@ def _in_scope(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
         f" AND documents.{column} = ? AND passages.page_or_slide BETWEEN ? AND ?",
         (value, scope.first_page, scope.last_page),
     )
+
+
+def _askable_in(scope: ReviewScope | None) -> tuple[str, tuple[object, ...]]:
+    where, values = _in_scope(scope)
+    return where + _LEFT_OUT, (*values, json.dumps(list(adding.unfinished())))
 
 
 def _week(due_days: Sequence[date], today: date) -> Iterator[tuple[date, int]]:
@@ -664,6 +670,7 @@ def _transaction(
 class Library:
     def __init__(self, path: str | Path, *, timeout: float = 5.0, create: bool = True) -> None:
         self.path = Path(path)
+        self.timeout = timeout
         self.upgraded: Upgrade | None = None
         refusal = library_refusal(self.path)
         if refusal is not None:
@@ -877,6 +884,8 @@ class Library:
         original: bytes,
         page_count: int,
         units: Sequence[ParsedUnit],
+        *,
+        document_id: str | None = None,
     ) -> SavedDocument:
         if not isinstance(filename, str) or not filename.strip():
             raise DocumentContentError("A document needs a filename.")
@@ -898,7 +907,7 @@ class Library:
             )
         )
         saved = Document(
-            id=str(uuid.uuid4()),
+            id=document_id or str(uuid.uuid4()),
             class_id=class_id,
             filename=filename,
             sha256=sha256,
@@ -1394,7 +1403,7 @@ class Library:
         return found, Page(found.page_or_slide, row[0]), int(row[1])
 
     def unprepared_passages(
-        self, class_id: str, model: str, dimensions: int
+        self, class_id: str, model: str, dimensions: int, leaving_out: Collection[str] = ()
     ) -> list[tuple[int, str]]:
         with self._reading("The class could not be prepared for search by meaning"):
             self._refuse_unknown_class(class_id)
@@ -1404,8 +1413,8 @@ class Library:
                 "LEFT JOIN passage_vectors ON passage_vectors.passage_id = passages.id "
                 "AND passage_vectors.model = ? AND length(passage_vectors.vector) = ? "
                 "WHERE documents.class_id = ? AND passage_vectors.passage_id IS NULL "
-                f"AND {schema.CURRENT} ORDER BY passages.id",
-                (model, 4 * dimensions, class_id),
+                f"AND {schema.CURRENT}{_LEFT_OUT} ORDER BY passages.id",
+                (model, 4 * dimensions, class_id, json.dumps(list(leaving_out))),
             ).fetchall()
         return [(row[0], row[1]) for row in rows]
 
@@ -1801,7 +1810,7 @@ class Library:
     def passages_to_ask_about(
         self, class_id: str, limit: int, scope: ReviewScope | None = None
     ) -> list[Passage]:
-        where, values = _in_scope(scope)
+        where, values = _askable_in(scope)
         with self._reading("The passages could not be read"):
             self._refuse_unknown_class(class_id)
             rows = self._connection.execute(
@@ -1823,7 +1832,7 @@ class Library:
         declined: set[str],
         scope: ReviewScope | None = None,
     ) -> int:
-        where, values = _in_scope(scope)
+        where, values = _askable_in(scope)
         with self._reading("The passages could not be read"):
             self._refuse_unknown_class(class_id)
             (left,) = self._connection.execute(

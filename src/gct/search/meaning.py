@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import threading
+from collections.abc import Callable, Collection, Sequence
 from functools import cache
 from itertools import batched
 from pathlib import Path
@@ -25,6 +26,7 @@ class ReadsFurther(Embeds, Protocol):
 ModelLoader = Callable[[], Embeds]
 PASSAGES_PER_STEP = 8
 PASSAGES_PER_LOOK = 200
+_loading = threading.Lock()
 
 
 @cache
@@ -33,7 +35,8 @@ def _load(folder: Path) -> model.Embedder:
 
 
 def load_model() -> model.Embedder:
-    return _load(model.model_dir())
+    with _loading:
+        return _load(model.model_dir())
 
 
 def prepare(
@@ -41,8 +44,9 @@ def prepare(
     class_id: str,
     embedder: Embeds,
     stop: Callable[[], None] | None = None,
+    leaving_out: Collection[str] = (),
 ) -> int:
-    missing = library.unprepared_passages(class_id, model.NAME, model.DIMENSIONS)
+    missing = library.unprepared_passages(class_id, model.NAME, model.DIMENSIONS, leaving_out)
     for step in batched(missing, PASSAGES_PER_STEP, strict=False):
         _save(library, step, embedder)
         if stop is not None:

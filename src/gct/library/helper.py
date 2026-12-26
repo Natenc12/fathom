@@ -13,7 +13,7 @@ import tempfile
 import threading
 import traceback
 from collections.abc import Callable, Collection, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -28,7 +28,7 @@ from gct.grounder.example import MADE_UP, check_answer
 from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.parse import NOTES_HEADING, split_slide
-from gct.library import cli, course_map, pictures, usual
+from gct.library import adding, cli, course_map, pictures, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
@@ -93,6 +93,17 @@ READS_GO_AHEAD_OF = (
     "review-add",
     "review",
 )
+ON_THE_ASKER = (
+    "ask",
+    "guide",
+    "check-answer",
+    "review-start",
+    "review-more",
+    "review-check",
+    "review-add",
+    "review",
+)
+SECONDS_FOR_AN_IMPORT_TO_SAVE = 60.0
 IN_THE_BACKGROUND = ("pictures", "pack")
 MOST_THUMBNAILS = 24
 THUMBNAIL_WIDTH = 240
@@ -302,6 +313,7 @@ class Helper:
         self._quitting = False
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
+        self._tidying = threading.Lock()
         self._pending: set[str | int] = set()
         self._stops: set[str | int] = set()
         self._asks: dict[str | int, _Asked] = {}
@@ -310,6 +322,7 @@ class Helper:
     def serve(self, lines: BinaryIO) -> None:
         with (
             ThreadPoolExecutor(max_workers=1) as worker,
+            ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as asker,
             ThreadPoolExecutor(max_workers=1) as checker,
             ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as reader,
         ):
@@ -323,7 +336,7 @@ class Helper:
                 except Exception:
                     parsed = None
                 if parsed is not None and parsed.fields.get("op") == "quit":
-                    self._save_waiting_changes(worker, reader, changes)
+                    self._save_waiting_changes(worker, asker, reader, changes)
                     break
                 if parsed is not None and parsed.fields.get("op") == "stop-import":
                     self._stop_import(parsed)
@@ -348,6 +361,10 @@ class Helper:
                 if is_change and reads_wait_for is not None:
                     reads_wait_for = worker.submit(self.handle, line)
                     changes.append((reads_wait_for, line))
+                    continue
+                if parsed is not None and op in ON_THE_ASKER and reads_wait_for is not None:
+                    answered = asker.submit(self._answer_after, reads_wait_for, line)
+                    worker.submit(answered.result)
                     continue
                 if parsed is not None and op in READS and may_read_now:
                     worker.submit(self._finish_read, reader.submit(self._read, parsed), line)
@@ -422,8 +439,20 @@ class Helper:
             stopped = asked is not None and asked.stopped
         return _stopped_asking() if stopped else _failed_answer(model, error)
 
+    def _answer_after(self, change: Future[None], line: bytes) -> None:
+        try:
+            change.result()
+        except CancelledError:
+            return
+        with self._tidying:
+            pass
+        if not self._quitting:
+            self.handle(line)
+
     def _clean_up(self, worker: ThreadPoolExecutor) -> None:
-        if not usual.clean_up(self._clock(), self._someone_waits):
+        with self._tidying:
+            finished = usual.clean_up(self._clock(), self._someone_waits)
+        if not finished:
             with self._stopping:
                 if not self._ending:
                     worker.submit(self._clean_up, worker)
@@ -441,15 +470,18 @@ class Helper:
     def _save_waiting_changes(
         self,
         worker: ThreadPoolExecutor,
+        asker: ThreadPoolExecutor,
         reader: ThreadPoolExecutor,
         changes: Sequence[tuple[Future[None], bytes]],
     ) -> None:
         self._quitting = True
         sys.setswitchinterval(THREAD_SWITCH_SECONDS_AT_QUIT)
         worker.shutdown(wait=False, cancel_futures=True)
+        asker.shutdown(wait=False, cancel_futures=True)
         waiting = [line for sent, line in changes if sent.cancelled()]
         tried = [(reader.submit(self._read, _parsed(line)), line) for line in waiting]
         reader.submit(worker.shutdown)
+        reader.submit(asker.shutdown)
         for saved, line in tried:
             reader.submit(self._finish_read, saved, line)
 
@@ -490,8 +522,7 @@ class Helper:
             request = parsed.id
             if not self._begins(request):
                 return
-            with cli._pdf_reader_quiet():
-                reply = self._reply(parsed, notices)
+            reply = self._reply(parsed, notices)
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
@@ -574,7 +605,7 @@ class Helper:
 
     def _review(self, request: _Request, notices: io.StringIO) -> _Reply:
         today = self._today()
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             overviews = [
                 (each, session.size(library, each.class_id, each.due, self._declined))
                 for each in library.review_overviews(today)
@@ -620,7 +651,7 @@ class Helper:
         class_name = request.text("class")
         scope = request.review_scope()
         model = self._watched()
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 started = session.start(
@@ -647,7 +678,7 @@ class Helper:
         class_name = request.text("class")
         scope = request.review_scope()
         model = self._watched()
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 found = session.more(
@@ -677,7 +708,7 @@ class Helper:
             raise _BadRequest("This request needs 'answer' as text, or nothing.")
         model = self._watched()
         now = self._clock()
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 result = session.answer(library, target.id, number, given or "", model, now)
@@ -705,7 +736,7 @@ class Helper:
         class_name = request.text("class")
         passage_id = request.text("passage")
         model = self._watched()
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
                 added = session.add(
@@ -728,6 +759,22 @@ class Helper:
 
     def _existing(self, notices: io.StringIO) -> AbstractContextManager[Library]:
         return cli._existing(self._place, notices)
+
+    def _beside_an_import(self, notices: io.StringIO) -> AbstractContextManager[Library]:
+        return cli._existing(self._place, notices, timeout=SECONDS_FOR_AN_IMPORT_TO_SAVE)
+
+    def _refuse_while_added(
+        self, library: Library, target: LibraryClass, request: _Request
+    ) -> None:
+        left_out = adding.unfinished()
+        held = {each.id for each in library.list_documents(target.id)}
+        picked = request.optional_texts("files")
+        searched = held if picked is None else held.intersection(picked)
+        if searched and searched <= left_out:
+            raise cli._Stop(
+                f"The files to answer from are still being added to {target.name}. "
+                "Ask again once one of them is in."
+            )
 
     def _add_class(self, request: _Request, notices: io.StringIO) -> _Reply:
         name = request.text("name")
@@ -838,8 +885,9 @@ class Helper:
         mode = request.mode()
         if mode != "answer":
             return self._ask_example(request, notices, class_name, question, conversation, mode)
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
+            self._refuse_while_added(library, target, request)
 
             asked, model = cli._asked(
                 library,
@@ -884,8 +932,9 @@ class Helper:
         conversation: int | None,
         mode: str,
     ) -> _Reply:
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
+            self._refuse_while_added(library, target, request)
             earlier = cli._earlier(library, self._place, target, question, conversation)
             model = self._model_for(request)
             asked = ask_example(
@@ -937,7 +986,7 @@ class Helper:
         given = request.text("answer").strip()
         if not given:
             raise cli._Stop("Type your answer before checking it.")
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             cli._refuse_unknown_conversation(library, self._place, target, number)
             exchanges = library.conversation(target.id, number)
@@ -965,8 +1014,9 @@ class Helper:
         move: Move = "next" if request.choice("move", MOVES) == "next" else "hint"
         turns = request.turns("turns")
         conversation = request.number_or_none("conversation")
-        with self._existing(notices) as library:
+        with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
+            self._refuse_while_added(library, target, request)
             if not question or not library.list_documents(target.id):
                 return _Reply(
                     ok=False,
@@ -1372,7 +1422,7 @@ class Helper:
         return _Reply(result={"remaining": remaining})
 
     def _pack(self, request: _Request, notices: io.StringIO) -> _Reply:
-        with self._existing(notices) as library:
+        with self._tidying, self._existing(notices) as library:
             packed = library.pack(self._someone_waits)
         return _Reply(result={"remaining": 0 if packed else 1})
 

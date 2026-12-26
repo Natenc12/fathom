@@ -849,7 +849,7 @@ test("ask: the waiting line names the stage the helper reports, counts its citat
 	assert.equal(run(answered, { kind: "late" }).workspace, answered);
 });
 
-test("ask: a question sent while files are being added says it waits for them, in each way of asking and from another class, until the tutor starts it", () => {
+test("ask: a question sent while files are being added says it waits until the tutor starts it, in each way of asking and from another class", () => {
 	const waitingLine = (workspace: Workspace): string => texts(only(withClass(view(workspace), "waiting")));
 	const adding = run(addingToHydrology(afterAnswers(given.solvedExample)), { kind: "tab", tab: "ask" }).workspace;
 	const inMode = (mode: "example" | "guide"): Workspace => ask(run(adding, { kind: "mode", mode }).workspace, "What is base flow?").workspace;
@@ -860,7 +860,7 @@ test("ask: a question sent while files are being added says it waits for them, i
 		"a practice problem": run(adding, { kind: "practice", reply: 0 }).workspace,
 		"another class": ask(pick(adding, given.cellBiology).workspace, "What is a cell wall?").workspace,
 	};
-	const words = "Waiting for the files being added to Hydrology…";
+	const words = "Waiting for something else to finish…";
 	const begins: Message = { kind: "stage", stage: { stage: "searching" } };
 	for (const [way, asked] of Object.entries(waiting)) {
 		assert.equal(waitingLine(asked), words, way);

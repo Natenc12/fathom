@@ -4,6 +4,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 from gct.contracts import RetrievedChunk
+from gct.library import adding
 from gct.library.store import Library, LibraryError, UnknownClassError
 from gct.search import keyword, meaning, model
 from gct.search.keyword import DEFAULT_K
@@ -53,7 +54,7 @@ def find(
     embedder: meaning.Embeds | None = None
     try:
         embedder = load_model()
-        meaning.prepare(library, class_id, embedder)
+        meaning.prepare(library, class_id, embedder, leaving_out=adding.unfinished())
     except model.ModelMissingError:
         notice = MODEL_MISSING
     except model.ModelCheckError:
