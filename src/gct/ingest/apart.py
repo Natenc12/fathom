@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
+from itertools import takewhile
 from typing import TypedDict
 
 from gct.ingest.pictures import Box, Drawn, PagePicture, WantedPassage
@@ -20,6 +21,7 @@ from gct.ingest.pictures import Box, Drawn, PagePicture, WantedPassage
 PAGE_SECONDS = 20.0
 STUCK_SECONDS = 120.0
 MOST_MEMORY = 3 * 1024**3
+REOPEN_ABOVE = 512 * 1024**2
 IDLE_SECONDS = 20.0
 STEP_SECONDS = 3.0
 LOOK_SECONDS = 0.2
@@ -66,6 +68,7 @@ class Attempt:
     drawn: Drawn = field(default_factory=lambda: Drawn([], {}))
     tried: list[int] = field(default_factory=list)
     stopped_at: int | None = None
+    stopped_among: list[int] = field(default_factory=list)
 
 
 def _read_exactly(file: int, count: int) -> bytes:
@@ -101,6 +104,7 @@ class Drawer:
         self._alone = threading.Lock()
         self._process: subprocess.Popen[bytes] | None = None
         self._holds: str | None = None
+        self._alone_in: tuple[str, set[int]] = ("", set())
 
     def draw(
         self,
@@ -112,13 +116,14 @@ class Drawer:
         stop: Callable[[], None] | None = None,
     ) -> Attempt:
         with self._alone:
-            for reused in (self._process is not None, False):
+            while True:
+                reused = self._process is not None
                 same = reused and self._holds == document_id
                 data = b"" if same else original()
                 note: _Asked = {
                     "same": same,
                     "suffix": suffix,
-                    "pages": list(pages),
+                    "pages": self._together(document_id, pages),
                     "passages": [(p.id, p.page_or_slide, p.ordinal, p.text) for p in passages],
                 }
                 self._holds = None
@@ -126,11 +131,19 @@ class Drawer:
                 if self._process is not None:
                     self._holds = document_id
                     return attempt
+                if attempt.stopped_among:
+                    before = self._alone_in[1] if self._alone_in[0] == document_id else set()
+                    self._alone_in = document_id, before | {*attempt.stopped_among}
                 if attempt.tried:
                     return attempt
-                if not reused:
-                    break
-            raise DrawingStoppedError("Drawing this file was stopped before its first page.")
+                if not reused and not attempt.stopped_among:
+                    raise DrawingStoppedError(
+                        "Drawing this file was stopped before its first page."
+                    )
+
+    def _together(self, document_id: str, pages: Sequence[int]) -> list[int]:
+        among = self._alone_in[1] if self._alone_in[0] == document_id else set()
+        return [*takewhile(lambda page: page not in among, pages)] or [*pages[:1]]
 
     def _wait(self, replies: int, stop: Callable[[], None]) -> None:
         while not select.select([replies], [], [], LOOK_SECONDS)[0]:
@@ -178,9 +191,11 @@ class Drawer:
                 attempt.tried.append(at)
         except _Ended, OSError, ValueError, KeyError:
             self.stop()
-            if begun:
-                attempt.stopped_at = begun[-1]
-                attempt.tried.append(begun[-1])
+            if len(begun) == 1:
+                attempt.stopped_at = begun[0]
+                attempt.tried += begun
+            else:
+                attempt.stopped_among = begun
             return attempt
 
     def _start(self) -> subprocess.Popen[bytes]:
@@ -250,7 +265,7 @@ def main() -> None:
     while select.select([requests], [], [], IDLE_SECONDS)[0]:
         asked, data = _receive(requests)
         if not asked["same"]:
-            original.__exit__()
+            original.close()
             original = Original(data)
         del data
         passages = [WantedPassage(*each) for each in asked["passages"]]
@@ -270,12 +285,15 @@ def main() -> None:
                         size = {"width": picture.width, "height": picture.height}
                         _send(replies, {"finished": page, **size, "marks": boxes}, picture.image)
                     if _memory() > MOST_MEMORY:
+                        _send(replies, {"done": False})
                         return
         except Exception as exc:
             _send(replies, {"failed": f"{type(exc).__name__} while opening the file"})
         else:
             _send(replies, {"done": done})
         _allow(0)
+        if _memory() > REOPEN_ABOVE:
+            original.close()
 
 
 if __name__ == "__main__":

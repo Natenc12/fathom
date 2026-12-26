@@ -8,6 +8,7 @@ import unicodedata
 from collections import deque
 from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import dataclass, field, replace
 from functools import cache
 from itertools import pairwise
@@ -116,10 +117,7 @@ class Original:
         self._pdf: pdfium.PdfDocument | None = None
         self._deck = None
 
-    def __enter__(self) -> Original:
-        return self
-
-    def __exit__(self, *_: object) -> None:
+    def close(self) -> None:
         if self._pdf is not None:
             self._pdf.close()
             self._pdf = None
@@ -142,7 +140,7 @@ def draw_pages(
     original: bytes, suffix: str, pages: Sequence[int], passages: Sequence[WantedPassage] = ()
 ) -> Drawn:
     drawn = Drawn([], {})
-    with Original(original) as opened:
+    with closing(Original(original)) as opened:
         for _, picture, marks in draw_each(opened, suffix, pages, passages):
             if picture is not None:
                 drawn.pictures.append(picture)

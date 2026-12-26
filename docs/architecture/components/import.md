@@ -75,8 +75,10 @@ pictures of pages and slides for the window.
 - **Slow parsing never runs on the window's path.** Parsing runs in the helper, so the window stays
   responsive.
 - **A file is opened once to draw it.** Pictures are drawn and saved twelve pages at a time. The drawing
-  process keeps the file open between those steps, and lets it go when another file comes or when the
-  process ends. A few pictures are packed side by side while the next page is drawn.
+  process keeps the file open between those steps. It lets the file go when another comes, when the
+  process holds over 512 MB, or when it ends. A few pictures are packed side by side while the next page
+  is drawn. If the process then stops with several pages begun, none is blamed: they are drawn again one
+  at a time, which shows the page at fault.
 - **Pages are drawn in a process of their own.** Drawing runs other people's code on other people's
   files, so one page can crash it, never end or ask for all the Mac's memory. The helper sends the file
   to a small Python process and gets pictures back; that process ends itself when a page takes over 20

@@ -100,23 +100,42 @@ def test_a_slide_that_stops_the_drawing_costs_only_its_own_picture(
     assert pictures.fill_some(library) == 0
 
 
-def test_slides_still_being_packed_when_a_later_one_stops_the_drawing_are_drawn_again(
-    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-):
-    opened = tmp_path / "opened.txt"
-    used = Drawer(
+def drawer_where(changes: str) -> Drawer:
+    """The real drawing process, several slides at a time, with parts of the drawing replaced."""
+    return Drawer(
         [
             sys.executable,
             "-I",
             "-c",
             f"""
-import os, time
+import gc, os, time, weakref
 from gct.ingest import apart, pictures
 
+os.process_cpu_count = lambda: 4
 paint, pack, open_deck = pictures._paint_slide, pictures._picture, pictures.Presentation
+apart.PAGE_SECONDS = 1
 
+def title(slide):
+    return slide.shapes.title.text
+
+def busy(seconds):
+    ends = time.thread_time() + seconds
+    while time.thread_time() < ends:
+        pass
+
+{changes}
+apart.main()
+""",
+        ]
+    )
+
+
+def test_slides_still_being_packed_when_a_later_one_stops_the_drawing_are_drawn_again(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    used = drawer_where("""
 def paint_slide(image, slide, frame):
-    if slide.shapes.title.text.endswith("slide 4"):
+    if title(slide).endswith("slide 4"):
         os.abort()
     paint(image, slide, frame)
 
@@ -124,29 +143,106 @@ def pack_slowly(number, image):
     time.sleep(0.2)
     return pack(number, image)
 
-def open_and_say(file):
-    with open({str(opened)!r}, "a") as said:
-        said.write("opened\\n")
-    return open_deck(file)
-
 pictures._paint_slide, pictures._picture = paint_slide, pack_slowly
+""")
+    monkeypatch.setattr(pictures, "_drawer", used)
+
+    document_id = add_deck(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == [1, 2, 3, 5]
+    assert library.picture_state(document_id) == "drawn"
+    used.stop()
+
+
+@pytest.mark.parametrize("how", ["os.abort()", "busy(60)"])
+def test_a_slide_that_stops_the_drawing_while_it_is_packed_costs_only_its_own_picture(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
+):
+    used = drawer_where(f"""
+def pack_or_stop(number, image):
+    time.sleep(0.1)
+    if number == 1:
+        {how}
+    return pack(number, image)
+
+pictures._picture = pack_or_stop
+""")
+    monkeypatch.setattr(pictures, "_drawer", used)
+
+    document_id = add_deck(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == [2, 3, 4, 5]
+    assert library.picture_state(document_id) == "drawn"
+    used.stop()
+
+
+def test_each_slide_has_the_whole_time_limit_to_itself(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    used = drawer_where("""
+def paint_slowly(image, slide, frame):
+    busy(0.4)
+    paint(image, slide, frame)
+
+pictures._paint_slide = paint_slowly
+""")
+    monkeypatch.setattr(pictures, "_drawer", used)
+
+    document_id = add_deck(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == [1, 2, 3, 4, 5]
+    assert used._process is not None and used._alone_in == ("", set())
+    used.stop()
+
+
+def test_a_process_that_holds_too_much_after_a_slide_costs_no_slide_its_picture(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    used = drawer_where("""
+apart._keep_within = lambda memory, parent: None
+apart._memory = lambda: apart.MOST_MEMORY + 1
+""")
+    monkeypatch.setattr(pictures, "_drawer", used)
+
+    document_id = add_deck(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == [1, 2, 3, 4, 5]
+    assert library.picture_state(document_id) == "drawn"
+    used.stop()
+
+
+@pytest.mark.parametrize(("above", "times"), [("512 * 1024**2", 1), ("0", 3)])
+def test_a_deck_is_opened_once_and_let_go_when_it_holds_much_memory_or_another_comes(
+    library: Library,
+    class_id: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    above: str,
+    times: int,
+):
+    said = tmp_path / "said.txt"
+    used = drawer_where(f"""
+gc.disable()
+apart.REOPEN_ABOVE = {above}
+opened = []
+
+def open_and_say(file):
+    held = sum(each() is not None for each in opened)
+    deck = open_deck(file)
+    opened.append(weakref.ref(deck.part.package))
+    with open({str(said)!r}, "a") as saying:
+        saying.write(f"{{held}} ")
+    return deck
+
 pictures.Presentation = open_and_say
-pictures.MOST_PACKED_AT_ONCE = 4
-os.process_cpu_count = lambda: 4
-apart.main()
-""",
-        ]
-    )
+""")
     monkeypatch.setattr(pictures, "_drawer", used)
     monkeypatch.setattr(pictures, "PAGES_PER_STEP", 2)
-    first = add_deck(library, class_id, tmp_path)
-    assert drawn(library, first) == [1, 2, 3, 5]
-    assert opened.read_text().count("opened") == 2, "once for each process, not for each step"
 
-    monkeypatch.setattr(pictures, "PAGES_PER_STEP", 12)
-    second = add_deck(library, class_id, tmp_path, "rivers.pptx")
-    assert drawn(library, second) == [1, 2, 3, 5]
-    assert library.picture_state(second) == "drawn"
+    add_deck(library, class_id, tmp_path)
+    assert said.read_text().split() == ["0"] * times
+    add_deck(library, class_id, tmp_path, "rivers.pptx")
+    assert said.read_text().split() == ["0"] * times * 2, "the deck before is still in memory"
     used.stop()
 
 
