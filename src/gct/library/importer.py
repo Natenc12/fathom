@@ -315,10 +315,15 @@ def _reads_differently_now(
         if time.monotonic() > ends:
             raise TimeoutError(f"comparing {snapshot.name} took too long")
 
+    def read_in_time(number: int, total: int) -> None:
+        check()
+        if read is not None:
+            read(number, total)
+
     kind = _KINDS[Path(snapshot.name).suffix.lower()]
     try:
         with _working_copy(snapshot.name), _installed(snapshot.name):
-            count, units = _parse(snapshot, kind, read, check)
+            count, units = _parse(snapshot, kind, read_in_time, check)
         texts = [unit for unit in units if not unit.unreadable]
         if not _is_outdated(library, document, count, texts):
             return False
