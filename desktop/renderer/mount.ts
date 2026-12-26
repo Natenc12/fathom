@@ -793,6 +793,19 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 	}
 }
 
+function standsMeanwhile(root: PageRoot, message: Message | undefined): PageElement | null {
+	switch (message?.kind) {
+		case "check":
+			return root.querySelector(`[name="answer-${String(message.reply)}"]`);
+		case "add":
+			return root.querySelector(".empty h2[tabindex]");
+		case "review":
+			return message.message.kind === "answer" ? root.querySelector('.q-card [name="answer"]') : root.querySelector(".review-session .waiting");
+		default:
+			return null;
+	}
+}
+
 function placesOn(root: PageRoot, now: Workspace): PageElement[] {
 	const inSession = now.tab === "review" && now.review.session?.className === now.chosen;
 	return [...root.querySelectorAll('[name="question"]'), ...root.querySelectorAll(inSession ? ".review-session [data-autofocus]" : ".main h2")];
@@ -1381,6 +1394,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let onSignIn = false;
 	let signInCard: PageElement | null = null;
 	let waitsInReview = false;
+	let waitsOn: PageElement | undefined;
 	let cameFrom: PageElement | null = null;
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
@@ -1413,7 +1427,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			const held = page.activeElement;
 			const hadBox = questionField() !== null;
-			if (!onSignIn && (message?.kind === "signIn" || message?.kind === "status") && inside(held, signInButtons)) {
+			if (!onSignIn && (message?.kind === "signIn" || message?.kind === "status" || message?.kind === "signInEnded") && inside(held, signInButtons)) {
 				onSignIn = true;
 				signInCard = held?.closest?.(".reply") ?? null;
 			}
@@ -1486,7 +1500,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const phase = before.review.session?.phase;
 			const reviewReady = (phase === "starting" || phase === "checking" || phase === "writing") && before.review.session?.ticket === now.review.session?.ticket && phase !== now.review.session?.phase;
 			if (reviewReady && openOver(now).length === 0 && page.getSelection?.()?.isCollapsed !== false) {
-				const current = cursor();
+				const current = cursor() === waitsOn ? null : cursor();
 				if (current === null ? waitsInReview || now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
 					const session = root.querySelector(".review-session");
 					const next = (current === null ? session?.querySelector("[data-sign-in]") : null) ?? session?.querySelector("[data-autofocus]");
@@ -1536,6 +1550,16 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				owed = undefined;
 				box.focus({ preventScroll: true });
 				waitsInBox = { box, from: held };
+			}
+			const meanwhile = cursor() === null || cursor()?.getAttribute("disabled") !== null ? standsMeanwhile(root, message) : null;
+			if (meanwhile !== null && openOver(now).length === 0) {
+				owed = undefined;
+				rest(meanwhile);
+				waitsOn = meanwhile;
+				waitsInReview = inside(meanwhile, ".review-screen");
+			}
+			if ((message?.kind === "chose" || message?.kind === "chooserFailed") && now.importing === undefined && cursor()?.matches?.(".empty h2") === true) {
+				root.querySelector(".add-files")?.focus({ preventScroll: true });
 			}
 			if (cursor() === null && inside(held, ".stop-answer")) {
 				questionField()?.focus({ preventScroll: true });

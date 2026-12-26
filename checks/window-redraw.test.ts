@@ -1147,6 +1147,130 @@ const openQuestion = async (page: WindowPage): Promise<void> => {
 	await page.type("my answer");
 };
 
+test("while Claude checks or writes, or files are added, the cursor is on what stands there meanwhile and then goes on (issue 887)", { skip }, async (t: TestContext) => {
+	const waiting = q(".review-session .waiting");
+	const button = (words: string): string => byText(".review-screen .big-button", words);
+	const slowly = `(() => {
+		window.__waiting = [];
+		for (const call of ["startReview", "checkReview", "moreReview"]) {
+			const quick = tutor[call];
+			tutor[call] = (...given) => new Promise((done) => { window.__waiting.push(() => done(quick(...given))); });
+		}
+	})()`;
+	const goesOn = "__waiting.shift()()";
+	const twoCards = `(() => {
+		const start = tutor.startReview;
+		tutor.startReview = async (...given) => ({ ...(await start(...given)), total: 2 });
+		tutor.moreReview = (className) => Promise.resolve({ shown: "more", className, card: { id: 2, question: "What is recharge?", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 4, passageId: "p-hydrology-week-01.pdf-4" } });
+		tutor.checkReview = (className, question) => Promise.resolve({ shown: "result", className, question, outcome: "missed", quote: "Groundwater.", file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-hydrology-week-01.pdf-3", days: 1 });
+	})()`;
+	await t.test("Start review, Check, I don't know and Next question", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openQuestion(page);
+			await page.evaluate(twoCards);
+			await page.evaluate(slowly);
+			await page.click(q("[aria-label='End review']"));
+			await pressByKey(page, button("Start review"));
+			await page.waitFor(waiting);
+			assert.equal(await page.evaluate(cursorOn(waiting)), true, "Start review");
+			await enter(page);
+			await page.evaluate(goesOn);
+			await page.waitFor(answerBox);
+			assert.equal(await page.evaluate(cursorOn(answerBox)), true, "the question");
+			await page.type("Rain");
+			await pressByKey(page, button("Check"));
+			assert.equal(await page.evaluate(cursorOn(answerBox)), true, "Check");
+			await page.evaluate(goesOn);
+			await page.waitFor(q(".feedback"));
+			assert.equal(await page.evaluate(cursorOn(button("Next question"))), true, "the result");
+			await enter(page);
+			await page.waitFor(waiting);
+			assert.equal(await page.evaluate(cursorOn(waiting)), true, "Next question");
+			await page.evaluate(goesOn);
+			await page.waitFor(`${waiting} === null`);
+			assert.equal(await page.evaluate(cursorOn(answerBox)), true, "the next question");
+			await pressByKey(page, byText(".q-card .link-button", "I don\u2019t know"));
+			assert.equal(await page.evaluate(cursorOn(answerBox)), true, "I don't know");
+			await page.evaluate(`${q("[role=tab][aria-label^=Review]")}.focus()`);
+			await page.evaluate(goesOn);
+			await page.waitFor(q(".feedback"));
+			assert.equal(await page.evaluate(cursorOn(q("[role=tab][aria-label^=Review]"))), true, "a cursor that was moved stays");
+		}),
+	);
+	await t.test("Quiz me on the Map, with a source open", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await openQuestion(page);
+			await page.evaluate(slowly);
+			await page.click(q("[aria-label='End review']"));
+			await page.click(q("[role=tab][aria-label^=Map]"));
+			await page.waitFor(q(".topic-row"));
+			await page.click(q(".topic-row"));
+			await page.waitFor(byText("button", "Quiz me"));
+			await pressByKey(page, byText("button", "Quiz me"));
+			await page.waitFor(waiting);
+			assert.equal(await page.evaluate(cursorOn(waiting)), true);
+			await page.evaluate(goesOn);
+			await page.waitFor(answerBox);
+			assert.equal(await page.evaluate(cursorOn(answerBox)), true);
+		}),
+	);
+	await t.test("Check under a worked example, by its button", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await page.evaluate(`(() => {
+				const ask = tutor.ask;
+				const part = (text) => ({ text, citations: [1] });
+				tutor.ask = async (...asked) => { const view = await ask(...asked); view.reply.example = { kind: "example", problem: part("What is Q?"), steps: [part("Multiply.")], answer: part("20") }; return view; };
+				tutor.checkAnswer = () => new Promise((done) => { window.__checked = done; });
+			})()`);
+			await openHydrology(page);
+			await page.click(questionBox);
+			await page.type("What is lost?");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".work-out"));
+			await page.click(q(".work-out"));
+			await page.waitFor(cursorOn(q(".tryi")));
+			await page.type("Q is 20");
+			await pressByKey(page, q(".check-button"));
+			assert.equal(await page.evaluate(cursorOn(q(".tryi"))), true, "while it is checked");
+			await page.evaluate("__checked({ shown: 'checked', verdict: 'not yet', feedback: '' })");
+			await page.waitFor(q(".try-result"));
+			assert.equal(await page.evaluate(cursorOn(q(".tryi"))), true, "after the verdict");
+		}),
+	);
+	await t.test("Cancel while signing in, after the cursor was elsewhere", (each) =>
+		withWindow(each, "set=small&claude=signed-out", async (page) => {
+			await openHydrology(page);
+			await pressByKey(page, q(".banner.sign-in .primary-small"));
+			await page.waitFor(q(".banner.signing-in"));
+			await page.evaluate(`${questionBox}.focus()`);
+			await pressByKey(page, byText(".banner button", "Cancel"));
+			await page.waitFor(`${q(".banner.signing-in")} === null`);
+			await page.wait(60);
+			assert.equal(await page.evaluate(cursorOn(q(".banner.sign-in button"))), true, await page.evaluate("document.activeElement.outerHTML"));
+		}),
+	);
+	await t.test("Add files in a class without files", (each) =>
+		withWindow(each, "set=small", async (page) => {
+			await page.evaluate("(() => { tutor.chooseFiles = () => new Promise((chosen) => { window.__choose = chosen; }); Object.assign(__harness, { importPagesPerFile: 3 }); })()");
+			await page.click(byText(".class-toggle", "Medieval Trade"));
+			const add = q(".empty .add-files, .add-files");
+			await page.waitFor(add);
+			await pressByKey(page, add);
+			assert.equal(await page.evaluate(cursorOn(q(".main h2"))), true, "while files are chosen");
+			await page.evaluate("__choose([])");
+			await page.waitFor(add);
+			assert.equal(await page.evaluate(cursorOn(add)), true, "back on the button when none was chosen");
+			await enter(page);
+			await page.evaluate("__choose(['/fictional/new-a.pdf'])");
+			await page.wait(50);
+			assert.equal(await page.evaluate(cursorOn(q(".main h2"))), true, "while they are added");
+			await page.waitFor(`${questionBox}?.disabled === false`);
+			await page.wait(50);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "once they are in");
+		}),
+	);
+});
+
 test("Search and a row menu opened during a Review question take the typing and Esc, and the question keeps its half-typed answer", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openQuestion(page);
@@ -4501,7 +4625,7 @@ test("Check pressed with the source page open, and Next while a question is stil
 	}),
 );
 
-test("a check that fails after the student pressed the name of the open source leaves the cursor there, and one that fails with nothing pressed puts it back in the review", { skip }, (t: TestContext) =>
+test("a check that fails after the student pressed the name of the open source leaves the cursor there, and one that fails with nothing pressed leaves it in the answer box", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openQuestion(page);
 		await page.evaluate("void (tutor.checkReview = () => new Promise((done) => { window.__reply = () => done({ shown: 'problem', message: 'Claude is busy.' }); }))");
@@ -4520,7 +4644,7 @@ test("a check that fails after the student pressed the name of the open source l
 			await page.waitFor(`${check}?.disabled === false && ${q(".q-card .trouble")} !== null`);
 			await page.wait(60);
 			await page.waitFor(`(document.activeElement.closest(".q-card") === null) === ${String(pressed)}`);
-			assert.equal(await page.evaluate("document.activeElement === window.__was"), pressed, "the cursor is where the student put it");
+			assert.equal(await page.evaluate(pressed ? "document.activeElement === window.__was" : cursorOn(answerBox)), true, pressed ? "the cursor is where the student put it" : "the cursor is in the answer box");
 		}
 	}),
 );
