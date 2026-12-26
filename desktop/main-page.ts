@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
+import type { KeepingImports } from "./kept-import.ts";
 import { isKeptQuestion, type Keeping } from "./kept-question.ts";
 import type { LibraryCalls } from "./main-helper.ts";
 import type { ClaudeSignIn } from "./main-sign-in.ts";
@@ -171,7 +172,7 @@ export interface Voice {
 
 export type SignIn = Pick<ClaudeSignIn, "start" | "again" | "cancel">;
 
-export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance, voice: Voice, signIn: SignIn, questions: Keeping): Record<string, PageCall> {
+export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>, appearance: Appearance, voice: Voice, signIn: SignIn, questions: Keeping, imports: KeepingImports): Record<string, PageCall> {
 	const calls: Record<string, PageCall> = {
 		[channels.listClasses]: () => library.listClasses(),
 		[channels.addClass]: (_event, name) =>
@@ -181,13 +182,22 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			if (!isText(className) || !isTextList(paths) || typeof batch !== "number") {
 				return refused("An import needs a class name, a list of paths and a batch number.");
 			}
+			const kept = imports.begin(className, paths);
 			return library.importFiles(className, paths, (step) => {
+				kept.step(step);
 				if (!event.sender.isDestroyed()) {
 					event.sender.send(channels.importProgress, { ...step, batch });
 				}
+			}).then((view) => {
+				kept.ended(view);
+				return view;
 			});
 		},
-		[channels.stopImport]: () => library.stopImport(),
+		[channels.leftImport]: () => imports.left(library),
+		[channels.stopImport]: () => {
+			imports.stopping();
+			return library.stopImport();
+		},
 		[channels.renameClass]: (_event, className, name) =>
 			isText(className) && isText(name) ? library.renameClass(className, name) : refused("Renaming a class needs its name and the new name."),
 		[channels.deleteClass]: (_event, className) =>

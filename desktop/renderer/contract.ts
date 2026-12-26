@@ -42,6 +42,11 @@ export interface ImportedFile {
 
 export type ImportView = { shown: "done"; className: string; files: ImportedFile[]; stopped: boolean } | Trouble;
 
+export interface LeftImport {
+	className: string;
+	files: string[];
+}
+
 export type RenamedView = { shown: "renamed"; name: string } | Trouble;
 
 export type DoneView = { shown: "done" } | Trouble;
@@ -394,6 +399,7 @@ export interface TutorBridge {
 	listConversations: (className: string) => Promise<ConversationsView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
+	leftImport: () => Promise<LeftImport | null>;
 	keptQuestion: () => Promise<KeptQuestion | null>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
