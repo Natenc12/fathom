@@ -1,0 +1,155 @@
+"""A page that cannot be drawn costs its own picture, and never the library or the next start."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+from pptx import Presentation
+
+from gct.ingest.apart import Drawer
+from gct.library import Library, importer, pictures
+
+NEVER_ENDS = "while True: pass"
+TAKES_ALL_MEMORY = "kept = [bytes(20_000_000)]\n            while True: kept.append(kept[0] + b'.')"
+CRASHES = "os.abort()"
+
+SLIDES = 5
+
+
+def drawer(*, stops_at: tuple[int, ...] = (), how: str = "pass", idle: float = 20) -> Drawer:
+    """The real drawing process, with low limits and slides that go wrong once drawing begins."""
+    return Drawer(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            f"""
+import os
+from gct.ingest import apart, pictures
+
+real = pictures.draw_each
+
+def draw_each(original, suffix, pages, passages, starting):
+    for page in pages:
+        if page in {stops_at!r}:
+            starting(page)
+            {how}
+        yield from real(original, suffix, [page], passages, starting)
+
+pictures.draw_each = draw_each
+apart.PAGE_SECONDS = 1.0
+apart.MOST_MEMORY = 500_000_000
+apart.IDLE_SECONDS = {idle}
+apart.main()
+""",
+        ]
+    )
+
+
+@pytest.fixture
+def class_id(library: Library) -> str:
+    return library.create_class("Hydrology").id
+
+
+def add_deck(library: Library, class_id: str, folder: Path, name: str = "wells.pptx") -> str:
+    deck = Presentation()
+    for number in range(1, SLIDES + 1):
+        slide = deck.slides.add_slide(deck.slide_layouts[5])
+        slide.shapes.title.text = f"{name}, slide {number}"
+    deck.save(str(folder / name))
+    imported = importer.import_file(library, class_id, folder / name)
+    assert isinstance(imported, importer.Imported)
+    return imported.document.id
+
+
+def drawn(library: Library, document_id: str) -> list[int]:
+    pages = range(1, SLIDES + 1)
+    return [page for page in pages if library.page_picture(document_id, page) is not None]
+
+
+@pytest.mark.parametrize("how", [NEVER_ENDS, TAKES_ALL_MEMORY, CRASHES])
+def test_a_slide_that_stops_the_drawing_costs_only_its_own_picture(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, how: str
+):
+    monkeypatch.setattr(pictures, "_drawer", drawer(stops_at=(2, 4), how=how))
+
+    document_id = add_deck(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == [1, 3, 5]
+    assert library.picture_state(document_id) == "drawn"
+    assert pictures.fill_some(library) == 0
+
+
+def test_a_file_that_keeps_stopping_the_drawing_is_left_without_the_rest_of_its_pictures(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pictures, "_drawer", drawer(stops_at=(2, 3, 4), how=CRASHES))
+
+    document_id = add_deck(library, class_id, tmp_path)
+
+    assert drawn(library, document_id) == [1]
+    assert library.picture_state(document_id) == "unavailable"
+    assert pictures.fill_some(library) == 0
+
+
+def test_a_file_that_stops_the_drawing_before_its_first_slide_still_imports(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(pictures, "_drawer", Drawer([sys.executable, "-c", "raise SystemExit(1)"]))
+
+    document_id = add_deck(library, class_id, tmp_path)
+
+    assert library.picture_state(document_id) == "unavailable"
+    assert pictures.fill_some(library) == 0
+
+
+def test_the_drawing_process_ends_when_idle_and_the_next_page_starts_another(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    used = drawer(idle=0.1)
+    monkeypatch.setattr(pictures, "_drawer", used)
+    add_deck(library, class_id, tmp_path)
+    first = used._process
+    assert first is not None
+    assert first.wait(timeout=10) == 0
+
+    document_id = add_deck(library, class_id, tmp_path, "rivers.pptx")
+
+    assert drawn(library, document_id) == [1, 2, 3, 4, 5]
+    assert used._process is not first
+    used.stop()
+
+
+def test_the_drawing_process_ends_with_the_app():
+    used = drawer()
+    process = used._start()
+    assert process.stdin is not None
+    process.stdin.close()
+
+    assert process.wait(timeout=10) != 0
+    used.stop()
+
+
+def test_a_file_that_will_not_open_never_lends_its_pages_to_another(tmp_path: Path):
+    used = drawer()
+    deck = Presentation()
+    deck.slides.add_slide(deck.slide_layouts[5]).shapes.title.text = "The first file"
+    deck.save(str(tmp_path / "first.pptx"))
+    first = (tmp_path / "first.pptx").read_bytes()
+    before, _ = used.draw("first", lambda: first, ".pptx", [1])
+
+    with pytest.raises(Exception, match="opening the file"):
+        used.draw("damaged", lambda: b"not a deck", ".pptx", [1])
+    sent: list[bytes] = []
+
+    def again() -> bytes:
+        sent.append(first)
+        return first
+
+    after, _ = used.draw("first", again, ".pptx", [1])
+
+    assert sent == [first]
+    assert [each.image for each in after.pictures] == [each.image for each in before.pictures]
+    used.stop()

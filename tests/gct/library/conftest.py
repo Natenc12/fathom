@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from gct.library import Library
+from gct.ingest import pictures as drawing
+from gct.library import Library, pictures
 
 
 @pytest.fixture
@@ -36,6 +37,18 @@ def raw_connection(library: Library, library_path: Path) -> Iterator[sqlite3.Con
     connection.execute("PRAGMA foreign_keys = ON")
     yield connection
     connection.close()
+
+
+class DrawsHere:
+    """Draws in this process, not in the separate one, so a test can replace how a page is drawn."""
+
+    def draw(self, document_id, original, suffix, pages, passages=()):
+        return drawing.draw_pages(original(), suffix, pages, passages), None
+
+
+@pytest.fixture
+def draws_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pictures, "_drawer", DrawsHere())
 
 
 @pytest.fixture
