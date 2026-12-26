@@ -1357,6 +1357,10 @@ export function lastWordsDue(now: Workspace): boolean {
 	return now.voice?.phase === "finishing" || (now.voice?.phase === "starting" && now.voice.lastWordsDue === true);
 }
 
+function stoppedListening(now: Workspace): Step {
+	return { workspace: { ...now, voice: now.voice?.phase === "listening" || lastWordsDue(now) ? { phase: "finishing" } : undefined }, requests: [{ call: "stopListening" }] };
+}
+
 export function wantsWords(now: Workspace, heard: Heard): boolean {
 	if (heard.heard !== "text") {
 		return false;
@@ -4429,10 +4433,10 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			return listeningNow(now)
-				? { workspace: { ...now, voice: { phase: "finishing" } }, requests: [{ call: "stopListening" }] }
+				? stoppedListening(now)
 				: { workspace: { ...now, voice: { phase: "starting", ...(lastWordsDue(now) ? { lastWordsDue: true } : {}) }, modes: false, adding: undefined }, requests: [{ call: "startListening" }] };
 		case "unlisten":
-			return listeningNow(now) ? { workspace: { ...now, voice: { phase: "finishing" } }, requests: [{ call: "stopListening" }] } : { workspace: now };
+			return listeningNow(now) ? stoppedListening(now) : { workspace: now };
 		case "heard":
 			return { workspace: heard(now, message.heard) };
 		case "listeningEnded":
