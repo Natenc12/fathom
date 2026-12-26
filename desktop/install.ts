@@ -27,7 +27,7 @@ export interface Setup {
 	readonly listener: () => ListenerSource;
 }
 
-const rebuild = "Build it again with npm run build-app.";
+const rebuild = "Put a fresh copy of Fathom on this Mac (from the code, run npm run build-app), then open that copy.";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -97,13 +97,13 @@ export function editionOf(resources: string): Edition {
 	try {
 		found = JSON.parse(readFileSync(file, "utf8"));
 	} catch {
-		throw new Refusal(`This copy of the tutor is incomplete: ${file} is missing or unreadable. ${rebuild}`);
+		throw new Refusal(`This copy of Fathom is incomplete: ${file} is missing or unreadable. ${rebuild}`);
 	}
 	const edition = isRecord(found) ? found["edition"] : undefined;
 	if (edition === "app") {
 		return edition;
 	}
-	throw new Refusal(`This copy of the tutor does not say which app it is: ${file} names no known edition. ${rebuild}`);
+	throw new Refusal(`This copy of Fathom does not say which app it is: ${file} names no known edition. ${rebuild}`);
 }
 
 function carried(resources: string, parts: readonly string[], kind: "file" | "folder"): string {
@@ -113,14 +113,14 @@ function carried(resources: string, parts: readonly string[], kind: "file" | "fo
 	const found = real === undefined ? undefined : statSync(real);
 	const fits = kind === "file" ? found?.isFile() : found?.isDirectory();
 	if (root === undefined || real === undefined || fits !== true || !isInside(root, real)) {
-		throw new Refusal(`This copy of the tutor is incomplete: ${target} is missing or leaves the app. ${rebuild}`);
+		throw new Refusal(`This copy of Fathom is incomplete: ${target} is missing or leaves the app. ${rebuild}`);
 	}
 	if (kind === "folder") {
 		for (const entry of readdirSync(target, { recursive: true, withFileTypes: true })) {
 			const inner = realOrNothing(path.join(entry.parentPath, entry.name));
 			if (inner === undefined || !isInside(root, inner)) {
 				throw new Refusal(
-					`This copy of the tutor is incomplete: ${path.join(entry.parentPath, entry.name)} is broken or leaves the app. ${rebuild}`,
+					`This copy of Fathom is incomplete: ${path.join(entry.parentPath, entry.name)} is broken or leaves the app. ${rebuild}`,
 				);
 			}
 		}
