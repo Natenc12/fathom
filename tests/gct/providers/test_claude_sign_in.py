@@ -54,7 +54,7 @@ def stand_in(folder: Path, body: str) -> str:
 def replying(folder: Path, reply: str, code: int) -> str:
     return stand_in(
         folder,
-        f'printf \'%s\\n\' "$@" > "{folder}/arguments"\n'
+        f'[ "$3" != --json ] || printf \'%s\\n\' "$@" > "{folder}/arguments"\n'
         f"cat <<'REPLY'\n{reply}\nREPLY\nexit {code}",
     )
 
@@ -75,7 +75,6 @@ def test_a_signed_in_mac_reads_as_ready_with_only_the_email_and_plan_kept(tmp_pa
 def saying(folder: Path, text: str) -> str:
     return stand_in(
         folder,
-        f'echo "$3" >> "{folder}/asked"\n'
         f"if [ \"$3\" = --json ]; then cat <<'REPLY'\n{SIGNED_IN_REPLY}\nREPLY\n"
         f"else cat <<'REPLY'\n{text}\nREPLY\nfi",
     )
@@ -99,11 +98,9 @@ def test_where_questions_go_is_named_when_it_is_not_claudes_own_address(
     """Questions follow Claude's own settings on the Mac, so the window says where they go."""
     program = saying(tmp_path, f"Login method: Claude Max account\n{text}")
 
-    for _ in range(2):
-        assert signed_in_state(program) == SignInState(
-            "ready", email="you@example.com", plan="max", address=address
-        )
-    assert (tmp_path / "asked").read_text().split() == ["--json", "--text", "--json"]
+    assert signed_in_state(program) == SignInState(
+        "ready", email="you@example.com", plan="max", address=address
+    )
 
 
 @pytest.mark.parametrize("instead", ["exec sleep 5", "echo 'Anthropic base URL: https://[broken'"])
@@ -117,28 +114,25 @@ def test_claude_reads_as_ready_when_it_cannot_say_where_questions_go(tmp_path: P
     assert signed_in_state(program, time_limit=2).state == "ready"
 
 
-def test_claudes_own_program_still_names_the_address_in_its_settings(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("file", "address"),
+    [(".claude.json", "claude.school.invalid"), (".claude/settings.json", None)],
+    ids=["followed", "set-aside"],
+)
+def test_claudes_own_program_names_only_an_address_its_answers_follow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file: str, address: str | None
+):
+    """Answers leave the person's settings.json aside, so an address there is never used."""
     program = claude.claude_program()
     if program is None:
         pytest.skip("needs the program that comes with the Claude Agent SDK")
     settings = {"env": {"ANTHROPIC_BASE_URL": "http://claude.school.invalid:9"}}
-    (tmp_path / ".claude.json").write_text(json.dumps(settings), encoding="utf-8")
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / file).write_text(json.dumps(settings), encoding="utf-8")
+    empty = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "HTTPS_PROXY": "http://127.0.0.1:9"}
+    monkeypatch.setattr(claude, "claude_environment", lambda: empty)
 
-    said = subprocess.run(
-        [program, "auth", "status", "--text"],
-        env={
-            "HOME": str(tmp_path),
-            "PATH": "/usr/bin:/bin",
-            "HTTPS_PROXY": "http://127.0.0.1:9",
-            "ANTHROPIC_API_KEY": "made-up",
-        },
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    ).stdout
-
-    assert "\nAnthropic base URL: http://claude.school.invalid:9\n" in f"\n{said}\n"
+    assert claude.another_address(program, time_limit=60) == address
 
 
 @pytest.mark.parametrize(

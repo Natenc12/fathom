@@ -2388,10 +2388,12 @@ test("beside an open source the signing-in banner's buttons go under its words, 
 			assert.ok(words.right - words.left > 250, `the words have the banner's width: ${seen}`);
 			assert.ok(again.top >= words.bottom && cancel.top === again.top && cancel.left > again.right, `both buttons stand under them in one row: ${seen}`);
 
-			await page.evaluate("(() => { __harness.finishSignIn('signed-in'); __harness.claude = { ...__harness.claude, email: 'firstname.lastname.students.university@example.edu' }; })()");
+			await page.evaluate("(() => { __harness.finishSignIn('signed-in'); __harness.claude = { ...__harness.claude, email: 'firstname.lastname.students.university@example.edu', address: 'claude-gateway.it.students.university.example.edu' }; })()");
 			await page.waitFor(q(".claude-foot.ready .who"));
 			const address = await page.evaluate<{ ends: number; list: number; cut: boolean }>(`(() => { const who = ${q(".claude-foot .who")}; const words = document.createRange(); words.selectNodeContents(who); return { ends: who.getBoundingClientRect().right, list: ${q(".sidebar")}.getBoundingClientRect().right, cut: getComputedStyle(who).textOverflow === "ellipsis" && words.getBoundingClientRect().right > who.getBoundingClientRect().right }; })()`);
 			assert.ok(address.cut && address.ends < address.list, `the address is cut inside the class list: ${JSON.stringify(address)}`);
+			const through = await page.evaluate<{ wide: number; room: number; ends: number; list: number }>(`(() => { const line = ${q(".claude-foot .through")}; return { wide: line.scrollWidth, room: line.clientWidth, ends: line.getBoundingClientRect().right, list: ${q(".sidebar")}.getBoundingClientRect().right }; })()`);
+			assert.ok(through.wide <= through.room && through.ends < through.list, `where questions go shows whole: ${JSON.stringify(through)}`);
 		},
 		{ width: 880, height: 600 },
 	),
