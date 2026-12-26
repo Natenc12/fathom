@@ -122,9 +122,9 @@ function draftsIn(folder: string, library: string): Pick<Keeping, "keepDrafts" |
 				waiting?.replaced();
 				const save = (): void => {
 					clearTimeout(waiting?.timer);
-					waiting = undefined;
 					try {
 						write(drafts);
+						waiting = undefined;
 						resolve();
 					} catch (error) {
 						reject(error instanceof Error ? error : new Error(String(error)));

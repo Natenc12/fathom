@@ -107,7 +107,7 @@ test("closing Fathom saves the last words at once, and the file is gone when not
 	kept.saveDrafts();
 });
 
-test("typed words that cannot be saved are refused and leave the file as it was, and a damaged file is read as empty", async (t) => {
+test("typed words that cannot be saved are refused, leave the file as it was and are saved on close, and a damaged file is read as empty", async (t) => {
 	const folder = appFolder(t);
 	const kept = keeping(folder);
 	void kept.keepDrafts({ Hydrology: "What is base flow" });
@@ -120,7 +120,9 @@ test("typed words that cannot be saved are refused and leave the file as it was,
 	kept.saveDrafts();
 	await assert.rejects(lost, failure);
 	refused.mock.restore();
-	assert.deepEqual(kept.drafts(), { Hydrology: "What is base flow" });
+	assert.deepEqual(keeping(folder).drafts(), { Hydrology: "What is base flow" });
+	kept.saveDrafts();
+	assert.deepEqual(keeping(folder).drafts(), { Hydrology: "What is recharge" });
 	for (const damaged of ["{", "[]", '{"":{"Hydrology":7}}']) {
 		writeFileSync(draftsFile(folder), damaged);
 		assert.deepEqual(kept.drafts(), {}, damaged);

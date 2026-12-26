@@ -156,8 +156,9 @@ it needs and draws what comes back.
   or Home, and after Fathom is quit, until they are sent or erased, so a question never sits in another
   class's box ready to be sent there. The mode is not kept with them. They follow a renamed class. They
   also follow the open chat to another class when it is moved, unless words are waiting there. Deleting
-  the class drops them once Undo can no longer bring it back. A dictation that is left before it ends
-  keeps only what was in the box before it. How they are saved is on the [bridge](bridge.md) page.
+  the class drops them once Undo can no longer bring it back. Dictated words are kept as they are
+  heard, in the class they were spoken in, so leaving or quitting before a dictation ends keeps what
+  the box showed. How they are saved is on the [bridge](bridge.md) page.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/mount.ts`)
 - **A question that failed stays until it is asked again or removed.** Its card keeps its place in
   its chat, with the reason, Ask again and Remove. Ask again sends the same words and mode in the

@@ -334,6 +334,7 @@ export interface FailedAsk {
 	signedOut?: boolean;
 	fromAnswer?: boolean;
 	followUp?: boolean;
+	leftByQuit?: { files: string[]; withoutFiles: string };
 }
 
 export interface Listing {
@@ -743,10 +744,19 @@ function guided(now: Workspace, view: GuideView): Step {
 	return { workspace: { ...now, asking: undefined, note, guides: { ...now.guides, [className]: next } }, requests: peeksFor(now, className, [view.shown === "hint" ? view : undefined]) };
 }
 
+function cardLeftByQuit(now: Workspace): KeptQuestion | null {
+	for (const { className, conversation, question, mode, leftByQuit } of now.failedAsks) {
+		if (leftByQuit !== undefined) {
+			return { className, conversation, question, mode, files: leftByQuit.files };
+		}
+	}
+	return null;
+}
+
 export function unanswered(now: Workspace): KeptQuestion | null {
 	const { asking } = now;
 	if (asking === undefined) {
-		return now.waiting ?? null;
+		return now.waiting ?? cardLeftByQuit(now);
 	}
 	const { className } = asking;
 	const { conversation } = talkOf(now, className);
@@ -785,7 +795,7 @@ function broughtBackWords(now: Workspace, kept: KeptQuestion, hasFiles: boolean,
 	return [
 		kept.mode === "practice"
 			? `Fathom closed before this practice problem was ready. ${hasFiles ? "Press" : "Once this class has a file, press"} Practice problem to ask for it again.`
-			: `Fathom closed before this was answered. ${!inBox ? "Press Ask again to send it." : hasFiles ? "It is back in the message box, ready to send again." : "Once this class has a file, you can send it again."}`,
+			: `Fathom closed before this was answered. ${!inBox ? (hasFiles ? "Press Ask again to send it." : "Once this class has a file, press Ask again to send it.") : hasFiles ? "It is back in the message box, ready to send again." : "Once this class has a file, you can send it again."}`,
 		kept.mode === "guide" ? "Guide me starts again from the first step." : "",
 		kept.chatGone === true ? "The chat it was asked in could not be opened, so this is a new one." : "",
 		gone.length === 0 ? "" : `${gone.join(", ")}, which you had picked for it, ${gone.length === 1 ? "was" : "were"} no longer in this class when Fathom opened.`,
@@ -820,8 +830,8 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 	const typed = draftOf(now, className).trim();
 	if (typed !== "" && typed !== question) {
 		const files = picked.map((file) => file.id);
-		const { failedAsks, ...asked } = withFailed({ ...opened.workspace, aimed: back.aimed }, className, { question, message: broughtBackWords(now, kept, true, false), mode, files });
-		return { ...opened, workspace: { ...asked, failedAsks: failedAsks.map((each) => ({ ...each, after: Infinity })), waiting: kept, unseen: "failure" } };
+		const { failedAsks, ...asked } = withFailed({ ...opened.workspace, aimed: back.aimed }, className, { question, message: broughtBackWords(now, kept, true, false), mode, files, leftByQuit: { files: kept.files, withoutFiles: broughtBackWords(now, kept, false, false) } });
+		return { ...opened, workspace: { ...asked, failedAsks: failedAsks.map((each) => ({ ...each, after: Infinity })) } };
 	}
 	return { ...opened, workspace: { ...withDraft(back, className, question), waiting: kept, unseen: undefined, mode } };
 }
@@ -1621,7 +1631,9 @@ function renamedFile(now: Workspace, className: string, id: string, to: string):
 	if (from === undefined) {
 		return { ...now, review };
 	}
-	const waiting = now.waiting?.className === className ? { ...now.waiting, files: now.waiting.files.map((file) => (file === from ? to : file)) } : now.waiting;
+	const picksRenamed = (names: string[]): string[] => names.map((file) => (file === from ? to : file));
+	const waiting = now.waiting?.className === className ? { ...now.waiting, files: picksRenamed(now.waiting.files) } : now.waiting;
+	const failedAsks = now.failedAsks.map((each) => (each.className === className && each.leftByQuit !== undefined ? { ...each, leftByQuit: { ...each.leftByQuit, files: picksRenamed(each.leftByQuit.files) } } : each));
 	const shared = duplicate || listed.some((each) => each.name !== className && each.files.some((file) => file.filename === from));
 	const cited = shared ? now : renamedCitations(now, className, from, to);
 	const map = now.maps[className];
@@ -1632,6 +1644,7 @@ function renamedFile(now: Workspace, className: string, id: string, to: string):
 	return {
 		...withoutPages(cited, className, from, id),
 		waiting,
+		failedAsks,
 		review,
 		maps: map?.view?.shown === "map" ? { ...now.maps, [className]: { ...map, view: { ...map.view, files: map.view.files.map(renamed) } } } : now.maps,
 	};
@@ -2591,7 +2604,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			const text = {
 				save: "Fathom couldn’t save this question for next time. Keep the window open until the answer arrives.",
 				clear: "Fathom couldn’t clear the saved question. It may appear again next time.",
-				draft: "Fathom couldn’t save what is in the message box for next time. Send it or copy it before you close Fathom.",
+				draft: Object.values(now.drafts).some((draft) => draft.trim() !== "")
+					? "Fathom couldn’t save the words you have not sent for next time. Send them or copy them before you close Fathom."
+					: "Fathom couldn’t clear the words you sent or erased. They may be back in the message box next time.",
 				drafts: "Fathom couldn’t open the unsent questions from last time.",
 				restore: "Fathom couldn’t check for an unanswered question from last time.",
 			}[message.action];
@@ -2852,8 +2867,11 @@ function stepFor(now: Workspace, message: Message): Step {
 			const cleared = now.toast?.id === message.id ? { ...now, toast: undefined } : now;
 			return commitPending(cleared, (held) => held.id === message.id);
 		}
-		case "closing":
-			return commitPending(now);
+		case "closing": {
+			const { workspace, requests = [] } = commitPending(now);
+			const deleted = now.pending.flatMap(({ target }) => (target.kind === "class" ? [target.name] : []));
+			return { workspace: deleted.reduce((left, name) => withDraft(left, name, ""), workspace), requests };
+		}
 		case "removed": {
 			const held = now.pending.find((each) => each.id === message.id);
 			if (held === undefined) {
