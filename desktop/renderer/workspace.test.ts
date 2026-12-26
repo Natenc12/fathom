@@ -2805,6 +2805,27 @@ test("Guide me (AS-15): when sending a typed answer fails, the box keeps what th
 	assert.equal(texts(only(nodes(guideCard(failed), (each) => each.tag === "textarea"))), "It seeps up");
 });
 
+test("Guide me: a try typed in the message box is back in that box when the step fails, unless new words were typed there, while a clicked choice and a free response are not put in it", () => {
+	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
+	const writing = run(shown, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "It seeps up" }).workspace;
+	const typed = ask(shown, "Water from underground").workspace;
+	for (const view of [{ shown: "problem", message: "Claude is busy." }, { shown: "stopped", message: "Fathom stopped working." }] as const) {
+		const left = (from: Workspace): string => run(from, { kind: "guided", view }).workspace.draft;
+		assert.equal(typed.draft, "");
+		assert.equal(left(typed), "Water from underground", view.shown);
+		assert.equal(left(run(typed, { kind: "draft", question: "Or rain" }).workspace), "Or rain", view.shown);
+		assert.equal(left(run(typed, { kind: "pick", className: given.cellBiology }).workspace), "", view.shown);
+		assert.equal(left(run(shown, clicked(choiceAt(shown, 0))).workspace), "", view.shown);
+		assert.equal(left(run(writing, sent(only(withClass(guideCard(writing), "guide-free")), { answer: "It seeps up" })).workspace), "", view.shown);
+		assert.equal(left(run(shown, { kind: "anotherHint" }).workspace), "", view.shown);
+	}
+	const failed = run(typed, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
+	const again = ask(failed, failed.draft);
+	assert.deepEqual(again.requests.flatMap((each) => (each.call === "guide" ? each.turns.map((turn) => turn.said) : [])), ["Water from underground"]);
+	assert.equal(run(again.workspace, { kind: "guided", view: nextStep }).workspace.draft, "");
+	assert.equal(run(failed, clicked(choiceAt(failed, 0)), { kind: "draft", question: "" }, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace.draft, "", "a choice clicked after a typed try");
+});
+
 test("Guide me (AS-15): the answer box's send arrow is disabled and never ready while a step is loading", () => {
 	const shown = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const typed = run(shown, { kind: "guideHow", how: "write" }, { kind: "guideTyped", text: "x" }).workspace;
