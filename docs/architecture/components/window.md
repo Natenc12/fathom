@@ -229,7 +229,6 @@ it needs and draws what comes back.
   at most one waits. A Guide me question starts again from the first step. If other words were typed in
   that class's box while it was being answered, they stay there, and the question is on its own card
   with Ask again, as one that failed.
-  at most one waits. A Guide me question starts again from the first step.
 - **A library that is busy at the start can be tried again.** Home says why it could not be opened and
   offers Try again, and coming back to the window tries again too. So does New class, which
   still opens, because it is how a library that is not there yet is started. What Fathom kept from

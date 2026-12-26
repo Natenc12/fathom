@@ -2456,7 +2456,7 @@ function signedOutIn(message: Message): boolean {
 	return view?.shown === "problem" && view.signedOut === true;
 }
 
-const leavesList: ReadonlySet<Message["kind"]> = new Set(["pick", "home", "chat", "fresh", "tab", "search", "choose", "made"]);
+const leavesList: ReadonlySet<Message["kind"]> = new Set(["pick", "home", "chat", "failed-chat", "fresh", "tab", "search", "choose", "made"]);
 
 function apply(now: Workspace, message: Message): Step {
 	const name = message.kind === "make" ? message.name.trim() : "";
@@ -2716,7 +2716,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			const guide = now.guides[chosen];
-			const sent = guide?.step !== undefined ? guideStep(now, chosen, guide, { said: question, inBox: true }, "next") : now.mode === "guide" ? apply(now, { kind: "guideStart", question, followUp: true }) : plainAsk(guide?.failed === undefined ? now : withoutGuide(now, chosen), chosen, question);
+			const sent = guide?.step !== undefined ? guideStep(now, chosen, guide, { said: question, inBox: true }, "next") : now.mode === "guide" ? apply(now, { kind: "guideStart", question, followUp: true }) : plainAsk(now, chosen, question);
 			return sent.workspace === now ? sent : { ...sent, workspace: withDraft(sent.workspace, chosen, "") };
 		}
 		case "draft": {

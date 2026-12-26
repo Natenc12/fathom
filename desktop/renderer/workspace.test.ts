@@ -4370,6 +4370,9 @@ test("zoomed in (tight window): the class list is away until its button asks for
 	for (const leaves of [{ kind: "pick", className: given.hydrology }, { kind: "home" }, { kind: "fresh" }, { kind: "search", open: true }, { kind: "list-away" }, { kind: "command", command: "tab-files" }] satisfies Message[]) {
 		assert.equal(sidebars(run(listed.workspace, leaves).workspace), "closed closed", leaves.kind);
 	}
+	const failed = run(ask(tight, "What is base flow?").workspace, askFailed, { kind: "fresh" }, clicked(sidebarButton(tight))).workspace;
+	assert.equal(sidebars(failed), "open closed");
+	assert.equal(sidebars(run(failed, clicked(unsavedChat(failed, "What is base flow?"))).workspace), "closed closed", "a chat whose question failed");
 	assert.equal(sidebars(run(tight, { kind: "making", open: true }).workspace), "open closed", "the class list holds the new class's name field");
 	assert.equal(sidebars(run(tight, { kind: "tight", tight: false }, { kind: "narrow", narrow: false }).workspace), "open closed");
 

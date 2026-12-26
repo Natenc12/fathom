@@ -1031,11 +1031,11 @@ function showLatest(root: PageRoot, now: Workspace, question: NonNullable<Worksp
 }
 
 function chatPlace(now: Workspace, className: string): string | undefined {
-	const { conversation, opening, failed } = talkOf(now, className);
-	return opening !== undefined || failed !== undefined || nothingSaid(now, className) ? undefined : askPlace(className, conversation);
+	const { conversation, newChat, opening, failed } = talkOf(now, className);
+	return opening !== undefined || failed !== undefined || nothingSaid(now, className) ? undefined : askPlace(className, conversation ?? `new-${String(newChat)}`);
 }
 
-function askPlace(className: string, conversation: number | null | undefined): string {
+function askPlace(className: string, conversation: number | string | null | undefined): string {
 	return `ask\u0000${className}\u0000${String(conversation)}`;
 }
 

@@ -2237,6 +2237,33 @@ test("what is opened or renamed is brought into sight in the class list, also on
 	assert.deepEqual(shownBy(reordered), []);
 });
 
+test("each chat comes back where it was left, also two new chats of one class whose questions failed", () => {
+	const { dispatch, root } = started();
+	const scroll = (): FakeElement => {
+		const area = root.querySelector(".scroll");
+		assert.ok(area);
+		return area;
+	};
+	const fails = (question: string): void => {
+		dispatch({ kind: "send", question });
+		dispatch({ kind: "asked", view: { shown: "problem", message: "Claude is busy." } });
+	};
+	const opens = (question: string): number => {
+		const row = root.querySelectorAll(".draft-row").find((each) => each.textContent.includes(question));
+		assert.ok(row, question);
+		row.fire("click", { detail: 1 });
+		return scroll().scrollTop;
+	};
+	fails("What is base flow?");
+	scroll().scrollTop = 300;
+	dispatch({ kind: "fresh" });
+	fails("What is recharge?");
+	scroll().scrollTop = 20;
+	assert.equal(opens("What is base flow?"), 300);
+	assert.equal(opens("What is recharge?"), 20);
+	assert.equal(opens("What is base flow?"), 300);
+});
+
 test("Esc right after typing the first words of a review answer leaves the box, keeps the words and does not end the review", () => {
 	const { root } = quizAsking([baseFlowQuestion]);
 	const endTip = (): string | null | undefined => root.querySelector('[aria-label="End review"]')?.getAttribute("data-tip");
