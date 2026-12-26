@@ -1,9 +1,15 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import math
 import os
+import re
+import stat
+import threading
+from collections import Counter
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from enum import Enum
@@ -11,7 +17,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from gct.ingest.apart import Interrupted, NotStartedError, Reader, ReadingStoppedError
-from gct.ingest.parse import FileSnapshot, ParsedUnit, ParseError, Read
+from gct.ingest.parse import (
+    FileSnapshot,
+    FormUnit,
+    ParsedUnit,
+    ParseError,
+    Read,
+    is_slide_deck,
+)
 from gct.library import pictures
 from gct.library.store import (
     Document,
@@ -20,7 +33,6 @@ from gct.library.store import (
     LibraryError,
     UnknownClassError,
 )
-from gct.text_forms import as_read
 
 if TYPE_CHECKING:
     from gct.search.meaning import ModelLoader
@@ -30,6 +42,13 @@ MAX_PDF_PAGES = 2_000
 MAX_SLIDES = 500
 DRAWING_SHARE = 0.5
 UNSEARCHABLE_SHARE = 1 / 4
+NEARLY_EVERY_PAGE = 4 / 5
+FEWEST_REPEATS = 3
+LONGEST_REPEATED = 60
+
+_PAGE_NUMBER = re.compile(r"\W*(?:(?:page|pg|p)\W*)?(\d{1,6}|[ivxlc]+)(?:\W+\d+|\W*of\W*\d+)?\W*")
+_SCANNER_NAME = re.compile(r"scanned (with|by|using)( \S+){1,4}", re.IGNORECASE)
+STOP_CHECK_SECONDS = 0.05
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
 
@@ -187,13 +206,23 @@ def _import(
         )
     if kind is None:
         raise _Refusal(RefusalReason.UNSUPPORTED, _not_a_pdf_or_pptx(name))
-    original = _read(path)
+    try:
+        in_class = {each.sha256: each for each in library.list_documents(class_id)}
+    except UnknownClassError as exc:
+        raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
+    except LibraryError as exc:
+        raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
+    original = _read(path, stop)
+    already = in_class.get(hashlib.sha256(original).hexdigest())
+    if already is not None:
+        return Imported(already, already_in_class=True)
     with _working_copy(name), _installed(name):
         snapshot = FileSnapshot(name, original)
         count, units = _parse(snapshot, kind, read, stop)
     try:
-        free = _free_name(library, class_id, name)
-        saved = library.save_document(class_id, free, original, count, units)
+        saved = library.save_document(
+            class_id, name, original, count, units, number_a_taken_name=True
+        )
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
     except DocumentContentError as exc:
@@ -213,15 +242,6 @@ def _import(
             _drop(library, class_id, imported)
             raise
     return imported
-
-
-def _free_name(library: Library, class_id: str, name: str) -> str:
-    taken = {as_read(each.filename) for each in library.list_documents(class_id)}
-    path, free, number = Path(name), name, 2
-    while as_read(free) in taken:
-        free = f"{path.stem} ({number}){path.suffix}"
-        number += 1
-    return free
 
 
 def _drop(library: Library, class_id: str, imported: Imported) -> None:
@@ -254,6 +274,73 @@ def _draw_pictures(
             return
 
 
+def _roman(number: int) -> str:
+    written = ""
+    for value, letters in ((100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x")):
+        written += letters * (number // value)
+        number %= value
+    return written + ("", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix")[number]
+
+
+def _printed(unit: ParsedUnit) -> str:
+    return unit.printed if isinstance(unit, FormUnit) else unit.text
+
+
+_ROMAN = {_roman(number): number for number in range(1, 200)}
+
+
+def _page_number(line: str) -> int | None:
+    found = _PAGE_NUMBER.fullmatch(line.casefold()) if len(line) <= LONGEST_REPEATED else None
+    if found is None:
+        return None
+    return int(found[1]) if found[1].isdecimal() else _ROMAN.get(found[1])
+
+
+def _is_scanner_name(line: str) -> bool:
+    return len(line) <= LONGEST_REPEATED and _SCANNER_NAME.fullmatch(line) is not None
+
+
+def _pages_with_only_printed_lines(
+    filename: str, units: list[ParsedUnit]
+) -> tuple[set[int], set[int]]:
+    if is_slide_deck(filename):
+        return set(), set()
+    lines = {
+        unit.page_or_slide: {" ".join(line.split()) for line in _printed(unit).splitlines()} - {""}
+        for unit in units
+    }
+    enough = max(FEWEST_REPEATS, len(units) * NEARLY_EVERY_PAGE)
+    shifts: Counter[int] = Counter()
+    for page, each in lines.items():
+        numbers = {_page_number(line) for line in each}
+        shifts.update({number - page for number in numbers if number is not None})
+
+    def number_on(page: int, line: str) -> int | None:
+        number = _page_number(line)
+        if number is None or (number != page and shifts[number - page] < enough):
+            return None
+        return number
+
+    words: dict[int, set[str]] = {}
+    like_years: set[int] = set()
+    for page, each in lines.items():
+        known = {line: number_on(page, line) for line in each}
+        words[page] = {
+            line for line, number in known.items() if number is None and not _is_scanner_name(line)
+        }
+        if any(number != page and number >= 1000 for number in known.values() if number):
+            like_years.add(page)
+    repeats = Counter(line for each in words.values() for line in each)
+    stamped = {page for page, each in words.items() if not each} - like_years
+    repeated = {
+        page
+        for page, each in words.items()
+        if sum(len(line) for line in each) <= LONGEST_REPEATED
+        and all(repeats[line] >= enough for line in each)
+    }
+    return stamped, repeated - stamped
+
+
 def _unsearchable(
     snapshot: FileSnapshot,
     count: int,
@@ -262,24 +349,55 @@ def _unsearchable(
 ) -> int:
     enough = count * UNSEARCHABLE_SHARE
     without_text = set(range(1, count + 1)) - {unit.page_or_slide for unit in units}
-    if len(without_text) < enough:
+    stamped, repeated = _pages_with_only_printed_lines(snapshot.name, units)
+    if len(without_text) + len(stamped) + len(repeated) < enough:
         return 0
     try:
-        found = _reader.count_with_pictures(snapshot, without_text, stop)
+        found = _reader.count_with_pictures(snapshot, without_text, stop) if without_text else 0
+        scans, covered = (
+            _reader.count_with_pictures(snapshot, pages, stop, covering=True) if pages else 0
+            for pages in (stamped, repeated)
+        )
     except Exception:
         return 0
+    if scans == len(units):
+        empty, kind = RefusalReason.EMPTY, _KINDS[Path(snapshot.name).suffix.lower()]
+        raise _Refusal(empty, _parse_message(empty, snapshot.name, kind))
+    found += scans + covered
     return found if found >= enough else 0
 
 
-def _read(path: Path) -> bytes:
+def _contents(path: Path) -> tuple[bytes, int]:
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise OSError(f"{path.name} is not an ordinary file")
+    with path.open("rb") as source:
+        size = os.fstat(source.fileno()).st_size
+        if size > MAX_FILE_BYTES:
+            return b"", size
+        original = source.read(MAX_FILE_BYTES + 1)
+        return original, len(original)
+
+
+def unless_stopped[Found](find: Callable[[], Found], stop: Callable[[], None] | None) -> Found:
+    finding: Future[Found] = Future()
+
+    def run() -> None:
+        try:
+            finding.set_result(find())
+        except BaseException as exc:
+            finding.set_exception(exc)
+
+    threading.Thread(target=run, name="look at a chosen file", daemon=True).start()
+    while not wait([finding], timeout=STOP_CHECK_SECONDS).done:
+        if stop is not None:
+            stop()
+    return finding.result()
+
+
+def _read(path: Path, stop: Callable[[], None] | None) -> bytes:
     name = path.name
-    original = b""
     try:
-        with path.open("rb") as source:
-            size = os.fstat(source.fileno()).st_size
-            if size <= MAX_FILE_BYTES:
-                original = source.read(MAX_FILE_BYTES + 1)
-                size = len(original)
+        original, size = unless_stopped(lambda: _contents(path), stop)
     except FileNotFoundError as exc:
         raise _Refusal(
             RefusalReason.MISSING,
@@ -331,7 +449,7 @@ def _installed(name: str) -> Iterator[None]:
     )
     try:
         from pypdf.errors import DependencyError
-    except ImportError as exc:
+    except Exception as exc:
         raise incomplete from exc
     try:
         yield
