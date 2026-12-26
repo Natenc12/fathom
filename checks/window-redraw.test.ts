@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { type TestContext } from "node:test";
 import { smallest } from "../desktop/window-state.ts";
 import { browserMissing, browserRequired, chromePath, withWindow, type WindowPage } from "./window-browser/browser.ts";
 import {
@@ -31,6 +31,7 @@ import {
 	skip,
 	type Box,
 } from "./window-browser/actions.ts";
+import { test } from "./window-browser/share.ts";
 
 if (browserMissing && browserRequired) {
 	test("Google Chrome is installed where the window checks must run", () => {

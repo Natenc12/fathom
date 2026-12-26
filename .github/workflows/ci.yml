@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Each job below reports as its own check run, named after the job: `check` and `desktop`. A
-  # branch rule that requires checks names them, so renaming a job means changing that rule too.
+  # A branch rule requires two of the checks these jobs report, `check` and `desktop`, by name, so
+  # renaming either job means changing that rule too.
   check:
     name: check
     # A standard GitHub-hosted Linux machine: a fresh one for each job, no charge for a public
@@ -159,25 +159,25 @@ jobs:
       - name: Tests (everything except paid-API `live`)
         run: uv run pytest -m "not live"
 
-  # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/, and
-  # the Python tests that only run on a Mac.
-  # The Mac's checks, shared over three Macs that run side by side: each file of window checks is
-  # most of the work, so it gets a Mac of its own (checks/parts.ts), and `rest` does everything else.
+  # The desktop code's checks: the TypeScript compiler, eslint and the node tests in checks/ and
+  # desktop/, and the Python tests that only run on a Mac. Three Macs share them, side by side. The
+  # window checks are most of the work, so two Macs take half of them each, and `rest` does
+  # everything else (checks/parts.ts).
   desktop-parts:
     name: desktop part (${{ matrix.part }})
     strategy:
       # A failure in one part leaves the others running, so one push shows every failure.
       fail-fast: false
       matrix:
-        part: [window-layout, window-redraw, rest]
+        part: [windows-1, windows-2, rest]
     # A standard GitHub-hosted Mac with an Intel processor: a fresh machine for each job, no charge
     # for a public repository, and never the owner's Mac. Not GitHub's Apple silicon Mac,
     # macos-26: GitHub ran short of those, each waiting job carried GitHub's notice that "jobs
     # targeting macOS arm64 runners may experience longer queue times", and a job with no machine
     # after 15 minutes was cancelled ("not acquired by Runner of type hosted"), as this job and
     # `check` were. Every Apple silicon label, macos-15 included, waits for the same machines; the
-    # Intel label is served from GitHub's other Macs. It stays on a Mac because the Python tests at
-    # the end need one; nothing it runs depends on the processor. GitHub still updates the image's
+    # Intel label is served from GitHub's other Macs. It stays on a Mac because the Python tests
+    # below need one; nothing it runs depends on the processor. GitHub still updates the image's
     # tools and point releases on its own schedule.
     # This is the last Intel label: macOS 26 is Apple's last release for Intel Macs, and GitHub has
     # said it stops offering Intel Macs after its macOS 15 image retires in fall 2027. When GitHub
