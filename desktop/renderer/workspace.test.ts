@@ -8369,16 +8369,16 @@ test("Guide me's try (issue 817): a try sent from the message box or the card is
 
 test("Guide me's try (issue 817): when a guide starts over the class's unsent words the empty box says they are kept, until the first step is answered, and says nothing when there are none", () => {
 	const placeholder = (now: Workspace): unknown => only(nodes(view(now), (each) => each.attrs["name"] === "question")).attrs["placeholder"];
-	const kept = "Your unsent words are kept for later";
+	const kept = "Your unsent words are kept";
 	const starting = run(inHydrology, typing("What is runoff?"), { kind: "guideStart", question: "What is base flow?" }).workspace;
 	assert.equal(placeholder(starting), kept);
 	const first = run(starting, { kind: "guided", view: baseFlowStep }).workspace;
 	assert.equal(placeholder(first), kept);
-	assert.equal(placeholder(run(first, clicked(choiceAt(first, 0)), { kind: "guided", view: nextStep }).workspace), "Type your try, or pick a choice above");
+	assert.equal(placeholder(run(first, clicked(choiceAt(first, 0)), { kind: "guided", view: nextStep }).workspace), "Type your try, or pick above");
 	assert.notEqual(placeholder(run(first, { kind: "stopGuide" }).workspace), kept);
 	const without = started().workspace;
 	assert.notEqual(placeholder(without), kept);
-	assert.equal(placeholder(run(without, { kind: "guided", view: baseFlowStep }).workspace), "Type your try, or pick a choice above");
+	assert.equal(placeholder(run(without, { kind: "guided", view: baseFlowStep }).workspace), "Type your try, or pick above");
 });
 
 test("Guide me's try (issue 817): it goes with its chat to another class and back, follows a renamed class, and comes back with Undo of a delete, while the class's own words stay", () => {

@@ -850,7 +850,7 @@ function composer(now: Workspace, className: string): Node {
 				dir: "auto",
 				rows: "1",
 				...(now.voice !== undefined && now.voice.phase !== "unavailable" ? { class: "hearing" } : {}),
-				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${apart(className)}` : listening ? "" : wordsWait ? "Your unsent words are kept for later" : trying ? "Type your try, or pick a choice above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${apart(className)}`),
+				placeholder: addingFirst(now, className) ? "You can ask once adding finishes" : empty ? `Add a file first, then ask about ${apart(className)}` : listening ? "" : wordsWait ? "Your unsent words are kept" : trying ? "Type your try, or pick above" : now.mode === "guide" ? "What do you want to work out?" : now.mode === "example" ? "Name a topic to see a solved example" : (suggestion ?? `Ask about ${apart(className)}`),
 				"aria-label": "Your question",
 				"data-grow": "true",
 				...(empty ? { disabled: "" } : {}),
