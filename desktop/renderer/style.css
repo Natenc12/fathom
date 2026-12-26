@@ -79,6 +79,10 @@
 	.working::before {
 		animation: none !important;
 	}
+	.sources-line .icon,
+	.partly-line .icon {
+		transition: none !important;
+	}
 }
 
 * {
@@ -2271,6 +2275,30 @@ kbd {
 	font-size: 12.5px;
 }
 
+/* In a low window the picked files stand in one row that scrolls sideways, and the answer keeps the lines they took. A
+   name leaves room for the start of the next one, which shows that there are more. */
+@media (height < 620px) {
+	.aims {
+		flex-wrap: nowrap;
+		overflow: auto hidden;
+		overscroll-behavior: auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--ln-strong) transparent;
+	}
+
+	.aim {
+		flex: none;
+	}
+
+	.aim:not(:only-child) {
+		max-width: calc(100% - 28px);
+	}
+
+	.begin .aims:has(> :nth-child(2)) + .field textarea {
+		max-height: 160px;
+	}
+}
+
 .aim:focus-visible {
 	outline-offset: -2px;
 }
@@ -2953,7 +2981,7 @@ kbd {
 }
 
 .file-card:hover .cover-page {
-	transform: translateY(-3px);
+	transform: translateY(var(--lift));
 }
 
 .cover-heading {
@@ -5251,34 +5279,34 @@ button.page-tile:hover {
 	line-height: 20px;
 }
 
-.state-refusal .import-here {
+.import-here {
 	margin-top: 10px;
 	display: flex;
 	align-items: center;
 	gap: 12px;
 }
 
-.state-refusal .import-here .working {
+.import-here .working {
 	margin: 0;
 	font-variant-numeric: tabular-nums;
 }
 
-.state-refusal .import-here .read-count {
+.import-here .read-count {
 	display: inline-grid;
 	justify-items: end;
 }
 
-.state-refusal .import-here .read-count::before {
+.import-here .read-count::before {
 	content: attr(data-widest);
 	grid-area: 1 / 1;
 	visibility: hidden;
 }
 
-.state-refusal .import-here .read-count > span {
+.import-here .read-count > span {
 	grid-area: 1 / 1;
 }
 
-.state-refusal .import-here .quiet-button {
+.import-here .quiet-button {
 	padding: 3px 10px;
 	font-size: 13px;
 	line-height: 20px;

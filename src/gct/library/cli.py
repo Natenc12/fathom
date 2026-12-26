@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import itertools
 import logging
 import os
 import re
@@ -66,6 +67,7 @@ QUOTES_WHY = (
 )
 _CODE_OR_NAME = re.compile(r"(?s:```.*?```)|`++[^`\n]++`++|__\w+__")
 _POWER = r"[\w)\]}]\*\*(?=[-\u2212]?(?:\.?\d|\())"
+_LABEL_REACH = 200
 _BOLD = re.compile(
     rf"{_POWER}|\*\*(?=\S)(?P<stars>(?:{_POWER}|(?!\*\*).)++(?=\*\*(?!\w))"
     r"|[^\s*]++|(?<![A-Za-z\d)\]}]\*\*)(?:(?!\*\*).)++(?!\*\*\d))(?<=\S)\*\*"
@@ -821,15 +823,26 @@ def _edited(text: str, edits: Sequence[tuple[int, int, str]]) -> str:
     return "".join(pieces) + text[at:]
 
 
+def _makes_a_label(
+    prose: str, taken_out: Sequence[tuple[int, int, str]], marks: Sequence[tuple[int, int, str]]
+) -> bool:
+    first, last = max(0, marks[0][0] - _LABEL_REACH), marks[-1][1] + _LABEL_REACH
+    near = list(itertools.takewhile(lambda edit: edit[0] >= first, reversed(taken_out)))
+    before, after = (
+        _edited(prose[first:last], [(start - first, end - first, new) for start, end, new in edits])
+        for edits in (near, [*near, *marks])
+    )
+    return len(_LABEL_RE.findall(after)) != len(_LABEL_RE.findall(before))
+
+
 def _printable(prose: str, numbers: dict[str, int]) -> str:
-    labels = len(_LABEL_RE.findall(prose))
     unbolded: list[tuple[int, int, str]] = []
     for found in _BOLD.finditer(_CODE_OR_NAME.sub(lambda kept: "x" * len(kept[0]), prose)):
         if found.lastgroup is None:
             continue
         start, end = found.span(found.lastgroup)
         marks = [(found.start(), start, ""), (end, found.end(), "")]
-        if len(_LABEL_RE.findall(_edited(prose, [*unbolded, *marks]))) == labels:
+        if not _makes_a_label(prose, unbolded, marks):
             unbolded += marks
     renumbered = [
         (found.start(), found.end(), f"[{numbers[label]}]")
