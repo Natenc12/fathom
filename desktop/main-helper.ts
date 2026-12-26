@@ -77,6 +77,10 @@ export const unfinished =
 const signedOutWhy = "Claude isn’t signed in on this Mac, or its sign-in has expired.";
 export const claudeSignedOut = `Fathom couldn’t answer: ${signedOutWhy}`;
 
+export function libraryGone(file: string): string {
+	return `The library Fathom used last isn’t there any more. Fathom looked for it at ${file}. If you moved it, put it back there and try again. If you make a class now, Fathom starts a new, empty library.`;
+}
+
 export const noLibraryYet = "There is no library yet. Fathom makes one when you make your first class.";
 
 const usualGraces = { forPacking: 60_000, beforeTerm: 3000, beforeKill: 2000 };
@@ -325,23 +329,26 @@ function savedReply(found: unknown): SavedReply | undefined {
 	};
 }
 
+export function usualPlaces(): [string, string] {
+	return [path.join(homedir(), "tutor.sqlite3"), path.join(homedir(), "Library/Application Support/Fathom/tutor.sqlite3")];
+}
+
 export function isNewUserWithNoLibrary(): boolean {
 	const chosen = process.env["GCT_LIBRARY"]?.trim() ?? "";
-	const usualPlaces = [path.join(homedir(), "tutor.sqlite3"), path.join(homedir(), "Library/Application Support/Fathom/tutor.sqlite3")];
 	try {
-		return chosen === "" && usualPlaces.every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
+		return chosen === "" && usualPlaces().every((file) => lstatSync(file, { throwIfNoEntry: false }) === undefined);
 	} catch {
 		return false;
 	}
 }
 
-export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUserWithNoLibrary): ClassesView {
+export function classesView(outcome: Outcome, isNewUser: () => boolean = isNewUserWithNoLibrary, usedBefore = false): ClassesView {
 	if ("stopped" in outcome) {
 		return { shown: "stopped", message: outcome.stopped };
 	}
 	const { reply } = outcome;
 	if (!reply.ok && isNewUser()) {
-		return { shown: "classes", classes: [] };
+		return usedBefore ? { shown: "problem", message: libraryGone(usualPlaces()[1]) } : { shown: "classes", classes: [] };
 	}
 	const classes = reply.ok ? shownClasses(reply.result) : undefined;
 	if (classes !== undefined) {
@@ -391,9 +398,9 @@ function answered(outcome: Outcome): Record<string, unknown> | undefined {
 		: undefined;
 }
 
-function addClassView(made: Outcome, listed: Outcome, isNewUser: () => boolean): AddClassView {
-	const { class: name, pair } = answered(made) ?? {};
-	return isText(name) && isWholeNumber(pair) ? { shown: "made", name, pair, classes: classesView(listed, isNewUser) } : failed(made);
+function addClassView(made: Outcome, classes: ClassesView): AddClassView {
+	const { class: name, pair, new_library: newLibrary } = answered(made) ?? {};
+	return isText(name) && isWholeNumber(pair) ? { shown: "made", name, pair, classes, ...(newLibrary === true ? { newLibrary } : {}) } : failed(made);
 }
 
 function importView(outcome: Outcome): ImportView {
@@ -879,17 +886,34 @@ function heard(outcome: Outcome): void {
 	}
 }
 
+export interface UsedBefore {
+	was: () => boolean;
+	note: () => void;
+}
+
+function usedThisTime(): UsedBefore {
+	let used = false;
+	return {
+		was: () => used,
+		note: () => {
+			used = true;
+		},
+	};
+}
+
 export class LibraryCalls {
 	readonly #helper: Pick<Helper, "request">;
 	readonly #isNewUser: () => boolean;
+	readonly #usedBefore: UsedBefore;
 	#lastImport: Promise<unknown> = Promise.resolve();
 	#running: number | undefined;
 	#asking: number | undefined;
 	readonly #underWay = new Map<string, number>();
 
-	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary) {
+	constructor(helper: Pick<Helper, "request">, isNewUser: () => boolean = isNewUserWithNoLibrary, usedBefore = usedThisTime()) {
 		this.#helper = helper;
 		this.#isNewUser = isNewUser;
+		this.#usedBefore = usedBefore;
 	}
 
 	async status(): Promise<StatusView> {
@@ -913,18 +937,26 @@ export class LibraryCalls {
 			show(file);
 		} else {
 			const missing = result?.["missing"];
-			tell(!this.#isNewUser() && isText(missing) ? missing : noLibraryYet);
+			tell(!this.#isNewUser() && isText(missing) ? missing : this.#usedBefore.was() ? libraryGone(file) : noLibraryYet);
 		}
 	}
 
 	async listClasses(): Promise<ClassesView> {
-		return classesView(await this.#helper.request({ op: "list" }), this.#isNewUser);
+		return this.#classes(await this.#helper.request({ op: "list" }));
+	}
+
+	#classes(listed: Outcome): ClassesView {
+		const view = classesView(listed, this.#isNewUser, this.#usedBefore.was());
+		if (view.shown === "classes" && answered(listed) !== undefined) {
+			this.#usedBefore.note();
+		}
+		return view;
 	}
 
 	async addClass(name: string): Promise<AddClassView> {
 		const made = this.#helper.request({ op: "add-class", name });
 		const listed = this.#helper.request({ op: "list" });
-		return addClassView(await made, await listed, this.#isNewUser);
+		return addClassView(await made, this.#classes(await listed));
 	}
 
 	importFiles(
