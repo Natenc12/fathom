@@ -139,6 +139,7 @@ _LABEL_RE = re.compile(r"\[S(?P<ordinal>\d+)\]")
 _MAX_LABEL_DIGITS = 10
 _WRAPPED_LABEL_RE = re.compile(r"[`'\"“‘~\[]{0,8}\[S\d+\][`'\"”’~\]]*")
 _NOTHING_BUT_MARKS_RE = re.compile(r"[\s\u200b.,;:!?…*_()#>/•–—-]*")
+_NOTHING_BUT_DASHES_RE = re.compile(r"[\s\u200b.…–—]*")
 
 
 @dataclass(frozen=True)
@@ -193,7 +194,9 @@ def _labels(text: str) -> tuple[list[int], list[str]]:
 
 
 def says_nothing(text: str) -> bool:
-    return _NOTHING_BUT_MARKS_RE.fullmatch(_WRAPPED_LABEL_RE.sub("", text)) is not None
+    rest = _WRAPPED_LABEL_RE.sub("", text)
+    marks = _NOTHING_BUT_DASHES_RE if rest == text else _NOTHING_BUT_MARKS_RE
+    return marks.fullmatch(rest) is not None
 
 
 def _parse(raw: str) -> _ParsedAnswer:

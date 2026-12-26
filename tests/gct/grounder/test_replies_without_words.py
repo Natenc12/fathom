@@ -31,6 +31,10 @@ BARE = [
     "~~[S1]~~",
     "[S1]–[S2]; [S1]?",
     "[S1]\u00a0/ [S2]…",
+    "‘[S1]’",
+    "_[S1]_",
+    "[S1]:",
+    "\u200b[S1]",
 ]
 
 
@@ -91,3 +95,12 @@ def test_a_practice_problem_whose_answer_is_only_a_dash_is_asked_for_again(chunk
 
     assert isinstance(found, Practice)
     assert len(model.calls) == 2
+
+
+@pytest.mark.parametrize("sign", [">", "*", "/", "!", "-", "<", "="])
+def test_a_practice_problem_whose_answer_is_a_sign_is_kept(chunks, scripted, sign: str):
+    whole = f"PROBLEM: Which sign goes in the gap?\nANSWER: {sign}"
+    model = scripted(whole)
+
+    assert isinstance(practice_problem("signs", chunks(1), generator=model), Practice)
+    assert len(model.calls) == 1
