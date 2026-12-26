@@ -634,6 +634,13 @@ test("Return in an empty message box and Check on an empty answer say what is mi
 	assert.deepEqual(missing(reviewing(2), { kind: "review", message: { kind: "answer", answer: " " } }), twice("Type your answer first."));
 	const reviewed = run(reviewing(2), { kind: "review", message: { kind: "answer", answer: "soil" } }, { kind: "review", message: { kind: "answer", answer: "" } }).workspace;
 	assert.equal(reviewed.toast, undefined);
+	const told = run(inHydrology, send).workspace;
+	const goesOn: Message[] = [{ kind: "draft", question: "W" }, { kind: "tab", tab: "review" }, { kind: "pick", className: given.cellBiology }, { kind: "home" }];
+	for (const next of goesOn) {
+		const { toast, announcement } = run(told, next).workspace;
+		assert.deepEqual([toast, announcement], [undefined, ""], `${next.kind} takes the words away`);
+	}
+	assert.equal(run(run(example, { kind: "check", reply: 0, answer: "" }).workspace, { kind: "tried", reply: 0, answer: "3" }).workspace.toast, undefined);
 	assert.equal(run(reviewing(2), { kind: "review", message: { kind: "answer", answer: null } }).workspace.toast, undefined, "I don't know");
 });
 

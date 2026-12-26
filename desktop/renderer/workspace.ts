@@ -2193,7 +2193,9 @@ function takenBack(before: Workspace, message: Message, now: Workspace): string[
 
 function waitedFor(before: Workspace, message: Message, now: Workspace): string[] {
 	const answerIn = before.asking !== undefined && now.asking === undefined;
-	return [...(answerIn ? [newChatWaiting, chatWaiting] : []), ...(message.kind === "made" ? [newClassWaiting] : [])];
+	const types = ["draft", "tried", "guideTyped"].includes(message.kind) || (message.kind === "review" && message.message.kind === "typed");
+	const goesOn = types || now.chosen !== before.chosen || now.tab !== before.tab;
+	return [...(goesOn ? [noAnswerTyped, noTopicTyped, noQuestionTyped] : []), ...(answerIn ? [newChatWaiting, chatWaiting] : []), ...(message.kind === "made" ? [newClassWaiting] : [])];
 }
 
 function stoppedBefore(before: Workspace, message: Message, now: Workspace): string[] {
@@ -2955,6 +2957,8 @@ function heard(now: Workspace, what: Heard): Workspace {
 }
 
 const noAnswerTyped = "Type your answer first.";
+const noTopicTyped = "Name a topic first.";
+const noQuestionTyped = "Type a question first.";
 
 function withReview(now: Workspace, message: ReviewMessage): Step {
 	const { session } = now.review;
@@ -3532,7 +3536,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const guide = guideHere(now, chosen);
 			if (question === "") {
-				return toasted(now, guide?.step !== undefined ? noAnswerTyped : now.mode === "example" ? "Name a topic first." : "Type a question first.");
+				return toasted(now, guide?.step !== undefined ? noAnswerTyped : now.mode === "example" ? noTopicTyped : noQuestionTyped);
 			}
 			const sent = guide?.step !== undefined ? guideStep(now, guide, { said: question, fromBox: true }, "next") : now.mode === "guide" ? apply(now, { kind: "guideStart", question, followUp: true }) : plainAsk(guide?.failed === undefined ? now : withoutGuide(now, chosen), chosen, question);
 			return sent.workspace === now ? sent : { ...sent, workspace: guide?.step === undefined ? withDraft(sent.workspace, chosen, "") : withBox(sent.workspace, chosen, "") };
