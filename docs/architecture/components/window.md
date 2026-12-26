@@ -96,13 +96,40 @@ it needs and draws what comes back.
 - **The message box stands out from the chat.** It is one box in Answer now, Guide me and Worked
   example: pure white on the off-white page, or the card colour in dark, with an outline and a soft
   shadow of its own. Both deepen under the pointer, and the outline stays as strong while you type.
-  In Guide me you can type your try in it too. The separate fields for your own answers, in Guide
+  In Guide me you can type your try in it too. If that step fails, the try is back in the box, or in
+  the card's own field when the box holds new words or another chat or class is open. The separate fields for your own answers, in Guide
   me, a worked example and Review, are not this box. The names of the picked files scroll inside the
   box after three and a half rows, so in the smallest window the typing line and Send stay on screen
   and the top bar stays free however many are picked. On a new chat there, a question under two names
   or more scrolls inside the box after three lines. Where the box still has no room to grow downward,
   as when zoomed in, it grows upward over the class's name, so Send stays in the window or can be scrolled to.
   (`desktop/renderer/style.css`)
+- **A Guide me step that cannot be checked does not end the guide.** The step is not shown. The card
+  says so in one line, without the reasons, and stays on the step before it, where the student can
+  try again, ask for a hint or, once they have tried, have it explained. A first step that cannot be
+  checked leaves no step to go back to, so only Stop guiding is left, as when the files do not cover
+  the question. (`desktop/renderer/workspace.ts`)
+- **A guide stays with its chat.** It is kept in the window, with its steps, tries and picked files,
+  until Stop guiding or Explain it to me, or until Fathom is quit. Another chat, a new chat, another
+  class or Home puts it aside, also while its next step is being written. That step goes to its own
+  guide with anything said about it, and one that fails or cannot be checked is told in the usual
+  notice. A guide that comes back on screen shows its last step. The chat's row in the class list then says
+  "Guide me", and a guide started in a new chat has a row with its question above the saved chats.
+  Search lists every guide put aside, so the way back is there with the sidebar hidden too. A guide
+  that ended because the files do not cover it goes when its chat is left. Each chat has at most one
+  guide. While it is under way, Ask again, Answer now under a refusal and Guide me through this
+  in that chat only say to stop it first. In that chat the mode in the message box shows Guide me and is locked, because what is typed
+  is a try at the step. Its menu says so and has Stop guiding. After the guide the mode is the one
+  chosen before it, or since then in another chat, except that Explain it to me turns Guide me into
+  Answer now. The locked button hides that mode, so it is not used: Explain it to me, and a question
+  from search or the Map, get a plain answer. A question from search, Ask about it on the Map and Guide me on another topic open a new
+  chat instead, and Guide me on the same topic goes back to its guide. Explain it to me
+  searches the files the guide was on, less any deleted since. A guide follows a moved chat
+  and a renamed class. It goes with a deleted one, once Undo can no longer bring it back.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **Clicking the chat already open keeps what is only in the window.** An answer that could not be
+  saved and the steps of Guide me are not in the library, so a chat that holds one is shown as it is,
+  also when it is clicked from Home, another class or another page. Any other chat is loaded again. (`desktop/renderer/workspace.ts`)
 - **A new chat searches all files.** Files picked in the message box limit the questions of that class
   until their × is pressed or a new chat takes the place of the open one: with New chat, or because the
   open chat is deleted or moved away. A new chat that has no question yet keeps the files picked for it.
@@ -149,7 +176,8 @@ it needs and draws what comes back.
   its scroll position. (`desktop/renderer/mount.ts`)
 - **Coming back shows the place you left.** A chat, Files, the Map and Review each open where they were
   last scrolled to. For a chat that is a message and how far into it, so it holds when the page is
-  wider than before. If an answer came in meanwhile, the chat opens on that answer, once. Where this
+  wider than before. If an answer came in meanwhile, the chat opens on that answer, once. A chat
+  with a guide under way opens on the guide's step instead of the place left. Where this
   sits still opens the Map on its topic, and adding files opens Files at its top. A place follows its
   class through a rename and its chat to another class, and goes when either is deleted. Scrolling
   while a side panel still slides wins over the place left. Places are kept in memory only: a chat opened for the first time since Fathom started shows its last message.
@@ -232,15 +260,16 @@ it needs and draws what comes back.
   failed has no card: its try stays in the guide, ready to send, until the guide is closed.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **An answer can be stopped.** While a question, an example, a practice problem or a Guide me step is
-  being made, Stop has Send's place. In another class a line in the message box says where Fathom is
-  still answering, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
+  being made, Stop has Send's place. In another class, and in another chat while a Guide me step
+  is written, a line in the message box says where Fathom is still at work, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
   sends nor stops, and a second press does nothing while the page says Stopping…. The question then
   goes back in its class's message box, with its mode and picked files. If other words are there, or
-  another class is open in another mode, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
+  another class is open in another mode, or a guide's chat is not the open one, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
   leaves the guide where it was and gives back a typed try. A notice says what happened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.
-  Only one question on a card is kept over a quit, so a second stopped one is lost then.
+  Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
+  stopped.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and lets it go
