@@ -2136,6 +2136,101 @@ test("Cmd-Z takes back only what was typed in the box since Fathom last changed 
 	});
 });
 
+test("Guide me (issue 846): while a step is written the cursor is in the message box, and goes back to the card's own field unless words were typed in the box", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=2", async (page) => {
+		const answer = q(".guide-free textarea[name=answer]");
+		const pressed = async (button: string, sent: string): Promise<void> => {
+			await page.evaluate(`${button}.focus()`);
+			await press(page, "Enter", "Enter", "\r");
+			await page.waitFor(q(".guide-card .waiting"));
+			await page.wait(50);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, `the message box has the cursor after ${sent}`);
+			assert.equal(await page.evaluate(inChat(q(".guide-card .waiting"))), true, `the chat still shows the step being written after ${sent}`);
+		};
+		const arrives = async (step: number): Promise<void> => {
+			await releaseReply(page);
+			await page.waitFor(`${onStep(step)} && ${q(".guide-card .waiting")} === null`);
+			await page.wait(50);
+		};
+		await openChat(page, 2);
+		await page.evaluate(guideReplies(hintStep));
+		await holdReplies(page);
+		await pressed(guideMeThrough, "Guide me through this");
+		await arrives(1);
+		await pressed(q(".choice"), "a choice");
+		await arrives(2);
+		assert.equal(await page.evaluate(cursorOn(questionBox)), true);
+		await pressed(byText(".guide-act", "Give me a hint"), "a hint");
+		await page.type("Next");
+		await arrives(3);
+		assert.deepEqual(await page.evaluate(`[${cursorOn(questionBox)}, ${questionBox}.value]`), [true, "Next"]);
+		await page.evaluate(`${questionBox}.select()`);
+		await page.key("Backspace", "Backspace", 8);
+		await page.click(q("[aria-label='Free response']"));
+		await page.type("rain");
+		await pressed(answer, "an answer in the card");
+		await arrives(4);
+		assert.equal(await page.evaluate(cursorOn(answer)), true, "back in the card's own field");
+		await page.type("rain");
+		await pressed(answer, "an answer in the card");
+		await page.type("Then");
+		await arrives(5);
+		assert.deepEqual(await page.evaluate(`[${cursorOn(questionBox)}, ${questionBox}.value]`), [true, "Then"], "words typed meanwhile keep the cursor");
+	}),
+);
+
+test("Add files that cover it (issue 846): while the files are added the cursor is in the message box, without moving the chat, and then back on the button, unless words were typed, under a refusal and under a guide not covered", { skip }, async (t: TestContext) => {
+	for (const guide of [false, true]) {
+		await withWindow(t, "set=small&replies=2", async (page) => {
+			const cover = byText(".cover-button", "Add files that cover it");
+			const place = "document.querySelector('#scroll').scrollTop";
+			await page.evaluate("__harness.refuseQuestions = true; __harness.chosen = []");
+			await page.evaluate(guideReplies(`{ shown: "refusal", gaps: ["volcanoes"] }`));
+			await openChat(page, 2);
+			if (guide) {
+				await page.evaluate(`${guideMeThrough}.click()`);
+			} else {
+				await page.click(questionBox);
+				await page.type("Who first described the water cycle");
+				await page.key("Enter", "Enter", 13);
+			}
+			await page.waitFor(cover);
+			await page.evaluate(`${cover}.focus()`);
+			const before = await page.evaluate<number>(place);
+			await press(page, "Enter", "Enter", "\r");
+			await page.waitFor(`__harness.calls.some((each) => each.call === "chooseFiles") && !${cover}.disabled`);
+			await page.wait(50);
+			assert.equal(await page.evaluate(cursorOn(cover)), true, "choosing no file leaves the cursor on the button");
+
+			await page.evaluate("__harness.chosen = ['/fictional/rivers.pdf']");
+			await press(page, "Enter", "Enter", "\r");
+			await page.waitFor(q(".import-here"));
+			await page.wait(50);
+			assert.equal(await page.evaluate(cursorOn(questionBox)), true, "while the files are added");
+			assert.equal(await page.evaluate<number>(place), before);
+			await page.evaluate("__harness.finishFileAfterNextPage = true");
+			await page.waitFor(`${byText(".refused-acts button", "Ask again")} && !${cover}.disabled`);
+			await page.wait(50);
+			assert.equal(await page.evaluate("document.activeElement.closest('.refused-acts') !== null"), true, "back at the buttons once they are in");
+
+			await page.evaluate(`__harness.chosen = ['/fictional/lakes.pdf']; ${questionBox}.focus()`);
+			await page.type("La");
+			await page.evaluate(`${cover}.focus()`);
+			const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+			await page.send("Input.dispatchKeyEvent", { type: "keyDown", text: "\r", ...enter });
+			await page.waitFor(`${q(".import-here")} && ${cursorOn(questionBox)}`);
+			await page.send("Input.dispatchKeyEvent", { type: "keyDown", text: "\r", autoRepeat: true, ...enter });
+			await page.send("Input.dispatchKeyEvent", { type: "keyUp", ...enter });
+			assert.equal(await page.evaluate(`${questionBox}.value`), "La", "a Return still held down does not send the words in the box");
+			await page.type("kes");
+			await page.evaluate("__harness.finishFileAfterNextPage = true");
+			await page.waitFor(`${q(".import-here")} === null && !${cover}.disabled`);
+			await page.wait(50);
+			assert.deepEqual(await page.evaluate(`[${cursorOn(questionBox)}, ${questionBox}.value]`), [true, "Lakes"]);
+		});
+	}
+});
+
 test("Guide me's try (issue 817): the message box shows the words of the guide or of the class with the chat that opens, fits them, and Cmd-Z there never brings the other's", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2", async (page) => {
 		const box = `${questionBox}.value`;

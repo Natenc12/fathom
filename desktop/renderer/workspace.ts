@@ -286,7 +286,9 @@ export type Message =
 	| { kind: "addHere"; reply: number; question: string }
 	| { kind: "reask"; question: string; understoodAs: string | null }
 	| { kind: "reaskRefused"; reply: number }
-	| { kind: "answerInstead"; reply: number };
+	| { kind: "answerInstead"; reply: number }
+	| { kind: "guideAgain" }
+	| { kind: "guideAnswer" };
 
 export type Voice =
 	| { phase: "starting" }
@@ -327,6 +329,7 @@ export interface Guided extends InChat {
 	id: number;
 	className: string;
 	files?: string[];
+	searched: string[];
 	fromAnswer: boolean;
 	followUp: boolean;
 	how: GuideHow;
@@ -838,7 +841,7 @@ function guideStep(now: Workspace, guided: Guided, pending: Trying, move: GuideM
 	const { files = [], ...rest } = guided;
 	const held = filesOf(now, className).map((file) => file.id);
 	const kept = files.filter((id) => held.includes(id));
-	const going: Guided = { ...rest, ...(kept.length === 0 ? {} : { files: kept }), pending, failed: undefined, unseen: undefined };
+	const going: Guided = { ...rest, searched: held, ...(kept.length === 0 ? {} : { files: kept }), pending, failed: undefined, unseen: undefined };
 	return {
 		workspace: { ...withGuide(now, going), asking: guideAsking(going, pending.said ?? "Another hint"), modes: false, adding: undefined, voice: undefined },
 		requests: [...stopsListening(now), guideRequest(going, move, turns)],
@@ -949,10 +952,11 @@ function guided(now: Workspace, view: GuideView): Step {
 	const shown = current.step !== undefined && current.pending !== undefined ? [...current.shown, { step: current.step, said: current.pending.said }] : current.shown;
 	const question = view.understoodAs ?? current.question;
 	const typed = current.typed.trim() === current.pending?.said ? "" : current.typed;
+	const followUp = current.followUp && view.understoodAs === undefined;
 	const next: Guided =
 		view.shown === "hint"
-			? { ...current, notice, question, typed, sourcesOpen: false, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
-			: { ...current, notice, question, typed, shown, step: undefined, ended: view, pending: undefined, failed: undefined };
+			? { ...current, notice, question, followUp, typed, sourcesOpen: false, shown, step: view, ended: undefined, pending: undefined, failed: undefined }
+			: { ...current, notice, question, followUp, typed, shown, step: undefined, ended: view, pending: undefined, failed: undefined };
 	return { workspace: { ...withGuide(now, next), asking: undefined, note }, requests: peeksFor(now, className, [view.shown === "hint" ? view : undefined]) };
 }
 
@@ -1252,18 +1256,40 @@ export function mayFindMore(now: Workspace, className: string, { reply, mode }: 
 }
 
 function aimedAsAsked(now: Workspace, className: string, said: Said): Workspace {
+	return aimedWith(now, className, addedSince(now, className, said.reply), (said.reply.pickedFiles ?? []).length === 0 ? undefined : filesAsked(now, className, said));
+}
+
+function aimedWith(now: Workspace, className: string, added: ShownFile[], picked: ShownFile[] | undefined): Workspace {
 	const aimed = aimedFiles(now, className);
-	const added = addedSince(now, className, said.reply);
 	if (aimed.length === 0 || added.length === 0 || aimed.some((file) => added.includes(file))) {
 		return now;
 	}
-	const wholeClass = (said.reply.pickedFiles ?? []).length === 0;
-	const asked = filesAsked(now, className, said).filter((file) => !added.includes(file));
-	if (!wholeClass && (asked.length !== aimed.length || !asked.every((file) => aimed.includes(file)))) {
+	const asked = picked?.filter((file) => !added.includes(file));
+	if (asked !== undefined && (asked.length !== aimed.length || !asked.every((file) => aimed.includes(file)))) {
 		return now;
 	}
-	const searched = wholeClass ? [] : [...aimed, ...added];
+	const searched = asked === undefined ? [] : [...aimed, ...added];
 	return { ...now, aimed: { ...now.aimed, [className]: searched.map((file) => file.id) } };
+}
+
+function guideFiles(now: Workspace, guide: Guided): ShownFile[] {
+	return filesOf(now, guide.className).filter((file) => guide.files?.includes(file.id) === true);
+}
+
+export interface WaysOn {
+	answer: "offered" | "off" | undefined;
+	again: boolean;
+	newFiles: boolean;
+}
+
+export function waysOnFrom(now: Workspace, guide: Guided): WaysOn {
+	const newFiles = filesOf(now, guide.className).some((file) => !guide.searched.includes(file.id));
+	const answer = guide.shown.length === 0 || (guide.fromAnswer && answerShown(now, guide)) ? undefined : guide.files !== undefined && guideFiles(now, guide).length === 0 ? "off" : "offered";
+	return { answer, again: newFiles || guide.ended?.shown === "unchecked", newFiles };
+}
+
+function answerShown(now: Workspace, { className, question }: Guided): boolean {
+	return talkOf(now, className).replies.some(({ reply }) => (reply.understoodAs ?? reply.question) === question);
 }
 
 export function filesToAnswerFrom(now: Workspace, className: string, said: Said): ShownFile[] | undefined {
@@ -2624,7 +2650,7 @@ function startsGuide(now: Workspace, className: string, question: string, files:
 	const { conversation } = talk;
 	const newChat = conversation === null ? (talk.newChat ?? id) : undefined;
 	const cleared = withoutGuide(withoutFailed(now, className, question, "guide"), className);
-	const started: Guided = { id, className, conversation, newChat, ...(files.length === 0 ? {} : { files: files.map((file) => file.id) }), fromAnswer, followUp, how: "choose", typed: "", box: "", sourcesOpen: false, question, shown: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
+	const started: Guided = { id, className, conversation, newChat, ...(files.length === 0 ? {} : { files: files.map((file) => file.id) }), searched: filesOf(now, className).map((file) => file.id), fromAnswer, followUp, how: "choose", typed: "", box: "", sourcesOpen: false, question, shown: [], step: undefined, ended: undefined, pending: undefined, failed: undefined };
 	return {
 		workspace: {
 			...cleared,
@@ -3116,10 +3142,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (chosen === undefined || current === undefined || !triedOnce(current) || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			const files = filesOf(now, chosen).filter((file) => current.files?.includes(file.id) === true);
+			const files = guideFiles(now, current);
 			const closed: Workspace = { ...withoutGuide(now, chosen), aimed: { ...now.aimed, [chosen]: files.map((file) => file.id) } };
-			const answerShown = talkOf(now, chosen).replies.some(({ reply }) => (reply.understoodAs ?? reply.question) === current.question);
-			return current.fromAnswer && answerShown ? { workspace: closed } : asks({ ...closed, mode: now.mode === "guide" ? "answer" : now.mode }, chosen, current.question, undefined);
+			return current.fromAnswer && answerShown(now, current) ? { workspace: closed } : asks({ ...closed, mode: now.mode === "guide" ? "answer" : now.mode }, chosen, current.question, undefined);
 		}
 		case "stopGuide":
 			return chosen === undefined || guideHere(now, chosen) === undefined || guideLoading(now, chosen) ? { workspace: now } : { workspace: { ...withoutGuide(now, chosen), modes: false } };
@@ -3168,6 +3193,22 @@ function stepFor(now: Workspace, message: Message): Step {
 				return guidedAlready(now);
 			}
 			return asks(withoutGuide(now, chosen), chosen, refused.reply.understoodAs ?? refused.reply.question, undefined, files);
+		}
+		case "guideAgain": {
+			const guide = chosen === undefined ? undefined : guideHere(now, chosen);
+			if (chosen === undefined || guide?.ended === undefined || cannotAsk(now, chosen)) {
+				return { workspace: now };
+			}
+			const added = filesOf(now, chosen).filter((file) => !guide.searched.includes(file.id));
+			const aimed = aimedWith(now, chosen, added, guide.files === undefined ? undefined : guideFiles(now, guide));
+			return startsGuide(aimed, chosen, guide.question, aimedFiles(aimed, chosen), guide);
+		}
+		case "guideAnswer": {
+			const guide = chosen === undefined ? undefined : guideHere(now, chosen);
+			if (chosen === undefined || guide?.ended === undefined || waysOnFrom(now, guide).answer !== "offered" || cannotAsk(now, chosen)) {
+				return { workspace: now };
+			}
+			return asks(withoutGuide(now, chosen), chosen, guide.question, undefined, guideFiles(now, guide));
 		}
 		case "send": {
 			const question = message.question.trim();

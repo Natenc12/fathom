@@ -1757,7 +1757,7 @@ test("suggested next question (brief): the empty box shows a grey suggestion fro
 	assert.equal(first.attrs["placeholder"], "What are the main ideas in watershed notes?");
 	assert.deepEqual(first.keys?.["Tab"], { fill: "What are the main ideas in watershed notes?", whenEmpty: true });
 	assert.deepEqual(first.keys["ArrowDown"], { message: { kind: "hint", step: 1 }, whenEmpty: true });
-	assert.deepEqual(first.keys["Enter"], { submit: true });
+	assert.deepEqual(first.keys["Enter"], { submit: true, ignoresHeld: true });
 
 	const next = run(inHydrology, { kind: "hint", step: 1 }).workspace;
 	assert.equal(box(next).attrs["placeholder"], "What are the main ideas in groundwater?");
@@ -3652,6 +3652,74 @@ test("Guide me: a first step that could not be checked, and a later one the file
 	const first = run(started().workspace, { kind: "guided", view: baseFlowStep }).workspace;
 	const refused = run(first, clicked(choiceAt(first, 0)), { kind: "guided", view: { ...base, shown: "refusal", gaps: ["volcanoes"] } }).workspace;
 	assert.deepEqual(guideButtons(refused), ["Stop guiding"]);
+});
+
+const notCoveredGuide: Message = { kind: "guided", view: { shown: "refusal", className: given.hydrology, notice: null, gaps: ["volcanoes"] } };
+const waysOn = (now: Workspace): string[] => nodes(guideCard(now), (each) => each.tag === "button" && each.attrs["class"] !== "source-line" && cites(each).length === 0).map((each) => `${texts(each)}${each.attrs["disabled"] === "" ? ", off" : ""}`);
+
+test("Guide me (issue 846): a guide the files do not cover offers Add files that cover it, whose import shows on its card, and then Ask again, which starts it again in all the files the box shows", () => {
+	const refused = run(started().workspace, notCoveredGuide, { kind: "mode", mode: "answer" }).workspace;
+	assert.deepEqual(waysOn(refused), ["Add files that cover it", "Stop guiding"], "the same files would be searched, so neither Ask again nor Answer now");
+	const picking = run(refused, clicked(button(guideCard(refused), "Add files that cover it")));
+	assert.deepEqual(picking.requests, [{ call: "chooseFiles" }]);
+	assert.match(texts(guideCard(picking.workspace)), /Choose PDF or PowerPoint files to add/);
+	assert.deepEqual(waysOn(picking.workspace), ["Add files that cover it, off", "Stop guiding"]);
+	const importing = run(picking.workspace, { kind: "chose", paths: ["/Users/student/field-notes.pdf"] }).workspace;
+	assert.equal(importing.tab, "ask");
+	assert.match(texts(guideCard(importing)), /Adding files: 0 of 1 read…Stop adding/);
+
+	const added = withNewFile(refused);
+	assert.deepEqual(waysOn(added), ["Ask again", "Add files that cover it", "Stop guiding"]);
+	assert.match(texts(guideCard(added)), /Nothing in the files Fathom searched covers this question/);
+	const again = run(added, clicked(button(guideCard(added), "Ask again")));
+	assert.deepEqual(again.requests, [{ call: "guide", className: given.hydrology, question: "What is base flow?", move: "next", turns: [] }]);
+	assert.equal(withClass(view(again.workspace), "guide-card").length, 1);
+	assert.deepEqual(waysOn(run(again.workspace, notCoveredGuide).workspace), ["Add files that cover it", "Stop guiding"], "the new file was searched this time");
+});
+
+test("Guide me (issue 846): a guide on picked files that was not covered takes the files added since along when asked again", () => {
+	const picked = run(inGuideMode, { kind: "aim", className: given.hydrology, id: notesId }).workspace;
+	const refused = run(ask(picked, "What is base flow?").workspace, notCoveredGuide).workspace;
+	const added = withNewFile(refused);
+	const again = run(added, clicked(button(guideCard(added), "Ask again")));
+	assert.deepEqual(again.requests.flatMap((each) => (each.call === "guide" ? [each.files] : [])), [[notesId, "d-field"]]);
+});
+
+test("Guide me (issue 846): a guide that ends after a step also offers Answer now, on the files it was on, unless its answer is already above, and not once those files are gone", () => {
+	const ended = (from: Workspace): Workspace => {
+		const first = run(from, { kind: "guided", view: baseFlowStep }).workspace;
+		return run(first, clicked(choiceAt(first, 0)), notCoveredGuide, { kind: "mode", mode: "guide" }).workspace;
+	};
+	const refused = ended(started().workspace);
+	assert.deepEqual(waysOn(refused), ["Answer now", "Add files that cover it", "Stop guiding"]);
+	const answering = run(refused, clicked(button(guideCard(refused), "Answer now")));
+	assert.deepEqual(answering.requests, [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null }]);
+	assert.equal(withClass(view(answering.workspace), "guide-card").length, 0);
+	assert.equal(answering.workspace.mode, "guide", "the mode chosen for the next question stays");
+
+	const onPicked = ended(run(inGuideMode, { kind: "aim", className: given.hydrology, id: notesId }, { kind: "guideStart", question: "What is base flow?" }).workspace);
+	assert.deepEqual(run(onPicked, clicked(button(guideCard(onPicked), "Answer now"))).requests.flatMap((each) => (each.call === "ask" ? [each.files] : [])), [[notesId]]);
+	assert.ok(onPicked.classes?.shown === "classes");
+	const classes = onPicked.classes.classes.map((each) => ({ ...each, files: each.files.filter(({ id }) => id !== notesId) }));
+	const gone = run(onPicked, { kind: "classes", view: { ...onPicked.classes, classes } }).workspace;
+	assert.ok(waysOn(gone).includes("Answer now, off"));
+
+	const fromAnswer = ended(run(afterAnswers(given.grounded), { kind: "guideStart", question: given.grounded.question, fromAnswer: true }).workspace);
+	assert.deepEqual(waysOn(fromAnswer), ["Add files that cover it", "Stop guiding"]);
+});
+
+test("Guide me (issue 846): a first step that could not be checked can be asked again at once, as a guide and with the chat it was asked in", () => {
+	const inChat = run(afterAnswers(given.grounded), { kind: "mode", mode: "guide" }).workspace;
+	const flagged = (understoodAs?: string): Workspace =>
+		run(ask(inChat, "How is it measured?").workspace, { kind: "guided", view: { className: given.hydrology, notice: null, shown: "unchecked", reasons: ["the hint carries no citation label"], ...(understoodAs === undefined ? {} : { understoodAs }) } }, { kind: "mode", mode: "answer" }).workspace;
+	const unchecked = flagged();
+	assert.deepEqual(waysOn(unchecked), ["Ask again", "Stop guiding"]);
+	const again = (now: Workspace): Request[] => run(now, clicked(button(guideCard(now), "Ask again"))).requests;
+	const guide = { call: "guide", className: given.hydrology, move: "next", turns: [] };
+	assert.deepEqual(again(unchecked), [{ ...guide, question: "How is it measured?", conversation: 4 }]);
+	assert.deepEqual(again(flagged("How is base flow measured?")), [{ ...guide, question: "How is base flow measured?" }], "the full question needs no chat");
+	const waiting = run(unchecked, clicked(button(guideCard(unchecked), "Ask again"))).workspace;
+	assert.deepEqual(waysOn(waiting), ["Stop guiding, off"]);
 });
 
 test("Guide me (AS-15): the answer box's send arrow is disabled and never ready while a step is loading", () => {
