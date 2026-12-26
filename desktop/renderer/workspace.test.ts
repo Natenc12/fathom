@@ -11687,3 +11687,38 @@ test("an answer typed in a chat read while a question is answered in another (is
 	const there = run(answered, clicked(only(openButtons(answered)))).workspace;
 	assert.equal(typedBox(chat4(there, given.hydrology, 1)), undefined);
 });
+
+for (const name of ["constructor", "__proto__", "toString"]) {
+	test(`a library that already holds a class named ${name} opens, and the class can be used, renamed and deleted`, () => {
+		const held: ClassesView = { shown: "classes", classes: [{ name, pair: 0, files: [notesNow], pagesCited: 0 }, { name: "Rivers", pair: 1, files: [], pagesCited: 0 }] };
+		const start = run({ ...opening, ...fromKept({}) }, { kind: "classes", view: held }, { kind: "launch" });
+		const asksFor = start.requests.flatMap((each) => (each.call === "listConversations" ? [each] : []));
+		assert.deepEqual(asksFor.map((each) => each.className), [name, "Rivers"]);
+		const library = run(start.workspace, ...asksFor.map((each): Message => ({ kind: "listed", className: each.className, ticket: each.ticket, view: chatList(each.className, ...(each.className === name ? [chatAt(1, "2026-12-20T10:00:00+00:00")] : [])) }))).workspace;
+		assert.equal(library.launched, true);
+		assert.deepEqual(chatOrder(library, name), [1]);
+
+		const open = pick(library, name).workspace;
+		assert.equal(inBox(open), "");
+		assert.deepEqual(aimedFiles(open, name), []);
+		assert.match(texts(view(run(open, { kind: "tab", tab: "review" }).workspace)), /Opening Review/);
+		const typed = run(open, { kind: "draft", question: "What is base flow?" }).workspace;
+		assert.equal(inBox(typed), "What is base flow?");
+		assert.deepEqual(Object.entries(draftsToKeep(typed)), [[name, "What is base flow?"]]);
+		const sending = ask(open, "What is base flow?");
+		const [question] = sending.requests.filter((each) => each.call === "ask");
+		assert.equal(question?.className, name);
+		const answered = run(sending.workspace, { kind: "asked", view: { shown: "answered", className: name, conversation: 2, notice: null, reply: { ...given.grounded, question: "What is base flow?" } } }).workspace;
+		assert.deepEqual(questions(view(answered)), ["What is base flow?"]);
+
+		const renaming = run(answered, { kind: "rename-start", target: classTarget(name) }, { kind: "rename", name: "Soils" });
+		assert.ok(renaming.requests.some((each) => each.call === "renameClass" && each.name === name && each.to === "Soils"));
+		const renamed = run(renaming.workspace, { kind: "renamed-class", name, view: { shown: "renamed", name: "Soils" } }).workspace;
+		assert.deepEqual(classNamed(renamed), ["Soils", "Rivers"]);
+		assert.deepEqual(questions(view(renamed)), ["What is base flow?"]);
+
+		const removed = run(answered, { kind: "remove", target: classTarget(name) }).workspace;
+		assert.deepEqual(classNamed(removed), ["Rivers"]);
+		assert.match(texts(view(removed)), /Rivers/);
+	});
+}

@@ -1,3 +1,7 @@
+export function namedIn<Value>(record: Readonly<Record<string, Value>>, name: string): Value | undefined {
+	return Object.hasOwn(record, name) ? record[name] : undefined;
+}
+
 import type { KeptDrafts } from "./contract.ts";
 
 export function chatWords(className: string, conversation: number): string {
