@@ -222,6 +222,21 @@ test("the script with more words gives a text its direction, however long the wo
 	}
 });
 
+test("a name with marks for writing direction in it is kept apart, so it never turns the words around it", () => {
+	const copied = "\u202anotes.pdf";
+	const turned = "notes\u202e21.pdf";
+	assert.deepEqual(inPieces(`From ${apart(copied)}, page 12`), ["From ", { name: copied, dir: "auto" }, ", page 12"]);
+	assert.deepEqual(inPieces(`${apart(turned)}, ${apart("slides.pdf")}`), [{ name: turned, dir: "auto" }, ", slides.pdf"]);
+	assert.deepEqual(inPieces(`Ask ${apart("מים\u2069 בקרקע")}: now`), ["Ask ", { name: "מים בקרקע", dir: "rtl" }, ": now"]);
+	assert.equal(apart("notes.pdf"), "notes.pdf");
+	for (const mark of ["\u200e", "\u200f", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e"]) {
+		assert.deepEqual(inPieces(`From ${apart(`notes${mark}.pdf`)}, page 12`), ["From ", { name: `notes${mark}.pdf`, dir: "auto" }, ", page 12"], `U+${mark.charCodeAt(0).toString(16)}`);
+	}
+	for (const mark of ["\u2066", "\u2067", "\u2068", "\u2069"]) {
+		assert.deepEqual(inPieces(`From ${apart(`notes${mark}.pdf`)}, page 12`), ["From ", { name: "notes.pdf", dir: "auto" }, ", page 12"], `U+${mark.charCodeAt(0).toString(16)}`);
+	}
+});
+
 test("a name kept apart comes back as a piece of its own, with its direction and without the marks", () => {
 	assert.deepEqual(inPieces(`Ask ${apart("מים")}: “${apart("pH הוא מדד")}”`), ["Ask ", { name: "מים", dir: "rtl" }, ": “", { name: "pH הוא מדד", dir: "rtl" }, "”"]);
 	assert.deepEqual(inPieces("Ask Hydrology"), ["Ask Hydrology"]);

@@ -230,8 +230,10 @@ export function direction(text: string): Direction {
 
 const marks: Readonly<Record<Direction, string>> = { ltr: "\u2066", rtl: "\u2067", auto: "\u2068" };
 
+const turnsWords = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+
 export function apart(name: string): string {
-	return hasRightToLeft(name) ? `${marks[direction(name)]}${name}\u2069` : name;
+	return hasRightToLeft(name) || turnsWords.test(name) ? `${marks[direction(name)]}${unmarked(name)}\u2069` : name;
 }
 
 export function unmarked(text: string): string {
