@@ -257,6 +257,56 @@ test("each window check runs in exactly one of the shares that CI's parts take",
 	}
 });
 
+test("the window checks of one share run in that share only, all of them run without a part, and a share left in the environment changes nothing", (t) => {
+	const where = machine(t);
+	const names = ["a", "b", "c", "d", "e"];
+	const shareModule = path.join(repositoryRoot, "checks", "window-browser", "share.ts");
+	const file = fixture(
+		where,
+		"shares",
+		`const { test: shared } = await import(${JSON.stringify(shareModule)});
+const { appendFileSync } = await import("node:fs");
+for (const name of ${JSON.stringify(names)}) {
+	shared(name, { skip: false }, () => appendFileSync(process.env.READY_FILE, name));
+}`,
+	);
+	const ranBy = (command: string[], share: string): string => {
+		writeFileSync(where.ready, "");
+		const run = spawnSync(process.execPath, [...command, file], { cwd: repositoryRoot, env: { ...environment(where), FATHOM_WINDOW_SHARE: share }, stdio: "ignore" });
+		assert.equal(run.status, 0);
+		return readFileSync(where.ready, "utf8");
+	};
+	assert.equal(ranBy(["--test"], "1/2"), "ace");
+	assert.equal(ranBy(["--test"], "2/2"), "bd");
+	assert.equal(ranBy([runTests], "2/2"), "abcde");
+});
+
+test("a part whose Mac has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {
+	const where = machine(t);
+	const noChrome = path.join(where.fixtures, "no-chrome.mjs");
+	writeFileSync(
+		noChrome,
+		`import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const real = fs.existsSync;
+fs.existsSync = (file) => !/google.chrome/i.test(String(file)) && real(file);
+syncBuiltinESMExports();
+`,
+	);
+	const status = (required: string, ...wanted: string[]): number | null =>
+		spawnSync(process.execPath, [runTests, ...wanted], {
+			cwd: repositoryRoot,
+			env: { ...environment(where), NODE_OPTIONS: `--import=${noChrome}`, FATHOM_REQUIRE_BROWSER: required },
+			stdio: "ignore",
+		}).status;
+	const inRest = partCalled("rest", repositoryRoot).files.filter((file) => /^import .+ from ".*window-browser\/browser\.ts";$/m.test(readFileSync(path.join(repositoryRoot, file), "utf8")));
+	assert.deepEqual(inRest, ["checks/window-browser.test.ts"]);
+	for (const wanted of [...parts.filter((part) => part !== "rest").map((part) => ["--part", part]), inRest]) {
+		assert.equal(status("1", ...wanted), 1, wanted.join(" "));
+		assert.equal(status("", ...wanted), 0, wanted.join(" "));
+	}
+});
+
 test("CI runs every part on a Mac, and its desktop check waits for all of them", () => {
 	const workflow = readFileSync(path.join(repositoryRoot, ".github", "workflows", "ci.yml"), "utf8");
 	assert.deepEqual(/^ {8}part: \[(.+)\]$/m.exec(workflow)?.[1]?.split(", "), parts);

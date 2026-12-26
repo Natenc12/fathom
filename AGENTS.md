@@ -105,7 +105,7 @@ npm run check                       # tsc, eslint and the node tests in checks/
 - The window checks in `checks/window-redraw.test.ts` and `checks/window-layout.test.ts` drive
   the desktop window in Google Chrome, hidden, with a throwaway profile: `/Applications/Google
   Chrome.app` on a Mac, `/usr/bin/google-chrome` on Linux. Without Chrome they skip
-  locally; CI's desktop job sets `FATHOM_REQUIRE_BROWSER=1`, which makes them fail instead.
+  locally; CI's Macs set `FATHOM_REQUIRE_BROWSER=1`, which makes them fail instead.
 - The eval suites under `tests/gct/eval` run inside pytest on the free stand-in and on Claude's
   recorded replies, so they cost nothing. The worked-example suite replays the committed Claude
   recording in `eval/examples/replies/claude.json`, the same way the practice exam does.

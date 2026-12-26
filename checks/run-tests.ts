@@ -64,7 +64,7 @@ const runFolder = startRun();
 
 const tests = spawn(process.execPath, ["--test", ...asked], {
 	stdio: "inherit",
-	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder, ...(part?.share === undefined ? {} : { FATHOM_WINDOW_SHARE: part.share }) },
+	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder, FATHOM_WINDOW_SHARE: part?.share ?? "1/1" },
 });
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {

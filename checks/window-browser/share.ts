@@ -12,11 +12,8 @@ const share = process.env["FATHOM_WINDOW_SHARE"] ?? "1/1";
 
 let named = 0;
 
-type Check = (t: TestContext) => Promise<void> | void;
-
-export function test(name: string, ...given: [Check] | [{ skip: string | false }, Check]): void {
+export function test(name: string, options: { skip: string | false }, run: (t: TestContext) => Promise<void> | void): void {
 	if (inShare(share, named)) {
-		const [options, run] = given.length === 1 ? [{}, given[0]] : given;
 		void runTest(name, options, run);
 	}
 	named += 1;
