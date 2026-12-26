@@ -1336,13 +1336,15 @@ test("taking a picked file off the question with its x leaves the cursor on the 
 	}),
 );
 
-test("after files were added from the Add files tile, the cursor is back on the tile", { skip }, (t: TestContext) =>
+test("after files were added from the Add files tile, the cursor is back on the tile, also when the class list was hidden meanwhile", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openFiles(page);
 		await page.evaluate("Object.assign(__harness, { importPagesPerFile: 3, chosen: ['/fictional/new-a.pdf', '/fictional/new-b.pdf'] })");
 		const tile = q(".add-tile");
 		await pressByKey(page, tile);
 		await page.waitFor(`${tile}.disabled`);
+		await page.waitFor("document.activeElement === document.body");
+		await page.evaluate("__harness.listeners.command.forEach((listener) => { listener('toggle-sidebar'); })");
 		await page.waitFor(`!${tile}.disabled && ${byText(".file-card .file-name", "new-b.pdf")} !== undefined`);
 		await page.wait(100);
 		assert.equal(await page.evaluate(cursorOn(tile)), true);
@@ -1352,24 +1354,27 @@ test("after files were added from the Add files tile, the cursor is back on the 
 const sendCommand = (page: WindowPage, command: string): Promise<void> => page.evaluate(`__harness.listeners.command.forEach((listener) => { listener(${JSON.stringify(command)}); })`);
 const heading = (words: string): string => `(${q(".main h2")}.textContent === ${JSON.stringify(words)} && ${cursorOn(q(".main h2"))})`;
 
-test("Return on a Map topic takes the cursor into the topic's panel and Esc back to the topic, also from a linked topic, and a click leaves it on the topic", { skip }, (t: TestContext) =>
+test("Return on a Map topic takes the cursor into the topic's panel and Esc back to the topic, also from a linked topic, and a click on either leaves it on the topic in the list", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
 		await page.click(q("[role=tab][aria-label=Map]"));
 		const row = (at: number): string => `document.querySelectorAll('.topic-row')[${String(at)}]`;
 		const close = q(".topic-panel .back");
+		const title = q(".topic-panel h2");
 		await page.waitFor(row(3));
 		await pressByKey(page, row(3));
-		await page.waitFor(cursorOn(close));
+		await page.waitFor(cursorOn(title));
 		assert.equal(await page.evaluate(`${q(".topic-panel h2")}.textContent === ${row(3)}.querySelector(".label").textContent`), true);
+		await enter(page);
+		assert.equal(await page.evaluate(cursorOn(title)), true, "a second or held Return does not shut the topic");
 		await pressEsc(page);
 		await page.waitFor(`${close} === null && ${cursorOn(row(3))}`);
 
 		await pressByKey(page, row(3));
-		await page.waitFor(cursorOn(close));
+		await page.waitFor(cursorOn(title));
 		const linked = await page.evaluate<string>(`${q(".link-row b")}.textContent`);
 		await pressByKey(page, q(".link-row"));
-		await page.waitFor(`${q(".topic-panel h2")}.textContent === ${JSON.stringify(linked)} && ${cursorOn(close)}`);
+		await page.waitFor(`${q(".topic-panel h2")}.textContent === ${JSON.stringify(linked)} && ${cursorOn(title)}`);
 		await pressEsc(page);
 		await page.waitFor(cursorOn(q(".topic-row[data-return]")));
 		assert.equal(await page.evaluate("document.activeElement.querySelector('.label').textContent"), linked);
@@ -1378,6 +1383,11 @@ test("Return on a Map topic takes the cursor into the topic's panel and Esc back
 		await page.click(row(1));
 		await page.waitFor(close);
 		assert.equal(await page.evaluate(cursorOn(row(1))), true, "a click leaves the cursor on the topic");
+		await page.click(row(3));
+		await page.waitFor(`${title}.textContent === ${row(3)}.querySelector(".label").textContent && ${sidebarsRest}`);
+		await page.click(q(".link-row"));
+		await page.waitFor(`${title}.textContent === ${JSON.stringify(linked)}`);
+		assert.equal(await page.evaluate(cursorOn(q(".topic-row[aria-current]"))), true, "a click on a linked topic puts it on that topic in the list");
 	}),
 );
 

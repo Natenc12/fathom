@@ -737,6 +737,7 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 			const { view } = message;
 			return view.shown === "moved" ? () => rowOf(root, { kind: "chat", className: view.className, conversation: view.conversation }, false) : undefined;
 		}
+		case "topic":
 		case "sits":
 			return () => [...root.querySelectorAll(".topic-row[aria-current]")];
 		case "review":
@@ -1084,7 +1085,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
 			if (message?.kind === "topic" && pressedByKey) {
-				root.querySelector(".topic-panel .back")?.focus({ preventScroll: true });
+				for (const title of root.querySelectorAll(".topic-panel h2")) {
+					rest(title);
+				}
 			}
 			const open = openInList(now);
 			const opens = open !== undefined && open !== inSight && message?.kind !== "asked" && !changesChatOrClass(message);
@@ -1107,7 +1110,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			};
 			if (cursor() === null) {
 				const owedGone = now.tab === "files" && owed?.isConnected === false;
-				const arrives = now.chosen !== undefined && owed?.isConnected !== true && (before.tab !== now.tab || message?.kind === "command" || message?.kind === "chose" || owedGone);
+				const arrives = now.chosen !== undefined && owed?.isConnected !== true && (before.tab !== now.tab || message?.kind === "command" || owedGone);
 				places = afterRemoving ?? placesAfter(root, before, now, message, cards) ?? (arrives ? () => placesOn(root, now) : places);
 				if (held?.isConnected === true) {
 					held.focus({ preventScroll: true });

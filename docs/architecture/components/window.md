@@ -237,7 +237,8 @@ it needs and draws what comes back.
 - **Close and Esc shut the right sidebar.** Esc does not while the cursor is in a field you type in,
   other than Review's answer box, or while Search or a menu is open. The cursor goes back to what
   opened it, also when it was on the sidebar's edge, which goes too. Return on a topic takes the
-  cursor into its panel, and a click leaves it on the topic. Shutting a source opened from
+  cursor to the title of its panel, where a second Return does nothing, and a click leaves it on the topic
+  in the list. Shutting a source opened from
   the Map brings its topic back. A topic that was shut stays shut in that class until a topic, or Where
   this sits under an answer, is clicked. This is not saved, so a closed topic comes back after Fathom
   is quit.
