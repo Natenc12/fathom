@@ -17,7 +17,7 @@ interface Marked {
 	next: number;
 }
 
-const marker = /^\s*(?:[-*]|(\d{1,3})\.)[ \t]+/;
+const marker = /^\s*(?:[-*](?!\s+[-*]\s+[-*](?:\s|$))|(\d{1,3})\.)[ \t]+/;
 const fenceOpens = /^(\s*(?:(?:[-*]|\d{1,3}\.)[ \t]+)?)(`{3,})([^`]*)$/;
 const fence = /^\s*(`{3,})/;
 const fenceCloses = /^\s*`{3,}($|[\s[(.,;:)][^`]*$)/;
