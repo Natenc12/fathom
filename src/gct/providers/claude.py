@@ -85,6 +85,8 @@ CLI_ENV = {"CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1", "DISABLE_DOCTOR_COMMAND": 
 SKILLS_OFF = ("design", "doctor", "plugin-authoring")
 NOTHING_KEPT = {"no-session-persistence": None}
 UNTITLED = {"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"}
+NO_USAGE_REPORTS = {"DISABLE_TELEMETRY": "1"}
+SETTINGS_ENV = REPORTS_OFF | NO_USAGE_REPORTS
 CLI_SETTINGS = json.dumps({"skillOverrides": {name: "off" for name in SKILLS_OFF}})
 
 INSTALL_HINT = (
@@ -174,7 +176,7 @@ def _set_aside(name: str) -> bool:
 def claude_environment() -> dict[str, str]:
     found = {name: os.environ.get(name) for name in list(os.environ) if not _set_aside(name)}
     kept = {name: value for name, value in found.items() if value is not None}
-    return kept | CLI_ENV
+    return kept | CLI_ENV | NO_USAGE_REPORTS
 
 
 def signed_in_state(program: str | None, time_limit: float = STATUS_SECONDS) -> SignInState:
@@ -278,8 +280,8 @@ class ClaudeGeneration:
                 options,
                 verbatim_prompts=True,
                 extra_args=dict(NOTHING_KEPT),
-                env=options.env | UNTITLED,
-                settings=json.dumps(json.loads(options.settings) | {"env": REPORTS_OFF}),
+                env=options.env | UNTITLED | NO_USAGE_REPORTS,
+                settings=json.dumps(json.loads(options.settings) | {"env": SETTINGS_ENV}),
             )
             try:
                 with anyio.fail_after(self._time_limit):
