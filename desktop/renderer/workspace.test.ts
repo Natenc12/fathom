@@ -1636,8 +1636,11 @@ test("failed ask: a question that fails while another class, Home or another tab
 	}
 	const guided = run(ask(inGuideMode, "What is base flow?").workspace, { kind: "home" }, { kind: "guided", view: { shown: "problem", message: "Claude is busy." } }).workspace;
 	assert.deepEqual(notice(guided), [words]);
-	const deleting = run(asking, { kind: "home" }, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }, askFailed).workspace;
+	const deleted = run(asking, { kind: "home" }, { kind: "remove", target: { kind: "class", name: "Medieval Trade" } }).workspace;
+	const toldBeside = run(deleted, askFailed);
+	const deleting = toldBeside.workspace;
 	assert.deepEqual(notice(deleting), [`Deleted Medieval Trade. ${words}`]);
+	assert.deepEqual(toldBeside.requests, [{ call: "hold", id: deleting.toast?.id, ms: 7000 }], "the words may go almost at once");
 	button(view(deleting), "Undo");
 
 	const biology = run(asking, { kind: "pick", className: given.cellBiology }, askFailed, { kind: "ask", question: "What is a cell wall?" }, { kind: "home" }, askFailed).workspace;
@@ -5475,7 +5478,9 @@ test("Undo of a chat move waits for a question that is being answered in either 
 		assert.deepEqual(early.requests, [{ call: "hold", id, ms: 7000 }], `the chat was moved back while a question in ${className} was being answered`);
 		assert.equal(early.workspace.toast?.text, "Wait for this class to finish what it is doing, then press Undo again.");
 		assert.deepEqual(noticesOf(early.workspace).map((each) => each.id), [done.toast?.id], "the notice of the move says it itself");
-		assert.ok(run(early.workspace, { kind: "expired", id: done.toast?.id ?? 0 }).workspace.toast?.undo, "Undo went when the first notice ran out");
+		const firstTimeUp = run(early.workspace, { kind: "expired", id: done.toast?.id ?? 0 }).workspace;
+		assert.ok(firstTimeUp.toast?.undo, "Undo went when the first notice ran out");
+		assert.equal(run(firstTimeUp, { kind: "expired", id }).workspace.toast, undefined, "Undo stays for ever");
 	}
 });
 

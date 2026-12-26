@@ -1149,9 +1149,10 @@ test("Enter pressed again after a new name, Delete or Move to does not send the 
 			await page.waitFor(`${rating} === undefined`);
 			await nothingSent(`Delete on a chat, right-clicked with the cursor ${where}`);
 			await page.click(q(".toast-undo"));
+			await page.evaluate(`window.__before = ${q(".toast")}`);
 			await rightClick(rating, cursorAt, "Move to another class");
 			await pressEnter(5);
-			await page.waitFor(byText(".toast-text", "Moved \u201cHow is a rating curve built (Hydrology"));
+			await page.waitFor(`${q(".toast")} !== window.__before && /^Moved .How is a rating curve built .+ to Cell Biology/.test(${q(".toast-text")}?.textContent)`);
 			await nothingSent(`Move to on a chat, right-clicked with the cursor ${where}`);
 		}
 
@@ -1656,7 +1657,7 @@ test("a notice that goes from under the cursor leaves it on what Undo brought ba
 test("several Undo notices stand one above the other, the newest lowest, each with a name of its own and in reach of Tab, and undoing one leaves the others as they are", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
-		await shortNotices(page);
+		await holdNoticeClock(page);
 		const names = await page.evaluate<string[]>("[...document.querySelectorAll('.class[data-chosen] .chat-row')].map((each) => each.textContent)");
 		const [first = "", second = ""] = names;
 		const undoOf = (name: string): string => q(`[aria-label="Undo: Deleted “${name}”"]`);
@@ -1681,12 +1682,13 @@ test("several Undo notices stand one above the other, the newest lowest, each wi
 		await page.evaluate(`${undoOf(second)}.focus()`);
 		await page.key("Tab", "Tab", 9);
 		assert.equal(await page.evaluate(cursorOn(undoOf(first))), true, "Tab goes on to the older one");
-		await page.wait(3 * noticeTime);
+		await noticeTimePasses(page, 3);
 		assert.equal(await page.evaluate("document.querySelectorAll('.toast').length"), 2, "the cursor on one holds both");
 		await enter(page);
 		await page.waitFor(cursorAt(".chat-item", first));
 		assert.equal(await page.evaluate(`${undoOf(second)} !== null`), true, "the other keeps its Undo");
 		assert.deepEqual(await deletesSent(page), []);
+		await noticeTimePasses(page);
 		await page.waitFor(`${q(".toast")} === null`);
 		assert.deepEqual(await deletesSent(page), ["deleteConversation"]);
 	}),
