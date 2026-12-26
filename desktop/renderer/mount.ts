@@ -1,7 +1,7 @@
 import type { Edge } from "./frame.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords } from "./workspace.ts";
+import { hearing, listeningNow, nothingSaid, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords } from "./workspace.ts";
 import type { Message, Request, Workspace } from "./workspace.ts";
 
 interface PageEvent {
@@ -57,6 +57,7 @@ interface PageElement {
 	scrollTop?: number;
 	clientHeight?: number;
 	clientWidth?: number;
+	readonly offsetTop?: number;
 	clientLeft?: number;
 	value?: string;
 	style?: { animationDelay: string; height: string };
@@ -869,7 +870,10 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 	if (!sentOrAnswered || question === undefined || question.className !== now.chosen) {
 		return;
 	}
-	const answered = now.asking === undefined;
+	showLatest(root, now, question, now.asking === undefined);
+}
+
+function showLatest(root: PageRoot, now: Workspace, question: NonNullable<Workspace["asking"]>, answered: boolean): void {
 	const guiding = question.guide === true;
 	const last = root.querySelector(".replies > li:last-child");
 	last?.scrollIntoView({ block: answered && !guiding ? "nearest" : "end" });
@@ -881,6 +885,77 @@ function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void
 	if (answered && guiding && now.guides[question.className]?.failed === undefined) {
 		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 	}
+}
+
+function chatPlace(now: Workspace, className: string): string | undefined {
+	const { conversation, opening, failed } = talkOf(now, className);
+	return opening !== undefined || failed !== undefined || nothingSaid(now, className) ? undefined : `ask\u0000${className}\u0000${String(conversation)}`;
+}
+
+function placeOf(now: Workspace): string | undefined {
+	const { chosen, tab } = now;
+	if (chosen === undefined) {
+		return undefined;
+	}
+	if (tab === "ask") {
+		return chatPlace(now, chosen);
+	}
+	const { session } = now.review;
+	const card = tab === "review" && session?.className === chosen ? `${String(session.ticket)}-${String(session.at)}` : "";
+	return `${tab}\u0000${chosen}\u0000${card}`;
+}
+
+const showsItsOwnPlace = new Set(["sits", "drop", "chose"]);
+
+function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message: Message | undefined) => () => void {
+	const left = new Map<string, { message: number; past: number }>();
+	const unseen = new Map<string, NonNullable<Workspace["asking"]>>();
+	let turn = 0;
+	const messageTops = (): number[] => [...root.querySelectorAll(".replies > li")].map((each) => each.offsetTop ?? 0);
+	return (before, now, message) => {
+		const from = placeOf(before);
+		const to = placeOf(now);
+		const sent = before.asking === undefined && now.asking !== undefined;
+		const answered = now.asking === undefined ? before.asking : undefined;
+		if (from !== to || sent || answered !== undefined) {
+			turn += 1;
+		}
+		const thisTurn = turn;
+		const leaving = root.querySelector(".scroll")?.scrollTop;
+		if (from !== undefined && from !== to && leaving !== undefined) {
+			const tops = messageTops();
+			const reading = tops.findLastIndex((top) => top <= leaving);
+			left.set(from, { message: reading, past: leaving - (tops[reading] ?? 0) });
+		}
+		const answeredIn = answered && chatPlace(now, answered.className);
+		if (answered !== undefined && answeredIn !== undefined && answeredIn !== to) {
+			unseen.set(answeredIn, answered);
+		}
+		return () => {
+			if (to === undefined || to === from || sent || showsItsOwnPlace.has(message?.kind ?? "")) {
+				return;
+			}
+			const place = left.get(to);
+			const question = unseen.get(to);
+			unseen.delete(to);
+			const show = (): void => {
+				const page = root.querySelector(".scroll");
+				if (page === null || turn !== thisTurn) {
+					return;
+				}
+				if (place !== undefined) {
+					page.scrollTop = (messageTops()[place.message] ?? 0) + place.past;
+				}
+				if (question !== undefined) {
+					showLatest(root, now, question, true);
+				}
+				if ((place ?? question) !== undefined && (root.querySelector(".app")?.getAnimations?.().length ?? 0) > 0) {
+					root.ownerDocument.defaultView?.requestAnimationFrame?.(show);
+				}
+			};
+			show();
+		};
+	};
 }
 
 const longestDoubleClick = 2000;
@@ -928,6 +1003,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let panelFrom: PageElement | null = null;
 	let inSight: string | undefined;
 	let renamed: string | undefined;
+	const leavePlace = keepPlaces(root);
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
 	const redraw = (dispatch: Dispatch, message: Message | undefined): void => {
 		const before = drawn;
@@ -947,7 +1023,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const held = page.activeElement;
 			const hadBox = questionField() !== null;
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
+			const returnToPlace = leavePlace(before, now, message);
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
+			returnToPlace();
 			const open = openInList(now);
 			const opens = open !== undefined && open !== inSight && message?.kind !== "asked" && !changesChatOrClass(message);
 			const opened = message?.kind === "pick" ? '[aria-current="true"]' : "[aria-current]";

@@ -132,6 +132,88 @@ test("a reply that arrives for another class leaves the chat being read where it
 	}),
 );
 
+const goTab = async (page: WindowPage, name: string): Promise<void> => {
+	await page.click(q(`[role=tab][aria-label=${name}]`));
+};
+const pageScroll = ".content .scroll";
+
+test("coming back to a chat puts you where you were in it: from each tab, Home, another class, another chat, a source left open and the chat's own row", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		await openChat(page, 12);
+		const messageAtTop = `(() => { const top = ${q("#scroll")}.getBoundingClientRect().top; return [...document.querySelectorAll(".replies > li")].findLastIndex((each) => each.getBoundingClientRect().top <= top + 1); })()`;
+		const toClass = (): Promise<void> => page.click(byText(".class-toggle", "Hydrology"));
+		const ways: { name: string; leave: () => Promise<void>; comeBack: () => Promise<void> }[] = [
+			...["Files", "Map", "Review"].map((tab) => ({ name: tab, leave: () => goTab(page, tab), comeBack: () => goTab(page, "Ask") })),
+			{ name: "Home", leave: () => page.click(byText(".nav-row", "Home")), comeBack: toClass },
+			{ name: "another class", leave: () => openCellBiology(page), comeBack: toClass },
+			{ name: "New chat", leave: () => page.click(q('[aria-label="New chat in Hydrology"]')), comeBack: () => openChat(page, 12) },
+			{ name: "the chat's own row", leave: () => Promise.resolve(), comeBack: () => openChat(page, 12) },
+		];
+		const lost: string[] = [];
+		for (const { name, leave, comeBack } of ways) {
+			assert.equal(await scrollChatTo(page, 300), 300, `${name}: the chat took the scroll position it was set to`);
+			await leave();
+			await comeBack();
+			await page.waitFor(`document.querySelectorAll('.replies > li').length === 12 && ${sidebarsRest}`);
+			await page.wait(50);
+			const after = await scrollOf(page, "#scroll");
+			if (after !== 300) lost.push(`${name}: 300 to ${String(after)}`);
+		}
+		assert.deepEqual(lost, []);
+
+		await page.click(q(".replies > li:nth-child(8) .cite"));
+		await page.waitFor(`${q(".source-scroll .row.marked")} !== null && ${sidebarsRest}`);
+		await page.evaluate(`${q("#scroll")}.scrollTop += ${q(".replies > li:nth-child(8)")}.getBoundingClientRect().top - ${q("#scroll")}.getBoundingClientRect().top + 5`);
+		assert.equal(await page.evaluate<number>(messageAtTop), 7);
+		await page.click(byText(".nav-row", "Home"));
+		await page.waitFor(sidebarsRest);
+		await toClass();
+		assert.equal(await page.evaluate<number>(messageAtTop), 7, "with the source closed the chat is wider, and the same message is at its top");
+	}),
+);
+
+test("an answer that arrives while another page is open is in sight on coming back, once", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		await openChat(page, 12);
+		await holdReplies(page);
+		const last = q(".replies > li:last-child");
+		const answerStartsInSight = `(() => { const top = ${last}.querySelector(".answer").getBoundingClientRect().top; return top >= ${q("#scroll")}.getBoundingClientRect().top && top < ${q(".composer .box")}.getBoundingClientRect().top; })()`;
+		for (const [index, away] of ["Files", "Home"].entries()) {
+			await page.click(questionBox);
+			await page.type("What does the gradient mean");
+			await page.key("Enter", "Enter", 13);
+			await page.waitFor(q(".reply.pending"));
+			await scrollChatTo(page, 300);
+			await page.click(away === "Home" ? byText(".nav-row", "Home") : q("[role=tab][aria-label=Files]"));
+			await releaseReply(page);
+			await page.click(away === "Home" ? byText(".class-toggle", "Hydrology") : q("[role=tab][aria-label=Ask]"));
+			await page.waitFor(`document.querySelectorAll('.replies > li').length === ${String(13 + index)}`);
+			assert.equal(await page.evaluate<boolean>(answerStartsInSight), true, `${away}: the new answer's start is in sight`);
+			await scrollChatTo(page, 300);
+			await goTab(page, "Files");
+			await goTab(page, "Ask");
+			assert.equal(await scrollOf(page, "#scroll"), 300, `${away}: an answer already shown does not move the chat again`);
+		}
+	}),
+);
+
+test("Files and Map come back where they were left, and dropped files show Files from its top", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big", async (page) => {
+		await openHydrology(page);
+		for (const [tab, ready] of [["Files", ".file-card"], ["Map", ".topic-row"]] as const) {
+			await goTab(page, tab);
+			await page.waitFor(q(ready));
+			await page.evaluate(`${q(pageScroll)}.scrollTop = 300`);
+			await goTab(page, "Ask");
+			await goTab(page, tab);
+			assert.equal(await scrollOf(page, pageScroll), 300, tab);
+		}
+		await page.evaluate(`(() => { const dataTransfer = new DataTransfer(); dataTransfer.items.add(new File(["words"], "week 1.pdf")); ${q(".app")}.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer })); })()`);
+		await page.waitFor(q(".files-screen"));
+		assert.equal(await scrollOf(page, pageScroll), 0, "the files being added are named at the top of Files");
+	}),
+);
+
 test("selected text stays selected across an unrelated update", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=6", async (page) => {
 		await startImport(page);

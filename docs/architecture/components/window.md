@@ -114,6 +114,12 @@ it needs and draws what comes back.
   unkeyed elements by tag and position. An element that appears beside a same-tag sibling, or a
   list whose items move, needs a key in `view.ts`, or it takes over the sibling's element and
   its scroll position. (`desktop/renderer/mount.ts`)
+- **Coming back shows the place you left.** A chat, Files, the Map and Review each open where they were
+  last scrolled to. For a chat that is a message and how far into it, so it holds when the page is
+  wider than before. If an answer came in meanwhile, the chat opens on that answer, once. Where this
+  sits still opens the Map on its topic, and adding files opens Files at its top. Places are kept in
+  memory only: a chat opened for the first time since Fathom started shows its last message.
+  (`desktop/renderer/mount.ts`)
 - **A delete waits for its Undo.** What was deleted leaves the screen at once, and the library is
   asked to delete it seven seconds later. Adding files to a class first sends a file delete waiting
   in that class. Making a class first sends the waiting delete of a class with that name, and
