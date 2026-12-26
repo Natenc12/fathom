@@ -547,6 +547,13 @@ test("a class made before the library could be shown: what was left from last ti
 	assert.deepEqual(unanswered(beside), leftByQuit);
 	const newChat = beside.failedAsks[0]?.newChat ?? 0;
 	assert.equal(askAgainButtons(run(beside, { kind: "unsaved-chat", className: given.hydrology, newChat }).workspace).length, 1);
+	const elsewhere = run(begun.workspace, { kind: "tab", tab: "review" }).workspace;
+	assert.deepEqual([broughtBack(leftByQuit, elsewhere).workspace.chosen, elsewhere.tab], ["Medieval Trade", "review"], "the person stays where they are");
+
+	const stopped: KeptQuestion = { ...leftByQuit, stopped: true };
+	const besideStopped = broughtBack(stopped, typing).workspace;
+	assert.deepEqual(withClass(view(besideStopped), "toast-text").map(texts), ["You stopped your question in Hydrology. Go back to it to try again."]);
+	assert.deepEqual(unanswered(besideStopped), stopped);
 
 	const unlisted = run(making.workspace, { kind: "made", view: { shown: "made", name: "Medieval Trade", pair: 1, classes: { shown: "problem", message: "Busy" } } }, { kind: "launch" });
 	assert.equal(unlisted.requests.some((each) => each.call === "keptQuestion"), false);

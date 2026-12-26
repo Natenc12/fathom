@@ -1119,10 +1119,12 @@ function asCard(now: Workspace, kept: KeptQuestion, files: string[]): Step {
 		mode,
 		files,
 		picked: kept.files,
+		...(kept.stopped === undefined ? {} : { stopped: kept.stopped }),
 		leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) },
 		unseen: true,
 	};
-	return toasted({ ...now, ticket: id, failedAsks: [...now.failedAsks, card] }, `Fathom closed before your question in ${apart(className)} was answered. Go back to it to try again.`);
+	const ended = kept.stopped === true ? `You stopped your question in ${apart(className)}.` : `Fathom closed before your question in ${apart(className)} was answered.`;
+	return toasted({ ...now, ticket: id, failedAsks: [...now.failedAsks, card] }, `${ended} Go back to it to try again.`);
 }
 
 function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
