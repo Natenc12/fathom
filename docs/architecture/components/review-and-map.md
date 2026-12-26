@@ -68,7 +68,8 @@ Two study aids built from one class's files.
 - **A file being deleted is in none of the numbers.** The helper says of each file how many questions
   are due, today and in the week ahead, when its next review is and how many new questions could still
   be written, up to six. While Undo is there the window works out the class's numbers from the files
-  that stay, in Review, the class list and Home.
+  that stay, in Review, the class list and Home. A deleted file is taken out of the last count at once,
+  because the helper counts again only after what it is writing.
 - **One file can be reviewed alone.** A file's row under "Review one file" in Review, or Review this file in its
   ⋯ menu in Files, starts a review of all its pages: its due questions first, then new ones, in the
   same rounds of six. It is the Map's quiz with every page of the file as its range, so grading and

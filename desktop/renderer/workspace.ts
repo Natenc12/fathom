@@ -682,6 +682,17 @@ function overviewWith(info: ReviewClass, topics: ReviewTopic[]): ReviewClass {
 	return { ...info, topics, due, total, next, week, minutes: minutes(Math.min(due, info.daily)), totalMinutes: minutes(total) };
 }
 
+function overviewWithout(review: ReviewState, className: string, id: string): ReviewState {
+	const info = namedIn(review.overviews, className);
+	const topics = info?.topics.filter((topic) => topic.documentId !== id);
+	if (info === undefined || topics === undefined || topics.length === info.topics.length) {
+		return review;
+	}
+	const left = overviewWith(info, topics);
+	const kept = changeSessions(review, (session) => (session.outdated === info ? { ...session, outdated: left } : session));
+	return { ...kept, overviews: { ...review.overviews, [className]: left } };
+}
+
 export function dueIn(now: Workspace, className: string): number {
 	return overviewOf(now, className)?.due ?? 0;
 }
@@ -3023,7 +3034,7 @@ function without(now: Workspace, target: Target): Workspace {
 				classes?.shown === "classes"
 					? { ...classes, classes: classes.classes.map((each) => (each.name === target.className ? { ...each, files: each.files.filter((file) => file.id !== target.id) } : each)) }
 					: classes,
-			review: changeReviewFile(left.review, target.className, { id: target.id, from: target.filename, to: undefined }),
+			review: overviewWithout(changeReviewFile(left.review, target.className, { id: target.id, from: target.filename, to: undefined }), target.className, target.id),
 		};
 	}
 	const lost = chatWords(target.className, target.conversation);

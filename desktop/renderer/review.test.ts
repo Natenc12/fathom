@@ -1600,3 +1600,78 @@ test("a file's round cut short says why once, and does not also say that parts h
 	const cut = run(run(onReview.workspace, overview(halfCovered)).workspace, begin, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [{ ...first, documentId: "d-1c0a" }], total: 2, trouble: null } } }, { kind: "review", message: { kind: "answer", answer: "groundwater" } }, { kind: "review", message: { kind: "graded", ticket: 1, view: result(first, "remembered", 3) } }, overview({ ...halfCovered }), { kind: "review", message: { kind: "next" } }, { kind: "review", message: { kind: "more", ticket: 1, view: { shown: "more", className: given.hydrology, card: null, trouble: "no question", again: true } } }).workspace;
 	assert.match(doneWords(cut), /^Done for now1 remembered\. Next review tomorrow, 4 questions\. No other question could be written from the pages Fathom tried this time\.Back to AskAnother round on this file/);
 });
+
+function reviewOfFiles(...topics: ReviewTopic[]): ReviewClass {
+	return { ...hydrology, due: 9, minutes: 5, total: 6, totalMinutes: 5, topics: [...topics, { ...slidesTopic, questions: 9, due: 9, week: [9, 9, 9], next: { date: "2026-12-19", label: "tomorrow", count: 9 } }] };
+}
+
+const slides = { kind: "file", className: given.hydrology, id: "d-9f42", filename: "groundwater-week-5.pptx" } as const;
+
+function removedSlides(from: Workspace, ...after: Message[]): Workspace {
+	const deleting = run(from, { kind: "remove", target: slides }).workspace;
+	const [held] = deleting.pending;
+	assert.ok(held !== undefined);
+	return run(deleting, { kind: "expired", id: held.id }, { kind: "removed", id: held.id, view: { shown: "done" } }, ...after).workspace;
+}
+
+test("a file that has been deleted stays out of Review and its numbers before the helper has counted again", () => {
+	const staying: ReviewTopic = { ...notesTopic, due: 1, left: 2, week: [1, 0, 2], next: { date: "2026-12-20", label: "Sunday", count: 2 } };
+	const gone = removedSlides(run(onReview.workspace, overview(reviewOfFiles(staying))).workspace);
+	assert.deepEqual(gone.pending, []);
+	assert.deepEqual(fileRows(gone).map((row) => row.attrs["data-review"]), ["d-1c0a"]);
+	assert.match(texts(only(withClass(view(gone), "rv-text"))), /1 due and 2 new questions \u00b7 about 2 minutes\./);
+	assert.deepEqual(withClass(view(gone), "day").map(texts), ["1Today", "0Sat", "2Sun"]);
+
+	const ended = removedSlides(run(answeredAll(), overview(reviewOfFiles(staying))).workspace);
+	assert.match(doneWords(ended), /^Done for now1 remembered\. 1 more is due today\./);
+});
+
+test("a file deleted between a grade and the next count leaves the end card without numbers from before the grade", () => {
+	const start = run(onReview.workspace, overview(reviewOfFiles({ ...notesTopic, due: 1 }))).workspace;
+	const asking = run(start, { kind: "review", message: { kind: "begin", className: given.hydrology } }, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: [{ ...first, documentId: "d-1c0a" }], total: 1, trouble: null } } }, { kind: "review", message: { kind: "answer", answer: "groundwater" } }, { kind: "review", message: { kind: "graded", ticket: 1, view: result(first, "remembered", 3) } }).workspace;
+	const ended = removedSlides(asking, { kind: "review", message: { kind: "next" } });
+	assert.equal(texts(only(withClass(only(withClass(view(ended), "done")), "muted"))), "1 remembered.");
+	const counted = run(ended, overview({ ...halfCovered, topics: [notesTopic] })).workspace;
+	assert.match(doneWords(counted), /Next review tomorrow, 4 questions\./);
+});
+
+test("the numbers without a deleted file: six questions at most with their minutes, and the soonest next review with every file's questions of that day", () => {
+	const start = (...topics: ReviewTopic[]): string => texts(only(withClass(view(run(onReview.workspace, overview(reviewOfFiles(...topics)), { kind: "remove", target: slides }).workspace), "rv-text")));
+	const other = { ...notesTopic, documentId: "d-3" };
+	assert.match(start({ ...notesTopic, due: 2, left: 6 }, { ...other, left: 6 }), /^Today\u2019s review2 due and 4 new questions \u00b7 about 5 minutes\./);
+	assert.match(start({ ...notesTopic, due: 5 }, { ...other, due: 4 }), /^Today\u2019s review6 of the 9 questions due \u00b7 about 5 minutes\./);
+	assert.match(start({ ...notesTopic, due: 3, left: 0 }), /^Today\u2019s review3 questions \u00b7 about 2 minutes/);
+	const signedOut = run(onReview.workspace, overview(reviewOfFiles({ ...notesTopic, due: 2, left: 6 })), { kind: "remove", target: slides }).workspace;
+	assert.match(texts(only(withClass(view({ ...signedOut, claude: { state: "signed-out" } as ClaudeView }), "rv-text"))), /^Today\u2019s review2 questions \u00b7 about 2 minutes\./);
+	const sunday = { date: "2026-12-20", label: "Sunday", count: 2 };
+	const later = { date: "2027-01-02", label: "in 15 days", count: 7 };
+	assert.match(start({ ...notesTopic, next: later }, { ...other, next: sunday }, { ...other, documentId: "d-4", next: { ...sunday, count: 3 } }), /Next review Sunday \u00b7 5 questions/);
+});
+
+test("another round is offered only from a fresh count, after a question on a whole file, with more due or left and Claude signed in", () => {
+	const offers = (now: Workspace): boolean => nodes(view(now), (each) => each.tag === "button" && texts(each) === "Another round on this file").length === 1;
+	const withNotes = (notes: Partial<ReviewTopic>): Message => overview({ ...halfCovered, topics: [{ ...notesTopic, ...notes }, slidesTopic] });
+	assert.equal(offers(reviewedFile()), false, "before the helper has counted again");
+	assert.equal(offers(reviewedFile(withNotes({ due: 1, left: 0 }))), true, "due, and none left to write");
+	assert.equal(offers(reviewedFile(withNotes({ due: 0, left: 1 }))), true);
+	assert.equal(offers(reviewedFile(withNotes({ due: 0, left: 0 }))), false);
+
+	const begun = (topic: QuizTopic, total: number): Workspace => run(onReview.workspace, overview(halfCovered), { kind: "review", message: { kind: "begin", className: given.hydrology, topic } }, { kind: "review", message: { kind: "started", ticket: 1, view: { shown: "started", className: given.hydrology, cards: total === 0 ? [] : [{ ...first, documentId: "d-1c0a" }], total, trouble: null } } }).workspace;
+	const answered = (from: Workspace, ...after: Message[]): Workspace => run(from, { kind: "review", message: { kind: "answer", answer: "groundwater" } }, { kind: "review", message: { kind: "graded", ticket: 1, view: result(first, "remembered", 3) } }, withNotes({}), { kind: "review", message: { kind: "next" } }, ...after).workspace;
+	const notes: QuizTopic = { scope: { file: "watershed-notes.pdf", documentId: "d-1c0a", firstPage: 1, lastPage: 12 } };
+	const more = (reply: ReviewMoreView): Message => ({ kind: "review", message: { kind: "more", ticket: 1, view: reply } });
+	assert.equal(offers(answered(begun(notes, 1))), true);
+	assert.equal(offers(run(begun(notes, 0), withNotes({})).workspace), false, "no question was asked");
+	assert.equal(offers(answered(begun({ ...notes, title: "Watershed basics" }, 1))), false, "a quiz from the Map");
+	assert.equal(offers(answered(begun(notes, 2), more({ shown: "more", className: given.hydrology, card: null, trouble: "no question" }))), false, "nothing more could be written");
+	const signedOut = answered(begun(notes, 2), more(signedOutReply));
+	assert.equal(offers(signedOut), false, "signed out");
+	assert.equal(signedOut.review.session?.phase, "done");
+});
+
+test("the end of a file's round says how many more of the file are due, unless they are all that is due in the class", () => {
+	const ended = (due: number, ofFile: number): string => doneWords(reviewedFile(overview({ ...halfCovered, due, topics: [{ ...notesTopic, due: ofFile }, slidesTopic] })));
+	assert.match(ended(5, 2), /^Done for now1 remembered\. 2 more on watershed-notes\.pdf are due today\. 5 more are due today\.Back/);
+	assert.match(ended(5, 1), /1 remembered\. 1 more on watershed-notes\.pdf is due today\. 5 more/);
+	assert.match(ended(2, 2), /^Done for now1 remembered\. 2 more are due today\.Back/);
+});

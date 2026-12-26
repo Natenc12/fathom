@@ -206,6 +206,25 @@ def test_pages_that_gave_no_question_are_left_out_of_the_size(
 
     assert (refused["question"], found["due"], found["total"]) == (None, 1, after)
     assert started["total"] == after
+    assert [topic["left"] for topic in found["topics"]] == [after - 1]  # type: ignore[attr-defined]
+
+
+def test_a_files_next_review_is_told_when_it_is_more_than_a_week_away(
+    start_helper, hydrology_path, clock
+):
+    request = start_helper()
+    [card] = result(request("review-start", **HYDROLOGY))["questions"]  # type: ignore[misc]
+    word = hidden_word(hydrology_path, card["id"])
+    for days in (3, 7, 14):
+        checked = result(request("review-check", **HYDROLOGY, question=card["id"], answer=word))
+        assert checked["days"] == days
+        found = overview(request, "Hydrology")
+        clock.now += timedelta(days=days)
+
+    [topic] = [each for each in found["topics"] if each["questions"] == 1]  # type: ignore[attr-defined]
+    due_on = clock.now.date().isoformat()
+    assert topic["next"] == {"date": due_on, "label": "in 14 days", "count": 1}
+    assert (topic["next"], topic["week"]) == (found["next"], [0] * 7)
 
 
 def test_new_and_due_questions_identify_the_document_even_after_a_rename(
