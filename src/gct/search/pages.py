@@ -18,7 +18,7 @@ from gct.library.course_map import heading
 from gct.library.store import Library
 from gct.search import keyword, meaning, model
 from gct.search.passages import _snapshot
-from gct.text_forms import comparable
+from gct.text_forms import comparable, one_spelling
 
 if TYPE_CHECKING:
     import numpy as np
@@ -44,11 +44,14 @@ _WITHOUT_SPACES = (
 )
 _RUN = re.compile(f"[{_WITHOUT_SPACES}]+")
 _MARK = re.compile(f"[{_MARKS}]")
-_ACCENT = re.compile("[\u0300-\u036f\u064b-\u0652]")
+_ACCENT = re.compile("[\u0300-\u036f]")
 _BETWEEN_WORDS = re.compile(f"(?:[^\\w{_MARKS}]|_)+")
 _PRINTED_BETWEEN = re.compile(f"[^\\w\x00-\x7f{_MARKS}]+")
 _ASCII_WORDS = {code: " " for code in range(128) if not chr(code).isalnum()}
 _PRINTED_WORD = re.compile(f"{_RUN.pattern}|(?:[^\\W_{_WITHOUT_SPACES}]|{_MARK.pattern})+")
+_ARABIC = re.compile("[\u0620-\u06ff]")
+_ARTICLE = "(?:[وف]?(?:[بك]?ال|لل)|[وفبكل](?=ال))?"
+_JOINED_BEFORE = f"(?:{_ARTICLE}|[وفبكل])"
 _ENOUGH_TIMES = 1.2
 
 _FILES = """
@@ -195,7 +198,7 @@ def _has_a_meaning(query: str) -> bool:
 def _folded(text: str) -> str:
     if text.isascii():
         return text.lower()
-    apart = unicodedata.normalize("NFD", comparable(text).lower())
+    apart = unicodedata.normalize("NFD", one_spelling(comparable(text)).lower())
     return unicodedata.normalize("NFC", _ACCENT.sub("", apart))
 
 
@@ -234,7 +237,7 @@ def _vectors(connection: sqlite3.Connection, document_id: str) -> _Vectors:
 
 
 def _asked_words(query: str) -> list[str]:
-    marked = _MARK.search(comparable(query)) is not None
+    marked = _MARK.search(one_spelling(comparable(query))) is not None
     words = [query] if marked else keyword._words(query)
     return list(dict.fromkeys(part for word in words for part in _only_words(word).split()))
 
@@ -251,7 +254,7 @@ def _stems(words: Iterable[str]) -> dict[str, str]:
         index.execute("CREATE VIRTUAL TABLE asked_tokens USING fts5vocab (asked, instance)")
         index.executemany("INSERT INTO asked (rowid, word) VALUES (?, ?)", numbered)
         stems = dict(index.execute("SELECT doc, term FROM asked_tokens"))
-    return {word: stems.get(number, word) for number, word in enumerate(given)}
+    return {word: stems.get(number, word.strip()) for number, word in enumerate(given)}
 
 
 def _holding(pages: Iterable[_Page], words: Sequence[str], typed: str | None) -> list[_Word]:
@@ -269,12 +272,17 @@ def _word(pages: Iterable[_Page], word: str, *, still_typed: bool) -> _Word:
         return _Word(frozenset(), inside, inside, word)
     stem = _stems([word])[word]
     root = commonprefix([word, stem]).removesuffix("e") or word
-    start = f" {root}"
-    starts_so = re.compile(f"{re.escape(start)}[^ ]*")
+    before = _JOINED_BEFORE if _ARABIC.match(word) else ""
+    start = root if before else f" {root}"
+    starts_so = re.compile(f" {before}{re.escape(root)}[^ ]*")
+    as_typed = re.compile(f" {before}{re.escape(word)}{'' if still_typed else '$'}")
     met = {page: starts_so.findall(page.text) for page in pages if start in page.text}
     stems = _stems(set(chain.from_iterable(met.values())))
     whole = {each for each, its_stem in stems.items() if its_stem == stem}
-    forms = whole | {each for each in stems if still_typed and each.startswith(f" {word}")}
+    if before:
+        with_article = re.compile(f" {_ARTICLE}{re.escape(word)}")
+        whole = {each for each in stems if with_article.fullmatch(each)}
+    forms = whole | {each for each in stems if as_typed.match(each)}
     return _Word(frozenset(each[1:] for each in forms), _times(met, whole), _times(met, forms))
 
 

@@ -8,6 +8,9 @@ words alone still find pages.
 from __future__ import annotations
 
 import hashlib
+import json
+import re
+import unicodedata
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -24,6 +27,7 @@ from gct.search.pages import (
     MOST_WORDS,
     NEAR_THE_CLOSEST,
     PageFinder,
+    _folded,
 )
 
 SLIDES = [
@@ -210,6 +214,60 @@ def test_accents_joined_letters_and_other_scripts_are_found(
     library: Library, written: str, query: str
 ):
     add(library, "Biology", "a.pdf", [written])
+
+    assert words_only(library, query) == [("a.pdf", 1)]
+
+
+LETTER_FORMS = json.loads(Path(__file__).with_name("letter_forms.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("spellings", LETTER_FORMS["same"], ids=lambda row: row[0])
+def test_a_word_is_found_and_marked_whole_however_its_letters_are_typed(
+    library: Library, spellings: list[str]
+):
+    folded, *written = spellings
+    pages = [f"{each} أمثلة\n\nWeek 2 {each} here" for each in written]
+    ids = [add(library, "Biology", f"{at}.pdf", [page]) for at, page in enumerate(pages)]
+    finder = PageFinder(missing)
+
+    for each in written:
+        assert _folded(each) == folded
+    for typed in spellings:
+        for query in (typed, f"{typed} امثله"):
+            found = {page.document_id: page for page in finder.find(library, query)}
+            assert found.keys() == set(ids), query
+            for document_id, each in zip(ids, written, strict=True):
+                parts = [unicodedata.normalize("NFC", part) for part in re.split(r"[ -]", each)]
+                assert found[document_id].title[1::2][: len(parts)] == parts
+                assert [*found[document_id].snippet[1::2]] == parts
+
+
+@pytest.mark.parametrize(("written", "typed"), LETTER_FORMS["different"])
+def test_words_with_other_letters_stay_apart(library: Library, written: str, typed: str):
+    add(library, "Biology", "a.pdf", [written])
+
+    assert words_only(library, typed) == []
+
+
+@pytest.mark.parametrize("query", ["خلية", "الخليه", "خلية كبيرة"])
+def test_an_arabic_word_is_found_behind_its_article_or_a_letter_joined_to_it(
+    library: Library, query: str
+):
+    add(library, "Biology", "a.pdf", ["والخلية كبيرة", "بالخلية كبيرة", "الكلية كبيرة"])
+
+    assert words_only(library, query) == [("a.pdf", 1), ("a.pdf", 2)]
+
+
+def test_a_word_that_only_ends_in_the_typed_one_comes_last(library: Library):
+    add(library, "Biology", "a.pdf", ["فكرة جديدة", "الكرة جديدة", "وكرة جديدة", "تذكرة جديدة"])
+
+    assert words_only(library, "كرة") == [("a.pdf", 2), ("a.pdf", 1), ("a.pdf", 3)]
+    assert words_only(library, "كرة جديدة") == [("a.pdf", 2), ("a.pdf", 1), ("a.pdf", 3)]
+
+
+@pytest.mark.parametrize("query", ["дыхание клетки", "श्वसन कोशिका", "دورة كريبس"])
+def test_every_finished_word_of_another_script_is_found(library: Library, query: str):
+    add(library, "Biology", "a.pdf", [f"{query} 3"])
 
     assert words_only(library, query) == [("a.pdf", 1)]
 
