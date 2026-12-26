@@ -4,6 +4,7 @@ import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
 import { boxOf, sameBox, goesFirst, guideHere, hearing, lastWordsDue, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, questionsToKeep, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
+import { bigFilesLast } from "./words.ts";
 
 interface PageEvent {
 	readonly target?: unknown;
@@ -1426,6 +1427,10 @@ function rekeyed<Held>(places: Map<string, Held>, after: (place: string) => stri
 	);
 }
 
+function sizeOf(file: unknown): number {
+	return typeof file === "object" && file !== null && "size" in file && typeof file.size === "number" ? file.size : 0;
+}
+
 const showsItsOwnPlace = new Set(["sits", "drop", "chose"]);
 const scrollKeys = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
@@ -2033,7 +2038,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	root.addEventListener("drop", (event) => {
 		if (carriesFiles(event)) {
 			event.preventDefault();
-			dispatch({ kind: "drop", paths: drops?.pathsOf(Array.from(event.dataTransfer?.files ?? [])) ?? [] });
+			dispatch({ kind: "drop", paths: drops?.pathsOf(bigFilesLast(Array.from(event.dataTransfer?.files ?? []), sizeOf)) ?? [] });
 		}
 	});
 	root.addEventListener("beforeinput", (event) => {
