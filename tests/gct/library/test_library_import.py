@@ -403,6 +403,9 @@ def write_pictures_and_lines(path: Path, pages: list[tuple[object, list[str]]]) 
             [(WHOLE_PAGE, ["i"]), (WHOLE_PAGE, []), (WHOLE_PAGE, ["- iii -"])],
             id="small roman numbers",
         ),
+        pytest.param(
+            [(WHOLE_PAGE, [str(n)]) for n in range(113, 121)], id="pages 113 to 120 of a book"
+        ),
         pytest.param([(STRIPS, [FOOTER])] * 3, id="scans saved in strips"),
         pytest.param([("in a form", [FOOTER])] * 3, id="scans enlarged inside a form"),
     ],
@@ -474,6 +477,14 @@ def test_a_scan_with_only_a_printed_line_on_its_pages_is_refused_as_a_scan(
             [(WHOLE_PAGE, [year]) for year in ("1914", "1918", "1939", "1945")],
             0,
             id="slides titled only by a year",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [str(year)]) for year in range(1914, 1919)],
+            5,
+            id="numbers in a row that may be years",
+        ),
+        pytest.param(
+            [(WHOLE_PAGE, [str(n)]) for n in (12, 40, 77, 81)], 0, id="numbers in no order"
         ),
         pytest.param(
             [(WHOLE_PAGE, ["The Kell Reservoir"]), (None, ["Chapter 1"]), (None, ["Chapter 2"])],

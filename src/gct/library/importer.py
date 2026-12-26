@@ -42,7 +42,7 @@ NEARLY_EVERY_PAGE = 4 / 5
 FEWEST_REPEATS = 3
 LONGEST_REPEATED = 60
 
-_PAGE_NUMBER = re.compile(r"\W*(?:page|pg|p)?\W*(\d+|[ivxlc]+)\W*(?:(?:of\W*)?\d+)?\W*")
+_PAGE_NUMBER = re.compile(r"\W*(?:page|pg|p)?\W*(\d{1,6}|[ivxlc]+)\W*(?:(?:of\W*)?\d+)?\W*")
 _SCANNER_NAME = re.compile(r"scanned (with|by|using)( \S+){1,4}", re.IGNORECASE)
 
 _DISK_FULL = (errno.ENOSPC, errno.EDQUOT)
@@ -268,13 +268,6 @@ def _draw_pictures(
             return
 
 
-def _is_stamp(line: str, page: int) -> bool:
-    if _SCANNER_NAME.fullmatch(line):
-        return True
-    number = _PAGE_NUMBER.fullmatch(line.casefold())
-    return number is not None and number[1] in (str(page), _roman(page))
-
-
 def _roman(number: int) -> str:
     written = ""
     for value, letters in ((100, "c"), (90, "xc"), (50, "l"), (40, "xl"), (10, "x")):
@@ -287,22 +280,53 @@ def _printed(unit: ParsedUnit) -> str:
     return unit.printed if isinstance(unit, FormUnit) else unit.text
 
 
+_ROMAN = {_roman(number): number for number in range(1, 200)}
+
+
+def _page_number(line: str) -> int | None:
+    found = _PAGE_NUMBER.fullmatch(line.casefold())
+    if found is None:
+        return None
+    return int(found[1]) if found[1].isdecimal() else _ROMAN.get(found[1])
+
+
 def _pages_with_only_printed_lines(
     filename: str, units: list[ParsedUnit]
 ) -> tuple[set[int], set[int]]:
     if is_slide_deck(filename):
         return set(), set()
-    lines: dict[int, set[str]] = {}
-    for unit in units:
-        page = unit.page_or_slide
-        each_line = {" ".join(line.split()) for line in _printed(unit).splitlines()} - {""}
-        lines[page] = {line for line in each_line if not _is_stamp(line, page)}
-    repeats = Counter(line for each in lines.values() for line in each)
+    lines = {
+        unit.page_or_slide: {" ".join(line.split()) for line in _printed(unit).splitlines()} - {""}
+        for unit in units
+    }
     enough = max(FEWEST_REPEATS, len(units) * NEARLY_EVERY_PAGE)
-    stamped = {page for page, each in lines.items() if not each}
+    shifts: Counter[int] = Counter()
+    for page, each in lines.items():
+        numbers = {_page_number(line) for line in each}
+        shifts.update({number - page for number in numbers if number is not None})
+
+    def number_on(page: int, line: str) -> int | None:
+        number = _page_number(line)
+        if number is None or (number != page and shifts[number - page] < enough):
+            return None
+        return number
+
+    words: dict[int, set[str]] = {}
+    like_years: set[int] = set()
+    for page, each in lines.items():
+        known = {line: number_on(page, line) for line in each}
+        words[page] = {
+            line
+            for line, number in known.items()
+            if number is None and not _SCANNER_NAME.fullmatch(line)
+        }
+        if any(number != page and number >= 1000 for number in known.values() if number):
+            like_years.add(page)
+    repeats = Counter(line for each in words.values() for line in each)
+    stamped = {page for page, each in words.items() if not each} - like_years
     repeated = {
         page
-        for page, each in lines.items()
+        for page, each in words.items()
         if sum(len(line) for line in each) <= LONGEST_REPEATED
         and all(repeats[line] >= enough for line in each)
     }
