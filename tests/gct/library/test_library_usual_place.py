@@ -870,6 +870,23 @@ def test_the_copy_an_upgrade_makes_now_stays_however_old_the_library_is(new: Pat
     assert (new.parent / copy).exists()
 
 
+def test_a_clean_up_that_upgrades_the_library_keeps_the_copy_the_upgrade_used(new: Path):
+    make(new, "Rivers")
+    undo_version_13(new)
+    connection = sqlite3.connect(new)
+    connection.execute("PRAGMA user_version = 12")
+    connection.close()
+    before = new.read_bytes()
+    copy = new.with_name(f"tutor.before-upgrade-to-v{schema.VERSION}.sqlite3")
+    copy.write_bytes(before)
+    os.utime(copy, ((NOW - timedelta(days=60)).timestamp(),) * 2)
+
+    assert usual.clean_up(NOW, lambda: False) is True
+
+    assert new.read_bytes() != before
+    assert copy.read_bytes() == before
+
+
 def test_the_window_cleans_up_after_its_first_requests_and_a_named_library_is_left(
     new: Path, monkeypatch: pytest.MonkeyPatch
 ):

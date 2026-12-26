@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { type TestContext } from "node:test";
 import { smallest } from "../desktop/window-state.ts";
-import { hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved, withWindow, type WindowPage } from "./window-browser/browser.ts";
+import { hideEveryScrollBarAsTheMacDoesWhenAMouseIsRemoved, type WindowPage } from "./window-browser/browser.ts";
+import { withWindow } from "./window-browser/one-chrome.ts";
 import {
 	byText,
 	classListShows,
@@ -31,6 +32,7 @@ import {
 	skip,
 	type Box,
 } from "./window-browser/actions.ts";
+import { test } from "./window-browser/share.ts";
 
 const onlyWeekOneAskedAndHalfwayDownTheMap = `void (tutor.courseMap = ((drawn) => async (className) => {
 	const map = await drawn(className);
@@ -332,6 +334,59 @@ test("the Undo notice stays clear of the question box, its open menu, the chat r
 	}
 });
 
+test("many quick deletes: the notices stay inside the window and off the message box, the newest in sight and the oldest a scroll away, in a chat, a new chat and on Files", { skip }, async (t: TestContext) => {
+	for (const size of [
+		{ width: 1280, height: 800 },
+		{ width: 760, height: 520 },
+		{ width: 380, height: 520 },
+		{ width: 380, height: 260 },
+	]) {
+		await withWindow(
+			t,
+			"set=big&replies=3",
+			async (page) => {
+				await openHydrology(page);
+				await page.evaluate("(() => { const wait = setTimeout; window.setTimeout = (run, ms) => wait(run, ms === 7000 ? 60000 : ms); })()");
+				for (let at = 0; at < 8; at++) {
+					await page.evaluate("[...document.querySelectorAll('.class[data-chosen] .chat-item .more')].at(-1).click()");
+					await page.waitFor(q(".popup"));
+					await page.evaluate(`${byText(".popup .menu-item", "Delete")}.click()`);
+				}
+				const inPlace = async (where: string): Promise<void> => {
+					await page.wait(400);
+					const seen = await page.evaluate<{ count: number; top: number; bottom: number; box: number[] | null; undoShown: boolean; oldestShown: boolean }>(`(() => {
+						const list = ${q(".toasts")};
+						const { top, bottom } = list.getBoundingClientRect();
+						const box = ${q(".composer .box")}?.getBoundingClientRect();
+						const shown = (undo) => { undo.scrollIntoView({ block: "nearest" }); const r = undo.getBoundingClientRect(); return undo.contains(document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)); };
+						const undos = [...document.querySelectorAll(".toast-undo")];
+						const [undoShown, oldestShown] = [list.scrollTop === 0 && shown(undos[0]), shown(undos.at(-1))];
+						list.scrollTop = 0;
+						return { count: undos.length, top, bottom: bottom - 24, box: box ? [box.top, box.bottom] : null, undoShown, oldestShown };
+					})()`);
+					const said = `${where} at ${String(size.width)}x${String(size.height)}: ${JSON.stringify(seen)}`;
+					assert.equal(seen.count, 8, said);
+					assert.ok(seen.top >= 48 && seen.bottom <= size.height, `inside the window ${said}`);
+					const noRoom = where === "with a long question" && size.height === 260;
+					assert.ok(noRoom || seen.box === null || seen.bottom <= (seen.box[0] ?? 0) || seen.top + 8 >= (seen.box[1] ?? 0), `off the message box ${said}`);
+					assert.ok(seen.undoShown && seen.oldestShown, `the newest shows and the oldest can be scrolled to ${said}`);
+				};
+				await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
+				await inPlace("in a new chat");
+				await page.evaluate(`${q(".class[data-chosen] .chat-row")}.click()`);
+				await page.waitFor("document.querySelectorAll('.replies > li').length === 3");
+				await inPlace("in a chat");
+				await page.evaluate(`(() => { const box = ${q(".composer textarea")}; box.value = "line\\n".repeat(7) + "line"; box.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+				await inPlace("with a long question");
+				await page.evaluate(`${q("[role=tab][aria-label=Files]")}.click()`);
+				await page.waitFor(q(".files-screen .scroll"));
+				await inPlace("on Files");
+			},
+			{ width: 1280, height: 800 },
+		);
+	}
+});
+
 const hintOf = (selector: string): string => `(() => {
 	const e = ${selector};
 	const s = getComputedStyle(e, "::after");
@@ -610,14 +665,14 @@ test("the keyboard focus ring stands out at least 3 to 1 from what is behind it,
 			await openHydrology(page);
 			await page.waitFor(q(".chat-item .more"));
 			await page.evaluate(`${q("[role=tab][aria-label=Ask]")}.focus()`);
-			await page.key("Tab", "Tab", 9);
+			await page.key("ArrowRight", "ArrowRight", 39);
 			await ringStandsOut("a tab", q("[role=tab][aria-label=Review]"));
 
 			await page.click(q(".chat-item .more"));
 			await page.waitFor(`document.activeElement === ${byText(".popup .menu-item", "Rename")}`);
 			assert.equal(await page.evaluate<number>(ringContrast), 0, "a menu opened with the mouse shows no ring");
-			await page.key("Tab", "Tab", 9);
-			await page.key("Tab", "Tab", 9);
+			await page.key("ArrowDown", "ArrowDown", 40);
+			await page.key("ArrowDown", "ArrowDown", 40);
 			await ringStandsOut("Delete in a menu", byText(".popup .menu-item", "Delete"));
 
 			await page.click(byText(".popup .menu-item", "Delete"));
@@ -1008,7 +1063,7 @@ test("long file names that start the same can be told apart: Files says the whol
 		const where = q(".source-name .where");
 		await page.waitFor(`${where}?.textContent.includes("Page 1 of 12")`);
 		const line = await page.evaluate<{ pageEnds: number; ends: number; cut: boolean }>(
-			`(() => { const line = ${where}; const page = document.createRange(); const at = line.textContent.indexOf("Page 1 of 12"); page.setStart(line.firstChild, at); page.setEnd(line.firstChild, at + 12); return { pageEnds: page.getBoundingClientRect().right, ends: line.getBoundingClientRect().right, cut: line.scrollWidth > line.clientWidth }; })()`,
+			`(() => { const line = ${where}; const [box, className] = [".page-box", ".of-class"].map((each) => line.querySelector(each)); return { pageEnds: box.getBoundingClientRect().right, ends: line.getBoundingClientRect().right, cut: className.scrollWidth > className.clientWidth }; })()`,
 		);
 		assert.ok(line.cut && line.pageEnds < line.ends, `the page ends at ${String(line.pageEnds)}px, but its line is cut at ${String(line.ends)}px`);
 		await page.click(q("[role=tab][aria-label=Ask]"));
