@@ -736,7 +736,9 @@ function guided(now: Workspace, view: GuideView): Step {
 export function unanswered(now: Workspace): KeptQuestion | null {
 	const { asking } = now;
 	if (asking === undefined) {
-		return now.waiting ?? null;
+		const { waiting, unseen } = now;
+		const itsChat = (target: Target): boolean => target.kind === "chat" && target.className === waiting?.className && target.conversation === waiting.conversation;
+		return waiting === undefined || (unseen === "failure" && now.pending.some((held) => itsChat(held.target))) ? null : waiting;
 	}
 	const { className } = asking;
 	const { conversation } = talkOf(now, className);
@@ -767,7 +769,13 @@ function replied(before: Workspace, message: Message, now: Workspace): Workspace
 	}
 	const shown = message.kind === "asked" || message.kind === "guided" ? message.view.shown : undefined;
 	const failed = shown === "problem";
-	return untilSeen({ ...now, waiting: failed || shown === "stopped" ? (unanswered(before) ?? undefined) : undefined, unseen: failed ? "failure" : undefined });
+	const asked = unanswered(before) ?? undefined;
+	if (failed || shown === "stopped") {
+		return untilSeen({ ...now, waiting: asked, unseen: failed ? "failure" : undefined });
+	}
+	const { waiting } = now;
+	const another = now.unseen === "failure" && (waiting?.className !== asked?.className || waiting?.conversation !== asked?.conversation || waiting?.question !== asked?.question);
+	return another ? untilSeen(now) : { ...now, waiting: undefined, unseen: undefined };
 }
 
 function broughtBackWords(now: Workspace, kept: KeptQuestion, hasFiles: boolean): string {
@@ -1503,9 +1511,9 @@ function without(now: Workspace, target: Target): Workspace {
 		};
 	}
 	const lost = `${target.className}\u0000${String(target.conversation)}\u0000`;
-	const deletedPractice = recoveringPractice(now, target.className)?.conversation === target.conversation;
+	const neverSeen = now.unseen !== undefined && now.waiting?.className === target.className && now.waiting.conversation === target.conversation;
 	const failedAsks = now.failedAsks.filter((each) => each.className !== target.className || each.conversation !== target.conversation);
-	const forgetting = { ...now, failedAsks, worked: workedKept(now.worked, (key) => key.startsWith(lost)), ...(deletedPractice ? { waiting: undefined, unseen: undefined } : {}) };
+	const forgetting = { ...now, failedAsks, worked: workedKept(now.worked, (key) => key.startsWith(lost)), ...(neverSeen ? { waiting: undefined, unseen: undefined } : {}) };
 	return withoutRow(forgetting, target.className, target.conversation);
 }
 
@@ -2343,7 +2351,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		}
 		case "draft": {
 			const { waiting, leftByQuit } = now;
-			const inBox = waiting !== undefined && now.unseen !== "practice";
+			const inBox = waiting !== undefined && now.unseen === undefined;
 			const typedOver = inBox && sharesWord(now.draft, waiting.question) && !sharesWord(message.question, waiting.question);
 			const givenUp = inBox && waiting.className === chosen && (typedOver || message.question.trim() === "");
 			const drafted =

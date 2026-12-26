@@ -5886,6 +5886,35 @@ test("quit while Claude answers: an error the person has seen ends the wait, and
 	assert.equal(unanswered(run(ask(stopped, "What is recharge?").workspace, { kind: "asked", view: given.answered(given.grounded) }).workspace), null);
 });
 
+test("quit after a question failed unseen: an answer in another class, or words typed and erased in another chat, does not let it go, and its own answer does", () => {
+	const answered: Message = { kind: "asked", view: given.answered(given.grounded) };
+	const failed = run(ask(inHydrology, "What is base flow?").workspace, { kind: "pick", className: given.cellBiology }, askFailed).workspace;
+	const another = run(failed, { kind: "ask", question: "What is a cell wall?" }, answered).workspace;
+	assert.deepEqual(unanswered(another), leftByQuit);
+	const back = pick(another, given.hydrology).workspace;
+	assert.equal(askAgainButtons(back).length, 1);
+	assert.equal(unanswered(back), null, "the person has seen it");
+
+	const elsewhere = run(failed, { kind: "chat", className: given.hydrology, conversation: 1 }, { kind: "draft", question: "What" }, { kind: "draft", question: "" }).workspace;
+	assert.deepEqual(unanswered(elsewhere), leftByQuit);
+
+	const again = run(pick(failed, given.hydrology).workspace, { kind: "ask", question: "What is base flow?" }, { kind: "home" }, answered).workspace;
+	assert.equal(unanswered(again), null);
+});
+
+test("quit after a question failed unseen: it goes with its deleted chat at once, and comes back with Undo", () => {
+	const failed = run(ask(inConversation1(), "And in winter?").workspace, { kind: "home" }, askFailed).workspace;
+	const kept = { ...leftByQuit, conversation: 1, question: "And in winter?" };
+	assert.deepEqual(unanswered(failed), kept);
+	const deleting = run(failed, { kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 1 } }).workspace;
+	assert.equal(unanswered(deleting), null);
+	assert.deepEqual(unanswered(run(deleting, { kind: "undo" }).workspace), kept);
+	const id = deleting.pending[0]?.id ?? 0;
+	assert.equal(unanswered(run(deleting, { kind: "expired", id }, { kind: "removed", id, view: { shown: "done" } }).workspace), null);
+	const other = run(failed, { kind: "remove", target: { kind: "chat", className: given.hydrology, conversation: 2 } }).workspace;
+	assert.deepEqual(unanswered(other), kept);
+});
+
 test("quit while Claude answered: at the next start the kept question is asked for, and it is back in the box of its new chat with a plain line saying why, and nothing is sent", () => {
 	assert.deepEqual(run(loaded, { kind: "launch" }).requests[0], { call: "keptQuestion" });
 	const back = broughtBack(leftByQuit);

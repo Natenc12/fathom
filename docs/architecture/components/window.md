@@ -162,9 +162,10 @@ it needs and draws what comes back.
   never sends them twice. The failure is still there after another chat or class was opened. A new
   chat whose first question failed has no saved chat to come back to, so it keeps a row above the
   class's saved chats until it is answered or removed. A failure that arrives while another class,
-  Home or another tab is open is told in a notice that names the class. Failed questions follow a
-  moved chat and a renamed class, go with a deleted one, and are not kept after Fathom is quit,
-  apart from the one described next. A later Guide me step that failed is not such a question: its
+  Home or another tab is open is told in a notice that names the class. Until it has been on screen,
+  the latest such failure is kept over a quit like the question described next, also when another
+  question is answered meanwhile. Failed questions follow a moved chat and a renamed class, go with a
+  deleted one, and are otherwise not kept after Fathom is quit. A later Guide me step that failed is not such a question: its
   try stays in the guide, ready to send.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
