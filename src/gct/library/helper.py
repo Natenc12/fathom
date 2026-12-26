@@ -471,8 +471,7 @@ class Helper:
         try:
             parsed = _parsed(line)
             request = parsed.id
-            with cli._pdf_reader_quiet():
-                reply = self._reply(parsed, notices)
+            reply = self._reply(parsed, notices)
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
