@@ -16,6 +16,7 @@ requires, so both jobs have to stay.
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tomllib
@@ -137,6 +138,27 @@ def test_every_job_checks_its_runner_before_the_code_is_on_the_machine():
         )
         assert '"$RUNNER_ENVIRONMENT/' in steps[0] and "github-hosted/" in steps[0], key
     assert "uses:" not in jobs["desktop"]
+
+
+@pytest.mark.parametrize(
+    ("event", "ref", "passes"),
+    [
+        ("workflow_dispatch", "refs/heads/main", True),
+        ("workflow_dispatch", "refs/heads/other", False),
+        ("pull_request", "refs/pull/1/merge", True),
+        ("push", "refs/heads/main", True),
+    ],
+)
+def test_a_run_started_by_hand_passes_only_on_main(event: str, ref: str, passes: bool):
+    """It reports the names main's rule requires, but skips the check against a pull request's
+    base.
+    """
+    step = job_texts("ci.yml")["check"].split("        run: |\n", 1)[1].split("\n\n", 1)[0]
+    script = "\n".join(line.strip() for line in step.splitlines())
+    runner = {"RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Linux", "RUNNER_ARCH": "X64"}
+    env = {**os.environ, **runner, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref}
+    done = subprocess.run(["bash", "-e", "-c", script], env=env, check=False, capture_output=True)
+    assert (done.returncode == 0) is passes
 
 
 def test_the_desktop_job_leaves_out_only_the_packages_an_intel_mac_has_no_build_for():

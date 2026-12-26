@@ -9,16 +9,17 @@ export function inShare(share: string, nth: number): boolean {
 	return nth % Number(of) === Number(mine) - 1;
 }
 
-const differsOnAMac = [
+const aMacDoesItsOwnWay = [
 	/\bmeta\b|command|modifiers|\.key\([^,()]*,[^,()]*,[^,()]*,/i,
-	/wheel|scroll|swipe/i,
+	/wheel|swipe|scroll-?bars/i,
+	/double click|quick presses/,
 	/focus-visible|outline/,
-	/reduced-motion|reducedMotion/,
-	/\bfont|measureText|(offset|client)Width|getClientRects/,
+	/reduced-?motion/i,
+	/\bfont|measureText/,
 ];
 
-export function needsAMac(file: string, run: string): boolean {
-	return alwaysOnAMac(file) || differsOnAMac.some((each) => each.test(run));
+export function needsAMac(file: string, name: string, run: string): boolean {
+	return alwaysOnAMac(file) || aMacDoesItsOwnWay.some((each) => each.test(name) || each.test(run));
 }
 
 const share = process.env["FATHOM_WINDOW_SHARE"] ?? "1/1";
@@ -26,7 +27,7 @@ const share = process.env["FATHOM_WINDOW_SHARE"] ?? "1/1";
 let named = 0;
 
 export function test(name: string, options: { skip: string | false }, run: (t: TestContext) => Promise<void> | void): void {
-	if (share === whatOnlyAMacShows ? needsAMac(process.argv[1] ?? "", String(run)) : inShare(share, named)) {
+	if (share === whatOnlyAMacShows ? needsAMac(process.argv[1] ?? "", name, String(run)) : inShare(share, named)) {
 		void runTest(name, options, run);
 	}
 	named += 1;

@@ -246,7 +246,7 @@ test("each window check of what the window does runs in one of the parts on Linu
 	}
 	assert.deepEqual(new Set(redraw.flatMap(({ files }) => files)), new Set(["checks/window-redraw.test.ts"]));
 	assert.deepEqual(partCalled("windows", repositoryRoot), { files: windowChecks, share: whatOnlyAMacShows });
-	assert.ok(needsAMac(path.join(repositoryRoot, "checks/window-layout.test.ts"), "async () => {}"));
+	assert.ok(needsAMac(path.join(repositoryRoot, "checks/window-layout.test.ts"), "a check", "async () => {}"));
 	for (const file of windowChecks) {
 		const code = readFileSync(path.join(repositoryRoot, file), "utf8");
 		assert.match(code, /^import \{ test \} from "\.\/window-browser\/share\.ts";$/m);
@@ -263,15 +263,15 @@ test("a check of something that a Mac does its own way runs on a Mac for a pull 
 		"await page.key('k', 'KeyK', 75, command)",
 		"await page.key('Enter', 'Enter', 13, 4)",
 		"await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel' })",
-		"list.scrollTop = 40",
 		"await swipe(page, 200)",
 		"button.matches(':focus-visible')",
 		"{ name: 'prefers-reduced-motion', value: 'reduce' }",
-		"box.offsetWidth === 360",
+		"getComputedStyle(box).font",
 	]) {
-		assert.ok(needsAMac(redraw, run), run);
+		assert.ok(needsAMac(redraw, "a check", run), run);
 	}
-	assert.ok(!needsAMac(redraw, "await page.key('Tab', 'Tab', 9); await page.click('.back')"));
+	assert.ok(needsAMac(redraw, "the second press of a double click does nothing", ""));
+	assert.ok(!needsAMac(redraw, "a check", "await page.key('Tab', 'Tab', 9); await page.click('.back')"));
 });
 
 test("the window checks of one share run in that share only, all of them run without a part, and a share left in the environment changes nothing", (t) => {

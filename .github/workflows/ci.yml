@@ -80,6 +80,10 @@ jobs:
             echo "::error::This job runs only on a GitHub-hosted Linux X64 runner, not $seen."
             exit 1
           fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Only main has runs started by hand: they skip a pull request's own check."
+            exit 1
+          fi
 
       # Third-party actions are pinned to a commit SHA, not a tag, so the gate is reproducible:
       # `@v4` is mutable and these run arbitrary code in a job holding GITHUB_TOKEN, so a
@@ -231,7 +235,7 @@ jobs:
           FATHOM_REQUIRE_BROWSER: "1"
 
   # What runs on a Mac: the window checks that measure the layout, with the Mac's own fonts, and
-  # those of what a Mac does its own way, such as ⌘ keys, scrolling and focus rings (the rule is in
+  # those of what a Mac does its own way, such as ⌘ keys, the wheel and focus rings (the rule is in
   # checks/window-browser/share.ts); and `rest`, which is every other node test in checks/ and
   # desktop/ and the Python tests that only run on a Mac. Most of the node tests in `rest` would
   # pass on Linux too; they stay with the few that need a Mac, such as the speech helper's build,
