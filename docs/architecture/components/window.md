@@ -325,7 +325,8 @@ it needs and draws what comes back.
 - **Cmd-Z takes back what came last.** Cmd-Z and Edit > Undo press the newest Undo on screen, also
   behind Search, and the tooltip of that button names the key. If words were typed since then in the
   field the cursor is in, those go first, as in any app; words typed before it go after it. With no Undo
-  on screen it only undoes typing in that field. Words that Fathom put in a box or took out of it stay so, as when
+  on screen it only undoes typing: once words were typed in that field it takes back the newest typing on the
+  page, which can be in another field, and it goes back at most about 300 edits. Words that Fathom put in a box or took out of it stay so, as when
   another class shows its own draft or Stop puts a question back. Redo is the system's and only brings words back. If the cursor is
   still where the delete left it, it goes to what came back. While a panel of the system has the
   keyboard, such as the file chooser, Cmd-Z goes to that panel.

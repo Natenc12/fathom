@@ -2183,6 +2183,28 @@ test("Guide me's try (issue 817): the message box shows the words of the guide o
 	}),
 );
 
+test("Cmd-Z still takes back what was typed in the message box after the open class was renamed", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate(`tutor.renameClass = async (from, to) => {
+			const list = tutor.listClasses;
+			tutor.listClasses = async () => { const view = await list(); return { ...view, classes: view.classes.map((each) => (each.name === from ? { ...each, name: to } : each)) }; };
+			return { shown: "renamed", name: to };
+		}`);
+		await openHydrology(page);
+		await page.evaluate(`${questionBox}.focus()`);
+		await page.type("How do rivers");
+		await chooseByKey(page, q("[aria-label='More for Hydrology']"), "Rename");
+		await page.waitFor(cursorOn(q('[name=rename]')));
+		await page.evaluate(`${q('[name=rename]')}.select()`);
+		await page.type("Rivers");
+		await enter(page);
+		await page.waitFor(`${byText(".class-toggle", "Rivers")} && ${q('[name=rename]')} === null`);
+		await page.evaluate(`${questionBox}.focus()`);
+		assert.equal(await page.evaluate(typedIn(questionBox)), "How do rivers");
+		await commandZ(page);
+		assert.equal(await page.evaluate(typedIn(questionBox)), "");
+	}));
+
 test("Cmd-Z in a guide's half-typed try takes back its last words, then the delete, and leaves the try when its chat was left and opened again", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2", async (page) => {
 		const answer = q(".guide-free [name=answer]");
