@@ -2347,6 +2347,23 @@ test("on the real page, the line about a question Fathom was closed on goes when
 	});
 });
 
+test("on the real page, a question Fathom was closed on that was then edited in the box is only there after the next restart, as edited", { skip }, async (t: TestContext) => {
+	const box = q("textarea[name=question]");
+	const kept = { className: "Hydrology", conversation: null, question: "What is base flow?", mode: "answer", files: [] };
+	const last = (call: string): string => `__harness.calls.findLast((each) => each.call === ${JSON.stringify(call)}).args[0]`;
+	const start = (question: unknown, drafts: unknown): string => `set=small&kept=${encodeURIComponent(JSON.stringify(question))}&drafts=${encodeURIComponent(JSON.stringify(drafts))}`;
+	const left = await withWindow(t, start(kept, {}), async (page) => {
+		await page.waitFor(`${q(".replies .note")} !== null`);
+		await page.evaluate(`(() => { ${box}.focus(); ${box}.setSelectionRange(17, 17); })()`);
+		await page.type(" in winter");
+		return page.evaluate<{ question: unknown; drafts: unknown }>(`({ question: ${last("keepQuestion")}, drafts: ${last("keepDrafts")} })`);
+	});
+	await withWindow(t, start(left.question, left.drafts), async (page) => {
+		await page.waitFor(`${q(".replies .note")} !== null`);
+		assert.deepEqual(await page.evaluate(`[${box}.value, ${q(".failed-acts")} === null]`), ["What is base flow in winter?", true]);
+	});
+});
+
 test("on the real page, a question Fathom was closed on in a class with no files left shows its line and an Add files button inside the small window", { skip }, (t: TestContext) => {
 	const kept = { className: "Medieval Trade", conversation: null, question: "Why did the Hanseatic League decline?", mode: "answer", files: [] };
 	return withWindow(

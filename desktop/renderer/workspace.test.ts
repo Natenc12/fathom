@@ -6599,7 +6599,7 @@ test("quit while Claude answered: nothing changes when no question was kept or t
 
 test("quit while Claude answered: a question that came back is let go when the person empties the box or deletes its class, and follows the class to a new name", () => {
 	const back = broughtBack(leftByQuit).workspace;
-	assert.deepEqual(unanswered(run(back, { kind: "draft", question: "What is base" }).workspace), leftByQuit);
+	assert.deepEqual(unanswered(run(back, { kind: "draft", question: "What is base" }).workspace), { ...leftByQuit, edited: true });
 	assert.equal(unanswered(run(back, { kind: "draft", question: " " }).workspace), null);
 	const elsewhere = run(back, { kind: "pick", className: given.cellBiology }, { kind: "draft", question: "" }).workspace;
 	assert.deepEqual(unanswered(elsewhere), leftByQuit);
@@ -6616,7 +6616,7 @@ test("quit while Claude answered: the line about a question that came back stays
 	for (const edited of ["What is base", "What is base flow in winter?", "How is base flow measured?"]) {
 		const now = run(back, { kind: "draft", question: edited }).workspace;
 		assert.equal(leftWords(now), "Fathom closed before this was answered. It is back in the message box, ready to send again.", edited);
-		assert.deepEqual(unanswered(now), leftByQuit, edited);
+		assert.deepEqual(unanswered(now), { ...leftByQuit, edited: true }, edited);
 	}
 	for (const other of ["", " ", "H", "How do glaciers move?"]) {
 		const now = run(back, { kind: "draft", question: other }).workspace;
@@ -6659,6 +6659,49 @@ test("quit while Claude answered: words typed while it was being answered stay i
 	const same = broughtBack(leftByQuit, { ...loaded, drafts: { [given.hydrology]: "What is base flow?" } }).workspace;
 	assert.deepEqual(askAgainButtons(same), []);
 	assert.equal(inBox(same), "What is base flow?");
+});
+
+test("quit while Claude answered: a question edited in the box comes back once at the next start, as edited, with its mode and picked files", () => {
+	const kept: KeptQuestion = { ...leftByQuit, conversation: 1, mode: "example", files: ["watershed-notes.pdf"] };
+	const restarted = (before: Workspace): { workspace: Workspace; requests: Request[] } => {
+		const question = unanswered(before);
+		assert.ok(question);
+		return broughtBack(question, { ...loaded, drafts: before.drafts });
+	};
+	let now = broughtBack(kept).workspace;
+	for (const edited of ["What is base flow in winter?", "How is flow in winter measured?"]) {
+		const back = restarted(run(now, { kind: "draft", question: edited }).workspace);
+		now = run(back.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(back.requests), view: given.hydrologyConversation1 }).workspace;
+		assert.equal(inBox(now), edited);
+		assert.deepEqual(askAgainButtons(now), []);
+		assert.equal(leftWords(now), "Fathom closed before this was answered. It is back in the message box, ready to send again.");
+	}
+	assert.deepEqual(ask(now, inBox(now)).requests, [{ call: "ask", className: given.hydrology, question: "How is flow in winter measured?", conversation: 1, mode: "example", files: [notesId] }]);
+	for (const other of ["", "How do glaciers move?"]) {
+		assert.equal(unanswered(run(now, { kind: "draft", question: other }).workspace), null, other);
+	}
+
+	const asking = ask(inHydrology, "What is base flow?").workspace;
+	const stopped: Message = { kind: "asked", view: { shown: "stopped", message: "Fathom stopped working." } };
+	const failed = restarted(run(asking, stopped, { kind: "draft", question: "What is base flow in winter?" }).workspace).workspace;
+	assert.deepEqual([inBox(failed), askAgainButtons(failed)], ["What is base flow in winter?", []]);
+	const typedMeanwhile = restarted(run(asking, { kind: "draft", question: "What is recharge" }, stopped, { kind: "draft", question: "What is recharge?" }).workspace).workspace;
+	assert.equal(inBox(typedMeanwhile), "What is recharge?");
+	assert.equal(askAgainButtons(typedMeanwhile).length, 1, "other words that share a word with the question are not an edit of it");
+});
+
+test("quit while Claude answered: an edited question that is moved with its chat stays one with its words, and has its own card where other words are waiting", () => {
+	const edited = run(broughtBack({ ...leftByQuit, conversation: 1 }).workspace, { kind: "draft", question: "What is base flow in winter?" }).workspace;
+	const move: Message = { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } };
+	for (const [words, cards] of [["", 0], ["What is a cell wall?", 1]] as const) {
+		const moved: Workspace = run({ ...edited, drafts: { ...edited.drafts, [given.cellBiology]: words } }, move).workspace;
+		const question = unanswered(moved);
+		assert.ok(question);
+		assert.equal(question.className, given.cellBiology);
+		const back: Workspace = broughtBack(question, { ...loaded, drafts: moved.drafts }).workspace;
+		assert.equal(inBox(back), words === "" ? "What is base flow in winter?" : words);
+		assert.equal(back.failedAsks.length, cards, words);
+	}
 });
 
 test("unsent words that cannot be saved: the notice asks to send or copy them only while there are some, in any class", () => {
