@@ -1661,6 +1661,11 @@ export function paletteItems(now: Workspace, searching: boolean): Pick[] {
 
 const shownResults = 12;
 const shownAsks = 4;
+const matchesUnderAsks = 3;
+
+function isQuestion(words: string): boolean {
+	return /[?\u061f]$/.test(words);
+}
 
 function askRows(now: Workspace, query: string): Pick[] {
 	const question = query.trim();
@@ -1689,11 +1694,11 @@ export function paletteResults(now: Workspace): Pick[] {
 	const query = now.palette.query.trim();
 	const ranked = rank(paletteItems(now, query !== ""), query);
 	const all = askRows(now, query);
-	const asks = query.endsWith("?") || ranked.length === 0 ? all : all.slice(0, shownAsks);
-	if (query.endsWith("?")) {
+	const asks = isQuestion(query) || ranked.length === 0 ? all : all.slice(0, shownAsks);
+	if (isQuestion(query)) {
 		const same = ranked.filter((each) => isAsked(now, each, query)).slice(0, 1);
 		const others = ranked.filter((each) => !same.includes(each));
-		return [...same, ...asks, ...others.slice(0, Math.max(0, shownResults - asks.length - same.length))];
+		return [...same, ...asks, ...others.slice(0, Math.max(matchesUnderAsks, shownResults - asks.length - same.length))];
 	}
 	const found = ranked.slice(0, Math.max(0, shownResults - asks.length));
 	return query === "" ? [...asks, ...found] : [...found, ...asks];
@@ -1713,7 +1718,7 @@ export function whyNotAsked(now: Workspace): string | undefined {
 	}
 	const question = now.palette?.query.trim() ?? "";
 	const [first] = paletteResults(now);
-	if (!question.endsWith("?") || now.classes?.shown !== "classes" || first?.message.kind === "askIn" || (first !== undefined && isAsked(now, first, question))) {
+	if (!isQuestion(question) || now.classes?.shown !== "classes" || first?.message.kind === "askIn" || (first !== undefined && isAsked(now, first, question))) {
 		return undefined;
 	}
 	if (now.chosen !== undefined && noFiles(now, now.chosen)) {
@@ -1740,7 +1745,7 @@ export function paletteSelected(now: Workspace): number {
 	if (asksSeveral(now)) {
 		return -1;
 	}
-	return !question.endsWith("?") || first.message.kind === "askIn" || isAsked(now, first, question) ? 0 : -1;
+	return !isQuestion(question) || first.message.kind === "askIn" || isAsked(now, first, question) ? 0 : -1;
 }
 
 const undoWindow = 7000;

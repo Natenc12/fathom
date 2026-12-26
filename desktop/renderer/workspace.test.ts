@@ -8414,3 +8414,30 @@ test("search from Home, with a guide put aside: a question for one of several cl
 	const stopped = searching(run(ask(inWaterTheory, "What is recharge?").workspace, { kind: "home" }, { kind: "stopAsk" }, cancelled).workspace, "What is base flow?");
 	assert.equal(texts(only(withClass(view(stopped), "none"))), "Choose which class to ask.");
 });
+
+test("search from Home with more classes than fit: every class can be asked, the best matches keep a place under them, and Enter still waits for a class", () => {
+	const file = filesOf(loaded, given.hydrology)[0];
+	assert.ok(file);
+	const names = [given.hydrology, ...Array.from({ length: 15 }, (_, at) => `Class ${String(at)}`)];
+	const guiding = run(twoSteps(started().workspace), { kind: "home" }).workspace;
+	const many = run(guiding, { kind: "classes", view: { shown: "classes", classes: names.map((name, pair) => ({ name, pair, pagesCited: 0, files: [{ ...file, id: `d-${name}`, filename: "base-flow.pdf" }] })) } }).workspace;
+	const typed = searching(many, "What is base flow?");
+	const kinds = paletteResults(typed).map((each) => each.message.kind);
+	assert.deepEqual(kinds.slice(0, 16), names.map(() => "askIn"));
+	assert.deepEqual(rows(typed).slice(16), ["Go back to Guide me: \u201cWhat is base flow?\u201d"]);
+	assert.equal(texts(only(withClass(view(typed), "none"))), "Choose which class to ask.");
+	assert.equal(run(typed, { kind: "choose" }).workspace, typed);
+	const files = searching(many, "base-flow.pdf?");
+	assert.deepEqual(paletteResults(files).slice(16).map((each) => each.message.kind), ["open-file", "open-file", "open-file"]);
+});
+
+test("search: words that end in the Arabic question mark are a question too: asking them comes first, also when a name matches, and a line says why they cannot be asked", () => {
+	const name = "\u0627\u0644\u0645\u0627\u0621";
+	const typed = searching(run(inHydrology, { kind: "renamed-class", name: given.cellBiology, view: { shown: "renamed", name } }).workspace, `${name}\u061f`);
+	assert.deepEqual(paletteResults(typed).slice(0, 2).map((each) => each.message.kind), ["askIn", "pick"], "the question first, and the class it names under it");
+	assert.equal(run(typed, { kind: "choose" }).workspace.asking?.question, `${name}\u061f`);
+
+	const waiting = searching(ask(inHydrology, "What is base flow?").workspace, `${name}\u061f`);
+	assert.equal(texts(only(withClass(view(waiting), "none"))), "You can ask this once the current answer is in.");
+	assert.equal(run(waiting, { kind: "choose" }).workspace, waiting);
+});
