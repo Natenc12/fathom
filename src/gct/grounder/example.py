@@ -26,6 +26,7 @@ from gct.grounder.answer import (
     _resolve,
     first_sound_reply,
     ignored,
+    says_nothing,
 )
 from gct.providers.base import (
     EXAMPLE_MODE,
@@ -204,7 +205,7 @@ def _shape_problems(parsed: _Parsed, *, steps_required: bool) -> list[str]:
         problems.append("the example has no steps")
     if len(steps) > MAX_STEPS:
         problems.append(f"the example has more than {MAX_STEPS} steps")
-    if any(not each.text for each in parsed.sections):
+    if any(says_nothing(each.text) for each in parsed.sections):
         problems.append("a part is empty")
     return problems
 

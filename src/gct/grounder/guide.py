@@ -23,6 +23,7 @@ from gct.grounder.answer import (
     _resolve,
     first_sound_reply,
     ignored,
+    says_nothing,
 )
 from gct.providers.base import GUIDE_PROMPT_START, Generation, Message
 
@@ -194,6 +195,8 @@ def _validate(parsed: _Parsed, n_sources: int) -> list[str]:
     reasons.extend(_labels_of_no_source(*everywhere, n_sources))
     if parsed.hint and not any(_labels(parsed.hint)):
         reasons.append("the hint carries no citation label")
+    elif parsed.hint and says_nothing(parsed.hint):
+        reasons.append("the hint has citation labels but no words")
     if not parsed.question or not parsed.question.endswith("?"):
         reasons.append("the step needs one question ending in a question mark")
     elif len(parsed.question) > MAX_QUESTION_CHARS or parsed.question.count("?") > 1:
