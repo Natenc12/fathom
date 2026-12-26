@@ -370,6 +370,7 @@ export interface KeptQuestion {
 	mode: "answer" | "guide" | ExampleMode;
 	files: string[];
 	chatGone?: true;
+	edited?: true;
 }
 
 export interface TutorBridge {

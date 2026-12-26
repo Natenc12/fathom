@@ -227,7 +227,9 @@ it needs and draws what comes back.
   waiting opens its class and chat, or a new chat if that one is gone, and is put in the message box
   with its mode and picked files and a plain line saying why. Nothing is sent by itself. It comes back
   at each start until a question is answered or, in its own class, none of its words are left in the
-  box, whether they were erased or typed over. Its line leaves the page with them. A picked file that
+  box, whether they were erased or typed over. Its line leaves the page with them. If the person edits
+  the question in the box and closes Fathom before sending it, it comes back once, as edited, with its
+  mode and picked files. A picked file that
   is renamed while the question waits stays picked. If the class has no files left, the line says the
   question can be sent once it has one, and the usual Add files button is under it; in a new chat the
   box, with the question in it, comes with the first file. One question
