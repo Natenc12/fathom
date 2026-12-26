@@ -39,6 +39,18 @@ test("the very words come first, then the words in the order typed", () => {
 	assert.deepEqual(labels(found), ["Cell Biology", "Cell biology 2", "My cell biology", "Cell notes for biology"]);
 });
 
+test("a name where every typed word starts a word comes before one where a word is only inside", () => {
+	assert.deepEqual(labels(rank([{ label: "Coenzymes, part 3" }, { label: "Enzymes, part 3" }], "part 3 enzymes")), ["Enzymes, part 3", "Coenzymes, part 3"]);
+});
+
+test("accents match however they are written, and words typed without them find them", () => {
+	const files = [{ label: "Re\u0301sume\u0301.pdf" }, { label: "My R\u00e9sum\u00e9.pdf" }];
+	for (const query of ["R\u00e9sum\u00e9", "re\u0301sume\u0301", "resume"]) {
+		assert.deepEqual(labels(rank(files, query)), labels(files), query);
+	}
+	assert.deepEqual(labels(rank([{ label: "Resume.pdf" }], "r\u00e9sum\u00e9")), ["Resume.pdf"]);
+});
+
 test("letters scattered through a name are not a match", () => {
 	const chats = [{ label: "What is respiration part 2?", hint: "Physical Chemistry" }];
 	for (const query of ["atp", "what is art 2x", "wsp", "pcm"]) {

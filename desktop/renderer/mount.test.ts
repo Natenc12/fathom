@@ -180,6 +180,10 @@ test("search: choosing a file puts the cursor on the opened file's Close button,
 	const close = root.querySelector(".back");
 	assert.ok(close);
 	assert.equal(focused(root), close);
+
+	root.ownerDocument.activeElement = null;
+	dispatch({ kind: "close-file" });
+	assert.equal(focused(root)?.getAttribute("aria-label"), "Open watershed-notes.pdf", "closing it leaves the cursor on its card");
 });
 
 test("menu commands (review): Search puts the cursor in the search field, not the question box behind it, so typing searches instead of asking", () => {

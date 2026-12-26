@@ -4,6 +4,10 @@ interface Entry {
 	within?: string;
 }
 
+function plain(text: string): string {
+	return text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
 const nameCharacter = /[\p{L}\p{N}]/u;
 
 function startsAWord(text: string, word: string): boolean {
@@ -30,7 +34,7 @@ function initials(text: string): string {
 }
 
 function score(text: string, query: string, words: string[]): number {
-	const lower = text.toLowerCase();
+	const lower = plain(text);
 	if (lower === query) {
 		return 7;
 	}
@@ -54,11 +58,11 @@ function points({ label, hint = "", within }: Entry, query: string, words: strin
 	if (score(hint, query, words) > 0 || (within !== undefined && score(`${label} ${within}`, query, words) > 0)) {
 		return 2;
 	}
-	return words.length === 1 && initials(label.toLowerCase()).includes(query) ? 1 : 0;
+	return words.length === 1 && initials(plain(label)).includes(query) ? 1 : 0;
 }
 
 export function rank<T extends Entry>(items: T[], query: string): T[] {
-	const wanted = query.trim().toLowerCase();
+	const wanted = plain(query.trim());
 	if (wanted === "") {
 		return items;
 	}

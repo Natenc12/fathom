@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, fileProgress, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -1162,7 +1162,7 @@ function fileCard(now: Workspace, className: string, file: ShownFile): Node {
 			press(
 				file.filename,
 				{ kind: "open-file", id: file.id, page: 1 },
-				{ class: "file-open", "aria-label": `Open ${file.filename}`, "aria-pressed": String(now.viewing?.id === file.id) },
+				{ class: "file-open", "aria-label": `Open ${file.filename}`, "aria-pressed": String(now.viewing?.id === file.id), "data-file": file.id },
 				coverPicture(file.unit, file.firstPage),
 				h("span", { class: "file-meta" }, h("b", { class: "file-name", title: file.filename }, file.filename), h("small", {}, [typeOf(file.filename), file.length, added].filter((part) => part !== undefined).join(" \u00b7 "))),
 			),
@@ -1953,8 +1953,9 @@ function searchPalette(now: Workspace): Node | false {
 		return false;
 	}
 	const results = paletteResults(now);
+	const selected = paletteSelected(now);
 	const field = withBehaviour(
-		h("input", { name: "query", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(results[palette.selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(palette.selected)}` }) }),
+		h("input", { name: "query", placeholder: "Search or ask anything…", "aria-label": "Search", autocomplete: "off", "data-autofocus": "true", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-results", ...(results[selected] === undefined ? {} : { "aria-activedescendant": `palette-option-${String(selected)}` }) }),
 		{
 			input: (query) => ({ kind: "typed", query }),
 			keys: {
@@ -1982,11 +1983,11 @@ function searchPalette(now: Workspace): Node | false {
 						withBehaviour(
 								h(
 									"li",
-									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === palette.selected) },
+									{ role: "option", id: `palette-option-${String(at)}`, "aria-selected": String(at === selected) },
 									icon(paletteIcon(result.message), 14),
 									h("span", { class: "label" }, result.label),
 									h("small", {}, result.hint),
-									at === palette.selected && h("kbd", { "aria-hidden": "true" }, "↵"),
+									at === selected && h("kbd", { "aria-hidden": "true" }, "↵"),
 								),
 								{ click: { kind: "choose", at } },
 							),

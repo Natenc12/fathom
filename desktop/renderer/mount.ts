@@ -959,7 +959,8 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				panelFrom = cameFrom;
 			}
 			if (returns && cursor() === null && !changesChatOrClass(message)) {
-				const returnTo = closes ? cameFrom : panelOpener(root, panelFrom);
+				const card = now.viewing === undefined && before.viewing !== undefined ? root.querySelector(`[data-file="${before.viewing.id}"]`) : null;
+				const returnTo = closes ? cameFrom : (card ?? panelOpener(root, panelFrom));
 				(message?.kind === "made" ? root.querySelector(".empty h2") : returnTo)?.focus({ preventScroll: true });
 				if (cursor() === null) {
 					questionField()?.focus({ preventScroll: true });

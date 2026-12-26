@@ -296,7 +296,9 @@ it needs and draws what comes back.
   word matches at the start of a word or inside one, and letters scattered through a name do not
   count: only the first letters of its words do, last of all. Typed words that end in "?" are a
   question, so asking them is the row Enter takes. The one row above it is a chat of the open class
-  (of any class, from Home) that has that very question. (`desktop/renderer/palette.ts`,
+  (of any class, from Home) that has that very question. While they cannot be asked, no other row is
+  selected, so Enter opens nothing until an arrow key picks a row. Among equal matches the open
+  class's files come first. Accents do not matter: "resume" finds "Résumé". (`desktop/renderer/palette.ts`,
   `desktop/renderer/workspace.ts`)
 - **The class list scrolls only to a row that is out of sight.** What is opened or renamed comes into
   sight there, wherever that was started: the chat's own row, the class's row when a class is opened,

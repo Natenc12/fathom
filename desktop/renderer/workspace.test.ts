@@ -2173,6 +2173,10 @@ test("search: a file of any class is found by its name, says its class, and choo
 	const [row] = withClass(view(typed), "palette").flatMap((each) => nodes(each, (item) => item.attrs["role"] === "option"));
 	assert.ok(row);
 	assert.deepEqual(nodes(row, (each) => each.tag === "small").map(texts), [given.cellBiology]);
+	const pictures = (now: Workspace, label: string): (string | undefined)[] =>
+		withClass(view(now), "palette").flatMap((each) => nodes(each, (item) => item.attrs["role"] === "option" && texts(only(withClass(item, "label"))) === label)).flatMap((each) => nodes(each, (part) => part.tag === "path").map((part) => part.attrs["d"]));
+	assert.deepEqual(pictures(typed, "cell-structure.pdf"), pictures(searching(afterAnswers(given.grounded), "watershed"), "Open watershed-notes.pdf, page 3"), "a file has the page icon");
+	assert.notDeepEqual(pictures(typed, "cell-structure.pdf"), pictures(searching(loaded, "cell"), given.cellBiology));
 	const elsewhere = run(typed, { kind: "choose" });
 	assert.deepEqual([elsewhere.workspace.chosen, elsewhere.workspace.tab, elsewhere.workspace.viewing?.id, elsewhere.workspace.palette], [given.cellBiology, "files", "d-52b7", undefined]);
 	assert.deepEqual(elsewhere.requests.filter((each) => each.call === "readPage").map((each) => [each.className, each.fileId, each.page]), [[given.cellBiology, "d-52b7", 1]]);
@@ -2184,6 +2188,32 @@ test("search: a file of any class is found by its name, says its class, and choo
 	assert.deepEqual(rows(searching(loaded, "biology structure")).slice(0, 1), ["cell-structure.pdf"], "the class narrows files that share a name");
 	const removed = run(loaded, { kind: "remove", target: { kind: "file", className: given.cellBiology, id: "d-52b7", filename: "cell-structure.pdf" } }).workspace;
 	assert.equal(rows(searching(removed, "structure")).includes("cell-structure.pdf"), false);
+});
+
+test("search: among files with one name the open class's own comes first, so the row limit never cuts it", () => {
+	const names = Array.from({ length: 14 }, (_, at) => `Class ${String(at)}`);
+	const file = { filename: "Syllabus.pdf", length: "4 pages", unit: "page" as const, pageCount: 4, addedAt: null, firstPage: "Syllabus" };
+	const many = run(opening, { kind: "classes", view: { shown: "classes", classes: names.map((name, pair) => ({ name, pair, pagesCited: 0, files: [{ ...file, id: `d-${name}` }] })) } }, { kind: "pick", className: "Class 13" }).workspace;
+	assert.deepEqual(paletteResults(searching(many, "syllabus")).slice(0, 3).map((each) => each.hint), ["Class 13", "Class 0", "Class 1"]);
+});
+
+test("search: while a question cannot be asked, Enter on it opens no chat that only looks like it, and the arrows still reach every row", () => {
+	const question = "What is base flow in rivers? ";
+	const chat = { number: 1, title: null, firstQuestion: "What is base flow in rivers and lakes?", questions: 1, startedAt: "2026-12-14T17:30:00+00:00", lastAskedAt: "2026-12-14T17:30:00+00:00" };
+	const holding = (start: Workspace, title: string): Workspace => ({ ...start, lists: { ...start.lists, [given.hydrology]: { newest: 0, view: { shown: "conversations", className: given.hydrology, conversations: [chat, { ...chat, number: 2, firstQuestion: title }] } } } });
+	const waiting = ask(inHydrology, "How do I read a rating curve?").workspace;
+	const noFilesHere = run(inHydrology, { kind: "pick", className: "Medieval Trade" }).workspace;
+	const selected = (now: Workspace): number => withClass(view(now), "palette").flatMap((each) => nodes(each, (item) => item.attrs["role"] === "option")).findIndex((each) => each.attrs["aria-selected"] === "true");
+	for (const start of [waiting, noFilesHere]) {
+		const typed = searching(holding(start, "What is base flow in rivers and seas?"), question);
+		assert.equal(rows(typed).length, 2);
+		assert.equal(selected(typed), -1);
+		const entered = run(typed, { kind: "choose" });
+		assert.deepEqual([entered.workspace, entered.requests], [typed, []]);
+		assert.equal(selected(run(typed, { kind: "move", step: 1 }).workspace), 0);
+		assert.equal(selected(run(typed, { kind: "move", step: -1 }).workspace), 1);
+	}
+	assert.equal(selected(searching(holding(waiting, "What is base flow in rivers?"), question)), 0, "a chat with that very question is still chosen");
 });
 
 test("search: Enter on typed words that end in ? asks them, and opens a chat only when this class already has one with that very question", () => {
