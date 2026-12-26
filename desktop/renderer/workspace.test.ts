@@ -675,7 +675,11 @@ test("files tab (brief): Add files imports into the chosen class, cancelling the
 
 	const ended = run(reading, ...given.mixedImportEnds.map((progress): Message => ({ kind: "progress", progress })));
 	assert.equal(texts(only(withClass(view(ended.workspace), "added"))), "rivers-lab.pdfAdded");
-	assert.match(texts(only(withClass(view(ended.workspace), "failed"))), /^PPTfield-photos\.pptxfield-photos\.pptx has no text the tutor can search/);
+	assert.match(texts(only(withClass(view(ended.workspace), "failed"))), /^PPTfield-photos\.pptxfield-photos\.pptx has no text Fathom can search/);
+	for (const [name, badge] of [["notes.txt", "TXT"], ["Essay.DOCX", "DOCX"], ["scan.pdf", "PDF"], ["Reading", "FILE"], ["Lecture v1.2", "FILE"], ["essay.pages", "FILE"]] as const) {
+		const refused = run(asked.workspace, { kind: "chose", paths: [`/Users/student/${name}`] }, { kind: "progress", progress: { batch: 1, step: "finished", file: `/Users/student/${name}`, imported: false, message: "Not added.", length: null } });
+		assert.equal(texts(only(withClass(view(refused.workspace), "failed"))), `${badge}${name}Not added.`, "a file that was not added shows its own kind, not PDF");
+	}
 	const done = run(ended.workspace, { kind: "imported", view: given.mixedImportDone });
 	assert.match(texts(view(done.workspace)), /1 of 2 files added\./);
 	assert.deepEqual(done.requests, [{ call: "listClasses", ticket: 1 }, { call: "reviewOverview" }]);
@@ -753,7 +757,7 @@ test("re-added file: a file already in the class shows the tutor's words, not Ad
 test("partly scanned file: the tutor's words about the pages it cannot search show under the name the file has in the class, above the class's files and under the refusal the files were added from, until the file is deleted", () => {
 	const reader = "/Users/student/Course files/course-reader.pdf";
 	const lab = "/Users/student/Course files/rivers-lab.pdf";
-	const partly = "Imported course-reader (2).pdf (41 pages). Answers cannot use 40 of its pages: scans and pictures have no text the tutor can search.";
+	const partly = "Imported course-reader (2).pdf (41 pages). Answers cannot use 40 of its pages: scans and pictures have no text Fathom can search.";
 	const saved = { id: "d-77e1", filename: "course-reader (2).pdf", length: "41 pages", unit: "page", pageCount: 41, addedAt: null, firstPage: "Course reader" } as const;
 	const withSaved = given.library.shown === "classes" ? given.library.classes.map((each) => (each.name === given.hydrology ? { ...each, files: [...each.files, saved] } : each)) : [];
 	const ends = (batch: number): Message[] => [
@@ -787,6 +791,22 @@ test("partly scanned file: the tutor's words about the pages it cannot search sh
 	const refused = only(nodes(chat, (each) => each.tag === "article"));
 	assert.match(texts(refused), /2 of 2 files added\./);
 	assert.deepEqual(withClass(refused, "file").map(texts), [row]);
+});
+
+test("Files: why a file was not added, or why adding stopped, stands above the file cards, so a class with many files does not push it out of view", () => {
+	const lab = "/Users/student/Course files/rivers-lab.pdf";
+	const why = "rivers-lab.pdf cannot be opened.";
+	const above = (words: string, ...ends: Message[]): void => {
+		const files = view(run(addFiles(inHydrology).workspace, { kind: "chose", paths: [lab] }, ...ends).workspace);
+		const shelf = texts(files).indexOf(texts(only(withClass(files, "shelf"))));
+		assert.ok(texts(files).includes(words) && texts(files).indexOf(words) < shelf, words);
+	};
+	above(
+		why,
+		{ kind: "progress", progress: { batch: 1, step: "finished", file: lab, imported: false, message: why, length: null } },
+		{ kind: "imported", view: { shown: "done", stopped: false, className: given.hydrology, files: [{ file: lab, imported: false, message: why }] } },
+	);
+	above("The library is busy.", { kind: "imported", view: { shown: "problem", message: "The library is busy." } });
 });
 
 test("one import at a time: while a file choice or import is unfinished, Add files is disabled in every class, pressing it again starts nothing, and the running import keeps its progress", () => {
@@ -3892,6 +3912,30 @@ test("map (narrow window): the class list stays beside the topic panel while bot
 	}
 	assert.equal(sidebars(run(map, { kind: "narrow", narrow: false }).workspace), "open open", "a wider window shows both again");
 	assert.equal(topicRowNamed(map, "Base flow").attrs["aria-label"], "Base flow, slides 7–12, linked to another file");
+});
+
+test("zoomed in (tight window): the class list is away until its button asks for it and goes once something in it is opened, a wider window shows it as before, nothing about it is saved, and the Map shows its topics before one is opened over them", () => {
+	const tight = run(inHydrology, { kind: "narrow", narrow: true }, { kind: "tight", tight: true }).workspace;
+	assert.equal(sidebars(tight), "closed closed");
+	const listed = run(tight, clicked(sidebarButton(tight)));
+	assert.equal(sidebars(listed.workspace), "open closed");
+	assert.deepEqual(listed.requests, []);
+	assert.equal(sidebars(run(listed.workspace, clicked(sidebarButton(listed.workspace))).workspace), "closed closed");
+	assert.equal(sidebars(run(listed.workspace, { kind: "fold", className: given.cellBiology }).workspace), "open closed", "folding a class keeps the list");
+	for (const leaves of [{ kind: "pick", className: given.hydrology }, { kind: "home" }, { kind: "fresh" }, { kind: "search", open: true }, { kind: "list-away" }, { kind: "command", command: "tab-files" }] satisfies Message[]) {
+		assert.equal(sidebars(run(listed.workspace, leaves).workspace), "closed closed", leaves.kind);
+	}
+	const failed = run(ask(tight, "What is base flow?").workspace, askFailed, { kind: "fresh" }).workspace;
+	const overIt = run(failed, clicked(sidebarButton(failed))).workspace;
+	assert.equal(sidebars(run(overIt, clicked(unsavedChat(overIt, "What is base flow?"))).workspace), "closed closed", "a chat whose question failed leaves the list as any chat does");
+	assert.equal(sidebars(run(tight, { kind: "making", open: true }).workspace), "open closed", "the class list holds the new class's name field");
+	assert.equal(sidebars(run(tight, { kind: "tight", tight: false }, { kind: "narrow", narrow: false }).workspace), "open closed");
+
+	const map = run(onMap().workspace, { kind: "narrow", narrow: true }, { kind: "tight", tight: true }).workspace;
+	assert.equal(sidebars(map), "closed closed");
+	const topic = run(map, clicked(topicRowNamed(map, "Base flow"))).workspace;
+	assert.equal(sidebars(topic), "closed open");
+	assert.equal(sidebars(run(topic, { kind: "topic-shut" }).workspace), "closed closed");
 });
 
 test("map: Close shuts the topic panel, which stays shut on that class only, and clicking a topic opens it again, the one already chosen and one reached from a chat too", () => {
