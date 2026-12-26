@@ -49,6 +49,7 @@ carries runs, and that a class is still there after the helper restarts.
 - `desktop/packaging/clean-build.ts`: builds the app from a fresh clone of the code git tracks, moves the
   clone, and checks the built app still passes its proof. A build whose checks fail leaves the earlier app as it was.
 - `desktop/packaging/prove-app.ts`: runs the proof on the built app.
+- `desktop/packaging/electron-package.ts`: tells whether the installed Electron is the version `package-lock.json` names. If not, the build installs the Node packages first.
 - `desktop/packaging/harden.ts`: turns off Electron's developer switches, signs the app and tries starting it.
 - `desktop/packaging/inspect.ts`: checks the built app for forbidden files.
 - `desktop/packaging/layout.ts`: decides which window files ship.

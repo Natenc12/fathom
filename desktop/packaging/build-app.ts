@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
 	copyFileSync,
-	existsSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
@@ -12,6 +11,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { appFolder, appNames, bundledModels, bundledPython, editionFile, type Edition } from "../install.ts";
+import { lockedElectronIsInstalled } from "./electron-package.ts";
 import { electronFramework, sign, turnOffDeveloperSwitches } from "./harden.ts";
 import { bundleIds, builtApp, editionFromArguments, putInPlace, repositoryRoot, runTests, trackedFiles, windowCode } from "./layout.ts";
 import { modelFolderRefusal } from "./model-folder.ts";
@@ -46,16 +46,13 @@ function projectVersion(): string {
 
 function electronApp(): string {
 	const electronPackage = path.join(repositoryRoot, "node_modules", "electron");
-	if (!existsSync(path.join(electronPackage, "package.json"))) {
+	if (!lockedElectronIsInstalled(repositoryRoot)) {
 		step("Install the Node packages");
 		run("npm", ["ci"]);
 	}
-	const electron = path.join(electronPackage, "dist", "Electron.app");
-	if (!existsSync(electron)) {
-		step("Unpack Electron");
-		run(process.execPath, [path.join(electronPackage, "install.js")]);
-	}
-	return electron;
+	step("Unpack Electron, unless this version is there already");
+	run(process.execPath, [path.join(electronPackage, "install.js")]);
+	return path.join(electronPackage, "dist", "Electron.app");
 }
 
 function makeWindowApp(edition: Edition, stagedApp: string): void {
