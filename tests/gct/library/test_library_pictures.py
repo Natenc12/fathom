@@ -1054,9 +1054,12 @@ def test_reading_a_file_and_drawing_its_pages_uses_no_network(
         import_into(library, hydrology.id, write_deck(tmp_path / "d.pptx"))
         cited = passages_of(library, hydrology.id, "gauge-log.pdf")[0]
 
-    assert asker(path)("source", **{"class": "Hydrology"}, passage=cited)["ok"]
-    assert "open" in {event for event, _ in seen_apart()}, "the other process was not watched"
-    assert [event for event, _ in seen_apart() if event.startswith("socket.")] == []
+    shown = asker(path)("source", **{"class": "Hydrology"}, passage=cited)
+
+    assert shown["result"]["picture"] is not None
+    seen = seen_apart()
+    assert seen.network == []
+    assert seen.programs == []
 
 
 def test_a_line_placed_off_the_page_gets_no_box_and_costs_the_page_nothing(course, tmp_path: Path):
