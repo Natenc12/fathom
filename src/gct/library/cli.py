@@ -569,7 +569,7 @@ def _import_one(
     missing: Callable[[Path], str] = _no_typed_file,
     stop: Callable[[], None] | None = None,
     incomplete: Callable[[str], str] | None = None,
-    partly_read: Callable[[str], None] | None = None,
+    added: Callable[[str, bool], None] | None = None,
     ready: Callable[[float], None] | None = None,
 ) -> tuple[bool, str, str | None]:
     if unless_stopped(file.is_dir, stop):
@@ -589,11 +589,10 @@ def _import_one(
         return False, incomplete(file.name), None
     if not isinstance(outcome, Imported) or outcome.already_in_class:
         return isinstance(outcome, Imported), outcome.message, None
-    added = outcome.document
-    partly = outcome.unsearchable or outcome.unreadable or outcome.cut_short
-    if partly and partly_read is not None:
-        partly_read(added.id)
-    return True, outcome.message, _units(added.filename, added.page_count)
+    saved = outcome.document
+    if added is not None:
+        added(saved.id, bool(outcome.unsearchable or outcome.unreadable or outcome.cut_short))
+    return True, outcome.message, _units(saved.filename, saved.page_count)
 
 
 def _ask(arguments: argparse.Namespace, generator: Callable[[], Generation], out: TextIO) -> int:

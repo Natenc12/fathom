@@ -1681,7 +1681,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const reply = held?.closest?.(".reply") ?? null;
 			const stopsIn = inside(held, ".stop-check") ? (held?.closest?.(".try-form, .answer-acts") ?? null) : null;
 			const cards = inside(cameFrom, ".class-card");
-			const afterRemoving = message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : inside(held, ".off-list") && now.tab === "files" && before.chosen === now.chosen ? placesAfterRow(root, held) : undefined;
+			const afterRemoving = inside(held, ".older") && (message?.kind === "keep-older" || now.tab === "ask") ? () => placesOn(root, now) : message?.kind === "remove" ? placesAfterRemoving(root, message.target, cards) : inside(held, ".off-list") && now.tab === "files" && before.chosen === now.chosen ? placesAfterRow(root, held) : undefined;
 			const quoted = held !== null && inside(held, ".quote-actions") ? pageArea(held) : null;
 			const leavesBox = inside(held, ".toast, .aims");
 			const otherPicks = neighbours([...root.querySelectorAll(".aim")], held?.closest?.(".aim") ?? null);

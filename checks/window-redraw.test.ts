@@ -3103,6 +3103,28 @@ test("taking a file that was not added off the list by keyboard (issue 894) puts
 	}),
 );
 
+test("removing an older file of the same name (issue 1033) works by keyboard, the cursor stays on the page, Undo brings the offer back, and it stays until it is answered", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.send("Emulation.setDeviceMetricsOverride", { width: 760, height: 600, deviceScaleFactor: 1, mobile: false });
+		await page.evaluate("Object.assign(__harness, { importPagesPerFile: 3, chosen: ['/new/hydrology-week-01.pdf'] })");
+		await openFiles(page);
+		await page.click(q(".files-head .quiet-button"));
+		const act = (words: string): string => byText(".older button", words);
+		await page.waitFor(`${q(".older")} !== null`);
+		assert.equal(await page.evaluate(`(() => { const box = ${q(".older")}.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && ${q(".older")}.scrollWidth <= ${q(".older")}.clientWidth; })()`), true, "all of it fits the smallest window");
+		await page.evaluate(`${act("Remove the older one")}.focus()`);
+		await enter(page);
+		await page.waitFor(`${q(".older")} === null`);
+		assert.equal(await page.evaluate("document.activeElement.closest('.file-card') !== null"), true, "the cursor goes to a file beside it");
+		await commandZ(page);
+		await page.waitFor(`${q(".older")} !== null`);
+		await page.evaluate(`${act("Keep both")}.focus()`);
+		await enter(page);
+		await page.waitFor(`${q(".older")} === null`);
+		assert.equal(await page.evaluate(cursorOn(q(".files-title h2"))), true);
+	}),
+);
+
 test("a class that is made while another name is being typed leaves the words and the cursor where they are (issue 894)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const nameBox = q("input[name=name]");

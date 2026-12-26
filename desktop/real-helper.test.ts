@@ -162,7 +162,7 @@ test("real helper: classes are made and course files imported page by page, then
 		{ step: "started", file },
 		...[1, 2, 3, 4].map((number) => ({ step: "read", file, unit: "page", number, of: 4 })),
 		{ step: "ready", file, percent: 50 },
-		{ step: "finished", file, imported: true, message: "Added notes.pdf (4 pages).", length: "4 pages" },
+		{ step: "finished", file, imported: true, message: "Added notes.pdf (4 pages).", length: "4 pages", added: await fileId("Hydrology") },
 	]);
 	assert.equal(steps.filter((step) => step.step === "finished").length, 2);
 	let last: ImportStep | undefined;

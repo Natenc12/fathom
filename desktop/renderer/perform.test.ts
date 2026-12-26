@@ -316,7 +316,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		chooseFiles: { kind: "chooserFailed" },
 		importFiles: { kind: "imported", view: refused },
 		renameFile: { kind: "renamed-file", className: "Hydrology", id: "d-1c0a", view: refused },
-		deleteFile: { kind: "removed", id: 12, view: refused },
+		deleteFile: { kind: "removed", id: 12, fileId: "d-1c0a", view: refused },
 		readPage: { kind: "paged", ticket: 7, view: refused },
 		ask: { kind: "asked", view: refused },
 		guide: { kind: "guided", view: refused },
