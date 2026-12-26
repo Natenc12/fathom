@@ -325,6 +325,7 @@ class Helper:
         self._declined: set[str] = set()
         self._unusable: list[str] = []
         self._quitting = False
+        self._started_quiet_work = False
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
         self._pending: set[str | int] = set()
@@ -353,13 +354,14 @@ class Helper:
             reads_wait_for: Future[None] | None = None
             changes: list[tuple[Future[None], bytes]] = []
             for line in lines:
-                asked.put(True)
                 if not line.strip():
                     continue
                 try:
                     parsed: _Request | None = _parsed(line)
                 except Exception:
                     parsed = None
+                if parsed is None or parsed.fields.get("op") not in IN_THE_BACKGROUND:
+                    asked.put(True)
                 if parsed is not None and parsed.fields.get("op") == "quit":
                     self._save_waiting_changes(worker, reader, changes)
                     break
@@ -1480,11 +1482,16 @@ class Helper:
     def _pictures(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             remaining = pictures.fill_some(library)
-            if not remaining:
+            if not remaining and not self._started_quiet_work:
+                remaining = 1
+            elif not remaining:
                 try:
-                    remaining = meaning.read_some_further(library)
+                    remaining = meaning.prepare_some(
+                        library, self._someone_waits
+                    ) or meaning.read_some_further(library)
                 except model.ModelError:
                     pass
+        self._started_quiet_work = True
         return _Reply(result={"remaining": remaining})
 
     def _pack(self, request: _Request, notices: io.StringIO) -> _Reply:
