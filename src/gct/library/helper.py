@@ -10,7 +10,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import traceback
 from collections.abc import Callable, Collection, Sequence
@@ -30,7 +29,7 @@ from gct.grounder.guide import MOVES, GuideHint, Move, Turn
 from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.ingest.parse import NOTES_HEADING, split_slide
 from gct.ingest.pictures import PagePicture
-from gct.library import adding, cli, course_map, pictures, usual
+from gct.library import adding, cli, course_map, pictures, previews, usual
 from gct.library.ask import ask_example, example_exchange, exchange, saved_citations
 from gct.library.guided import guided_step
 from gct.library.store import (
@@ -382,6 +381,7 @@ class Helper:
             ThreadPoolExecutor(max_workers=1) as checker,
             ThreadPoolExecutor(max_workers=1, initializer=pictures.never_draw_here) as reader,
         ):
+            checker.submit(previews.clear_old)
             asked: queue.SimpleQueue[bool] = queue.SimpleQueue()
             threading.Thread(
                 target=self._load_claude_when_quiet, args=(asked,), daemon=True
@@ -1518,7 +1518,7 @@ class Helper:
         in_preview = Path(file).suffix.lower() == ".pdf"
         try:
             with ExitStack() as on_failure:
-                folder = Path(tempfile.mkdtemp(prefix="fathom-preview-"))
+                folder = previews.new_folder()
                 on_failure.callback(shutil.rmtree, folder, ignore_errors=True)
                 copy = folder / Path(file).name
                 copy.write_bytes(original)
