@@ -23,7 +23,7 @@ from PIL import Image
 from pptx import Presentation
 from pptx.enum.shapes import MSO_CONNECTOR, MSO_SHAPE
 from pypdf import PdfReader, PdfWriter, apply_configuration
-from pypdf.generic import NameObject, NullObject, NumberObject
+from pypdf.generic import DecodedStreamObject, NameObject, NullObject, NumberObject
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
@@ -554,6 +554,89 @@ def test_a_scan_added_before_its_printed_line_was_told_apart_stays_in_the_class(
     assert library.list_documents(biology) == [added.document]
 
 
+def break_page(path: Path, number: int) -> Path:
+    writer = PdfWriter(clone_from=path)
+    stream = DecodedStreamObject()
+    stream.set_data(b"words")
+    stream[NameObject("/Filter")] = NameObject("/Unknown")
+    writer.pages[number - 1][NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+    return path
+
+
+@pytest.mark.parametrize(
+    ("pages", "broken", "said"),
+    [
+        pytest.param(12, [2], "Page 2 could not be read, so its words are not searchable.", id="1"),
+        pytest.param(
+            12,
+            [2, 5],
+            "Pages 2 and 5 could not be read, so their words are not searchable.",
+            id="2",
+        ),
+        pytest.param(
+            12,
+            [2, 5, 7, 8, 11],
+            "Pages 2, 5, 7, 8 and 11 could not be read, so their words are not searchable.",
+            id="5",
+        ),
+        pytest.param(
+            12,
+            [1, 2, 5, 7, 8, 11],
+            "6 pages could not be read, so their words are not searchable.",
+            id="6",
+        ),
+    ],
+)
+def test_pages_that_cannot_be_read_cost_only_themselves_and_are_named(
+    library, biology, files, pages, broken, said
+):
+    texts = [f"Chapter {n}" for n in range(1, pages + 1)]
+    path = write_pdf(files / "Reader.pdf", list(texts))
+    for number in broken:
+        break_page(path, number)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.message == f"Imported Reader.pdf ({pages} pages). {said}"
+    stored = library.document_pages(biology, result.document.id)
+    assert [page.text.strip() for page in stored] == [
+        "" if number in broken else text for number, text in enumerate(texts, start=1)
+    ]
+    assert library.check() == []
+
+
+def test_a_broken_page_is_told_apart_from_scans(library, biology, files):
+    pages = ["Contents", "Broken", SCAN, SCAN, "Index"]
+    path = break_page(write_part_scanned_pdf(files / "Reader.pdf", pages), 2)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert result.message == (
+        "Imported Reader.pdf (5 pages). Page 2 could not be read, so its words are not "
+        "searchable. Answers also cannot use 2 of its pages: scans and pictures have no text "
+        "Fathom can search. To use every page, run text recognition (OCR) on the file, or find a "
+        "version with text you can select, and add that one."
+    )
+
+
+def test_a_broken_page_is_still_said_when_the_pictures_cannot_be_counted(
+    library, biology, files, reads_here
+):
+    def broken(*_args: object) -> int:
+        raise ValueError("this page cannot be opened")
+
+    reads_here(count=broken)
+    path = break_page(write_part_scanned_pdf(files / "Reader.pdf", ["One", "Two", SCAN]), 2)
+
+    result = import_file(library, biology, path)
+
+    assert isinstance(result, Imported)
+    assert (result.unreadable, result.unsearchable) == ((2,), 0)
+
+
 def test_scans_are_still_counted_in_a_damaged_file_with_a_page_that_cannot_be_found(
     library, biology, files
 ):
@@ -895,6 +978,13 @@ REFUSALS = {
         _word_file_renamed,
         RefusalReason.UNPARSEABLE,
         "Essay.pdf could not be read. It may be damaged, only partly downloaded, or not "
+        "really a PDF. Download it again, or open it and save a fresh copy, then add that copy.",
+    ),
+    "PDF whose only page cannot be read": (
+        "Lecture.pdf",
+        lambda path: break_page(write_pdf(path, ["Osmosis"]), 1),
+        RefusalReason.UNPARSEABLE,
+        "Lecture.pdf could not be read. It may be damaged, only partly downloaded, or not "
         "really a PDF. Download it again, or open it and save a fresh copy, then add that copy.",
     ),
     "PDF renamed to PowerPoint": (

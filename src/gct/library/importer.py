@@ -37,6 +37,7 @@ MAX_FILE_BYTES = 250_000_000
 MAX_PDF_PAGES = 2_000
 MAX_SLIDES = 500
 UNSEARCHABLE_SHARE = 1 / 4
+MOST_PAGES_NAMED = 5
 NEARLY_EVERY_PAGE = 4 / 5
 FEWEST_REPEATS = 3
 LONGEST_REPEATED = 60
@@ -68,6 +69,7 @@ class RefusalReason(Enum):
 class Imported:
     document: Document
     already_in_class: bool
+    unreadable: tuple[int, ...] = ()
     unsearchable: int = 0
 
     @property
@@ -77,14 +79,28 @@ class Imported:
             return f"{name} is already in this class, so nothing was added."
         kind = _KINDS[Path(name).suffix.lower()]
         imported = f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
+        if self.unreadable:
+            imported = f"{imported} {_could_not_be_read(self.unreadable, kind.unit)}"
         if not self.unsearchable:
             return imported
+        cannot = "also cannot" if self.unreadable else "cannot"
         return (
-            f"{imported} Answers cannot use {self.unsearchable:,} of its {kind.unit}s: scans and "
+            f"{imported} Answers {cannot} use {self.unsearchable:,} of its {kind.unit}s: scans and "
             f"pictures have no text Fathom can search. To use every {kind.unit}, run text "
             "recognition (OCR) on the file, or find a version with text you can select, and "
             "add that one."
         )
+
+
+def _could_not_be_read(pages: tuple[int, ...], unit: str) -> str:
+    if len(pages) == 1:
+        return (
+            f"{unit.capitalize()} {pages[0]:,} could not be read, so its words are not searchable."
+        )
+    numbers = [f"{page:,}" for page in pages]
+    named = f"{unit.capitalize()}s {', '.join(numbers[:-1])} and {numbers[-1]}"
+    which = named if len(pages) <= MOST_PAGES_NAMED else _units(len(pages), unit)
+    return f"{which} could not be read, so their words are not searchable."
 
 
 @dataclass(frozen=True)
@@ -203,7 +219,8 @@ def _import(
         ) from exc
     except LibraryError as exc:
         raise _Refusal(RefusalReason.NOT_SAVED, str(exc)) from exc
-    imported = Imported(saved.document, saved.already_in_class)
+    unreadable = tuple(unit.page_or_slide for unit in units if unit.unreadable)
+    imported = Imported(saved.document, saved.already_in_class, unreadable=unreadable)
     if not saved.already_in_class:
         try:
             imported = replace(imported, unsearchable=_unsearchable(snapshot, count, units, stop))
@@ -289,11 +306,12 @@ def _pages_with_only_printed_lines(
 def _unsearchable(
     snapshot: FileSnapshot,
     count: int,
-    units: list[ParsedUnit],
+    read: list[ParsedUnit],
     stop: Callable[[], None] | None,
 ) -> int:
     enough = count * UNSEARCHABLE_SHARE
-    without_text = set(range(1, count + 1)) - {unit.page_or_slide for unit in units}
+    units = [unit for unit in read if not unit.unreadable]
+    without_text = set(range(1, count + 1)) - {unit.page_or_slide for unit in read}
     stamped, repeated = _pages_with_only_printed_lines(snapshot.name, units)
     if len(without_text) + len(stamped) + len(repeated) < enough:
         return 0

@@ -15,6 +15,7 @@ import tracemalloc
 import zipfile
 import zlib
 
+import pypdf
 import pypdfium2 as pdfium
 import pytest
 from pypdf import PdfReader, PdfWriter, get_configuration
@@ -880,30 +881,78 @@ class TestTerminalFailures:
 
         assert exc_info.value.reason == "unparseable"
 
-    def test_a_pdf_page_whose_text_cannot_be_extracted_refuses_the_whole_file(
-        self, pdf_factory, monkeypatch
+    def test_a_pdf_page_whose_text_cannot_be_extracted_is_given_as_unreadable(self, pdf_factory):
+        """#901: one unreadable page no longer refuses the file, but it is never skipped silently
+        either (#203): it is given back as a page that could not be read."""
+        path = _break_pages(
+            pdf_factory("lecture.pdf", ["Page one content", "Page two content", None, "Page four"]),
+            [2],
+        )
+        counted = []
+
+        units = parse_file(path, read=lambda *page: counted.append(page))
+
+        assert [(u.page_or_slide, u.text.strip(), u.unreadable) for u in units] == [
+            (1, "Page one content", False),
+            (2, "", True),
+            (4, "Page four", False),
+        ]
+        assert counted == [(1, 4), (2, 4), (3, 4), (4, 4)]
+
+    @pytest.mark.parametrize(
+        ("page_texts", "broken", "reason"),
+        [(["One", "Two"], [1, 2], "unparseable"), (["One", None], [1], "empty")],
+    )
+    def test_a_pdf_with_no_page_to_read_is_still_refused(
+        self, pdf_factory, page_texts, broken, reason
     ):
-        """#203: one unreadable page refuses the file. Skipping the page silently would make
-        later answers refuse or cite less without saying why."""
-        import pypdf
-
-        path = pdf_factory("lecture.pdf", ["Page one content", "Page two content"])
-        real = pypdf.PageObject.extract_text
-        calls = []
-
-        def second_page_breaks(self, *args, **kwargs):
-            calls.append(1)
-            if len(calls) == 2:
-                raise KeyError("/Font")
-            return real(self, *args, **kwargs)
-
-        monkeypatch.setattr(pypdf.PageObject, "extract_text", second_page_breaks)
+        path = _break_pages(pdf_factory("lecture.pdf", page_texts), broken)
 
         with pytest.raises(ParseError) as exc_info:
             parse_file(path)
 
-        assert exc_info.value.reason == "unparseable"
-        assert isinstance(exc_info.value.__cause__, KeyError)
+        assert exc_info.value.reason == reason
+        if reason == "unparseable":
+            assert isinstance(exc_info.value.__cause__, NotImplementedError)
+
+    @pytest.mark.parametrize(
+        ("raised", "seen"),
+        [
+            (MemoryError(), MemoryError),
+            (pypdf.errors.LimitReachedError(), ParseError),
+            (pypdf.errors.DependencyError(), pypdf.errors.DependencyError),
+        ],
+    )
+    def test_a_limit_or_a_missing_part_of_fathom_is_never_taken_for_a_broken_page(
+        self, pdf_factory, monkeypatch, raised, seen
+    ):
+        path = pdf_factory("lecture.pdf", ["Page one content", "Page two content"])
+        real = pypdf.PageObject.extract_text
+
+        def second_page_stops(self, *args, **kwargs):
+            if self.page_number == 1:
+                raise raised
+            return real(self, *args, **kwargs)
+
+        monkeypatch.setattr(pypdf.PageObject, "extract_text", second_page_stops)
+
+        with pytest.raises(seen) as exc_info:
+            parse_file(path)
+
+        if seen is ParseError:
+            assert exc_info.value.reason == "too_long"
+
+
+def _break_pages(path, numbers):
+    """Pack these pages' words in a way nothing can unpack."""
+    writer = PdfWriter(clone_from=path)
+    for number in numbers:
+        stream = DecodedStreamObject()
+        stream.set_data(b"words")
+        stream[NameObject("/Filter")] = NameObject("/Unknown")
+        writer.pages[number - 1][NameObject("/Contents")] = writer._add_object(stream)
+    writer.write(path)
+    return path
 
 
 class TestSlideNotes:

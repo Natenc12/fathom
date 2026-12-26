@@ -67,6 +67,10 @@ class ParsedUnit:
     file: str
     page_or_slide: int
 
+    @property
+    def unreadable(self) -> bool:
+        return not self.text
+
 
 @dataclass(frozen=True)
 class FormUnit(ParsedUnit):
@@ -106,7 +110,7 @@ def parse_file(path: str | _Source, *, read: Read | None = None) -> list[ParsedU
 
     units = _storable(units)
 
-    if not units:
+    if all(unit.unreadable for unit in units):
         raise ParseError("empty", f"no extractable text in {path.name}")
 
     return units
@@ -115,6 +119,9 @@ def parse_file(path: str | _Source, *, read: Read | None = None) -> list[ParsedU
 def _storable(units: list[ParsedUnit]) -> list[ParsedUnit]:
     cleaned: list[ParsedUnit] = []
     for unit in units:
+        if unit.unreadable:
+            cleaned.append(unit)
+            continue
         halves = unit.text.replace("\x00", "").encode("utf-16-le", "surrogatepass")
         if halves.decode("utf-16-le", "ignore").strip():
             text = halves.decode("utf-16-le", "replace")
@@ -344,19 +351,21 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
 
     total = max(numbers, default=0)
     units: list[ParsedUnit] = []
-    for i, page in zip(numbers, reader.pages, strict=True):
+    failures: list[Exception] = []
+    for at, i in enumerate(numbers):
         try:
+            page = reader.pages[at]
             typed = _typed_on(page) if has_form else []
             if typed:
                 text, printed = _text_with_typed(page, typed)
             else:
                 text = printed = page.extract_text() or ""
-        except LimitReachedError:
+        except LimitReachedError, DependencyError, MemoryError:
             raise
         except Exception as exc:
-            raise ParseError(
-                "unparseable", f"could not extract text from {path.name} page {i}: {exc}"
-            ) from exc
+            failures.append(exc)
+            units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
+            text = ""
         read(i, total)
         if text.strip():
             units.append(
@@ -364,6 +373,10 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
                 if typed
                 else ParsedUnit(text=text, file=path.name, page_or_slide=i)
             )
+    if failures and len(failures) == len(numbers):
+        raise ParseError(
+            "unparseable", f"could not extract text from any page of {path.name}: {failures[0]}"
+        ) from failures[0]
     return units
 
 

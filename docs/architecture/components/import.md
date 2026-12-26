@@ -74,6 +74,11 @@ pictures of pages and slides for the window.
   more than the first two. Once the import ends, the
   window shows the message above the class's files, or under the refusal the files were added from,
   until the file is deleted, more files are added or the app closes.
+- **A PDF page that cannot be read costs only itself.** The other pages are added under their own
+  numbers. The message names each broken page, or counts them when there are more than five, apart from
+  any scans. Nothing about it is stored: opened later, such a page says that no text was found and that
+  it may be a scan, a picture or damaged. A file with no page to read is refused, and so is one that
+  passes a limit.
 - **Input has a ceiling.** Size and page limits guard against pathological input. They are not a cost
   cap: the ceiling refuses oversize input before the work is done. The file's size is checked before
   it is read, and its number of pages or slides as soon as the first one has been read. The exact
