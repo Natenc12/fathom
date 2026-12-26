@@ -2406,6 +2406,49 @@ test("unsaved answers (plan for vision 6): an answer the library could not save 
 	assert.deepEqual(replies.map((each) => withClass(each, "unsaved").map(texts)), [[message], []]);
 });
 
+test("clicking the chat already open keeps all of it on screen while it holds an answer that could not be saved or a guide", () => {
+	const opened = inConversation1();
+	const unsaved = run(ask(opened, "How is it measured?").workspace, { kind: "asked", view: given.notSaved }).workspace;
+	const guiding = run(unsaved, { kind: "guideStart", question: "What is base flow?" }, { kind: "guided", view: baseFlowStep }).workspace;
+	const cases: [string, Workspace][] = [
+		["an unsaved answer", unsaved],
+		["a guide", run(guiding, clicked(choiceAt(guiding, 0)), { kind: "guided", view: nextStep }).workspace],
+		["an unsaved answer and a draft", run(unsaved, { kind: "draft", question: "And in w" }).workspace],
+	];
+	for (const [name, before] of cases) {
+		const after = run(before, clicked(past(view(before), 1)));
+		assert.deepEqual(after.requests, [], name);
+		assert.deepEqual(after.workspace, before, name);
+	}
+	const searching = run(unsaved, { kind: "search", open: true }).workspace;
+	const found = run(searching, { kind: "chat", className: given.hydrology, conversation: 1 });
+	assert.deepEqual(found.requests, []);
+	assert.equal(found.workspace.palette, undefined);
+	assert.deepEqual(found.workspace.talks, unsaved.talks);
+	for (const away of [{ kind: "tab", tab: "files" }, { kind: "home" }, { kind: "pick", className: given.cellBiology }] satisfies Message[]) {
+		const back = run(run(unsaved, away).workspace, { kind: "chat", className: given.hydrology, conversation: 1 });
+		assert.equal(back.requests.some((each) => each.call === "showConversation"), false, away.kind);
+		assert.deepEqual([back.workspace.chosen, back.workspace.tab], [given.hydrology, "ask"], away.kind);
+		assert.deepEqual(back.workspace.talks, unsaved.talks, away.kind);
+		assert.match(texts(only(withClass(view(back.workspace), "chat"))), /How is it measured\?/, away.kind);
+	}
+});
+
+test("clicking a chat loads it when it is still opening, could not be opened, is another chat or holds nothing that is only in the window", () => {
+	const loads = (from: Workspace, number = 1): void => {
+		const step = run(from, { kind: "chat", className: given.hydrology, conversation: number });
+		assert.deepEqual(step.requests.map((each) => (each.call === "showConversation" ? each.conversation : each.call)), [number]);
+		assert.match(texts(only(withClass(view(step.workspace), "chat"))), /Opening this chat…/);
+	};
+	const opening = reopen(listedHydrology, 1);
+	loads(opening.workspace);
+	loads(run(opening.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(opening.requests), view: given.noConversation }).workspace);
+	const opened = inConversation1();
+	loads(opened);
+	loads(opened, 2);
+	loads(run(ask(opened, "How is it measured?").workspace, { kind: "asked", view: given.notSaved }).workspace, 2);
+});
+
 test("source and back in a reopened chat (vision 4 and 6): Back returns to the citation, and choosing another chat closes the source and ignores its late page", () => {
 	const opened = inConversation1();
 	const [first] = nodes(view(opened), (each) => each.tag === "article");
