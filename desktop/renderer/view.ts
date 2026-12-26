@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, hidesSignInBanner, needsSignIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, filesToAskAgain, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, whyNotAsked, workedOf, canUndo, noticesOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, filesToAskAgain, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, whyNotAsked, workedOf, canUndo, noticesOf, draftOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -810,7 +810,7 @@ function composer(now: Workspace, className: string): Node {
 				"data-grow": "true",
 				...(empty ? { disabled: "" } : {}),
 			},
-			now.draft,
+			draftOf(now, className),
 		),
 		{
 			input: (question) => ({ kind: "draft", question }),
@@ -1061,7 +1061,8 @@ function beginning(now: Workspace, className: string): Node {
 }
 
 function failedCard(now: Workspace, failed: FailedAsk): Node {
-	const { id, className, question, message, mode } = failed;
+	const { id, className, question, mode, leftByQuit } = failed;
+	const message = leftByQuit !== undefined && noFiles(now, className) ? leftByQuit.withoutFiles : failed.message;
 	const entering = { "data-enter": `failed-${String(id)}` };
 	const card =
 		failed.signedOut === true
@@ -1697,11 +1698,16 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 	const back = total - good;
 	const empty = total === 0;
 	const caughtUp = empty && session.topic === undefined && session.message === undefined && info !== undefined && isCaughtUp(info);
-	const summary = empty
-		? session.topic !== undefined
-			? `Nothing on ${session.topic.title} is due today, and no new question could be written from its pages.`
-			: sentence(caughtUp ? nextLine(info) : (session.message ?? "There is nothing to review in this class yet."))
-		: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`}${session.message === undefined ? "" : ` ${sentence(session.message)}`}`;
+	const next = info === undefined ? "" : ` ${sentence(nextLine(info).replace(" \u00b7 ", ", "))}`;
+	const reviewedBefore = info !== undefined && (info.due > 0 || info.next !== null || isCaughtUp(info));
+	const nothing = session.topic !== undefined
+		? `Nothing on ${session.topic.title} is due today, and no new question could be written from its pages.`
+		: sentence(session.message ?? "There is nothing to review in this class yet.");
+	const summary = caughtUp
+		? sentence(nextLine(info))
+		: empty
+			? `${nothing}${reviewedBefore ? next : ""}`
+			: `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.${next}${session.message === undefined ? "" : ` ${sentence(session.message)}`}`;
 	const buttons = h(
 		"div",
 		{ class: "q-actions center" },
@@ -1709,14 +1715,14 @@ function doneCard(now: Workspace, session: ReviewSession): Node {
 		press("Back to Ask", { kind: "tab", tab: "ask" }, needsSignIn(session) ? { class: "quiet-button" } : { class: "big-button", "data-autofocus": "true" }),
 		press("Back to Review", { kind: "review", message: { kind: "end" } }, { class: "quiet-button" }),
 	);
-	if (!empty && info !== undefined && info.due > 0) {
+	if (info !== undefined && info.due > 0) {
 		return h("div", { class: "done", "data-enter": `done-${String(session.ticket)}` }, reviewRing(session.results, total, [icon("check", 18)]), h("h2", {}, "Done for now"), h("p", { class: "muted" }, summary), buttons);
 	}
 	return h(
 		"div",
 		{ class: "done", "data-enter": `done-${String(session.ticket)}` },
 		reviewRing(session.results, total, [icon("check", 18)]),
-		h("h2", {}, caughtUp ? "All caught up" : empty ? "Nothing to review yet" : "Done for today"),
+		h("h2", {}, caughtUp ? "All caught up" : empty && !reviewedBefore ? "Nothing to review yet" : "Done for today"),
 		h("p", { class: "muted" }, summary),
 		buttons,
 	);
