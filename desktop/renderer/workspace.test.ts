@@ -1196,6 +1196,30 @@ test("failed ask: Remove takes one failed question away, with its row in the cla
 	assert.equal(unanswered(run(stopped, clicked(button(view(stopped), "Remove"))).workspace), null);
 });
 
+test("failed ask: a question Fathom would bring back at the next start follows its chat to another class, and only its own Remove lets it go", () => {
+	const stops: Message = { kind: "asked", view: { shown: "stopped", message: "Fathom stopped working." } };
+	const removeOne = (now: Workspace, question: string): Workspace => run(now, clicked(labelled(view(now), `Remove \u201c${question}\u201d`))).workspace;
+	const failed = run(ask(run(ask(inConversation1(), "Why?").workspace, askFailed).workspace, "And in winter?").workspace, stops).workspace;
+	assert.equal(unanswered(removeOne(failed, "Why?"))?.question, "And in winter?");
+	assert.equal(unanswered(removeOne(failed, "And in winter?")), null);
+
+	const moved = run(failed, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 7 } });
+	assert.deepEqual(unanswered(moved.workspace), { ...leftByQuit, className: given.cellBiology, conversation: 7, question: "And in winter?" });
+	const opened = run(moved.workspace, { kind: "shown", className: given.cellBiology, ticket: lastTicket(moved.requests), view: { shown: "conversation", className: given.cellBiology, conversation: 7, replies: [] } }).workspace;
+	assert.equal(unanswered(removeOne(opened, "And in winter?")), null);
+});
+
+test("failed ask: Remove empties the message box when it holds just the words that were put back there, and leaves any others", () => {
+	const failed = run(ask(inHydrology, "What is base flow?").workspace, askFailed).workspace;
+	const boxAfterRemove = (now: Workspace): string => run(now, clicked(button(view(now), "Remove"))).workspace.draft;
+	assert.equal(failed.draft, "What is base flow?");
+	assert.equal(boxAfterRemove(failed), "");
+	assert.equal(boxAfterRemove(run(failed, { kind: "draft", question: "What is base flow in winter?" }).workspace), "What is base flow in winter?");
+	const words = given.solvedExample.question;
+	const practice = run(afterAnswers(given.solvedExample), { kind: "draft", question: words }, { kind: "practice", reply: 0 }, askFailed).workspace;
+	assert.equal(boxAfterRemove(practice), words, "a practice problem puts nothing in the box");
+});
+
 test("failed ask: the card says that Ask again searches all files once none of the picked ones is left, and keeps to those that are", () => {
 	const slides: Target = { kind: "file", className: given.hydrology, id: slidesId, filename: "groundwater-week-5.pptx" };
 	const failedWith = (...ids: string[]): Workspace => run(ask(run(inHydrology, ...ids.map((id): Message => ({ kind: "aim", className: given.hydrology, id }))).workspace, "What is base flow?").workspace, askFailed).workspace;
@@ -1211,6 +1235,8 @@ test("failed ask: the card says that Ask again searches all files once none of t
 	assert.deepEqual(note(run(gone, { kind: "undo" }).workspace), []);
 	assert.deepEqual(note(run(failedWith(slidesId), { kind: "remove", target: slides }).workspace).length, 1);
 	assert.deepEqual(note(failedWith()), []);
+	const emptied: ClassesView = { shown: "classes", classes: [{ name: given.hydrology, pair: 0, pagesCited: 0, files: [] }] };
+	assert.deepEqual(note(run(failedWith(notesId), { kind: "classes", view: emptied }).workspace), [], "with no files at all there is nothing to search");
 });
 
 test("failed ask: a practice problem and a question with the same words do not take each other's failure away", () => {

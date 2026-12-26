@@ -1699,9 +1699,9 @@ function moved(now: Workspace, message: Extract<Message, { kind: "moved" }>): St
 	);
 	const failedAsks = now.failedAsks.map((each) => (each.className === from && each.conversation === number ? { ...each, className: to, conversation: view.conversation } : each));
 	let next: Workspace = { ...step.workspace, failedAsks, worked: carried, expanded: { ...step.workspace.expanded, [to]: true } };
-	const practice = recoveringPractice(now, from);
-	if (practice?.conversation === number) {
-		next = { ...next, waiting: { ...practice, className: to, conversation: view.conversation } };
+	const { waiting } = now;
+	if (waiting?.className === from && waiting.conversation === number) {
+		next = { ...next, waiting: { ...waiting, className: to, conversation: view.conversation } };
 	}
 	const wasOpen = talkOf(now, from).conversation === number;
 	if (wasOpen) {
@@ -2021,7 +2021,8 @@ function removedFailed(now: Workspace, id: number): Workspace {
 	}
 	const { waiting } = now;
 	const wouldComeBack = waiting?.className === failed.className && waiting.conversation === failed.conversation && waiting.question === failed.question;
-	return { ...now, failedAsks: now.failedAsks.filter((each) => each !== failed), ...(wouldComeBack ? { waiting: undefined, unseen: undefined } : {}) };
+	const inBox = now.chosen === failed.className && now.draft === failed.question && failed.mode !== "practice" && failed.fromAnswer !== true;
+	return { ...now, draft: inBox ? "" : now.draft, failedAsks: now.failedAsks.filter((each) => each !== failed), ...(wouldComeBack ? { waiting: undefined, unseen: undefined } : {}) };
 }
 
 function askAgain(now: Workspace, id: number | undefined): Step {
