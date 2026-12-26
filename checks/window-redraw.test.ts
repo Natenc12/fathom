@@ -1679,6 +1679,43 @@ test("a Review result that comes while a notice stands is in sight above it (iss
 	}
 });
 
+test("a long Review result that came beside an open source stays where it was read to, with the cursor on Next question, after Search (issue 887)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await longResult(page, 60, [1200, 800]);
+		await pressByKey(page, byText(".q-card .quiet-button", "Show the page"));
+		await page.waitFor(cursorOn(q(".source-panel .back")));
+		await page.wait(400);
+		await page.evaluate("__grade()");
+		await page.waitFor(q(".feedback"));
+		await page.evaluate(`(${q(".q-card .big-button")}.focus({ preventScroll: true }), ${reviewPage}.scrollTop = 99999)`);
+		const was = await page.evaluate<number>(`${reviewPage}.scrollTop`);
+		await sendCommand(page, "search");
+		await page.waitFor(q("input[name=query]"));
+		await page.key("Escape", "Escape", 27);
+		await page.waitFor(`${q("input[name=query]")} === null`);
+		await page.wait(400);
+		assert.equal(await page.evaluate(`${reviewPage}.scrollTop`), was);
+		assert.equal(await page.evaluate(cursorOn(q(".q-card .big-button"))), true, await page.evaluate("document.activeElement.outerHTML"));
+	}),
+);
+
+test("a Review result put back after the window got smaller meanwhile has the control with the cursor in sight (issue 887)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await longResult(page, 5, [1200, 800]);
+		await page.evaluate("__grade()");
+		await page.waitFor(cursorOn(q(".q-card .big-button")));
+		await sendCommand(page, "search");
+		await page.waitFor(q("input[name=query]"));
+		await page.send("Emulation.setDeviceMetricsOverride", { width: 600, height: 400, deviceScaleFactor: 1, mobile: false });
+		await page.wait(400);
+		await page.key("Escape", "Escape", 27);
+		await page.waitFor(cursorOn(q(".q-card .big-button")));
+		await page.wait(400);
+		const [bottom, button] = await page.evaluate<[number, number]>(`[${reviewPage}.getBoundingClientRect().bottom, ${q(".q-card .big-button")}.getBoundingClientRect().bottom]`);
+		assert.ok(button <= bottom, `the button ends at ${String(button)}, the page at ${String(bottom)}`);
+	}),
+);
+
 test("a long Review result that comes beside an open source with the cursor in it takes the cursor when the source closes, not Next question below the window (issue 887)", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await longResult(page, 60, [1200, 800]);

@@ -893,17 +893,16 @@ function resultShown(now: Workspace): string | undefined {
 }
 
 function keepResult(root: PageRoot): (before: Workspace) => (now: Workspace, held: PageElement | null) => void {
-	let seen: { result: string; cursor: number; top: number } | undefined;
+	let seen: { result: string; cursor: number; top: number; height: number | undefined } | undefined;
 	const places = (): PageElement[] => [...root.querySelectorAll(".review-session :is(button, textarea, .feedback)")];
 	const see = (result: string, cursor: PageElement | null): void => {
+		const { page } = reviewArea(root);
 		const at = places().findIndex((each) => each === cursor);
-		seen = { result, cursor: at === -1 && seen?.result === result ? seen.cursor : at, top: reviewArea(root).page?.scrollTop ?? 0 };
+		seen = { result, cursor: at === -1 && seen?.result === result ? seen.cursor : at, top: page?.scrollTop ?? 0, height: page?.clientHeight };
 	};
 	return (before) => {
 		const was = resultShown(before);
-		const { top, bottom } = reviewArea(root);
-		const starts = root.querySelector(".feedback")?.getBoundingClientRect?.().top;
-		if (was !== undefined && (seen?.result === was || (inside(root.ownerDocument.activeElement, ".review-session") && starts !== undefined && starts >= top - 1 && starts < bottom))) {
+		if (was !== undefined && (seen?.result === was || inside(root.ownerDocument.activeElement, ".review-session"))) {
 			see(was, root.ownerDocument.activeElement);
 		}
 		return (now, held) => {
@@ -914,7 +913,7 @@ function keepResult(root: PageRoot): (before: Workspace) => (now: Workspace, hel
 			}
 			if (is !== undefined && seen?.result === is) {
 				const { page } = reviewArea(root);
-				const { cursor, top: left } = seen;
+				const { cursor, top: left, height } = seen;
 				const place = places()[cursor] ?? lands;
 				if (place.matches?.(".feedback") === true) {
 					place.setAttribute("tabindex", "-1");
@@ -922,6 +921,9 @@ function keepResult(root: PageRoot): (before: Workspace) => (now: Workspace, hel
 				place.focus({ preventScroll: true });
 				if (page !== null) {
 					page.scrollTop = left;
+				}
+				if (page?.clientHeight !== height) {
+					place.scrollIntoView({ block: "nearest" });
 				}
 				return;
 			}
