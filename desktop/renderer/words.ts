@@ -1,5 +1,12 @@
+import type { KeptDrafts } from "./contract.ts";
+
 export function chatWords(className: string, conversation: number): string {
 	return `${className}\u0000${String(conversation)}`;
+}
+
+export function chatOf(words: string): { className: string; conversation: number } | undefined {
+	const [className = "", chat = ""] = words.split("\u0000");
+	return /^[0-9]+$/.test(chat) ? { className, conversation: Number(chat) } : undefined;
 }
 
 export function questionWords(className: string, question: number): string {
@@ -29,4 +36,10 @@ export function followed<Value>(words: Readonly<Record<string, Value>>, from: st
 	return Object.fromEntries(
 		Object.entries(words).flatMap(([key, value]) => (isOf(key, from) ? (to === undefined ? [] : [[`${to}${key.slice(from.length)}`, value]]) : isOf(key, to) ? [] : [[key, value]])),
 	);
+}
+
+export function typedSince(words: KeptDrafts, before: KeptDrafts): KeptDrafts {
+	const told = ([key, draft]: [string, KeptDrafts[string]]): string => JSON.stringify([key.split("\u0000")[0], typeof draft === "string" || "guide" in draft ? draft : draft.words]);
+	const old = new Set(Object.entries(before).map(told));
+	return Object.fromEntries(Object.entries(words).filter((each) => !old.has(told(each))));
 }

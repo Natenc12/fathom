@@ -831,6 +831,7 @@ class Helper:
         name = request.text("name")
         new = not self._place.path.exists()
         with cli._opened(self._place, notices, new=new) as library:
+            new = new or not library.list_classes()
             made = cli._new_class(library, name)
         return _Reply(result={"class": made.name, "pair": made.pair, "new_library": new})
 
