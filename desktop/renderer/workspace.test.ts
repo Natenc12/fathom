@@ -12091,7 +12091,11 @@ test("next question: while a file deleted in its class can still be brought back
 	assert.match(gone.told, /Your next question was sent\.$/);
 	const back = thenNext(landed.workspace, { kind: "undo", id });
 	assert.deepEqual([askedOf(back.requests), filesOf(back.workspace, given.hydrology).length], [["Hydrology 1: And in summer?"], 2]);
-	assert.deepEqual(askedOf(run(landed.workspace, { kind: "send", question: "And in summer?" }).requests), ["Hydrology 1: And in summer?"], "Return sends it at once");
+	const sent = run(landed.workspace, { kind: "send", question: "And in summer?" });
+	assert.deepEqual(askedOf(sent.requests), ["Hydrology 1: And in summer?"], "Return sends it at once");
+	assert.doesNotMatch(sent.workspace.announcement, /no longer waits/);
+	const quit = thenNext(landed.workspace, { kind: "closing" });
+	assert.deepEqual([quit.requests.map((each) => each.call), quit.workspace.next, draftOf(quit.workspace, given.hydrology)], [["deleteFile"], undefined, "And in summer?"], "a quit deletes the file and sends nothing");
 
 	const elsewhere = thenNext(pick(nextInConversation1(), "Medieval Trade").workspace, cellAnswer).workspace;
 	assert.deepEqual(toastWords(elsewhere), ["Your answer in Cell Biology is ready."], "sending it leaves that notice there");

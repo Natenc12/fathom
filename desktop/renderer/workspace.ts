@@ -5020,7 +5020,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "expired":
 			return expired(now, message.id);
 		case "closing": {
-			const { workspace, requests = [] } = commitPending(now);
+			const { workspace, requests = [] } = commitPending({ ...now, next: undefined });
 			const deleted = workspace.pending.flatMap(({ target, committing }) => (committing ? [target] : []));
 			return { workspace: deleted.reduce((left, target) => (target.kind === "class" ? forgotten(left, target.name) : target.kind === "chat" ? questionForgotten(left, target) : left), workspace), requests };
 		}
@@ -5432,7 +5432,8 @@ function nextWords(before: Workspace, message: Message, now: Workspace): string 
 	}
 	const failed = (message.kind === "asked" || message.kind === "guided") && (message.view.shown === "problem" || message.view.shown === "stopped");
 	const className = before.next?.className;
-	if (now.next !== undefined || className === undefined || failed || now.chosen !== className || now.tab !== "ask") {
+	const sentOrClosing = message.kind === "send" || message.kind === "closing";
+	if (now.next !== undefined || className === undefined || failed || sentOrClosing || now.chosen !== className || now.tab !== "ask") {
 		return undefined;
 	}
 	return `Your question no longer waits.${boxOf(now, className).trim() === "" ? "" : " Press Return to send it."}`;
