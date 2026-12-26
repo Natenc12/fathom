@@ -358,7 +358,7 @@ def _installed(name: str) -> Iterator[None]:
     )
     try:
         from pypdf.errors import DependencyError
-    except ImportError as exc:
+    except Exception as exc:
         raise incomplete from exc
     try:
         yield
