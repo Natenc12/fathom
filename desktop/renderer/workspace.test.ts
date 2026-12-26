@@ -904,15 +904,23 @@ test("search: a page chosen with Return or a click opens its file there, from th
 	}
 });
 
-test("search: old pages stay only while they fit the typed words, a reply for older words changes nothing, and a picked page stays picked", () => {
+test("search: the pages of the last reply stay as they are until the next one, a reply for older words changes nothing, and a picked page stays picked", () => {
 	const file = firstFile(listedHydrology, given.hydrology);
 	const krebs = pageOf(file.id, 2, ["", "Kre", "bs cycle"], "One turn releases carbon dioxide");
 	const other = pageOf(file.id, 1, ["Overview"], "Then the ", "Kre", "bs cycle");
 	const now = run(typedIn(listedHydrology, "kre"), pagesFor("kre", krebs, other)).workspace;
-	const grown = run(now, { kind: "typed", query: "krebs carb" }).workspace;
-	assert.deepEqual(pagesShown(grown).map((each) => each.kind === "open-file" && each.page), [2]);
-	assert.deepEqual(pagesShown(run(now, { kind: "typed", query: "osmosis" }).workspace), []);
-	assert.deepEqual(pagesShown(run(now, { kind: "typed", query: "k" }).workspace), []);
+	let grown = now;
+	for (const query of ["kre ", "kre is", "what is the kre", "osmosis"]) {
+		grown = run(grown, { kind: "typed", query }).workspace;
+		assert.deepEqual(pagesShown(grown), pagesShown(now), query);
+	}
+	assert.deepEqual(pagesShown(run(grown, pagesFor("osmosis")).workspace), []);
+	for (const query of ["k", ""]) {
+		assert.deepEqual(pagesShown(run(now, { kind: "typed", query }, { kind: "typed", query: "osmosis" }).workspace), [], "an emptied box starts anew");
+	}
+	const top = run(typedIn(askingInConversation1(), "zzk"), pagesFor("zzk", krebs), { kind: "typed", query: "zzkx" }).workspace;
+	const opened = run(top, { kind: "choose" }).workspace;
+	assert.deepEqual([paletteSelected(top), opened.viewing?.id, opened.viewing?.page], [0, file.id, 2], "Return opens the page it shows");
 	assert.equal(run(grown, pagesFor("kre", other)).workspace, grown);
 	const picked = run(now, { kind: "move", step: -1 }).workspace;
 	const row = (each: Workspace): Message | undefined => paletteResults(each)[paletteSelected(each)]?.message;
@@ -994,33 +1002,26 @@ test("search: how many pages came is said once, when typing has rested, and neve
 	const quiet = typedIn({ ...listedHydrology, announcement: "" }, "krebs");
 	const now = run(quiet, pagesFor("krebs", ...pages)).workspace;
 	assert.equal(now.announcement, "", "not while the next letter may come");
-	const told = run(now, { kind: "typingRested", typed: 1 }).workspace;
+	const told = run(now, { kind: "typingRested", typed: 1, at: 0 }).workspace;
 	assert.equal(told.announcement, "2 pages in your files");
-	assert.equal(run(told, { kind: "typingRested", typed: 1 }).workspace.announcement, told.announcement);
+	assert.equal(run(told, { kind: "typingRested", typed: 1, at: 0 }).workspace.announcement, told.announcement);
 	const more = run(told, { kind: "typed", query: "krebs " }).workspace;
 	assert.equal(more.announcement, "");
-	assert.equal(run(more, pagesFor("krebs ", ...pages), { kind: "typingRested", typed: 1 }).workspace.announcement, "", "a rest before the last letter");
-	assert.deepEqual(run(quiet, { kind: "typingRested", typed: 1 }).requests, [{ call: "restAfterTyping", typed: 1 }], "the pages are not in yet");
-	assert.equal(run(quiet, pagesFor("krebs"), { kind: "typingRested", typed: 1 }).workspace.announcement, "");
+	assert.equal(run(more, pagesFor("krebs ", ...pages), { kind: "typingRested", typed: 1, at: 0 }).workspace.announcement, "", "a rest before the last letter");
+	assert.deepEqual(run(quiet, { kind: "typingRested", typed: 1, at: 0 }).requests, [{ call: "restAfterTyping", typed: 1 }], "the pages are not in yet");
+	assert.equal(run(quiet, pagesFor("krebs"), { kind: "typingRested", typed: 1, at: 0 }).workspace.announcement, "");
 	assert.equal(run(told, { kind: "search", open: false }).workspace.announcement, "");
 
-	const answered = { ...now, announcement: "Answer ready, 3 sources." };
-	const waits = run(answered, { kind: "typingRested", typed: 1 });
+	const answered = { ...now, announcement: "Answer ready, 3 sources.", announcedAt: 10_000 };
+	const rested = (at: number): Message => ({ kind: "typingRested", typed: 1, at });
+	const waits = run(answered, rested(11_500));
 	assert.equal(waits.workspace.announcement, answered.announcement);
-	assert.deepEqual(waits.requests, [{ call: "restAfterTyping", typed: 1, heard: answered.announcement }]);
-	const heard = { kind: "typingRested", typed: 1, heard: answered.announcement } as const;
-	assert.equal(run(answered, heard).workspace.announcement, "2 pages in your files");
-	assert.equal(run({ ...now, announcement: "1 of 1 file added." }, heard).workspace.announcement, "1 of 1 file added.", "newer words are heard first");
-});
+	assert.deepEqual(waits.requests, [{ call: "restAfterTyping", typed: 1, wait: 2500 }], "four seconds from when they were said");
+	assert.equal(run(answered, rested(14_000)).workspace.announcement, "2 pages in your files");
 
-test("search: a page stays while a word is typed in writing without spaces, or in Arabic with vowel marks", () => {
-	const file = firstFile(listedHydrology, given.hydrology);
-	const written = [["\u8d38", "\u8d38\u6613", "\u5510\u671d\u7684\u8d38\u6613\u8def\u7ebf"], ["\u0e14\u0e49", "\u0e14\u0e49\u0e27\u0e22", "\u0e01\u0e32\u0e23\u0e14\u0e49\u0e27\u0e22"], ["\u30d7\u30ed", "\u30d7\u30ed\u30c8\u30f3", "\u7d30\u80de\u306e\u30d7\u30ed\u30c8\u30f3"], ["\u0643\u0631", "\u0643\u0631\u064a\u0628", "\u0643\u0652\u0631\u0650\u064a\u0628\u0652\u0633"], ["dn", "dna", "\u590d\u5236DNA"]] as const;
-	for (const [first, next, page] of written) {
-		const now = run(typedIn(listedHydrology, first), pagesFor(first, pageOf(file.id, 1, [], page))).workspace;
-		assert.equal(pagesShown(run(now, { kind: "typed", query: next }).workspace).length, 1, page);
-		assert.equal(pagesShown(run(now, { kind: "typed", query: `${next}\u6c34` }).workspace).length, 0, page);
-	}
+	const again = run(now, { kind: "search", open: false }, { kind: "search", open: true }, { kind: "typed", query: "krebs" }, pagesFor("krebs", ...pages)).workspace;
+	assert.equal(run(again, rested(0)).workspace, again, "a rest from the Search that was closed");
+	assert.equal(run(again, { ...rested(0), typed: 2 } as Message).workspace.announcement, "2 pages in your files");
 });
 
 test("search: which files to leave out is worked out in one pass over them", () => {

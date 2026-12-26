@@ -232,7 +232,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	listConversations: { call: "listConversations", className: "Hydrology", ticket: 3 },
 	askedQuestions: { call: "askedQuestions" },
 	pauseInTyping: { call: "pauseInTyping", query: "krebs" },
-	restAfterTyping: { call: "restAfterTyping", typed: 2, heard: "1 of 1 file added." },
+	restAfterTyping: { call: "restAfterTyping", typed: 2, wait: 3000 },
 	findPages: { call: "findPages", query: "krebs", className: "Hydrology", without: ["f2"], look: 1 },
 	showConversation: { call: "showConversation", className: "Hydrology", conversation: 4, ticket: 5 },
 	renameConversation: { call: "renameConversation", className: "Hydrology", conversation: 4, name: "Base flow" },

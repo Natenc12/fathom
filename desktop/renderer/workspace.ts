@@ -57,7 +57,7 @@ import type {
 } from "./contract.ts";
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
-import { holds, rank, writtenWithoutSpaces } from "./palette.ts";
+import { rank, writtenWithoutSpaces } from "./palette.ts";
 import { addingLine, busy, cardOf, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, tryMoreLine, updateReview, writingAgain } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { apart, unmarked } from "./prose.ts";
@@ -187,7 +187,7 @@ export type Request =
 	| { call: "listConversations"; className: string; ticket: number }
 	| { call: "askedQuestions" }
 	| { call: "pauseInTyping"; query: string }
-	| { call: "restAfterTyping"; typed: number; heard?: string | undefined }
+	| { call: "restAfterTyping"; typed: number; wait?: number }
 	| { call: "findPages"; query: string; className?: string; without: string[]; look: number }
 	| { call: "showConversation"; className: string; conversation: number; ticket: number }
 	| ReviewRequest;
@@ -291,7 +291,7 @@ export type Message =
 	| { kind: "listed"; className: string; ticket: number; view: ConversationsView }
 	| { kind: "questionsRead"; view: QuestionsView }
 	| { kind: "typingPaused"; query: string }
-	| { kind: "typingRested"; typed: number; heard?: string | undefined }
+	| { kind: "typingRested"; typed: number; at: number }
 	| { kind: "pagesFound"; query: string; look: number; view: PagesView }
 	| { kind: "openReady"; id: number }
 	| { kind: "question"; className: string; conversation: number; reply: number }
@@ -465,10 +465,9 @@ export interface Palette {
 	questions?: AskedQuestion[];
 	late?: AskedQuestion[];
 	sought?: string | undefined;
-	pages?: { query: string; found: FoundPage[] };
+	pages?: { query: string; found: FoundPage[] } | undefined;
 	nothing?: boolean;
 	look?: number;
-	typed?: number;
 	told?: number | undefined;
 }
 
@@ -508,6 +507,7 @@ export interface Workspace {
 	expanded: Readonly<Record<string, boolean>>;
 	making: boolean;
 	palette: Palette | undefined;
+	searchLetters: number;
 	modes: boolean;
 	adding: Adding | undefined;
 	aimed: Readonly<Record<string, readonly string[]>>;
@@ -575,6 +575,7 @@ export interface Workspace {
 	questionsBack: readonly QuestionBack[];
 	saidWithTheList?: string;
 	announcement: string;
+	announcedAt: number | undefined;
 	announcedNotice: number | undefined;
 }
 
@@ -667,7 +668,9 @@ export const opening: Workspace = {
 	dropping: false,
 	stopping: undefined,
 	announcement: "",
+	announcedAt: undefined,
 	announcedNotice: undefined,
+	searchLetters: 0,
 	addedFrom: undefined,
 };
 
@@ -2474,12 +2477,11 @@ function withLate({ late, ...palette }: Palette): Palette {
 }
 
 function pageItems(now: Workspace): Pick[] {
-	const { query = "", sought, pages } = now.palette ?? {};
+	const { sought, pages } = now.palette ?? {};
 	if (sought === undefined || pages === undefined) {
 		return [];
 	}
 	return pages.found
-		.filter(({ title, snippet }) => pages.query === query || holds([...title, " ", ...snippet].join(""), query))
 		.flatMap((page) =>
 			classNamed(now).flatMap((className) =>
 				filesOf(now, className)
@@ -2609,8 +2611,8 @@ function lookingAgain(before: Workspace, step: Step): Step {
 		return step;
 	}
 	const sought = soughtIn(workspace, palette.query);
-	const typed = (palette.typed ?? 0) + 1;
-	const again = { ...workspace, palette: { ...palette, sought, typed, look: (palette.look ?? 0) + 1, picked: returnOpens(before) ?? palette.picked } };
+	const typed = workspace.searchLetters + 1;
+	const again = { ...workspace, searchLetters: typed, palette: { ...palette, sought, look: (palette.look ?? 0) + 1, picked: returnOpens(before) ?? palette.picked } };
 	return joined(step, { workspace: again, requests: sought === undefined ? [] : [...findingPages(again, sought), { call: "restAfterTyping", typed }] });
 }
 
@@ -2623,9 +2625,10 @@ function typedInSearch(now: Workspace, query: string): Step {
 		return { workspace: now };
 	}
 	const sought = soughtIn(now, query);
-	const typed = (now.palette.typed ?? 0) + 1;
+	const typed = now.searchLetters + 1;
+	const pages = sought === undefined ? undefined : now.palette.pages;
 	return {
-		workspace: { ...now, palette: { ...withLate(now.palette), query, picked: undefined, sought, typed, told: undefined, nothing: foundNothing(now) } },
+		workspace: { ...now, searchLetters: typed, palette: { ...withLate(now.palette), query, picked: undefined, sought, pages, told: undefined, nothing: foundNothing(now) } },
 		requests: sought === undefined ? [] : [{ call: "pauseInTyping", query }, { call: "restAfterTyping", typed }],
 	};
 }
@@ -4575,16 +4578,16 @@ function stepFor(now: Workspace, message: Message): Step {
 			return { workspace: now, requests: now.palette?.sought === message.query && lookingInFiles(now) ? findingPages(now, message.query) : [] };
 		case "typingRested": {
 			const { palette, announcement } = now;
-			const { typed, heard } = message;
-			if (palette?.sought === undefined || palette.typed !== typed) {
+			const { typed, at } = message;
+			if (palette?.sought === undefined || now.searchLetters !== typed) {
 				return { workspace: now };
 			}
 			if (lookingInFiles(now)) {
 				return { workspace: now, requests: [{ call: "restAfterTyping", typed }] };
 			}
 			const told = pagesListed(now);
-			const stillSaid = announcement !== "" && announcement !== heard && told > 0 && told !== palette.told;
-			return stillSaid ? { workspace: now, requests: [{ call: "restAfterTyping", typed, heard: announcement }] } : { workspace: { ...now, palette: { ...palette, told } } };
+			const wait = announcement === "" || told === 0 || told === palette.told ? 0 : Math.min(wordsAreHeardFor, wordsAreHeardFor + (now.announcedAt ?? -Infinity) - at);
+			return wait > 0 ? { workspace: now, requests: [{ call: "restAfterTyping", typed, wait }] } : { workspace: { ...now, palette: { ...palette, told } } };
 		}
 		case "pagesFound": {
 			const { palette } = now;
@@ -5309,6 +5312,7 @@ function noticeWords(was: Toast | undefined, is: Toast, ends: boolean, old: stri
 
 const readyWords = "Claude is ready.";
 const inYourFiles = "in your files";
+const wordsAreHeardFor = 4000;
 
 function pagesListed(now: Workspace): number {
 	return paletteResults(now).filter(({ page }) => page !== undefined).length;

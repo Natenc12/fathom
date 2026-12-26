@@ -10,7 +10,6 @@ export const unfinished =
 
 export const pauseInTyping = 150;
 export const restAfterTyping = 1000;
-export const wordsAreHeardFor = 4000;
 
 export function holdBeforeShowing(elapsed: number): number {
 	return elapsed < lineAppearsAfter ? 0 : Math.max(0, lineAppearsAfter + lineStaysFor - elapsed);

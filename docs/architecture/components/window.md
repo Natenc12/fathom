@@ -697,8 +697,8 @@ it needs and draws what comes back.
   pauses for 150 ms, Search asks for the pages of every class that fit the words. At most six come in
   below all the other rows, under "In your files", so no row that is there moves and Enter does what it did. Each
   shows the page's title and a line of its own words with the found ones in bold, then its file and page, and its
-  class when that is not the open one. While newer words are looked for, old pages stay only if they hold
-  the typed words. Files whose delete waits for its Undo, or whose class's does, are named in the request, so
+  class when that is not the open one. While newer words are looked for, the pages of the last
+  reply stay as they are, so the rows do not blink, and Enter opens the one highlighted; they go when the box is emptied. Files whose delete waits for its Undo, or whose class's does, are named in the request, so
   their places go to other files. When files come or go while Search is open, it looks again. A reply never moves
   the highlight: the row Enter opens stays highlighted, and when it is gone no row is until the student moves.
   A screen reader hears how many pages came, once,
