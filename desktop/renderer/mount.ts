@@ -1338,6 +1338,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 		owed = undefined;
 		places = undefined;
 		placePreview(event.target);
+		const focused = event.target as PageElement;
+		if (focused.matches?.(".aim-x:focus-visible") === true) {
+			focused.closest?.(".aim")?.scrollIntoView({ block: "nearest" });
+		}
 		attend();
 	});
 	root.addEventListener("focusout", attend);

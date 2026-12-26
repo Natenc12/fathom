@@ -2078,6 +2078,30 @@ kbd {
 	font-size: 12.5px;
 }
 
+/* In a low window the picked files stand in one row that scrolls sideways, and the answer keeps the lines they took. A
+   name leaves room for the start of the next one, which shows that there are more. */
+@media (height < 620px) {
+	.aims {
+		flex-wrap: nowrap;
+		overflow: auto hidden;
+		overscroll-behavior: auto;
+		scrollbar-width: thin;
+		scrollbar-color: var(--ln-strong) transparent;
+	}
+
+	.aim {
+		flex: none;
+	}
+
+	.aim:not(:only-child) {
+		max-width: calc(100% - 28px);
+	}
+
+	.begin .aims:has(> :nth-child(2)) + .field textarea {
+		max-height: 160px;
+	}
+}
+
 .aim:focus-visible {
 	outline-offset: -2px;
 }

@@ -75,8 +75,8 @@ it needs and draws what comes back.
   In Guide me you can type your try in it too. The separate fields for your own answers, in Guide
   me, a worked example and Review, are not this box. The names of the picked files scroll inside the
   box after three and a half rows, so in the smallest window the typing line and Send stay on screen
-  and the top bar stays free however many are picked. On a new chat there, a question under two names
-  or more scrolls inside the box after three lines. Where the box still has no room to grow downward,
+  and the top bar stays free however many are picked. In a window under 620px high, as when zoomed in,
+  they stand in one row that scrolls sideways, so the answer keeps its lines. Where the box still has no room to grow downward,
   as when zoomed in, it grows upward over the class's name, so Send stays in the window or can be scrolled to.
   (`desktop/renderer/style.css`)
 - **A new chat searches all files.** Files picked in the message box limit the questions of that class
