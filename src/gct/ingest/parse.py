@@ -11,10 +11,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
 if TYPE_CHECKING:
-    import pypdfium2 as pdfium
     from pypdf import PdfReader
 
-from gct.ingest.pdf_text import with_raised_numbers
 from gct.ingest.scripts import scripted
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
@@ -191,7 +189,6 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
     except Exception as exc:
         raise ParseError("unparseable", f"could not read PDF {path.name}: {exc}") from exc
 
-    drawn = _drawn_pdf(path, source)
     total = max(numbers, default=0)
     units: list[ParsedUnit] = []
     for i, page in zip(numbers, reader.pages, strict=True):
@@ -203,23 +200,10 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             raise ParseError(
                 "unparseable", f"could not extract text from {path.name} page {i}: {exc}"
             ) from exc
-        text = with_raised_numbers(text, drawn, i)
         read(i, total)
         if text.strip():
             units.append(ParsedUnit(text=text, file=path.name, page_or_slide=i))
     return units
-
-
-def _drawn_pdf(path: _Source, source: BinaryIO) -> pdfium.PdfDocument | None:
-    import pypdfium2 as pdfium
-
-    try:
-        if isinstance(path, FileSnapshot):
-            return pdfium.PdfDocument(path.data)
-        source.seek(0)
-        return pdfium.PdfDocument(source.read())
-    except Exception:
-        return None
 
 
 NOTES_HEADING = "Speaker notes:"

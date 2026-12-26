@@ -63,6 +63,11 @@ pictures of pages and slides for the window.
   looks at where the words are drawn, and changes a number of up to three digits, with or without a
   sign, only where the page leaves no doubt: it is clearly smaller, starts where its base ends, sits
   clearly above or below the line, and nothing stands over it, under it or after it at its height.
+  A number beside a root sign, or beside a line drawn over what follows, stays plain. This is a step
+  of its own after the file is read, in the same separate process, with small limits (5 seconds of
+  work and 0.02 for each page, four times that in all, and 512 MB). When it runs over them or fails,
+  the file is added with the text as it was read. A page of over 10,000 separately placed pieces of
+  text is not looked at.
   Fractions, longer exponents, letters, and the unseen text layer of a scan keep the text as it was. A
   form drawn inside the page is not looked at, unless it is the whole page. Search folds these forms, so
   `CO2` finds `CO₂`, `10^23` finds `10²³`, and a word is found with a note mark behind it. Files added

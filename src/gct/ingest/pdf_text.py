@@ -3,8 +3,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from bisect import bisect_left, bisect_right
-from collections import Counter, defaultdict
-from collections.abc import Collection, Iterator, Sequence
+from collections import Counter
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from ctypes import c_float, c_ushort, sizeof
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 
 _NUMBER = re.compile(r"[+\u2212-]?[0-9]{1,3}[+\u2212-]?")
 _MAY_HOLD_ONE = re.compile(r"\S[+\u2212-]?[0-9]")
+_ROOTS = ("√", "∛", "∜")
 _SLASHES = ("/", "\u2044")
 
 _SMALLER = 0.97
@@ -29,7 +30,9 @@ _TOUCHING = 0.2
 _OVERLAP = 0.08
 _WORD_GAP = 0.6
 _SAME_LINE = 0.95
+_OVER = 0.6
 
+_MOST_TEXTS = 10_000
 _BEFORE = 12
 _AFTER = 6
 
@@ -59,6 +62,17 @@ class _Text:
             abs(self.size - other.size) < 0.02 * other.size
             and abs(self.y - other.y) < _OFF_THE_LINE * other.size
         )
+
+
+class _Other:
+    def __init__(self, raw: object, order: int, is_image: bool) -> None:
+        self.raw = raw
+        self.order = order
+        self.is_image = is_image
+
+    @cached_property
+    def box(self) -> tuple[float, float, float, float]:
+        return _box(self.raw)
 
 
 @dataclass(frozen=True)
@@ -94,32 +108,54 @@ class _Script:
         )
 
 
-def with_raised_numbers(text: str, document: pdfium.PdfDocument | None, number: int) -> str:
-    if document is None or not _MAY_HOLD_ONE.search(text):
-        return text
+def may_hold_one(text: str) -> bool:
+    return _MAY_HOLD_ONE.search(text) is not None
+
+
+def with_raised_numbers(original: bytes, pages: Mapping[int, str]) -> dict[int, str]:
+    import pypdfium2 as pdfium
+
+    rewritten = {}
+    document = pdfium.PdfDocument(original)
     try:
-        page = document[number - 1]
-        try:
-            return _rewritten(text, page)
-        finally:
-            page.close()
-    except Exception:
-        return text
+        for number, text in pages.items():
+            rewritten[number] = text
+            try:
+                page = document[number - 1]
+                try:
+                    rewritten[number] = _rewritten(text, page)
+                finally:
+                    page.close()
+            except Exception:
+                continue
+    finally:
+        document.close()
+    return rewritten
 
 
 def _rewritten(text: str, page: pdfium.PdfPage) -> str:
-    texts, images = _drawn_on(page)
+    texts, others = _drawn_on(page)
+    if len(texts) > _MOST_TEXTS:
+        return text
     by_height = sorted((each for each in texts if each.size), key=lambda each: each.y)
     heights = [each.y for each in by_height]
     found = []
     scripts = list(_scripts(texts))
-    for script in scripts:
-        if script.looks_like_one() and not _is_hidden(script, images):
+    certain = [each for each in scripts if each.looks_like_one()]
+    line_of = {each.order: script.base.y for script in certain for each in script.texts}
+    for script in certain:
+        if not _is_hidden(script, others):
             reach = _SAME_LINE * script.base.size
             first = bisect_left(heights, script.base.y - reach)
             last = bisect_right(heights, script.base.y + reach)
-            near = [each for each in by_height[first:last] if each is not script.base]
-            if not _is_crowded(script, [each for each in near if each not in script.texts]):
+            own = {script.base.order, *(each.order for each in script.texts)}
+            near = [
+                each
+                for each in by_height[first:last]
+                if each.order not in own
+                and abs(line_of.get(each.order, script.base.y) - script.base.y) <= reach
+            ]
+            if not _is_crowded(script, near) and not _meets_a_drawing(script, others):
                 found.append(script)
     if not found:
         return text
@@ -133,11 +169,11 @@ def _rewritten(text: str, page: pdfium.PdfPage) -> str:
     return _written_in(text, texts, shown, found, paired)
 
 
-def _drawn_on(page: pdfium.PdfPage) -> tuple[list[_Text], list[tuple[int, object]]]:
+def _drawn_on(page: pdfium.PdfPage) -> tuple[list[_Text], list[_Other]]:
     import pypdfium2.raw as raw
 
     texts: list[_Text] = []
-    images: list[tuple[int, object]] = []
+    others: list[_Other] = []
     matrix, size = raw.FS_MATRIX(), c_float()
     holder, count, get = page.raw, raw.FPDFPage_CountObjects, raw.FPDFPage_GetObject
     while count(holder) == 1:
@@ -148,15 +184,15 @@ def _drawn_on(page: pdfium.PdfPage) -> tuple[list[_Text], list[tuple[int, object
     for order in range(count(holder)):
         drawn = get(holder, order)
         kind = raw.FPDFPageObj_GetType(drawn)
-        if kind == raw.FPDF_PAGEOBJ_IMAGE:
-            images.append((order, drawn))
-        elif kind == raw.FPDF_PAGEOBJ_TEXT:
+        if kind != raw.FPDF_PAGEOBJ_TEXT:
+            others.append(_Other(drawn, order, kind == raw.FPDF_PAGEOBJ_IMAGE))
+        else:
             raw.FPDFPageObj_GetMatrix(drawn, matrix)
             raw.FPDFTextObj_GetFontSize(drawn, size)
             upright = abs(matrix.b) + abs(matrix.c) < 0.001 and matrix.a > 0 and matrix.d > 0
             height = size.value * matrix.d if upright else 0.0
             texts.append(_Text(drawn, order, matrix.e, matrix.f, height))
-    return texts, images
+    return texts, others
 
 
 def _box(drawn: object) -> tuple[float, float, float, float]:
@@ -181,18 +217,34 @@ def _shown(texts: Sequence[_Text], text_page: object) -> list[str]:
     return shown
 
 
-def _is_hidden(script: _Script, images: Sequence[tuple[int, object]]) -> bool:
+def _is_hidden(script: _Script, others: Sequence[_Other]) -> bool:
     import pypdfium2.raw as raw
 
     texts = [script.base, *script.texts]
     invisible = raw.FPDF_TEXTRENDERMODE_INVISIBLE
     if any(raw.FPDFTextObj_GetTextRenderMode(each.raw) == invisible for each in texts):
         return True
-    for order, image in images:
-        if order > script.texts[0].order:
-            left, bottom, right, top = _box(image)
+    for other in others:
+        if other.is_image and other.order > script.texts[0].order:
+            left, bottom, right, top = other.box
             if left <= script.left <= right and bottom <= script.texts[0].y <= top:
                 return True
+    return False
+
+
+def _meets_a_drawing(script: _Script, others: Sequence[_Other]) -> bool:
+    size = script.base.size
+    for other in others:
+        left, bottom, right, top = other.box
+        over_what_follows = bottom > script.base.y + _OVER * size
+        reach = size if over_what_follows else 2 * _TOUCHING * size
+        if (
+            script.left - _TOUCHING * size <= left <= script.right + reach
+            and (over_what_follows or top - bottom > _TOUCHING * size)
+            and bottom < script.base.y + size
+            and top > script.base.y
+        ):
+            return True
     return False
 
 
@@ -274,7 +326,8 @@ def _written_in(
     letters = _letters(text)
     flat = "".join(letter for letter, _ in letters)
 
-    wanted: dict[tuple[str, int, int, int], set[int]] = defaultdict(set)
+    wanted = set()
+    marked = set()
     for script in found:
         start = starts[script.texts[0].order]
         number = "".join(words_of[each.order] for each in script.texts).strip()
@@ -284,12 +337,15 @@ def _written_in(
         ):
             first = max(0, start - _BEFORE)
             key = (drawn[first : end + _AFTER], start - first, len(number), script.level)
-            wanted[key].add(first)
+            wanted.add(key)
+            marked.add((start, len(number), script.level))
 
     kept = list(text)
-    for (around, skipped, length, level), places in wanted.items():
-        in_text = _places(flat, around)
-        if set(_places(drawn, around)) != places or len(in_text) != len(places):
+    for around, skipped, length, level in wanted:
+        in_text, on_page = _places(flat, around), _places(drawn, around)
+        if len(in_text) != len(on_page) or any(
+            (place + skipped, length, level) not in marked for place in on_page
+        ):
             continue
         for place in in_text:
             first = letters[place + skipped][1]
@@ -302,7 +358,7 @@ def _written_in(
 
 def _can_carry(base: str, after: str, paired: bool) -> bool:
     end = base[-1:]
-    if not end or end.isspace() or end in _SLASHES:
+    if not end or end.isspace() or end in _SLASHES or after in _ROOTS:
         return False
     return not (end.isdigit() and (paired or after in _SLASHES))
 
