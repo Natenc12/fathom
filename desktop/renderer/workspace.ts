@@ -309,6 +309,7 @@ export interface Guided {
 
 export type Said = {
 	reply: SavedReply;
+	pickedIds?: string[];
 	mode?: "answer" | ExampleMode;
 	sourcesOpen?: boolean;
 	gapsOpen?: boolean;
@@ -952,14 +953,24 @@ export function refusalReason(reply: SavedReply): string | undefined {
 	return reply.state === "REFUSAL" && picked > 0 ? `${picked === 1 ? "The file you picked does" : "The files you picked do"} not cover this.` : undefined;
 }
 
+function pickedNow(now: Workspace): string[] {
+	const { className, picked = [] } = now.asking ?? { className: "" };
+	return filesOf(now, className).filter((file) => picked.includes(file.filename)).map((file) => file.id);
+}
+
+export function filesToAnswerFrom(now: Workspace, className: string, { reply, pickedIds = [] }: Said): ShownFile[] | undefined {
+	const files = filesOf(now, className).filter((file) => pickedIds.includes(file.id));
+	return files.length === 0 && (reply.pickedFiles?.length ?? 0) > 0 ? undefined : files;
+}
+
 function answered(now: Workspace, asked: AskView): Step {
 	const picked = now.asking?.picked;
 	const view: AskView =
 		picked !== undefined && (asked.shown === "answered" || asked.shown === "unsaved") ? { ...asked, reply: { ...asked.reply, pickedFiles: picked } } : asked;
 	if (view.shown === "problem" || view.shown === "stopped") {
 		if (now.asking !== undefined) {
-			const { className, question, mode = "answer", picked: names = [] } = now.asking;
-			const files = filesOf(now, className).filter((file) => names.includes(file.filename)).map((file) => file.id);
+			const { className, question, mode = "answer" } = now.asking;
+			const files = pickedNow(now);
 			const ended = { ...now, asking: undefined };
 			const failed = withFailed(mode === "practice" ? ended : backInBox(ended, className, question), className, { question, message: view.message, mode, files, signedOut: view.shown === "problem" && view.signedOut === true });
 			return saidIfAway(failed, className, mode === "practice" ? "practice problem" : "question");
@@ -968,15 +979,16 @@ function answered(now: Workspace, asked: AskView): Step {
 	}
 	const note = view.notice === null ? undefined : { className: view.className, text: view.notice };
 	const mode = now.asking?.mode ?? "answer";
+	const askedAs: { mode: "answer" | ExampleMode; pickedIds?: string[] } = { mode, ...(picked === undefined ? {} : { pickedIds: pickedNow(now) }) };
 	if (view.shown === "unsaved") {
-		const said: Said = { reply: view.reply, unsaved: view.message, mode };
+		const said: Said = { reply: view.reply, unsaved: view.message, ...askedAs };
 		return {
 			workspace: { ...withReply(now, view.className, null, said), asking: undefined, note },
 			requests: peeksFor(now, view.className, [view.reply]),
 		};
 	}
 	const last = talkOf(now, view.className).replies.findLast((each) => each.unsaved === null);
-	const said: Said = { reply: view.reply, unsaved: null, savedIndex: last === undefined ? 0 : last.savedIndex + 1, mode };
+	const said: Said = { reply: view.reply, unsaved: null, savedIndex: last === undefined ? 0 : last.savedIndex + 1, ...askedAs };
 	const step = listing({ ...withReply(now, view.className, view.conversation, said), asking: undefined, note }, view.className);
 	const withMap = joined(step, mapping(step.workspace, view.className));
 	const saved = { workspace: withMap.workspace, requests: [...(withMap.requests ?? []), ...peeksFor(now, view.className, [view.reply])] };
@@ -2362,12 +2374,12 @@ function stepFor(now: Workspace, message: Message): Step {
 			return now.mode === "guide" ? apply(now, { kind: "guideStart", question: message.understoodAs ?? message.question }) : plainAsk(withoutGuide(now, chosen), chosen, message.question);
 		}
 		case "answerInstead": {
-			const refused = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply;
-			if (chosen === undefined || refused === undefined || cannotAsk(now, chosen)) {
+			const refused = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply];
+			const files = chosen === undefined || refused === undefined ? undefined : filesToAnswerFrom(now, chosen, refused);
+			if (chosen === undefined || refused === undefined || files === undefined || cannotAsk(now, chosen)) {
 				return { workspace: now };
 			}
-			const files = filesOf(now, chosen).filter((file) => refused.pickedFiles?.includes(file.filename) === true);
-			return asks(withoutGuide(now, chosen), chosen, refused.question, undefined, files);
+			return asks(withoutGuide(now, chosen), chosen, refused.reply.understoodAs ?? refused.reply.question, undefined, files);
 		}
 		case "send": {
 			const question = message.question.trim();

@@ -2698,6 +2698,12 @@ test("worked example not found: Answer now asks the same question as a plain ans
 	const again = run(refused, clicked(button(view(refused), "Answer now")));
 	assert.deepEqual(again.requests, [{ call: "ask", className: given.hydrology, question: "base flow", conversation: 4, files: [notesId] }]);
 	assert.equal(again.workspace.mode, "example", "the message box keeps its mode");
+	const renamed = run(refused, { kind: "renamed-file", className: given.hydrology, id: notesId, view: { shown: "renamed", name: "notes.pdf" } }).workspace;
+	assert.deepEqual(run(renamed, clicked(button(view(renamed), "Answer now"))).requests, again.requests, "a renamed file is still the one it was asked about");
+	const deleted = run(refused, { kind: "remove", target: { kind: "file", className: given.hydrology, id: notesId, filename: "watershed-notes.pdf" } }).workspace;
+	assert.equal(button(view(deleted), "Answer now").attrs["disabled"], "", "with the picked file gone it does not ask all the others");
+	const followUp = run(ask(run(inHydrology, { kind: "mode", mode: "example" }).workspace, "and how is it measured?").workspace, { kind: "asked", view: given.answered({ ...declined, understoodAs: "How is base flow measured?" }) }).workspace;
+	assert.deepEqual(run(followUp, clicked(button(view(followUp), "Answer now"))).requests.map((each) => each.call === "ask" && each.question), ["How is base flow measured?"]);
 	assert.equal(button(view(again.workspace), "Answer now").attrs["disabled"], "");
 
 	const none = (mode: "example" | "answer", reply: SavedReply): number => nodes(view(run(ask(run(inHydrology, { kind: "mode", mode }).workspace, "base flow").workspace, { kind: "asked", view: given.answered(reply) }).workspace), (each) => each.attrs["class"] === "again-button").length;
