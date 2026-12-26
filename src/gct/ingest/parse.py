@@ -6,15 +6,19 @@ import re
 import tempfile
 import zipfile
 import zlib
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
 if TYPE_CHECKING:
     from pypdf import PageObject, PdfReader
     from pypdf.generic import DictionaryObject, PdfObject, StreamObject
+
+from gct.ingest.scripts import LETTERS_BEFORE, scripted
 
 TERMINAL_REASONS = ("unparseable", "protected", "unsupported", "empty", "too_long")
 
@@ -94,6 +98,7 @@ class ParsedUnit:
 @dataclass(frozen=True)
 class FormUnit(ParsedUnit):
     printed: str
+    typed_lines: tuple[int, ...] = ()
 
 
 def is_slide_deck(filename: str) -> bool:
@@ -349,7 +354,7 @@ def _end_of_line(start: Words, words: list[Words]) -> int:
     return last.at
 
 
-def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str]:
+def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str, tuple[int, ...]]:
     parts: list[str] = []
     words: list[Words] = []
 
@@ -368,18 +373,28 @@ def _text_with_typed(page: PageObject, typed: list[_Typed]) -> tuple[str, str]:
         or len(typed) > MOST_BOXES_PLACED
         or len(words) > _MOST_WORDS_PLACED
     ):
-        return "\n".join([text, *(each.text for each in typed)]), text
+        first = text.count("\n") + 1
+        added = tuple(range(first, first + len(typed)))
+        return "\n".join([text, *(each.text for each in typed)]), text, added
     boxes = [(each.left, each.bottom, each.right, each.top) for each in typed]
     after: dict[int, list[str]] = {}
     for each, box in zip(typed, boxes, strict=True):
         place = place_after(box, boxes, words)
         after.setdefault(min(place, len(parts) - 1), []).append(each.text)
-    lines = [""]
+    lines: list[tuple[list[str], bool]] = [([], False)]
     for at, part in enumerate(["", *parts], start=-1):
-        lines[-1] += part
+        lines[-1][0].append(part)
         if at in after:
-            lines += [*after[at], ""]
-    return "\n".join(line.strip("\n") for line in lines if line.strip()), text
+            lines += [*(([each], True) for each in after[at]), ([], False)]
+    whole: list[str] = []
+    typed_lines: list[int] = []
+    for pieces, is_typed in lines:
+        line = "".join(pieces)
+        if line.strip():
+            if is_typed:
+                typed_lines.append(len(whole))
+            whole += line.strip("\n").split("\n")
+    return "\n".join(whole), text, tuple(typed_lines)
 
 
 def _is_flate_closed(stream: StreamObject, packed: bytes) -> bool:
@@ -531,9 +546,10 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             page = reader.pages[at]
             typed = _typed_on(page) if has_form else []
             if typed:
-                text, printed = _text_with_typed(page, typed)
+                text, printed, typed_lines = _text_with_typed(page, typed)
             else:
                 text = printed = page.extract_text() or ""
+                typed_lines = ()
             damaged = _is_damaged(page)
             if damaged and not text.strip():
                 raise ValueError(f"page {i} is damaged")
@@ -548,7 +564,7 @@ def _read_pdf(path: _Source, source: BinaryIO, read: Read) -> list[ParsedUnit]:
             units.append(ParsedUnit(text="", file=path.name, page_or_slide=i))
         if text.strip():
             units.append(
-                FormUnit(text, path.name, i, printed)
+                FormUnit(text, path.name, i, printed, typed_lines)
                 if typed
                 else ParsedUnit(text=text, file=path.name, page_or_slide=i)
             )
@@ -619,7 +635,10 @@ def _slide_notes(slide) -> str:
     notes_text_frame = slide.notes_slide.notes_text_frame
     if notes_text_frame is None:
         return ""
-    return notes_text_frame.text
+    return "\n".join(
+        written(paragraph_pieces(paragraph._p, line_break="\v", fields=True))
+        for paragraph in notes_text_frame.paragraphs
+    )
 
 
 def _load_slides(path: _Source) -> list:
@@ -747,15 +766,53 @@ _DGM_LAYOUT_POINTS = {"parTrans", "sibTrans", "pres", "doc"}
 _SHAPE_TAGS = {f"{_P}{name}" for name in ("sp", "grpSp", "graphicFrame", "cxnSp", "pic")}
 
 
-def paragraph_text(paragraph) -> str:
-    parts = paragraph._p.iterchildren(f"{_A}r", f"{_A}br")
-    return "".join(" " if part.tag == f"{_A}br" else part.text for part in parts)
+type Piece = tuple[str, int]
+
+
+def paragraph_pieces(paragraph, *, line_break: str = " ", fields: bool = False) -> list[Piece]:
+    tags = [f"{_A}r", f"{_A}br"] + ([f"{_A}fld"] if fields else [])
+    pieces = [
+        (line_break, 0)
+        if part.tag == f"{_A}br"
+        else (part.findtext(f"{_A}t") or "", _script_level(part))
+        for part in paragraph.iterchildren(*tags)
+    ]
+    if not any(text.strip() for text, level in pieces if level == 0):
+        pieces = [(text, 0) for text, _ in pieces]
+    return joined(pieces)
+
+
+def _script_level(run) -> int:
+    properties = run.find(f"{_A}rPr")
+    baseline = "0" if properties is None else properties.get("baseline", "0")
+    try:
+        height = float(baseline.removesuffix("%"))
+    except ValueError:
+        return 0
+    return (height > 0) - (height < 0)
+
+
+def joined(pieces: Iterable[Piece]) -> list[Piece]:
+    told = ((text, level) for text, level in pieces if text)
+    return [
+        ("".join(text for text, _ in together), level)
+        for level, together in groupby(told, key=itemgetter(1))
+    ]
+
+
+def written(pieces: Iterable[Piece]) -> str:
+    line: list[str] = []
+    before = ""
+    for text, level in pieces:
+        line.append(scripted(text, level, before))
+        before = (before + line[-1][-LETTERS_BEFORE:])[-LETTERS_BEFORE:]
+    return "".join(line)
 
 
 def _frame_lines(text_frame) -> list[str]:
     lines = []
     for paragraph in text_frame.paragraphs:
-        line = paragraph_text(paragraph)
+        line = written(paragraph_pieces(paragraph._p))
         if line.strip():
             lines.append(line)
     return lines
@@ -825,8 +882,7 @@ def _smartart_lines(shape) -> list[str]:
         if point.get("type", "node") in _DGM_LAYOUT_POINTS:
             continue
         for paragraph in point.iterfind(f"{_DGM}t/{_A}p"):
-            parts = paragraph.iter(f"{_A}t", f"{_A}br")
-            line = "".join(" " if part.tag == f"{_A}br" else part.text or "" for part in parts)
+            line = written(paragraph_pieces(paragraph, fields=True))
             if line.strip():
                 lines.append(line)
     return lines
