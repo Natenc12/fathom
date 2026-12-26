@@ -182,19 +182,23 @@ function start(setup: Setup): void {
 		},
 	);
 	const signIn = new ClaudeSignIn(setup.signIn);
+	const questions = keepingIn(app.getPath("userData"), setup.helper.env["GCT_LIBRARY"]?.trim() ?? "");
 	const calls = pageCalls(libraryCalls, () =>
 		chosenFiles((options) => dialog.showOpenDialog(window, options)),
 		appearance,
 		listening,
 		signIn,
-		keepingIn(app.getPath("userData"), setup.helper.env["GCT_LIBRARY"]?.trim() ?? ""),
+		questions,
 	);
 	for (const [channel, call] of Object.entries(calls)) {
 		ipcMain.handle(channel, call);
 	}
 	void libraryCalls.fillPictures();
 
-	stopOnceWindowsClose(app, () => Promise.all([helper.stop(), listening.stop(), signIn.stop()]));
+	stopOnceWindowsClose(app, () => {
+		questions.saveDrafts();
+		return Promise.all([helper.stop(), listening.stop(), signIn.stop()]);
+	});
 
 	app.on("window-all-closed", () => {
 		app.quit();
