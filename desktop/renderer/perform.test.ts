@@ -304,6 +304,15 @@ test("a question or Guide me step the app refuses (goal: one refused call must n
 	]);
 });
 
+test("a dictation is over for the page once the listener has ended, also when asking it to stop fails", async () => {
+	for (const stopListening of [() => Promise.resolve(), () => Promise.reject(new Error("refused"))]) {
+		const messages: Message[] = [];
+		performOne({ call: "stopListening" }, (message) => messages.push(message), { ...standIn([]), stopListening }, clipboard, immediate);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepEqual(messages, [{ kind: "listeningEnded" }]);
+	}
+});
+
 test("Quiz me on a map topic (goal): the topic's file and pages reach the bridge with Review's start and next-question calls, and a whole-class Review sends none", async () => {
 	const scope = { file: "watershed-notes.pdf", firstPage: 5, lastPage: 8 };
 	assert.deepEqual((await perform({ call: "startReview", className: "Hydrology", ticket: 2, scope })).seen, [{ method: "startReview", args: ["Hydrology", scope] }]);
