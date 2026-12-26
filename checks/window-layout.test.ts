@@ -24,7 +24,9 @@ import {
 	pressEsc,
 	q,
 	questionBox,
+	recordLiveRegions,
 	releaseReply,
+	saidSince,
 	scrollChatTo,
 	scrollOf,
 	settledUnderPointer,
@@ -398,6 +400,7 @@ test("in a small window the newest notice stands alone and says how many are und
 				const { bottom, top } = await page.evaluate<{ bottom: number; top: number }>(`(() => { const last = [...document.querySelectorAll(${JSON.stringify(selector)})].at(-1); last.scrollIntoView({ block: "nearest" }); return { bottom: last.getBoundingClientRect().bottom, top: ${q(".toast")}.getBoundingClientRect().top }; })()`);
 				assert.ok(bottom <= top, `${what} can be scrolled clear of the notice ${inWindow}: ${String(bottom)} over ${String(top)}`);
 			};
+			await page.evaluate(recordLiveRegions);
 			await page.evaluate(oneReviewCard);
 			await openHydrology(page);
 			await page.evaluate("(() => { const wait = setTimeout; window.__due = []; window.setTimeout = (run, ms) => (ms === 7000 ? window.__due.push(run) : wait(run, ms)); })()");
@@ -411,6 +414,7 @@ test("in a small window the newest notice stands alone and says how many are und
 			await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
 			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
 			await page.wait(400);
+			await saidSince(page);
 			assert.deepEqual(await undosInSight(), newestOnly, `only the newest shows ${inWindow}`);
 			assert.equal(await page.evaluate(`${q(".toast-more")}.checkVisibility() && ${q(".toast-more")}.textContent`), "4 more");
 			await clears(".replies > li:last-child button", "the last answer's buttons");
@@ -425,6 +429,7 @@ test("in a small window the newest notice stands alone and says how many are und
 			await page.evaluate(`${questionBox}.focus()`);
 			await page.tick();
 			assert.deepEqual(await undosInSight(), newestOnly, `the newest is back when the cursor leaves ${inWindow}`);
+			assert.deepEqual(await saidSince(page), [], `folding and unfolding say nothing ${inWindow}`);
 
 			await page.evaluate(`${q(".search")}.click()`);
 			await page.wait(100);
