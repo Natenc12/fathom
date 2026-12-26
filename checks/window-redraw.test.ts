@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { type TestContext } from "node:test";
 import { smallest } from "../desktop/window-state.ts";
-import { browserMissing, browserRequired, chromePath, withWindow, type WindowPage } from "./window-browser/browser.ts";
+import { withWindow, type WindowPage } from "./window-browser/browser.ts";
 import {
 	byText,
 	classListShows,
@@ -31,12 +31,7 @@ import {
 	skip,
 	type Box,
 } from "./window-browser/actions.ts";
-
-if (browserMissing && browserRequired) {
-	test("Google Chrome is installed where the window checks must run", () => {
-		assert.fail(`Google Chrome is missing at ${chromePath}; the window checks cannot run, and this job requires them.`);
-	});
-}
+import { test } from "./window-browser/share.ts";
 
 const cellBiologyRows = "[...document.querySelectorAll('.chat-row')].filter((e) => e.textContent.includes('Cell Biology')).length";
 
