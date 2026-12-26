@@ -957,12 +957,12 @@ export class LibraryCalls {
 	#deleted(outcome: Outcome): DoneView {
 		const view = doneView(outcome);
 		if (view.shown === "done") {
-			void this.giveSpaceBack();
+			void this.#giveSpaceBack();
 		}
 		return view;
 	}
 
-	async giveSpaceBack(): Promise<void> {
+	async #giveSpaceBack(): Promise<void> {
 		let result: Record<string, unknown> | undefined;
 		do {
 			await pauseFor(waitBeforePacking);
@@ -1141,7 +1141,7 @@ export class LibraryCalls {
 
 	async doQuietWork(): Promise<void> {
 		await this.fillPictures();
-		await this.giveSpaceBack();
+		await this.#giveSpaceBack();
 	}
 
 	async openSource(className: string, passageId: string): Promise<SourceView> {
