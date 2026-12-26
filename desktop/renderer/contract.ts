@@ -80,6 +80,15 @@ export type ConversationsView =
 	| { shown: "conversations"; className: string; conversations: ConversationSummary[] }
 	| Trouble;
 
+export interface AskedQuestion {
+	className: string;
+	conversation: number;
+	reply: number;
+	question: string;
+}
+
+export type QuestionsView = { shown: "questions"; questions: AskedQuestion[] } | Trouble;
+
 export type AskStage =
 	| { stage: "reading" }
 	| { stage: "searching" }
@@ -377,6 +386,8 @@ export type Command =
 
 export type Drafts = Readonly<Record<string, string>>;
 
+export type KeptDrafts = Readonly<Record<string, string | { words: string; files: readonly string[] }>>;
+
 export interface KeptQuestion {
 	className: string;
 	conversation: number | null;
@@ -415,14 +426,15 @@ export interface TutorBridge {
 	deleteConversation: (className: string, conversation: number) => Promise<DoneView>;
 	moveConversation: (className: string, conversation: number, to: string, want?: number) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
+	askedQuestions: () => Promise<QuestionsView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
 	stopAsk: () => Promise<void>;
 	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
 	noteWaiting: (waiting: WaitingFiles[]) => Promise<void>;
 	keptQuestion: () => Promise<KeptQuestion | null>;
-	keepDrafts: (drafts: Drafts) => Promise<void>;
-	keptDrafts: () => Promise<Drafts>;
+	keepDrafts: (drafts: KeptDrafts) => Promise<void>;
+	keptDrafts: () => Promise<KeptDrafts>;
 	checkAnswer: (className: string, conversation: number, reply: number, answer: string) => Promise<CheckView>;
 	guide: (
 		className: string,

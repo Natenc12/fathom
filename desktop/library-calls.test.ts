@@ -626,6 +626,7 @@ test("the preload gives the page only the forty-nine named calls, each on its ow
 		"addClass",
 		"addReview",
 		"ask",
+		"askedQuestions",
 		"cancelSignIn",
 		"checkAnswer",
 		"checkReview",
@@ -682,6 +683,7 @@ test("the preload gives the page only the forty-nine named calls, each on its ow
 	await bridge["chooseFiles"]?.();
 	await bridge["importFiles"]?.("Hydrology", ["/a.pdf"], 7);
 	await bridge["listConversations"]?.("Hydrology");
+	await bridge["askedQuestions"]?.();
 	await bridge["ask"]?.("Hydrology", "What is base flow?", null);
 	await bridge["ask"]?.("Hydrology", "sediment loss", 1, "example");
 	await bridge["ask"]?.("Hydrology", "base flow", null, undefined, ["d1"]);
@@ -738,6 +740,7 @@ test("the preload gives the page only the forty-nine named calls, each on its ow
 		["tutor:choose-files"],
 		["tutor:import-files", "Hydrology", ["/a.pdf"], 7],
 		["tutor:list-conversations", "Hydrology"],
+		["tutor:asked-questions"],
 		["tutor:ask", "Hydrology", "What is base flow?", null],
 		["tutor:ask", "Hydrology", "sediment loss", 1, "example"],
 		["tutor:ask", "Hydrology", "base flow", null, null, ["d1"]],
@@ -965,6 +968,16 @@ test("a class's conversations come back numbered, with when each started, its co
 		className: "Hydrology",
 		conversations: [{ number: 1, startedAt: "2026-12-17T22:51:40+00:00", questions: 2, firstQuestion: "What is base flow?", title: "Base flow", lastAskedAt: "2026-12-17T23:10:00+00:00" }],
 	});
+});
+
+test("the questions asked in every class come back with the class, the chat and which reply each has", async () => {
+	const helper = new StandInHelper();
+
+	const reading = new LibraryCalls(helper).askedQuestions();
+	helper.answer(0, true, { questions: [{ class: "Hydrology", conversation: 1, reply: 2, question: "And recharge?" }] });
+
+	assert.deepEqual(helper.sent[0]?.fields, { op: "questions" });
+	assert.deepEqual(await reading, { shown: "questions", questions: [{ className: "Hydrology", conversation: 1, reply: 2, question: "And recharge?" }] });
 });
 
 test("a shown conversation keeps each reply's citations, two on one page each with its own passage", async () => {
@@ -1403,14 +1416,16 @@ test("any other reply that breaks the contract becomes a problem in the unfinish
 		calls.ask("Hydrology", "What is base flow?", null),
 		calls.listConversations("Hydrology"),
 		calls.showConversation("Hydrology", 1),
+		calls.askedQuestions(),
 		calls.importFiles("Hydrology", ["/a.pdf"], () => undefined),
 	];
 	helper.answer(0, true, { conversation: 1, class: "Hydrology", notice: null, ...baseFlowExchange, citations: [withoutPassage] });
 	helper.answer(1, true, { conversation: 1, class: "Hydrology", notice: null, ...baseFlowExchange, state: "ERROR" });
 	helper.answer(2, true, { class: "Hydrology", conversations: [{ number: "1", started_at: "2026-12-17T22:51:40+00:00", questions: 1, first_question: "What is base flow?" }] });
 	helper.answer(3, true, { class: "Hydrology", conversation: 1, exchanges: null });
+	helper.answer(4, true, { questions: [{ class: "Hydrology", conversation: 1, question: "What is base flow?" }] });
 	await settled();
-	helper.answer(4, true, { class: "Hydrology", files: [{ file: "/a.pdf", imported: true }] });
+	helper.answer(5, true, { class: "Hydrology", files: [{ file: "/a.pdf", imported: true }] });
 
 	for (const view of await Promise.all(views)) {
 		assert.deepEqual(view, { shown: "problem", message: unfinished });
@@ -1589,6 +1604,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.chooseFiles]: [],
 		[channels.importFiles]: ["Hydrology", ["/a.pdf"], 7],
 		[channels.listConversations]: ["Hydrology"],
+		[channels.askedQuestions]: [],
 		[channels.ask]: ["Hydrology", "sediment loss", 1, "example"],
 		[channels.keepQuestion]: [waiting],
 		[channels.keptQuestion]: [],
@@ -1723,8 +1739,9 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "delete-conversation", class: "Hydrology", number: 1 },
 			{ op: "move-conversation", class: "Hydrology", number: 1, to: "Geology" },
 			{ op: "conversations", class: "Hydrology" },
+			{ op: "questions" },
 			{ op: "ask", class: "Hydrology", question: "sediment loss", conversation: 1, mode: "example" },
-			{ op: "stop-ask", target: 112 },
+			{ op: "stop-ask", target: 113 },
 			{ op: "check-answer", class: "Hydrology", conversation: 1, reply: 2, answer: "0.2 million" },
 			{ op: "guide", class: "Hydrology", question: "What is base flow?", move: "next", turns: [] },
 			{ op: "show", class: "Hydrology", number: 1 },
@@ -1737,15 +1754,15 @@ test("every page call is refused from any other page or with malformed arguments
 			{ op: "review-start", class: "Hydrology" },
 			{ op: "review-more", class: "Hydrology", file: "watershed-notes.pdf", first_page: 9, last_page: 12 },
 			{ op: "review-check", class: "Hydrology", question: 3, answer: null },
-			{ op: "stop-ask", target: 125 },
+			{ op: "stop-ask", target: 126 },
 			{ op: "review-add", class: "Hydrology", passage: baseFlowPassage },
 			{ op: "status" },
 			{ op: "ask", class: "Hydrology", question: "What is base flow?", conversation: null },
 			{ op: "import", class: "Hydrology", files: ["/a.pdf"] },
 		],
 	);
-	helper.sent[30]?.progress({ id: 31, type: "progress", step: "started", file: "/a.pdf" });
-	helper.sent[12]?.progress({ id: 13, type: "progress", step: "ask", stage: "writing", citations: null });
+	helper.sent[31]?.progress({ id: 32, type: "progress", step: "started", file: "/a.pdf" });
+	helper.sent[13]?.progress({ id: 14, type: "progress", step: "ask", stage: "writing", citations: null });
 	assert.deepEqual(toPage, [
 		[channels.importProgress, { step: "started", file: "/a.pdf", batch: 7 }],
 		[channels.askStage, { stage: "writing" }],

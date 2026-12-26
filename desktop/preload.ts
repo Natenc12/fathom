@@ -8,14 +8,15 @@ import type {
 	Channels,
 	ClassesView,
 	ConversationsView,
+	QuestionsView,
 	ConversationView,
-	Drafts,
 	Frame,
 	GuideView,
 	Heard,
 	DoneView,
 	ImportProgress,
 	ImportView,
+	KeptDrafts,
 	KeptQuestion,
 	LeftImport,
 	LookChoice,
@@ -63,6 +64,7 @@ const renameConversation: Channels["renameConversation"] = "tutor:rename-convers
 const deleteConversation: Channels["deleteConversation"] = "tutor:delete-conversation";
 const moveConversation: Channels["moveConversation"] = "tutor:move-conversation";
 const listConversations: Channels["listConversations"] = "tutor:list-conversations";
+const askedQuestions: Channels["askedQuestions"] = "tutor:asked-questions";
 const ask: Channels["ask"] = "tutor:ask";
 const stopAsk: Channels["stopAsk"] = "tutor:stop-ask";
 const keepQuestion: Channels["keepQuestion"] = "tutor:keep-question";
@@ -147,6 +149,7 @@ const bridge: TutorBridge = {
 			: ipcRenderer.invoke(moveConversation, className, conversation, to, want)) as Promise<MovedView>,
 	listConversations: (className) =>
 		ipcRenderer.invoke(listConversations, className) as Promise<ConversationsView>,
+	askedQuestions: () => ipcRenderer.invoke(askedQuestions) as Promise<QuestionsView>,
 	ask: (className, question, conversation, mode, files) =>
 		ipcRenderer.invoke(ask, className, question, conversation, ...(files === undefined ? (mode === undefined ? [] : [mode]) : [mode ?? null, files])) as Promise<AskView>,
 	stopAsk: () => ipcRenderer.invoke(stopAsk) as Promise<void>,
@@ -155,7 +158,7 @@ const bridge: TutorBridge = {
 	noteWaiting: (waiting) => ipcRenderer.invoke(noteWaiting, waiting) as Promise<void>,
 	keptQuestion: () => ipcRenderer.invoke(keptQuestion) as Promise<KeptQuestion | null>,
 	keepDrafts: (drafts) => ipcRenderer.invoke(keepDrafts, drafts) as Promise<void>,
-	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<Drafts>,
+	keptDrafts: () => ipcRenderer.invoke(keptDrafts) as Promise<KeptDrafts>,
 	checkAnswer: (className, conversation, reply, answer) =>
 		ipcRenderer.invoke(checkAnswer, className, conversation, reply, answer) as Promise<CheckView>,
 	guide: (className, question, move, turns, files, conversation) =>
