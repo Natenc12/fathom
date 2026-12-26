@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import logging
 import os
@@ -128,11 +129,10 @@ def sdk_installed() -> bool:
 
 
 def claude_program() -> str | None:
-    try:
-        import claude_agent_sdk
-    except ImportError:
+    package = importlib.util.find_spec("claude_agent_sdk")
+    if package is None or package.origin is None:
         return None
-    bundled = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
+    bundled = Path(package.origin).parent / "_bundled" / "claude"
     return str(bundled) if bundled.is_file() else shutil.which("claude")
 
 
