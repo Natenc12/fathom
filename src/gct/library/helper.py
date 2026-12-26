@@ -66,7 +66,15 @@ Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 STOPPED = "stopped"
 STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved."
-ASKS = ("ask", "guide", "review-check")
+ASKS = (
+    "ask",
+    "guide",
+    "check-answer",
+    "review-start",
+    "review-more",
+    "review-check",
+    "review-add",
+)
 QUIET_SECONDS = 3.0
 UNFINISHED = (
     "Something went wrong and this was not finished. "
@@ -75,6 +83,7 @@ UNFINISHED = (
 READS = (
     "list",
     "conversations",
+    "questions",
     "show",
     "source",
     "map",
@@ -123,6 +132,10 @@ class _BadRequest(Exception):
 
 
 class _StoppedReading(Exception):
+    pass
+
+
+class _StoppedSearching(Exception):
     pass
 
 
@@ -334,12 +347,6 @@ def _stopped_asking() -> _Reply:
     return _Reply(ok=False, error=STOPPED_ASKING, error_kind=STOPPED)
 
 
-def _failed_review(model: cli._Watched, exc: Exception) -> _Reply:
-    if isinstance(exc, LibraryError) or model.failure is None:
-        raise exc
-    return _failed_answer(model, _said(model.failure))
-
-
 class Helper:
     def __init__(
         self,
@@ -359,7 +366,9 @@ class Helper:
         self._claude_state = claude_state
         self._search_problem = functools.cache(model.problem)
         self._declined: set[str] = set()
+        self._unusable: list[str] = []
         self._quitting = False
+        self._started_quiet_work = False
         self._writing = threading.Lock()
         self._stopping = threading.Lock()
         self._tidying = threading.Lock()
@@ -391,13 +400,14 @@ class Helper:
             reads_wait_for: Future[None] | None = None
             changes: list[tuple[Future[None], bytes]] = []
             for line in lines:
-                asked.put(True)
                 if not line.strip():
                     continue
                 try:
                     parsed: _Request | None = _parsed(line)
                 except Exception:
                     parsed = None
+                if parsed is None or parsed.fields.get("op") not in IN_THE_BACKGROUND:
+                    asked.put(True)
                 if parsed is not None and parsed.fields.get("op") == "quit":
                     self._save_waiting_changes(worker, asker, reader, changes)
                     break
@@ -516,10 +526,24 @@ class Helper:
         return self._unless_stopped(request, _failed_answer(model, error))
 
     def _unless_stopped(self, request: _Request, failed: _Reply) -> _Reply:
+        return _stopped_asking() if self._asking_stopped(request) else failed
+
+    def _asking_stopped(self, request: _Request) -> bool:
         with self._stopping:
             asked = self._asks.get(request.id)
-            stopped = asked is not None and asked.stopped
-        return _stopped_asking() if stopped else failed
+            return asked is not None and asked.stopped
+
+    def _while_wanted(self, request: _Request) -> Callable[[], None]:
+        def check() -> None:
+            if self._quitting or self._asking_stopped(request):
+                raise _StoppedSearching
+
+        return check
+
+    def _failed_review(self, request: _Request, model: cli._Watched, exc: Exception) -> _Reply:
+        if isinstance(exc, LibraryError) or model.failure is None:
+            raise exc
+        return self._failed_asking(request, model, _said(model.failure))
 
     def _answer_after(self, change: Future[None], line: bytes) -> None:
         try:
@@ -623,6 +647,10 @@ class Helper:
             if not self._begins(request):
                 return
             reply = self._reply(parsed, notices)
+        except _StoppedSearching:
+            if self._quitting:
+                return
+            reply = _stopped_asking()
         except Exception:
             traceback.print_exc(file=sys.stderr)
             reply = _Reply(ok=False, error=UNFINISHED)
@@ -671,6 +699,7 @@ class Helper:
             "ask": self._ask,
             "guide": self._guide,
             "conversations": self._conversations,
+            "questions": self._questions,
             "show": self._show,
             "source": self._source,
             "check": self._check,
@@ -750,7 +779,7 @@ class Helper:
     def _review_start(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         scope = request.review_scope()
-        model = self._watched()
+        model = self._model_for(request)
         with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
@@ -761,23 +790,25 @@ class Helper:
                     model.answered_by,
                     self._today(),
                     self._declined,
+                    unusable=self._unusable,
                     scope=scope,
                 )
             except Exception as exc:
-                return _failed_review(model, exc)
+                return self._failed_review(request, model, exc)
         return _Reply(
             result={
                 "class": target.name,
                 "questions": [_card(each) for each in started.questions],
                 "total": started.total,
                 "trouble": started.trouble,
+                "again": started.again,
             }
         )
 
     def _review_more(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         scope = request.review_scope()
-        model = self._watched()
+        model = self._model_for(request)
         with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
@@ -788,15 +819,17 @@ class Helper:
                     model.answered_by,
                     self._today(),
                     self._declined,
+                    unusable=self._unusable,
                     scope=scope,
                 )
             except Exception as exc:
-                return _failed_review(model, exc)
+                return self._failed_review(request, model, exc)
         return _Reply(
             result={
                 "class": target.name,
                 "question": None if found.question is None else _card(found.question),
                 "trouble": found.trouble,
+                "again": found.again,
             }
         )
 
@@ -813,7 +846,7 @@ class Helper:
             try:
                 result = session.answer(library, target.id, number, given or "", model, now)
             except Exception as exc:
-                return self._unless_stopped(request, _failed_review(model, exc))
+                return self._failed_review(request, model, exc)
             asked = library.review_question(target.id, number)
         if isinstance(result, Unchecked):
             return self._failed_asking(
@@ -836,7 +869,7 @@ class Helper:
     def _review_add(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         passage_id = request.text("passage")
-        model = self._watched()
+        model = self._model_for(request)
         with self._beside_an_import(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
@@ -850,11 +883,14 @@ class Helper:
                     self._today(),
                 )
             except Exception as exc:
-                return _failed_review(model, exc)
+                return self._failed_review(request, model, exc)
         if added.trouble is not None:
-            return _Reply(
-                ok=False,
-                error=f"A question could not be written from that page ({added.trouble}).",
+            return self._unless_stopped(
+                request,
+                _Reply(
+                    ok=False,
+                    error=f"A question could not be written from that page ({added.trouble}).",
+                ),
             )
         return _Reply(result={"class": target.name, "added": added.created})
 
@@ -1015,6 +1051,7 @@ class Helper:
                 lambda: self._model_for(request),
                 self._stages(request),
                 searched.files,
+                self._while_wanted(request),
             )
             result = asked.result
             match result:
@@ -1069,6 +1106,7 @@ class Helper:
                 earlier=earlier,
                 document_ids=searched.files,
                 on_stage=self._stages(request),
+                stop=self._while_wanted(request),
             )
             if isinstance(asked.result, Failed):
                 printed = io.StringIO()
@@ -1123,7 +1161,7 @@ class Helper:
         if saved is None or saved.example is None:
             raise cli._Stop("That reply is not a worked example or a practice problem.")
         payload = json.loads(saved.example)
-        model = cli._Watched(self._generator())
+        model = self._model_for(request)
         judged = check_answer(
             payload["problem"]["text"],
             payload["answer"]["text"],
@@ -1132,8 +1170,8 @@ class Helper:
         )
         if isinstance(judged, Failed):
             failure = model.failure
-            return _failed_answer(
-                model, judged.error.message if failure is None else _said(failure)
+            return self._failed_asking(
+                request, model, judged.error.message if failure is None else _said(failure)
             )
         return _Reply(result={"verdict": judged.verdict, "feedback": judged.feedback})
 
@@ -1169,6 +1207,7 @@ class Helper:
                 earlier=earlier,
                 document_ids=searched.files,
                 on_stage=self._stages(request),
+                stop=self._while_wanted(request),
             )
             result = step.result
             if isinstance(result, Failed):
@@ -1230,6 +1269,23 @@ class Helper:
                     }
                     for each in found
                 ],
+            }
+        )
+
+    def _questions(self, request: _Request, notices: io.StringIO) -> _Reply:
+        with self._existing(notices) as library:
+            asked = library.asked_questions()
+        return _Reply(
+            result={
+                "questions": [
+                    {
+                        "class": each.class_name,
+                        "conversation": each.conversation,
+                        "reply": each.reply,
+                        "question": each.question,
+                    }
+                    for each in asked
+                ]
             }
         )
 
@@ -1544,11 +1600,16 @@ class Helper:
     def _pictures(self, request: _Request, notices: io.StringIO) -> _Reply:
         with self._existing(notices) as library:
             remaining = pictures.fill_some(library)
-            if not remaining:
+            if not remaining and not self._started_quiet_work:
+                remaining = 1
+            elif not remaining:
                 try:
-                    remaining = meaning.read_some_further(library)
+                    remaining = meaning.prepare_some(
+                        library, self._someone_waits
+                    ) or meaning.read_some_further(library)
                 except model.ModelError:
                     pass
+        self._started_quiet_work = True
         return _Reply(result={"remaining": remaining})
 
     def _pack(self, request: _Request, notices: io.StringIO) -> _Reply:

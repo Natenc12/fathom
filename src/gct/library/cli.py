@@ -667,6 +667,7 @@ def _asked(
     watched: Callable[[], _Watched],
     on_stage: ReportStage | None = None,
     document_ids: Collection[str] | None = None,
+    stop: Callable[[], None] | None = None,
 ) -> tuple[AskResult, _Watched]:
     earlier = _earlier(library, place, target, question, conversation)
     model = watched()
@@ -679,6 +680,7 @@ def _asked(
             earlier=earlier,
             document_ids=document_ids,
             on_stage=on_stage,
+            stop=stop,
         ),
         model,
     )

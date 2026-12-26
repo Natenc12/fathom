@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
+import numpy.typing as npt
 import pytest
 from reportlab.pdfgen import canvas
 
@@ -37,8 +39,9 @@ from gct.library.helper import READS, Helper, _Reply, _Request
 from gct.library.store import Exchange, SavedCitation
 from gct.providers.base import Generation, Message, TransientGenerationError
 from gct.providers.standin import StandInGeneration
-from gct.search import combined
-from gct.search.model import ModelMissingError
+from gct.search import combined, meaning
+from gct.search.meaning import PASSAGES_PER_STEP
+from gct.search.model import DIMENSIONS, MODEL_DIR_ENV, NAME, ModelMissingError
 
 WAIT = 60
 TODAY = datetime.now().astimezone().date()
@@ -101,6 +104,7 @@ class Course:
         return {
             "list": {},
             "conversations": HYDROLOGY,
+            "questions": {},
             "show": {**HYDROLOGY, "number": 1},
             "source": {**HYDROLOGY, "passage": self.passage},
             "map": HYDROLOGY,
@@ -200,7 +204,7 @@ def serve(course: Course) -> Iterator[Callable[..., Served]]:
 
     def begin(generator: Callable[[], Generation] = StandInGeneration) -> Served:
         served = Served(course.path, generator)
-        served.send("pictures")
+        served.send("list")
         assert served.next()["ok"] is True
         return served
 
@@ -447,6 +451,27 @@ def test_stopping_an_answer_check_saves_no_grade_and_lets_the_next_request_run(
     assert due_now(course) == [due]
 
 
+@pytest.mark.parametrize("op", ["review-start", "review-more"])
+def test_stopping_a_review_question_being_written_saves_none(
+    op: str, course: Course, serve: Callable[..., Served]
+):
+    model = EndableModel(TransientGenerationError("busy"))
+    models: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: models.pop(0) if len(models) > 1 else models[0])
+    served.send(op, **HYDROLOGY)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    replies = {str(each["id"]): each for each in (served.next(), served.next())}
+
+    assert model.asked == 1
+    assert replies[op]["error_kind"] == "stopped"
+    assert due_now(course) == []
+    served.send("review-start", **HYDROLOGY)
+    assert [each["ok"] for each in served.rest()] == [True]
+    assert len(due_now(course)) == 1, "the page it was stopped on is asked about again"
+
+
 def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(
     course: Course, due: int, serve: Callable[..., Served]
 ):
@@ -463,6 +488,83 @@ def test_a_grade_that_was_finished_when_stop_came_is_saved_and_sent(
     assert acknowledged["result"] == {"target": "review-check", "stopping": True}
     assert graded["ok"] is True
     assert due_now(course) == []
+
+
+@pytest.fixture(params=["check-answer", "review-add"])
+def small_work(request: pytest.FixtureRequest, course: Course) -> tuple[str, dict[str, object]]:
+    """A check of a worked example's answer, or a question for Review, each one call to Claude."""
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        library.save_exchange(
+            hydrology.id,
+            Exchange(
+                asked_at=datetime(2026, 12, 17, tzinfo=UTC),
+                question="How much is lost?",
+                state=GrounderState.GROUNDED,
+                answer="",
+                nothing_matched=False,
+                gaps=(),
+                unchecked_because=(),
+                citations=(),
+                answered_by="a test model",
+                example=json.dumps(
+                    {"problem": {"text": "What is lost?"}, "answer": {"text": "2 million"}}
+                ),
+            ),
+            conversation=1,
+        )
+    fields: dict[str, dict[str, object]] = {
+        "check-answer": {"conversation": 1, "reply": 2, "answer": "3 million"},
+        "review-add": {"passage": course.passage},
+    }
+    return request.param, {**HYDROLOGY, **fields[request.param]}
+
+
+@pytest.mark.parametrize(
+    "failure", [RuntimeError("ended"), TransientGenerationError("busy")], ids=["ended", "retryable"]
+)
+def test_stopping_a_check_or_a_question_for_review_saves_nothing_and_lets_the_next_request_run(
+    failure: Exception,
+    course: Course,
+    small_work: tuple[str, dict[str, object]],
+    serve: Callable[..., Served],
+):
+    op, fields = small_work
+    model = EndableModel(failure)
+    generators: list[Generation] = [model, StandInGeneration()]
+    served = serve(lambda: generators.pop(0))
+    served.send(op, **fields)
+    assert model.started.wait(WAIT)
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+
+    served.send("stop-ask", target=op)
+    assert model.was_stopped()
+    replies = {str(each["id"]): each for each in served.rest()}
+
+    assert model.asked == 1
+    assert replies["stop-ask"]["result"] == {"target": op, "stopping": True}
+    assert (replies[op]["ok"], replies[op]["error_kind"]) == (False, "stopped")
+    assert replies["ask"]["ok"] is True
+    assert due_now(course) == []
+
+
+def test_a_check_or_a_question_for_review_that_was_finished_when_stop_came_is_kept(
+    course: Course, small_work: tuple[str, dict[str, object]], serve: Callable[..., Served]
+):
+    op, fields = small_work
+    model = HeldModel()
+    served = serve(lambda: model)
+    served.send(op, **fields)
+    assert model.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    acknowledged = served.next()
+    model.release.set()
+    [finished] = served.rest()
+
+    assert acknowledged["result"] == {"target": op, "stopping": True}
+    assert finished["ok"] is True, finished
+    assert len(due_now(course)) == (1 if op == "review-add" else 0)
 
 
 @pytest.mark.parametrize(("op", "fields"), ASKING, ids=ASKING_NAMES)
@@ -576,6 +678,211 @@ def test_a_question_stopped_as_it_begins_never_reaches_the_model(serve: Callable
 
     assert (stopped["id"], stopped["error_kind"]) == ("ask", "stopped")
     assert model.asked == 0
+
+
+class SlowReader:
+    """A search model that is in the middle of its second step until the test lets it go on."""
+
+    def __init__(self) -> None:
+        self.second_step = Held()
+        self.steps: list[list[str]] = []
+
+    def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+        self.steps.append(list(texts))
+        if len(self.steps) == 2:
+            self.second_step.wait()
+        return np.full((len(texts), DIMENSIONS), DIMENSIONS**-0.5, dtype=np.float32)
+
+
+@pytest.fixture
+def unready(course: Course, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SlowReader:
+    """Hydrology with four steps of pages not made ready to search, as a kill in an import leaves
+    them, and the model that makes them ready."""
+    pages = [f"Base flow at gauge {number}." for number in range(4 * PASSAGES_PER_STEP - 2)]
+    units = [ParsedUnit(text, "gauges.pdf", at) for at, text in enumerate(pages, start=1)]
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        library.save_document(hydrology.id, "gauges.pdf", b"%PDF gauges", len(pages), units)
+    assert len(left_to_make_ready(course)) == 4 * PASSAGES_PER_STEP
+    reader = SlowReader()
+    monkeypatch.setenv(MODEL_DIR_ENV, str(tmp_path / "models"))
+    monkeypatch.setattr(meaning, "_load", lambda _: reader)
+    return reader
+
+
+def left_to_make_ready(course: Course) -> list[str]:
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        left = library.unprepared_passages(hydrology.id, NAME, DIMENSIONS)
+    return [text for _, text in left]
+
+
+SEARCHES = [each for each in ASKING if "conversation" not in each[1]]
+
+
+@pytest.mark.parametrize(("op", "fields"), SEARCHES, ids=["answer", "example", "practice", "guide"])
+def test_a_question_stopped_while_its_files_are_made_ready_ends_there_and_the_next_goes_on(
+    op: str,
+    fields: dict[str, object],
+    course: Course,
+    unready: SlowReader,
+    serve: Callable[..., Served],
+):
+    """After Fathom was killed in an import, this work can take minutes for a long file."""
+    passages = left_to_make_ready(course)
+    served = serve()
+    served.send(op, **HYDROLOGY, **fields)
+    assert unready.second_step.started.wait(WAIT)
+
+    served.send("stop-ask", target=op)
+    assert served.next()["result"] == {"target": op, "stopping": True}
+    unready.second_step.release.set()
+    stopped = served.next()
+
+    assert (stopped["id"], stopped["ok"], stopped["error_kind"]) == (op, False, "stopped")
+    assert unready.steps == [
+        passages[:PASSAGES_PER_STEP],
+        passages[PASSAGES_PER_STEP : 2 * PASSAGES_PER_STEP],
+    ]
+    assert left_to_make_ready(course) == passages[2 * PASSAGES_PER_STEP :]
+    assert questions_saved(course) == [1]
+
+    served.send(op, **HYDROLOGY, **fields)
+    [answered] = served.rest()
+    assert answered["ok"] is True, answered
+    assert [text for step in unready.steps[:4] for text in step] == passages
+    assert left_to_make_ready(course) == []
+
+
+def test_quitting_ends_the_making_ready_of_files_and_sends_no_reply_to_the_question(
+    course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    """The window keeps a question that had no reply, and brings it back at the next start."""
+    served = serve()
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert unready.second_step.started.wait(WAIT)
+
+    served.send("add-class", name="Geology")
+    served.send("quit")
+    assert served.next()["id"] == "add-class"
+    unready.second_step.release.set()
+
+    assert served.rest() == []
+    assert len(unready.steps) == 2
+    with Library(course.path) as library:
+        hydrology = next(each for each in library.list_classes() if each.name == "Hydrology")
+        left = library.unprepared_passages(hydrology.id, NAME, DIMENSIONS)
+    assert len(left) == 2 * PASSAGES_PER_STEP
+
+
+def pictures_until_none_remain(served: Served) -> int:
+    """What the window does after it starts; the number of requests it took."""
+    for asked in range(1, 100):
+        served.send("pictures")
+        reply = served.next()
+        assert (reply["id"], reply["ok"]) == ("pictures", True)
+        if reply["result"] == {"remaining": 0}:
+            return asked
+    raise AssertionError("the quiet work never ended")
+
+
+@pytest.mark.parametrize("already", [0, 11], ids=["none ready", "some ready"])
+def test_files_a_kill_left_unready_are_made_ready_after_the_start_and_no_question_waits(
+    already: int, course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    passages = left_to_make_ready(course)
+    with Library(course.path) as library:
+        [hydrology] = library.list_classes()
+        done = library.unprepared_passages(hydrology.id, NAME, DIMENSIONS)[:already]
+        library.save_vectors(NAME, [(at, text, b"\0" * 4 * DIMENSIONS) for at, text in done])
+        words = library.page_passages(hydrology.id)
+    unready.second_step.release.set()
+    served = serve()
+
+    assert pictures_until_none_remain(served) <= 6
+    assert [text for step in unready.steps for text in step] == passages[already:]
+    assert left_to_make_ready(course) == []
+
+    unready.steps.clear()
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    [answered] = served.rest()
+    assert answered["ok"] is True
+    assert unready.steps == [["What feeds base flow?"]]
+    with Library(course.path) as library:
+        assert library.page_passages(hydrology.id) == words
+
+
+def test_the_first_look_at_the_library_does_not_wait_for_files_being_made_ready(
+    unready: SlowReader, serve: Callable[..., Served]
+):
+    """The window asks for its classes right after the first of these, and waits for both."""
+    served = serve()
+    served.send("pictures")
+
+    assert served.next()["result"] == {"remaining": 1}
+    assert unready.steps == []
+
+
+def test_making_files_ready_after_the_start_gives_way_to_a_question(
+    course: Course,
+    unready: SlowReader,
+    serve: Callable[..., Served],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A question starts beside this work, which stops at its next step to leave it the Mac."""
+    served = serve()
+    served.send("pictures")
+    assert served.next()["result"] == {"remaining": 1}
+    served.send("pictures")
+    assert unready.second_step.started.wait(WAIT)
+
+    asking = hold(monkeypatch, "ask")
+    served.send("ask", **HYDROLOGY, question="What feeds base flow?")
+    assert asking.started.wait(WAIT)
+    unready.second_step.release.set()
+
+    quiet = served.next()
+    assert (quiet["id"], quiet["result"]) == ("pictures", {"remaining": 1})
+    assert len(unready.steps) == 2
+    asking.release.set()
+    assert served.next()["id"] == "ask"
+    pictures_until_none_remain(served)
+    assert served.rest() == []
+
+
+def test_quitting_stops_making_files_ready_after_the_start(
+    course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    served = serve()
+    before = len(left_to_make_ready(course))
+    served.send("pictures")
+    assert served.next()["result"] == {"remaining": 1}
+    served.send("pictures")
+    assert unready.second_step.started.wait(WAIT)
+
+    served.send("quit")
+    while not served.helper._ending:
+        time.sleep(0.01)
+    unready.second_step.release.set()
+
+    assert [each["id"] for each in served.rest()] == ["pictures"]
+    assert len(unready.steps) == 2
+    assert len(left_to_make_ready(course)) == before - sum(map(len, unready.steps))
+
+
+def test_words_an_earlier_reading_left_behind_are_not_made_ready(
+    course: Course, unready: SlowReader, serve: Callable[..., Served]
+):
+    unready.second_step.release.set()
+    with sqlite3.connect(course.path) as connection:
+        connection.execute(
+            "INSERT INTO earlier_passages SELECT id FROM passages WHERE text LIKE '%gauge 3.'"
+        )
+    pictures_until_none_remain(serve())
+
+    read = [text for step in unready.steps for text in step]
+    assert "Base flow at gauge 4." in read
+    assert "Base flow at gauge 3." not in read
 
 
 def test_a_read_sent_after_a_change_waits_for_it_even_while_claude_is_answering(

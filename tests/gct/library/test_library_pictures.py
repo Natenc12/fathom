@@ -23,9 +23,11 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
+import numpy as np
+import numpy.typing as npt
 import pytest
 from lxml import etree
 from old_library import undo_version_13
@@ -46,7 +48,8 @@ from gct.ingest.chunk import CHUNK_OVERLAP_WORDS, CHUNK_SIZE_WORDS
 from gct.library import Library, LibraryError, cli, importer, pictures, schema
 from gct.library.helper import Helper
 from gct.providers.standin import StandInGeneration
-from gct.search.model import ModelError
+from gct.search import meaning
+from gct.search.model import DIMENSIONS, ModelError
 
 WORDS_PER_LINE = 10
 LINE_PITCH_POINTS = 11
@@ -1084,13 +1087,25 @@ def test_the_helper_fills_a_library_a_step_at_a_time_and_says_how_many_documents
 ):
     path = tmp_path / "lib.sqlite3"
     older_library(
-        path, monkeypatch, [write_pdf(tmp_path / "a.pdf"), write_pdf(tmp_path / "b.pdf", pages=2)]
+        path,
+        monkeypatch,
+        [
+            write_pdf(tmp_path / "a.pdf"),
+            write_pdf(tmp_path / "b.pdf", pages=2),
+            write_pdf(tmp_path / "c.pdf", lines=59),
+        ],
     )
+
+    class Reader:
+        def embed(self, texts: Sequence[str]) -> npt.NDArray[np.float32]:
+            return np.zeros((len(texts), DIMENSIONS), dtype=np.float32)
+
+    monkeypatch.setattr(meaning.prepare_some, "__defaults__", (Reader,))
     request = asker(path)
 
-    remaining = [request("pictures")["result"]["remaining"] for _ in range(3)]
+    remaining = [request("pictures")["result"]["remaining"] for _ in range(4)]
 
-    assert remaining == [1, 0, 0]
+    assert remaining == [2, 1, 1, 0], "the last 1 is for passages not ready to search yet"
 
 
 def test_reading_a_file_and_drawing_its_pages_uses_no_network(

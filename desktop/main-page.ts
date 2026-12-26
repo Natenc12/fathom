@@ -16,8 +16,10 @@ import {
 	type LookChoice,
 	type LookView,
 	type ReviewScope,
+	type WaitingFiles,
 } from "./preload-bridge.ts";
 import { fits } from "./renderer/frame.ts";
+import { chatWords, questionWords } from "./renderer/words.ts";
 
 const desktopFolder = import.meta.dirname;
 
@@ -39,6 +41,7 @@ const pageFiles: Record<string, { file: string; type: string; typescript: boolea
 	"/palette.ts": { file: "renderer/palette.ts", type: "text/javascript", typescript: true },
 	"/suggest.ts": { file: "renderer/suggest.ts", type: "text/javascript", typescript: true },
 	"/frame.ts": { file: "renderer/frame.ts", type: "text/javascript", typescript: true },
+	"/words.ts": { file: "renderer/words.ts", type: "text/javascript", typescript: true },
 	"/style.css": { file: "renderer/style.css", type: "text/css", typescript: false },
 };
 
@@ -106,6 +109,10 @@ function isText(value: unknown): value is string {
 
 function isTextList(value: unknown): value is string[] {
 	return Array.isArray(value) && value.every(isText);
+}
+
+function isWaitingFiles(value: unknown): value is WaitingFiles[] {
+	return Array.isArray(value) && value.every((each: unknown) => typeof each === "object" && each !== null && "className" in each && isText(each.className) && "paths" in each && isTextList(each.paths));
 }
 
 function isGuideMove(value: unknown): value is GuideMove {
@@ -182,7 +189,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			if (!isText(className) || !isTextList(paths) || typeof batch !== "number") {
 				return refused("An import needs a class name, a list of paths and a batch number.");
 			}
-			const kept = imports.begin(className, paths);
+			const kept = imports.begin(className, paths, library);
 			return library.importFiles(className, paths, (step) => {
 				kept.step(step);
 				if (!event.sender.isDestroyed()) {
@@ -194,15 +201,26 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			});
 		},
 		[channels.leftImport]: () => imports.left(library),
+		[channels.noteWaiting]: (_event, waiting) => {
+			if (!isWaitingFiles(waiting)) {
+				return refused("Noting the files that wait needs a class name and a list of paths for each.");
+			}
+			imports.waiting(waiting);
+			return Promise.resolve();
+		},
 		[channels.stopImport]: () => {
-			imports.stopping();
-			return library.stopImport();
+			const goesOn = imports.stopping();
+			return library.stopImport().catch((error: unknown) => {
+				goesOn();
+				throw error;
+			});
 		},
 		[channels.renameClass]: (_event, className, name) =>
 			isText(className) && isText(name)
 				? library.renameClass(className, name).then((view) => {
 						if (view.shown === "renamed") {
 							questions.classGone(className, view.name);
+							imports.classGone(className, view.name);
 						}
 						return view;
 					})
@@ -212,12 +230,20 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				? library.deleteClass(className).then((view) => {
 						if (view.shown === "done") {
 							questions.classGone(className);
+							imports.classGone(className);
 						}
 						return view;
 					})
 				: refused("Deleting a class needs its name."),
 		[channels.deleteFile]: (_event, className, fileId) =>
-			isText(className) && isText(fileId) ? library.deleteFile(className, fileId) : refused("Deleting a file needs a class name and the file's ID."),
+			isText(className) && isText(fileId)
+				? library.deleteFile(className, fileId).then((view) => {
+						if (view.shown === "done") {
+							questions.fileGone(className, fileId);
+						}
+						return view;
+					})
+				: refused("Deleting a file needs a class name and the file's ID."),
 		[channels.renameFile]: (_event, className, fileId, name) =>
 			isText(className) && isText(fileId) && isText(name)
 				? library.renameFile(className, fileId, name)
@@ -232,16 +258,27 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				: refused("Renaming a chat needs a class name, its number and the new name."),
 		[channels.deleteConversation]: (_event, className, conversation) =>
 			isText(className) && isConversation(conversation)
-				? library.deleteConversation(className, conversation)
+				? library.deleteConversation(className, conversation).then((view) => {
+						if (view.shown === "done") {
+							questions.wordsGone(chatWords(className, conversation));
+						}
+						return view;
+					})
 				: refused("Deleting a chat needs a class name and its number."),
 		[channels.moveConversation]: (_event, className, conversation, to, want) =>
 			isText(className) && isConversation(conversation) && isText(to) && (want === undefined || isConversation(want))
-				? library.moveConversation(className, conversation, to, want)
+				? library.moveConversation(className, conversation, to, want).then((view) => {
+						if (view.shown === "moved") {
+							questions.wordsGone(chatWords(className, conversation), chatWords(view.className, view.conversation));
+						}
+						return view;
+					})
 				: refused("Moving a chat needs a class name, its number and the class to move it to."),
 		[channels.listConversations]: (_event, className) =>
 			isText(className)
 				? library.listConversations(className)
 				: refused("Listing chats needs a class name."),
+		[channels.askedQuestions]: () => library.askedQuestions(),
 		[channels.ask]: (event, className, question, conversation, mode, files) =>
 			isText(className) &&
 			isText(question) &&
@@ -332,13 +369,27 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 				: refused(reviewNeeds),
 		[channels.checkReview]: (_event, className, question, answer) =>
 			isText(className) && isConversation(question) && (answer === null || isText(answer))
-				? library.checkReview(className, question, answer)
+				? library.checkReview(className, question, answer).then((view) => {
+						if (view.shown === "result") {
+							questions.wordsGone(questionWords(view.className, question));
+						}
+						return view;
+					})
 				: refused("Checking an answer needs a class name, a question number and the answer or null."),
-		[channels.stopCheck]: (_event, className) => (isText(className) ? library.stopCheck(className) : refused("Stopping a check needs a class name.")),
+		[channels.stopReview]: (_event, className, work) =>
+			isText(className) && (work === "start" || work === "more" || work === "check")
+				? library.stopReview(className, work)
+				: refused("Stopping a review needs a class name and what to stop."),
+		[channels.stopCheckAnswer]: (_event, className, conversation, reply) =>
+			isText(className) && isConversation(conversation) && isConversation(reply)
+				? library.stopCheckAnswer(className, conversation, reply)
+				: refused("Stopping a check needs a class name, a chat number and a reply number."),
 		[channels.addReview]: (_event, className, passageId) =>
 			isText(className) && isText(passageId)
 				? library.addReview(className, passageId)
 				: refused("Adding a question needs a class name and a passage ID."),
+		[channels.stopAddReview]: (_event, className, passageId) =>
+			isText(className) && isText(passageId) ? library.stopAddReview(className, passageId) : refused("Stopping an added question needs a class name and a passage ID."),
 		[channels.status]: () => library.status(),
 		[channels.signIn]: () => signIn.start(),
 		[channels.signInAgain]: () => signIn.again(),

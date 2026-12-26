@@ -67,11 +67,11 @@ class Imported:
         if self.already_in_class:
             return f"{name} is already in this class, so nothing was added."
         kind = _KINDS[Path(name).suffix.lower()]
-        imported = f"Imported {name} ({_units(self.document.page_count, kind.unit)})."
+        added = f"Added {name} ({_units(self.document.page_count, kind.unit)})."
         if not self.unsearchable:
-            return imported
+            return added
         return (
-            f"{imported} Answers cannot use {self.unsearchable:,} of its {kind.unit}s: scans and "
+            f"{added} Answers cannot use {self.unsearchable:,} of its {kind.unit}s: scans and "
             f"pictures have no text Fathom can search. To use every {kind.unit}, run text "
             "recognition (OCR) on the file, or find a version with text you can select, and "
             "add that one."

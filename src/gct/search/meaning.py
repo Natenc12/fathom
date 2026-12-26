@@ -26,6 +26,7 @@ class ReadsFurther(Embeds, Protocol):
 ModelLoader = Callable[[], Embeds]
 PASSAGES_PER_STEP = 8
 PASSAGES_PER_LOOK = 200
+PASSAGES_BETWEEN_LOOKS_UP = 2
 _loading = threading.Lock()
 
 
@@ -69,6 +70,23 @@ def _save(library: Library, step: Sequence[tuple[int, str]], embedder: Embeds) -
             for (passage_id, text), vector in zip(step, vectors, strict=True)
         ],
     )
+
+
+def prepare_some(
+    library: Library, give_way: Callable[[], bool], load_model: ModelLoader = load_model
+) -> int:
+    if give_way():
+        return 1
+    missing = library.some_unprepared_passages(model.NAME, model.DIMENSIONS, PASSAGES_PER_STEP + 1)
+    if not missing:
+        return 0
+    embedder = load_model()
+    now = missing[:PASSAGES_PER_STEP]
+    for at in range(0, len(now), PASSAGES_BETWEEN_LOOKS_UP):
+        if give_way():
+            return 1
+        _save(library, now[at : at + PASSAGES_BETWEEN_LOOKS_UP], embedder)
+    return int(len(missing) > PASSAGES_PER_STEP)
 
 
 def read_some_further(library: Library, load_model: Callable[[], ReadsFurther] = load_model) -> int:

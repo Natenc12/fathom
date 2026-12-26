@@ -288,7 +288,7 @@ def test_import_prints_the_importers_own_message_and_the_next_step(
 
     assert run("import", "Hydrology", str(pdf), generator=never) == (
         0,
-        "Imported lecture-03.pdf (2 pages).\n"
+        "Added lecture-03.pdf (2 pages).\n"
         "Ask the class a question with:\n"
         f"  uv run tutor ask --library {library} Hydrology QUESTION\n",
         "",
@@ -337,7 +337,7 @@ def test_import_of_several_files_reports_each_and_fails_if_any_is_refused(run, t
         "first.",
         "cut.pdf could not be read. It may be damaged, only partly downloaded, or not really a "
         "PDF. Download it again, or open it and save a fresh copy, then add that copy.",
-        "Imported lecture-03.pdf (2 pages).",
+        "Added lecture-03.pdf (2 pages).",
     ]
 
 
@@ -352,7 +352,7 @@ def test_the_lock_file_powerpoint_leaves_beside_an_open_deck_does_not_stop_the_i
     code, out, err = run("import", "Hydrology", "Lecture 3.pptx", "~$Lecture 3.pptx")
 
     assert (code, err) == (1, "")
-    assert out.startswith("Imported Lecture 3.pptx (1 slide).\n~$Lecture 3.pptx could not be read.")
+    assert out.startswith("Added Lecture 3.pptx (1 slide).\n~$Lecture 3.pptx could not be read.")
 
 
 def cut_pdf(path: Path) -> Path:
