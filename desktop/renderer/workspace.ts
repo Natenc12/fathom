@@ -1415,13 +1415,7 @@ function without(now: Workspace, target: Target): Workspace {
 	const lost = `${target.className}\u0000${String(target.conversation)}\u0000`;
 	const deletedPractice = recoveringPractice(now, target.className)?.conversation === target.conversation;
 	const forgetting = { ...now, worked: workedKept(now.worked, (key) => key.startsWith(lost)), ...(deletedPractice ? { waiting: undefined, unseen: undefined } : {}) };
-	const listed = now.lists[target.className];
-	const view = listed?.view;
-	if (listed === undefined || view?.shown !== "conversations") {
-		return forgetting;
-	}
-	const kept = { ...view, conversations: view.conversations.filter((each) => each.number !== target.conversation) };
-	return { ...forgetting, lists: { ...now.lists, [target.className]: { ...listed, view: kept } } };
+	return withoutRow(forgetting, target.className, target.conversation);
 }
 
 function retargeted(target: Target, from: string, to: string): Target {
@@ -1567,9 +1561,19 @@ function changing(now: Workspace, className: string): boolean {
 	return now.changing.some((each) => ("renamed" in each ? each.renamed === className : each.from === className || each.to === className));
 }
 
+function busyAnywhere(now: Workspace): boolean {
+	const { session } = now.review;
+	const reviewing = session !== undefined && (session.fetching || session.phase === "starting" || session.phase === "checking" || session.phase === "writing");
+	const checking = Object.values(now.worked).some((each) => each.attempt !== undefined && each.attempt.view === undefined);
+	return now.asking !== undefined || unfinished(now) || reviewing || checking;
+}
+
 function changeSent(now: Workspace, change: Change, words: string): Step {
 	const sent = { ...now, changing: [...now.changing, change] };
-	return now.asking === undefined && !unfinished(now) ? { workspace: sent } : toasted(sent, words);
+	if (!busyAnywhere(now)) {
+		return { workspace: sent };
+	}
+	return sent.toast?.undo === undefined ? toasted(sent, words) : { workspace: { ...sent, toast: { ...sent.toast, text: `${sent.toast.text} ${words}` } } };
 }
 
 function changeAnswered(now: Workspace, answered: (change: Change) => boolean): Workspace {
@@ -1613,6 +1617,15 @@ function removing(now: Workspace, target: Target): Step {
 	return now.chosen !== undefined && next.chosen === undefined ? homeShown(removed) : removed;
 }
 
+function withoutRow(now: Workspace, className: string, conversation: number): Workspace {
+	const listed = now.lists[className];
+	if (listed?.view?.shown !== "conversations") {
+		return now;
+	}
+	const view = { ...listed.view, conversations: listed.view.conversations.filter((each) => each.number !== conversation) };
+	return { ...now, lists: { ...now.lists, [className]: { ...listed, view } } };
+}
+
 function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>): Step {
 	const { view, from, number, undoing } = message;
 	const now = changeAnswered(before, (change) => "moved" in change && change.moved === number && change.from === from);
@@ -1624,7 +1637,7 @@ function moved(before: Workspace, message: Extract<Message, { kind: "moved" }>):
 		return { workspace: { ...now, trouble: view.message } };
 	}
 	const to = view.className;
-	let step = listing(now, from);
+	let step = listing(withoutRow(now, from, number), from);
 	step = joined(step, listing(step.workspace, to));
 	const carried = workedMoved(
 		workedKept(step.workspace.worked, (key) => key.startsWith(`${to}\u0000${String(view.conversation)}\u0000`)),
@@ -1820,8 +1833,12 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 		return waitForClass(now);
 	}
 	const step = updateReview(now.review, message);
+	const renaming = session !== undefined && changing(now, session.className);
+	if (renaming && message.kind === "next" && step.requests.some(({ call }) => call === "moreReview")) {
+		return waitForClass(now);
+	}
 	const ahead = message.kind === "graded" && step.requests.some(({ call }) => call === "moreReview") ? step.review.session : undefined;
-	if (ahead !== undefined && now.pending.some(({ target, committing }) => !committing && target.kind === "file" && target.className === ahead.className)) {
+	if (ahead !== undefined && (renaming || now.pending.some(({ target, committing }) => !committing && target.kind === "file" && target.className === ahead.className))) {
 		return { workspace: { ...now, review: { ...step.review, session: { ...ahead, fetching: false } } }, requests: step.requests.filter(({ call }) => call !== "moreReview") };
 	}
 	return { workspace: step.review === now.review ? now : { ...now, review: step.review }, requests: step.requests };
@@ -2591,7 +2608,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (target.kind === "class" && renaming.sendable !== true) {
 				return { workspace: now };
 			}
-			if (changing(now, owner(target))) {
+			if (busyWith(now, owner(target))) {
 				return waitForClass(now);
 			}
 			if (target.kind === "class") {
@@ -2668,7 +2685,8 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (changing(now, from) || changing(now, to)) {
 				return { workspace: { ...now, toast: { ...toast, text: "Wait for this class to finish what it is doing, then press Undo again." } } };
 			}
-			return { workspace: { ...cleared, changing: [...now.changing, { moved: conversation, from: to, to: from }] }, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true, want: number }] };
+			const sent = changeSent(cleared, { moved: conversation, from: to, to: from }, "This chat moves back as soon as Fathom finishes what it is doing.");
+			return joined(sent, { workspace: sent.workspace, requests: [{ call: "moveConversation", className: to, conversation, to: from, undoing: true, want: number }] });
 		}
 		case "expired": {
 			const cleared = now.toast?.id === message.id ? { ...now, toast: undefined } : now;
