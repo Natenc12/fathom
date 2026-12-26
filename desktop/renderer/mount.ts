@@ -971,9 +971,12 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector(`[name="answer-${String(message.reply)}"]`)?.focus({ preventScroll: true });
 			return;
 		case "typed":
-		case "move":
-			root.querySelector('#palette-results [aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+		case "move": {
+			const row = root.querySelector('#palette-results [aria-selected="true"]');
+			const first = root.querySelector("#palette-results > li");
+			(row === null || row === root.querySelector('#palette-results [role="option"]') ? first : row)?.scrollIntoView({ block: "nearest" });
 			return;
+		}
 		case "choose":
 			if (pageOpened) {
 				focusPanel();
@@ -1275,6 +1278,7 @@ function moveByKey(root: PageRoot, dispatch: Dispatch): void {
 }
 
 const sinceFathomWrote = 0;
+const editsKept = 300;
 const signInButtons = "[data-sign-in], .banner.sign-in button, .claude-foot button";
 
 export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Drops, start: Workspace = opening): Dispatch {
@@ -1541,7 +1545,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			redraw(dispatch, message);
 			const field = questionField();
 			const before = draftOf(previous, previous.chosen);
-			const sameClass = now.chosen === previous.chosen;
+			const sameClass = now.chosen === previous.chosen || message.kind === "renamed-class";
 			const draft = draftOf(now, now.chosen);
 			if (field !== null && !sameClass) {
 				typedSince.delete(field);
@@ -1632,6 +1636,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				typed.splice(Math.max(typed.lastIndexOf(value, -2), 0));
 			}
 			typed.push(value);
+			typed.splice(0, typed.length - editsKept);
 		}
 	}, true);
 	root.addEventListener("pointerdown", (event) => {
