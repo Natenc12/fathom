@@ -3512,15 +3512,21 @@ test("Map leaves out a file while it is being deleted, with its topics and links
 	assert.deepEqual(onMap(deleting), [other.filename]);
 	assert.deepEqual(mapOf(deleting, given.hydrology)?.links, []);
 	assert.equal(mapOf(deleting, given.hydrology), mapOf(deleting, given.hydrology));
-	assert.equal(run(deleting, { kind: "fromTopic", mode: "quiz" }).workspace.pending.length, 1);
+	const quizzed = run(deleting, { kind: "fromTopic", mode: "quiz" }).requests.find((each) => each.call === "startReview");
+	assert.equal(quizzed?.scope?.documentId, other.documentId);
 	assert.equal(chosenTopic(deleting, given.hydrology)?.file.documentId, other.documentId);
 
-	const undone = run(deleting, { kind: "undo" }).workspace;
+	const undoing = run({ ...deleting, thumbs: {} }, { kind: "undo" });
+	const undone = undoing.workspace;
+	assert.equal(undoing.requests.find((each) => each.call === "thumbnails")?.file, target.filename);
 	assert.deepEqual(onMap(undone), onMap(drawn));
 	assert.equal(chosenTopic(undone, given.hydrology)?.topic.id, topic.id);
 
 	const [held] = deleting.pending;
 	assert.ok(held !== undefined);
+	const failed = run({ ...deleting, thumbs: {} }, { kind: "expired", id: held.id }, { kind: "removed", id: held.id, view: { shown: "problem", message: "The file was not deleted." } });
+	assert.deepEqual(onMap(failed.workspace), onMap(drawn));
+	assert.ok(failed.requests.some((each) => each.call === "thumbnails" && each.file === target.filename));
 	const removed = run(deleting, { kind: "expired", id: held.id }, { kind: "removed", id: held.id, view: { shown: "done" } }).workspace;
 	assert.deepEqual(onMap(removed), [other.filename]);
 });

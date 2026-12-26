@@ -1119,6 +1119,12 @@ function wantedThumbnails(now: Workspace, className: string, placed: Placed | un
 	return pages.length === 0 ? [] : [{ call: "thumbnails", className, ...mapDocument(placed.file), pages }];
 }
 
+function withTopicPages(step: Step): Step {
+	const { workspace } = step;
+	const { chosen, tab } = workspace;
+	return chosen === undefined || tab !== "map" ? step : { ...step, requests: [...(step.requests ?? []), ...wantedThumbnails(workspace, chosen, chosenTopic(workspace, chosen))] };
+}
+
 function selectionAfterMap(now: Workspace, className: string, view: MapView): Workspace["topics"] {
 	const selected = topicNamed(now, className, now.topics[className]);
 	if (view.shown !== "map" || selected?.file.documentId === undefined) {
@@ -2710,7 +2716,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const cleared = { ...now, toast: undefined };
 			if (toast.undo.kind === "restore") {
-				return { workspace: { ...cleared, pending: now.pending.filter((held) => held.id !== toast.id || held.committing) } };
+				return withTopicPages({ workspace: { ...cleared, pending: now.pending.filter((held) => held.id !== toast.id || held.committing) } });
 			}
 			const { from, to, conversation, number } = toast.undo;
 			if (changing(now, from) || changing(now, to)) {
@@ -2732,10 +2738,10 @@ function stepFor(now: Workspace, message: Message): Step {
 			}
 			const rest = { ...now, pending: now.pending.filter((each) => each !== held) };
 			if (message.view.shown === "stopped") {
-				return { workspace: { ...rest, trouble: message.view.message } };
+				return withTopicPages({ workspace: { ...rest, trouble: message.view.message } });
 			}
 			if (message.view.shown === "problem") {
-				return toasted(rest, message.view.message);
+				return withTopicPages(toasted(rest, message.view.message));
 			}
 			const gone = without(rest, held.target);
 			if (held.target.kind === "chat") {
