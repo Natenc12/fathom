@@ -137,7 +137,7 @@ _GAPS_PREFIX_RE = re.compile(r"^gaps\s*:\s*(?P<gaps>.+)$", re.IGNORECASE | re.S)
 
 _LABEL_RE = re.compile(r"\[S(?P<ordinal>\d+)\]")
 _MAX_LABEL_DIGITS = 10
-_WRAPPED_LABEL_RE = re.compile(r"[`'\"“‘~*_\[]*\[S\d+\][`'\"”’~*_\]]*")
+_WRAPPED_LABEL_RE = re.compile(r"[`'\"“‘~*_\[]{0,8}\[S\d+\][`'\"”’~*_\]]*")
 _NOTHING_BUT_MARKS_RE = re.compile(r"[\s\u200b.,;:!?…*_()#>/•–—-]*")
 
 
