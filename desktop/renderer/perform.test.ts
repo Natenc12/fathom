@@ -43,7 +43,10 @@ function standIn(seen: Seen[]): TutorBridge {
 		listConversations: answer("listConversations"),
 		ask: answer("ask"),
 		keepQuestion: answer("keepQuestion"),
+		leftImport: answer("leftImport"),
 		keptQuestion: answer("keptQuestion"),
+		keepDrafts: answer("keepDrafts"),
+		keptDrafts: answer("keptDrafts"),
 		checkAnswer: answer("checkAnswer"),
 		guide: answer("guide"),
 		showConversation: answer("showConversation"),
@@ -194,6 +197,8 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	ask: { call: "ask", className: "Hydrology", question: "Why?", conversation: null },
 	keepQuestion: { call: "keepQuestion", question: null },
 	keptQuestion: { call: "keptQuestion" },
+	keepDrafts: { call: "keepDrafts", drafts: { Hydrology: "Why?" } },
+	leftImport: { call: "leftImport" },
 	guide: { call: "guide", className: "Hydrology", question: "Why?", move: "next", turns: [] },
 	checkAnswer: { call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
 	openSource: { call: "openSource", className: "Hydrology", passageId: "p1" },
@@ -251,6 +256,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readPage: "paged",
 		ask: "asked",
 		keptQuestion: "kept",
+		leftImport: "leftImport",
 		guide: "guided",
 		checkAnswer: "checked",
 		openSource: "source",
@@ -262,6 +268,7 @@ test("map (review): every request the window can make is answered by exactly one
 		copy: "copied",
 		look: "looked",
 		setLook: "looked",
+		stopListening: "listeningEnded",
 		listConversations: "listed",
 		showConversation: "shown",
 		renameConversation: "renamed-chat",
@@ -275,7 +282,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "keepQuestion", "setFrame", "startListening", "stopListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "keepQuestion", "keepDrafts", "setFrame", "startListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -313,8 +320,8 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	};
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
-	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "copy", "startListening"];
-	const neverAnswered = ["signInAgain", "cancelSignIn", "stopImport", "look", "setLook", "setFrame", "stopListening"];
+	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening", "stopListening"];
+	const neverAnswered = ["signInAgain", "leftImport", "cancelSignIn", "stopImport", "look", "setLook", "setFrame"];
 	const withoutBridge = ["readClock", "hold"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {
@@ -429,7 +436,7 @@ test("a question that has no answer yet reaches the bridge with nothing coming b
 
 test("failures when saving, clearing or restoring a pending question reach the window without the file path", async () => {
 	const failed = () => Promise.reject(new Error("EIO: /private/folder/question.json"));
-	const tutor: TutorBridge = { ...standIn([]), keepQuestion: failed, keptQuestion: failed };
+	const tutor: TutorBridge = { ...standIn([]), keepQuestion: failed, keptQuestion: failed, keepDrafts: failed };
 	const messages: Message[] = [];
 	const send = (request: Request): void => {
 		performOne(request, (message) => messages.push(message), tutor, clipboard, immediate);
@@ -437,11 +444,13 @@ test("failures when saving, clearing or restoring a pending question reach the w
 	send({ call: "keepQuestion", question: { className: "Hydrology", conversation: null, question: "Why?", mode: "answer", files: [] } });
 	send({ call: "keepQuestion", question: null });
 	send({ call: "keptQuestion" });
+	send({ call: "keepDrafts", drafts: { Hydrology: "Why?" } });
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.deepEqual(messages, [
 		{ kind: "questionProblem", action: "save" },
 		{ kind: "questionProblem", action: "clear" },
 		{ kind: "questionProblem", action: "restore" },
+		{ kind: "questionProblem", action: "draft" },
 	]);
 });
 
@@ -473,6 +482,15 @@ test("a question or Guide me step the app refuses (goal: one refused call must n
 		{ kind: "asked", view: trouble(unfinished) },
 		{ kind: "guided", view: trouble(unfinished) },
 	]);
+});
+
+test("a dictation is over for the page once the listener has ended, also when asking it to stop fails", async () => {
+	for (const stopListening of [() => Promise.resolve(), () => Promise.reject(new Error("refused"))]) {
+		const messages: Message[] = [];
+		performOne({ call: "stopListening" }, (message) => messages.push(message), { ...standIn([]), stopListening }, clipboard, immediate);
+		await new Promise((resolve) => setImmediate(resolve));
+		assert.deepEqual(messages, [{ kind: "listeningEnded" }]);
+	}
 });
 
 test("Quiz me on a map topic (goal): the topic's file and pages reach the bridge with Review's start and next-question calls, and a whole-class Review sends none", async () => {

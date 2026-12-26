@@ -74,7 +74,12 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "stopListening":
-			void tutor.stopListening();
+			void tutor
+				.stopListening()
+				.catch(() => undefined)
+				.then(() => {
+					reply({ kind: "listeningEnded" });
+				});
 			return;
 		case "courseMap":
 			void orUnfinished(tutor.courseMap(request.className)).then((view) => {
@@ -131,6 +136,16 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 					reply({ kind: "questionProblem", action: "restore" });
 				},
 			);
+			return;
+		case "keepDrafts":
+			void tutor.keepDrafts(request.drafts).catch(() => {
+				reply({ kind: "questionProblem", action: "draft" });
+			});
+			return;
+		case "leftImport":
+			void tutor.leftImport().then((left) => {
+				reply({ kind: "leftImport", left });
+			});
 			return;
 		case "checkAnswer":
 			void orUnfinished(tutor.checkAnswer(request.className, request.conversation, request.reply, request.answer)).then((view) => {
