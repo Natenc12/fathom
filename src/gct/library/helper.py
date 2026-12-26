@@ -67,7 +67,7 @@ Message = dict[str, object]
 SIGNED_OUT = "claude-signed-out"
 STOPPED = "stopped"
 STOPPED_ASKING = "This was stopped before it was finished, and nothing was saved."
-ASKS = ("ask", "guide", "review-check")
+ASKS = ("ask", "guide", "check-answer", "review-check", "review-add")
 QUIET_SECONDS = 3.0
 UNFINISHED = (
     "Something went wrong in the tutor and this request was not finished. "
@@ -766,7 +766,7 @@ class Helper:
     def _review_add(self, request: _Request, notices: io.StringIO) -> _Reply:
         class_name = request.text("class")
         passage_id = request.text("passage")
-        model = self._watched()
+        model = self._model_for(request)
         with self._existing(notices) as library:
             target = cli._class(library, self._place, class_name)
             try:
@@ -780,11 +780,14 @@ class Helper:
                     self._today(),
                 )
             except Exception as exc:
-                return _failed_review(model, exc)
+                return self._unless_stopped(request, _failed_review(model, exc))
         if added.trouble is not None:
-            return _Reply(
-                ok=False,
-                error=f"A question could not be written from that page ({added.trouble}).",
+            return self._unless_stopped(
+                request,
+                _Reply(
+                    ok=False,
+                    error=f"A question could not be written from that page ({added.trouble}).",
+                ),
             )
         return _Reply(result={"class": target.name, "added": added.created})
 
@@ -1007,7 +1010,7 @@ class Helper:
         if saved is None or saved.example is None:
             raise cli._Stop("That reply is not a worked example or a practice problem.")
         payload = json.loads(saved.example)
-        model = cli._Watched(self._generator())
+        model = self._model_for(request)
         judged = check_answer(
             payload["problem"]["text"],
             payload["answer"]["text"],
@@ -1016,8 +1019,8 @@ class Helper:
         )
         if isinstance(judged, Failed):
             failure = model.failure
-            return _failed_answer(
-                model, judged.error.message if failure is None else _said(failure)
+            return self._failed_asking(
+                request, model, judged.error.message if failure is None else _said(failure)
             )
         return _Reply(result={"verdict": judged.verdict, "feedback": judged.feedback})
 
