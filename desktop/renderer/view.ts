@@ -2126,7 +2126,7 @@ export function view(now: Workspace): Node {
 				: beside === "topic" && chosen !== undefined && keyedIf(`topic-panel-${chosen}`, topicDetail(now, chosen));
 	return h(
 		"div",
-		{ class: "app", "data-sidebar": sidebarShown(now) ? "open" : "closed", "data-panel": beside === undefined ? "closed" : "open", style: frameStyle(now.frame) },
+		{ class: "app", "data-sidebar": sidebarShown(now) ? "open" : "closed", "data-panel": beside === undefined ? "closed" : "open", "data-tight": String(now.tight), style: frameStyle(now.frame) },
 		h("div", { class: "titlebar" }),
 		iconButton("sidebar", "Show or hide sidebar", { kind: "sidebar" }, { class: "icon-button sidebar-button", "data-one-click": "true", "aria-pressed": String(sidebarShown(now)) }),
 		sidebar(now),

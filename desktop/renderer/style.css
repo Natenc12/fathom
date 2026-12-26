@@ -5035,14 +5035,19 @@ button.page-tile:hover {
 		display: none;
 	}
 
-	.app[data-panel="open"] > .main > :not(.head) {
+	/* Not before the window has seen the new width: what is being typed in must not lose the cursor. */
+	.app[data-tight="true"][data-panel="open"] > .main > :not(.head, .banner) {
 		visibility: hidden;
+	}
+
+	.main > .banner {
+		anchor-name: --notice;
 	}
 
 	.source-panel,
 	.topic-panel {
 		position: fixed;
-		inset: var(--bar) 0 0;
+		inset: anchor(--notice bottom, var(--bar)) 0 0;
 		z-index: 1;
 		width: auto;
 		border-top: 1px solid var(--ln);

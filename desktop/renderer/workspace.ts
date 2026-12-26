@@ -147,7 +147,7 @@ export type Message =
 	| { kind: "tab"; tab: Tab }
 	| { kind: "sidebar" }
 	| { kind: "narrow"; narrow: boolean }
-	| { kind: "tight"; tight: boolean }
+	| { kind: "tight"; tight: boolean; typing?: boolean }
 	| { kind: "list-away" }
 	| { kind: "resize"; edge: Edge; width: number }
 	| { kind: "resized" }
@@ -2102,7 +2102,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "narrow":
 			return { workspace: message.narrow === now.narrow ? now : { ...now, narrow: message.narrow } };
 		case "tight":
-			return { workspace: message.tight === now.tight ? now : { ...now, tight: message.tight, listOver: false } };
+			return { workspace: message.tight === now.tight ? now : { ...(message.typing === true ? withNothingBeside(now) : now), tight: message.tight, listOver: false } };
 		case "list-away":
 			return { workspace: now.listOver ? { ...now, listOver: false } : now };
 		case "resize":
