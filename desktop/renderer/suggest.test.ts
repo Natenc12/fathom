@@ -30,6 +30,7 @@ test("a file whose name only says what kind of file it is, which copy or when gi
 	const saysNothing = [
 		"Lecture 1 slides.pptx", "lecture_03_handout.pdf", "Final.pdf", "final_FINAL_v2 (1).pdf", "Copy of Lecture 5.pdf", "Lecture1Slides.pdf", "LectureNotes.pdf", "Chapter 3.pdf",
 		"BIO101.pdf", "BIO 101 syllabus.pdf", "2024-03-12 notes.pdf", "Fall 2023 Midterm Solutions.pdf", "Lecture 5.1 slides.pdf", "IMG_2031.pdf", "Microsoft Word - Document1.pdf", "Part B.pdf", "1706.03762.pdf",
+		"Chapter One.pdf", "mod 3.pdf", "Lab manual.pdf", "Reading list.pdf", "Essay rubric.pdf", "Template.pdf", "Volume 2.pdf", "Solutions.pdf", "Lecture 5 solutions.pdf",
 	];
 	for (const filename of saysNothing) {
 		assert.deepEqual(suggestFromFiles([filename]), [], filename);
@@ -47,6 +48,15 @@ test("a name that says what the file is about keeps its question, also with a wo
 		"Lecture 5.1 Glaciers.pdf": "Glaciers",
 		"Lecture 12 \u2013 Entropy.pptx": "Entropy",
 		"Biology 101.pdf": "Biology",
+		"pH.pdf": "pH",
+		"Week 2 - H2O.pdf": "H2O",
+		"C++ notes.pdf": "C++ notes",
+		"Intro to C#.pdf": "Intro to C#",
+		"t-tests.pdf": "t tests",
+		"Week 3 - Volume.pdf": "Volume",
+		"Chapter 5 Solutions.pdf": "Chapter 5 Solutions",
+		"ch07_current.pdf": "ch07 current",
+		"wk 4 The Sun.pdf": "wk 4 The Sun",
 		"\u05d7\u05dc\u05d7\u05d5\u05dc \u05d4\u05de\u05d9\u05dd.pdf": "\u05d7\u05dc\u05d7\u05d5\u05dc \u05d4\u05de\u05d9\u05dd",
 	};
 	for (const [filename, subject] of Object.entries(subjects)) {
@@ -56,6 +66,11 @@ test("a name that says what the file is about keeps its question, also with a wo
 
 test("a heading that only says what part of the file it stands over is no topic", () => {
 	assert.deepEqual(suggestFromSource({ file: "s.pdf", before: "Aquifers\n\nLecture notes\n", marked: "x", after: "\n\nSummary\n" }, []), ["What does the material say about aquifers?"]);
+	assert.deepEqual(suggestFromSource({ file: "s.pdf", before: "3.1 Solutions\n", marked: "x", after: "\n\nVolume\n\nThe Sun" }, []), [
+		"What does the material say about solutions?",
+		"What should I know about volume?",
+		"Can you explain the Sun in simpler words?",
+	]);
 });
 
 test("a follow-up is picked from the heading beside the cited passage, not from its sentences or the passage itself", () => {
