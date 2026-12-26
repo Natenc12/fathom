@@ -7,7 +7,7 @@ import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
-import { dropTarget, isCaughtUp, nextLine, openBeside, plural, reviewEnd, shutting, sidebarShown, signedInNotice } from "./workspace.ts";
+import { dropTarget, isCaughtUp, nextLine, openBeside, plural, reviewEnd, shutting, sidebarShown } from "./workspace.ts";
 import type { FailedAsk, GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
 
 export interface Point {
@@ -303,7 +303,7 @@ function claudeFoot(now: Workspace): Node | false {
 	}
 	switch (claude.state) {
 		case "ready":
-			return h("div", { class: "claude-foot ready", ...(now.toast?.text === signedInNotice ? {} : { role: "status" }) }, dot, h("span", {}, "Claude ready", claude.email !== null && h("span", { class: "who", title: claude.email }, claude.email)));
+			return h("div", { class: "claude-foot ready" }, dot, h("span", {}, "Claude ready", claude.email !== null && h("span", { class: "who", title: claude.email }, claude.email)));
 		case "signed-out":
 			return h("div", { class: "claude-foot signed-out" }, dot, h("span", {}, "Not signed in"), press("Sign in", { kind: "signIn" }, { class: "act" }));
 		case "unknown":
@@ -1198,7 +1198,7 @@ function progressCard(now: Workspace, step: ImportStep): Node {
 	return h(
 		"li",
 		{ class: `file-card loading${done ? " added" : ""}`, "aria-label": `${name}: ${state}` },
-		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", {}, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }))),
+		h("div", { class: "file-open" }, h("span", { class: `cover-band ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}`, "aria-hidden": "true" }, h("span", { class: `cover-page ${name.toLowerCase().endsWith(".pptx") ? "slides" : "pages"}` }, h("span", { class: "cover-fill" }))), h("span", { class: "file-meta" }, h("b", { class: "file-name" }, name), h("small", { role: "status" }, now.stopping && !done ? "Stopping\u2026" : state)), !done && h("span", { class: "bar", "aria-hidden": "true" }, h("span", allRead ? { class: "fill moving" } : { class: "fill", style: `width: ${String(Math.round(fraction * 100))}%` }))),
 	);
 }
 
@@ -1603,11 +1603,11 @@ function questionCard(session: ReviewSession): Node | false {
 	const actions = phase === "writing"
 		? h("div", { class: "q-actions" }, h("p", { class: "waiting", role: "status", "data-enter": `writing-${String(session.ticket)}-${String(card.id)}`, "data-enter-delay": "200" }, "Writing the next question…"))
 		: graded_
-		? keyed("next", h(
+		? h(
 				"div",
 				{ class: "q-actions" },
 				press("Next", { kind: "review", message: { kind: "next" } }, { class: "big-button", "data-autofocus": "true" }, last ? "See how it went" : "Next question", h("kbd", {}, "↵")),
-			))
+			)
 		: h(
 				"div",
 				{ class: "q-actions" },

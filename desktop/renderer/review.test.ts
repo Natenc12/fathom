@@ -255,6 +255,16 @@ test("screen reader: a review that cannot start and an answer that cannot be che
 		assert.deepEqual(saidBeside(now), []);
 		assert.equal(withClass(view(now), "trouble").length, 1, "the words are still on the page");
 	}
+	const graded = afterFirstAnswer();
+	const score = "Done for today. 1 remembered.";
+	const after = (from: Workspace, view: typeof problem | typeof signedOut | typeof stopped): Workspace[] => {
+		const [next, more]: Message[] = [{ kind: "review", message: { kind: "next" } }, { kind: "review", message: { kind: "more", ticket: graded.more, view } }];
+		assert.ok(next && more);
+		return [run(from, next, more).workspace, run(from, more, next).workspace];
+	};
+	assert.deepEqual(after(graded.workspace, problem).map(spoken), [`${score} Claude is busy.`, `${score} Claude is busy.`]);
+	assert.deepEqual(after(graded.workspace, signedOut).map(spoken), [score, score]);
+	assert.deepEqual(after(run(graded.workspace, { kind: "stopped", message: stopped.message }).workspace, stopped).map(spoken), [score, score]);
 	const again = run(check(checking, problem), { kind: "review", message: { kind: "answer", answer: "groundwater" } }).workspace;
 	assert.equal(spoken(again), "", "a second try leaves the first failure in the line");
 });

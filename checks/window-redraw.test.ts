@@ -1739,3 +1739,48 @@ test("screen reader: in Chrome's accessibility tree the cursor lands in a box th
 		assert.deepEqual(await saidSince(page), ["Deleted Medieval Trade. Undo is available."]);
 	}),
 );
+
+test("Check pressed with the source page open, and Next while a question is still being written, take the cursor on once a slow reply comes, unless the student went elsewhere", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openQuestion(page);
+		await page.evaluate(`(() => {
+			const slow = (reply) => new Promise((done) => { window.__reply = () => { window.__reply = undefined; done(reply); }; });
+			const card = { id: 2, question: "What is quick flow?", file: "week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-week-01.pdf-3" };
+			tutor.startReview = (className) => Promise.resolve({ shown: "started", className, cards: [card], total: 2, trouble: null });
+			tutor.checkReview = (className, question) => slow({ ...card, shown: "result", className, question, outcome: "missed", quote: "Rain.", days: 1 });
+			tutor.moreReview = (className) => slow({ shown: "more", className, card: { ...card, id: 3 }, trouble: null });
+		})()`);
+		const check = byText(".q-card .big-button", "Check");
+		const reply = async (): Promise<void> => {
+			await page.wait(150);
+			await page.evaluate("window.__reply()");
+		};
+		const dontKnow = byText(".q-card .link-button", "I don’t know");
+		for (const [button, elsewhere] of [[check, false], [dontKnow, false], [check, true]] as const) {
+			await page.click(q("[aria-label='End review']"));
+			await page.click(byText(".review-screen .big-button", "Start review"));
+			await page.waitFor(cursorOn(answerBox));
+			await page.type("rain");
+			await page.click(byText(".q-card .quiet-button", "Show the page"));
+			await page.waitFor(`${q(".source-panel")} !== null && ${sidebarsRest}`);
+			await page.click(button);
+			if (elsewhere) {
+				await page.click(q(".search"));
+				await page.waitFor(cursorOn(q("input[name=query]")));
+				await pressEsc(page);
+				await page.evaluate("document.activeElement.blur()");
+			}
+			await reply();
+			await page.waitFor(q(".feedback"));
+			await page.wait(60);
+			const next = byText(".q-card .big-button", "Next question");
+			assert.equal(await page.evaluate(cursorOn(next)), !elsewhere, elsewhere ? "a student who went elsewhere is moved" : `after ${button}`);
+			await page.evaluate(`${next}.focus()`);
+			await press(page, "Enter", "Enter", "\r");
+			await reply();
+			await page.waitFor(cursorOn(answerBox));
+			await page.evaluate("window.__reply = undefined");
+			await page.click(q(".source-panel .back"));
+		}
+	}),
+);

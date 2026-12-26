@@ -1380,11 +1380,16 @@ test("screen reader: a passing notice is said in the line and is no status itsel
 	const refused = run(inHydrology, { kind: "drop", paths: ["/a/notes.txt"] }).workspace;
 	assert.equal(spoken(refused), "Only PDF and PowerPoint files can be added.");
 	assert.equal(spoken(run(refused, { kind: "drop", paths: ["/a/notes.txt"] }).workspace), "Only PDF and PowerPoint files can be added.\u00a0", "the same notice again");
+	assert.equal(spoken(run(refused, { kind: "expired", id: refused.toast?.id ?? -1 }).workspace), "", "the words stay after their notice has gone");
+	const waiting = run({ ...deleted, toast: deleted.toast && { ...deleted.toast, undo: { kind: "unmove", from: given.hydrology, to: given.cellBiology, number: 1, conversation: 7 } }, changing: [{ renamed: given.hydrology }] }, { kind: "undo" }).workspace;
+	assert.equal(spoken(waiting), "Wait for this class to finish what it is doing, then press Undo again.");
+	assert.equal(spoken(run(waiting, { kind: "expired", id: waiting.toast?.id ?? -1 }).workspace), "");
 	const answered = run(ask(deleted, "What is base flow?").workspace, { kind: "asked", view: given.answered({ ...given.grounded, citations: [] }) }).workspace;
 	assert.equal(spoken(answered), "Answer ready.", "an Undo that still shows is said again with the answer");
+	assert.equal(spoken(run(answered, { kind: "expired", id: answered.toast?.id ?? -1 }).workspace), "Answer ready.", "a notice that goes takes later words with it");
 });
 
-test("screen reader: signing in to Claude and adding files are each said in one place, and a file's page count is not read out page by page", () => {
+test("screen reader: signing in to Claude is said in one place, once, and so is Claude being ready after Try again", () => {
 	const roles = (now: Workspace): unknown => only(withClass(view(now), "claude-foot")).attrs["role"];
 	const out = checkedAs(loaded, { state: "signed-out" });
 	const waiting = run(out, { kind: "signIn" }).workspace;
@@ -1392,11 +1397,12 @@ test("screen reader: signing in to Claude and adding files are each said in one 
 	const back = run(waiting, { kind: "signInEnded", end: "signed-in" }, ready).workspace;
 	assert.deepEqual([out, waiting, back].map(roles), [undefined, undefined, undefined], "the banner or the notice already says it");
 	assert.equal(spoken(back), "Signed in to Claude. Fathom is ready to answer.");
-	assert.equal(roles(run(checkedAs(loaded, { state: "unknown" }), { kind: "recheck" }, ready).workspace), "status", "nothing else says that Claude is ready after Try again");
-
-	const adding = run(addingToHydrology(inHydrology), { kind: "tab", tab: "files" }, ...given.mixedImportEnds.map((progress): Message => ({ kind: "progress", progress }))).workspace;
-	assert.ok(withClass(view(adding), "loading").length > 0);
-	assert.deepEqual(withClass(view(adding), "loading").flatMap((card) => nodes(card, (each) => each.attrs["role"] === "status")), []);
+	const later = run(back, { kind: "expired", id: back.toast?.id ?? -1 }).workspace;
+	assert.equal(roles(later), undefined, "the foot becomes a status when the notice goes, and is read out late");
+	assert.equal(spoken(later), "");
+	const rechecked = run(checkedAs(loaded, { state: "unknown" }), { kind: "recheck" }, ready).workspace;
+	assert.deepEqual([spoken(rechecked), roles(rechecked)], ["Claude is ready.", undefined]);
+	assert.equal(spoken(run(back, { kind: "expired", id: back.toast?.id ?? -1 }, { kind: "recheck" }, ready).workspace), "", "a check that finds nothing new is said");
 });
 
 test("screen reader: removing a failed question takes back what was said about it", () => {

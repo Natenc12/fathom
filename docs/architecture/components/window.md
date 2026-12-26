@@ -285,8 +285,8 @@ it needs and draws what comes back.
   emptied once the student asks again or goes elsewhere. The words on the page for the same outcome
   are not a status or an alert, so nothing is said twice. When a banner says why a question failed,
   the line says only that it was not answered. A question that failed off screen is said in the words
-  of its notice. The words of every passing notice go in the line too, with that Undo is there, and no
-  notice is a status itself. A Review question is not put in the line: it describes its answer box, so
+  of its notice. The words of every passing notice go in the line too, with that Undo is there, until the
+  notice goes, and no notice is a status itself. A Review question is not put in the line: it describes its answer box, so
   it is read when the cursor lands there. How many files were added is said only once the
   class lists them, when the cursor goes to the message box, because moving it cuts speech off.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
