@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, hidesSignInBanner, needsSignIn, remembered, halfTyped } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, draftOf, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, workedOf, paletteSelected, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore } from "./workspace.ts";
+import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, draftOf, failedHere, fileProgress, filesToAskAgain, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, refusalReason, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -944,9 +944,8 @@ function composer(now: Workspace, className: string): Node {
 		h("span", { class: "meter", "aria-hidden": "true", "data-meter": "", style: `--level: ${String(level)}` }, ...[0.5, 0.8, 1, 0.8, 0.5].map((weight) => h("i", { style: `--weight: ${String(weight)}` }))),
 	);
 	const { asking } = now;
-	const place = asking === undefined || askingHere(now, className) ? "" : ` in ${asking.className === className ? "another chat" : asking.className}`;
-	const stops = `Stop ${asking?.mode === "practice" || asking?.guide !== undefined ? "writing" : "answering"}${place}`;
-	const stop = (): Node => keyed("stop", press(stops, { kind: "stopAsk" }, { class: "stop-answer", "aria-label": stops, "data-tip": stops, ...(now.asking?.stopping === true ? { disabled: "" } : {}) }, icon("stop", 16)));
+	const stops = `Stop ${stoppable(now, className)}`;
+	const stop = (): Node => keyed("stop", press(stops, { kind: "stopAsk" }, { class: "stop-answer", "aria-label": stops, "data-tip": stops, ...(asking?.stopping !== undefined ? { disabled: "" } : {}) }, icon("stop", 16)));
 	const elsewhere = askingElsewhere(now, className);
 	const stillAnswering = keyedIf("still-answering", elsewhere !== undefined && h("div", { class: "still-answering" }, h("span", { role: "status" }, elsewhere), stop()));
 	const send = askingHere(now, className) ? stop() : keyed("send", h("button", { type: "submit", class: "send", "aria-label": "Send", "data-tip": "Send  ↵", ...(blocked ? { disabled: "" } : {}) }, icon("send", 16)));
@@ -1323,7 +1322,7 @@ function filesScreen(now: Workspace, className: string): Node {
 				h(
 					"div",
 					{ class: "files-head" },
-					h("div", { class: "files-title" }, h("h2", {}, "Files"), h("p", { class: "muted" }, holding(files), subtitleStatus(importing, importing?.steps.length === 0 && result === undefined))),
+					h("div", { class: "files-title" }, h("h2", { tabindex: "-1" }, "Files"), h("p", { class: "muted" }, holding(files), subtitleStatus(importing, importing?.steps.length === 0 && result === undefined))),
 					readingHere
 						? keyed("stop-adding", press("Stop adding", { kind: "stop" }, { class: "quiet-button", ...(now.stopping ? { disabled: "" } : {}) }, icon("stop", 14), h("span", {}, "Stop adding")))
 						: keyed("add-files", press("Add files", { kind: "add" }, { class: "quiet-button", ...(adding ? { disabled: "" } : {}) }, icon("plus", 14), h("span", {}, "Add files"))),
