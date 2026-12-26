@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, screen, shell } from "electron";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { developmentSetup, packagedSetup, Refusal, sandboxUserData, type Setup } from "./install.ts";
@@ -11,7 +11,9 @@ import { Listening, listenerCommand } from "./main-listen.ts";
 import { ClaudeSignIn } from "./main-sign-in.ts";
 import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
 import { menuTemplate, contextTemplate } from "./menu.ts";
+import { openOnceReady } from "./opening.ts";
 import { channels } from "./preload-bridge.ts";
+import { keepFile } from "./saved-files.ts";
 import { limitLookups, openLimited } from "./window-limits.ts";
 import { fallback, readFrame, readLook, readState, savedAfterStill, smallest, writeFrame, writeLook, writeState, type WindowState } from "./window-state.ts";
 
@@ -24,10 +26,8 @@ if (sandboxFolder !== undefined) {
 }
 
 function writePreload(): string {
-	const folder = app.getPath("userData");
-	mkdirSync(folder, { recursive: true });
-	const file = path.join(folder, "preload.js");
-	writeFileSync(file, source("preload.ts", true));
+	const file = path.join(app.getPath("userData"), "preload.js");
+	keepFile(file, source("preload.ts", true));
 	return file;
 }
 
@@ -219,9 +219,15 @@ try {
 	const setup = chosenSetup();
 	app.setName(setup.name);
 	limitLookups(app);
-	void app.whenReady().then(() => {
-		start(setup);
-	});
+	void openOnceReady(
+		app.whenReady(),
+		() => {
+			start(setup);
+		},
+		(message) => {
+			refuse(setup.name, message);
+		},
+	);
 } catch (error) {
 	if (!(error instanceof Refusal)) {
 		throw error;
