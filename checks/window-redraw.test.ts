@@ -236,37 +236,35 @@ test("Guide me: after an answer, a choice, a hint, a try that fails, Stop guidin
 	}),
 );
 
-test("keyboard focus returns to the button that was pressed also when a Guide me step arrives before what it asked for: Next page in Files, Try again on Home", { skip }, (t: TestContext) =>
+test("keyboard focus returns to the button that was pressed also when a Guide me step arrives before what it asked for: Add files in Files, Try again on Home", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small&replies=2&claude=unknown", async (page) => {
-		const nextPage = q(".source-panel [aria-label='Next page']");
+		const addFiles = q(".add-tile");
 		const tryAgain = q(".claude-foot.unknown .act");
 		const stepPending = q(".chat-row:disabled");
-		const stepArrivesFirst = async (startStep: string, leaveAsk: () => Promise<void>, button: string, name: string, offMeanwhile: boolean): Promise<void> => {
+		const stepArrivesFirst = async (startStep: string, leaveAsk: () => Promise<void>, button: string, name: string): Promise<void> => {
 			await page.click(q("[role=tab][aria-label=Ask]"));
 			await page.click(startStep);
 			await leaveAsk();
 			await page.evaluate("window.__answer = undefined");
 			await page.click(button);
-			await page.waitFor(`window.__answer !== undefined && ${button}.disabled === ${String(offMeanwhile)} && ${stepPending} !== null`);
+			await page.waitFor(`window.__answer !== undefined && ${button}.disabled && ${stepPending} !== null`);
 			await page.evaluate("__step()");
 			await page.waitFor(`${stepPending} === null`);
-			assert.equal(await page.evaluate<boolean>(`${button}.disabled`), offMeanwhile, `the step arrives while ${name} is still waiting`);
+			assert.ok(await page.evaluate<boolean>(`${button}.disabled`), `the step arrives while ${name} is still waiting`);
 			await page.evaluate("__answer()");
 			await page.waitFor(`!${button}.disabled`);
-			assert.ok(await page.evaluate<boolean>(`document.activeElement === ${button}`), `${name} has focus once what it asked for is in`);
+			assert.ok(await page.evaluate<boolean>(`document.activeElement === ${button}`), `${name} has focus again once it is enabled`);
 		};
 		await openChat(page, 2);
-		await openFiles(page);
-		await page.click(q(".file-card"));
-		await page.waitFor(`${nextPage}?.disabled === false`);
 		await page.evaluate(`(() => {
-			const { readPage, status } = tutor;
-			tutor.readPage = (...asked) => new Promise((done) => { window.__answer = () => done(readPage(...asked)); });
+			const { status } = tutor;
+			__harness.chosen = ["/fictional/new-a.pdf"];
+			tutor.importFiles = (className) => new Promise((done) => { window.__answer = () => done({ shown: "done", className, files: [], stopped: false }); });
 			tutor.status = () => new Promise((done) => { window.__answer = () => done(status()); });
 			tutor.guide = (className) => new Promise((done) => { window.__step = () => done({ shown: "hint", className, notice: null, hint: "Reread the page.", citations: [], question: "Which one?", choices: ["Groundwater", "Rain"] }); });
 		})()`);
-		await stepArrivesFirst(q("[aria-label='Guide me through this']"), () => openFiles(page), nextPage, "Next page", false);
-		await stepArrivesFirst(q(".choice"), () => page.click(byText(".nav-row", "Home")), tryAgain, "Try again", true);
+		await stepArrivesFirst(q("[aria-label='Guide me through this']"), () => openFiles(page), addFiles, "Add files");
+		await stepArrivesFirst(q(".choice"), () => page.click(byText(".nav-row", "Home")), tryAgain, "Try again");
 	}),
 );
 
@@ -1394,16 +1392,18 @@ test("page keys and scrolling work together in the file and source readers: afte
 	}),
 );
 
-test("keyboard focus returns to Next page after the page it asked for loads and the button comes back", { skip }, (t: TestContext) =>
-	withWindow(t, "set=small", async (page) => {
+test("keyboard focus returns to Try again after the check it asked for ends and the button comes back", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&claude=unknown", async (page) => {
 		await openFiles(page);
-		await page.click(q(".file-card"));
-		await page.waitFor("document.querySelector('.source-panel [aria-label=\"Next page\"]') !== null && document.querySelector('.source-body') !== null");
-		const next = "document.querySelector('.source-panel [aria-label=\"Next page\"]')";
-		await page.click(next);
-		await page.waitFor(`${next}.disabled === false && document.querySelector('.source-body') !== null`);
+		const again = q(".claude-foot.unknown .act");
+		await page.waitFor(`${again}?.disabled === false`);
+		await page.evaluate("(() => { const { status } = tutor; tutor.status = () => new Promise((done) => { window.__answer = () => done(status()); }); })()");
+		await page.click(again);
+		await page.waitFor(`window.__answer !== undefined && ${again}.disabled`);
+		await page.evaluate("__answer()");
+		await page.waitFor(`!${again}.disabled`);
 		await page.wait(300);
-		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${next}`), true, "Next page has focus again once it is enabled");
+		assert.equal(await page.evaluate<boolean>(`document.activeElement === ${again}`), true, "Try again has focus again once it is enabled");
 	}),
 );
 

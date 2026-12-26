@@ -1284,8 +1284,7 @@ test("source reader (AS-14): Next asks for page 4 once, shows its picture with n
 	assert.deepEqual(again.requests, []);
 
 	const first = run(reading.workspace, { kind: "stepPage", by: -1 }, { kind: "stepPage", by: -1 });
-	assert.deepEqual(first.requests.map((each) => (each.call === "drawPage" ? each.page : undefined)), [2]);
-	assert.deepEqual(run(first.workspace, drawnPage(2)).requests.map((each) => (each.call === "drawPage" ? each.page : undefined)), [1], "page 1 is asked for once page 2 is in");
+	assert.deepEqual(first.requests.map((each) => (each.call === "drawPage" ? each.page : undefined)), [2, 1]);
 	const atStart = only(withClass(view(first.workspace), "source-panel"));
 	assert.equal(texts(only(withClass(atStart, "counter"))), "1 / 12");
 	assert.equal(labelled(atStart, "Previous page").attrs["disabled"], "");
@@ -1307,11 +1306,26 @@ test("source reader (AS-14): a page that cannot be drawn says so in the picture'
 	assert.equal(closed.workspace.reading, undefined);
 });
 
+test("source reader: a page on its way holds up no other page and is not asked for twice, and its late picture is kept without changing the page on show", () => {
+	const waiting = run(readingPictured().workspace, { kind: "stepPage", by: 1 }, { kind: "stepPage", by: 1 });
+	assert.deepEqual(waiting.requests.map((each) => (each.call === "drawPage" ? each.page : undefined)), [4, 5]);
+	const back = run(waiting.workspace, drawnPage(5), { kind: "stepPage", by: -1 }, { kind: "stepPage", by: 1 });
+	assert.deepEqual(back.requests, []);
+	const src = (now: Workspace): string | undefined => only(nodes(only(withClass(view(now), "page-picture")), (each) => each.tag === "img")).attrs["src"];
+	assert.equal(src(back.workspace), "data:image/webp;base64,PAGE5");
+	const late = run(back.workspace, drawnPage(4));
+	assert.equal(src(late.workspace), "data:image/webp;base64,PAGE5");
+	const kept = run(late.workspace, { kind: "stepPage", by: -1 });
+	assert.deepEqual(kept.requests, []);
+	assert.equal(src(kept.workspace), "data:image/webp;base64,PAGE4");
+});
+
 test("source reader: after a drawing that stopped, turning to another page asks for that page", () => {
 	const stopped = run(readingPictured().workspace, { kind: "stepPage", by: 1 }, { kind: "drew", className: given.hydrology, passageId: "p-7f3a91", page: 4, view: { shown: "stopped", message: "Stopped." } }).workspace;
 	assert.equal(stopped.trouble, "Stopped.");
 	const next = run(stopped, { kind: "stepPage", by: 1 });
 	assert.deepEqual(next.requests, [{ call: "drawPage", className: given.hydrology, passageId: "p-7f3a91", page: 5 }]);
+	assert.deepEqual(run(next.workspace, { kind: "stepPage", by: -1 }).requests, [{ call: "drawPage", className: given.hydrology, passageId: "p-7f3a91", page: 4 }]);
 });
 
 test("source reader: a late picture or Preview reply for another file of the same name is not shown under the source now open", () => {
@@ -4260,7 +4274,7 @@ test("file reader: pages turned while one is loading ask only for the page stopp
 	assert.match(texts(labelled(view(read), "File")), /Page 8 of 12.*Words of page 8\./);
 });
 
-test("page arrows: they are off only at the ends of a file, not while a page loads, and the area under them says whose pages it holds", () => {
+test("page arrows: they are off only at the ends of a file, not while a page loads, they say slide in a slide deck, and the area under them says whose pages it holds", () => {
 	const off = (now: Workspace): boolean[] => ["Previous page", "Next page"].map((name) => labelled(view(now), name).attrs["disabled"] === "");
 	const loading = run(readFile(inHydrology), { kind: "stepPage", by: 1 }).workspace;
 	assert.equal(loading.viewing?.view, undefined);
@@ -4268,6 +4282,8 @@ test("page arrows: they are off only at the ends of a file, not while a page loa
 	assert.deepEqual(off(run(loading, { kind: "goToPage", page: 12 }).workspace), [false, true]);
 	assert.deepEqual(off(run(loading, { kind: "goToPage", page: 1 }).workspace), [true, false]);
 	assert.equal(labelled(view(loading), "Pages of watershed-notes.pdf").attrs["tabindex"], "0");
+	const deck = view(run(inHydrology, { kind: "open-file", id: "d-9f42" }).workspace);
+	assert.deepEqual(["Previous slide", "Next slide"].map((name) => labelled(deck, name).attrs["data-tip"]), ["Previous slide", "Next slide"]);
 });
 
 test("a file opened again from Files is on the page it was left at, also after its class got a new name, and another file starts at its first", () => {

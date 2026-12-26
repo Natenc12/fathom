@@ -1297,7 +1297,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	});
 	root.addEventListener("focusout", (event) => {
 		const field = pageNumber(event.target);
-		if (field !== null) {
+		if (field !== null && field !== root.ownerDocument.activeElement) {
 			field.value = field.getAttribute("value") ?? "";
 		}
 	});

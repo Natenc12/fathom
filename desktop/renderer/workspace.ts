@@ -381,7 +381,7 @@ export interface Workspace {
 	batch: number;
 	importing: { className: string; batch: number; files?: number; steps: ImportStep[]; result: ImportView | undefined; listing?: boolean } | undefined;
 	addedFrom: { batch: number; reply: number; question: string; files: number | undefined } | undefined;
-	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: number | undefined; opened: number | undefined }) | undefined;
+	reading: (Place & { source: SourceView | undefined; page: number; drawn: Readonly<Record<number, SourcePicture | string>>; drawing: readonly number[]; opened: number | undefined }) | undefined;
 	returnTo: Place | undefined;
 	refusedName: string | undefined;
 	namesSent: string[];
@@ -1496,7 +1496,7 @@ function readsAfterRename(step: Step, from: string, to: string): Step {
 		step = joined(step, readFilePage(step.workspace, viewing));
 	}
 	if (reading?.className === to) {
-		return joined({ ...step, requests: [...(step.requests ?? []), ...lookupFor(reading)] }, drawing(step.workspace, { ...reading, drawing: undefined }));
+		return joined({ ...step, requests: [...(step.requests ?? []), ...lookupFor(reading)] }, drawing(step.workspace, { ...reading, drawing: [] }));
 	}
 	return step;
 }
@@ -1894,7 +1894,7 @@ function reader(before: Workspace, className: string, reply: number, citation: C
 	const now = sidebarRenameClosed(before);
 	const kept = now.peeks[peekKey(className, citation.passageId)];
 	const source = reply === -1 && kept?.picture === null ? undefined : kept;
-	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, drawing: undefined, opened: undefined };
+	const reading = { className, conversation: talkOf(now, className).conversation, reply, citation, source, page: citation.pageOrSlide, drawn: {}, drawing: [], opened: undefined };
 	return {
 		workspace: { ...now, reading, returnTo: undefined, making: false, tab },
 		requests: lookupFor(reading),
@@ -1909,10 +1909,10 @@ function lookupFor({ className, citation, source }: NonNullable<Workspace["readi
 
 function drawing(now: Workspace, reading: NonNullable<Workspace["reading"]>): Step {
 	const { className, citation, page, source, drawn } = reading;
-	if (source?.shown !== "source" || page === source.pageOrSlide || drawn[page] !== undefined || reading.drawing !== undefined) {
+	if (source?.shown !== "source" || page === source.pageOrSlide || drawn[page] !== undefined || reading.drawing.includes(page)) {
 		return { workspace: { ...now, reading } };
 	}
-	return { workspace: { ...now, reading: { ...reading, drawing: page } }, requests: [{ call: "drawPage", className, passageId: citation.passageId, page }] };
+	return { workspace: { ...now, reading: { ...reading, drawing: [...reading.drawing, page] } }, requests: [{ call: "drawPage", className, passageId: citation.passageId, page }] };
 }
 
 function turnedTo(now: Workspace, wanted: (from: number) => number): Step {
@@ -2316,14 +2316,16 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "drew": {
 			const { reading } = now;
 			const { view } = message;
-			if (view.shown === "stopped") {
-				return { workspace: { ...now, trouble: view.message, reading: reading === undefined ? undefined : { ...reading, drawing: undefined } } };
-			}
+			const told = view.shown === "stopped" ? { ...now, trouble: view.message } : now;
 			if (reading?.source?.shown !== "source" || reading.className !== message.className || reading.citation.passageId !== message.passageId) {
-				return { workspace: now };
+				return { workspace: told };
+			}
+			const drawing = reading.drawing.filter((page) => page !== message.page);
+			if (view.shown === "stopped") {
+				return { workspace: { ...told, reading: { ...reading, drawing } } };
 			}
 			const drawn = { ...reading.drawn, [message.page]: view.shown === "picture" ? view.picture : view.message };
-			return drawing(now, { ...reading, drawn, drawing: reading.drawing === message.page ? undefined : reading.drawing });
+			return { workspace: { ...now, reading: { ...reading, drawn, drawing } } };
 		}
 		case "copyQuote": {
 			const { reading } = now;

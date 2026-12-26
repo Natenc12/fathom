@@ -70,8 +70,10 @@ it needs and draws what comes back.
 - **A file can be read by page number.** The file and source readers share one page box, "Page 60 of
   80": a number past either end opens the nearest page, and anything else gives way to the page on
   show. While the cursor is in the panel and not in a text field, the left and right arrows and Page
-  Up and Page Down turn pages, and Home and End go to the ends. One page is fetched at a time: a
-  held key waits for each page to show, and quick presses go straight to the page they add up to.
+  Up and Page Down turn pages, and Home and End go to the ends. A held key
+  waits for each page to show. In the file reader one page is fetched at a time, and quick presses go
+  straight to the page they add up to. In the source reader each press asks for its page at once, so
+  a page still to be drawn holds up no other.
   Previous and Next are off only at the ends of the file, not while a page loads. A click on the
   page puts the cursor there, and so does a page arrow that goes off under it, not on the other
   arrow, where one more Return would turn back. From there the page keys turn pages and Down and Space scroll.

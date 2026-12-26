@@ -564,9 +564,14 @@ test("page keys: in the source panel they turn pages too, and a held key waits f
 		press(key);
 		assert.equal(shown(), page, key);
 	}
-	assert.deepEqual(asked(), [4, 5, 12], "page 1 waits for page 12, which is on its way");
+	assert.deepEqual(asked(), [4, 5, 12, 1], "a separate press does not wait for page 12");
+	press("ArrowRight", true);
 	drew(12);
-	assert.deepEqual(asked(), [4, 5, 12, 1]);
+	press("ArrowRight", true);
+	assert.deepEqual([shown(), asked()], ["1", [4, 5, 12, 1]], "a held key waits for page 1, which is on show");
+	drew(1);
+	press("ArrowRight", true);
+	assert.deepEqual([shown(), asked()], ["2", [4, 5, 12, 1, 2]]);
 });
 
 test("page box: Enter leaves the page opened in the box with its number selected, words that are no number give way to the page on show, and so does a number left without Enter", () => {
@@ -582,6 +587,10 @@ test("page box: Enter leaves the page opened in the box with its number selected
 	enter("abc");
 	assert.equal(box().value, "12");
 	box().value = "7";
+	box().focus();
+	open.root.fire("focusout", { target: { closest: () => box() } });
+	assert.equal(box().value, "7", "the cursor is still in the box when another app comes to the front");
+	open.root.ownerDocument.activeElement = null;
 	open.root.fire("focusout", { target: { closest: () => box() } });
 	assert.equal(box().value, "12");
 	assert.equal(asked().at(-1), 12);
