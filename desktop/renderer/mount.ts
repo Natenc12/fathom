@@ -1134,6 +1134,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 }
 
 const longestDoubleClick = 2000;
+export const sourcesGatherFor = 250;
 
 function sameButton(first: PageElement, button: PageElement | null): boolean {
 	const repeats = first.getAttribute("data-repeats");
@@ -1357,7 +1358,25 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepDrafts", drafts: now.drafts }], dispatch);
 		}
 	};
+	let sourcesWaitToBeDrawn = false;
+	const drawSourcesTogether = (arrived: Message): void => {
+		if (sourcesWaitToBeDrawn) {
+			return;
+		}
+		sourcesWaitToBeDrawn = true;
+		later(clock, sourcesGatherFor, () => {
+			sourcesWaitToBeDrawn = false;
+			if (now.peeks !== drawn.peeks) {
+				redraw(dispatch, arrived);
+			}
+		});
+	};
 	const dispatch: Dispatch = (message) => {
+		if (message.kind === "peeked") {
+			now = update(now, message).workspace;
+			drawSourcesTogether(message);
+			return;
+		}
 		if (message.kind === "listen" && !listeningNow(now)) {
 			spokenOver = spacedForSpeech(questionField()?.value ?? "");
 		}
