@@ -836,7 +836,7 @@ def test_quitting_stops_making_files_ready_after_the_start(
     assert unready.second_step.started.wait(WAIT)
 
     served.send("quit")
-    while not served.helper._quitting:
+    while not served.helper._ending:
         time.sleep(0.01)
     unready.second_step.release.set()
 

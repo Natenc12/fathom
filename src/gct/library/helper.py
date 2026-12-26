@@ -351,13 +351,14 @@ class Helper:
             reads_wait_for: Future[None] | None = None
             changes: list[tuple[Future[None], bytes]] = []
             for line in lines:
-                asked.put(True)
                 if not line.strip():
                     continue
                 try:
                     parsed: _Request | None = _parsed(line)
                 except Exception:
                     parsed = None
+                if parsed is None or parsed.fields.get("op") not in IN_THE_BACKGROUND:
+                    asked.put(True)
                 if parsed is not None and parsed.fields.get("op") == "quit":
                     self._save_waiting_changes(worker, reader, changes)
                     break
@@ -553,9 +554,6 @@ class Helper:
     def _someone_waits(self) -> bool:
         with self._stopping:
             return self._ending or bool(self._pending)
-
-    def _gives_way(self) -> bool:
-        return self._quitting or self._someone_waits()
 
     def _stop_requested(self, request: str | int) -> bool:
         with self._stopping:
@@ -1477,7 +1475,7 @@ class Helper:
             elif not remaining:
                 try:
                     remaining = meaning.prepare_some(
-                        library, self._gives_way
+                        library, self._someone_waits
                     ) or meaning.read_some_further(library)
                 except model.ModelError:
                     pass
