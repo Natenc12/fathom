@@ -1975,6 +1975,7 @@ function evidence(now: Workspace, reading: NonNullable<Workspace["reading"]>): N
 function paletteIcon(message: Message): IconName {
 	switch (message.kind) {
 		case "chat":
+		case "unsaved-chat":
 		case "askIn":
 			return "ask";
 		case "open":

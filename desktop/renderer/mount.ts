@@ -844,10 +844,13 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "pick":
 		case "send":
 		case "chat":
-		case "unsaved-chat":
 		case "askAgain":
 		case "mode":
 		case "tab":
+			focusQuestion();
+			return;
+		case "unsaved-chat":
+			root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 			focusQuestion();
 			return;
 		case "kept":
@@ -863,6 +866,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "shown":
 			if (message.className === now.chosen) {
 				root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: now.leftByQuit !== undefined ? "end" : "nearest" });
+				root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 			}
 			return;
 		case "topic-shut":

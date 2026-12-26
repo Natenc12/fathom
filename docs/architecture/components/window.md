@@ -73,7 +73,7 @@ it needs and draws what comes back.
   example: pure white on the off-white page, or the card colour in dark, with an outline and a soft
   shadow of its own. Both deepen under the pointer, and the outline stays as strong while you type.
   In Guide me you can type your try in it too. If that step fails, the try is back in the box, or in
-  the card's own field when the box holds new words or another class is open. The separate fields for your own answers, in Guide
+  the card's own field when the box holds new words or another chat or class is open. The separate fields for your own answers, in Guide
   me, a worked example and Review, are not this box. The names of the picked files scroll inside the
   box after three and a half rows, so in the smallest window the typing line and Send stay on screen
   and the top bar stays free however many are picked. On a new chat there, a question under two names
@@ -85,6 +85,18 @@ it needs and draws what comes back.
   try again, ask for a hint or, once they have tried, have it explained. A first step that cannot be
   checked leaves no step to go back to, so only Stop guiding is left, as when the files do not cover
   the question. (`desktop/renderer/workspace.ts`)
+- **A guide stays with its chat.** It is kept in the window, with its steps, tries and picked files,
+  until Stop guiding or Explain it to me, or until Fathom is quit. Another chat, a new chat, another
+  class or Home puts it aside, also while its next step is being written. That step goes to its own
+  guide, and one that fails is told in the usual notice. The chat's row in the class list then says
+  "Guide me", and a guide started in a new chat has a row with its question above the saved chats.
+  Search lists every guide put aside, so the way back is there with the sidebar hidden too. A guide
+  that ended because the files do not cover it goes when its chat is left. Each chat has at most one
+  guide. While it is under way, Ask again and Guide me through this in that chat only say to stop it
+  first. A question from search, Ask about it on the Map and Guide me on another topic open a new
+  chat instead, and Guide me on the same topic goes back to its guide. A guide follows a moved chat
+  and a renamed class. It goes with a deleted one, once Undo can no longer bring it back.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
 - **Clicking the chat already open keeps what is only in the window.** An answer that could not be
   saved and the steps of Guide me are not in the library, so a chat that holds one is shown as it is,
   also when it is clicked from Home, another class or another page. Any other chat is loaded again. (`desktop/renderer/workspace.ts`)
