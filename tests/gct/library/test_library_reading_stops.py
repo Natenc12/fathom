@@ -12,6 +12,7 @@ import pytest
 from pptx import Presentation
 from reportlab.pdfgen.canvas import Canvas
 
+from gct.ingest import apart
 from gct.ingest.apart import Reader
 from gct.ingest.parse import FileSnapshot
 from gct.library import Library, importer
@@ -37,6 +38,7 @@ def reader(
     idle: float = 20,
     mark: str = "pass",
     mark_page: str = "pass",
+    mark_each: str = "pass",
 ) -> Reader:
     """The real reading process, with low limits and a slide that goes wrong while it is read."""
     return Reader(
@@ -61,6 +63,7 @@ pdf_text.with_raised_numbers = with_raised_numbers
 real_page = pdf_text._beside_typed
 
 def beside_typed(text, *asked):
+    {mark_each}
     if "page 3" in text:
         {mark_page}
     return real_page(text, *asked)
@@ -453,6 +456,37 @@ def test_stop_ends_an_import_while_its_numbers_are_being_marked(
     assert time.monotonic() - stops_at < 10
     assert library.list_documents(class_id) == []
     assert used._process is None
+
+
+def test_stop_ends_an_import_while_marked_pages_keep_coming(
+    library: Library, class_id: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    page = Canvas(str(tmp_path / "long.pdf"))
+    for _ in range(100):
+        write_page(page)
+        page.showPage()
+    page.save()
+    used = reader(mark_each="time.sleep(0.1)", seconds=60)
+    monkeypatch.setattr(importer, "_reader", used)
+    stops_at = time.monotonic() + 3
+
+    class Stopped(Exception):
+        pass
+
+    def stop() -> None:
+        if time.monotonic() > stops_at:
+            raise Stopped
+
+    with pytest.raises(Stopped):
+        importer.import_file(library, class_id, tmp_path / "long.pdf", stop=stop)
+
+    assert time.monotonic() - stops_at < 3
+    assert library.list_documents(class_id) == []
+    assert used._process is None
+
+
+def test_a_long_book_gets_more_time_for_its_marks_than_a_short_one():
+    assert [apart.seconds_to_mark(pages) for pages in (0, 1000, 2000, 100_000)] == [5, 25, 45, 60]
 
 
 def test_a_page_of_forms_within_forms_is_read(tmp_path: Path):

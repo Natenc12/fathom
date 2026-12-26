@@ -242,6 +242,8 @@ class Reader(_Apart):
                             finished = True
                             break
                         marked[told["marked"]] = data.decode()
+                        if stop is not None:
+                            stop()
                     break
                 except _Ended, ValueError, NotStartedError:
                     if begun or not reused:
@@ -431,13 +433,17 @@ def _keep_marking_within(memory: int, marked: threading.Event) -> None:
             os._exit(1)
 
 
+def seconds_to_mark(pages: int) -> float:
+    return min(MARK_SECONDS + MARK_PAGE_SECONDS * pages, MOST_MARK_SECONDS)
+
+
 def _mark(replies: int, asked: _AskedToMark, data: bytes) -> None:
     from gct.ingest.pdf_text import with_raised_numbers
 
     _send(replies, {})
     size, *numbers = asked["mark"]
     pages = dict(zip(numbers, json.loads(data[:size]), strict=True))
-    seconds = min(MARK_SECONDS + MARK_PAGE_SECONDS * len(pages), MOST_MARK_SECONDS)
+    seconds = seconds_to_mark(len(pages))
     marked = threading.Event()
     limit = _memory_now() + MOST_MARK_MEMORY
     threading.Thread(target=_keep_marking_within, args=(limit, marked), daemon=True).start()
