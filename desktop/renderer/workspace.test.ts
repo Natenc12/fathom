@@ -9521,6 +9521,32 @@ test("stop: the question is back in the box with its mode and picked files, read
 	assert.deepEqual(ask(back, inBox(back)).requests.filter((each) => each.call === "ask"), [{ call: "ask", className: given.hydrology, question: "What is base flow?", conversation: null, mode: "example", files: [notesId] }]);
 });
 
+test("stop: the words that the question is back in the box go once it is changed or sent, or another class is open where the box does not hold it (issue 915)", () => {
+	const question = "What is base flow?";
+	const words = "Stopped. Your question is back in the message box.";
+	const back = run(ask(inHydrology, question).workspace, { kind: "stopAsk" }, cancelled).workspace;
+	const biology: Message = { kind: "pick", className: given.cellBiology };
+	assert.deepEqual(toastWords(back), [words]);
+	for (const stays of [{ kind: "tab", tab: "files" }, { kind: "draft", question: `${question} ` }, { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Water" } }] satisfies Message[]) {
+		assert.deepEqual(toastWords(run(back, stays).workspace), [words], stays.kind);
+	}
+	for (const [name, now] of Object.entries({ changed: run(back, { kind: "draft", question: "What is base flow in a dry year?" }).workspace, erased: run(back, { kind: "draft", question: "" }).workspace, sent: ask(back, question).workspace, "another class": run(back, biology).workspace, home: run(back, { kind: "home" }).workspace })) {
+		assert.deepEqual(toastWords(now), [], name);
+	}
+	assert.equal(run(back, biology).workspace.announcement, "");
+	const deletes: Message = { kind: "remove", target: { kind: "class", name: "Medieval Trade" } };
+	const beside = run(ask(inHydrology, question).workspace, deletes, { kind: "stopAsk" }, cancelled).workspace;
+	const sentAgain = ask(beside, question).workspace;
+	assert.match(toastWords(beside).join(), /back in the message box/);
+	assert.doesNotMatch(toastWords(sentAgain).join(), /message box/);
+	assert.deepEqual([beside, sentAgain].map((now) => [...now.earlier, now.toast].filter((each) => each?.undo !== undefined).length), [1, 1], "the Undo it stood beside stays");
+
+	const away = run(ask(inHydrology, question).workspace, biology, { kind: "stopAsk" }, cancelled).workspace;
+	const named = "Stopped. Your question is back in the message box in Hydrology.";
+	assert.deepEqual(toastWords(run(away, { kind: "home" }, { kind: "pick", className: given.hydrology }).workspace), [named]);
+	assert.deepEqual(toastWords(ask(run(away, { kind: "pick", className: given.hydrology }).workspace, question).workspace), []);
+});
+
 test("stop: other words in the box stay, and the question is kept on a card with Ask again", () => {
 	const typed = run(ask(inHydrology, "What is base flow?").workspace, { kind: "draft", question: "What is recharge?" }, { kind: "stopAsk" }, cancelled).workspace;
 	assert.equal(inBox(typed), "What is recharge?");

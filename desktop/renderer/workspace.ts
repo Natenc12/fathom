@@ -530,12 +530,20 @@ export interface Workspace {
 	stopRefused?: string | undefined;
 	stopTook?: number;
 	stopSaid?: string;
+	questionsBack: readonly QuestionBack[];
 	saidWithTheList?: string;
 	announcement: string;
 	announcedNotice: number | undefined;
 }
 
 export type StopRequest = Extract<Request, { call: "stopAsk" | "stopCheck" | "stopCheckAnswer" | "stopImport" | "stopAddReview" }>;
+
+interface QuestionBack {
+	className: string;
+	question: string;
+	here: boolean;
+	words: string;
+}
 
 export interface Step {
 	workspace: Workspace;
@@ -565,6 +573,7 @@ export const opening: Workspace = {
 	review: noReview,
 	hint: 0,
 	drafts: {},
+	questionsBack: [],
 	peeks: {},
 	talks: {},
 	lists: {},
@@ -1056,7 +1065,9 @@ function cancelledQuestion(now: Workspace, className: string, asked: Omit<Failed
 		return toldIn(withFailed(now, className, { ...asked, message: "You stopped this question.", stopped: true, leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) } }, elsewhereInClass), `Stopped. Your question is kept in ${here ? "the chat" : elsewhereInClass !== undefined && now.chosen === className ? "its own chat" : apart(className)}.`);
 	}
 	const back: Workspace = { ...withDraft(now, className, question), aimed: { ...now.aimed, [className]: files }, mode: mode === "practice" ? now.mode : mode };
-	return toldIn(back, `Stopped. Your question is back in the message box${here ? "" : ` in ${apart(className)}`}.`);
+	const words = `Stopped. Your question is back in the message box${here ? "" : ` in ${apart(className)}`}.`;
+	const others = back.questionsBack.filter((each) => each.className !== className);
+	return toldIn({ ...back, questionsBack: [...others, { className, question, here, words }] }, words);
 }
 
 function cancelledGuide(now: Workspace, current: Guided): Step {
@@ -2475,7 +2486,13 @@ function refusedStops(now: Workspace): string[] {
 function takenBack(before: Workspace, message: Message, now: Workspace): string[] {
 	const still = refusedStops(now);
 	const refused = refusedStops(before).filter((words) => !still.includes(words));
-	return [...refused, ...stoppedBefore(before, message, now), ...visited(before, now), ...waitedFor(before, message, now)];
+	return [...refused, ...stoppedBefore(before, message, now), ...visited(before, now), ...waitedFor(before, message, now), ...questionsNotBack(before, now)];
+}
+
+function questionsNotBack(before: Workspace, now: Workspace): string[] {
+	const standing = (at: Workspace): string[] => at.questionsBack.filter((each) => draftOf(at, each.className).trim() === each.question.trim() && (!each.here || at.chosen === each.className)).map((each) => each.words);
+	const still = standing(now);
+	return standing(before).filter((words) => !still.includes(words));
 }
 
 function waitedFor(before: Workspace, message: Message, now: Workspace): string[] {
@@ -2782,6 +2799,7 @@ function remapped(before: Workspace, from: string, to: string): Workspace {
 		failedAsks: now.failedAsks.map((each) => (each.className === from ? { ...each, className: to } : each)),
 		leftByQuit: place(now.leftByQuit),
 		waiting: place(now.waiting),
+		questionsBack: now.questionsBack.map((each) => (each.className === from && each.here ? { ...each, className: to } : each)),
 		note: place(now.note),
 		reading: place(now.reading),
 		returnTo: place(now.returnTo),

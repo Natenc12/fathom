@@ -347,7 +347,9 @@ it needs and draws what comes back.
   sends nor stops, and a second press does nothing while the page says Stopping…. The question then
   goes back in its class's message box, with its mode and picked files. If other words are there, or
   another class is open in another mode, or a guide's chat is not the open one, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
-  leaves the guide where it was and gives back a typed try. A notice says what happened. An answer
+  leaves the guide where it was and gives back a typed try. A notice says what happened. That a
+  question is back in the box is said only while it is: the words go once it is changed, erased or sent, and
+  when they name no class, once another class or Home is opened. An answer
   that was already finished is shown and saved. After a quit the question is there once: from the box
   as unsent words, or on its card, which says it was stopped, not that Fathom closed.
   Only one question on a card is kept over a quit: a failure not yet seen first, else the last one
