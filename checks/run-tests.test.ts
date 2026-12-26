@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { test, type TestContext } from "node:test";
-import { partCalled, parts, partsOnAMac, partsOnLinux, whatOnlyAMacShows, windowChecks } from "./parts.ts";
+import { partCalled, parts, partsOnAMac, partsOnLinux, whatOnlyAMacShows, windowChecks, windowPartsOnAMac } from "./parts.ts";
 import { scratchFolder } from "./scratch.ts";
 import { inShare, needsAMac } from "./window-browser/share.ts";
 
@@ -241,11 +241,16 @@ test("every test file is in one of CI's parts, and a part that does not exist is
 
 test("each window check of what the window does runs in one of the parts on Linux, and the layout checks run on a Mac", () => {
 	const redraw = partsOnLinux.map((part) => partCalled(part, repositoryRoot));
+	const onMacs = windowPartsOnAMac.map((part) => partCalled(part, repositoryRoot));
 	for (let nth = 0; nth < 100; nth += 1) {
 		assert.equal(redraw.filter(({ share }) => inShare(share ?? "", nth)).length, 1, `check ${String(nth)}`);
+		assert.equal(onMacs.filter(({ share }) => inShare((share ?? "").slice(whatOnlyAMacShows.length), nth)).length, 1, `check ${String(nth)} on the Macs`);
 	}
 	assert.deepEqual(new Set(redraw.flatMap(({ files }) => files)), new Set(["checks/window-redraw.test.ts"]));
-	assert.deepEqual(partCalled("windows", repositoryRoot), { files: windowChecks, share: whatOnlyAMacShows });
+	for (const { files, share } of onMacs) {
+		assert.deepEqual(files, windowChecks);
+		assert.ok(share?.startsWith(whatOnlyAMacShows));
+	}
 	assert.ok(needsAMac(path.join(repositoryRoot, "checks/window-layout.test.ts"), "a check", "async () => {}"));
 	for (const file of windowChecks) {
 		const code = readFileSync(path.join(repositoryRoot, file), "utf8");
@@ -302,11 +307,16 @@ for (const name of ${JSON.stringify(names)}) {
 		`const { test: shared } = await import(${JSON.stringify(shareModule)});
 const { appendFileSync } = await import("node:fs");
 shared("types", { skip: false }, () => appendFileSync(process.env.READY_FILE, "types"));
-shared("swipes", { skip: false }, () => appendFileSync(process.env.READY_FILE, "swipes"));`,
+shared("swipes", { skip: false }, () => appendFileSync(process.env.READY_FILE, "swipes"));
+shared("opens", { skip: false }, () => appendFileSync(process.env.READY_FILE, "opens"));
+shared("turns the wheel", { skip: false }, () => appendFileSync(process.env.READY_FILE, "wheel"));`,
 	);
-	writeFileSync(where.ready, "");
-	assert.equal(spawnSync(process.execPath, ["--test", swipes], { env: { ...environment(where), FATHOM_WINDOW_SHARE: whatOnlyAMacShows }, stdio: "ignore" }).status, 0);
-	assert.equal(readFileSync(where.ready, "utf8"), "swipes");
+	const onMac = (share: string): string => {
+		writeFileSync(where.ready, "");
+		assert.equal(spawnSync(process.execPath, ["--test", swipes], { env: { ...environment(where), FATHOM_WINDOW_SHARE: `${whatOnlyAMacShows}${share}` }, stdio: "ignore" }).status, 0);
+		return readFileSync(where.ready, "utf8");
+	};
+	assert.deepEqual([onMac("1/2"), onMac("2/2"), onMac("1/1")], ["swipes", "wheel", "swipeswheel"]);
 });
 
 test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {
