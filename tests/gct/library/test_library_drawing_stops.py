@@ -232,7 +232,7 @@ def test_a_deck_is_opened_once_and_let_go_when_it_holds_much_memory_or_another_c
     said = tmp_path / "said.txt"
     used = drawer_where(f"""
 gc.disable()
-apart.REOPEN_ABOVE = {above}
+apart.MOST_KEPT_MEMORY = {above}
 opened = []
 
 def open_and_say(file):
