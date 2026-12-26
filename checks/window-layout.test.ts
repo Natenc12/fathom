@@ -512,7 +512,7 @@ test("the hint words in an empty field stand out at least 4.5 to 1, in light and
 			await page.key("Escape", "Escape", 27);
 			await openHydrology(page);
 			await page.waitFor(q("textarea[name=question]"));
-			await page.evaluate(`${q(".ghost")}?.remove()`);
+			await page.evaluate(`${q(".ghost")}?.remove(), ${q("textarea[name=question]")}.removeAttribute("data-suggests")`);
 			await readable("the message box", q("textarea[name=question]"));
 			await startReviewOfOneCard(page);
 			await readable("Review", q(".q-card textarea"));
