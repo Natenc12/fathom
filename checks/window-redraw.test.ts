@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { type TestContext } from "node:test";
 import { smallest } from "../desktop/window-state.ts";
-import { withWindow, type WindowPage } from "./window-browser/browser.ts";
+import type { WindowPage } from "./window-browser/browser.ts";
+import { withWindow } from "./window-browser/one-chrome.ts";
 import {
 	byText,
 	classListShows,
@@ -282,6 +283,23 @@ test("typed text, caret and focus stay in the question box while import steps ar
 		assert.equal(after.end, 11);
 		assert.equal(after.focused, true);
 		await stopImport(page);
+	}),
+);
+
+test("coming back to the window asks Claude's state again and leaves the question box alone", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big&claude=ready", async (page) => {
+		await openHydrology(page);
+		await page.click(q("[role=tab][aria-label=Ask]"));
+		await page.click(q("textarea[name=question]"));
+		await page.type("What drives base flow");
+		await page.evaluate(`${q("textarea[name=question]")}.setSelectionRange(5, 11, "forward")`);
+		const asked = "__harness.calls.filter((each) => each.call === 'status').length";
+		const before = await page.evaluate<number>(asked);
+		await page.evaluate("void window.dispatchEvent(new Event('focus'))");
+		await page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+		assert.equal(await page.evaluate<number>(asked), before + 1);
+		const after = await page.evaluate(`(() => { const t = ${q("textarea[name=question]")}; return [t.value, t.selectionStart, t.selectionEnd, document.activeElement === t]; })()`);
+		assert.deepEqual(after, ["What drives base flow", 5, 11, true]);
 	}),
 );
 
