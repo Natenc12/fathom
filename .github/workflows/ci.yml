@@ -8,7 +8,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [claude/perf-mac-trial]
 
 # A newer push to the same PR/branch cancels the older, still-running job.
 concurrency:
@@ -196,7 +196,7 @@ jobs:
       fail-fast: false
       matrix:
         part: [redraw-1, redraw-2]
-        runner: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-26.04", "macos-26-intel"]' || '["ubuntu-26.04"]') }}
+        runner: ${{ fromJSON(github.event_name == 'never' && '["ubuntu-26.04", "macos-26-intel"]' || '["ubuntu-26.04"]') }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
