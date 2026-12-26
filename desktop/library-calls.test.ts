@@ -22,7 +22,7 @@ interface Sent {
 
 const noSignIn = { start: () => Promise.resolve("cancelled" as const), again: () => Promise.resolve(), cancel: () => Promise.resolve() };
 const noQuestions: Keeping = { keep: () => undefined, unanswered: () => Promise.resolve(null), keepDrafts: () => Promise.resolve(), drafts: () => ({}), saveDrafts: () => undefined, classGone: () => undefined };
-const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), stopping: () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
+const noImports: KeepingImports = { begin: () => ({ step: () => undefined, ended: () => undefined }), waiting: () => undefined, stopping: () => () => undefined, closing: () => undefined, left: () => Promise.resolve(null) };
 const noFrame = { frame: (): Frame => ({ sidebar: 264, panel: 360 }), setFrame: (): void => undefined };
 
 class StandInHelper {
@@ -674,6 +674,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 		"look",
 		"moreReview",
 		"moveConversation",
+		"noteWaiting",
 		"onAskStage",
 		"onCommand",
 		"onHeard",
@@ -719,6 +720,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 	await bridge["keepDrafts"]?.({ Hydrology: "What is ba" });
 	await bridge["keptDrafts"]?.();
 	await bridge["leftImport"]?.();
+	await bridge["noteWaiting"]?.([{ className: "Geology", paths: ["/b.pdf"] }]);
 	await bridge["checkAnswer"]?.("Hydrology", 1, 2, "0.2 million");
 	await bridge["guide"]?.("Hydrology", "What is base flow?", "next", []);
 	await bridge["guide"]?.("Hydrology", "How is it measured?", "next", [], undefined, 1);
@@ -777,6 +779,7 @@ test("the preload gives the page only the fifty-one named calls, each on its own
 		["tutor:keep-drafts", { Hydrology: "What is ba" }],
 		["tutor:kept-drafts"],
 		["tutor:left-import"],
+		["tutor:note-waiting", [{ className: "Geology", paths: ["/b.pdf"] }]],
 		["tutor:check-answer", "Hydrology", 1, 2, "0.2 million"],
 		["tutor:guide", "Hydrology", "What is base flow?", "next", []],
 		["tutor:guide", "Hydrology", "How is it measured?", "next", [], null, 1],
@@ -1491,7 +1494,7 @@ for (const action of ["save", "clear", "restore"] as const) {
 	});
 }
 
-test("the page's import calls tell the kept names what is added, each step, how it ended and that Stop was pressed", async () => {
+test("the page's import calls tell the kept names what is added, what waits, each step, how it ended and that Stop was pressed", async () => {
 	const helper = new StandInHelper();
 	const told: unknown[] = [];
 	const imports: KeepingImports = {
@@ -1499,8 +1502,12 @@ test("the page's import calls tell the kept names what is added, each step, how 
 			told.push(["begin", className, files]);
 			return { step: (step) => told.push(step.step), ended: (view) => told.push(["ended", view.shown]) };
 		},
+		waiting: (lots) => {
+			told.push(["waiting", lots]);
+		},
 		stopping: () => {
 			told.push("stopping");
+			return () => told.push("goes on");
 		},
 		closing: () => undefined,
 		left: () => Promise.resolve(null),
@@ -1510,10 +1517,23 @@ test("the page's import calls tell the kept names what is added, each step, how 
 	const adding = page[channels.importFiles]?.(event, "Hydrology", ["/a.pdf"], 1);
 	await new Promise((resolve) => setImmediate(resolve));
 	helper.sent[0]?.progress({ step: "started", file: "a.pdf" });
+	await page[channels.noteWaiting]?.(event, [{ className: "Geology", paths: ["/b.pdf"] }]);
 	void page[channels.stopImport]?.(event);
 	helper.answer(0, false, null, "No.");
 	await adding;
-	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "started", "stopping", ["ended", "problem"]]);
+	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "started", ["waiting", [{ className: "Geology", paths: ["/b.pdf"] }]], "stopping", ["ended", "problem"]]);
+	told.splice(0);
+	const going = page[channels.importFiles]?.(event, "Hydrology", ["/a.pdf"], 2);
+	await new Promise((resolve) => setImmediate(resolve));
+	const refused = page[channels.stopImport]?.(event);
+	await new Promise((resolve) => setImmediate(resolve));
+	const [again, stop] = [helper.sent.length - 2, helper.sent.length - 1];
+	assert.deepEqual(helper.ops().slice(again), ["import", "stop-import"]);
+	helper.answer(stop, false, null, "No.");
+	await assert.rejects(refused ?? Promise.resolve());
+	assert.deepEqual(told, [["begin", "Hydrology", ["/a.pdf"]], "stopping", "goes on"]);
+	helper.answer(again, false, null, "No.");
+	await going;
 });
 
 test("the page's class calls tell the kept questions of a rename and a delete once the helper has done them, and not of one it refused", async () => {
@@ -1623,6 +1643,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.keepDrafts]: [{ Hydrology: "What is ba" }],
 		[channels.keptDrafts]: [],
 		[channels.leftImport]: [],
+		[channels.noteWaiting]: [[{ className: "Geology", paths: ["/b.pdf"] }]],
 		[channels.checkAnswer]: ["Hydrology", 1, 2, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "next", []],
 		[channels.showConversation]: ["Hydrology", 1],
@@ -1667,6 +1688,7 @@ test("every page call is refused from any other page or with malformed arguments
 		[channels.ask]: ["Hydrology", "sediment loss", 1, "quiz"],
 		[channels.keepQuestion]: [{ ...waiting, files: [7] }],
 		[channels.keepDrafts]: [{ Hydrology: 7 }],
+		[channels.noteWaiting]: [[{ className: "Geology", paths: "/b.pdf" }]],
 		[channels.checkAnswer]: ["Hydrology", 1, 0.5, "0.2 million"],
 		[channels.guide]: ["Hydrology", "What is base flow?", "gentle", "next", []],
 		[channels.showConversation]: ["Hydrology", 1.5],

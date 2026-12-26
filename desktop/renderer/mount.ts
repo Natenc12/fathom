@@ -2,7 +2,7 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { boxOf, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, unfinished } from "./workspace.ts";
+import { boxOf, sameBox, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, offeredLast, nothingSaid, paletteSelected, whyNotAsked, signingIn, withWords, draftsToKeep, addedStillComing } from "./workspace.ts";
 import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
@@ -77,6 +77,7 @@ interface PageElement {
 	) => void;
 	closest?: (selector: string) => PageElement | null;
 	getBoundingClientRect?: () => Rect;
+	computedStyleMap?: () => { get: (property: string) => { toString: () => string } | undefined };
 	setPointerCapture?: (pointerId: number) => void;
 	getAnimations?: (options?: { subtree: boolean }) => { readonly finished: Promise<unknown> }[];
 	append: (...children: (PageElement | PageText)[]) => void;
@@ -864,18 +865,77 @@ function rest(place: PageElement): void {
 	}
 }
 
-function restInReview(root: PageRoot, place: PageElement): void {
+function reviewArea(root: PageRoot): { page: PageElement | null; top: number; bottom: number } {
 	const page = root.querySelector(".review-screen .scroll");
+	const area = page?.getBoundingClientRect?.();
+	const padding = Number.parseFloat(page?.computedStyleMap?.().get("scroll-padding-bottom")?.toString() ?? "");
+	return { page, top: area?.top ?? 0, bottom: (area?.bottom ?? 0) - (Number.isNaN(padding) ? 0 : padding) };
+}
+
+function restInReview(root: PageRoot, place: PageElement): void {
+	const { top, bottom } = reviewArea(root);
 	const result = root.querySelector(".feedback");
 	const starts = result ?? root.querySelector(".q-card .trouble") ?? root.querySelector("#review-question");
 	place.focus({ preventScroll: true });
 	place.scrollIntoView({ block: "nearest" });
 	starts?.scrollIntoView({ block: "nearest" });
-	const bottom = page?.getBoundingClientRect?.().bottom ?? 0;
-	if (result !== null && (place.getBoundingClientRect?.().bottom ?? 0) > bottom) {
+	const [from, to] = [result?.getBoundingClientRect?.().top, place.getBoundingClientRect?.().bottom];
+	if (result !== null && from !== undefined && to !== undefined && (from < top - 1 || to > bottom + 1)) {
 		rest(result);
 		result.scrollIntoView({ block: "start" });
 	}
+}
+
+function resultShown(now: Workspace): string | undefined {
+	const { session } = now.review;
+	const covered = openOver(now).length > 0 || (now.tight && openBeside(now) !== undefined);
+	return now.tab === "review" && session?.className === now.chosen && session?.phase === "graded" && !covered ? `${String(session.ticket)}-${String(session.at)}` : undefined;
+}
+
+function keepResult(root: PageRoot): (before: Workspace) => (now: Workspace, held: PageElement | null) => void {
+	let seen: { result: string; cursor: number; top: number; height: number | undefined } | undefined;
+	const places = (): PageElement[] => [...root.querySelectorAll(".review-session :is(button, textarea, .feedback)")];
+	const see = (result: string, cursor: PageElement | null): void => {
+		const { page } = reviewArea(root);
+		const at = places().findIndex((each) => each === cursor);
+		seen = { result, cursor: at === -1 && seen?.result === result ? seen.cursor : at, top: page?.scrollTop ?? 0, height: page?.clientHeight };
+	};
+	return (before) => {
+		const was = resultShown(before);
+		if (was !== undefined && (seen?.result === was || inside(root.ownerDocument.activeElement, ".review-session"))) {
+			see(was, root.ownerDocument.activeElement);
+		}
+		return (now, held) => {
+			const lands = root.ownerDocument.activeElement;
+			const is = resultShown(now);
+			if (lands === null || lands === held || !inside(lands, ".review-session")) {
+				return;
+			}
+			if (is !== undefined && seen?.result === is) {
+				const { page } = reviewArea(root);
+				const { cursor, top: left, height } = seen;
+				const place = places()[cursor] ?? lands;
+				if (place.matches?.(".feedback") === true) {
+					place.setAttribute("tabindex", "-1");
+				}
+				place.focus({ preventScroll: true });
+				if (page !== null) {
+					page.scrollTop = left;
+				}
+				if (page?.clientHeight !== height) {
+					place.scrollIntoView({ block: "nearest" });
+				}
+				return;
+			}
+			const next = is === undefined ? lands : root.querySelector(".review-session [data-autofocus]");
+			if (next !== null && inside(next, "[data-autofocus], [data-sign-in]")) {
+				restInReview(root, next);
+			}
+			if (is !== undefined) {
+				see(is, root.ownerDocument.activeElement);
+			}
+		};
+	};
 }
 
 function restOnTopicTitle(root: PageRoot): void {
@@ -1532,7 +1592,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	const drag: Around["drag"] = { current: undefined };
 	let spokenOver = "";
 	let owed: PageElement | undefined;
-	let waitsInBox: { box: PageElement; from: PageElement } | undefined;
+	let waitsInBox: { box: PageElement; from: PageElement; forFiles: boolean } | undefined;
 	let places: (() => PageElement[]) | undefined;
 	let landedOn: PageElement | null = null;
 	const typedSince = new WeakMap<object, Map<number, string[]>>();
@@ -1547,6 +1607,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 	let pressedByKey = false;
 	const leavePlace = keepPlaces(root);
 	const leaveAnswer = keepAnswerFields(root);
+	const leaveResult = keepResult(root);
 	const reader = followReader(root);
 	let wasReading = false;
 	const questionField = (): PageElement | null => root.querySelector('[name="question"]');
@@ -1591,6 +1652,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			const middle = root.querySelector(".begin .box")?.getBoundingClientRect?.().top;
 			const returnToPlace = leavePlace(before, now, message);
 			const returnToAnswer = leaveAnswer(before, now, message);
+			const returnToResult = leaveResult(before);
 			wasReading = reader.reading();
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
 			forgetReplacedWords();
@@ -1656,10 +1718,14 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				}
 			}
 			land();
+			const stop = [held, owed].find((each) => each?.isConnected === false && nodeOf(each)?.click?.kind === "stop");
+			if (stop !== undefined && stop === owed) {
+				owed = undefined;
+			}
 			if (now.tight && cursor() === null && openOver(now).length === 0 && (inside(held, ".sidebar") || inside(cameFrom, ".sidebar"))) {
 				root.querySelector(".sidebar-button")?.focus({ preventScroll: true });
 			}
-			for (const place of leavesBox ? [...otherPicks, questionField(), ...root.querySelectorAll(".main h2"), root.querySelector(".sidebar-button")] : []) {
+			for (const place of leavesBox || stop !== undefined ? [...otherPicks, questionField(), ...root.querySelectorAll(".main h2"), root.querySelector(".sidebar-button")] : []) {
 				if (cursor() === null && place !== null) {
 					rest(place);
 				}
@@ -1682,7 +1748,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			} else if (held !== null && held === page.activeElement && held.getAttribute("disabled") !== null) {
 				owed = held;
 			}
-			if (waitsInBox !== undefined && (message?.kind === "guided" || waitsInBox.from.getAttribute("disabled") === null || !waitsInBox.from.isConnected)) {
+			if (waitsInBox !== undefined && (message?.kind === "guided" || (waitsInBox.from.getAttribute("disabled") === null && !(waitsInBox.forFiles && addedStillComing(now))) || !waitsInBox.from.isConnected)) {
 				const { box, from } = waitsInBox;
 				waitsInBox = undefined;
 				if (page.activeElement === box && box.selectionStart === box.selectionEnd && page.getSelection?.()?.isCollapsed !== false) {
@@ -1690,12 +1756,12 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				}
 			}
 			const stepAsked = now.asking?.guide !== undefined && before.asking === undefined;
-			const filesAsked = message?.kind === "addHere" && unfinished(now) && !unfinished(before);
+			const filesAsked = message?.kind === "addHere" && now.choosing !== undefined && before.choosing === undefined;
 			const box = questionField();
 			if ((stepAsked || filesAsked) && held !== null && box !== null && (cursor() === null || cursor()?.getAttribute("disabled") !== null)) {
 				owed = undefined;
 				box.focus({ preventScroll: true });
-				waitsInBox = { box, from: held };
+				waitsInBox = { box, from: held, forFiles: filesAsked };
 			}
 			if (cursor() === null && quoted?.isConnected === true) {
 				quoted.focus({ preventScroll: true });
@@ -1707,7 +1773,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				waitsOn = meanwhile;
 				waitsInReview = inside(meanwhile, ".review-screen");
 			}
-			if ((message?.kind === "chose" || message?.kind === "chooserFailed") && now.importing === undefined && cursor()?.matches?.(".empty h2") === true) {
+			if ((message?.kind === "chose" || message?.kind === "chooserFailed") && cursor()?.matches?.(".empty h2") === true) {
 				root.querySelector(".add-files")?.focus({ preventScroll: true });
 			}
 			if (cursor() === null && inside(held, ".stop-answer")) {
@@ -1716,14 +1782,11 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
 			}
-			const lands = cursor();
-			if (lands !== null && lands !== held && inside(lands, ".review-session [data-autofocus], .review-session [data-sign-in]")) {
-				restInReview(root, lands);
-			}
 			returnToAnswer();
 			followQuestion(root, before, now, wasReading);
 			reader.drawn(before, now, message, wasReading);
 			followNotices(root, now);
+			returnToResult(now, held);
 			keepPickedInSight(root, before, now);
 			startAtPageTop(root, before, now, message);
 		};
