@@ -10,9 +10,10 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Collection, Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
+from itertools import takewhile
 from pathlib import Path
 from typing import TypedDict
 
@@ -60,6 +61,7 @@ class _Read(TypedDict, total=False):
 
 class _Told(TypedDict, total=False):
     page: int
+    finished: int
     width: int
     height: int
     marks: list[tuple[int, list[tuple[float, float, float, float]]]]
@@ -92,6 +94,7 @@ class Attempt:
     drawn: Drawn = field(default_factory=lambda: Drawn([], {}))
     tried: list[int] = field(default_factory=list)
     stopped_at: int | None = None
+    stopped_among: list[int] = field(default_factory=list)
 
 
 def _read_exactly(file: int, count: int) -> bytes:
@@ -234,6 +237,7 @@ class Drawer(_Apart):
     def __init__(self, command: Sequence[str] = _COMMAND) -> None:
         super().__init__(command)
         self._holds: str | None = None
+        self._alone_in: tuple[str, set[int]] = ("", set())
 
     def draw(
         self,
@@ -245,13 +249,14 @@ class Drawer(_Apart):
         stop: Callable[[], None] | None = None,
     ) -> Attempt:
         with self._alone:
-            for reused in (self._process is not None, False):
+            while True:
+                reused = self._process is not None
                 same = reused and self._holds == document_id
                 data = b"" if same else original()
                 note: _Asked = {
                     "same": same,
                     "suffix": suffix,
-                    "pages": list(pages),
+                    "pages": self._together(document_id, pages),
                     "passages": [(p.id, p.page_or_slide, p.ordinal, p.text) for p in passages],
                 }
                 self._holds = None
@@ -259,15 +264,23 @@ class Drawer(_Apart):
                 if self._process is not None:
                     self._holds = document_id
                     return attempt
+                if attempt.stopped_among:
+                    before = self._alone_in[1] if self._alone_in[0] == document_id else set()
+                    self._alone_in = document_id, before | {*attempt.stopped_among}
                 if attempt.tried:
                     return attempt
-                if not reused:
-                    break
-            raise DrawingStoppedError("Drawing this file was stopped before its first page.")
+                if not reused and not attempt.stopped_among:
+                    raise DrawingStoppedError(
+                        "Drawing this file was stopped before its first page."
+                    )
+
+    def _together(self, document_id: str, pages: Sequence[int]) -> list[int]:
+        among = self._alone_in[1] if self._alone_in[0] == document_id else set()
+        return [*takewhile(lambda page: page not in among, pages)] or [*pages[:1]]
 
     def _ask(self, note: _Asked, data: bytes, stop: Callable[[], None] | None) -> Attempt:
         attempt = Attempt()
-        at: int | None = None
+        begun: list[int] = []
         try:
             for text, picture in self._replies(note, data, stop):
                 told: _Told = json.loads(text)
@@ -278,10 +291,12 @@ class Drawer(_Apart):
                         attempt.tried = note["pages"]
                     return attempt
                 if "page" in told:
-                    at = int(told["page"])
+                    begun.append(int(told["page"]))
                     continue
-                if at is None:
+                at = int(told["finished"])
+                if at not in begun:
                     raise _Ended
+                begun.remove(at)
                 if picture:
                     width, height = int(told["width"]), int(told["height"])
                     attempt.drawn.pictures.append(PagePicture(at, width, height, picture))
@@ -289,13 +304,14 @@ class Drawer(_Apart):
                         {int(key): [Box(*box) for box in each] for key, each in told["marks"]}
                     )
                 attempt.tried.append(at)
-                at = None
             raise _Ended
-        except _Ended, ValueError:
+        except _Ended, ValueError, KeyError:
             self.stop()
-            if at is not None:
-                attempt.tried.append(at)
-                attempt.stopped_at = at
+            if len(begun) == 1:
+                attempt.stopped_at = begun[0]
+                attempt.tried += begun
+            else:
+                attempt.stopped_among = begun
             return attempt
 
     def stop(self) -> None:
@@ -356,7 +372,7 @@ def _read_file(replies: int, asked: _AskedToRead, original: bytes) -> None:
 
 
 def main() -> None:
-    from gct.ingest.pictures import draw_each
+    from gct.ingest.pictures import Original, draw_each
 
     requests, replies = os.dup(0), os.dup(1)
     with open(os.devnull, "r+b") as nothing:
@@ -365,15 +381,20 @@ def main() -> None:
     signal.signal(signal.SIGPROF, signal.SIG_DFL)
     signal.signal(signal.SIGALRM, signal.SIG_DFL)
     threading.Thread(target=_keep_within, args=(MOST_MEMORY, os.getppid()), daemon=True).start()
-    original = b""
+    original = Original(b"")
+    done = True
 
-    first_page_at: float | None = None
-
-    def starting(page: int) -> None:
-        nonlocal first_page_at
-        first_page_at = first_page_at or time.monotonic()
-        _allow(PAGE_SECONDS, STUCK_SECONDS)
-        _send(replies, {"page": page})
+    def begun_in_time(pages: Sequence[int]) -> Iterator[int]:
+        nonlocal done
+        ends_at: float | None = None
+        for page in pages:
+            if ends_at is not None and time.monotonic() > ends_at:
+                done = False
+                return
+            ends_at = ends_at or time.monotonic() + STEP_SECONDS
+            _allow(PAGE_SECONDS, STUCK_SECONDS)
+            _send(replies, {"page": page})
+            yield page
 
     while select.select([requests], [], [], IDLE_SECONDS)[0]:
         text, data = _receive(requests, sys.maxsize)
@@ -385,35 +406,35 @@ def main() -> None:
             continue
         asked: _Asked = json.loads(text)
         if not asked["same"]:
-            original = data
+            original.close()
+            original = Original(data)
         del data
         passages = [WantedPassage(*each) for each in asked["passages"]]
         _allow(PAGE_SECONDS, STUCK_SECONDS)
-        first_page_at = None
         done = True
         try:
-            each_page = draw_each(original, asked["suffix"], asked["pages"], passages, starting)
-            with closing(each_page):
-                for picture, marks in each_page:
+            pages = begun_in_time(asked["pages"])
+            with closing(draw_each(original, asked["suffix"], pages, passages)) as each_page:
+                for page, picture, marks in each_page:
                     if picture is None:
-                        _send(replies, {})
+                        _send(replies, {"finished": page})
                     else:
                         boxes = [
                             [key, [[b.x0, b.y0, b.x1, b.y1] for b in found]]
                             for key, found in marks.items()
                         ]
                         size = {"width": picture.width, "height": picture.height}
-                        _send(replies, {**size, "marks": boxes}, picture.image)
+                        _send(replies, {"finished": page, **size, "marks": boxes}, picture.image)
                     if _memory() > MOST_MEMORY:
+                        _send(replies, {"done": False})
                         return
-                    if first_page_at and time.monotonic() - first_page_at > STEP_SECONDS:
-                        done = False
-                        break
         except Exception as exc:
             _send(replies, {"failed": f"{type(exc).__name__} while opening the file"})
         else:
             _send(replies, {"done": done})
         _allow(0)
+        if _memory() > MOST_KEPT_MEMORY:
+            original.close()
 
 
 if __name__ == "__main__":
