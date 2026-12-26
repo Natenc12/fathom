@@ -634,6 +634,11 @@ it needs and draws what comes back.
   Send sends once and stops nothing, and the cursor stays in the message box. A press on Stop after
   that, or after Return, stops the answer, also when it belongs to a fast run of presses.
   (`desktop/renderer/mount.ts`, `desktop/renderer/view.ts`)
+- **What gets ready elsewhere is told once and marked.** An answer, a Guide me step or a set of files that
+  is in while the student is somewhere else is told in a notice that names the class, with Open, which goes
+  there. The class, and the chat, say New in the list, and in the row's name for a screen reader, until it
+  is opened. A question that failed or was stopped, and files that were refused or stopped, keep their own
+  words. The marks are not kept over a quit. (`ready` and `toldReady` in `desktop/renderer/workspace.ts`)
 - **Every chat opens while an answer is on its way.** The chat being answered is put aside as it is, and is
   back with its question, its unsaved answers and its place when it is opened again. A question in a new
   chat has a row with its words meanwhile. The answer, a failure and a stopped question go to the chat the

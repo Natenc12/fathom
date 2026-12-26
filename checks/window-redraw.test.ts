@@ -4221,6 +4221,29 @@ test("Stop is reached with Tab, puts the question back with the cursor in the bo
 	}),
 );
 
+test("an answer that comes while another class is open is told in a notice whose Open, by keyboard, goes to it with the cursor in the message box, and the class is marked until then (issue 916)", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&replies=12", async (page) => {
+		const marks = `[...document.querySelectorAll(".unseen")].filter((each) => each.checkVisibility()).length`;
+		await openChat(page, 12);
+		await page.evaluate("window.__show = tutor.showConversation");
+		await holdReplies(page);
+		await page.evaluate("tutor.showConversation = window.__show");
+		await sendQuestion(page);
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await page.waitFor(`${q(".still-answering span")}?.textContent === "Still answering your question in Hydrology."`);
+		assert.equal(await page.evaluate<number>(marks), 0);
+		await releaseReply(page);
+		await page.waitFor(q(".toast-open"));
+		assert.equal(await page.evaluate<string>(`${q(".toast-text")}.textContent`), "Your answer in Hydrology is ready.");
+		assert.ok(await page.evaluate<number>(marks) >= 1);
+		await page.evaluate(`${q(".toast-open")}.focus()`);
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+		await page.waitFor(`${q(".toast-open")} === null && ${byText(".class-toggle", "Hydrology")}.getAttribute("aria-current") === "true" && document.querySelectorAll(".replies > li").length >= 12`);
+		assert.deepEqual(await page.evaluate(`[${marks}, ${cursorOn(questionBox)}]`), [0, true]);
+	}),
+);
+
 test("an answer that takes Stop away from under the cursor leaves the cursor in the message box", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		const stop = q(".stop-answer");
