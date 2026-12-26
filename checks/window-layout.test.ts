@@ -779,6 +779,42 @@ test("in a class with more chats than fit, opening a chat that is in sight leave
 	}),
 );
 
+test("a question in a chat far down the class list puts the chat first and shows it there, and nothing in the list moves when the answer comes", { skip }, (t: TestContext) =>
+	withWindow(t, "set=big&replies=1", async (page) => {
+		await openHydrology(page);
+		const chat = byText(".chat-row", "What is base flow (Hydrology 21)");
+		const listRests = `${q(".tree")}.getAnimations({ subtree: true }).length === 0`;
+		await page.waitFor(`${chat} !== undefined && ${listRests}`);
+		await page.evaluate(`${chat}.scrollIntoView({ block: "center" })`);
+		await page.click(chat);
+		await page.waitFor(`${chat}.matches("[aria-current]") && document.querySelectorAll(".replies > li").length === 1 && ${listRests}`);
+		const rows = "[...document.querySelectorAll('.chat-row')].map((e) => [e.textContent, e.getBoundingClientRect().top])";
+		const first = `${q(".chat-row")}.textContent`;
+		assert.match(await page.evaluate<string>(first), /Hydrology 40/, "opening a chat leaves the order");
+
+		await holdReplies(page);
+		await page.click(q("textarea[name=question]"));
+		await page.type("How is it measured?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${first}.includes("Hydrology 21") && ${listRests}`);
+		assert.equal(await page.evaluate(inClassList(".chat-row[aria-current]")), true, "the open chat's row is in sight at its new place");
+		const whileAsking = await page.evaluate<unknown[]>(rows);
+
+		await releaseReply(page);
+		await page.waitFor(`document.querySelectorAll(".replies > li").length === 2 && !${chat}.disabled`);
+		await page.wait(100);
+		assert.deepEqual(await page.evaluate<unknown[]>(rows), whileAsking);
+
+		await page.evaluate(`${q(".tree")}.scrollTop = 600`);
+		await page.click(q("textarea[name=question]"));
+		await page.type("And in winter?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${chat}.disabled && ${listRests}`);
+		await page.wait(100);
+		assert.equal(await scrollOf(page, ".tree"), 600, "the next question in the chat that is first already moves no row, so the list stays where it is");
+	}),
+);
+
 test("Move to another class keeps every class inside the window, on a chat low in the list and with more classes than fit", { skip }, async (t: TestContext) => {
 	const lowestChat = "[...document.querySelectorAll('.chat-row')].filter((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + 20, r.top + r.height / 2)); }).at(-1)";
 	const openMenu = async (page: WindowPage, chat: string): Promise<void> => {
@@ -1886,6 +1922,37 @@ test("the note about a file's scanned pages looks the same in a chat as on the F
 		const inChat = await look(".replies .file.partly");
 		await openFiles(page);
 		assert.deepEqual(inChat, await look(".files-screen .file.partly"));
+	}),
+);
+
+test("under a worked example not found, Answer now, Ask again and Add files stand in one row, and go under each other in a chat too narrow for them", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await page.evaluate("__harness.refuseQuestions = true; __harness.finishFileAfterNextPage = true; __harness.chosen = ['/fictional/reader.pdf']");
+		await openHydrology(page);
+		await page.click(q(".mode-button"));
+		await page.click(byText(".mode-menu .menu-item", "Worked example"));
+		await page.click(q("textarea[name=question]"));
+		await page.type("Show me base flow");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(byText(".refused-acts button", "Answer now"));
+		assert.equal(await page.evaluate<number>("document.querySelectorAll('.refused-acts button').length"), 2);
+		await page.click(byText(".refused-acts button", "Add files that cover it"));
+		await page.waitFor(byText(".refused-acts button", "Ask again"));
+		for (const { width, rows } of [{ width: 1280, rows: 1 }, { width: 760, rows: 1 }, { width: 380, rows: 2 }]) {
+			await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false });
+			await page.waitFor(`innerWidth === ${String(width)} && ${sidebarsRest}`);
+			const { card, buttons } = await page.evaluate<{ card: Box; buttons: (Box & { words: string; whole: boolean })[] }>(
+				`(() => { const box = (e) => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; }; return { card: box(${q(".state-refusal")}), buttons: [...document.querySelectorAll(".refused-acts button")].map((e) => ({ ...box(e), words: e.textContent, whole: e.scrollWidth <= e.clientWidth })) }; })()`,
+			);
+			const seen = `${String(width)}px: ${JSON.stringify({ card, buttons })}`;
+			assert.deepEqual(buttons.map((each) => each.words), ["Answer now", "Ask again", "Add files that cover it"]);
+			assert.equal(new Set(buttons.map((each) => each.top)).size, rows, seen);
+			assert.ok(buttons.every((each) => each.whole && each.left >= card.left && each.right <= card.right), `all words inside the chat ${seen}`);
+			for (const [at, each] of buttons.entries()) {
+				const before = buttons[at - 1];
+				assert.ok(before === undefined || (each.top === before.top ? each.left - before.right === 8 : each.left === card.left && each.top - before.bottom === 12), seen);
+			}
+		}
 	}),
 );
 

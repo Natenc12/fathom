@@ -2,8 +2,8 @@ import type { Edge } from "./frame.ts";
 import { halfTyped } from "./review.ts";
 import { frameStyle, view } from "./view.ts";
 import type { Dragged, Key, Node } from "./view.ts";
-import { hearing, heldByAttention, listeningNow, noticesOf, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, nothingSaid, signingIn, draftOf, withWords } from "./workspace.ts";
-import type { Message, Request, Target, Workspace } from "./workspace.ts";
+import { draftOf, goesFirst, guideHere, hearing, listeningNow, openBeside, opening, shutting, sidebarShown, talkOf, unanswered, update, wantsWords, withoutEnding, heldByAttention, noticesOf, nothingSaid, signingIn, withWords } from "./workspace.ts";
+import type { Message, Request, Workspace, Target } from "./workspace.ts";
 
 interface PageEvent {
 	readonly target?: unknown;
@@ -971,8 +971,10 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "pick":
 		case "send":
 		case "chat":
-		case "failed-chat":
+		case "unsaved-chat":
 		case "askAgain":
+		case "reask":
+		case "reaskRefused":
 		case "answerInstead":
 		case "stopAsk":
 		case "mode":
@@ -1011,17 +1013,29 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 	}
 }
 
+function guideOnScreen(now: Workspace): number | undefined {
+	return now.chosen === undefined || now.tab !== "ask" ? undefined : guideHere(now, now.chosen)?.id;
+}
+
+function opensGuide(before: Workspace, now: Workspace): boolean {
+	const guide = guideOnScreen(now);
+	return guide !== undefined && guide !== guideOnScreen(before);
+}
+
 function followQuestion(root: PageRoot, before: Workspace, now: Workspace): void {
 	const question = now.asking ?? before.asking;
 	const sentOrAnswered = (now.asking === undefined) !== (before.asking === undefined);
 	if (!sentOrAnswered || question === undefined || question.className !== now.chosen) {
 		return;
 	}
+	if (question.guide !== undefined && ![before, now].some((each) => guideHere(each, question.className)?.id === question.guide)) {
+		return;
+	}
 	showLatest(root, now, question, now.asking === undefined);
 }
 
 function showLatest(root: PageRoot, now: Workspace, question: NonNullable<Workspace["asking"]>, answered: boolean): void {
-	const guiding = question.guide === true;
+	const guiding = question.guide !== undefined;
 	const last = root.querySelector(".replies > li:last-child");
 	last?.scrollIntoView({ block: answered && !guiding ? "nearest" : "end" });
 	const questionStarts = last?.getBoundingClientRect?.().top ?? 0;
@@ -1032,7 +1046,7 @@ function showLatest(root: PageRoot, now: Workspace, question: NonNullable<Worksp
 	if (answered) {
 		last?.querySelector(".answer ~ .failed-acts")?.scrollIntoView({ block: "nearest" });
 	}
-	if (answered && guiding && now.guides[now.chosen ?? ""]?.failed === undefined) {
+	if (answered && guiding && guideHere(now, question.className)?.failed === undefined) {
 		root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
 	}
 }
@@ -1040,6 +1054,11 @@ function showLatest(root: PageRoot, now: Workspace, question: NonNullable<Worksp
 function chatPlace(now: Workspace, className: string): string | undefined {
 	const { conversation, newChat = 0, opening, failed } = talkOf(now, className);
 	return opening !== undefined || failed !== undefined || nothingSaid(now, className) ? undefined : askPlace(className, conversation ?? -newChat);
+}
+
+function guidePlace(now: Workspace, id: number): string | undefined {
+	const guide = now.guides.find((each) => each.id === id);
+	return guide && askPlace(guide.className, guide.conversation ?? -(guide.newChat ?? 0));
 }
 
 function askPlace(className: string, conversation: number | undefined): string {
@@ -1118,7 +1137,7 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			const reading = tops.findLastIndex((top) => top <= leaving);
 			left.set(from, { message: reading, past: leaving - (tops[reading] ?? 0) });
 		}
-		const answeredIn = answered && chatPlace(now, answered.className);
+		const answeredIn = answered && (answered.guide === undefined ? chatPlace(now, answered.className) : guidePlace(before, answered.guide));
 		if (answered !== undefined && answeredIn !== undefined && answeredIn !== to) {
 			unseen.set(answeredIn, answered);
 		}
@@ -1128,7 +1147,8 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 			}
 			const question = unseen.get(to);
 			unseen.delete(to);
-			if (to === from || sent || showsItsOwnPlace.has(message?.kind ?? "")) {
+			const showsGuide = opensGuide(before, now);
+			if (!showsGuide && (to === from || sent || showsItsOwnPlace.has(message?.kind ?? ""))) {
 				return;
 			}
 			const place = left.get(to);
@@ -1137,10 +1157,12 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 				if (page === null || turn !== thisTurn) {
 					return;
 				}
-				if (place !== undefined) {
+				if (showsGuide) {
+					root.querySelector(".guide-panel")?.scrollIntoView({ block: "nearest" });
+				} else if (place !== undefined) {
 					page.scrollTop = (messageTops()[place.message] ?? 0) + place.past;
 				}
-				if (question !== undefined) {
+				if (question !== undefined && !showsGuide) {
 					showLatest(root, now, question, true);
 				}
 				if ((place ?? question) !== undefined && (root.querySelector(".app")?.getAnimations?.().length ?? 0) > 0) {
@@ -1153,14 +1175,21 @@ function keepPlaces(root: PageRoot): (before: Workspace, now: Workspace, message
 }
 
 const longestDoubleClick = 2000;
+const unsteadyDoubleClick = { ms: 700, px: 5 };
+export const sourcesGatherFor = 250;
 
 function sameButton(first: PageElement, button: PageElement | null): boolean {
 	const repeats = first.getAttribute("data-repeats");
 	return first === button || (repeats !== null && repeats === button?.getAttribute("data-repeats"));
 }
 
+function sendsOrStops(button: PageElement | null): boolean {
+	return ["send", "stop-answer"].includes(button?.getAttribute("class") ?? "");
+}
+
 function pressOnce(root: PageRoot): void {
 	let first: PageElement | null = null;
+	let began = { time: 0, x: 0, y: 0 };
 	let last = 0;
 	let ignored = false;
 	root.addEventListener("keydown", (event) => {
@@ -1171,10 +1200,14 @@ function pressOnce(root: PageRoot): void {
 	root.addEventListener("mousedown", (event) => {
 		const button = (event.target as PageElement | null)?.closest?.("button") ?? null;
 		const time = event.timeStamp ?? 0;
-		const again = (event.detail ?? 0) > 1 && time - last <= longestDoubleClick;
+		const { clientX: x = 0, clientY: y = 0 } = event;
+		const unsteady = sendsOrStops(first) && time - began.time <= unsteadyDoubleClick.ms && Math.max(Math.abs(x - began.x), Math.abs(y - began.y)) <= unsteadyDoubleClick.px;
+		const over = ignored && first?.getAttribute("class") === "send" && time - began.time > unsteadyDoubleClick.ms;
+		const again = !over && (unsteady || ((event.detail ?? 0) > 1 && time - last <= longestDoubleClick));
 		last = time;
 		if (!again) {
 			first = button;
+			began = { time, x, y };
 			if (button !== null) {
 				pressedAfresh.add(button);
 			}
@@ -1185,7 +1218,7 @@ function pressOnce(root: PageRoot): void {
 		}
 	});
 	root.addEventListener("click", (event) => {
-		if (ignored && (event.detail ?? 0) > 1) {
+		if (ignored && (event.detail ?? 0) > 0) {
 			event.preventDefault();
 			event.stopPropagation?.();
 		}
@@ -1277,7 +1310,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			draw(root, now, dispatch, message, drag, opensPage(before, now));
 			returnToPlace();
 			const open = openInList(now);
-			const opens = open !== undefined && open !== inSight && message?.kind !== "asked" && !changesChatOrClass(message);
+			const opens = open !== undefined && (goesFirst(before, now) || (open !== inSight && message?.kind !== "asked" && !changesChatOrClass(message)));
 			const opened = message?.kind === "pick" ? '[aria-current="true"]' : "[aria-current]";
 			const listed = message?.kind === "classes";
 			showInList(root, message?.kind === "rename-start" ? ".editing" : opens ? opened : undefined, listed ? renamed : undefined);
@@ -1379,7 +1412,25 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			send([{ call: "keepDrafts", drafts: now.drafts }], dispatch);
 		}
 	};
+	let sourcesWaitToBeDrawn = false;
+	const drawSourcesTogether = (arrived: Message): void => {
+		if (sourcesWaitToBeDrawn) {
+			return;
+		}
+		sourcesWaitToBeDrawn = true;
+		later(clock, sourcesGatherFor, () => {
+			sourcesWaitToBeDrawn = false;
+			if (now.peeks !== drawn.peeks) {
+				redraw(dispatch, arrived);
+			}
+		});
+	};
 	const dispatch: Dispatch = (message) => {
+		if (message.kind === "peeked") {
+			now = update(now, message).workspace;
+			drawSourcesTogether(message);
+			return;
+		}
 		if (message.kind === "listen" && !listeningNow(now)) {
 			spokenOver = spacedForSpeech(questionField()?.value ?? "");
 		}
