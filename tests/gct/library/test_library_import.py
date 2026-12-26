@@ -361,12 +361,11 @@ def test_a_file_that_is_partly_scans_or_pictures_says_how_many_pages_answers_can
 def test_a_file_whose_pictures_cannot_be_counted_is_still_imported(
     library, biology, files, monkeypatch
 ):
-    import gct.library.importer as importer
 
     def broken(*_args: object) -> int:
         raise ValueError("this page cannot be opened")
 
-    monkeypatch.setattr(importer, "count_with_pictures", broken)
+    monkeypatch.setattr("gct.ingest.pictures.count_with_pictures", broken)
     path = write_part_scanned_pdf(files / "Reader.pdf", ["Course reader", SCAN])
 
     result = import_file(library, biology, path)
@@ -378,12 +377,11 @@ def test_a_file_whose_pictures_cannot_be_counted_is_still_imported(
 def test_control_c_while_the_scanned_pages_are_counted_leaves_no_file(
     library, biology, files, monkeypatch
 ):
-    import gct.library.importer as importer
 
     def interrupted(*_args: object) -> int:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(importer, "count_with_pictures", interrupted)
+    monkeypatch.setattr("gct.ingest.pictures.count_with_pictures", interrupted)
     path = write_part_scanned_pdf(files / "Reader.pdf", ["Course reader", SCAN])
 
     with pytest.raises(KeyboardInterrupt):
