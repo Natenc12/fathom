@@ -2,12 +2,15 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import path from "node:path";
+import { partCalled } from "./parts.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
 const runsFolder = path.join(tmpdir(), `test-runs-${String(process.getuid?.() ?? "user")}`);
 
 const runName = /-(\d+)-(\d+)$/;
+
+const nameShortEnoughForChromesSocketOnLinux = 6;
 
 const longestRun = 12 * 60 * 60 * 1000;
 
@@ -45,17 +48,23 @@ function removeEndedRuns(): void {
 function startRun(): string {
 	mkdirSync(runsFolder, { recursive: true });
 	removeEndedRuns();
-	const project = path.basename(repositoryRoot).replace(/[^A-Za-z0-9_.]+/g, "_");
+	const project = path.basename(repositoryRoot).replace(/[^A-Za-z0-9_.]+/g, "_").slice(0, nameShortEnoughForChromesSocketOnLinux);
 	const folder = path.join(runsFolder, `${project}-${String(process.pid)}-${String(Date.now())}`);
 	mkdirSync(folder);
 	return folder;
 }
 
+const [option, name = "", ...others] = process.argv.slice(2);
+
+const part = option === "--part" ? partCalled(name, repositoryRoot) : undefined;
+
+const asked = part === undefined ? process.argv.slice(2) : [...others, ...part.files];
+
 const runFolder = startRun();
 
-const tests = spawn(process.execPath, ["--test", ...process.argv.slice(2)], {
+const tests = spawn(process.execPath, ["--test", ...asked], {
 	stdio: "inherit",
-	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder },
+	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder, FATHOM_WINDOW_SHARE: part?.share ?? "1/1" },
 });
 
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {

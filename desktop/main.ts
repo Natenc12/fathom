@@ -10,6 +10,7 @@ import { ClaudeSignIn } from "./main-sign-in.ts";
 import { type Appearance, pageCalls, pageOrigin, scheme, servePage, source } from "./main-page.ts";
 import { menuTemplate, contextTemplate } from "./menu.ts";
 import { channels } from "./preload-bridge.ts";
+import { limitLookups, openLimited } from "./window-limits.ts";
 import { fallback, readFrame, readLook, readState, savedAfterStill, smallest, writeFrame, writeLook, writeState, type WindowState } from "./window-state.ts";
 
 const repositoryRoot = path.dirname(import.meta.dirname);
@@ -124,11 +125,7 @@ function openWindow(preload: string, setup: Setup, showLibrary: () => void): Bro
 			}),
 		),
 	);
-	window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-	window.webContents.on("will-navigate", (event) => {
-		event.preventDefault();
-	});
-	void window.loadURL(`${pageOrigin}/`);
+	void openLimited(window.webContents, `${pageOrigin}/`);
 	return window;
 }
 
@@ -201,6 +198,7 @@ function start(setup: Setup): void {
 try {
 	const setup = chosenSetup();
 	app.setName(setup.name);
+	limitLookups(app);
 	void app.whenReady().then(() => {
 		start(setup);
 	});
