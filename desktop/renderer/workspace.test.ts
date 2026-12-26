@@ -2956,7 +2956,7 @@ test("a chat, a file page or a source that could not be opened because its class
 	const accepted = { kind: "renamed-class", name: given.hydrology, view: { shown: "renamed", name: "Rivers" } } as const;
 	const gone = { shown: "problem", message: "The class Hydrology no longer exists. It may have been renamed or deleted." } as const;
 
-	const chat = run(renaming, { kind: "resume", number: 2 });
+	const chat = run(renaming, { kind: "resume", conversation: 2 });
 	const failedChat = run(chat.workspace, { kind: "shown", className: given.hydrology, ticket: chat.workspace.ticket, view: gone }).workspace;
 	assert.equal(failedChat.talks[given.hydrology]?.failed, gone.message);
 	const reopened = run(failedChat, accepted);
