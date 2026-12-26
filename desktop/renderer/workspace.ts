@@ -79,7 +79,7 @@ export interface Toast {
 	next?: number | undefined;
 	attended?: boolean;
 	holds?: number;
-	fromDrop?: string | undefined;
+	fromDrop?: string;
 }
 
 export type Change = { renamed: string } | { moved: number; from: string; to: string; undone?: number; words?: string | undefined };
@@ -914,14 +914,10 @@ function withFailed(now: Workspace, className: string, failed: Omit<FailedAsk, "
 	};
 }
 
-function saidWith(now: Workspace, words: string, marks: Partial<Toast>): Step {
-	const { workspace, requests = [] } = toasted(now, words);
-	const before = noticesOf(now);
-	return { workspace: withNotices(workspace, noticesOf(workspace).map((each) => (before.includes(each) ? each : { ...each, ...marks }))), requests };
-}
-
 function toldIn(now: Workspace, told: string): Step {
-	return saidWith(now, told, { told });
+	const { workspace, requests = [] } = toasted(now, told);
+	const before = noticesOf(now);
+	return { workspace: withNotices(workspace, noticesOf(workspace).map((each) => (before.includes(each) ? each : { ...each, told }))), requests };
 }
 
 function saidIfAway(now: Workspace, className: string, what: "question" | "practice problem", chatOpen = true): Step {
@@ -2158,13 +2154,9 @@ function refusedStops(now: Workspace): string[] {
 	return [now.asking, unfinished(now) ? now : undefined, ...checks].flatMap((work) => (work?.stopping === undefined ? (work?.stopRefused ?? []) : []));
 }
 
-function saidByDrops(now: Workspace): string[] {
-	return noticesOf(now).flatMap(({ fromDrop }) => fromDrop ?? []);
-}
-
 function takenBack(before: Workspace, now: Workspace): string[] {
-	const still = [...refusedStops(now), ...saidByDrops(now)];
-	return [...refusedStops(before), ...saidByDrops(before)].filter((words) => !still.includes(words));
+	const still = refusedStops(now);
+	return refusedStops(before).filter((words) => !still.includes(words));
 }
 
 function withoutOldRefusals(before: Workspace, now: Workspace): Workspace {
@@ -2686,12 +2678,16 @@ export function dropTarget(now: Workspace): string | undefined {
 }
 
 function dropMessageGone(now: Workspace): Workspace {
-	const said = saidByDrops(now);
-	return said.length === 0 ? now : withNotices(now, withoutWords(noticesOf(now).map((each) => (each.fromDrop === undefined ? each : { ...each, fromDrop: undefined })), said));
+	return withNotices(
+		now,
+		noticesOf(now).flatMap(({ fromDrop, ...toast }) => (fromDrop === undefined ? [toast] : unsaid(toast, fromDrop))),
+	);
 }
 
 function dropSays(now: Workspace, message: string): Step {
-	return saidWith(now, message, { fromDrop: message });
+	const { workspace, requests } = toasted(now, message);
+	const id = offeredLast(now)?.id ?? workspace.toast?.id;
+	return { workspace: withNotices(workspace, noticesOf(workspace).map((each) => (each.id === id ? { ...each, fromDrop: message } : each))), requests: requests ?? [] };
 }
 
 function dropped(now: Workspace, paths: string[]): Step {
