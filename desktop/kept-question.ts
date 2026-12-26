@@ -120,6 +120,15 @@ function isDraft(draft: FoundDraft): draft is Draft {
 	return typeof draft === "string" || (draft.guide === undefined ? isListOf(draft.files, isText) : isKeptGuide(draft.guide));
 }
 
+function isCited({ hint, plainBrackets = [], citations }: GuideHint): boolean {
+	const marks = [...hint.matchAll(/\[(\d+)\]/g)].map(([, number]) => Number(number));
+	return citations.length > 0 && marks.every((number, at) => plainBrackets.includes(at) || citations.some((each) => each.number === number));
+}
+
+function lacksSource(draft: Draft): boolean {
+	return typeof draft !== "string" && "guide" in draft && !isCited(draft.guide.step);
+}
+
 function hasWords(value: unknown): value is Record<string, FoundDraft> {
 	return isRecord(value) && Object.values(value).every((draft) => typeof draft === "string" || (isRecord(draft) && typeof draft["words"] === "string"));
 }
@@ -152,7 +161,7 @@ function savedIn<Value>(file: string, isWhole: (value: unknown) => value is Valu
 
 function draftsSaved(file: string): Record<string, KeptDrafts> {
 	const whole = (drafts: Record<string, FoundDraft>): KeptDrafts =>
-		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, isDraft(draft) ? draft : draft.words]));
+		Object.fromEntries(Object.entries(drafts).map(([className, draft]) => [className, isDraft(draft) && !lacksSource(draft) ? draft : draft.words]));
 	return Object.fromEntries(Object.entries(savedIn(file, hasWords)).map(([library, drafts]) => [library, whole(drafts)]));
 }
 

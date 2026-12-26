@@ -94,7 +94,7 @@ closed on.
   file is gone. A Guide me with a step on screen is a line there too, named by its class and chat, or by its
   class alone with a number when its chat was never saved. It holds the question, the earlier hints and tries, the
   last step with its citations, the words not sent and the ids of the picked files. A guide that is damaged, or
-  that another version saved in another form, is left out, and the rest still opens. (`desktop/kept-question.ts`, `desktop/renderer/words.ts`)
+  that another version saved in another form, or whose step has a number without its source, is left out, and the rest still opens. (`desktop/kept-question.ts`, `desktop/renderer/words.ts`)
 - **All three files follow the class.** When the helper has deleted or renamed a class, the bridge drops or
   renames that class's question, typed words, guides and waiting files itself, whatever the page remembers, so a
   new class with an old name never gets them. Typed answers and guides also follow a moved chat and go with a deleted

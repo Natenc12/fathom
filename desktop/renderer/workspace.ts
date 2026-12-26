@@ -1263,7 +1263,8 @@ function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
 		return conversation === null ? { workspace: back, requests: [...(opened.requests ?? []), noLongerKept] } : { ...opened, workspace: { ...back, waiting: kept, unseen: "practice" } };
 	}
 	const typed = draftOf(now, className).trim();
-	if (typed !== "" && typed !== question && kept.edited !== true) {
+	const guided = conversation !== null && now.guides.some((each) => each.className === className && each.conversation === conversation && each.step !== undefined);
+	if (guided || (typed !== "" && typed !== question && kept.edited !== true)) {
 		const files = picked.map((file) => file.id);
 		const { failedAsks, ...asked } = withFailed({ ...opened.workspace, aimed: back.aimed }, className, { question, message: broughtBackWords(now, kept, true, false), mode, files, ...(kept.stopped === undefined ? {} : { stopped: kept.stopped }), leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) } });
 		return { ...opened, workspace: { ...asked, failedAsks: failedAsks.map((each) => (each.id === asked.ticket ? { ...each, picked: kept.files, after: Infinity } : each)) } };
@@ -4266,7 +4267,7 @@ function stepFor(now: Workspace, message: Message): Step {
 					? "Fathom couldn’t save the words you have typed for next time. Copy them before you close Fathom."
 					: now.guides.some((each) => each.step !== undefined)
 						? "Fathom couldn’t save your guide for next time. Finish it before you close Fathom."
-						: "Fathom couldn’t clear the words you sent or erased. They may be back in the message box next time.",
+						: "Fathom couldn’t clear what you sent, erased or stopped. It may be back next time.",
 				drafts: "Fathom couldn’t open the unsent questions from last time.",
 				restore: "Fathom couldn’t check for an unanswered question from last time.",
 			}[message.action];

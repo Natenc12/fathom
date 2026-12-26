@@ -384,7 +384,7 @@ it needs and draws what comes back.
   is kept at most, and the one being asked comes first. A Guide me question whose first step had not come starts again from it. If other words were typed in
   that class's box while it was being answered, they stay there, and the question is on its own card
   with Ask again, as one that failed. If the person has already opened a class when the question comes
-  back, they stay there, a notice names the question's class, and the question is on such a card. (A
+  back, they stay there, a notice names the question's class, and the question is on such a card, as it is when a guide is under way in its chat. (A
   practice problem then waits for the next start.) A
   class that is deleted takes its question along, also when Fathom is quit before Undo runs out.
 - **A refused file is not passed over.** If an import ends while its list of files is not on screen,

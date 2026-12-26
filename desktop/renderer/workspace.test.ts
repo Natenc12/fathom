@@ -9068,6 +9068,44 @@ test("several guides over a quit: each has its own row and words, a new one does
 test("a guide that cannot be saved for next time says so, and not that words were sent or erased", () => {
 	const told = run(twoSteps(started().workspace), { kind: "questionProblem", action: "draft" }).workspace;
 	assert.deepEqual(toastWords(told), ["Fathom couldn’t save your guide for next time. Finish it before you close Fathom."]);
+	const stopped = run(twoSteps(started().workspace), { kind: "stopGuide" }, { kind: "questionProblem", action: "draft" }).workspace;
+	assert.deepEqual(toastWords(stopped), ["Fathom couldn’t clear what you sent, erased or stopped. It may be back next time."]);
+});
+
+test("next start: a question Fathom was closed on, whose chat has a guide under way, is on its card and not said to be in the box, which holds the guide's try", () => {
+	const guiding = run(twoSteps(run(inConversation1(), { kind: "guideStart", question: "What is recharge?" }).workspace), { kind: "draft", question: "It seeps" }).workspace;
+	const next = startedAgain(guiding).workspace;
+	for (const [edited, drafts] of [[{}, {}], [{ edited: true }, { [given.hydrology]: "What is base flow in winter?" }]] as const) {
+		const back = broughtBack({ ...leftByQuit, conversation: 1, ...edited }, { ...next, drafts });
+		const opened = run(back.workspace, { kind: "shown", className: given.hydrology, ticket: lastTicket(back.requests), view: given.hydrologyConversation1 }).workspace;
+		assert.equal(inBox(opened), "It seeps");
+		assert.equal(askAgainButtons(opened).length, 1);
+		assert.doesNotMatch(texts(view(opened)), /back in the message box/);
+		assert.deepEqual(opened.drafts, drafts);
+	}
+	const other = broughtBack({ ...leftByQuit, conversation: 2 }, next).workspace;
+	assert.equal(inBox(other), "What is base flow?");
+});
+
+test("next start: a guide keeps the notice of its step and that a try was made, and a ticket used after it is not its own", () => {
+	const noticed = run(started().workspace, { kind: "guided", view: { ...baseFlowStep, notice: "One page could not be read." } }).workspace;
+	const unchecked = run(noticed, clicked(choiceAt(noticed, 0)), { kind: "guided", view: { shown: "unchecked", className: given.hydrology, notice: null, reasons: [] } }).workspace;
+	const next = pick(startedAgain(unchecked).workspace, given.hydrology).workspace;
+	const card = texts(guideCard(run(next, clicked(guidedRow(next))).workspace));
+	assert.match(card, /One page could not be read\./);
+	assert.match(card, /Explain it to me/);
+	assert.doesNotMatch(texts(guideCard(noticed)), /Explain it to me/);
+	const { guides, ticket } = fromKept(draftsToKeep(noticed));
+	assert.ok(guides.every((each) => each.id <= ticket));
+	const second = run({ ...inHydrology, guides, ticket }, { kind: "guideStart", question: "Why do rivers bend?" }).workspace;
+	assert.equal(new Set(second.guides.map((each) => each.id)).size, 2);
+});
+
+test("a guide's next step whose helper stopped leaves the question kept from last time as it was", () => {
+	const guiding = { ...twoSteps(started().workspace), waiting: leftByQuit };
+	const trying = run(guiding, clicked(choiceAt(guiding, 0))).workspace;
+	assert.deepEqual(unanswered(trying), leftByQuit);
+	assert.deepEqual(unanswered(run(trying, { kind: "guided", view: { shown: "stopped", message: "Fathom stopped working." } }).workspace), leftByQuit);
 });
 
 test("quit while Claude answered: a question edited in the box comes back once at the next start, as edited, with its mode and picked files", () => {
@@ -9158,7 +9196,7 @@ test("unsent words that cannot be saved: the notice asks to copy them only while
 	const told = (drafts: Workspace["drafts"]): string | undefined => run({ ...inHydrology, drafts }, { kind: "questionProblem", action: "draft" }).workspace.toast?.text;
 	assert.equal(told({ [given.cellBiology]: "Why?" }), "Fathom couldn’t save the words you have typed for next time. Copy them before you close Fathom.");
 	assert.equal(told({ [`${given.hydrology}\u00004\u00000`]: "0.3 million" }), told({ [given.cellBiology]: "Why?" }), "an answer typed under an example is never sent as a message");
-	assert.equal(told({}), "Fathom couldn’t clear the words you sent or erased. They may be back in the message box next time.");
+	assert.equal(told({}), "Fathom couldn’t clear what you sent, erased or stopped. It may be back next time.");
 });
 
 test("quit while Claude answers: a question whose helper stopped is not let go by other words typed while it was being answered, and typing over it leaves its error on the page", () => {

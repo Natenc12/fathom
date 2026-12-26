@@ -4,7 +4,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { scratchFolder } from "../checks/scratch.ts";
 import { draftsFile, isDrafts, keepingIn, questionFile, type Keeping } from "./kept-question.ts";
-import type { ConversationsView, ConversationView, KeptDrafts, KeptQuestion } from "./preload-bridge.ts";
+import type { ConversationsView, ConversationView, GuideHint, KeptDrafts, KeptQuestion } from "./preload-bridge.ts";
 import { guideKey } from "./renderer/words.ts";
 import { fromKept } from "./renderer/workspace.ts";
 
@@ -230,7 +230,7 @@ test("a guide saved by another version or damaged on the way is left out at the 
 	const folder = appFolder(t);
 	mkdirSync(folder, { recursive: true });
 	const { hint, ...withoutHint } = step;
-	const damaged: unknown[] = [hint, null, {}, { ...guide.guide, shown: [{ hint, question: "" }] }, { ...guide.guide, step: withoutHint }, { ...guide.guide, step: { ...step, citations: [{ number: 1 }] } }, { ...guide.guide, step: { ...step, choices: "Rain" } }, { ...guide.guide, files: [7] }, { ...guide.guide, how: "sing" }, { ...guide.guide, box: undefined }];
+	const damaged: unknown[] = [hint, null, {}, { ...guide.guide, shown: [{ hint, question: "" }] }, { ...guide.guide, step: withoutHint }, { ...guide.guide, step: { ...step, citations: [{ number: 1 }] } }, { ...guide.guide, step: { ...step, choices: "Rain" } }, { ...guide.guide, step: { ...step, citations: [{ ...step.citations[0], passageId: 3 }] } }, { ...guide.guide, step: { ...step, notice: 7 } }, { ...guide.guide, step: { ...step, plainBrackets: ["0"] } }, { ...guide.guide, fromAnswer: "no" }, { ...guide.guide, files: [7] }, { ...guide.guide, how: "sing" }, { ...guide.guide, box: undefined }];
 	for (const each of damaged) {
 		writeFileSync(draftsFile(folder), JSON.stringify({ "": { Hydrology: "What is ba", [guideKey("Hydrology", 1)]: { ...guide, guide: each }, [guideKey("Hydrology", 2)]: guide } }));
 		const { drafts, guides } = fromKept(keeping(folder).drafts());
@@ -238,6 +238,23 @@ test("a guide saved by another version or damaged on the way is left out at the 
 		assert.equal(isDrafts({ [guideKey("Hydrology", 1)]: { ...guide, guide: each } }), false);
 	}
 	assert.ok(isDrafts({ [guideKey("Hydrology", 1)]: guide }));
+});
+
+test("a kept guide whose step cites nothing, or has a number without its source, is left out at the next start, and does not keep the words beside it from being saved", (t) => {
+	const kept = keeping(appFolder(t));
+	const back = (changed: Partial<GuideHint>): number => {
+		const drafts = { Hydrology: "What is ba", [guideKey("Hydrology", 1)]: { ...guide, guide: { ...guide.guide, step: { ...guide.guide.step, ...changed } } } };
+		assert.ok(isDrafts(drafts));
+		void kept.keepDrafts(drafts);
+		const next = fromKept(kept.drafts());
+		assert.deepEqual(next.drafts, { Hydrology: "What is ba" });
+		return next.guides.length;
+	};
+	assert.equal(back({}), 1);
+	assert.equal(back({ citations: [], hint: "Reread the notes." }), 0);
+	assert.equal(back({ hint: "Reread page 3 [1] and page 9 [7]." }), 0);
+	assert.equal(back({ hint: "Reread item [7] on page 3 [1].", plainBrackets: [0] }), 1);
+	assert.equal(back({ hint: "Reread item [7] on page 3 [1].", plainBrackets: [1] }), 0);
 });
 
 test("typed words that cannot be dropped with their chat, file or class are logged and do not fail the delete", (t) => {
