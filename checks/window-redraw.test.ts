@@ -891,6 +891,25 @@ test("Search and a row menu opened during a Review question take the typing and 
 	}),
 );
 
+test("Stop checking puts the cursor back in the answer with its words", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small", async (page) => {
+		await openQuestion(page);
+		await page.evaluate("tutor.checkReview = () => new Promise((done) => { tutor.stopCheck = () => { window.__stopped = () => done({ shown: 'cancelled' }); return Promise.resolve(); }; })");
+		await page.click(byText(".q-card .big-button", "Check"));
+		await page.waitFor(byText(".q-card .quiet-button", "Stop checking"));
+		await page.key("Tab", "Tab", 9);
+		assert.equal(await page.evaluate(cursorOn(byText(".q-card .quiet-button", "Stop checking"))), true, "Tab from the answer goes to Stop checking");
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+		await page.waitFor(byText(".q-card .quiet-button", "Stopping"));
+		assert.equal(await page.evaluate(cursorOn(answerBox)), true, "the cursor is back in the answer while the check is being stopped");
+		await page.evaluate("__stopped()");
+		await page.waitFor(`${byText(".q-card .big-button", "Check")}?.disabled === false`);
+		await page.type(" and more");
+		assert.equal(await page.evaluate(`${answerBox}.value`), "my answer and more");
+	}),
+);
+
 test("closing Search, a row menu or New class, or leaving a rename with Esc, puts the cursor back where it was, or on the renamed row if that place is gone, and Move to can be used and closed from the keyboard", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openHydrology(page);
@@ -1840,9 +1859,61 @@ test("after Send is pressed with the mouse, the next question can be typed at on
 		await page.waitFor("__harness.calls.some((each) => each.call === 'ask')");
 		await pressKeys("How is it ");
 		assert.equal(await page.evaluate<string>(`${box}.value`), "How is it ", "the question box takes the typing while the first question is being answered");
-		await page.waitFor(`${q(".composer .send")}.disabled === false`);
+		await page.waitFor(`${q(".composer .send")}?.disabled === false`);
 		await pressKeys("measured?");
 		assert.equal(await page.evaluate<string>(`${box}.value`), "How is it measured?", "the question box still takes the typing after the answer is in");
+	}),
+);
+
+test("Stop is reached with Tab, puts the question back with the cursor in the box, and from another class puts it back in its own", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&askDelay=60000", async (page) => {
+		const stop = q('.composer [aria-label^="Stop answering"]');
+		const typed = `${questionBox}.value`;
+		const enter = (): Promise<void> => page.key("Enter", "Enter", 13);
+		const stops = (): Promise<number> => page.evaluate("__harness.calls.filter((each) => each.call === 'stopAsk').length");
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await enter();
+		await page.waitFor(`${stop} !== null`);
+		await enter();
+		assert.equal(await stops(), 0, "Enter in the message box does not stop the answer");
+		for (let tabs = 0; tabs < 6 && !(await page.evaluate<boolean>(cursorOn(stop))); tabs += 1) {
+			await page.key("Tab", "Tab", 9);
+		}
+		assert.equal(await page.evaluate<boolean>(cursorOn(stop)), true);
+		await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+		await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+		await page.waitFor(`${stop} === null && ${typed} === "What is base flow?"`);
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
+		assert.equal(await page.evaluate<string>(`${q(".toast-text")}.textContent`), "Stopped. Your question is back in the message box.");
+
+		await enter();
+		await page.waitFor(`${stop} !== null`);
+		await page.click(byText(".class-toggle", "Cell Biology"));
+		await page.waitFor(`${q(".still-answering span")}?.textContent === "Still answering your question in Hydrology."`);
+		await page.click(stop);
+		await page.waitFor(`${q(".still-answering")} === null`);
+		assert.equal(await page.evaluate<string>(typed), "");
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
+		assert.equal(await stops(), 2);
+		await page.click(byText(".class-toggle", "Hydrology"));
+		await page.waitFor(`${typed} === "What is base flow?"`);
+	}),
+);
+
+test("an answer that takes Stop away from under the cursor leaves the cursor in the message box", { skip }, (t: TestContext) =>
+	withWindow(t, "set=small&askDelay=1500", async (page) => {
+		const stop = q(".stop-answer");
+		await openHydrology(page);
+		await page.click(questionBox);
+		await page.type("What is base flow?");
+		await page.key("Enter", "Enter", 13);
+		await page.waitFor(`${stop} !== null`);
+		await page.evaluate(`${stop}.focus()`);
+		assert.equal(await page.evaluate<boolean>(cursorOn(stop)), true);
+		await page.waitFor(`${stop} === null`);
+		assert.equal(await page.evaluate<boolean>(cursorOn(questionBox)), true);
 	}),
 );
 

@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
-from collections.abc import Awaitable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import aclosing, contextmanager
 from dataclasses import dataclass, replace
@@ -82,6 +82,7 @@ UNREACHABLE = "Claude could not be reached. Check this Mac's internet connection
 BUSY = "Claude is too busy to answer right now. Try again in a few minutes."
 SLOW_START = "Claude took too long to start. Try again in a moment."
 NO_ANSWER = "Claude finished without writing an answer."
+STOPPED = "Claude was stopped before it finished."
 NO_REASON = "Claude reported an error without saying what went wrong."
 UNCLOSABLE = (
     "The installed Claude Agent SDK gave back a reply that cannot be stopped early, so Fathom "
@@ -220,6 +221,9 @@ class ClaudeGeneration:
         self._model = model or os.environ.get(MODEL_ENV, "").strip() or DEFAULT_MODEL
         self._time_limit = time_limit
         self.last_start: dict[str, Any] = {}
+        self._stopping = threading.Lock()
+        self._stopped = False
+        self._end_request: Callable[[], object] | None = None
 
     @property
     def model_id(self) -> str:
@@ -228,6 +232,25 @@ class ClaudeGeneration:
     def generate(self, messages: Sequence[Message]) -> str:
         with login_overrides_removed(), ThreadPoolExecutor(max_workers=1) as pool:
             return pool.submit(lambda: asyncio.run(self._ask(messages))).result()
+
+    def stop(self) -> None:
+        with self._stopping:
+            self._stopped = True
+            if self._end_request is not None:
+                self._end_request()
+
+    @contextmanager
+    def _stops_with(self, cancel: Callable[[], None]) -> Iterator[None]:
+        loop = asyncio.get_running_loop()
+        with self._stopping:
+            if self._stopped:
+                cancel()
+            self._end_request = lambda: loop.call_soon_threadsafe(cancel)
+        try:
+            yield
+        finally:
+            with self._stopping:
+                self._end_request = None
 
     async def _ask(self, messages: Sequence[Message]) -> str:
         try:
@@ -253,7 +276,10 @@ class ClaudeGeneration:
                 if not isinstance(stream, _Closable):
                     raise ClaudeError(UNCLOSABLE)
                 async with aclosing(stream) as replies:
-                    with anyio.fail_after(self._time_limit):
+                    with (
+                        anyio.fail_after(self._time_limit) as limit,
+                        self._stops_with(limit.cancel),
+                    ):
                         async for message in replies:
                             if isinstance(message, sdk.SystemMessage) and message.subtype == "init":
                                 self.last_start = {
@@ -297,6 +323,8 @@ class ClaudeGeneration:
                     raise
                 raise TransientGenerationError(SLOW_START) from err
 
+        if result is None and self._stopped:
+            raise ClaudeError(STOPPED)
         if result is None:
             raise ClaudeError("Claude ended without a reply.")
         if result.is_error:

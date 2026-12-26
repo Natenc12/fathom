@@ -247,6 +247,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 						files,
 					)
 				: refused("A question needs a class name, the question, a chat number or null, and optionally the mode example or practice and a list of file IDs."),
+		[channels.stopAsk]: () => library.stopAsk(),
 		[channels.keepQuestion]: (_event, question) => {
 			if (question !== null && !isKeptQuestion(question)) {
 				return refused("Keeping a question needs its class, its chat or null, its words, its mode and its files, or null for none.");
@@ -319,6 +320,7 @@ export function pageCalls(library: Library, chooseFiles: () => Promise<string[]>
 			isText(className) && isConversation(question) && (answer === null || isText(answer))
 				? library.checkReview(className, question, answer)
 				: refused("Checking an answer needs a class name, a question number and the answer or null."),
+		[channels.stopCheck]: (_event, className) => (isText(className) ? library.stopCheck(className) : refused("Stopping a check needs a class name.")),
 		[channels.addReview]: (_event, className, passageId) =>
 			isText(className) && isText(passageId)
 				? library.addReview(className, passageId)

@@ -76,8 +76,8 @@ const scope: Argument = {
 
 const kept = changed(
 	{ className: "Hydrology", conversation: 4, question: "What is base flow?", mode: "answer", files: ["d-1"] },
-	{ conversation: [null], mode: ["guide", "example", "practice"], files: [[], ["d-1", "d-2"]], chatGone: [true] },
-	{ className: notText, conversation: [1.5, "4", undefined], question: notText, mode: ["quiz", null, undefined], files: [null, undefined, ...badLists], chatGone: [false, null, "yes"] },
+	{ conversation: [null], mode: ["guide", "example", "practice"], files: [[], ["d-1", "d-2"]], chatGone: [true], stopped: [true] },
+	{ className: notText, conversation: [1.5, "4", undefined], question: notText, mode: ["quiz", null, undefined], files: [null, undefined, ...badLists], chatGone: [false, null, "yes"], stopped: [false, null, "yes"] },
 );
 
 const frame = changed(
@@ -116,6 +116,7 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage"
 		],
 		with: ([name, question, conversation, mode, files]) => [name, question, conversation, mode ?? undefined, files],
 	},
+	stopAsk: { arguments: [] },
 	keepQuestion: { arguments: [{ good: [...kept.good, null], bad: [...kept.bad, undefined, "What is base flow?", []] }], reaches: "keep" },
 	keptQuestion: { arguments: [], reaches: "unanswered", with: () => [library] },
 	leftImport: { arguments: [], reaches: "imports.left", with: () => [library] },
@@ -143,6 +144,7 @@ const every: Record<Exclude<keyof typeof channels, "importProgress" | "askStage"
 	startReview: { arguments: [className, scope] },
 	moreReview: { arguments: [className, scope] },
 	checkReview: { arguments: [className, wholeNumber, { good: ["Groundwater", "", null], bad: [7, undefined] }] },
+	stopCheck: { arguments: [className] },
 	addReview: { arguments: [className, text("p-1")] },
 	status: { arguments: [] },
 	signIn: { arguments: [], reaches: "signIn.start" },

@@ -217,6 +217,17 @@ it needs and draws what comes back.
   apart from the one described next. A later Guide me step that failed is not such a question: its
   try stays in the guide, ready to send.
   (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`)
+- **An answer can be stopped.** While a question, an example, a practice problem or a Guide me step is
+  being made, Stop has Send's place. In another class a line in the message box says where Fathom is
+  still answering, with the same Stop. The box suggests nothing meanwhile, so Tab reaches Stop. Enter neither
+  sends nor stops, and a second press does nothing while the page says Stopping…. The question then
+  goes back in its class's message box, with its mode and picked files. If other words are there, or
+  another class is open in another mode, the question is on its own card with Ask again instead. A practice problem, and a Guide me started from an answer, just end. A later Guide me step
+  leaves the guide where it was and gives back a typed try. A notice says what happened. An answer
+  that was already finished is shown and saved. After a quit the question is there once: from the box
+  as unsent words, or on its card, which says it was stopped, not that Fathom closed.
+  Only one question on a card is kept over a quit, so a second stopped one is lost then.
+  (`desktop/renderer/workspace.ts`, `desktop/renderer/view.ts`, `desktop/main-helper.ts`)
 - **A question Fathom was closed on comes back.** The library saves a question only together with its
   answer. So the window hands each question to the bridge before it sends it, and says none waits once
   the answer, a refusal or an error the person has seen is in. At the next start a question still
@@ -332,7 +343,11 @@ it needs and draws what comes back.
   stays with it, and each class keeps its own review with the answer being typed, until Fathom is quit.
   A second quiz in the same class puts a review with a half-typed answer aside until that quiz ends. What the quiz asked, the review leaves out.
   With an answer typed but not checked, Esc takes the cursor out of its box and ends nothing; otherwise
-  it ends the review. End review always ends it.
+  it ends the review. While an answer is being checked, typed or not, Esc ends nothing, and Stop
+  checking is beside it. That puts the card back as it was, with the typed answer and the cursor in
+  it, and no grade is saved. A grade that was already saved is shown instead. End review always ends
+  the review, and stops a check that is still running. If the grade was already saved, a notice says
+  what it was and when the question comes back, and no other review in that class asks it again.
   (`desktop/renderer/review.ts`, `desktop/renderer/workspace.ts`)
 - **The sidebars slide, and the page gives way with them.** A click slides them for 260ms, a menu
   shortcut does not, except the one that shows and hides the class list, and with reduced motion nothing

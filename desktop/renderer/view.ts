@@ -1,7 +1,7 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapLink, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, halfTyped, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { addedFromReply, aimedFiles, askingIn, cameBack, cannotAsk, chatName, chatsOf, checkedWords, chosenTopic, citedWords, classNamed, copyable, draftOf, failedElsewhere, failedHere, fileProgress, filesOf, filesToAnswerFrom, filesToAskAgain, finishedWithNothingAdded, firstAsked, guidingOn, hintsFor, importCounts, latestChat, listeningNow, madeUp, mapOf, noFiles, noSolvedProblem, notCovered, nothingSaid, nothingToGuide, openChat, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalText, saysSignedOut, shownThumbnails, signingIn, sitsAt, speakerNotes, stepsShown, talkOf, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, uncheckedAnswer, uncheckedStep, unfinished, waitingLine, where, whyNotAsked, workedOf } from "./workspace.ts";
+import { addedFromReply, aimedFiles, askingElsewhere, askingIn, cameBack, cannotAsk, chatName, chatsOf, checkedWords, chosenTopic, citedWords, classNamed, copyable, draftOf, failedElsewhere, failedHere, fileProgress, filesOf, filesToAnswerFrom, filesToAskAgain, finishedWithNothingAdded, firstAsked, guidingOn, hintsFor, importCounts, latestChat, listeningNow, madeUp, mapOf, noFiles, noSolvedProblem, notCovered, nothingSaid, nothingToGuide, openChat, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalText, saysSignedOut, shownThumbnails, signingIn, sitsAt, speakerNotes, stepsShown, talkOf, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, uncheckedAnswer, uncheckedStep, unfinished, waitingLine, where, whyNotAsked, workedOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
@@ -796,7 +796,7 @@ function composer(now: Workspace, className: string): Node {
 	const empty = noFiles(now, className);
 	const listening = listeningNow(now);
 	const hints = listening || trying || empty || now.mode === "guide" ? [] : hintsFor(now, className);
-	const suggestion = hints.length === 0 ? undefined : hints[now.hint % hints.length];
+	const suggestion = hints.length === 0 || now.asking !== undefined ? undefined : hints[now.hint % hints.length];
 	const blocked = cannotAsk(now, className);
 	const field = withBehaviour(
 		h(
@@ -907,12 +907,16 @@ function composer(now: Workspace, className: string): Node {
 		h("span", {}, voice?.phase === "starting" ? "Starting…" : "Listening"),
 		h("span", { class: "meter", "aria-hidden": "true", "data-meter": "", style: `--level: ${String(level)}` }, ...[0.5, 0.8, 1, 0.8, 0.5].map((weight) => h("i", { style: `--weight: ${String(weight)}` }))),
 	);
-	const send = h("button", { type: "submit", class: "send", "aria-label": "Send", "data-tip": "Send  ↵", ...(blocked ? { disabled: "" } : {}) }, icon("send", 16));
+	const stops = `Stop ${now.asking?.mode === "practice" ? "writing" : "answering"}${askingIn(now, className) ? "" : ` in ${now.asking?.className ?? ""}`}`;
+	const stop = (): Node => keyed("stop", press(stops, { kind: "stopAsk" }, { class: "stop-answer", "aria-label": stops, "data-tip": stops, ...(now.asking?.stopping === true ? { disabled: "" } : {}) }, icon("stop", 16)));
+	const elsewhere = askingElsewhere(now, className);
+	const stillAnswering = keyedIf("still-answering", elsewhere !== undefined && h("div", { class: "still-answering" }, h("span", { role: "status" }, elsewhere), stop()));
+	const send = askingIn(now, className) ? stop() : keyed("send", h("button", { type: "submit", class: "send", "aria-label": "Send", "data-tip": "Send  ↵", ...(blocked ? { disabled: "" } : {}) }, icon("send", 16)));
 	return withBehaviour(
 		h(
 			"form",
 			{ class: "composer" },
-			h("div", { class: "box" }, aims, keyed("field", h("div", { class: "field" }, field, listening && hearing, suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")))), heard, keyed("box-row", h("div", { class: "box-row" }, h("div", { class: "lead" }, plus, mode), h("div", { class: "actions" }, mic, send)))),
+			h("div", { class: "box" }, aims, keyed("field", h("div", { class: "field" }, field, listening && hearing, suggestion !== undefined && h("span", { class: "ghost", "aria-hidden": "true" }, h("span", { class: "ghost-text" }, suggestion), h("kbd", { class: "tab-hint" }, "Tab")))), heard, stillAnswering, keyed("box-row", h("div", { class: "box-row" }, h("div", { class: "lead" }, plus, mode), h("div", { class: "actions" }, mic, send)))),
 		),
 		{ keys: listening ? { Escape: { message: { kind: "unlisten" } } } : adding !== undefined ? { Escape: { message: { kind: "adding", open: undefined } } } : now.modes ? { Escape: { message: { kind: "modes", open: false } } } : {}, submit: (fields) => ({ kind: "send", question: fields["question"] ?? "" }) },
 	);
@@ -1065,8 +1069,9 @@ function failedCard(now: Workspace, failed: FailedAsk): Node {
 	const { id, className, question, mode, leftByQuit } = failed;
 	const message = leftByQuit !== undefined && noFiles(now, className) ? leftByQuit.withoutFiles : failed.message;
 	const entering = { "data-enter": `failed-${String(id)}` };
-	const card =
-		failed.signedOut === true
+	const card = failed.stopped === true
+		? h("p", { class: "note", ...entering }, message)
+		: failed.signedOut === true
 			? h("article", { class: "answer claude-needed", ...entering }, h("p", {}, message), h("div", { class: "row" }, signInAction(now, failed)))
 			: mode === "guide"
 				? h("article", { class: "answer guide-card", "aria-label": "Guide me", ...entering }, h("p", { class: "trouble failed" }, message))
@@ -1678,6 +1683,8 @@ function questionCard(session: ReviewSession): Node | false {
 				"div",
 				{ class: "q-actions" },
 				h("button", { type: "submit", class: "big-button", ...(phase === "checking" ? { disabled: "" } : {}) }, phase === "checking" ? "Checking…" : "Check", phase === "checking" ? false : h("kbd", {}, "⌘↵")),
+				phase === "checking" && press("Stop checking", { kind: "review", message: { kind: "stopCheck" } }, { class: "quiet-button stop-check", ...(session.stopping ? { disabled: "" } : {}) }, icon("stop", 14), session.stopping ? "Stopping…" : "Stop checking"),
+				phase === "checking" && h("span", { class: "sr-only", role: "status" }, session.stopping ? "Stopping…" : ""),
 				press("Show the page", { kind: "showPage", citation }, { class: "quiet-button", "aria-label": `Show the page, ${label}` }),
 				press("I don\u2019t know", { kind: "review", message: { kind: "answer", answer: null } }, { class: "link-button", ...(phase === "checking" ? { disabled: "" } : {}) }),
 			);
@@ -1748,7 +1755,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 	if (session.phase === "done") {
 		return h("div", { class: "review-session" }, doneCard(now, session));
 	}
-	const escEnds = now.reading === undefined && !halfTyped(session);
+	const escEnds = now.reading === undefined && session.phase !== "checking" && !halfTyped(session);
 	const end: Message = { kind: "review", message: { kind: "end" } };
 	return withBehaviour(
 		h(
@@ -1759,7 +1766,7 @@ function sessionView(now: Workspace, session: ReviewSession): Node {
 				{ class: "r-top" },
 				pips(session),
 				h("span", { class: "r-count" }, `${String(session.at + 1)} of ${String(session.total)}`),
-				iconButton("close", escEnds ? "End review  Esc" : "End review", end, { "aria-label": "End review", "data-one-click": "true", ...(busy(session) ? { disabled: "" } : {}) }),
+				iconButton("close", escEnds ? "End review  Esc" : "End review", end, { "aria-label": "End review", "data-one-click": "true" }),
 			),
 			questionCard(session),
 		),

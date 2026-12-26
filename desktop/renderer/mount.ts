@@ -970,6 +970,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 		case "failed-chat":
 		case "askAgain":
 		case "answerInstead":
+		case "stopAsk":
 		case "mode":
 		case "tab":
 			focusQuestion();
@@ -981,6 +982,9 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 			root.querySelector(".replies > li:last-child")?.scrollIntoView({ block: "end" });
 			return;
 		case "review": {
+			if (message.message.kind === "stopCheck") {
+				root.querySelector('.q-card [name="answer"]')?.focus({ preventScroll: true });
+			}
 			if (message.message.kind === "next" || message.message.kind === "begin" || (message.message.kind === "end" && now.review.session?.phase === "asking")) {
 				autofocused()?.focus({ preventScroll: true });
 			}
@@ -1329,6 +1333,9 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
+			}
+			if (cursor() === null && inside(held, ".stop-answer")) {
+				questionField()?.focus({ preventScroll: true });
 			}
 			followQuestion(root, before, now);
 		};
