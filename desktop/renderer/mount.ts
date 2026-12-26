@@ -1247,8 +1247,12 @@ function placeOf(now: Workspace): string | undefined {
 }
 
 function startAtPageTop(root: PageRoot, { reading: was }: Workspace, { reading: is }: Workspace): void {
-	if (was?.source !== undefined && was.source === is?.source && was.page !== is.page) {
-		root.querySelector(".source-body .reader-label")?.scrollIntoView({ block: "start" });
+	const label = root.querySelector(".source-body .reader-label");
+	const area = root.querySelector(".source-scroll");
+	const topOf = (each: PageElement): number => each.getBoundingClientRect?.().top ?? 0;
+	const turned = was?.source !== undefined && was.source === is?.source && was.page !== is.page;
+	if (turned && label !== null && area !== null && topOf(label) < topOf(area)) {
+		label.scrollIntoView({ block: "start" });
 	}
 }
 

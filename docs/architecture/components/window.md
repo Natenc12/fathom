@@ -87,7 +87,8 @@ it needs and draws what comes back.
   Previous and Next are off only at the ends of the file, not while a page loads. A click on the
   page puts the cursor there, and so does a page arrow that goes off under it, not on the other
   arrow, where one more Return would turn back. From there the page keys turn pages and Down and Space scroll.
-  A turned page starts at its top in both readers.
+  A turned page starts at its top in both readers. In the source reader a page whose top is already
+  in view does not move, so the page arrow stays under the pointer.
   A file opened again from Files is on the page it was left at, until Fathom quits. Its page shows
   the picture above the text. The helper sends the picture along only when it is already drawn, so
   the text never waits for a drawing. A page opened before that shows its text alone, and its picture
