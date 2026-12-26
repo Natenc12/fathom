@@ -845,7 +845,7 @@ function placesAfter(root: PageRoot, before: Workspace, now: Workspace, message:
 		case "stopRefused":
 			return () => [...root.querySelectorAll(".stop-writing")];
 		case "review":
-			return message.message.kind === "end" ? () => [...root.querySelectorAll(before.review.session?.phase === "starting" ? ".rv-text .big-button" : ".rv-head h2")] : undefined;
+			return message.message.kind === "end" ? () => (before.review.session?.phase === "starting" ? [`[data-review="${before.review.session.topic?.scope.documentId ?? ""}"]`, ".rv-text .big-button", ".rv-head h2"] : [".rv-head h2"]).flatMap((place) => [...root.querySelectorAll(place)]) : undefined;
 		default:
 			return undefined;
 	}

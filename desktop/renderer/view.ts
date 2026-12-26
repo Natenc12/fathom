@@ -1,5 +1,5 @@
-import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
-import { addedLine, addingLine, alreadyLine, busy, cardOf, dueIn, gradeLine, needsSignIn, halfTyped } from "./review.ts";
+import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, ReviewTopic, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
+import { addedLine, addingLine, alreadyLine, busy, cardOf, dueIn, gradeLine, needsSignIn, halfTyped, wholeFile } from "./review.ts";
 import type { Adding, QuizTopic, ReviewSession } from "./review.ts";
 import { aimedFiles, answerComing, askingElsewhere, askingHere, cameBack, citedWords, cannotAsk, chosenTopic, boxOf, unsentWordsKept, failedHere, failedWords, fileProgress, filesToAskAgain, filesWaitFor, reviewLine, reviewWaitsFor, firstAsked, guideHere, guideLoading, guiding, guidingOn, mapOf, noFiles, notCovered, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, unsavedElsewhere, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, lastAnswerIs, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, peekKey, pickedFilesWords, speakerNotes, stoppable, talkOf, unfinished, where, workedOf, paletteSelected, rowKey, whyNotAsked, canUndo, noticesOf, filesToAnswerFrom, mayFindMore, offeredLast, opensReady, readyShown, readyText, noSolvedProblem, signedOutHere, checkedWords, finishedWithNothingAdded, importCounts, nothingToGuide, refusalText, saysSignedOut, stepsShown, uncheckedAnswer, uncheckedStep, addedFromHere, waysOnFrom, choosingHere, latestImports, importsOf, outcomesOf, queuedPaths } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
@@ -7,7 +7,7 @@ import { apart, blocksOf, direction, hasRightToLeft, inPieces, sourceRows } from
 import type { Block, Direction, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
-import { dropTarget, isCaughtUp, nextLine, openBeside, plural, reviewEnd, shutting, sidebarShown } from "./workspace.ts";
+import { dropTarget, filesCovered, hasQuestions, reviewFiles, nextLine, openBeside, plural, reviewEnd, shutting, sidebarShown } from "./workspace.ts";
 import type { FailedAsk, GuideHow, Guided, Message, Mode, Placed, Ready, Said, Tab, Target, Workspace, Toast, WaysOn, Importing } from "./workspace.ts";
 
 export interface Point {
@@ -1614,24 +1614,33 @@ function linkedRows(here: Placed, rows: { placed: Placed; page: number; outgoing
 	);
 }
 
-function topicRows(info: ReviewClass): Node | false {
+function topicState(topic: ReviewTopic): string {
+	if (topic.questions === 0) {
+		return topic.left ? "No questions yet" : "Nothing to ask about";
+	}
+	return `${plural(topic.questions, "question")}${topic.due > 0 ? `, ${String(topic.due)} due` : topic.left ? "" : ", nothing left today"}`;
+}
+
+function topicRows(now: Workspace, info: ReviewClass): Node | false {
+	const topics = reviewFiles(now, info);
 	return (
-		info.topics.length > 0 &&
+		topics.length > 0 &&
 		h(
 			"section",
 			{ class: "rv-panel" },
-			h("h4", {}, "By topic"),
+			h("h4", {}, "By file"),
 			h(
 				"ul",
 				{ class: "rv-topics" },
-				...info.topics.map((topic) =>
-					h(
-						"li",
-						{ class: "topic" },
+				...topics.map((topic) =>
+					h("li", {}, press(
+						topic.file,
+						{ kind: "review", message: { kind: "begin", className: info.name, topic: wholeFile(topic.file, topic.documentId, topic.pages) } },
+						{ class: "topic", "aria-label": `Review ${topic.file}, ${topicState(topic).replace(/^N/, "n")}${topic.questions === 0 ? "" : `, strength ${String(topic.strength)} of 5`}`, "data-tip": "Review this file", "data-review": topic.documentId },
 						h("span", { class: "topic-name", dir: direction(topic.file) }, topic.file),
 						h("span", { class: "pips", role: "img", "aria-label": `Strength ${String(topic.strength)} of 5` }, ...[0, 1, 2, 3, 4].map((at) => h("i", at < topic.strength ? { class: "on" } : {}))),
-						h("small", {}, topic.questions === 0 ? "No questions yet" : plural(topic.questions, "question")),
-					),
+						h("small", {}, topicState(topic)),
+					)),
 				),
 			),
 		)
@@ -1732,17 +1741,18 @@ function reviewStart(now: Workspace, className: string): Node {
 	if (info === undefined) {
 		return h("div", { class: "column wide" }, now.review.overviewProblem === undefined ? status("working", "Opening Review…") : status("trouble", now.review.overviewProblem));
 	}
-	const caughtUp = isCaughtUp(info);
-	const heading = info.due > 0 ? "Today\u2019s review" : caughtUp ? "All caught up" : "Review";
+	const covered = hasQuestions(info) ? filesCovered(now, info) : undefined;
+	const caughtUp = info.due === 0 && hasQuestions(info) && covered === undefined;
+	const heading = info.due > 0 ? "Today\u2019s review" : caughtUp ? "All caught up" : covered === undefined ? "Review" : "Nothing due today";
 	const line =
 		files === 0
 			? "Add files to this class to start reviewing."
 			: info.due > 0
-				? sessionLength(now, info)
-				: caughtUp
-					? nextLine(info)
+				? [sessionLength(now, info), ...(covered === undefined ? [] : [covered])].join(". ")
+				: covered !== undefined || caughtUp
+					? `${covered ?? "There is nothing left to write questions from."} ${nextLine(info)}`
 					: "Fathom writes questions from your pages and brings each one back just before you would forget it.";
-	const label = info.due > 0 ? "Start review" : caughtUp ? "Go again" : "Start review";
+	const label = info.due > 0 || covered === undefined ? "Start review" : "New questions";
 	return h(
 		"div",
 		{ class: "column wide", "data-enter": `review-start-${className}` },
@@ -1750,9 +1760,9 @@ function reviewStart(now: Workspace, className: string): Node {
 			"div",
 			{ class: "rv-head" },
 			reviewRing([], Math.min(info.due, info.daily), [h("b", {}, String(info.due)), h("small", {}, "due")]),
-			h("div", { class: "rv-text" }, h("h2", {}, heading), h("p", { class: "muted" }, line), beginButton(className, label, files === 0)),
+			h("div", { class: "rv-text" }, h("h2", {}, heading), h("p", { class: "muted" }, line), !(caughtUp && files > 0) && beginButton(className, label, files === 0)),
 		),
-		files > 0 && h("div", { class: "rv-grid" }, weekBars(info), topicRows(info)),
+		files > 0 && h("div", { class: "rv-grid" }, weekBars(info), topicRows(now, info)),
 	);
 }
 
@@ -2318,7 +2328,7 @@ function menuItems(now: Workspace, menu: NonNullable<Workspace["menu"]>): Node[]
 		case "class":
 			return [item("Rename", "pencil", { kind: "rename-start", target }, { "data-autofocus": "true" }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
 		case "file":
-			return [item("Open", "page", { kind: "open-file", id: target.id }, { "data-autofocus": "true" }), item("Rename", "pencil", { kind: "rename-start", target }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
+			return [item("Open", "page", { kind: "open-file", id: target.id }, { "data-autofocus": "true" }), item("Review this file", "redo", { kind: "reviewFile", id: target.id }, busy(now.review.session) ? { disabled: "" } : {}), item("Rename", "pencil", { kind: "rename-start", target }), item("Delete", "trash", { kind: "remove", target }, { class: "menu-item danger" })];
 	}
 }
 

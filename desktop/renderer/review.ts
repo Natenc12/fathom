@@ -14,7 +14,7 @@ import type {
 export type Graded = Extract<ReviewResultView, { shown: "result" }>;
 
 export interface QuizTopic {
-	title: string;
+	title?: string;
 	scope: ReviewScope;
 }
 
@@ -184,6 +184,10 @@ export function remembered(session: ReviewSession): number {
 
 export function dayWords(days: number): string {
 	return days === 1 ? "tomorrow" : `in ${String(days)} days`;
+}
+
+export function wholeFile(file: string, documentId: string, pages: number): QuizTopic {
+	return { scope: { file, documentId, firstPage: 1, lastPage: pages } };
 }
 
 export function gradeLine({ outcome, days }: Graded): string {

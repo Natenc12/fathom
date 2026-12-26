@@ -287,9 +287,12 @@ class ReviewScope:
 
 @dataclass(frozen=True)
 class ReviewTopic:
+    document_id: str
     file: str
+    pages: int
     questions: int
     strength: int
+    due: int
 
 
 @dataclass(frozen=True)
@@ -2073,16 +2076,22 @@ class Library:
                 coming = [day for day, count in week[1:] if count]
                 next_on = coming[0] if coming else (later[0] if later else None)
                 topics = tuple(
-                    ReviewTopic(file, questions, round(strength or 0))
-                    for file, questions, strength in self._connection.execute(
-                        "SELECT documents.filename, count(review_questions.id), "
-                        "avg(min(review_questions.streak, 5)) FROM documents "
-                        "LEFT JOIN passages ON passages.document_id = documents.id "
-                        "LEFT JOIN review_questions ON review_questions.passage_id = passages.id "
-                        "AND review_questions.class_id = documents.class_id "
-                        "WHERE documents.class_id = ? GROUP BY documents.id "
-                        f"ORDER BY {_FILE_ORDER}",
-                        (found.id,),
+                    ReviewTopic(document_id, file, pages, questions, round(strength or 0), due)
+                    for document_id, file, pages, questions, strength, due in (
+                        self._connection.execute(
+                            "SELECT documents.id, documents.filename, documents.page_count, "
+                            "count(review_questions.id), "
+                            "avg(min(review_questions.streak, 5)), "
+                            "count(CASE WHEN review_questions.due_on <= ? THEN 1 END) "
+                            "FROM documents "
+                            "LEFT JOIN passages ON passages.document_id = documents.id "
+                            "LEFT JOIN review_questions "
+                            "ON review_questions.passage_id = passages.id "
+                            "AND review_questions.class_id = documents.class_id "
+                            "WHERE documents.class_id = ? GROUP BY documents.id "
+                            f"ORDER BY {_FILE_ORDER}",
+                            (today.isoformat(), found.id),
+                        )
                     )
                 )
                 overviews.append(

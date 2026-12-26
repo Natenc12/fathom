@@ -1107,7 +1107,7 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 				daily: 6,
 				week: [{ date: "2026-12-18", label: "Fri", count: 2 }],
 				next: { label: "tomorrow", count: 1 },
-				topics: [{ file: "hydrology-notes.pdf", questions: 3, strength: 2 }],
+				topics: [{ document_id: "d-1", file: "hydrology-notes.pdf", pages: 12, questions: 3, strength: 2, due: 2, left: true }],
 			},
 		],
 	});
@@ -1123,7 +1123,7 @@ test("review calls ask the helper for the overview, a session, a check and an ad
 				daily: 6,
 				week: [{ date: "2026-12-18", label: "Fri", count: 2 }],
 				next: { label: "tomorrow", count: 1 },
-				topics: [{ file: "hydrology-notes.pdf", questions: 3, strength: 2 }],
+				topics: [{ documentId: "d-1", file: "hydrology-notes.pdf", pages: 12, questions: 3, strength: 2, due: 2, left: true }],
 			},
 		],
 	});

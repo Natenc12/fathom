@@ -40,6 +40,7 @@ import type {
 	PageView,
 	RenamedView,
 	ReviewClass,
+	ReviewTopic,
 	SavedReply,
 	ShownFile,
 	SignInEnd,
@@ -55,7 +56,7 @@ import type {
 import { firstFrame, withinLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { rank } from "./palette.ts";
-import { addingLine, busy, cardOf, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, updateReview, writingAgain } from "./review.ts";
+import { addingLine, busy, cardOf, changeReviewFile, changeSessions, dayWords, gradeLine, hidesSignInBanner, noMoreLine, noReview, remembered, sessionWith, takenUp, takenUpIn, updateReview, wholeFile, writingAgain } from "./review.ts";
 import type { QuizTopic, ReviewMessage, ReviewRequest, ReviewSession, ReviewState } from "./review.ts";
 import { apart, unmarked } from "./prose.ts";
 import { merged, suggestFromFiles, suggestFromSource } from "./suggest.ts";
@@ -253,6 +254,7 @@ export type Message =
 	| { kind: "command"; command: string }
 	| { kind: "askIn"; className: string; question: string }
 	| { kind: "fromTopic"; mode: "guide" | "quiz" }
+	| { kind: "reviewFile"; id: string }
 	| { kind: "copy"; reply: number }
 	| { kind: "copied"; reply: number; ok: boolean }
 	| { kind: "uncopy" }
@@ -3660,6 +3662,29 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 	return { workspace, requests: step.requests };
 }
 
+function quizzed(now: Workspace, className: string, topic: QuizTopic): Step {
+	const reviewing = apply(now, { kind: "tab", tab: "review" });
+	const wanted = topic.scope;
+	const underway = [now.review.session, ...now.review.aside].find((held) => {
+		const scope = held?.topic?.scope;
+		return (
+			held?.className === className &&
+			!held.currentFileDeleted &&
+			held.phase !== "done" &&
+			held.phase !== "failed" &&
+			scope !== undefined &&
+			(scope.documentId === undefined ? scope.file === wanted.file : scope.documentId === wanted.documentId) &&
+			scope.firstPage === wanted.firstPage &&
+			scope.lastPage === wanted.lastPage
+		);
+	});
+	if (underway !== undefined) {
+		return { ...reviewing, workspace: { ...reviewing.workspace, review: takenUp(reviewing.workspace.review, underway) } };
+	}
+	const begun = withReview(reviewing.workspace, { kind: "begin", className, topic });
+	return { workspace: begun.workspace, requests: [...(reviewing.requests ?? []), ...(begun.requests ?? [])] };
+}
+
 function answerKey(session: ReviewSession | undefined): string | undefined {
 	const card = session?.phase === "asking" ? cardOf(session) : undefined;
 	return session === undefined || card === undefined ? undefined : `${questionWords(session.className, card.id)}\u0000${card.documentId ?? ""}`;
@@ -4461,28 +4486,11 @@ function stepFor(now: Workspace, message: Message): Step {
 				const opened: Step = guiding(now, chosen) ? fresh(now, chosen) : { workspace: now };
 				return joined(opened, apply(opened.workspace, { kind: "guideStart", question: topicQuestion(placed) }));
 			}
-			if (busy(now.review.session)) {
-				return { workspace: now };
-			}
-			const reviewing = apply({ ...now, topics: { ...now.topics, [chosen]: placed.topic.id } }, { kind: "tab", tab: "review" });
-			const underway = [now.review.session, ...now.review.aside].find((held) => {
-				const scope = held?.topic?.scope;
-				return (
-					held?.className === chosen &&
-					!held.currentFileDeleted &&
-					held.phase !== "done" &&
-					held.phase !== "failed" &&
-					scope !== undefined &&
-					(scope.documentId === undefined ? scope.file === placed.file.filename : scope.documentId === placed.file.documentId) &&
-					scope.firstPage === placed.topic.firstPage &&
-					scope.lastPage === placed.topic.lastPage
-				);
-			});
-			if (underway !== undefined) {
-				return { ...reviewing, workspace: { ...reviewing.workspace, review: takenUp(reviewing.workspace.review, underway) } };
-			}
-			const begun = withReview(reviewing.workspace, { kind: "begin", className: chosen, topic: quizTopic(placed) });
-			return { workspace: begun.workspace, requests: [...(reviewing.requests ?? []), ...(begun.requests ?? [])] };
+			return busy(now.review.session) ? { workspace: now } : quizzed({ ...now, topics: { ...now.topics, [chosen]: placed.topic.id } }, chosen, quizTopic(placed));
+		}
+		case "reviewFile": {
+			const file = chosen === undefined ? undefined : filesOf(now, chosen).find((each) => each.id === message.id);
+			return chosen === undefined || file === undefined || busy(now.review.session) ? { workspace: now } : quizzed(now, chosen, wholeFile(file.filename, file.id, file.pageCount));
 		}
 		case "copy": {
 			const reply = chosen === undefined ? undefined : talkOf(now, chosen).replies[message.reply]?.reply;
@@ -4957,30 +4965,57 @@ export function nextLine(info: ReviewClass): string {
 	return info.next === null ? "Nothing else is scheduled yet." : `Next review ${info.next.label} · ${plural(info.next.count, "question")}`;
 }
 
-export function isCaughtUp(info: ReviewClass): boolean {
-	return info.due === 0 && info.topics.some((topic) => topic.questions > 0);
+export function reviewFiles(now: Workspace, info: ReviewClass): ReviewTopic[] {
+	return info.topics.filter((topic) => !isGone(now, { kind: "file", className: info.name, id: topic.documentId, filename: topic.file }));
+}
+
+export function hasQuestions(info: ReviewClass): boolean {
+	return info.topics.some((topic) => topic.questions > 0);
+}
+
+export function hasMore(now: Workspace, info: ReviewClass): boolean {
+	return reviewFiles(now, info).some((topic) => topic.left);
+}
+
+export function filesCovered(now: Workspace, info: ReviewClass): string | undefined {
+	const files = reviewFiles(now, info);
+	const asked = files.filter((topic) => topic.questions > 0).length;
+	if (!hasMore(now, info)) {
+		return undefined;
+	}
+	return asked < files.length ? `${String(asked)} of ${plural(files.length, "file")} ${asked === 1 ? "has" : "have"} questions so far.` : "There are more pages to ask about.";
+}
+
+function moreInTopic(info: ReviewClass, { title, scope }: QuizTopic): string[] {
+	const file = title === undefined ? info.topics.find((each) => each.documentId === scope.documentId) : undefined;
+	return file === undefined ? [] : [file.due > 0 || file.left ? `There is more to ask on ${apart(scope.file)}.` : `That is all on ${apart(scope.file)} for today.`];
 }
 
 export function reviewEnd(now: Workspace, session: ReviewSession): { heading: string; summary: string } {
 	const latest = now.review.overviews[session.className];
 	const info = latest === session.outdated ? undefined : latest;
 	const next = info === undefined ? [] : [sentence(nextLine(info).replace(" \u00b7 ", ", "))];
-	const done = info !== undefined && info.due > 0 ? "Done for now" : "Done for today";
+	const { topic } = session;
+	const nothingLeft = session.message === noMoreLine;
+	const more = latest !== undefined && !(topic === undefined && nothingLeft) && hasMore(now, latest);
+	const done = more || (info !== undefined && info.due > 0) ? "Done for now" : "Done for today";
 	if (session.cards.length === 0) {
-		if (session.topic === undefined && session.message === undefined && info !== undefined && isCaughtUp(info)) {
+		if (topic === undefined && session.message === undefined && info !== undefined && info.due === 0 && hasQuestions(info)) {
 			return { heading: "All caught up", summary: sentence(nextLine(info)) };
 		}
-		const nothing = session.topic !== undefined
-			? `Nothing on ${apart(session.topic.title)} is due today, and no new question could be written from its pages.`
+		const nothing = topic !== undefined
+			? `Nothing on ${apart(topic.title ?? topic.scope.file)} is due today, and no new question could be written from its pages.`
 			: sentence(session.message ?? "There is nothing to review in this class yet.");
-		const reviewedBefore = info !== undefined && (info.due > 0 || info.next !== null || isCaughtUp(info));
-		return reviewedBefore ? { heading: done, summary: [nothing, ...next].join(" ") } : { heading: "Nothing to review yet", summary: nothing };
+		const reviewedBefore = info !== undefined && (info.due > 0 || info.next !== null || hasQuestions(info));
+		return reviewedBefore ? { heading: topic === undefined ? done : "Nothing to ask here", summary: [nothing, ...next].join(" ") } : { heading: "Nothing to review yet", summary: nothing };
 	}
 	const good = remembered(session);
 	const back = session.cards.length - good;
 	const score = `${String(good)} remembered${back > 0 ? `, ${String(back)} back tomorrow` : ""}.`;
-	const why = session.message === undefined ? [] : [sentence(session.message)];
-	return { heading: done, summary: [score, ...next, ...why].join(" ") };
+	const covered = info === undefined || info.due > 0 || !more ? [] : [filesCovered(now, info) ?? ""];
+	const left = topic === undefined ? covered : info === undefined || nothingLeft ? [] : moreInTopic(info, topic);
+	const why = session.message === undefined ? [] : [nothingLeft && topic !== undefined ? `No more questions could be written on ${apart(topic.title ?? topic.scope.file)} today.` : sentence(session.message)];
+	return { heading: done, summary: [score, ...left, ...next, ...why].join(" ") };
 }
 
 function guideWords(now: Workspace, guided: Guided): string {

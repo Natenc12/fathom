@@ -273,9 +273,13 @@ export interface ReviewDay {
 }
 
 export interface ReviewTopic {
+	documentId: string;
 	file: string;
+	pages: number;
 	questions: number;
 	strength: number;
+	due: number;
+	left: boolean;
 }
 
 export interface ReviewClass {

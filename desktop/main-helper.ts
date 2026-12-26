@@ -667,8 +667,10 @@ function reviewTopic(found: unknown): ReviewTopic | undefined {
 	if (!isRecord(found)) {
 		return undefined;
 	}
-	const { file, questions, strength } = found;
-	return isText(file) && isWholeNumber(questions) && isWholeNumber(strength) ? { file, questions, strength } : undefined;
+	const { document_id: documentId, file, pages, questions, strength, due, left } = found;
+	return isDocumentId(documentId) && isText(file) && isWholeNumber(pages) && isWholeNumber(questions) && isWholeNumber(strength) && isWholeNumber(due) && typeof left === "boolean"
+		? { documentId, file, pages, questions, strength, due, left }
+		: undefined;
 }
 
 function reviewNext(found: unknown): ReviewClass["next"] | undefined {

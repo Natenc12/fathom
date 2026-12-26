@@ -4870,18 +4870,27 @@ button.page-tile:hover {
 .rv-topics {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	margin: 0;
+	gap: 2px;
+	margin: 0 -8px -6px;
 	padding: 0;
 	list-style: none;
 }
 
 .topic {
 	display: grid;
-	grid-template-columns: 1fr auto;
+	grid-template-columns: minmax(0, 1fr) auto;
 	align-items: center;
 	column-gap: 10px;
+	width: 100%;
+	padding: 6px 8px;
+	border-radius: 8px;
+	text-align: left;
 	font-size: 13px;
+	transition: background-color var(--fast) ease;
+}
+
+.topic:hover {
+	background: var(--hv);
 }
 
 .topic small {

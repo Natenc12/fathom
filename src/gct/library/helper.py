@@ -667,7 +667,11 @@ class Helper:
         today = self._today()
         with self._existing(notices) as library:
             overviews = [
-                (each, session.size(library, each.class_id, each.due, self._declined))
+                (
+                    each,
+                    session.size(library, each.class_id, each.due, self._declined),
+                    session.files_left(library, each, self._declined),
+                )
                 for each in library.review_overviews(today)
             ]
         return _Reply(
@@ -692,14 +696,18 @@ class Helper:
                         },
                         "topics": [
                             {
+                                "document_id": topic.document_id,
                                 "file": topic.file,
+                                "pages": topic.pages,
                                 "questions": topic.questions,
                                 "strength": topic.strength,
+                                "due": topic.due,
+                                "left": topic.document_id in left,
                             }
                             for topic in each.topics
                         ],
                     }
-                    for each, total in overviews
+                    for each, total, left in overviews
                 ]
             }
         )

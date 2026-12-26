@@ -55,6 +55,18 @@ Two study aids built from one class's files.
   class list, Home and the class cards still count only what is due. When the review's length is
   another number, the line says how the two fit: "6 of the 40 questions due" or "2 due and 4 new
   questions". Home's Review button names no number.
+- **Review says what is left, not only what is due.** With nothing due and pages not asked about yet,
+  the start of Review says "Nothing due today", how many of the class's files have questions so far,
+  and when the next review is. Its button is New questions, also after a quiz from the Map. "All
+  caught up" stands only when nothing is due and nothing is left to write questions from; then there
+  is no button. The end of a round gives the same count, and says "Done for now" while more is due or
+  left and "Done for today" when nothing is. The helper says of each file how many questions are due
+  and whether a new one can still be written.
+- **One file can be reviewed alone.** A file's row under "By file" in Review, or Review this file in its
+  ⋯ menu in Files, starts a review of all its pages: its due questions first, then new ones, in the
+  same rounds of six. It is the Map's quiz with every page of the file as its range, so grading and
+  the gaps are the same. The end says whether the file has more to ask. A file with nothing to ask
+  says so by name. A file being deleted has no row and is not counted.
 - **Spare passages.** The session keeps a few spare passages, in case a chosen one cannot make a
   question. A passage with nothing worth asking is not sent to Claude again until the app restarts. A
   passage for which Claude's replies could not be used stays available, but goes to the back: it is
