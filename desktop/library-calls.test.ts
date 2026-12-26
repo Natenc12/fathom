@@ -1211,27 +1211,52 @@ test("stepping the reader asks the helper for one page's picture, with no marks,
 });
 
 test("a library from before page pictures is filled one step at a time until none remain, and filling stops quietly when the helper cannot", async () => {
+	const now = (): Promise<void> => Promise.resolve();
+	const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+	const withClassesListed = async (ok: boolean): Promise<{ helper: StandInHelper; calls: LibraryCalls }> => {
+		const helper = new StandInHelper();
+		const calls = new LibraryCalls(helper);
+		const classes = calls.listClasses();
+		helper.answer(0, ok, { classes: [] }, ok ? undefined : "There is no library yet.");
+		await classes;
+		return { helper, calls };
+	};
+
+	const { helper, calls } = await withClassesListed(true);
+	const filled = calls.fillPictures(now);
+	await settled();
+	assert.deepEqual(helper.ops(), ["list", "pictures"]);
+	helper.answer(1, true, { remaining: 2 });
+	await settled();
+	helper.answer(2, true, { remaining: 1 });
+	await settled();
+	helper.answer(3, true, { remaining: 0 });
+	await filled;
+	assert.deepEqual(helper.ops(), ["list", "pictures", "pictures", "pictures"]);
+
+	const { helper: failing, calls: failingCalls } = await withClassesListed(false);
+	const stopped = failingCalls.fillPictures(now);
+	await settled();
+	failing.answer(1, false, {}, "There is no library yet.");
+	await stopped;
+	assert.deepEqual(failing.ops(), ["list", "pictures"]);
+});
+
+test("no page picture is asked for until the window has its classes, because the helper answers nothing else until its first request is done and one page can take minutes to draw", async () => {
 	const helper = new StandInHelper();
 	const calls = new LibraryCalls(helper);
-	const now = (): Promise<void> => Promise.resolve();
+	const settled = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
-	const filled = calls.fillPictures(now);
-	assert.deepEqual(helper.ops(), ["pictures"]);
-	helper.answer(0, true, { remaining: 2 });
-	await Promise.resolve();
-	await Promise.resolve();
-	helper.answer(1, true, { remaining: 1 });
-	await Promise.resolve();
-	await Promise.resolve();
-	helper.answer(2, true, { remaining: 0 });
-	await filled;
-	assert.deepEqual(helper.ops(), ["pictures", "pictures", "pictures"]);
-
-	const failing = new StandInHelper();
-	const stopped = new LibraryCalls(failing).fillPictures(now);
-	failing.answer(0, false, {}, "There is no library yet.");
-	await stopped;
-	assert.deepEqual(failing.ops(), ["pictures"]);
+	void calls.fillPictures();
+	await settled();
+	assert.deepEqual(helper.ops(), []);
+	const classes = calls.listClasses();
+	await settled();
+	assert.deepEqual(helper.ops(), ["list"]);
+	helper.answer(0, true, { classes: [] });
+	await classes;
+	await settled();
+	assert.deepEqual(helper.ops(), ["list", "pictures"]);
 });
 
 test("a delete is answered at once, and only five seconds later is the library file asked to give the space back, again after each put-off until none is left", async (t) => {
