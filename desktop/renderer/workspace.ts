@@ -1131,10 +1131,34 @@ export function chatName(chat: { firstQuestion: string; title: string | null }):
 	return chat.title ?? chat.firstQuestion;
 }
 
+function usedAt(chat: { lastAskedAt: string }): number {
+	return Date.parse(chat.lastAskedAt) || 0;
+}
+
+function usedNow(now: Workspace, className: string, conversation: number | null): Workspace["lists"] {
+	const listed = now.lists[className];
+	if (listed?.view?.shown !== "conversations" || conversation === null) {
+		return now.lists;
+	}
+	const { conversations } = listed.view;
+	const lastAskedAt = new Date(Math.max(now.clock?.at ?? 0, ...conversations.map((each) => usedAt(each) + 1))).toISOString();
+	const view = { ...listed.view, conversations: conversations.map((each) => (each.number === conversation ? { ...each, lastAskedAt } : each)) };
+	return { ...now.lists, [className]: { ...listed, view } };
+}
+
+function keepingUse(before: ConversationsView | undefined, view: ConversationsView): ConversationsView {
+	if (before?.shown !== "conversations" || view.shown !== "conversations") {
+		return view;
+	}
+	const used = new Map(before.conversations.map((each) => [each.number, each]));
+	const later = (each: Chat, was = each): string => (usedAt(was) > usedAt(each) ? was : each).lastAskedAt;
+	return { ...view, conversations: view.conversations.map((each) => ({ ...each, lastAskedAt: later(each, used.get(each.number)) })) };
+}
+
 export function chatsOf(now: Workspace, className: string): Chat[] {
 	const view = now.lists[className]?.view;
 	return view?.shown === "conversations"
-		? view.conversations.filter((each) => !isGone(now, { kind: "chat", className, conversation: each.number })).sort((a, b) => b.number - a.number)
+		? view.conversations.filter((each) => !isGone(now, { kind: "chat", className, conversation: each.number })).sort((a, b) => usedAt(b) - usedAt(a) || b.number - a.number)
 		: [];
 }
 
@@ -1848,7 +1872,7 @@ function asks(now: Workspace, className: string, question: string, mode: Example
 	const { conversation } = talkOf(now, className);
 	const asking = { className, question, stage: { stage: "searching" } as const, late: false, ...(mode === undefined ? {} : { mode }), ...(files.length === 0 ? {} : { picked: files.map((file) => file.filename) }) };
 	return {
-		workspace: { ...now, asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, adding: undefined, voice: undefined },
+		workspace: { ...now, lists: usedNow(now, className, conversation), asking, failedAsk: undefined, note: undefined, returnTo: undefined, modes: false, adding: undefined, voice: undefined },
 		requests: [
 			...stopsListening(now),
 			{ call: "ask", className, question, conversation, ...(mode === undefined ? {} : { mode }), ...(files.length === 0 ? {} : { files: files.map((file) => file.id) }) },
@@ -2571,7 +2595,7 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (view.shown !== "conversations" && now.lists[className].view?.shown === "conversations") {
 				return troubled(now, view);
 			}
-			return { workspace: unfolded({ ...now, lists: { ...now.lists, [className]: { newest: ticket, view } } }) };
+			return { workspace: unfolded({ ...now, lists: { ...now.lists, [className]: { newest: ticket, view: keepingUse(now.lists[className].view, view) } } }) };
 		}
 		case "shown":
 			return shown(now, message.className, message.ticket, message.view);

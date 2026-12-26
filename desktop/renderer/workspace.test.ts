@@ -2510,6 +2510,51 @@ test("a refusal in a chat opened again: the mode is not saved, so the words are 
 	assert.equal(opened(given.refusal), "Your files for this class do not cover this. Nothing in them matched the question.");
 });
 
+const chatOrder = (now: Workspace, className: string = given.hydrology): number[] =>
+	withClass(view(now), "chat-row").flatMap(({ click }) => (click?.kind === "chat" && click.className === className ? [click.conversation] : []));
+const chatAt = (number: number, lastAskedAt: string): ConversationSummary => ({ number, startedAt: "2026-12-01T09:00:00+00:00", questions: 1, firstQuestion: `Question ${String(number)}`, title: null, lastAskedAt });
+const chatList = (className: string, ...conversations: ConversationSummary[]): ConversationsView => ({ shown: "conversations", className, conversations });
+
+test("a class's chats stand with the one used last first, in the list and in Search: of two used in the same second the newer goes first, and one without a readable time last", () => {
+	const used = chatList(given.hydrology, chatAt(1, "2026-12-20T10:00:00+00:00"), chatAt(2, "2026-12-18T10:00:00+00:00"), chatAt(3, "2026-12-18T10:00:00+00:00"), chatAt(4, "long ago"), chatAt(5, "2026-12-20T06:00:00-05:00"));
+	const now = listed(inHydrology, given.hydrology, 1, used);
+	assert.deepEqual(chatOrder(now), [5, 1, 3, 2, 4]);
+	const found = paletteResults(run(now, { kind: "search", open: true }, { kind: "typed", query: "Question" }).workspace).flatMap(({ message }) => (message.kind === "chat" ? [message.conversation] : []));
+	assert.deepEqual(found, [5, 1, 3, 2, 4]);
+});
+
+test("a chat goes first when a question is sent in it, not when the answer comes, so no row moves while the student is back in the list", () => {
+	const open = run(inConversation1(), { kind: "clock", clock: { at: Date.parse("2026-12-15T00:00:00+00:00"), hour: 9 } }).workspace;
+	assert.deepEqual(chatOrder(open), [3, 2, 1], "opening a chat is not using it");
+	const asking = ask(open, "And in winter?").workspace;
+	assert.deepEqual(chatOrder(asking), [1, 3, 2], "also when the page's clock is behind the other chats");
+
+	const answered = run(asking, { kind: "asked", view: given.answered(given.grounded, 1) });
+	assert.deepEqual(chatOrder(answered.workspace), [1, 3, 2]);
+	const saved = summaries(given.hydrologyConversations).map((each) => (each.number === 1 ? { ...each, questions: 4, lastAskedAt: "2026-12-20T10:00:00+00:00" } : each));
+	const relisted = listed(answered.workspace, given.hydrology, lastTicket(answered.requests), chatList(given.hydrology, ...saved));
+	assert.deepEqual(chatOrder(relisted), [1, 3, 2]);
+	assert.equal(relisted.lists[given.hydrology]?.view?.shown === "conversations" && relisted.lists[given.hydrology].view.conversations[0]?.lastAskedAt, "2026-12-20T10:00:00+00:00");
+
+	const failed = run(asking, { kind: "asked", view: given.askProblem }).workspace;
+	assert.deepEqual(chatOrder(failed), [1, 3, 2]);
+	const ticket = failed.lists[given.hydrology]?.newest ?? 0;
+	assert.deepEqual(chatOrder(listed(failed, given.hydrology, ticket, given.hydrologyConversations)), [1, 3, 2], "a list read again does not move it back while Fathom is open");
+});
+
+test("renaming, moving and deleting a chat do not count as using it: it keeps its place by its last question, in the class it is moved to as well", () => {
+	const chat = { kind: "chat", className: given.hydrology, conversation: 1 } as const;
+	const renamed = run(listedHydrology, { kind: "rename-start", target: chat }, { kind: "rename", name: "Winter flow" }, { kind: "renamed-chat", className: given.hydrology, view: { shown: "renamed", name: "Winter flow" } }).workspace;
+	assert.deepEqual(chatOrder(renamed), [3, 2, 1]);
+	const removed = run(listedHydrology, { kind: "remove", target: chat }).workspace;
+	assert.deepEqual(chatOrder(run(removed, { kind: "undo" }).workspace), [3, 2, 1]);
+
+	const moved = run(listedHydrology, { kind: "moved", from: given.hydrology, number: 1, undoing: false, view: { shown: "moved", className: given.cellBiology, conversation: 6 } });
+	const ticket = moved.workspace.lists[given.cellBiology]?.newest ?? 0;
+	const there = listed(moved.workspace, given.cellBiology, ticket, chatList(given.cellBiology, chatAt(5, "2026-12-16T10:00:00+00:00"), chatAt(6, "2026-12-14T19:20:00+00:00")));
+	assert.deepEqual(chatOrder(there, given.cellBiology), [5, 6]);
+});
+
 test("worked example (review): a hidden step or answer holds no control the keyboard can reach and none of its words, and showing one brings its words and source number", () => {
 	const now = afterAnswers(given.solvedExample);
 	const hidden = stepRows(now).filter((each) => each.attrs["class"] !== "track-step is-shown");
