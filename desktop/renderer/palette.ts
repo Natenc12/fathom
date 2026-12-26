@@ -2,6 +2,7 @@ interface Entry {
 	label: string;
 	hint?: string;
 	within?: string;
+	asked?: true;
 }
 
 function plain(text: string): string {
@@ -50,8 +51,11 @@ function score(text: string, query: string, words: string[]): number {
 	return lower.includes(query) || (words.length > 0 && words.every((word) => lower.includes(word))) ? 3 : 0;
 }
 
-function points({ label, hint = "", within }: Entry, query: string, words: string[]): number {
+function points({ label, hint = "", within, asked }: Entry, query: string, words: string[]): number {
 	const own = score(label, query, words);
+	if (asked === true) {
+		return own === 0 ? 0 : 2 + own / 10;
+	}
 	if (own > 0) {
 		return own;
 	}
