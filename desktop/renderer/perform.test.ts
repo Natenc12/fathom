@@ -196,6 +196,7 @@ const oneOfEach: { [Call in Request["call"]]: Extract<Request, { call: Call }> }
 	ask: { call: "ask", className: "Hydrology", question: "Why?", conversation: null },
 	keepQuestion: { call: "keepQuestion", question: null },
 	keptQuestion: { call: "keptQuestion" },
+	keepDrafts: { call: "keepDrafts", drafts: { Hydrology: "Why?" } },
 	guide: { call: "guide", className: "Hydrology", question: "Why?", move: "next", turns: [] },
 	checkAnswer: { call: "checkAnswer", className: "Hydrology", conversation: 4, reply: 2, answer: "0.2 million" },
 	openSource: { call: "openSource", className: "Hydrology", passageId: "p1" },
@@ -277,7 +278,7 @@ test("map (review): every request the window can make is answered by exactly one
 		readClock: "clock",
 		hold: "expired",
 	});
-	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "keepQuestion", "setFrame", "startListening", "stopListening"]);
+	assert.deepEqual(unanswered, ["signInAgain", "cancelSignIn", "stopImport", "keepQuestion", "keepDrafts", "setFrame", "startListening", "stopListening"]);
 });
 
 test("a call the app refuses still ends what the window is waiting for: it comes back the way its answer would, with the plain unfinished wording", async () => {
@@ -315,7 +316,7 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	};
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
-	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "copy", "startListening"];
+	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "keepDrafts", "copy", "startListening"];
 	const neverAnswered = ["signInAgain", "cancelSignIn", "stopImport", "look", "setLook", "setFrame", "stopListening"];
 	const withoutBridge = ["readClock", "hold"];
 	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());

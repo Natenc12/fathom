@@ -4027,7 +4027,7 @@ test("until a chat move or a class rename is answered, nothing that would find t
 			const tried = run(sent.workspace, message);
 			assert.deepEqual(tried.requests.filter((each) => each.call !== "hold"), [], `${message.kind} was sent while a ${change} was waiting`);
 			assert.equal(tried.workspace.toast?.text, "Wait for this class to finish what it is doing, then try again.");
-			assert.equal(tried.workspace.draft, "What is base flow?");
+			assert.equal(draftOf(tried.workspace, given.hydrology), "What is base flow?");
 			assert.deepEqual(tried.workspace.pending, []);
 		}
 		assert.equal(run(sent.workspace, { kind: "remove", target: elsewhere }).workspace.pending.length, change === "move" ? 0 : 1, "a class that takes no part in a rename waited for it");
