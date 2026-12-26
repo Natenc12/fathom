@@ -23,6 +23,10 @@ export type Trouble =
 	| { shown: "problem"; message: string; signedOut?: true }
 	| { shown: "stopped"; message: string };
 
+export interface Cancelled {
+	shown: "cancelled";
+}
+
 export type ClassesView = { shown: "classes"; classes: ShownClass[] } | Trouble;
 
 export type AddClassView = { shown: "made"; name: string; pair: number; classes: ClassesView } | Trouble;
@@ -133,6 +137,7 @@ export type AskView =
 			reply: SavedReply;
 			message: string;
 	  }
+	| Cancelled
 	| Trouble;
 
 export type CheckView =
@@ -163,6 +168,7 @@ export type GuideView =
 	| GuideHint
 	| { shown: "refusal"; className: string; notice: string | null; understoodAs?: string; gaps: string[] }
 	| { shown: "unchecked"; className: string; notice: string | null; understoodAs?: string; reasons: string[] }
+	| Cancelled
 	| Trouble;
 
 export type ConversationView =
@@ -370,6 +376,7 @@ export interface KeptQuestion {
 	question: string;
 	mode: "answer" | "guide" | ExampleMode;
 	files: string[];
+	stopped?: true;
 	chatGone?: true;
 	edited?: true;
 }
@@ -402,6 +409,7 @@ export interface TutorBridge {
 	moveConversation: (className: string, conversation: number, to: string, want?: number) => Promise<MovedView>;
 	listConversations: (className: string) => Promise<ConversationsView>;
 	ask: (className: string, question: string, conversation: number | null, mode?: ExampleMode, files?: string[]) => Promise<AskView>;
+	stopAsk: () => Promise<void>;
 	keepQuestion: (question: KeptQuestion | null) => Promise<void>;
 	leftImport: () => Promise<LeftImport | null>;
 	keptQuestion: () => Promise<KeptQuestion | null>;
