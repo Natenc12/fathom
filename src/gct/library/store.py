@@ -798,6 +798,10 @@ class Library:
     def _has_expected_shape(self) -> bool:
         return _shape(self._connection) == _expected_shape(tuple(schema.STATEMENTS))
 
+    def _strays(self) -> Counter[tuple[str, str]]:
+        found = self._connection.execute("PRAGMA foreign_key_check")
+        return Counter((table, parent) for table, _, parent, _ in found)
+
     def _upgrade(self, version: int) -> None:
         unchanged = "The library is unchanged."
         copy: Path | None = None
@@ -819,6 +823,7 @@ class Library:
                             f"{self.path} was not upgraded, because a copy of it could not be "
                             f"saved first: {_os_cause(exc)}. {unchanged}"
                         ) from exc
+                    strays = self._strays()
                     for step in range(version, schema.VERSION):
                         for statement in schema.UPGRADES[step]:
                             self._connection.execute(statement)
@@ -830,7 +835,7 @@ class Library:
                             f"The upgrade of {self.path} did not finish: the upgraded library "
                             f"did not come out as this version expects. {unchanged}"
                         )
-                    if self._connection.execute("PRAGMA foreign_key_check").fetchone():
+                    if self._strays() - strays:
                         raise UpgradeError(
                             f"The upgrade of {self.path} did not finish: a saved row in the "
                             f"upgraded library lost what it belongs to. {unchanged}"
