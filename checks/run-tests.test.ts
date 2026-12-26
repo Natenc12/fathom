@@ -334,26 +334,33 @@ syncBuiltinESMExports();
 	return noChrome;
 }
 
-test("a run on four processors or more has each window check in one of the processes side by side, and leaves none out", (t) => {
+test("with three idle processors each window check is in one of the processes side by side, and none is left out", (t) => {
 	for (const file of windowChecks) {
-		assert.deepEqual(sharesSideBySide(file, 2), ["1/1"]);
-		const shares = sharesSideBySide(file, 4);
-		assert.ok(shares.length > 1, file);
-		for (let nth = 0; nth < 100; nth += 1) {
-			assert.equal(shares.filter((share) => inShare(share, nth)).length, 1, `check ${String(nth)}`);
+		for (const whole of ["1/1", "2/2", `${whatOnlyAMacShows}1/2`]) {
+			assert.deepEqual(sharesSideBySide(file, 2.9, whole), [whole], "a busy or small machine runs one process for each file");
+			const shares = sharesSideBySide(file, 3, whole);
+			assert.ok(shares.length > 1, file);
+			assert.ok(shares.every((share) => share.startsWith(whatOnlyAMacShows) === whole.startsWith(whatOnlyAMacShows)));
+			const has = (share: string, nth: number): boolean => inShare(share.replace(whatOnlyAMacShows, ""), nth);
+			for (let nth = 0; nth < 100; nth += 1) {
+				assert.equal(shares.filter((share) => has(share, nth)).length, has(whole, nth) ? 1 : 0, `check ${String(nth)} of ${whole}`);
+			}
 		}
 	}
 	assert.deepEqual(sharesSideBySide("checks/scratch.test.ts", 8), ["1/1"]);
 
 	const where = machine(t);
 	const quick = { ...environment(where), NODE_OPTIONS: `--import=${withoutChrome(where)}`, FATHOM_REQUIRE_BROWSER: "", FATHOM_WINDOW_SHARE: "" };
-	const checksRunBy = (command: string[], env: NodeJS.ProcessEnv): string[] => {
-		const { stdout } = spawnSync(process.execPath, [...command, "--test-reporter=tap", ...windowChecks], { cwd: repositoryRoot, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+	const checksRunBy = (command: string[], env: NodeJS.ProcessEnv, files = windowChecks): string[] => {
+		const { stdout } = spawnSync(process.execPath, [...command, "--test-reporter=tap", ...files], { cwd: repositoryRoot, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 		return [...stdout.matchAll(/^ok \d+ - (.+?) # SKIP/gm)].map(([, check = ""]) => check).sort();
 	};
 	const inOneProcessEach = checksRunBy(["--test"], { ...quick, FATHOM_WINDOW_SHARE: "1/1" });
 	assert.ok(inOneProcessEach.length > 100, "the window checks are found");
 	assert.deepEqual(checksRunBy([runTests], quick), inOneProcessEach);
+	const inTheParts = partsOnLinux.flatMap((name) => checksRunBy([runTests, "--part", name], quick, []));
+	const redrawChecks = checksRunBy(["--test"], { ...quick, FATHOM_WINDOW_SHARE: "1/1" }, ["checks/window-redraw.test.ts"]);
+	assert.deepEqual(inTheParts.sort(), redrawChecks);
 });
 
 test("a part whose machine has no Chrome fails when CI requires one, and only skips its window checks on a computer of your own", (t) => {

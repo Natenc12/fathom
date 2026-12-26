@@ -35,13 +35,14 @@ function testsWithoutAWindow(root: string): string[] {
 
 export const everyTestFile = (root: string): string[] => [...windowChecks, ...testsWithoutAWindow(root)];
 
-const processorsForShares = 4;
+const sideBySide = 2;
 
-const sideBySide = new Map([[redraw, 3], [layout, 2]]);
+const idleProcessorsForThat = 3;
 
-export function sharesSideBySide(file: string, processors: number): string[] {
-	const shares = processors < processorsForShares ? 1 : (sideBySide.get(file) ?? 1);
-	return Array.from({ length: shares }, (_, before) => `${String(before + 1)}/${String(shares)}`);
+export function sharesSideBySide(file: string, idleProcessors: number, share = "1/1"): string[] {
+	const [, onAMac = "", mine = "", of = ""] = /^(\D*)(\d+)\/(\d+)$/.exec(share) ?? [];
+	const more = windowChecks.includes(file) && idleProcessors >= idleProcessorsForThat ? sideBySide : 1;
+	return Array.from({ length: more }, (_, before) => `${onAMac}${String(Number(mine) + before * Number(of))}/${String(Number(of) * more)}`);
 }
 
 export function partCalled(name: string, root: string): Part {

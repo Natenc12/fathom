@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { availableParallelism, constants, tmpdir } from "node:os";
+import { availableParallelism, constants, cpus, tmpdir } from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { everyTestFile, partCalled, sharesSideBySide } from "./parts.ts";
+import { everyTestFile, partCalled, sharesSideBySide, windowChecks } from "./parts.ts";
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -59,32 +60,47 @@ const [option, name = "", ...others] = process.argv.slice(2);
 
 const part = option === "--part" ? partCalled(name, repositoryRoot) : undefined;
 
+async function idleProcessors(): Promise<number> {
+	const spent = (): { idle: number; all: number } => {
+		const times = cpus().map((each) => each.times);
+		const idle = times.reduce((sum, each) => sum + each.idle, 0);
+		return { idle, all: times.reduce((sum, { user, nice, sys, irq }) => sum + user + nice + sys + irq, idle) };
+	};
+	const before = spent();
+	await sleep(1000);
+	const after = spent();
+	return (availableParallelism() * (after.idle - before.idle)) / Math.max(1, after.all - before.all);
+}
+
+const named = part === undefined ? process.argv.slice(2) : [...others, ...part.files];
+
+const asked = named.length === 0 ? everyTestFile(repositoryRoot).map((file) => path.join(repositoryRoot, file)) : named;
+
+const inRepository = (file: string): string => path.relative(repositoryRoot, path.resolve(file));
+
+const hasWindowChecks = asked.some((file) => windowChecks.includes(inRepository(file)));
+
+const processors = part === undefined && hasWindowChecks ? await idleProcessors() : availableParallelism();
+
 const runFolder = startRun();
 
-function inSharesSideBySide(asked: string): string[] {
-	const file = path.resolve(asked);
-	const shares = sharesSideBySide(path.relative(repositoryRoot, file), availableParallelism());
-	if (shares.length < 2) {
-		return [asked];
+const files = asked.flatMap((file) => {
+	const shares = sharesSideBySide(inRepository(file), processors, part?.share);
+	if (shares.length === 1) {
+		return [file];
 	}
 	return shares.map((share, before) => {
 		const shareOfIt = path.join(runFolder, `${path.basename(file, ".test.ts")}-${String(before + 1)}.test.mjs`);
-		writeFileSync(shareOfIt, `process.env.FATHOM_WINDOW_SHARE = ${JSON.stringify(share)};\nawait import(${JSON.stringify(pathToFileURL(file).href)});\n`);
+		writeFileSync(shareOfIt, `process.env.FATHOM_WINDOW_SHARE = ${JSON.stringify(share)};\nawait import(${JSON.stringify(pathToFileURL(path.resolve(file)).href)});\n`);
 		return shareOfIt;
 	});
-}
+});
 
-function filesSideBySide(): string[] {
-	const given = process.argv.slice(2);
-	const asked = given.length === 0 ? everyTestFile(repositoryRoot).map((file) => path.join(repositoryRoot, file)) : given;
-	const files = asked.flatMap(inSharesSideBySide);
-	const more = files.length - asked.length;
-	return more === 0 ? files : [`--test-concurrency=${String(availableParallelism() + more)}`, ...files];
-}
+const more = files.length - asked.length;
 
-const asked = part === undefined ? filesSideBySide() : [...others, ...part.files];
+const atOnce = more === 0 ? [] : [`--test-concurrency=${String(availableParallelism() - 1 + more)}`];
 
-const tests = spawn(process.execPath, ["--test", ...asked], {
+const tests = spawn(process.execPath, ["--test", ...atOnce, ...files], {
 	stdio: "inherit",
 	env: { ...process.env, TMPDIR: runFolder, TMP: runFolder, TEMP: runFolder, FATHOM_WINDOW_SHARE: part?.share ?? "1/1" },
 });
