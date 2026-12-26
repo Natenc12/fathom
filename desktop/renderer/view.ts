@@ -1,14 +1,14 @@
 import type { Citation, ExampleBody, ExamplePart, Frame, GuideHint, ImportStep, MapFile, MapTopic, ReviewClass, ReviewOutcome, SavedReply, ShownFile, SourcePicture, SourceView, Unit } from "./contract.ts";
 import { addedLine, addingLine, alreadyLine, busy, cardOf, dayWords, dueIn, remembered } from "./review.ts";
 import type { QuizTopic, ReviewSession } from "./review.ts";
-import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, filesToAskAgain, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, whyNotAsked, workedOf } from "./workspace.ts";
+import { aimedFiles, askingIn, cameBack, citedWords, cannotAsk, chosenTopic, failedElsewhere, failedHere, fileProgress, filesToAskAgain, firstAsked, guidingOn, mapOf, noFiles, shownThumbnails, sitsAt, thumbKey, topicProgress, topicQuestion, topicsOf, triedOnce, waitingLine, chatName, chatsOf, classNamed, copyable, filesOf, hintsFor, latestChat, listeningNow, madeUp, nothingSaid, openChat, signingIn, pagesCitedIn, pairOf, paletteResults, paletteSelected, peekKey, pickedFilesWords, refusalReason, speakerNotes, talkOf, unfinished, where, whyNotAsked, workedOf, canUndo, noticesOf } from "./workspace.ts";
 import { lineAppearsAfter } from "./pacing.ts";
 import { blocksOf, sourceRows } from "./prose.ts";
 import type { Block, PageText } from "./prose.ts";
 import { edgeLimits } from "./frame.ts";
 import type { Edge } from "./frame.ts";
 import { dropTarget, openBeside, plural, shutting, sidebarShown } from "./workspace.ts";
-import type { FailedAsk, GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace } from "./workspace.ts";
+import type { FailedAsk, GuideHow, Guided, Message, Mode, Placed, Said, Tab, Target, Workspace, Toast } from "./workspace.ts";
 
 export interface Point {
 	x: number;
@@ -2111,12 +2111,14 @@ function menuView(now: Workspace): Node | false {
 	);
 }
 
-function toastView(now: Workspace): Node | false {
-	const { toast } = now;
-	if (toast === undefined) {
-		return false;
-	}
-	return h("div", { class: "toast", role: "status", "data-enter": `toast-${String(toast.id)}` }, h("span", { class: "toast-text" }, toast.text), toast.undo !== undefined && press("Undo", { kind: "undo" }, { class: "toast-undo" }, icon("undo", 14), h("span", {}, "Undo")));
+function toastsView(now: Workspace): Node | false {
+	const shown = noticesOf(now).filter((toast) => toast.undo === undefined || canUndo(now, toast)).reverse();
+	return shown.length > 0 && h("div", { class: "toasts" }, ...shown.map((toast) => toastView(toast)));
+}
+
+function toastView({ id, text, name = text, undo }: Toast): Node {
+	const words = h("span", { role: "status" }, h("span", { class: "toast-text" }, text), undo !== undefined && h("span", { class: "sr-only" }, " Undo is available."));
+	return keyed(`toast-${String(id)}`, h("div", { class: "toast", "data-enter": `toast-${String(id)}` }, words, undo !== undefined && press("Undo", { kind: "undo", id }, { class: "toast-undo", "aria-label": `Undo: ${name}` }, icon("undo", 14), h("span", {}, "Undo"))));
 }
 
 function dropOverlay(now: Workspace): Node | false {
@@ -2164,7 +2166,7 @@ export function view(now: Workspace): Node {
 		dragEdge(now, "sidebar", "Sidebar width", "side"),
 		keyedIf("search", searchPalette(now)),
 		keyedIf("menu", menuView(now)),
-		keyedIf("toast", toastView(now)),
+		keyedIf("toasts", toastsView(now)),
 		keyedIf("drop", dropOverlay(now)),
 		panel !== false && { ...panel, slidesAway: true },
 		dragEdge(now, "panel", "Right sidebar width", beside === "topic" ? "topic" : "evidence"),
