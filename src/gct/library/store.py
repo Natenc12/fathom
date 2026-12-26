@@ -1040,17 +1040,13 @@ class Library:
         with self._reading("The documents could not be listed"):
             rows = self._connection.execute(
                 "SELECT documents.class_id, documents.id, documents.filename, "
-                "documents.page_count, pages.text, document_added.added_at "
+                "documents.page_count, ifnull(pages.text, ''), document_added.added_at "
                 "FROM documents LEFT JOIN pages ON pages.document_id = documents.id "
                 "AND pages.page_or_slide = 1 "
                 "LEFT JOIN document_added ON document_added.document_id = documents.id "
                 f"ORDER BY documents.class_id, {_FILE_ORDER}"
             )
             for class_id, document_id, filename, count, text, added in rows:
-                if text is None:
-                    raise UnknownDocumentError(
-                        "That document is not in this class; refresh the list."
-                    )
                 covers.setdefault(class_id, []).append(
                     DocumentCover(
                         document_id,
