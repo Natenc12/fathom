@@ -287,7 +287,6 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 		renameClass: { kind: "renamed-class", name: "Hydrology", view: refused },
 		deleteClass: { kind: "removed", id: 11, view: refused },
 		chooseFiles: { kind: "chooserFailed" },
-		stopListening: { kind: "heard", heard: { heard: "stopped" } },
 		importFiles: { kind: "imported", view: refused },
 		renameFile: { kind: "renamed-file", className: "Hydrology", id: "d-1c0a", view: refused },
 		deleteFile: { kind: "removed", id: 12, view: refused },
@@ -315,9 +314,9 @@ test("a call the app refuses still ends what the window is waiting for: it comes
 	const refuse = () => Promise.reject(new Error("Error invoking remote method 'tutor:call'"));
 	const refusing = new Proxy(standIn([]), { get: () => refuse });
 	const elsewhere = ["signIn", "keptQuestion", "keepQuestion", "copy", "startListening"];
-	const nothingWaits = ["signInAgain", "cancelSignIn", "stopImport", "look", "setLook", "setFrame"];
+	const neverAnswered = ["signInAgain", "cancelSignIn", "stopImport", "look", "setLook", "setFrame", "stopListening"];
 	const withoutBridge = ["readClock", "hold"];
-	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...nothingWaits, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
+	assert.deepEqual([...Object.keys(refusals), ...elsewhere, ...neverAnswered, ...withoutBridge].toSorted(), Object.keys(oneOfEach).toSorted());
 	for (const request of Object.values(oneOfEach).filter((each) => each.call in refusals)) {
 		const messages: Message[] = [];
 		performOne(request, (message) => messages.push(message), refusing, clipboard, immediate);
@@ -372,6 +371,21 @@ test("a refused call that only refreshes takes nothing away: the chats and the m
 	assert.equal(listed.lists["Hydrology"]?.view, chats);
 	const relisted = update(listed, { kind: "listed", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
 	assert.deepEqual([relisted.lists["Hydrology"]?.view, relisted.toast?.text], [chats, unfinished]);
+
+	const chat = { number: 1, startedAt: "2026-12-26T09:00:00+00:00", questions: 1, firstQuestion: "What is base flow?", title: "Old title", lastAskedAt: "2026-12-26T09:00:00+00:00" };
+	const withChat = update(listed, { kind: "listed", className: "Hydrology", ticket: 1, view: { ...chats, conversations: [chat] } }).workspace;
+	const renaming = update(withChat, { kind: "rename-start", target: { kind: "chat", className: "Hydrology", conversation: 1 } }).workspace;
+	const sent = update(renaming, { kind: "rename", name: "Never saved" }).workspace;
+	assert.match(JSON.stringify(sent.lists), /Never saved/);
+	const notRenamed = update(sent, { kind: "renamed-chat", className: "Hydrology", view: trouble(unfinished) }).workspace;
+	const unlisted = update(notRenamed, { kind: "listed", className: "Hydrology", ticket: notRenamed.lists["Hydrology"]?.newest ?? 0, view: trouble(unfinished) }).workspace;
+	assert.deepEqual(unlisted.lists["Hydrology"]?.view, trouble(unfinished), "a title that was never saved does not stay");
+
+	const undoable = update(withChat, { kind: "remove", target: { kind: "chat", className: "Hydrology", conversation: 1 } }).workspace;
+	const once = update(undoable, { kind: "listed", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
+	const twice = update(once, { kind: "listed", className: "Hydrology", ticket: 1, view: trouble(unfinished) }).workspace;
+	const deleted = undoable.toast?.text ?? "";
+	assert.deepEqual([once, twice].map(({ toast }) => [toast?.text, toast?.undo]), Array(2).fill([`${deleted} ${unfinished}`, undoable.toast?.undo]));
 
 	const mapped = update(update(listed, { kind: "tab", tab: "map" }).workspace, { kind: "mapped", className: "Hydrology", ticket: 1, view: map }).workspace;
 	assert.equal(mapped.maps["Hydrology"]?.view, map);

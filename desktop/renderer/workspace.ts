@@ -1251,7 +1251,10 @@ function toasted(now: Workspace, text: string, undo?: Undo, ms: number = undo ==
 }
 
 function mentioned(now: Workspace, text: string): Step {
-	return now.toast?.undo === undefined ? toasted(now, text) : { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${text}` } } };
+	if (now.toast?.undo === undefined) {
+		return toasted(now, text);
+	}
+	return now.toast.text.includes(text) ? { workspace: now } : { workspace: { ...now, toast: { ...now.toast, text: `${now.toast.text} ${text}` } } };
 }
 
 function troubled(now: Workspace, view: Trouble): Step {
@@ -2608,7 +2611,9 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: { ...now, trouble: view.message } };
 			}
 			if (view.shown === "problem") {
-				const told = toasted(now, view.message);
+				const { [className]: withUnsavedTitle, ...others } = now.lists;
+				const lists = withUnsavedTitle === undefined ? others : { ...others, [className]: { ...withUnsavedTitle, view: undefined } };
+				const told = toasted({ ...now, lists }, view.message);
 				return joined(told, listing(told.workspace, className));
 			}
 			return { workspace: now };

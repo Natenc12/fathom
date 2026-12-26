@@ -74,9 +74,7 @@ export function performOne(request: Request, reply: (message: Message) => void, 
 			});
 			return;
 		case "stopListening":
-			void tutor.stopListening().catch(() => {
-				reply({ kind: "heard", heard: { heard: "stopped" } });
-			});
+			void tutor.stopListening();
 			return;
 		case "courseMap":
 			void orUnfinished(tutor.courseMap(request.className)).then((view) => {
