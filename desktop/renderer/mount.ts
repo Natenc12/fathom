@@ -267,6 +267,40 @@ function followMessageBox(root: PageRoot): void {
 	}
 }
 
+const roomKept = new WeakMap<object, { newest: number; all: number }>();
+
+function keepRoomForNotices(root: PageRoot): void {
+	const heights = [...root.querySelectorAll(".toast")].map((each) => each.getBoundingClientRect?.().height ?? 0);
+	const newest = heights[0] ?? 0;
+	const all = Math.max(0, Math.min(heights.reduce((sum, each) => sum + each + 6, -6), 162));
+	const kept = roomKept.get(root) ?? { newest: 0, all: 0 };
+	const less = Math.max(kept.newest - newest, kept.all - all) + (newest === 0 ? 24 : 0);
+	const wouldMove = (page: PageElement): boolean => (page.scrollTop ?? 0) > 0 && (page.scrollHeight ?? 0) - (page.clientHeight ?? 0) - (page.scrollTop ?? 0) < less;
+	const stays = (kept.newest > newest || kept.all > all) && [...root.querySelectorAll(".scroll, .source-scroll, .topic-scroll")].some(wouldMove);
+	const room = stays ? { newest: Math.max(kept.newest, newest), all: Math.max(kept.all, all) } : { newest, all };
+	if (room.all === 0 && kept.all === 0) {
+		return;
+	}
+	roomKept.set(root, room);
+	root.setAttribute("style", `--newest-notice: ${String(newest)}px; --room-for-newest: ${String(room.newest)}px; --room-for-all: ${String(room.all)}px`);
+}
+
+function followNotices(root: PageRoot, now: Workspace): void {
+	keepRoomForNotices(root);
+	const list = root.querySelector(".toasts");
+	if (list === null) {
+		return;
+	}
+	if (heldByAttention(now) !== true) {
+		list.scrollTop = 0;
+	}
+	for (const each of list.querySelectorAll(".toast")) {
+		whenResized(each, () => {
+			keepRoomForNotices(root);
+		});
+	}
+}
+
 function slideFrom(top: number, root: PageRoot): void {
 	const box = root.querySelector(".composer .box");
 	const now = box?.getBoundingClientRect?.().top ?? top;
@@ -1431,6 +1465,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				pageArea(owed)?.focus({ preventScroll: true });
 			}
 			followQuestion(root, before, now);
+			followNotices(root, now);
 		};
 		paint();
 	};

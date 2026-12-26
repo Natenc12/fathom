@@ -2238,12 +2238,12 @@ function menuView(now: Workspace): Node | false {
 
 function toastsView(now: Workspace): Node | false {
 	const shown = noticesOf(now).filter((toast) => toast.undo === undefined || canUndo(now, toast)).reverse();
-	return shown.length > 0 && h("div", { class: "toasts" }, ...shown.map((toast) => toastView(toast, toast.id === offeredLast(now)?.id)));
+	return shown.length > 0 && h("div", { class: "toasts" }, ...shown.map((toast, at) => toastView(toast, toast.id === offeredLast(now)?.id, at === 0 ? shown.length - 1 : 0)));
 }
 
-function toastView({ id, text, name = text, undo }: Toast, answersKey: boolean): Node {
+function toastView({ id, text, name = text, undo }: Toast, answersKey: boolean, under: number): Node {
 	const words = h("span", { role: "status" }, h("span", { class: "toast-text" }, text), undo !== undefined && h("span", { class: "sr-only" }, " Undo is available."));
-	return keyed(`toast-${String(id)}`, h("div", { class: "toast", "data-enter": `toast-${String(id)}` }, words, undo !== undefined && press("Undo", { kind: "undo", id }, { class: "toast-undo", "aria-label": `Undo: ${name}`, ...(answersKey ? { "aria-keyshortcuts": "Meta+Z", "data-tip": "Undo  ⌘Z", "data-tip-above": "" } : {}) }, icon("undo", 14), h("span", {}, "Undo"))));
+	return keyed(`toast-${String(id)}`, h("div", { class: "toast", "data-enter": `toast-${String(id)}` }, words, under > 0 && h("span", { class: "toast-more", "aria-hidden": "true" }, `${String(under)} more`), undo !== undefined && press("Undo", { kind: "undo", id }, { class: "toast-undo", "aria-label": `Undo: ${name}`, ...(answersKey ? { "aria-keyshortcuts": "Meta+Z", "data-tip": "Undo  ⌘Z", "data-tip-above": "" } : {}) }, icon("undo", 14), h("span", {}, "Undo"))));
 }
 
 function dropOverlay(now: Workspace): Node | false {

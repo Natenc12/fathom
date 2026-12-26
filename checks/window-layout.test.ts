@@ -387,6 +387,77 @@ test("many quick deletes: the notices stay inside the window and off the message
 	}
 });
 
+test("in a small window the newest notice stands alone and says how many are under it, opens to the rest under the pointer or the cursor, leaves the whole of Search, a refusal, Review and Files reachable, and going does not move the page", { skip }, async (t: TestContext) => {
+	for (const size of [{ width: 400, height: 640 }, { width: 760, height: 520 }, { width: 640, height: 360 }]) {
+		await withWindow(t, "set=big&replies=3", async (page) => {
+			const inWindow = `at ${String(size.width)}x${String(size.height)}`;
+			const newestOnly = [true, false, false, false, false];
+			const inSight = "(e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }";
+			const undosInSight = (): Promise<boolean[]> => page.evaluate(`[...document.querySelectorAll(".toast-undo")].map(${inSight})`);
+			const clears = async (selector: string, what: string): Promise<void> => {
+				const { bottom, top } = await page.evaluate<{ bottom: number; top: number }>(`(() => { const last = [...document.querySelectorAll(${JSON.stringify(selector)})].at(-1); last.scrollIntoView({ block: "nearest" }); return { bottom: last.getBoundingClientRect().bottom, top: ${q(".toast")}.getBoundingClientRect().top }; })()`);
+				assert.ok(bottom <= top, `${what} can be scrolled clear of the notice ${inWindow}: ${String(bottom)} over ${String(top)}`);
+			};
+			await page.evaluate(oneReviewCard);
+			await openHydrology(page);
+			await page.evaluate("(() => { const wait = setTimeout; window.__due = []; window.setTimeout = (run, ms) => (ms === 7000 ? window.__due.push(run) : wait(run, ms)); })()");
+			for (let at = 0; at < 5; at++) {
+				await page.evaluate("[...document.querySelectorAll('.class[data-chosen] .chat-item .more')].at(-1).click()");
+				await page.waitFor(q(".popup"));
+				await page.evaluate(`${byText(".popup .menu-item", "Delete")}.click()`);
+			}
+			await page.evaluate(`${q(".class[data-chosen] .chat-row")}.click()`);
+			await page.waitFor("document.querySelectorAll('.replies > li').length === 3");
+			await page.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 1, mobile: false });
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+			await page.wait(400);
+			assert.deepEqual(await undosInSight(), newestOnly, `only the newest shows ${inWindow}`);
+			assert.equal(await page.evaluate(`${q(".toast-more")}.checkVisibility() && ${q(".toast-more")}.textContent`), "4 more");
+			await clears(".replies > li:last-child button", "the last answer's buttons");
+
+			const { x, y } = await page.centreOf(q(".toast-text"));
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+			await page.tick();
+			assert.deepEqual((await undosInSight()).slice(0, 2), [true, true], `the pointer brings the others up ${inWindow}`);
+			await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 200 });
+			await page.evaluate("[...document.querySelectorAll('.toast-undo')].at(-1).focus()");
+			assert.equal((await undosInSight()).at(-1), true, `the cursor brings the oldest up ${inWindow}`);
+			await page.evaluate(`${questionBox}.focus()`);
+			await page.tick();
+			assert.deepEqual(await undosInSight(), newestOnly, `the newest is back when the cursor leaves ${inWindow}`);
+
+			await page.evaluate(`${q(".search")}.click()`);
+			await page.wait(100);
+			const search = await page.evaluate<{ ends: number; top: number }>(`({ ends: ${q(".palette")}.getBoundingClientRect().bottom, top: ${q(".toast")}.getBoundingClientRect().top })`);
+			assert.ok(search.ends <= search.top, `Search ends above the notice ${inWindow}: ${JSON.stringify(search)}`);
+			assert.deepEqual(await undosInSight(), newestOnly);
+			await page.key("Escape", "Escape", 27);
+
+			await page.evaluate(`${q("[role=tab][aria-label=Review]")}.click()`);
+			await page.waitFor(byText(".review-screen .big-button", "Start review"));
+			await page.evaluate(`${byText(".review-screen .big-button", "Start review")}.click()`);
+			await page.waitFor(q(".q-card .big-button kbd"));
+			await clears(".review-screen .scroll button", "the last button of Review");
+			await page.evaluate(`${q("[role=tab][aria-label=Files]")}.click()`);
+			await page.waitFor(q(".files-screen .scroll"));
+			await clears(".files-screen .scroll button", "the last button of Files");
+
+			await page.evaluate(`${q(".files-screen .scroll")}.scrollTop = 1e6`);
+			const reading = (): Promise<number> => page.evaluate("Math.round([...document.querySelectorAll('.files-screen .scroll button')].at(-1).getBoundingClientRect().top)");
+			const before = await reading();
+			for (let round = 0; round < 5; round++) {
+				await page.evaluate("window.__due.splice(0).forEach((run) => run())");
+				await page.tick();
+			}
+			await page.waitFor(`${q(".toast")} === null`);
+			assert.equal(await reading(), before, `the page stays where it was when the notices go ${inWindow}`);
+			await page.evaluate(`${q(".files-screen .scroll")}.scrollTop = 0`);
+			await page.evaluate(`${q("[role=tab][aria-label=Ask]")}.click()`);
+			await page.waitFor(q(".replies"));
+		}, { width: 1280, height: 800 });
+	}
+});
+
 const hintOf = (selector: string): string => `(() => {
 	const e = ${selector};
 	const s = getComputedStyle(e, "::after");

@@ -1067,26 +1067,13 @@ kbd {
 
 .chat {
 	--column: 37.5rem;
-	--end-gap: 26px;
+	--end-gap: max(26px, calc(var(--notice-room, 0px) + 16px));
 	position: relative;
 	padding-bottom: 32px;
 }
 
 .chat:has(> .composer) {
 	--behind-box: calc(var(--box-height, 32px) - 32px);
-}
-
-/* The Undo notice sits above the message box, so while it shows the chat can be scrolled clear of it too. */
-.app:has(> .toasts) .chat {
-	--end-gap: 58px;
-}
-
-.app:has(> .toasts > :nth-child(2)) .chat {
-	--end-gap: 106px;
-}
-
-.app:has(> .toasts > :nth-child(3)) .chat {
-	--end-gap: 154px;
 }
 
 .scroll {
@@ -1101,6 +1088,17 @@ kbd {
 
 /* Words soften as they reach the top bar. The fade sticks to the top of the scrolled page itself, so it leaves the
    scroll bar free. It shows only once the page is scrolled, and whatever is scrolled to stops clear of it. */
+.app :is(.main .scroll:not(.chat > .scroll), .source-scroll, .topic-scroll) {
+	scroll-padding-bottom: calc(max(var(--fade, 0px), min(var(--notice-room, 0px), 24px)) + var(--notice-room, 0px));
+}
+
+.app :is(.main .scroll:not(.chat > .scroll), .source-scroll, .topic-scroll)::after {
+	content: "";
+	display: block;
+	flex: none;
+	height: calc(var(--notice-room, 0px) + min(var(--notice-room, 0px), 24px));
+}
+
 .scroll::before {
 	content: "";
 	position: sticky;
@@ -3126,6 +3124,47 @@ kbd {
 	scrollbar-width: none;
 	pointer-events: none;
 	transform: translateX(-50%);
+}
+
+/* In a small window the newest notice stands alone and says how many are under it. The pointer or the cursor on it
+   brings the others up. mount.ts keeps the heights. */
+.app {
+	--notice-room: var(--room-for-all, 0px);
+}
+
+@media (width < 900px) or (height < 620px) {
+	.app {
+		--notice-room: var(--room-for-newest, 0px);
+	}
+
+	.toasts:not(:hover, :focus-within) {
+		max-height: calc(var(--newest-notice, 162px) + 29px);
+	}
+
+	.toasts:not(:hover, :focus-within) .toast {
+		box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+	}
+
+	.toasts:not(:hover, :focus-within) .toast-more {
+		display: inline;
+	}
+}
+
+/* Search has the notices under it: they go to the foot of the window, and its list ends above them. */
+.app:has(> .scrim) > .toasts {
+	top: auto;
+	bottom: -10px;
+}
+
+.app:has(> .toasts) .palette ul {
+	max-height: min(50vh, max(72px, calc(100vh - 146px - var(--notice-room))));
+}
+
+.toast-more {
+	display: none;
+	flex: none;
+	opacity: 0.75;
+	white-space: nowrap;
 }
 
 .toast {

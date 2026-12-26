@@ -803,7 +803,21 @@ function withFailed(now: Workspace, className: string, failed: Omit<FailedAsk, "
 }
 
 function saidIfAway(now: Workspace, className: string, what: "question" | "practice problem", chatOpen = true): Step {
-	return chatOpen && now.chosen === className && now.tab === "ask" ? { workspace: now } : toasted(now, `Your ${what} in ${apart(className)} was not answered. Go back to it to try again.`);
+	return chatOpen && now.chosen === className && now.tab === "ask" ? { workspace: now } : toasted(now, notAnswered(className, what));
+}
+
+function notAnswered(className: string, what: "question" | "practice problem"): string {
+	return `Your ${what} in ${apart(className)} was not answered. Go back to it to try again.`;
+}
+
+function closedBefore(className: string): string {
+	return `Fathom closed before your question in ${apart(className)} was answered. Go back to it to try again.`;
+}
+
+function awaitingAVisit(now: Workspace): string[] {
+	return [...now.failedAsks, ...now.guides]
+		.filter((each) => each.unseen === true)
+		.flatMap(({ className }) => [notAnswered(className, "question"), notAnswered(className, "practice problem"), closedBefore(className)]);
 }
 
 const nextStepUnchecked = "The next step could not be checked against your pages, so it is not shown. You can try this one again.";
@@ -990,7 +1004,7 @@ function asCard(now: Workspace, kept: KeptQuestion, files: string[]): Step {
 		leftByQuit: { withoutFiles: broughtBackWords(now, kept, false, false) },
 		unseen: true,
 	};
-	return toasted({ ...now, ticket: id, failedAsks: [...now.failedAsks, card] }, `Fathom closed before your question in ${apart(className)} was answered. Go back to it to try again.`);
+	return toasted({ ...now, ticket: id, failedAsks: [...now.failedAsks, card] }, closedBefore(className));
 }
 
 function broughtBack(now: Workspace, kept: KeptQuestion | null): Step {
@@ -1858,8 +1872,9 @@ function undone(now: Workspace, toast: Toast): Step {
 	const cleared = withNotices(now, noticesOf(now).filter((each) => each !== toast));
 	if (toast.undo?.kind === "unmove") {
 		const { from, to, conversation, number, words } = toast.undo;
-		if ([from, to].some((each) => changing(now, each) || askingIn(now, each))) {
-			const waits = "Wait for this class to finish what it is doing, then press Undo again.";
+		const busy = [from, to].find((each) => changing(now, each) || askingIn(now, each));
+		if (busy !== undefined) {
+			const waits = `Wait for ${apart(busy)} to finish what it is doing, then press Undo again.`;
 			return heldLonger(withNotices(now, noticesOf(now).map((each) => (each === toast ? { ...toast, name: toast.name ?? toast.text, text: waits } : each))), (each) => each.id === toast.id);
 		}
 		const sent = changeSent(cleared, { moved: conversation, from: to, to: from, undone: toast.id, words }, "This chat moves back as soon as Fathom finishes what it is doing.");
@@ -1909,8 +1924,9 @@ function refusedStops(now: Workspace): string[] {
 }
 
 function withoutOldRefusals(before: Workspace, now: Workspace): Workspace {
-	const still = refusedStops(now);
-	const old = refusedStops(before).filter((words) => !still.includes(words));
+	const outdated = (each: Workspace): string[] => [...refusedStops(each), ...awaitingAVisit(each)];
+	const still = outdated(now);
+	const old = outdated(before).filter((words) => !still.includes(words));
 	return old.length === 0 ? now : withNotices(now, noticesOf(now).flatMap((toast) => old.reduce<Toast[]>((left, words) => left.flatMap((each) => unsaid(each, words)), [toast])));
 }
 
@@ -2288,14 +2304,14 @@ function changeAnswered(now: Workspace, answered: (change: Change) => boolean): 
 	return { ...now, changing: now.changing.filter((each) => !answered(each)) };
 }
 
-function waitForClass(now: Workspace): Step {
-	return toasted({ ...now, menu: undefined }, "Wait for this class to finish what it is doing, then try again.");
+function waitForClass(now: Workspace, className: string): Step {
+	return toasted({ ...now, menu: undefined }, `Wait for ${apart(className)} to finish what it is doing, then try again.`);
 }
 
 function removing(now: Workspace, target: Target): Step {
 	const className = owner(target);
 	if (busyWith(now, className)) {
-		return waitForClass(now);
+		return waitForClass(now, className);
 	}
 	const id = now.ticket + 1;
 	const label = targetLabel(now, target);
@@ -2422,7 +2438,7 @@ function dropped(now: Workspace, paths: string[]): Step {
 		return toasted(base, "Files are still being added. Stop them or wait before dropping more.");
 	}
 	if (changing(now, target)) {
-		return waitForClass(base);
+		return waitForClass(base, target);
 	}
 	const flushed = commitFileDeletes(base, target);
 	const batch = now.batch + 1;
@@ -2625,12 +2641,12 @@ function withReview(now: Workspace, message: ReviewMessage): Step {
 	}
 	const wanted = message.kind === "begin" || message.kind === "add" ? message.className : message.kind === "answer" ? session?.className : undefined;
 	if (wanted !== undefined && changing(now, wanted)) {
-		return waitForClass(now);
+		return waitForClass(now, wanted);
 	}
 	const step = updateReview(now.review, message);
 	const renaming = session !== undefined && changing(now, session.className);
 	if (renaming && message.kind === "next" && step.requests.some(({ call }) => call === "moreReview")) {
-		return waitForClass(now);
+		return waitForClass(now, session.className);
 	}
 	const ahead = message.kind === "graded" && step.requests.some(({ call }) => call === "moreReview") ? [step.review.session, ...step.review.aside].find((each) => each?.ticket === message.ticket) : undefined;
 	if (ahead !== undefined && (changing(now, ahead.className) || now.pending.some(({ target, committing }) => !committing && target.kind === "file" && target.className === ahead.className))) {
@@ -2927,7 +2943,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			if (changing(now, chosen)) {
-				return waitForClass(now);
+				return waitForClass(now, chosen);
 			}
 			return {
 				workspace: withWorked(now, chosen, message.reply, { ...here, typed: message.answer, attempt: { view: undefined } }),
@@ -2982,7 +2998,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			if (changing(now, chosen)) {
-				return waitForClass(now);
+				return waitForClass(now, chosen);
 			}
 			const batch = now.batch + 1;
 			const importing = { className: chosen, batch, steps: [], result: undefined };
@@ -3113,7 +3129,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "send": {
 			const question = message.question.trim();
 			if (chosen !== undefined && question !== "" && changing(now, chosen)) {
-				return waitForClass(now);
+				return waitForClass(now, chosen);
 			}
 			if (chosen === undefined || question === "" || cannotAsk(now, chosen)) {
 				return { workspace: now };
@@ -3533,7 +3549,7 @@ function stepFor(now: Workspace, message: Message): Step {
 		case "rename-start": {
 			const { target } = message;
 			if (busyWith(now, owner(target))) {
-				return waitForClass(now);
+				return waitForClass(now, owner(target));
 			}
 			const named: Workspace = { ...now, menu: undefined, renaming: { target, refused: undefined, sendable: true }, expanded: target.kind === "chat" ? { ...now.expanded, [target.className]: true } : now.expanded };
 			return namingInSidebar(named) ? withSidebarHidden(named, false) : { workspace: named };
@@ -3554,7 +3570,7 @@ function stepFor(now: Workspace, message: Message): Step {
 				return { workspace: now };
 			}
 			if (busyWith(now, owner(target))) {
-				return waitForClass(now);
+				return waitForClass(now, owner(target));
 			}
 			if (target.kind === "class") {
 				const taken = (held: Pending): boolean => held.target.kind === "class" && held.target.name.toLowerCase() === next.toLowerCase();
@@ -3659,8 +3675,9 @@ function stepFor(now: Workspace, message: Message): Step {
 			if (className === to) {
 				return { workspace: { ...now, menu: undefined } };
 			}
-			if (busyWith(now, className) || busyWith(now, to)) {
-				return waitForClass(now);
+			const busy = [className, to].find((each) => busyWith(now, each));
+			if (busy !== undefined) {
+				return waitForClass(now, busy);
 			}
 			const sent = changeSent({ ...now, menu: undefined }, { moved: conversation, from: className, to }, "This chat moves as soon as Fathom finishes what it is doing.");
 			return joined(sent, { workspace: sent.workspace, requests: [{ call: "moveConversation", className, conversation, to, undoing: false }] });
