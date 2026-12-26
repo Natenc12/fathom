@@ -583,9 +583,9 @@ def test_a_file_renamed_while_another_is_added_never_shares_its_name(
     held = Held()
     save = Library.save_document
 
-    def save_document(*given):
+    def save_document(*given, **named):
         held.wait()
-        return save(*given)
+        return save(*given, **named)
 
     monkeypatch.setattr(Library, "save_document", save_document)
     rocks = write_pdf(tmp_path / "rocks.pdf", ["Basalt is an igneous rock."])

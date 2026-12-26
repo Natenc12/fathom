@@ -185,7 +185,9 @@ def _import(
     with _working_copy(name), _installed(name):
         count, units = _parse(FileSnapshot(name, original), kind, read)
     try:
-        saved = library.save_document(class_id, name, original, count, units)
+        saved = library.save_document(
+            class_id, name, original, count, units, number_a_taken_name=True
+        )
     except UnknownClassError as exc:
         raise _Refusal(RefusalReason.CLASS_MISSING, str(exc)) from exc
     except DocumentContentError as exc:
