@@ -1343,6 +1343,44 @@ test("a Review result is in sight at 200% zoom (issue 887): with room for both t
 	}
 });
 
+test("a Review result that came while a source, Search or Ask was open is in sight at 200% zoom on the way back (issue 887), and Return skips none of it", { skip }, async (t: TestContext) => {
+	const [next, result] = [q(".q-card .big-button"), q(".feedback")];
+	const send = (command: string) => (page: WindowPage): Promise<void> => sendCommand(page, command);
+	const esc = (page: WindowPage): Promise<void> => page.key("Escape", "Escape", 27);
+	const routes: [string, (page: WindowPage) => Promise<void>, string, (page: WindowPage) => Promise<void>][] = [
+		["Show the page, then Esc", (page) => pressByKey(page, byText(".q-card .quiet-button", "Show the page")), q(".source-panel .back"), esc],
+		["Show the page, then Back from the menu", (page) => pressByKey(page, byText(".q-card .quiet-button", "Show the page")), q(".source-panel .back"), send("back")],
+		["Search, then Esc", send("search"), q("input[name=query]"), esc],
+		["\u2318L, then Review from the menu", send("focus-question"), questionBox, send("tab-review")],
+	];
+	for (const [name, leave, there, back] of routes) {
+		for (const long of [false, true]) {
+			await t.test(`${name}, ${long ? "a long" : "a short"} quote`, (each) =>
+				withWindow(each, "set=small", async (page) => {
+					await page.send("Emulation.setDeviceMetricsOverride", { width: 600, height: 400, deviceScaleFactor: 1, mobile: false });
+					await openQuestion(page);
+					const quote = "Base flow is the part of a river that is fed by groundwater all year. ".repeat(long ? 14 : 1);
+					await page.evaluate(`tutor.checkReview = (className) => new Promise((done) => { window.__grade = () => done({ shown: "result", className, question: 1, outcome: "missed", quote: ${JSON.stringify(quote)}, file: "hydrology-week-01.pdf", unit: "page", pageOrSlide: 3, passageId: "p-hydrology-week-01.pdf-3", days: 1 }); })`);
+					await pressByKey(page, byText(".q-card .big-button", "Check"));
+					await leave(page);
+					await page.waitFor(there);
+					await page.wait(400);
+					await page.evaluate("__grade()");
+					await page.wait(100);
+					await back(page);
+					await page.waitFor(result);
+					await page.wait(500);
+					const inSight = await page.evaluate<boolean>(`(() => { const [place, cursor, area] = [${result}, document.activeElement, document.querySelector(".review-screen .scroll")].map((each) => each.getBoundingClientRect()); return place.top >= area.top - 1 && place.top < area.bottom && cursor.top < area.bottom && (cursor.bottom <= area.bottom + 1 || document.activeElement === ${result}); })()`);
+					assert.equal(inSight, true, "the start of the result and the cursor are in sight");
+					assert.equal(await page.evaluate(cursorOn(long ? result : next)), true, await page.evaluate("document.activeElement.outerHTML"));
+					await enter(page);
+					assert.equal(await page.evaluate(`${q(".done")} !== null`), !long);
+				}),
+			);
+		}
+	}
+});
+
 test("back in Review from the Map, another class or Home, what is typed goes on after the half-typed answer, not in front of it, and so does a try in a Guide me step", { skip }, (t: TestContext) =>
 	withWindow(t, "set=small", async (page) => {
 		await openQuestion(page);
@@ -4448,6 +4486,31 @@ test("sign-in to Claude: with the keyboard, a chat question ends on Ask again, a
 		await page.waitFor(signedIn);
 		assert.equal(await cursorWords(page), "nowhere", "a student who pressed elsewhere meanwhile is not moved");
 	});
+});
+
+test("sign-in to Claude: a check pressed by its button that ends signed out puts the cursor on Sign in to Claude, unless the student moved it meanwhile", { skip }, async (t: TestContext) => {
+	for (const moves of [false, true]) {
+		await withWindow(t, "set=small&claude=ready", async (page) => {
+			await page.evaluate(signedOutReview);
+			await openHydrology(page);
+			await page.click(q("[role=tab][aria-label^=Review]"));
+			await page.waitFor(byText(".review-screen .big-button", "Start review"));
+			await page.click(byText(".review-screen .big-button", "Start review"));
+			await page.waitFor(cursorOn(answerBox));
+			await page.type("rain");
+			await page.evaluate("(() => { __harness.askSignedOut = true; const check = tutor.checkReview; tutor.checkReview = (...given) => new Promise((done) => { window.__check = () => done(check(...given)); }); })()");
+			await pressByKey(page, byText(".q-card .big-button", "Check"));
+			assert.equal(await page.evaluate(cursorOn(answerBox)), true, "while it is checked");
+			const elsewhere = byText(".q-card .quiet-button", "Show the page");
+			if (moves) {
+				await page.evaluate(`${elsewhere}.focus()`);
+			}
+			await page.evaluate("__check()");
+			await page.waitFor(q(".q-card [data-sign-in]"));
+			await page.wait(60);
+			assert.equal(await cursorWords(page), moves ? "Show the page" : "Sign in to Claude");
+		});
+	}
 });
 
 test("sign-in to Claude: with two failed questions, the cursor ends on Ask again of the one whose Sign in to Claude was pressed", { skip }, async (t: TestContext) => {

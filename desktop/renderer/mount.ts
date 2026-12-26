@@ -1049,10 +1049,7 @@ function draw(root: PageRoot, now: Workspace, dispatch: Dispatch, message: Messa
 				root.querySelector('.q-card [name="answer"]')?.focus({ preventScroll: true });
 			}
 			if (message.message.kind === "next" || message.message.kind === "begin" || (message.message.kind === "end" && now.review.session?.phase === "asking")) {
-				const next = autofocused();
-				if (next !== null) {
-					restInReview(root, next);
-				}
+				autofocused()?.focus({ preventScroll: true });
 			}
 			return;
 		}
@@ -1503,10 +1500,7 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 				const current = cursor() === waitsOn ? null : cursor();
 				if (current === null ? waitsInReview || now.reading === undefined : phase === "checking" && current.getAttribute("name") === "answer") {
 					const session = root.querySelector(".review-session");
-					const next = (current === null ? session?.querySelector("[data-sign-in]") : null) ?? session?.querySelector("[data-autofocus]");
-					if (next) {
-						restInReview(root, next);
-					}
+					((current === null ? session?.querySelector("[data-sign-in]") : null) ?? session?.querySelector("[data-autofocus]"))?.focus({ preventScroll: true });
 				}
 			}
 			land();
@@ -1566,6 +1560,10 @@ export function mount(root: PageRoot, send: Send, clock: Clock = {}, drops?: Dro
 			}
 			if (owed !== undefined) {
 				pageArea(owed)?.focus({ preventScroll: true });
+			}
+			const lands = cursor();
+			if (lands !== null && lands !== held && inside(lands, ".review-session [data-autofocus], .review-session [data-sign-in]")) {
+				restInReview(root, lands);
 			}
 			returnToAnswer();
 			followQuestion(root, before, now);
