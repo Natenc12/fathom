@@ -8,4 +8,4 @@ def comparable(text: str) -> str:
 
 
 def as_read(name: str) -> str:
-    return comparable(comparable(name).casefold())
+    return unicodedata.normalize("NFC", name.lower())

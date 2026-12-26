@@ -515,6 +515,11 @@ def test_names_that_read_the_same_get_a_number_however_their_accents_are_stored(
     for folder in folders:
         folder.mkdir()
 
+    read_apart = {"CO\u2082.pdf", "CO2.pdf"}
+    for name in read_apart:
+        import_file(library, biology, write_pdf(files / name, [f"Page about {name}"]))
+    assert {each.filename for each in library.list_documents(biology)} == read_apart
+
     results = [
         import_file(library, biology, write_pdf(folder / name, [f"Page about {name}"]))
         for folder, name in zip(folders, names, strict=True)
