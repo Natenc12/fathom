@@ -1330,6 +1330,10 @@ def cited_numbers(text: object, plain_brackets: object) -> list[str]:
             "Gauge 4 read 5.4 m [S1]. So did gauge 24 [S2].",
             "Gauge 4 read 5.4 m [1]. So did gauge 24 [2].",
         ),
+        (
+            "Base flow [S1] and rain [S000000000001], then a gauge [S2].",
+            "Base flow [1] and rain [S000000000001], then a gauge [2].",
+        ),
     ],
 )
 def test_a_saved_answer_tells_its_citations_from_the_bracketed_numbers_in_its_own_words(
